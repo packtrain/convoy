@@ -12,6 +12,9 @@ import ThreadLayout from "./layout";
 
 const useQueryMock = vi.fn();
 const replaceMock = vi.fn();
+const useRouteParamsMock = vi.fn<() => { threadId?: string }>(() => ({}));
+const managedComputer = vi.hoisted(() => ({ offered: false }));
+const useCliProfilesMock = vi.fn(() => ({ isLoading: false, hasProfiles: false }));
 const hotkeyOptions = new Map<string, { enabled?: boolean } | undefined>();
 
 vi.mock("convex/react", () => ({
@@ -38,12 +41,17 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
       push: vi.fn(),
       replace: replaceMock,
     }),
-    useRouteParams: () => ({}),
+    useRouteParams: () => useRouteParamsMock(),
   };
 });
 
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
-  useCliProfiles: () => ({ isLoading: false, hasProfiles: false }),
+  useCliProfiles: () => useCliProfilesMock(),
+  useManagedComputerOffered: (_projectId: unknown, enabled: boolean) => ({ isLoading: false, offered: enabled && managedComputer.offered }),
+}));
+
+vi.mock("@/components/blocks/thread/workspace/thread-workspace-host", () => ({
+  ThreadWorkspaceHost: () => <div data-testid="thread-workspace-host" />,
 }));
 
 vi.mock("@/components/blocks/thread/no-profiles-state", () => ({
@@ -72,11 +80,14 @@ function renderLayout(role: ProjectRole | undefined) {
 describe("ThreadLayout for project viewers", () => {
   beforeEach(() => {
     hotkeyOptions.clear();
+    useRouteParamsMock.mockReturnValue({});
+    useCliProfilesMock.mockReturnValue({ isLoading: false, hasProfiles: false });
   });
 
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    managedComputer.offered = false;
   });
 
   test("a viewer is sent to the task view and never sees the threads screen", async () => {
@@ -106,5 +117,42 @@ describe("ThreadLayout for project viewers", () => {
     expect(replaceMock).not.toHaveBeenCalled();
     expect(screen.getByText("CLI setup")).toBeTruthy();
     expect(hotkeyOptions.get(NEW_THREAD_HOTKEY)?.enabled).toBe(true);
+  });
+
+  test("with no profile, a computer Convoy Desktop connected opens the composer instead of the CLI setup (OS-3155)", async () => {
+    managedComputer.offered = true;
+    await act(async () => {
+      renderLayout("member");
+    });
+
+    expect(screen.queryByText("CLI setup")).toBeNull();
+    // Not behind the thread list on a phone: with no profile that list is empty.
+    expect(screen.getByTestId("thread-workspace-host").closest(".max-md\\:hidden")).toBeNull();
+  });
+
+  test("mounts ThreadWorkspaceHost on a thread URL without waiting for profiles or a separate role query (OS-3193)", async () => {
+    useRouteParamsMock.mockReturnValue({ threadId: "thread_1" });
+    useCliProfilesMock.mockReturnValue({ isLoading: true, hasProfiles: false });
+    const roleQuery = getFunctionName(api.projects.members.getMyRole);
+    const queriedRoleArgs: unknown[] = [];
+
+    useQueryMock.mockImplementation((query: FunctionReference<"query">, args: unknown) => {
+      const name = getFunctionName(query);
+      if (name === roleQuery) queriedRoleArgs.push(args);
+      if (name === orgQuery) return { _id: "org-1" };
+      if (name === projectQuery) return { _id: "project-1", name: "Web", alias: "WEB", myRole: "member" };
+      return undefined;
+    });
+
+    await act(async () => {
+      render(
+        <ThreadLayout params={Promise.resolve({ organizationSlug: "acme", projectAlias: "WEB" })}>
+          <div />
+        </ThreadLayout>
+      );
+    });
+
+    expect(screen.getByTestId("thread-workspace-host")).toBeTruthy();
+    expect(queriedRoleArgs).toEqual(["skip"]);
   });
 });

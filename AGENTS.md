@@ -192,6 +192,12 @@ other docs cite these numbers.
     fine only when the main content is short and the panel continues it, like
     a task's description followed by its activity. See
     [Frontend development → Narrow layouts](docs/guidelines/frontend-development.md#narrow-layouts).
+26. **Throwaway files on the user's Mac go in `~/tmp/convoy/<task>`.** When you
+    give the user commands that create test files on their Mac (a code copy, a
+    scratch home, a test project folder), put everything in that one folder,
+    e.g. `~/tmp/convoy/os-3155`, and end with the commands that clean it up.
+    Never pick another location. See
+    [Worktrees → Testing Desktop on the Mac](docs/agents/worktrees.md#testing-desktop-on-the-mac).
 
 ## Working on Convoy tasks
 
@@ -256,6 +262,7 @@ Read the file for the area you are touching.
 | Repo layout | [docs/architecture/project-structure.md](docs/architecture/project-structure.md) |
 | Data model concepts (task refs, LexoRank, soft delete) | [docs/architecture/data-model.md](docs/architecture/data-model.md) |
 | CLI agent bridge architecture | [docs/architecture/cli-bridge.md](docs/architecture/cli-bridge.md) |
+| Desktop UX (read before changing native UI or desktop playground screens) | [apps/desktop/UX-GUIDELINES.md](apps/desktop/UX-GUIDELINES.md) |
 | CLI TUI interaction guidelines, read before UI changes | [apps/cli/TUI-UX-GUIDELINES.md](apps/cli/TUI-UX-GUIDELINES.md) |
 | Product vocabulary | [CONTEXT.md](CONTEXT.md) |
 | Building a connector | [Connector recipe](docs/agents/connectors.md) |

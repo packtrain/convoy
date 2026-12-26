@@ -4,7 +4,7 @@ import { api, internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
 import { createTestContext, readThreadStreamMetadata, type TestContext } from "../../convex-testing";
-import { STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
+import { resolveResumeHandle, STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
 import { CHUNK_DELETE_BATCH_SIZE } from "./lib/chunks/lifecycle";
 import { ENVELOPE_WINDOW_LIMIT, PENDING_UPLOAD_RETENTION_MS } from "./lib/constants";
 import { MAX_ATTACHMENT_CAPTION_LENGTH } from "../lib/constants";
@@ -1577,6 +1577,42 @@ describe("cliMessages", () => {
       expect(result.envelopes.map((envelope) => envelope._id)).toEqual([second._id, first._id]);
       expect(result.hasOlderEnvelopes).toBe(false);
     });
+
+    test("upTo includes messages at the cutoff, so a same-millisecond sibling of the oldest loaded one is read (OS-3188)", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id);
+      const first = await ctx.cliMessage(chat._id, profile._id, { role: "user", content: [], createdAt: 1000, updatedAt: 1000 });
+      const sibling = await ctx.cliMessage(chat._id, profile._id, { role: "assistant", content: [], createdAt: 2000, updatedAt: 2000 });
+      const loaded = await ctx.cliMessage(chat._id, profile._id, { role: "user", content: [], createdAt: 2000, updatedAt: 2000 });
+
+      const result = await asUser.query(api.cli.messages.listEnvelopesByThread, { threadId: chat._id, upTo: 2000 });
+
+      expect(result.envelopes.map((envelope) => envelope._id)).toEqual([loaded._id, sibling._id, first._id]);
+    });
+  });
+
+  describe("listLiveEnvelopesByThread", () => {
+    test("returns every envelope from the anchor on, newest first, and flags a capped result", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id);
+      const ids: Id<"cliMessages">[] = [];
+      for (let index = 0; index < ENVELOPE_WINDOW_LIMIT + 2; index += 1) {
+        ids.push((await ctx.cliMessage(chat._id, profile._id, { role: "user", createdAt: 1_000 + index }))._id);
+      }
+
+      const tail = await asUser.query(api.cli.messages.listLiveEnvelopesByThread, { threadId: chat._id, from: 1_000 + ENVELOPE_WINDOW_LIMIT });
+      expect(tail.envelopes.map((envelope) => envelope._id)).toEqual([ids.at(-1), ids.at(-2)]);
+      expect(tail.capped).toBe(false);
+
+      const all = await asUser.query(api.cli.messages.listLiveEnvelopesByThread, { threadId: chat._id, from: 0 });
+      expect(all.envelopes).toHaveLength(ENVELOPE_WINDOW_LIMIT);
+      expect(all.envelopes[0]._id).toBe(ids.at(-1));
+      expect(all.capped).toBe(true);
+    });
   });
 
   describe("getLatestContinuationForThread", () => {
@@ -1967,9 +2003,26 @@ describe("cliMessages", () => {
       expect(result[1]?.content[0]?.data).toBe("second");
     });
 
-    test("a queueFirst runtime command is delivered ahead of the queue (OS-2339)", async () => {
+    // Closest test is the queueFirst one below; this is the runtime's hidden list, not queue order.
+    test("a Copilot thread refuses a hidden command sent as a runtime command, whatever its case", async () => {
       const ctx = createTestContext();
       const { user, project, asUser } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const chat = await ctx.cliThread(user._id, project._id, profile._id, { cliType: "github-copilot" });
+
+      for (const content of ["/autopilot", "/AutoPilot on", "/share gist"]) {
+        await expect(asUser.mutation(api.cli.messages.send, { threadId: chat._id, content, runtimeCommand: true })).rejects.toThrow(errors.RUNTIME_COMMAND_HIDDEN);
+      }
+      // As prose it goes in the run envelope, which Copilot doesn't run; a listed command is still a command.
+      await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "/autopilot" });
+      await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "/review", runtimeCommand: true });
+      const result = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id });
+      expect(result.map((message) => [message.content[0]?.data, message.runtimeCommand])).toEqual([["/autopilot", undefined], ["/review", true]]);
+    });
+
+    test("a queueFirst runtime command is delivered ahead of the queue (OS-2339)", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
       const profile = await ctx.cliProfile(user._id, project._id);
       const chat = await ctx.cliThread(user._id, project._id, profile._id);
 
@@ -1977,15 +2030,13 @@ describe("cliMessages", () => {
       vi.advanceTimersByTime(1);
       await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "/compact", runtimeCommand: true, queueFirst: true });
       vi.advanceTimersByTime(1);
-      // Only a runtime command may jump the queue.
-      await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "prose", queueFirst: true });
+      // Prose jumps the queue only to continue a failed run (OS-3288), and this thread has none.
+      const proseId = await asUser.mutation(api.cli.messages.send, { threadId: chat._id, content: "prose", queueFirst: true });
+      expect((await t.run((run) => run.db.get("cliMessages", proseId)))?.queueFirst).toBeUndefined();
 
+      // The rest is offered once the command's run ends.
       const result = await asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id });
-      expect(result.map((message) => [message.content[0]?.data, message.queueFirst])).toEqual([
-        ["/compact", true],
-        ["first", undefined],
-        ["prose", undefined],
-      ]);
+      expect(result.map((message) => [message.content[0]?.data, message.queueFirst])).toEqual([["/compact", true]]);
     });
 
     test("startRunResponse rejects a stale selection that skips a queue-first command (OS-2339)", async () => {
@@ -2083,9 +2134,11 @@ describe("cliMessages", () => {
           continuationId?: string;
           queueFollowUp?: boolean;
           assistantStatus?: "failed" | "completed";
-          stoppedRuntime?: "claude-code" | "codex";
+          stoppedRuntime?: "claude-code" | "codex" | "github-copilot";
           /** Extra user rows in the stopped run, e.g. a trailing runtime command. */
           extraRunMessages?: { content: string; runtimeCommand?: boolean }[];
+          /** The failed run's runtime, error and runtime command, in place of a stop's. */
+          failedRun?: { cliType: "github-copilot"; errorMessage: string; command: string };
         }
       ) {
         const { user, project, asUser, t } = await ctx.setupProject();
@@ -2093,11 +2146,13 @@ describe("cliMessages", () => {
         const profile = await ctx.cliProfile(user._id, project._id);
         const chat = await ctx.cliThread(user._id, project._id, profile._id, {
           ...(hasQueue ? { hasPendingUserMessages: true, status: "pending" as const } : {}),
+          ...(opts?.failedRun ? { cliType: opts.failedRun.cliType } : {}),
         });
 
         const strandedUser = await ctx.cliMessage(chat._id, profile._id, {
           role: "user",
-          content: [{ type: "text", data: "My name is Robin", timestamp: 1000 }],
+          content: [{ type: "text", data: opts?.failedRun?.command ?? "My name is Robin", timestamp: 1000 }],
+          ...(opts?.failedRun?.command.startsWith("/") ? { runtimeCommand: true } : {}),
           processedAt: 1100,
           runId: "run-stranded",
           createdAt: 1000,
@@ -2122,6 +2177,7 @@ describe("cliMessages", () => {
           status: opts?.assistantStatus ?? "failed",
           ...(opts?.stoppedRuntime ? { cliType: opts.stoppedRuntime } : {}),
           ...(opts?.assistantStatus === "completed" ? {} : { errorMessage: opts?.stoppedRuntime ? "Response stopped by user" : "Launch failed" }),
+          ...(opts?.failedRun ? { cliType: opts.failedRun.cliType, errorMessage: opts.failedRun.errorMessage } : {}),
           runId: "run-stranded",
           ...(opts?.continuationId ? { cliContext: { continuationId: opts.continuationId } } : {}),
           createdAt: 1100,
@@ -2156,7 +2212,7 @@ describe("cliMessages", () => {
         return { session, apiKey: apiKeyResult.key };
       }
 
-      test.each(["claude-code", "codex"] as const)("does not replay a cancelled %s run when the user continues", async (stoppedRuntime) => {
+      test.each(["claude-code", "codex", "github-copilot"] as const)("does not replay a cancelled %s run when the user continues", async (stoppedRuntime) => {
         const ctx = createTestContext();
         const setup = await setupStrandedThread(ctx, { stoppedRuntime });
         const result = await setup.asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: setup.chat._id });
@@ -2165,6 +2221,22 @@ describe("cliMessages", () => {
         await expect(setup.t.mutation(api.cli.messages.startRunResponse, {
           threadId: setup.chat._id, sessionId: session._id, userMessageIds: [setup.strandedUser._id], apiKey,
         })).rejects.toThrow();
+      });
+
+      // Closest test is the cancelled-run one above; a refusal is not a stop, so it needs its own error.
+      // The CLI's own texts (runner.test.ts pins the same strings), so a server-only rewording fails here.
+      test.each([
+        ["a command refused because the thread had no session yet", "/context",
+          "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command."],
+        ["images refused because Copilot doesn't accept them", "What is in this image?",
+          "Copilot on this machine doesn't accept images, so it would not see the ones attached to this message. Update Copilot, or send the message without images."],
+      ])("does not replay a Copilot run with %s", async (_label, command, errorMessage) => {
+        const ctx = createTestContext();
+        const setup = await setupStrandedThread(ctx, { failedRun: { cliType: "github-copilot", command, errorMessage } });
+        const result = await setup.asUser.query(api.cli.messages.listUnprocessedUserMessages, { threadId: setup.chat._id });
+        expect(result.map((message) => message._id)).toEqual([setup.followUp!._id]);
+        // The next message opens a fresh session, so it carries the agent instructions.
+        expect(await setup.t.run(async (dbCtx) => resolveResumeHandle(dbCtx, (await dbCtx.db.get("cliThreads", setup.chat._id))!))).toBeNull();
       });
 
       test.each([
@@ -4956,6 +5028,158 @@ describe("cliMessages", () => {
       await t.run(async (runCtx) => {
         const updatedChat = await runCtx.db.get("cliThreads", chat._id);
         expect(updatedChat?.streamWatchdogId).toBeUndefined();
+      });
+    });
+
+    // Closest is the watchdog test above, which has nothing queued behind the run.
+    test.each(["the CLI releases its claim", "the CLI disconnects"] as const)(
+      "holds the messages queued behind a failed run until they are released, after %s (OS-3288)",
+      async (ending) => {
+        const ctx = createTestContext();
+        const { user, project, asUser, t } = await ctx.setupProject();
+        const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
+          name: "CLI Key",
+          expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
+        });
+        const profile = await ctx.cliProfile(user._id, project._id);
+        const session = await ctx.cliSession(profile._id, apiKeyId);
+        const chat = await ctx.cliThread(user._id, project._id, profile._id, { hasPendingUserMessages: true, status: "pending" });
+        const sent = await ctx.cliMessage(chat._id, profile._id, { role: "user" });
+        const claim = () =>
+          t.mutation(api.cli.threads.runControl.claimThread, { threadId: chat._id, sessionId: session._id, leaseMs: 60_000, apiKey });
+        const offered = async () =>
+          (await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id, apiKey })).map((message) => message._id);
+        const thread = () => t.run((runCtx) => runCtx.db.get("cliThreads", chat._id));
+
+        await claim();
+        const started = await t.mutation(api.cli.messages.startRunResponse, {
+          threadId: chat._id, sessionId: session._id, userMessageIds: [sent._id], apiKey,
+        });
+        // Queued mid-run, with a steer the run never took.
+        const queued = await ctx.cliMessage(chat._id, profile._id, { role: "user", steerRequestedAt: Date.now() });
+
+        await t.mutation(api.cli.messages.fail, {
+          messageId: started.assistantMessageId, sessionId: session._id, errorMessage: "Not logged in", apiKey,
+        });
+
+        const held = { status: "failed", processingState: "idle", hasPendingUserMessages: true, queueHeldAt: expect.any(Number) };
+        expect(await thread()).toMatchObject(held);
+        // The CLI still holds the claim here and asks for the next run's messages.
+        expect(await offered()).toEqual([]);
+        // Nor can it start a run from an ID it read before the failure.
+        const start = () => t.mutation(api.cli.messages.startRunResponse, {
+          threadId: chat._id, sessionId: session._id, userMessageIds: [queued._id], apiKey,
+        });
+        await expect(start()).rejects.toThrow(errors.USER_MESSAGES_NOT_PENDING);
+        const jobs = await t.run((runCtx) => runCtx.db.system.query("_scheduled_functions").collect());
+        expect(JSON.stringify(jobs.map((job) => job.args))).toContain('"type":"thread.failed"');
+
+        if (ending === "the CLI releases its claim") {
+          await t.mutation(api.cli.threads.runControl.releaseClaim, { threadId: chat._id, sessionId: session._id, apiKey });
+        } else {
+          await t.mutation(internal.cli.threads.runControl.reconcileClaimsForSessionDisconnect, { sessionId: session._id, reason: "gone" });
+        }
+        expect(await thread()).toMatchObject(held);
+        expect(await claim()).toBe(false);
+        // Edit and Delete refuse a message whose steer is still open.
+        expect((await t.run((runCtx) => runCtx.db.get("cliMessages", queued._id)))?.steerRequestedAt).toBeUndefined();
+
+        await asUser.mutation(api.cli.threads.runControl.releaseQueueHold, { threadId: chat._id });
+        expect(await claim()).toBe(true);
+        expect(await offered()).toContain(queued._id);
+        await start();
+        expect(await thread()).toMatchObject({ status: "streaming", hasPendingUserMessages: false });
+      }
+    );
+
+    // Closest is the test above, which releases the queue without resuming the failed work.
+    describe("resuming a failed run with messages queued behind it (OS-3288)", () => {
+      async function setupHeldFailure() {
+        const ctx = createTestContext();
+        const { user, project, asUser, t } = await ctx.setupProject();
+        const { id: apiKeyId, key: apiKey } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI Key", expiresAt: Date.now() + 86_400_000 });
+        const profile = await ctx.cliProfile(user._id, project._id);
+        const session = await ctx.cliSession(profile._id, apiKeyId);
+        const chat = await ctx.cliThread(user._id, project._id, profile._id);
+        const send = (content: string, queueFirst?: boolean) => {
+          vi.advanceTimersByTime(1);
+          return asUser.mutation(api.cli.messages.send, { threadId: chat._id, content, queueFirst });
+        };
+        const run = { threadId: chat._id, sessionId: session._id, apiKey };
+        const start = async (...userMessageIds: Id<"cliMessages">[]) => {
+          await t.mutation(api.cli.threads.runControl.claimThread, { ...run, leaseMs: 60_000 });
+          vi.advanceTimersByTime(1);
+          return (await t.mutation(api.cli.messages.startRunResponse, { ...run, userMessageIds })).assistantMessageId;
+        };
+        // The session is known from its first output, so the failed prompt is not delivered again.
+        const fail = (messageId: Id<"cliMessages">) => t.mutation(api.cli.messages.fail, {
+          messageId, sessionId: session._id, errorMessage: "Connection lost", cliContext: { continuationId: "session-1" }, apiKey,
+        });
+        const complete = (messageId: Id<"cliMessages">) => t.mutation(api.cli.messages.complete, {
+          messageId, sessionId: session._id, cliContext: { continuationId: "session-1" }, apiKey,
+        });
+        const offered = async () =>
+          (await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId: chat._id, apiKey })).map((message) => message._id);
+        const thread = () => t.run((runCtx) => runCtx.db.get("cliThreads", chat._id));
+        const message = (id: Id<"cliMessages">) => t.run((runCtx) => runCtx.db.get("cliMessages", id));
+
+        const failedId = await send("fix the bug");
+        const failedReply = await start(failedId);
+        const queued = [await send("then lint"), await send("then test")];
+        await fail(failedReply);
+        const resume = async (how: "Continue" | "Retry") => {
+          if (how === "Continue") return send("continue", true);
+          await asUser.mutation(api.cli.messages.retry, { messageId: failedReply });
+          return failedId;
+        };
+        return { asUser, chat, queued, resume, start, fail, complete, offered, thread, message, send };
+      }
+
+      test.each(["Continue", "Retry"] as const)("%s runs alone; the queue follows once it finishes", async (how) => {
+        const { resume, start, complete, offered, queued, thread } = await setupHeldFailure();
+        const resumed = await resume(how);
+        expect(await offered()).toEqual([resumed]);
+        // IDs the CLI read before can't slip in, alone or beside it.
+        await expect(start(queued[0]!)).rejects.toThrow(errors.USER_MESSAGES_NOT_PENDING);
+        await expect(start(resumed, queued[0]!)).rejects.toThrow(errors.USER_MESSAGES_NOT_PENDING);
+
+        await complete(await start(resumed));
+        expect(await thread()).toMatchObject({ status: "pending", processingState: "claimed" });
+        expect(await offered()).toEqual(queued);
+      });
+
+      test.each(["Continue", "Retry"] as const)("%s that fails again holds the queue again", async (how) => {
+        const { resume, start, fail, offered, thread, asUser, chat, queued } = await setupHeldFailure();
+        await fail(await start(await resume(how)));
+        expect(await thread()).toMatchObject({ status: "failed", queueHeldAt: expect.any(Number) });
+        expect(await offered()).toEqual([]);
+
+        await asUser.mutation(api.cli.threads.runControl.releaseQueueHold, { threadId: chat._id });
+        expect(await offered()).toEqual(queued);
+      });
+
+      test.each(["Continue", "Retry"] as const)("Stop before the CLI picks up %s ends only that, and holds the queue again", async (how) => {
+        const { resume, asUser, chat, queued, message, thread } = await setupHeldFailure();
+        const resumed = await resume(how);
+        await asUser.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: chat._id });
+
+        expect((await message(resumed))?.processedAt).toEqual(expect.any(Number));
+        expect((await Promise.all(queued.map(message))).map((row) => row?.processedAt)).toEqual([undefined, undefined]);
+        expect(await thread()).toMatchObject({ status: "failed", hasPendingUserMessages: true, queueHeldAt: expect.any(Number) });
+      });
+
+      test("an edited continuation still runs alone, and is no longer the last message once the queue ran", async () => {
+        const { resume, asUser, offered, start, complete, queued } = await setupHeldFailure();
+        const resumed = await resume("Continue");
+        const edit = (messageId: Id<"cliMessages">) => asUser.mutation(api.cli.messages.editLastResend, { messageId, content: "continue, but skip the docs" });
+        await edit(resumed);
+        expect(await offered()).toEqual([resumed]);
+
+        await complete(await start(resumed));
+        await complete(await start(...queued));
+        // Sent before the continuation, but answered after it.
+        await expect(edit(resumed)).rejects.toThrow(errors.EDIT_LAST_NOT_LAST_USER_MESSAGE);
+        await edit(queued[1]!);
       });
     });
   });

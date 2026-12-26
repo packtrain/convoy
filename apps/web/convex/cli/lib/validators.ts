@@ -12,13 +12,29 @@ import {
   cliThreadAggregateStatusValidator,
   cliCatalogModelValidator,
   cliThreadContextWindowValidator,
+  cliEffortValidator,
+  cliModelValidator,
+  cliMessageContextValidator,
+  cliMessageAttachmentMetadataValidator,
+  cliMessageArtifactValidator,
+  cliMessageThreadSenderValidator,
+  cliRunFailureReasonValidator,
+  cliRunDiffSummaryPreviewValidator,
+  cliScriptRequestValidator,
+  cliScriptResultValidator,
   configuredPathOf,
   folderRepos,
   isConfiguredPath,
   isWorktreeParent,
   relativePathInside,
+  type CliMessageAttachmentMetadata,
+  type CliRunDiffRepo,
+  type CliRunDiffRepoPreview,
+  type CliRunDiffSummary,
+  type CliRunDiffSummaryPreview,
   type CliThreadContextWindow,
 } from "../../lib/contracts/validators";
+import { taskSummaryValidator, type TaskSummary } from "../../lib/contracts/taskSummaries";
 import { resolvePathInfo } from "./paths";
 import { attachedIssueValidator, attachedPullRequestValidator } from "../../lib/contracts/github";
 import { isThreadDone } from "./watchStatus";
@@ -348,4 +364,135 @@ export type ServiceRun = Infer<typeof serviceRunValidator>;
 export function toServiceRun(message: Doc<"cliMessages">): ServiceRun {
   return { messageId: message._id, threadId: message.threadId, runId: message.runId,
     status: message.status, createdAt: message.createdAt, updatedAt: message.updatedAt };
+}
+
+const DIFF_SUMMARY_PREVIEW_FILES = 5;
+
+function toRepoPreview(repo: CliRunDiffRepo, files: CliRunDiffSummary["files"]): CliRunDiffRepoPreview {
+  const own = files.filter((file) => file.repo === repo.path);
+  return {
+    ...repo,
+    fileCount: own.length,
+    additions: own.reduce((sum, file) => sum + file.additions, 0),
+    deletions: own.reduce((sum, file) => sum + file.deletions, 0),
+  };
+}
+
+function toDiffSummaryPreview(summary: CliRunDiffSummary): CliRunDiffSummaryPreview {
+  let additions = 0;
+  let deletions = 0;
+  for (const file of summary.files) {
+    additions += file.additions;
+    deletions += file.deletions;
+  }
+  return {
+    preRef: summary.preRef,
+    postRef: summary.postRef,
+    files: summary.files.slice(0, DIFF_SUMMARY_PREVIEW_FILES),
+    fileCount: summary.files.length,
+    additions,
+    deletions,
+    ...(summary.truncated !== undefined ? { truncated: summary.truncated } : {}),
+    ...(summary.repos ? { repos: summary.repos.map((repo) => toRepoPreview(repo, summary.files)) } : {}),
+  };
+}
+
+export const cliMessageEnvelopeValidator = v.object({
+  _id: v.id("cliMessages"),
+  threadId: v.id("cliThreads"),
+  role: v.union(v.literal("user"), v.literal("assistant")),
+  profileId: v.id("cliProfiles"),
+  cliType: cliTypeValidator,
+  cliMode: v.optional(v.string()),
+  cliModel: v.optional(cliModelValidator),
+  resolvedCliModel: v.optional(v.string()),
+  cliEffort: v.optional(cliEffortValidator),
+  cliVersion: v.optional(v.string()),
+  cliContext: v.optional(cliMessageContextValidator),
+  task: v.optional(taskSummaryValidator),
+  pullRequest: v.optional(attachedPullRequestValidator),
+  issue: v.optional(attachedIssueValidator),
+  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
+  // Metadata only — signed URLs resolve lazily (OS-1600).
+  attachments: v.array(cliMessageAttachmentMetadataValidator),
+  status: cliMessageStatusValidator,
+  claimedBySessionId: v.optional(v.id("cliSessions")),
+  claimedAt: v.optional(v.number()),
+  processedAt: v.optional(v.number()),
+  processedBySessionId: v.optional(v.id("cliSessions")),
+  runId: v.optional(v.string()),
+  steerRequestedAt: v.optional(v.number()),
+  steeredAt: v.optional(v.number()),
+  runtimeCommand: v.optional(v.boolean()),
+  queueFirst: v.optional(v.boolean()),
+  scriptRequest: v.optional(cliScriptRequestValidator),
+  scriptResult: v.optional(cliScriptResultValidator),
+  sentBy: v.optional(cliMessageSentByValidator),
+  stoppedBy: v.optional(cliMessageThreadSenderValidator),
+  errorMessage: v.optional(v.string()),
+  failureReason: v.optional(cliRunFailureReasonValidator),
+  errorDiagnostics: v.optional(v.string()),
+  // Compact preview — the full file list loads on demand (OS-1600).
+  diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
+  chunkCount: v.number(),
+  hasLegacyContent: v.boolean(),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+
+export type CliMessageEnvelope = Infer<typeof cliMessageEnvelopeValidator>;
+
+/** Slim message projection for transcript views: metadata only, no attachment URLs or full diff file list (OS-1600). */
+export function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary): CliMessageEnvelope {
+  const attachments = (msg.attachments ?? []).map((attachment): CliMessageAttachmentMetadata => ({
+    storageId: attachment.storageId,
+    fileName: attachment.fileName,
+    fileSize: attachment.fileSize,
+    contentType: attachment.contentType,
+    uploadedAt: attachment.uploadedAt,
+    dimensions: attachment.dimensions,
+    display: attachment.display,
+    caption: attachment.caption,
+    annotation: attachment.annotation,
+  }));
+  return {
+    _id: msg._id,
+    threadId: msg.threadId,
+    role: msg.role,
+    profileId: msg.profileId,
+    cliType: msg.cliType,
+    cliMode: msg.cliMode,
+    cliModel: msg.cliModel,
+    resolvedCliModel: msg.role === "assistant" ? msg.codexModelState?.model : undefined,
+    cliEffort: msg.cliEffort,
+    cliVersion: msg.cliVersion,
+    cliContext: msg.cliContext,
+    ...(task ? { task } : {}),
+    ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
+    ...(msg.issue ? { issue: msg.issue } : {}),
+    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
+    attachments,
+    status: msg.status,
+    claimedBySessionId: msg.claimedBySessionId,
+    claimedAt: msg.claimedAt,
+    processedAt: msg.processedAt,
+    processedBySessionId: msg.processedBySessionId,
+    runId: msg.runId,
+    steerRequestedAt: msg.steerRequestedAt,
+    steeredAt: msg.steeredAt,
+    runtimeCommand: msg.runtimeCommand,
+    queueFirst: msg.queueFirst,
+    scriptRequest: msg.scriptRequest,
+    scriptResult: msg.scriptResult,
+    sentBy: msg.sentBy,
+    stoppedBy: msg.stoppedBy,
+    errorMessage: msg.errorMessage,
+    failureReason: msg.failureReason,
+    errorDiagnostics: msg.errorDiagnostics,
+    diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
+    chunkCount: msg.nextChunkOrder ?? 0,
+    hasLegacyContent: msg.content.length > 0,
+    createdAt: msg.createdAt,
+    updatedAt: msg.updatedAt,
+  };
 }

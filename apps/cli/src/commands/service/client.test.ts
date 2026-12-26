@@ -1,10 +1,32 @@
-import { createServer } from "node:net";
+import { createServer, Socket } from "node:net";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
-import { serviceRequest } from "./client.js";
+import { expect, it, vi } from "vitest";
+import { openPipe, serviceRequest } from "./client.js";
+import { ServiceUnavailableError } from "./errors.js";
 import { testEndpoint, testSocketPath } from "../../__tests__/test-helpers.js";
+
+const busy = vi.hoisted(() => ({ pipe: undefined as string | undefined }));
+vi.mock("./paths.js", async original => {
+  const actual = await original<typeof import("./paths.js")>();
+  return { ...actual, readPipeEndpoint: (record: string) => busy.pipe ? { pipe: busy.pipe, key: "0".repeat(64) } : actual.readPipeEndpoint(record) };
+});
+vi.mock("node:net", async original => {
+  const actual = await original<typeof import("node:net")>();
+  return { ...actual, connect: (...args: Parameters<typeof actual.connect>) => busy.pipe ? new Socket() : actual.connect(...args) };
+});
+
+it("never takes a busy pipe for a stopped service (OS-2981)", async () => {
+  busy.pipe = "pipe"; vi.useFakeTimers();
+  try {
+    const opened = openPipe("record").catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(10_000);
+    const error = await opened;
+    expect(error).not.toBeInstanceOf(ServiceUnavailableError);
+    expect((error as Error).message).toBe("The service didn't answer within 10 seconds.");
+  } finally { busy.pipe = undefined; vi.useRealTimers(); }
+});
 
 it("aborts a pending hello and releases its transport", async () => {
   const { Duplex } = await import("node:stream");

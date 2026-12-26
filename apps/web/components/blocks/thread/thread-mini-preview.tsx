@@ -9,6 +9,7 @@ import { ThreadView } from "@/components/blocks/thread/thread-view/thread-view";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
 import { useCliMessages } from "@/lib/threads/hooks/use-cli-messages";
 import { useCliThread } from "@/lib/threads/hooks/use-cli-thread";
+import { isQueueInStrip } from "@/lib/threads/message-rows";
 import { threadCanWrite, threadIsReadOnly } from "@/lib/threads/sharing";
 
 interface ThreadMiniPreviewProps {
@@ -25,6 +26,7 @@ function ThreadMiniPreviewContent({
   const { thread, isLoading } = useCliThread(String(threadId));
   const cliMessages = useCliMessages(threadId, {
     canWrite: threadCanWrite(thread),
+    queueInStrip: isQueueInStrip(thread),
   });
   const project = useQuery(api.projects.core.getById, thread ? { id: thread.projectId } : "skip");
 

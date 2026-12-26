@@ -45,6 +45,7 @@ interface UseThreadDetailMessageActionsArgs {
   activeCliModel?: CliModel;
   activeCliEffort?: string;
   envelopes: UseCliMessagesResult["envelopes"];
+  queueInStrip: boolean;
   sendMessage: UseCliMessagesResult["sendMessage"];
   retryMessage: UseCliMessagesResult["retryMessage"];
   steerMessage: UseCliMessagesResult["steerMessage"];
@@ -75,6 +76,7 @@ export function useThreadDetailMessageActions({
   activeCliModel,
   activeCliEffort,
   envelopes,
+  queueInStrip,
   sendMessage,
   retryMessage,
   steerMessage,
@@ -102,7 +104,7 @@ export function useThreadDetailMessageActions({
       return;
     }
 
-    const latestMessageId = findLatestRowMessage(envelopes)?._id;
+    const latestMessageId = findLatestRowMessage(envelopes, queueInStrip)?._id;
     const continuingMessageStillExists = envelopes.some(
       (message) => message._id === continuingFailedMessageId
     );
@@ -110,7 +112,7 @@ export function useThreadDetailMessageActions({
     if (!continuingMessageStillExists || latestMessageId !== continuingFailedMessageId) {
       setContinuingFailedMessageId(null);
     }
-  }, [continuingFailedMessageId, envelopes]);
+  }, [continuingFailedMessageId, envelopes, queueInStrip]);
 
   const handleSubmit = useCallback(
     async (message: SubmitThreadDetailMessageArgs) => {
@@ -252,6 +254,7 @@ export function useThreadDetailMessageActions({
       try {
         await sendMessage(threadId, {
           content: onKey ? CONTINUATION_CONTENT : "continue",
+          queueFirst: true,
           cliMode: activeMode,
           cliModel: onKey ? onKey.cliModel : activeCliModel,
           cliEffort: onKey ? onKey.cliEffort : activeCliEffort,

@@ -104,3 +104,13 @@ textarea {
     @apply font-sans;
   }
 }
+@source "../../web/components/custom/landscape.tsx";
+@source "../../web/components/custom/desktop-onboarding.tsx";
+@source "../../web/components/icons/opencode.tsx";
+@source "../../web/components/ui/{button,input,switch,select,dropdown-menu,middle-truncate}.tsx";
+
+.desktop-setup {
+  --primary: oklch(0.85 0 0);
+  --success: #05df72;
+  --radius: 0.625rem;
+}

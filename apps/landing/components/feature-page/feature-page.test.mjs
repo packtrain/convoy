@@ -762,9 +762,10 @@ test('Watch Tower page: the team view, your own queue, three steps, batch close-
     const stageCaption = await page.getByRole('heading', { name: 'Know who to nudge' }).boundingBox();
     assert.ok(failed.y + failed.height < stageCaption.y - 64, 'the blocked sections end well above the caption; Needs review fades out');
 
-    // Your own Watch Tower spans projects, and the toast quotes the question.
+    // Only mine stays in the project, as the sidebar's Watch Tower does, and the toast quotes the question.
     const mine = sections.nth(1).locator('[inert]').first();
-    for (const project of ['Documentation', 'Website', 'Northstar']) assert.ok(await mine.getByText(project, { exact: true }).count() > 0, `a ${project} row`);
+    assert.deepEqual([...new Set(await mocks.locator('[data-project]').allTextContents())], ['Northstar'], 'every row is in one project');
+    assert.ok(!/every project|across projects/.test(text), 'the copy claims one project');
     assert.equal(await mine.getByText('is waiting for your input', { exact: true }).count(), 1);
     assert.ok((await mine.innerText()).includes('Should a delivery stop retrying after five attempts'), 'the toast quotes the question');
 

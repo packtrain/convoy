@@ -81,6 +81,7 @@ fundamentally different ways:
 | Claude Code | `TaskCreate` **result**, `TaskUpdate` **call**, `TaskList` result | patch / patch / snapshot | exact |
 | Codex (app-server) | `turn/plan/updated` notification | snapshot | exact (`inProgress`) |
 | Codex (exec) | `item.*` × `todo_list` (`items[].text` / `completed`) | snapshot | not reported — never guessed |
+| GitHub Copilot (ACP) | `session/update` × `plan` (`entries[].content` / `status`) | snapshot | exact (`in_progress`). Copilot 1.0.129 sends none ([cli-acp-runtime.md](cli-acp-runtime.md#plans)) |
 
 Claude uses **either** `TodoWrite` or the task tools depending on version and
 configuration, so both must stay supported.

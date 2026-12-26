@@ -3,6 +3,9 @@
 How a supervisor (the desktop app, or any process manager) runs and observes
 `convoy connect`. See `docs/specs/desktop-app.md` for the consumer side.
 
+A v1 `memory` event carries `pressure` as `warning`, `critical` or null on
+recovery. It leaves the worker's connection status unchanged.
+
 ## Invocation
 
 ```bash
@@ -170,6 +173,9 @@ exit code are authoritative.
 
 ## Implementation
 
+- Desktop consumer: `apps/desktop/src-tauri/src/events.rs`. It sends stdout to a
+  file and follows it, so a connection survives a Desktop crash
+  ([desktop-app.md](desktop-app.md#runner-events)).
 - Emitter: `apps/cli/src/lib/connect-events.ts` — module-level singleton;
   no-op unless `--json` enabled, so non-connect code paths and tests are
   unaffected.

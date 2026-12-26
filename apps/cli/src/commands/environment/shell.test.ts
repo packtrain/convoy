@@ -30,7 +30,8 @@ it("cancels a running Docker shell and waits for close", async () => {
   finally { child.emit("close", 1); await rejection; }
 });
 
-it("rereads the environment after its lock and preserves the confirmed project identity", async () => {
+// Managed environment records are POSIX state; Windows refuses managed Docker.
+it.skipIf(process.platform === "win32")("rereads the environment after its lock and preserves the confirmed project identity", async () => {
   const { mkdtempSync, mkdirSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");

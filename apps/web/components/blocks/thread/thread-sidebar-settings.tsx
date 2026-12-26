@@ -49,9 +49,11 @@ interface ThreadSidebarSettingsProps {
   sortBy: ThreadSortBy;
   compactLayout: boolean;
   groupDone: boolean;
+  showOfflineClis: boolean;
   onSortByChange: (sortBy: ThreadSortBy) => void;
   onCompactLayoutChange: (compact: boolean) => void;
   onGroupDoneChange: (group: boolean) => void;
+  onShowOfflineClisChange: (show: boolean) => void;
   /**
    * Enables the "Select multiple" entry (OS-1249). Only the desktop sidebar
    * provides it; the shared mobile panel omits it so mobile has no multiselect.
@@ -70,15 +72,18 @@ export function ThreadSidebarSettings({
   sortBy,
   compactLayout,
   groupDone,
+  showOfflineClis,
   onSortByChange,
   onCompactLayoutChange,
   onGroupDoneChange,
+  onShowOfflineClisChange,
   onEnableMultiSelect,
   onOpenView,
   onHideList,
 }: ThreadSidebarSettingsProps) {
   const compactLayoutId = useId();
   const groupDoneId = useId();
+  const showOfflineClisId = useId();
   // Controlled so a pick closes the mobile drawer, which never closes itself (OS-3110).
   const [open, setOpen] = useState(false);
   const pick = (action: () => void) => () => {
@@ -125,6 +130,15 @@ export function ThreadSidebarSettings({
           size="sm"
           checked={groupDone}
           onCheckedChange={onGroupDoneChange}
+        />
+      </div>
+      <div className="flex items-center justify-between px-2 py-1.5 text-sm max-md:px-3 max-md:py-2.5">
+        <label htmlFor={showOfflineClisId} className="cursor-pointer">Show offline CLIs</label>
+        <Switch
+          id={showOfflineClisId}
+          size="sm"
+          checked={showOfflineClis}
+          onCheckedChange={onShowOfflineClisChange}
         />
       </div>
       <SheetMenuSeparator />

@@ -38,7 +38,6 @@ export type {
 export { useRouteParams } from "./use-route-params";
 export { useUnsavedChangesGuard } from "./use-unsaved-changes-guard";
 export {
-  buildProjectHref,
   buildProjectRouteTarget,
   BOARD_GROUP_BY_OPTIONS,
   DEFAULT_BOARD_GROUP_BY,

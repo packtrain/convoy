@@ -1,10 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ProjectsSection } from "./projects-section";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const useMutationMock = vi.hoisted(() => vi.fn());
@@ -250,18 +249,9 @@ describe("ProjectsSection", () => {
 
     renderSection();
 
-    expect(screen.getByText("No projects yet")).toBeDefined();
-    expect(screen.getByRole("button", { name: /create project/i })).toBeDefined();
-  });
-
-  test("the empty state is the shared unframed pattern, centered in the section", () => {
-    mockQueries({ role: "owner", projects: [] });
-
-    renderSection();
-
-    const section = screen.getByTestId("organization-projects-section");
-    const empty = expectEmptyState("No projects yet", { boundary: section, action: { role: "button", name: /create project/i } });
-    expectVerticallyCentered(empty, section);
+const panel = screen.getByRole("region", { name: "No projects yet" });
+    const action = within(panel).getByRole("button", { name: "Create project" });
+    expect(action.getAttribute("data-variant")).toBe("default");
   });
 
   test("tells a plain member they cannot manage projects", () => {

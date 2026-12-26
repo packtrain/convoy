@@ -141,12 +141,19 @@ fn run_captured(
     timeout: Duration,
     keep_tail: bool,
 ) -> std::io::Result<Output> {
+    capture(command, timeout, keep_tail, None)
+}
+
+pub fn capture(command: &mut Command, timeout: Duration, keep_tail: bool, input: Option<Vec<u8>>) -> std::io::Result<Output> {
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .process_group(0)
         .spawn()?;
+    if let (Some(mut stdin), Some(bytes)) = (child.stdin.take(), input) {
+        std::thread::spawn(move || { let _ = std::io::Write::write_all(&mut stdin, &bytes); });
+    }
     let mut stdout = child.stdout.take().unwrap();
     let mut stderr = child.stderr.take().unwrap();
     let mut pipes = [stdout.as_raw_fd(), stderr.as_raw_fd()].map(|fd| libc::pollfd {
@@ -209,7 +216,7 @@ fn run_captured(
     })
 }
 
-// Unlike tails_a_large_log_without_reading_it_all, a pipe must keep draining after the cap.
+// A pipe must keep draining after the cap.
 #[test]
 fn installer_retains_only_a_bounded_tail() {
     let mut command = Command::new("/bin/sh");

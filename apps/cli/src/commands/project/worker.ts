@@ -1,3 +1,5 @@
+import { exitAfterFlush } from "../../lib/connect-events.js";
+import { getCliVersion } from "../../lib/version.js";
 import { extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Readable } from "node:stream";
@@ -14,6 +16,8 @@ import { projectIdentity, requireProjectScope, requireVisibleProject, workerConf
 
 export async function runProjectWorker(inputStream: Readable = process.stdin): Promise<void> {
   const shutdown = new AbortController();
+  const drain = new AbortController();
+  const control = (chunk: Buffer) => { if (chunk.includes("D")) drain.abort(); };
   const onEnd = () => shutdown.abort();
   inputStream.once("end", onEnd);
   inputStream.once("error", onEnd);
@@ -29,6 +33,9 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
           const newline = buffer.indexOf(10);
           if (newline < 0) return;
           cleanup();
+          // The drain byte can arrive in the same read as the configuration.
+          control(buffer.subarray(newline + 1));
+          inputStream.on("data", control);
           resolve(buffer.subarray(0, newline).toString("utf8"));
         };
         const cleanup = () => {
@@ -44,7 +51,8 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
     } catch {
       throw new Error("Invalid isolated worker configuration. Reinstall matching CLI and launcher versions.");
     }
-    if (shutdown.signal.aborted) return;
+    if (config.jsonEvents) process.stdout.write(JSON.stringify({ v: 1, event: "worker-ready", version: getCliVersion() }) + "\n");
+    if (shutdown.signal.aborted || drain.signal.aborted) return;
     // A shared worker runs as this account, so there is no Linux boundary to match. Spec: docs/specs/cli-shared-environments.md#execution
     const shared = config.mode === "shared";
     if (process.getuid?.() === 0 || (!shared && config.projectIdentity !== process.env.CONVOY_PROJECT_IDENTITY) ||
@@ -53,13 +61,19 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
     }
     try {
       const client = createConvexClient({ url: config.convexUrl, apiKey: config.apiKey });
+      const canceled = new Promise<undefined>(resolve => drain.signal.addEventListener("abort", () => resolve(undefined), { once: true }));
       try {
-        (shared ? requireVisibleProject : requireProjectScope)(await client.query(api.apiKeys.core.currentScope, {}), config.organizationId, config.projectId);
-      } finally { await client.close(); }
+        const scope = await Promise.race([client.query(api.apiKeys.core.currentScope, {}), canceled]);
+        if (drain.signal.aborted) return;
+        (shared ? requireVisibleProject : requireProjectScope)(scope, config.organizationId, config.projectId);
+      } finally {
+        // An offline WebSocket can stall close too. No session exists at this point.
+        await Promise.race([client.close(), canceled]);
+      }
     } catch {
       throw new Error("Project scope verification failed. Check the project-scoped API key and backend currentScope query.");
     }
-    if (shutdown.signal.aborted) return;
+    if (shutdown.signal.aborted || drain.signal.aborted) return;
     if (!shared) {
       try {
         setProfile(config.profileKey, {
@@ -75,6 +89,7 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
       const { mode: _mode, executionIdentity, ...rest } = config;
       await runConnect({
         ...connectAuth(rest), ...(executionIdentity && { team: true }), ...(executionIdentity?.kind === "project" && { projectRun: true }), cliEntry: CLI_ENTRY,
+        drainSignal: drain.signal, onDrained: onEnd,
         nonInteractive: true, shutdownSignal: shutdown.signal, ...(shared ? { leaseHolder: "service" as const } : {}),
       });
     } catch {
@@ -83,11 +98,12 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
   } finally {
     inputStream.off("end", onEnd);
     inputStream.off("error", onEnd);
+    inputStream.off("data", control);
     inputStream.pause();
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) runProjectWorker().catch((error: unknown) => {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) runProjectWorker().then(() => exitAfterFlush(0), (error: unknown) => {
   console.error(error instanceof Error ? error.message : "Isolated worker failed.");
   process.stdin.destroy();
   process.exitCode = 1;

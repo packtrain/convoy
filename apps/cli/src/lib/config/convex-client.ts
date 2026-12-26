@@ -64,7 +64,8 @@ export function redactSecrets<T>(value: T, secrets: readonly string[]): T {
  */
 export function createConvexClient(options: ConvexClientOptions) {
   const { scrub, scrubError } = redactor(options.apiKey);
-  const secrets = (options.secrets ?? []).filter((secret): secret is string => !!secret);
+  // Its own key too: an MCP bearer is that key, and a tool row can echo it (OS-3220).
+  const secrets = [...(options.secrets ?? []), options.apiKey].filter((secret): secret is string => !!secret);
   const print =
     (level: "log" | "warn" | "error") =>
     (...args: unknown[]) =>

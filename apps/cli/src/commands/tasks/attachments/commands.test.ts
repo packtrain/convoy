@@ -259,7 +259,7 @@ describe("task attachment commands", () => {
     await Reflect.get(downloadTaskAttachmentCommand, "_actionHandler").call(downloadTaskAttachmentCommand, ["task_1", "attachment_1"]);
 
     expect(fetch).toHaveBeenCalledWith("https://files.example/note.txt");
-    expect(writeFileMock).toHaveBeenCalledWith("/tmp/note.txt", expect.any(Buffer), { flag: "wx" });
+    expect(writeFileMock).toHaveBeenCalledWith(path.resolve("/tmp/note.txt"), expect.any(Buffer), { flag: "wx" });
   });
 
   it("downloads to a safe basename in the current directory by default", async () => {

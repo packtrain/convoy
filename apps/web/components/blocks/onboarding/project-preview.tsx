@@ -2,14 +2,15 @@ import {
   Bell,
   BotMessageSquare,
   ChevronsUpDown,
+  FileText,
   Github,
   GitPullRequest,
-  Hash,
-  Keyboard,
   PanelLeft,
   Plus,
   Settings,
   TowerControl,
+  UserPlus,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { ProjectHeader } from "@/components/blocks/project/project-header";
@@ -27,10 +28,6 @@ import {
   SidebarHeader,
   SidebarMenu,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
-  SidebarSeparator,
 } from "@/components/ui/sidebar";
 import type { Id } from "@/convex/_generated/dataModel";
 import { DEFAULT_COLOR_PALETTE } from "@/lib/colors/palette";
@@ -41,6 +38,7 @@ import { resolveTaskTypeSummary } from "@/lib/tasks/task-types";
 import { buildTaskTree, flattenTree } from "@/lib/tasks/tree";
 import type { Task } from "@/lib/tasks/types";
 import { CONFIGURABLE_TASK_TABLE_COLUMNS } from "@/lib/tasks/task-table-columns";
+import { cn } from "@/lib/utils";
 
 type SampleTask = { number: number; name: string; type: string; status: Status };
 
@@ -63,22 +61,39 @@ const sampleLists = [
   { type: "list", name: "Launch", color: green },
 ] as const;
 
-const projectLinks: [LucideIcon, string][] = [
-  [BotMessageSquare, "Threads"],
+const pageLinks: [LucideIcon, string][] = [
+  [Plus, "Add task"],
   [TowerControl, "Watch Tower"],
+  [BotMessageSquare, "Threads"],
+  [FileText, "Artifacts"],
+];
+const developerLinks: [LucideIcon, string][] = [
   [GitPullRequest, "Pull Requests"],
   [Github, "Issues"],
 ];
+const footerLinks: [LucideIcon, string][] = [
+  [Bell, "Notifications"],
+  [Zap, "Automations"],
+  [UserPlus, "Invite members"],
+  [Settings, "Settings"],
+];
 
-// Mirrors the sub-item classes in components/blocks/sidebar/nav-projects.tsx.
-const subItemButtonClass =
-  "relative w-full bg-transparent hover:bg-transparent data-active:bg-transparent data-active:font-semibold data-active:text-sidebar-foreground";
-const activeRuleClass =
-  "before:absolute before:-left-2.75 before:top-1 before:bottom-1 before:w-0.5 before:bg-sidebar-foreground/50 before:content-['']";
+function PreviewLinks({ links }: { links: [LucideIcon, string][] }) {
+  return (
+    <SidebarMenu>
+      {links.map(([Icon, label]) => (
+        <SidebarMenuItem key={label} className="flex h-8 items-center gap-2 px-2">
+          <Icon />
+          {label}
+        </SidebarMenuItem>
+      ))}
+    </SidebarMenu>
+  );
+}
 
-type PreviewProps = { organization: string; project: string; prefix: string };
+type PreviewProps = { project: string; prefix: string };
 
-function PreviewSidebar({ organization, project }: Omit<PreviewProps, "prefix">) {
+function PreviewSidebar({ project }: Pick<PreviewProps, "project">) {
   return (
     <aside className="flex w-64 shrink-0 flex-col border-r bg-sidebar text-sm text-sidebar-foreground [&_svg:not([role=img])]:size-4">
       <SidebarHeader className="py-3.5">
@@ -89,75 +104,38 @@ function PreviewSidebar({ organization, project }: Omit<PreviewProps, "prefix">)
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
-          <SidebarMenu className="[&>li]:flex [&>li]:h-8 [&>li]:items-center [&>li]:gap-2 [&>li]:px-2">
-            <SidebarMenuItem className="font-medium">
-              <Plus />
-              Add task
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <TowerControl />
-              Watch Tower
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <Bell />
-              Notifications
-            </SidebarMenuItem>
-          </SidebarMenu>
+          <PreviewLinks links={pageLinks} />
+        </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupLabel>Developer</SidebarGroupLabel>
+          <PreviewLinks links={developerLinks} />
         </SidebarGroup>
         <SidebarGroup>
           <SidebarGroupLabel className="justify-between">
-            Projects
+            Lists
             <Plus />
           </SidebarGroupLabel>
           <SidebarMenu>
-            <SidebarMenuItem className="flex h-8 items-center gap-2 rounded-md bg-sidebar-accent px-2">
-              <Hash strokeWidth={1} className="shrink-0 text-blue-500" />
-              <span className="truncate">{project}</span>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuSub className="mt-1 mr-1 ml-3.5 pr-0">
-                {projectLinks.map(([Icon, label]) => (
-                  <SidebarMenuSubItem key={label}>
-                    <SidebarMenuSubButton asChild className={subItemButtonClass}>
-                      <span>
-                        <Icon className="!size-3.5 shrink-0 text-muted-foreground" />
-                        {label}
-                      </span>
-                    </SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                ))}
-                {sampleLists.map((list, index) => (
-                  <SidebarMenuSubItem key={list.name} className={index === 0 ? activeRuleClass : undefined}>
-                    <SidebarMenuSubButton asChild isActive={index === 0} className={subItemButtonClass}>
-                      <span>
-                        <TaskListIdentity list={list} size="compact" />
-                      </span>
-                    </SidebarMenuSubButton>
-                  </SidebarMenuSubItem>
-                ))}
-              </SidebarMenuSub>
-            </SidebarMenuItem>
+            {sampleLists.map((list, index) => (
+              <SidebarMenuItem
+                key={list.name}
+                className={cn("flex h-8 items-center gap-2 rounded-md px-2", index === 0 && "bg-sidebar-accent font-medium")}
+              >
+                <TaskListIdentity list={list} size="compact" />
+              </SidebarMenuItem>
+            ))}
           </SidebarMenu>
         </SidebarGroup>
       </SidebarContent>
       <SidebarFooter>
-        <div className="flex h-7 items-center gap-2 px-2 text-xs">
-          <Settings />
-          Organization settings
-        </div>
-        {/* Same inset as the real footer in app-sidebar.tsx. */}
-        <SidebarSeparator className="my-0" style={{ width: "calc(100% - 1rem)" }} />
-        <div className="flex h-7 items-center gap-2 px-2 text-xs">
-          <Keyboard />
-          Keyboard shortcuts
-        </div>
+        <PreviewLinks links={footerLinks} />
         <div className="flex h-12 items-center gap-2 p-2">
           <Avatar className="size-8 rounded-lg">
             <AvatarFallback className="rounded-lg text-xs">AM</AvatarFallback>
           </Avatar>
           <div className="grid min-w-0 flex-1 leading-tight">
-            <span className="font-medium">Alex Morgan</span>
-            <span className="truncate text-xs text-muted-foreground">{organization}</span>
+            <span className="truncate font-medium">Alex Morgan</span>
+            <span className="truncate text-xs text-muted-foreground">{project}</span>
           </div>
           <ChevronsUpDown />
         </div>
@@ -206,7 +184,7 @@ function sampleTaskRows(prefix: string) {
   return { tree, rows: flattenTree(tree, emptySet, false) };
 }
 
-export default function ProjectPreview({ organization, project, prefix }: PreviewProps) {
+export default function ProjectPreview({ project, prefix }: PreviewProps) {
   const { tree, rows } = sampleTaskRows(prefix);
   return (
     <section className="hidden min-h-[650px] min-w-0 flex-col overflow-hidden border-l border-border/50 bg-black/[0.01] dark:bg-black/10 pt-[clamp(40px,8vh,70px)] pl-12 lg:flex">
@@ -221,7 +199,7 @@ export default function ProjectPreview({ organization, project, prefix }: Previe
           inert
           className="absolute inset-0 flex overflow-hidden rounded-tl-xl border-t border-l bg-background shadow-xl [zoom:0.7] xl:[zoom:0.85] [&_[data-slot=table]]:min-w-0 [&_[data-slot=table-head]:last-child]:hidden [&_[data-column-id=agentWork]]:hidden"
         >
-          <PreviewSidebar organization={organization} project={project} />
+          <PreviewSidebar project={project} />
           {/* The preview has no project, so header controls render disabled; show them at full strength. */}
           <div className="flex min-w-0 flex-1 flex-col [&>header]:min-w-[900px] [&_button:disabled]:opacity-100">
             <ProjectHeader

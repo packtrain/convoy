@@ -23,6 +23,8 @@ vi.mock("node:fs", async (importOriginal) => {
   };
 });
 
+/** Windows has no mode bits; the profile's own ACL covers the file there. */
+const posix = process.platform !== "win32";
 let tmpDir: string;
 
 beforeEach(() => {
@@ -349,7 +351,7 @@ describe("antigravityDriver", () => {
       headers: { Authorization: "Bearer sk_user_test" },
       serverUrl: mcpUrl,
     });
-    expect(fs.statSync(configPath()).mode & 0o777).toBe(0o600);
+    if (posix) expect(fs.statSync(configPath()).mode & 0o777).toBe(0o600);
     expect(fs.existsSync(path.join(tmpDir, "repo"))).toBe(false);
     expect(logs.join("\n")).toContain(configPath());
     expect(logs.join("\n")).toContain("per user");
@@ -369,10 +371,10 @@ describe("antigravityDriver", () => {
 
     expect(readConfig().mcpServers.convoy).toBeDefined();
     // The key must not stay readable by others in agy's 0644 file.
-    expect(fs.statSync(configPath()).mode & 0o777).toBe(0o600);
+    if (posix) expect(fs.statSync(configPath()).mode & 0o777).toBe(0o600);
   });
 
-  it.each([
+  it.skipIf(!posix).each([
     ["agy's existing 0644 file", true],
     ["a new file", false],
   ])("never writes the key while %s is readable by others", async (_name, existing) => {

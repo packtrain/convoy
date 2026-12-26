@@ -27,7 +27,7 @@ import { captureRunBaseline, captureRunChanges, commitAuthorEnv, createWorktree,
 import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
-import { emitConnectEvent } from "../../lib/connect-events.js";
+import { emitConnectEvent, memoryMessage, type MemoryPressure } from "../../lib/connect-events.js";
 import { killThreadProcesses, oomKills } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
@@ -64,12 +64,13 @@ export interface MessageHandler {
   isProcessing(): boolean;
   /** Run `fn` while none of these threads can start (their pickups wait); null, without running it, when one is running or queued. */
   runExclusive<T>(threadIds: string[], fn: () => Promise<T>): Promise<T | null>;
-  /** Cleanup background resources. */
+  /** Stop dispatching and wait for claims and runs without aborting them. */
+  drain(): Promise<void>;
   shutdown(): Promise<void>;
 }
 
 export interface MessageHandlerOptions {
-  underMemoryPressure?: () => boolean;
+  memoryPressureLevel?: () => number;
   attachmentCacheDir?: string;
   attachmentCacheTtlMs?: number;
   attachmentCacheGcIntervalMs?: number;
@@ -87,15 +88,15 @@ export interface MessageHandlerOptions {
   projectRun?: boolean;
 }
 
-function macMemoryPressure(): boolean {
-  if (process.platform !== "darwin") return false;
+function macMemoryPressureLevel(): number {
+  if (process.platform !== "darwin") return 0;
   try {
     const level = execFileSync("/usr/sbin/sysctl", ["-n", "kern.memorystatus_vm_pressure_level"], {
       encoding: "utf8", timeout: 500, maxBuffer: 1024, stdio: ["ignore", "pipe", "ignore"],
     });
-    return Number(level) >= 2;
+    return Number(level);
   } catch {
-    return false;
+    return 0;
   }
 }
 
@@ -239,9 +240,9 @@ export function createMessageHandler(
   const newScriptRunner = options.createScriptRunner ?? createScriptRunner;
   // A team worker's own git identity, back in force when the deployment names no bot (cli-team-environments.md#commits-in-a-space).
   const workerGitIdentity = options.team ? gitIdentityEnv() : undefined;
-  const underMemoryPressure = options.underMemoryPressure ?? macMemoryPressure;
+  const memoryPressureLevel = options.memoryPressureLevel ?? macMemoryPressureLevel;
   let pressureRetry: NodeJS.Timeout | undefined;
-  let pressureReported = false;
+  let pressure: MemoryPressure = null;
   const queue: PendingChat[] = [];
   const queuedChatIds = new Set<string>();
   const activeChatIds = new Set<string>();
@@ -267,6 +268,7 @@ export function createMessageHandler(
   attachmentGcInterval.unref?.();
 
   let shuttingDown = false;
+  let draining = false;
   const idleWaiters: Array<() => void> = [];
 
   function resolveIdleWaitersIfIdle(): void {
@@ -444,7 +446,7 @@ export function createMessageHandler(
     emitConnectEvent({ event: "thread", phase: "claimed", threadId: chat._id as string });
 
     try {
-      while (true) {
+      while (!draining) {
         if (shuttingDown) {
           break;
         }
@@ -457,10 +459,10 @@ export function createMessageHandler(
 
         const queuedMessages = allPendingMessages.filter((message) => !message.contextOnly);
         // Shutdown aborts the runners registered when it starts; one created after this query never hears it (OS-2985).
-        if (queuedMessages.length === 0 || shuttingDown) {
+        if (queuedMessages.length === 0 || draining || shuttingDown) {
           break;
         }
-        if (pressureRetry || underMemoryPressure()) {
+        if (isMemoryCritical()) {
           deferredChats.set(chat._id as string, chat);
           break;
         }
@@ -563,6 +565,8 @@ export function createMessageHandler(
         let unsubscribeClaim: (() => void) | null = null;
         let flushBuffer: ChunkFlushBuffer | null = null;
         const oomKillsBefore = oomKills();
+        // A stopped run's last upload, which teardown does not wait for (OS-3224).
+        let stoppedUpload: Promise<void> | undefined;
         let unsubscribeSteer: (() => void) | null = null;
         // Serializes steer handling; every link catches, so awaiting it never throws.
         let steerChain: Promise<void> = Promise.resolve();
@@ -904,6 +908,8 @@ export function createMessageHandler(
               threadId: chat._id as string,
               threadContext: started.threadContext,
               team: options.team,
+              projectRun: options.projectRun,
+              workflowStep: started.workflowStep,
               continuationId: resume?.continuationId,
               claudeResumeFallbacks: resume?.claudeResumeFallbacks,
               forkTurnId: resume?.forkTurnId,
@@ -1059,6 +1065,8 @@ export function createMessageHandler(
             if (Date.now() - lastHeartbeatAt >= CLAIM_HEARTBEAT_MS) {
               await renewClaim();
               lastHeartbeatAt = Date.now();
+              // Stop may have landed during the renewal; reading on could start new work (OS-3224).
+              if (claimPollError) throw claimPollError;
             }
           }
 
@@ -1128,17 +1136,6 @@ export function createMessageHandler(
           // creates a branch during the run.
           await reportVcsSnapshot();
         } catch (error) {
-          // Prevent a stray buffered flush from landing after the fail
-          // mutation and flipping the message back to "streaming".
-          flushBuffer?.stop();
-
-          let errorMessage = flushBuffer?.failure?.message ?? (error instanceof Error ? error.message : String(error));
-          let diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
-          // Every runner names the signal that ended its runtime in its first clause, before any stderr. Spec: docs/specs/cli-project-isolation.md#memory-cap-cli-02660-os-2679
-          if (/^[^.:]*signal SIGKILL/.test(errorMessage) && oomKills() > oomKillsBefore) {
-            diagnostics ??= errorMessage;
-            errorMessage = OUT_OF_MEMORY;
-          }
           if (flushBuffer?.failure) await execution?.return({}).catch(() => undefined);
 
           // A refused renewal is the server's lease check; the claim query reads no lease (OS-2615).
@@ -1155,11 +1152,28 @@ export function createMessageHandler(
             claimStillActive = true;
           }
 
+          // Save the run's last output (OS-3224). After Stop the runner is not read again: it hands
+          // over what it holds, and the server takes it from this session for a short window.
+          // Teardown below does not wait for that upload.
           if (!claimStillActive) {
+            runRunner.takeUnsent?.().forEach((chunk) => flushBuffer?.enqueue(chunk));
+            stoppedUpload = flushBuffer?.drain().catch(() => undefined);
             claimLost = true;
-            console.log(chalk.dim(`[Stopped] chat ${shortId}: ${errorMessage}`));
+            console.log(chalk.dim(`[Stopped] chat ${shortId}: ${error instanceof Error ? error.message : String(error)}`));
             break;
           }
+          // Then stop the buffer, so no flush lands after `fail`.
+          await flushBuffer?.drain().catch(() => undefined);
+          flushBuffer?.stop();
+          const providerMessage = error instanceof Error ? error.message : String(error);
+          // Every runner names the signal that ended its runtime in its first clause, before any stderr. Spec: docs/specs/cli-project-isolation.md#memory-cap-cli-02660-os-2679
+          const outOfMemory = /^[^.:]*signal SIGKILL/.test(providerMessage) && oomKills() > oomKillsBefore;
+          const reason = outOfMemory ? OUT_OF_MEMORY : providerMessage;
+          const diagnostics = (error instanceof RunnerExecutionError ? error.diagnostics : undefined) ?? (outOfMemory ? providerMessage : undefined);
+          const uploadFailure = flushBuffer?.failure;
+          const errorMessage = uploadFailure && uploadFailure !== error
+            ? `${reason} (the reply's last output was not saved: ${uploadFailure.message})`
+            : reason;
 
           console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}${diagnostics ? ` (${diagnostics})` : ""}`));
           emitConnectEvent({ event: "thread", phase: "failed", threadId: chat._id as string, error: errorMessage });
@@ -1204,7 +1218,7 @@ export function createMessageHandler(
             }
           }
         } finally {
-          flushBuffer?.stop();
+          if (!stoppedUpload) flushBuffer?.stop();
           unsubscribeSteer?.();
           unsubscribeSteer = null;
           await steerChain;
@@ -1231,9 +1245,13 @@ export function createMessageHandler(
             } catch (error) {
               console.warn(chalk.yellow(`[Stop] chat ${shortId} shutdown confirmation failed: ${error instanceof Error ? error.message : String(error)}`));
             }
-          } else if (claimLost) {
-            await sweep();
+          } else {
+            // Every exit closes an unfinished generator: its finally clears its watchdog and kills the agent.
+            await execution?.return({}).catch(() => undefined);
+            if (claimLost) await sweep();
           }
+          await stoppedUpload;
+          flushBuffer?.stop();
           if (runRunner !== runner) {
             activeRunners.set(chat._id as string, runner);
             await runRunner.shutdown().catch(() => undefined);
@@ -1250,24 +1268,33 @@ export function createMessageHandler(
     }
   }
 
-  function dispatchQueue(): void {
-    if (shuttingDown || pressureRetry || !queue.length || activeChatIds.size >= maxConcurrentChats) {
-      return;
+  function isMemoryCritical(): boolean {
+    const level = memoryPressureLevel();
+    const next = level >= 4 ? "critical" : level >= 2 ? "warning" : null;
+    if (next !== pressure) {
+      pressure = next;
+      emitConnectEvent({ event: "memory", pressure });
+      console.warn(memoryMessage(pressure));
+      void client.mutation(api.cli.sessions.updateMemoryPressureByKey, {
+        sessionId: typedSessionId, pressure,
+      }).catch(() => console.warn("[Memory] Could not report memory pressure to Convoy."));
     }
-    if (underMemoryPressure()) {
-      if (!pressureReported) {
-        console.warn("[Memory] macOS reports memory pressure. Pausing new runs until it clears.");
-        pressureReported = true;
-      }
+    if (pressure && !pressureRetry && !draining && !shuttingDown) {
       pressureRetry = setTimeout(() => {
         pressureRetry = undefined;
         dispatchQueue();
       }, 5000);
       pressureRetry.unref();
-      return;
     }
+    return pressure === "critical";
+  }
 
-    pressureReported = false;
+  function dispatchQueue(): void {
+    if (draining || shuttingDown || (!pressure && !queue.length)) return;
+    // A batch of queued threads shares the retry timer while no slot can open.
+    if (pressureRetry && pressure === "critical") return;
+    if (!pressure && activeChatIds.size >= maxConcurrentChats) return;
+    if (isMemoryCritical()) return;
     while (activeChatIds.size < maxConcurrentChats && queue.length > 0) {
       const chat = queue.shift();
       if (!chat) {
@@ -1316,7 +1343,7 @@ export function createMessageHandler(
   }
 
   function enqueueChat(chat: PendingChat): void {
-    if (shuttingDown) {
+    if (draining || shuttingDown) {
       return;
     }
 
@@ -1361,7 +1388,7 @@ export function createMessageHandler(
     },
 
     async runExclusive<T>(threadIds: string[], fn: () => Promise<T>): Promise<T | null> {
-      if (shuttingDown || threadIds.some((id) => activeChatIds.has(id) || queuedChatIds.has(id) || exclusiveChatIds.has(id))) return null;
+      if (draining || shuttingDown || threadIds.some((id) => activeChatIds.has(id) || queuedChatIds.has(id) || exclusiveChatIds.has(id))) return null;
       for (const id of threadIds) exclusiveChatIds.add(id);
       try {
         return await fn();
@@ -1375,6 +1402,15 @@ export function createMessageHandler(
           }
         }
       }
+    },
+
+    async drain() {
+      draining = true;
+      clearTimeout(pressureRetry);
+      queue.length = 0;
+      queuedChatIds.clear();
+      deferredChats.clear();
+      if (activeChatIds.size) await new Promise<void>(resolve => idleWaiters.push(resolve));
     },
 
     async shutdown(): Promise<void> {

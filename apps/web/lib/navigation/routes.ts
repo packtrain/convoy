@@ -4,6 +4,9 @@ import { routeTarget, type RouteTarget } from "./target";
 export const DOCS_BASE_URL = "https://docs.convoy.build";
 
 export const externalRoutes = {
+  docs: DOCS_BASE_URL,
+  feedback: "https://github.com/packtrain/convoy/issues/new/choose",
+  changelog: "https://convoy.build/changelog",
   docsCliSetupAndConnect: `${DOCS_BASE_URL}/docs/cli/setup-and-connect`,
   docsChecks: `${DOCS_BASE_URL}/docs/using/checks`,
 } as const;
@@ -15,6 +18,7 @@ export interface ProjectThreadAgentContextParams {
 
 export interface ProjectThreadPreselectionParams
   extends ProjectThreadAgentContextParams {
+  openComposer?: boolean;
   task?: string | null;
   attachedTask?: string | null;
   /** `owner/name#number`: the new-thread composer starts with this PR attached (OS-2193). */
@@ -171,6 +175,7 @@ function projectTaskPage(organizationSlug: string, projectAlias: string, taskRef
 }
 
 export const appRoute = {
+  cliLogin: (challenge: string, desktop = false) => withQuery("/cli-login", { challenge, desktop: desktop ? "1" : undefined }),
   home: () => routeTarget("/"),
   organizations: () => routeTarget("/o/"),
   organization: (organizationSlug: string) => routeTarget(`/o/${organizationSlug}/`),
@@ -190,8 +195,8 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/settings/projects/${projectId}`),
   organizationAgents: (organizationSlug: string) =>
     routeTarget(`/o/${organizationSlug}/settings/agents`),
-  organizationAgentNew: (organizationSlug: string) =>
-    routeTarget(`/o/${organizationSlug}/settings/agents/new`),
+  organizationAgentNew: (organizationSlug: string, starter?: string) =>
+    withQuery(`/o/${organizationSlug}/settings/agents/new`, { starter }),
   organizationAgentDetail: (organizationSlug: string, agentId: string) =>
     routeTarget(`/o/${organizationSlug}/settings/agents/${agentId}`),
   organizationSkills: (organizationSlug: string) =>
@@ -237,8 +242,8 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/new`),
   projectSkillDetail: (organizationSlug: string, projectAlias: string, skillId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/${skillId}`),
-  projectAutomationNew: (organizationSlug: string, projectAlias: string) =>
-    routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/automations/new`),
+  projectAutomationNew: (organizationSlug: string, projectAlias: string, template?: string) =>
+    withQuery(`/o/${organizationSlug}/${projectAlias}/settings/automations/new`, { template }),
   projectAutomationDetail: (organizationSlug: string, projectAlias: string, automationId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/automations/${automationId}`),
   projectWorkflowNew: (organizationSlug: string, projectAlias: string) =>
@@ -290,6 +295,7 @@ export const appRoute = {
     params: ProjectThreadPreselectionParams
   ) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/threads`, {
+      [NEW_THREAD_QUERY_PARAM]: params.openComposer ? "1" : undefined,
       profileId: params.profileId,
       pathId: params.pathId,
       repo: params.repo,

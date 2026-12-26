@@ -40,7 +40,7 @@ import type {
 import { RunnerExecutionError } from "../contracts.js";
 import { redactSecrets } from "../../../lib/config/convex-client.js";
 import { getDebugLevel } from "../debug.js";
-import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, convoyInstructions } from "../agent-instructions.js";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { readClaudeUsage } from "./usage/index.js";
 import { claudeModelKey } from "./models.js";
@@ -550,6 +550,7 @@ function buildQueryOptions(params: {
   sandbox?: RunnerSandboxOptions;
   /** Managed credential or profile provider key env (OS-2108, OS-2705). */
   providerEnv?: Record<string, string>;
+  convoyMcp: boolean;
 }): ClaudeAgentOptions {
   const { options } = params;
   const permissionMode = toClaudePermissionMode(options.cliMode);
@@ -577,8 +578,8 @@ function buildQueryOptions(params: {
   const systemPromptAppend = [
     agentInstructionsBlock(options, "raw"),
     isPlanMode ? PLAN_MODE_SYSTEM_PROMPT : undefined,
-    // Thread identity (OS-1223): appended every run so resumes keep it too.
-    threadIdentityInstruction(options.threadId),
+    // Thread identity and guide (OS-1223, OS-3292): appended every run so resumes keep them too.
+    convoyInstructions(options, params.convoyMcp),
     options.workspaceNotice,
   ]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
@@ -1258,6 +1259,7 @@ export function createClaudeCodeRunner(
           onElicitation,
           sandbox: runnerOptions?.sandbox,
           providerEnv,
+          convoyMcp: runnerOptions?.convoyMcp !== undefined,
         });
         // Provider settings and the Convoy MCP server carry keys, so they go in private files, never in argv.
         const settings = queryOptions.extraArgs?.settings;

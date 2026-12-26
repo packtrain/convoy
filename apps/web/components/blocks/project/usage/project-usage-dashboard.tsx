@@ -205,7 +205,8 @@ export function ProjectUsageDashboard({
   if (!hasUsage && !dashboard.costMetadata?.hasDataGap) {
     return (
       <EmptyState
-        fill
+        variant="panel"
+        titleAs="h2"
         icon={Coins}
         title="No usage recorded yet"
         description="Costs appear here after agent threads run in this project."

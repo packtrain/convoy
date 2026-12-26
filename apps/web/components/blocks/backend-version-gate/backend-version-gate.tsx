@@ -11,7 +11,33 @@ import { Button } from "@/components/ui/button";
 
 const APP_STOP = manifest.at(-1)?.id;
 const UNREACHABLE_AFTER_MS = 15_000;
+const PASSED_STOP_STORAGE_KEY = "convoy:backend-upgrade-stop-passed:v1";
 const isDocker = () => process.env.NEXT_PUBLIC_CONVOY_INSTALL === "docker";
+
+function getPassedStopCacheValue(appStop: string | undefined, convexUrl: string | undefined): string | null {
+  if (!appStop || !convexUrl) return null;
+  return `${appStop}\0${convexUrl}`;
+}
+
+function readPassedStopCache(appStop: string | undefined, convexUrl: string | undefined): boolean {
+  const expected = getPassedStopCacheValue(appStop, convexUrl);
+  if (!expected || typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(PASSED_STOP_STORAGE_KEY) === expected;
+  } catch {
+    return false;
+  }
+}
+
+function writePassedStopCache(appStop: string | undefined, convexUrl: string | undefined): void {
+  const value = getPassedStopCacheValue(appStop, convexUrl);
+  if (!value || typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PASSED_STOP_STORAGE_KEY, value);
+  } catch {
+    // Ignore storage quota / private-mode errors.
+  }
+}
 
 /** Behind when the server has no stop or an earlier one than this build's last; a stop this build doesn't list is newer. */
 function isBehind(serverStop: string | undefined) {
@@ -29,18 +55,25 @@ export function BackendVersionGate({ children }: { children: ReactNode }) {
 }
 
 function Gate({ children }: { children: ReactNode }) {
-  const [passed, setPassed] = useState(false);
+  const convexUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
+  const [passed, setPassed] = useState(() => readPassedStopCache(APP_STOP, convexUrl));
   const [timedOut, setTimedOut] = useState(false);
   // Live while held, so the app opens by itself once the marker catches up; dropped once open.
   const version = useQuery({ query: api.appVersion.core.get, args: passed ? "skip" : {} });
   useEffect(() => {
+    if (passed) return;
     const id = setTimeout(() => setTimedOut(true), UNREACHABLE_AFTER_MS);
     return () => clearTimeout(id);
-  }, []);
+  }, [passed]);
 
   // Once open, a later error or re-check never unmounts the app.
-  const ok = version.status === "success" && !isBehind(version.data.upgradeStop);
+  const ok = !passed && version.status === "success" && !isBehind(version.data.upgradeStop);
   if (ok && !passed) setPassed(true);
+  useEffect(() => {
+    if (passed) {
+      writePassedStopCache(APP_STOP, convexUrl);
+    }
+  }, [convexUrl, passed]);
   if (passed || ok) return children;
 
   let screen: ReactNode;

@@ -136,7 +136,10 @@ async function installClaudeRawSkill(config: {
       return canonicalResult;
     }
 
-    return symlinkDirectoryWithOverwrite({
+    // Windows can refuse to open a junction a standard user made, so it gets a copy.
+    // Spec: docs/specs/cli-windows.md#claude-code
+    const install = process.platform === "win32" ? copyDirectoryWithOverwrite : symlinkDirectoryWithOverwrite;
+    return install({
       target: "claude",
       label: "Claude Code (raw)",
       sourceDir: canonicalDestination,

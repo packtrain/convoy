@@ -12,7 +12,7 @@ export function InfoPopover({ label, children }: { label: string; children: Reac
           <Info className="size-3.5" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" className="w-72 text-sm text-muted-foreground [overflow-wrap:anywhere]">
+      <PopoverContent aria-label={label} side="top" align="end" collisionPadding={16} className="w-72 text-sm text-muted-foreground [overflow-wrap:anywhere]">
         <p>{children}</p>
       </PopoverContent>
     </Popover>

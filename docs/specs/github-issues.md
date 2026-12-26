@@ -106,12 +106,12 @@ Connected repository, and that page connects one. Members who can't manage the i
 - The setting is project-wide: `projects.showIssues`, where absent means
   off.
 - While Issues are off, the sidebar has no Issues link, and the Issues page
-  (a reader link too) says "Issues are off for this project". For an admin
-  it links to the GitHub settings page.
+  (including reader links) shows a centered "Issues are off for this project"
+  panel. Admins see **Open GitHub settings**.
 - Turning Issues off deletes nothing. Stored issues keep syncing, and
   Tracked issues and Attached issues keep working on Tasks and threads.
 - The switch can be on with no repository connected. The page then shows
-  its connect state.
+  a centered "No connected repositories" panel. Admins see **Open Integrations**.
 - There is no CLI command. This is a display setting, like the project's
   other display switches, and agents have no reason to flip it.
 
@@ -488,7 +488,7 @@ How it's built:
 
 - `cliThreads.attachedIssue` and `cliMessages.issue` hold `owner`, `name`,
   `number` and the lowercased `ref`, the same shape as an Attached pull
-  request. `by_project_attachedIssueRef_deleted_lastActivity` finds a
+  request. `by_project_attachedIssueRef_deleted_inline_lastActivity` finds a
   project's threads for one Issue.
 - `cliThreads.create` and `cliMessages.send` take `issueUrl`;
   `cli.threads.core.attachIssue` takes `issue`. Each accepts a github.com

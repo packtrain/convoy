@@ -77,12 +77,14 @@ export function ChecksSettingsSection({
       >
         {catalog.length === 0 ? (
           <EmptyState
+            variant="panel"
+            titleAs="h2"
             icon={ListChecks}
             title="No checks yet"
             description="A check is a claim an agent proves with evidence, like “All tests pass”."
             action={
               canEdit ? (
-                <Button type="button" variant="secondary" className="cursor-pointer" onClick={() => setEditing({ kind: "check" })}>
+                <Button type="button" className="cursor-pointer" onClick={() => setEditing({ kind: "check" })}>
                   <Plus /> Create check
                 </Button>
               ) : null
@@ -124,12 +126,14 @@ export function ChecksSettingsSection({
         >
           {checklists.length === 0 ? (
             <EmptyState
+              variant="panel"
+              titleAs="h2"
               icon={ListChecks}
               title="No checklists yet"
               description="Group checks into a checklist, then pick it under Defaults for a task type or for pull requests."
               action={
                 canEdit ? (
-                  <Button type="button" variant="secondary" className="cursor-pointer" onClick={() => setEditing({ kind: "checklist" })}>
+                  <Button type="button" className="cursor-pointer" onClick={() => setEditing({ kind: "checklist" })}>
                     <Plus /> Create checklist
                   </Button>
                 ) : null

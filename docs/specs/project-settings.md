@@ -21,7 +21,7 @@ The route shell owns the page title: on desktop it renders the section label
 and its description (`PROJECT_SETTINGS_SECTION_CONFIG`) through
 `SettingsPageHeader`, and section components render no heading of their own.
 
-Entry points (project row actions menu, project header settings dropdown,
+Entry points (the sidebar's Settings row, project header settings dropdown,
 mobile toolbar) navigate to the corresponding section route rather than
 opening a dialog: Settings → `general`, Add members → `members`,
 Agents → `agents`.
@@ -49,10 +49,15 @@ page). A "Danger zone" section is listed last. The legacy
 are hidden unless the `extraProjectSettings` dev setting is enabled, and
 render as disabled nav entries under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
 
-A section with nothing to list (Agents, Prompts, Skills, Workflows, Labels,
-Automations, Usage) renders the shared empty state
-(`docs/guidelines/frontend-development.md#empty-states`) centered in the space
-below the page header, with the create action inside it.
+Empty sections use the [shared panel](../guidelines/frontend-development.md#empty-states)
+at the top of the settings column. Members, Workflows and Labels show
+**Add member**, **Create workflow** and **Create label** respectively as the
+primary action for people who can use it. The organization’s project detail
+page shares the same Members panel. Search misses keep their own message.
+
+Worktrees and Usage have no panel action. Usage explains that costs appear
+after agent threads run. A history gap still shows the dashboard and its
+warning. These presentation changes add no CLI commands.
 
 ## General Settings
 
@@ -71,15 +76,21 @@ are the project-wide fallback only: individual Lists can override them from
 the List create/edit dialog, and a List override wins. See
 [task-kanban-status-columns.md](task-kanban-status-columns.md) → Default View.
 
-With the `extraProjectSettings` dev setting on, General also shows two
-placeholder automation rows under the task list toggles: `Auto-close stale
-tasks` (a switch, plus stale-after and target-status badges while it is on) and
-`Auto-archive closed tasks after`. They hold local state only. Save ignores
-them, and nothing runs. The Automations section keeps its own copies.
+`Auto-archive closed tasks after` sets how long Done and Canceled tasks wait
+before the daily run archives them: Never (the default), 30, 90, 180, 365 days,
+or Custom, which shows a field for a whole number of days. Rules are in
+[task-auto-archive.md](task-auto-archive.md).
+
+With the `extraProjectSettings` dev setting on, General also shows a placeholder
+row under it, `Auto-close stale tasks`: a switch, plus stale-after and
+target-status badges while it is on. It holds local state only. Save ignores it,
+and nothing runs.
 
 The General page has one Save row at the bottom. It saves the changed form
 fields and a changed project key together, and stays disabled until something
 changed and the key is valid. A key change then redirects to the new alias.
+`projects.core.update` also accepts a user API key, with the same permission
+check, so the CLI can change these fields.
 
 Project color is UI identity metadata used in project navigation and related
 project surfaces. It does not affect project permissions, task ordering, task
@@ -300,7 +311,7 @@ How and when it runs, the approval rule, and the script environment are in
 - Only `project:update` holders (project admins) can save or remove. Everyone
   else opens the editor read-only, under a notice that only project admins can
   edit setup scripts.
-- With no repositories, the empty state says a repository appears once one of
+- With no repositories, the panel says a repository appears once one of
   the caller's CLIs connects a path with a Git origin.
 - While loading, the page shows skeleton rows in the same list frame.
 - Read-only, the editor starts focused on the script, shows it unwrapped on a
@@ -330,8 +341,8 @@ admin who is only an org member.
   it. Both confirm first and stay on the page. Rules are in
   [project-archive.md](project-archive.md).
 - **Delete project** opens a confirmation dialog naming the project. Confirming
-  calls `projects.core.remove`, the mutation the org Projects section and the
-  sidebar row menu use. Deleting also
+  calls `projects.core.remove`, the mutation the org Projects section uses.
+  Deleting also
   [disconnects its team environments](cli-team-environments.md#disconnecting-a-project).
   The page then replaces the route with the organization home,
   which redirects to a remaining project or shows the empty state. Back does not

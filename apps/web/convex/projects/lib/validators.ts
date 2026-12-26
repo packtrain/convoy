@@ -34,6 +34,7 @@ export const projectValidator = v.object({
   automations: v.optional(v.object({ runsPerHour: v.number() })),
   serviceEnvironmentId: v.optional(v.id("environments")),
   serviceSpaceRequestedAt: v.optional(v.number()),
+  autoArchiveDays: v.optional(v.number()),
   isArchived: v.boolean(),
   createdBy: v.id("users"),
   createdAt: v.number(),
@@ -45,15 +46,25 @@ export const projectValidator = v.object({
 
 export type Project = Infer<typeof projectValidator>;
 
+export const projectWithRoleValidator = v.object({
+  ...projectValidator.fields,
+  myRole: v.union(projectRoleValidator, v.null()),
+});
+
+export type ProjectWithRole = Infer<typeof projectWithRoleValidator>;
+
 /**
  * Sidebar/nav rows: the project doc, the caller's role in it, and its default
  * List's own default-view override (OS-1566). Entry links that omit the `list`
  * param land on that List, so they must resolve its override before falling
  * back to the project default. Absent when the default List inherits.
+ * `defaultList` names that List where the sidebar shows it unpinned.
  */
 export const projectNavRowValidator = v.object({
+  hasActiveRepository: v.boolean(),
   ...projectValidator.fields,
   myRole: projectRoleValidator,
+  defaultList: v.optional(v.object({ ref: v.string(), name: v.string(), color: v.optional(v.string()) })),
   defaultListView: v.optional(
     v.object({
       defaultViewMode: projectViewModeValidator,

@@ -6,7 +6,6 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import type { ComponentProps, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { SlashCommandsSection } from "./slash-commands-section";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
 import type { SlashCommandListItem } from "./slash-command-list-utils";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
@@ -106,6 +105,27 @@ function renderSection() {
   return render(<SlashCommandsSection organizationId={"org_1" as Id<"organizations">} organizationSlug="acme" />);
 }
 
+function renderProjectSection(commands: SlashCommandListItem[], role: "member" | "viewer") {
+  useQueryMock.mockImplementation((query) => {
+    if (query === "slashCommands.core.listByProject") {
+      return commands;
+    }
+    if (query === "projects.members.getMyRole") {
+      return role;
+    }
+    return undefined;
+  });
+  useMutationMock.mockReturnValue(deleteMutationMock);
+  return render(
+    <SlashCommandsSection
+      organizationId={"org_1" as Id<"organizations">}
+      organizationSlug="acme"
+      projectId={"project_1" as Id<"projects">}
+      projectAlias="OS"
+    />
+  );
+}
+
 describe("SlashCommandsSection", () => {
   afterEach(() => {
     cleanup();
@@ -123,26 +143,37 @@ describe("SlashCommandsSection", () => {
     expect(screen.getByLabelText("Loading prompts")).toBeDefined();
   });
 
-  test("renders empty state and create affordance for managers", () => {
-    mockQueries({ commands: [], role: "owner" });
+  test.each([
+    ["organization", "/o/acme/settings/prompts/new"],
+    ["project", "/o/acme/OS/settings/prompts/new"],
+  ])("the empty %s panel makes Create prompt the primary action", (scope, expectedHref) => {
+    if (scope === "project") {
+      renderProjectSection([], "member");
+    } else {
+      mockQueries({ commands: [], role: "owner" });
+      renderSection();
+    }
 
-    renderSection();
-
-    expect(screen.getByRole("heading", { name: "No prompts yet" })).toBeDefined();
-    expect(screen.getByText("Create reusable prompts for common slash-command workflows.")).toBeDefined();
-    expect(screen.getByRole("link", { name: "Create prompt" }).getAttribute("href")).toBe("/o/acme/settings/prompts/new");
+    const panel = within(screen.getByRole("region", { name: "No prompts yet" }));
+    expect(panel.getByRole("heading", { name: "No prompts yet", level: 2 })).toBeDefined();
+    const create = panel.getByRole("link", { name: "Create prompt" });
+    expect(create.getAttribute("href")).toBe(expectedHref);
+    expect(create.getAttribute("data-variant")).toBe("default");
     expect(screen.queryByLabelText("Search prompts")).toBeNull();
     expect(screen.queryByRole("button", { name: /All/ })).toBeNull();
   });
 
-  test("the empty state is the shared unframed pattern, centered in the section", () => {
-    mockQueries({ commands: [], role: "owner" });
+  test.each(["organization", "project"])("the empty %s panel has no actions without manage permission", (scope) => {
+    if (scope === "project") {
+      renderProjectSection([], "viewer");
+    } else {
+      mockQueries({ commands: [], role: "member" });
+      renderSection();
+    }
 
-    renderSection();
-
-    const section = screen.getByTestId("slash-commands-section");
-    const empty = expectEmptyState("No prompts yet", { boundary: section, action: { role: "link", name: "Create prompt" } });
-    expectVerticallyCentered(empty, section);
+    const panel = within(screen.getByRole("region", { name: "No prompts yet" }));
+    expect(panel.queryByRole("link")).toBeNull();
+    expect(panel.queryByRole("button")).toBeNull();
   });
 
   test("owner sees create affordance and clickable prompt rows", () => {
@@ -242,25 +273,7 @@ describe("SlashCommandsSection", () => {
   });
 
   test("project scope uses project queries, permissions, and routes", () => {
-    useQueryMock.mockImplementation((query) => {
-      if (query === "slashCommands.core.listByProject") {
-        return [command({})];
-      }
-      if (query === "projects.members.getMyRole") {
-        return "member";
-      }
-      return undefined;
-    });
-    useMutationMock.mockReturnValue(deleteMutationMock);
-
-    render(
-      <SlashCommandsSection
-        organizationId={"org_1" as Id<"organizations">}
-        organizationSlug="acme"
-        projectId={"project_1" as Id<"projects">}
-        projectAlias="OS"
-      />
-    );
+    renderProjectSection([command({})], "member");
 
     const newPromptLink = screen.getByRole("link", { name: "New prompt" });
     expect(newPromptLink.getAttribute("href")).toBe("/o/acme/OS/settings/prompts/new");

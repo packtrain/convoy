@@ -446,7 +446,7 @@ describe("ThreadTasksPanel", () => {
     expect(onOpenTask).toHaveBeenCalledWith({ refId: "OS-9", isArchived: false });
   });
 
-  test("search hits keep relevance order and cannot be reordered or added to", async () => {
+  test("search hits render flat in relevance order and cannot be reordered or added to", async () => {
     const taskResult = createTaskResult();
     useTasksMock.mockReturnValue(taskResult);
     render(<ThreadTasksPanel projectId={"project_1" as Id<"projects">} onOpenTask={vi.fn()} />);
@@ -459,10 +459,11 @@ describe("ThreadTasksPanel", () => {
     const controllerArgs = useTaskTableControllerMock.mock.lastCall?.[0] as {
       allowAddTask: boolean;
       preserveRootOrder: boolean;
+      flat: boolean;
       reorderTasks: (...args: unknown[]) => void;
       setParent: (...args: unknown[]) => void;
     };
-    expect(controllerArgs).toMatchObject({ allowAddTask: false, preserveRootOrder: true });
+    expect(controllerArgs).toMatchObject({ allowAddTask: false, preserveRootOrder: true, flat: true });
     controllerArgs.reorderTasks("task_9", "task_1");
     controllerArgs.setParent("task_9", "task_1");
     expect(taskResult.reorderTasks).not.toHaveBeenCalled();

@@ -25,7 +25,7 @@ import {
   type RunnerSandboxOptions,
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, convoyInstructions } from "../agent-instructions.js";
 import { createJsonRpc, type JsonRpc, type JsonRpcOptions } from "../json-rpc.js";
 import { createCodexInteractions } from "./interactions.js";
 import { createCodexChildDrain, createCodexChildRouter, createCodexJobTracker } from "./lifecycle.js";
@@ -176,6 +176,8 @@ function createChunkQueue(): {
   push(chunk: ContentChunk): void;
   end(): void;
   next(): Promise<ContentChunk | null>;
+  /** Everything queued and not yet read (OS-3224). */
+  take(): ContentChunk[];
 } {
   const items: ContentChunk[] = [];
   let ended = false;
@@ -193,6 +195,7 @@ function createChunkQueue(): {
       ended = true;
       wake?.();
     },
+    take: () => items.splice(0),
     async next() {
       for (;;) {
         const item = items.shift();
@@ -354,6 +357,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
   // own finally would otherwise handle.
   let cleanupActiveRun: (() => void) | null = null;
   let stopReport: { goalPaused: boolean } | undefined;
+  let takeUnsent: (() => ContentChunk[]) | null = null;
 
   /** The provider of the key a `model@key` value names, else the connection's (OS-2845). */
   const runKeyProvider = (options: RunnerExecutionOptions): CodexProviderKey | undefined => {
@@ -384,6 +388,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
       prompt: string,
       options: RunnerExecutionOptions
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
+      takeUnsent = null;
       if (codexAuth?.mode === "disabled") throw new RunnerExecutionError("Codex is disabled for this project. Assign a key or explicitly restore native login.");
       const codexProvider = runKeyProvider(options);
       const secret = codexSecret(codexAuth, codexProvider);
@@ -445,6 +450,7 @@ export function createCodexAppServerRunner(factoryOptions?: {
       let spawnError: Error | null = null;
       let exited = false;
       const queue = createChunkQueue();
+      takeUnsent = queue.take;
       const bridgeAbort = new AbortController();
       const bridge: InteractionBridge | undefined = options.interactionBridge;
       const pendingInteractionIds = new Set<string>();
@@ -790,11 +796,11 @@ export function createCodexAppServerRunner(factoryOptions?: {
         }
 
         const permissions = threadPermissionsForMode(options.cliMode, sandbox !== undefined);
-        // Thread identity (OS-1223) rides developerInstructions alongside the
+        // Thread identity and guide (OS-1223, OS-3292) ride developerInstructions alongside the
         // agent prompt — re-passed on every thread/start and thread/resume.
-        const developerInstructions = [
+        const developerInstructions = (convoyMcp: boolean) => [
           agentInstructionsBlock(options, "raw"),
-          threadIdentityInstruction(options.threadId),
+          convoyInstructions(options, convoyMcp),
           options.workspaceNotice,
         ]
           .filter((part): part is string => typeof part === "string" && part.length > 0)
@@ -835,7 +841,6 @@ export function createCodexAppServerRunner(factoryOptions?: {
           continuationId: seed ? undefined : options.continuationId,
           forkTurnId: seed ? undefined : options.forkTurnId,
           forkProvider,
-          developerInstructions,
         };
         const convoyMcpEntry = factoryOptions?.convoyMcp && {
           url: factoryOptions.convoyMcp.url,
@@ -845,13 +850,13 @@ export function createCodexAppServerRunner(factoryOptions?: {
         };
         let opened: OpenedThread;
         try {
-          opened = await openThread(rpc, { ...openOptions, convoyMcpEntry });
+          opened = await openThread(rpc, { ...openOptions, developerInstructions: developerInstructions(convoyMcpEntry !== undefined), convoyMcpEntry });
         } catch (error) {
           if (!convoyMcpEntry) throw error;
           // Codex merges the entry into the user's `[mcp_servers.convoy]` key by key; a stdio entry there breaks it.
           const reason = (error instanceof Error ? error.message : String(error)).replaceAll(convoyMcpEntry.http_headers.Authorization, "[redacted]");
           console.warn(`[Codex] thread open failed with Convoy's MCP entry (${reason}); retrying with mcp_servers.convoy from your config.toml, so MCP writes show as "MCP client"`);
-          opened = await openThread(rpc, openOptions);
+          opened = await openThread(rpc, { ...openOptions, developerInstructions: developerInstructions(false) });
         }
         if (seed && seedItems && seedItems !== "compacted") {
           // Until the history lands, the thread to retry is still the source one.
@@ -1044,6 +1049,8 @@ export function createCodexAppServerRunner(factoryOptions?: {
     abort,
 
     stopReport: () => stopReport,
+
+    takeUnsent: () => takeUnsent?.() ?? [],
 
     async shutdown(): Promise<void> {
       abort();

@@ -25,17 +25,19 @@ vi.mock("node:fs", async (original) => {
   }) as typeof fs.mkdirSync;
   const realpathSync = Object.assign((...args: Parameters<typeof fs.realpathSync>) => fs.realpathSync(...args), {
     native: (path: string) => { if (path === native.fail) throw Object.assign(new Error("UNKNOWN"), { code: "UNKNOWN" }); return fs.realpathSync.native(path); } });
-  // OS-2783 CR1 #8: a rename that fails once.
+  // OS-2783 CR1 #8: a rename that fails once. OS-2987: or one that fails while another program holds the target.
   // OS-2784 CR1 #1: runs `before` once, before the store's own lookup of `path` (the call without options).
   const lstatSync = ((path: string, ...rest: unknown[]) => {
     if (lookup.before && path === lookup.path && !rest.length) { const before = lookup.before; lookup.before = undefined; before(); }
     return (fs.lstatSync as (...args: unknown[]) => unknown)(path, ...rest);
   }) as typeof fs.lstatSync;
-  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("EBUSY"), { code: "EBUSY" }); } return fs.renameSync(from, to); }) as typeof fs.renameSync;
+  const renameSync = ((from: string, to: string) => { if (fault.rename) { fault.rename = false; throw Object.assign(new Error("ENOSPC"), { code: "ENOSPC" }); }
+    if (to === fault.held && fault.failures-- > 0) throw Object.assign(new Error("EPERM: rename"), { code: "EPERM" });
+    return fs.renameSync(from, to); }) as typeof fs.renameSync;
   return { ...fs, default: { ...fs, mkdirSync, realpathSync, renameSync, lstatSync }, mkdirSync, realpathSync, renameSync, lstatSync };
 });
 const lookup = vi.hoisted(() => ({ path: undefined as string | undefined, before: undefined as (() => void) | undefined }));
-const fault = vi.hoisted(() => ({ rename: false }));
+const fault = vi.hoisted(() => ({ rename: false, held: undefined as string | undefined, failures: 0 }));
 // OS-2783: a fake launcher build and registry script, so their failures run on any host.
 const registry = vi.hoisted(() => ({ on: false, run: new Map<string, string>(), approved: new Set<string>(), denied: false, built: 0 }));
 vi.mock("node:child_process", async (original) => {
@@ -75,6 +77,7 @@ const { ServiceClient, serviceEndpoint } = await import("./client.js");
 const { ServiceEndpointError } = await import("./errors.js");
 const { readLocalEnvironment, updateEnrollment } = await import("../environment/paths.js");
 const { environmentMode } = await import("../environment/resolution.js");
+const { readRemotes, saveRemotes } = await import("../remote/paths.js");
 const { enrollLocal, unenrollLocal } = await import("../environment/enroll.js");
 const { sharedServiceSnapshot } = await import("./resolution.js");
 const { getConfigPath, mutateConfig, readRegistrationConfig } = await import("../../lib/config/toml.js");
@@ -93,6 +96,48 @@ const STATE_ERROR_START = "Service state requires canonical, private control-acc
 const afterFailure = () => { const now = Date.now() + 61_000; vi.spyOn(Date, "now").mockReturnValue(now); };
 afterEach(() => { vi.restoreAllMocks(); });
 
+// OS-2987: saved SSH targets name the host and command ssh runs, so they get a private record's rules, not mode bits.
+it("keeps saved remotes in a checked record, and reads nothing when there is none", () => {
+  const dir = home(), convoy = join(dir, ".convoy"), file = join(convoy, "remotes.json"), remotes = [{ name: "vm", host: "dev@vm" }];
+  expect(readRemotes(dir)).toEqual([]);
+  expect(reader.calls).toEqual([]);
+  saveRemotes(remotes, dir);
+  expect(readRemotes(dir)).toEqual(remotes);
+  expect(checked()).toEqual(expect.arrayContaining([dir, convoy, file]));
+  // Rules changed in place keep the file ID, so a save reads them again, and it changes what is saved then.
+  const seen = reader.calls.length;
+  saveRemotes(saved => [...saved, { name: "b", host: "b" }], dir);
+  expect(reader.calls.length).toBeGreaterThan(seen);
+  expect(readRemotes(dir).map(remote => remote.name)).toEqual(["vm", "b"]);
+  // The lock files stay, as a lease's do.
+  expect(readdirSync(convoy).sort()).toEqual(["remotes.json", "remotes.json.lock", "remotes.json.lock.holder"]);
+  reader.refuse.add(file); expect(() => saveRemotes(remotes, dir)).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
+  reader.refuse.clear();
+  reader.refuse.add(file); renameSync(file, `${file}.old`); writeFileSync(file, readFileSync(`${file}.old`));
+  expect(() => readRemotes(dir)).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
+  const shared = home();
+  reader.refuse.add(join(shared, ".convoy"));
+  expect(() => saveRemotes(remotes, shared)).toThrow("grants access to Users (S-1-5-32-545)");
+  expect(readdirSync(join(shared, ".convoy"))).toEqual([]);
+});
+
+it.each(["environment.json", "remotes.json"])("keeps trying for about 5 s to save %s, then fails with the old file kept", (name) => {
+  const dir = home(), convoy = join(dir, ".convoy"), file = join(convoy, name), url = "https://a.convex.cloud";
+  const save = (value: string) => name === "remotes.json" ? saveRemotes([{ name: value, host: "vm" }], dir)
+    : updateEnrollment(dir, "shared", url, () => ({ url, environmentId: "env", apiKey: value }));
+  save("first");
+  let waited = 0;
+  vi.spyOn(Atomics, "wait").mockImplementation((...args: unknown[]) => { waited += args[3] as number; return "timed-out"; });
+  Object.assign(fault, { held: file, failures: 8 }); save("second");
+  expect(waited).toBe(2550);
+  waited = 0; fault.failures = 1000;
+  expect(() => save("third")).toThrow("EPERM: rename");
+  expect(waited).toBe(5110);
+  expect(readFileSync(file, "utf8")).toContain("second");
+  expect(readdirSync(convoy).filter(entry => entry.endsWith(".tmp"))).toEqual([]);
+  fault.held = undefined;
+});
+
 // CR1 #5: a lease's folder holds lock files, so it is checked before the first lease path is handed out.
 it("creates and checks the leases folder with the others, and hands out no lease path when it is refused", () => {
   const dir = home(), leases = join(dir, ".convoy", "service", "leases");
@@ -101,23 +146,23 @@ it("creates and checks the leases folder with the others, and hands out no lease
   expect(checked()).toContain(leases);
   const refused = home(), refusedLeases = join(refused, ".convoy", "service", "leases");
   reader.refuse.add(refusedLeases);
-  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to S-1-5-32-545`);
+  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to Users (S-1-5-32-545)`);
   // CR2 #1: the refused folder stays on disk, and a retry in the same process must refuse it again.
-  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to S-1-5-32-545`);
-  expect(() => servicePaths(refused, false)).toThrow("grants access to S-1-5-32-545");
+  expect(() => leasePath("a".repeat(64), refused)).toThrow(`${refusedLeases} grants access to Users (S-1-5-32-545)`);
+  expect(() => servicePaths(refused, false)).toThrow("grants access to Users (S-1-5-32-545)");
   // A folder recreated after a passing check is refused, and stays refused.
   rmSync(refusedLeases, { recursive: true }); reader.refuse.clear();
   servicePaths(refused);
   rmSync(refusedLeases, { recursive: true }); reader.refuse.add(refusedLeases);
-  expect(() => servicePaths(refused)).toThrow("grants access to S-1-5-32-545");
-  expect(() => servicePaths(refused, false)).toThrow("grants access to S-1-5-32-545");
+  expect(() => servicePaths(refused)).toThrow("grants access to Users (S-1-5-32-545)");
+  expect(() => servicePaths(refused, false)).toThrow("grants access to Users (S-1-5-32-545)");
 });
 
 // CR2 #4: a folder that appears while the first batch is read is in neither scan unless the first scan decides.
 it("checks a folder another start creates while the existing ones are read", () => {
   const dir = home(), convoy = join(dir, ".convoy");
   reader.during = () => { mkdirSync(convoy); reader.refuse.add(convoy); };
-  expect(() => servicePaths(dir)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+  expect(() => servicePaths(dir)).toThrow(`${convoy} grants access to Users (S-1-5-32-545)`);
 });
 
 // CR2 #5: an unresolvable native path is no proof that the path has no alias.
@@ -154,13 +199,13 @@ it("checks a leases folder that appeared after a read-only lookup, and the conte
   mkdirSync(service, { recursive: true });
   servicePaths(dir, false);
   mkdirSync(leases); reader.refuse.add(leases);
-  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to S-1-5-32-545`);
-  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to S-1-5-32-545`);
+  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to Users (S-1-5-32-545)`);
+  expect(() => leasePath("a".repeat(64), dir)).toThrow(`${leases} grants access to Users (S-1-5-32-545)`);
 
   const other = home(), record = join(other, ".convoy", "service", "control.json");
   reader.during = () => { mkdirSync(join(other, ".convoy", "service"), { recursive: true }); writeFileSync(record, "{}"); reader.refuse.add(record); };
-  expect(() => servicePaths(other)).toThrow(`${record} grants access to S-1-5-32-545`);
-  expect(() => servicePaths(other)).toThrow(`${record} grants access to S-1-5-32-545`);
+  expect(() => servicePaths(other)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
+  expect(() => servicePaths(other)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
 });
 
 // CR2 #10: an unsafe state found at lookup is an endpoint error, which attach shows instead of retrying.
@@ -170,7 +215,7 @@ it("reports unsafe state found when looking up the endpoint as an endpoint error
   mkdirSync(directory, { recursive: true });
   reader.refuse.add(directory);
   expect(() => serviceEndpoint()).toThrow(ServiceEndpointError);
-  expect(() => serviceEndpoint()).toThrow(`${directory} grants access to S-1-5-32-545`);
+  expect(() => serviceEndpoint()).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
 });
 
 // CR3 #5: Ctrl+C or a TUI target change ends an open still waiting for the pipe to connect.
@@ -204,12 +249,12 @@ describe("private records (OS-2782)", () => {
   it("writes no enrollment into a folder another account can open, and reads none from a record it can", () => {
     const dir = home(), convoy = join(dir, ".convoy"), record = join(convoy, "environment.json");
     mkdirSync(convoy); reader.refuse.add(convoy);
-    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to Users (S-1-5-32-545)`);
     expect(existsSync(record)).toBe(false);
     reader.refuse.clear();
     writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] }));
     reader.refuse.add(record);
-    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
+    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
   });
   // CR1 #9, #4: the mode is always shared, so only enrollment readers read the record, and they refuse an isolated one.
   it("reads the mode without the record, and refuses an isolated record before unenroll deletes anything", async () => {
@@ -228,7 +273,7 @@ describe("private records (OS-2782)", () => {
     const config = getConfigPath(), folder = dirname(config);
     mkdirSync(folder, { recursive: true }); writeFileSync(config, "not [valid toml");
     reader.refuse.add(folder);
-    expect(() => readRegistrationConfig()).toThrow(`${folder} grants access to S-1-5-32-545`);
+    expect(() => readRegistrationConfig()).toThrow(`${folder} grants access to Users (S-1-5-32-545)`);
     reader.refuse.clear(); reader.calls.length = 0; afterFailure();
     writeFileSync(config, "");
     expect(readRegistrationConfig()).toEqual({ profiles: {} });
@@ -249,12 +294,12 @@ describe("private records (OS-2782)", () => {
     const aside = home();
     renameSync(convoy, join(aside, "convoy"));
     mkdirSync(convoy); reader.refuse.add(convoy);
-    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to S-1-5-32-545`);
+    expect(() => updateEnrollment(dir, "shared", enrollment.url, () => enrollment)).toThrow(`${convoy} grants access to Users (S-1-5-32-545)`);
     reader.refuse.clear(); afterFailure();
     updateEnrollment(dir, "shared", enrollment.url, () => enrollment);
     readLocalEnvironment(dir);
     renameSync(record, join(aside, "environment.json")); writeFileSync(record, JSON.stringify({ schema: 1, mode: "shared", enrollments: [enrollment] })); reader.refuse.add(record);
-    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to S-1-5-32-545`);
+    expect(() => readLocalEnvironment(dir)).toThrow(`${record} grants access to Users (S-1-5-32-545)`);
   });
   // CR1 #5: a reconcile every 2 s must not rerun PowerShell for a record that keeps failing.
   it("keeps a failed check for a minute", () => {
@@ -372,7 +417,7 @@ describe("managed credential store (OS-2784)", () => {
     reader.refuse.add(file);
     // CR1 #3: a startup error, so reconcile and startup log the reason.
     expect(() => keys.read()).toThrow(ServiceStartupError);
-    expect(() => keys.read()).toThrow(`${file} grants access to S-1-5-32-545`);
+    expect(() => keys.read()).toThrow(`${file} grants access to Users (S-1-5-32-545)`);
   });
   // CR1 #1: the file read is the file checked, whether it appears after the lookup or is replaced after the check.
   it("reads only the store the check passed", () => {
@@ -390,7 +435,7 @@ describe("managed credential store (OS-2784)", () => {
       const { directory, store: keys } = store(name);
       if (made) mkdirSync(directory);
       reader.refuse.add(directory);
-      expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to S-1-5-32-545`);
+      expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
       expect(readdirSync(directory)).toEqual([]);
     }
   });
@@ -401,11 +446,11 @@ describe("managed credential store (OS-2784)", () => {
     keys.read();
     const saved = readFileSync(file, "utf8");
     reader.refuse.add(directory);
-    expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to S-1-5-32-545`);
+    expect(() => keys.mutate(disable)).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
     expect(readFileSync(file, "utf8")).toBe(saved);
     expect(readdirSync(directory).sort()).toEqual(["credentials-v1.json", "credentials-v1.json.enabled"]);
     // CR3 #1: the refusal withdraws the earlier approval, so a read or a launch in this process refuses the same file too.
-    expect(() => new CredentialStore(directory).read()).toThrow(`${directory} grants access to S-1-5-32-545`);
+    expect(() => new CredentialStore(directory).read()).toThrow(`${directory} grants access to Users (S-1-5-32-545)`);
     // A repaired folder passes the next write's fresh check at once.
     reader.refuse.clear();
     keys.mutate(disable);
@@ -480,7 +525,7 @@ describe("sign-in start in HKCU Run", () => {
   it("keeps the previous job and leaves no copy behind when publishing a new one fails (CR1 #8)", () => {
     const { dir, file } = job();
     fault.rename = true;
-    expect(() => writeLoginJob("new", false, file)).toThrow("EBUSY");
+    expect(() => writeLoginJob("new", false, file)).toThrow("ENOSPC");
     expect(readFileSync(file, "utf8")).toBe("x");
     expect(readdirSync(dir)).toEqual(["login.txt"]);
   });

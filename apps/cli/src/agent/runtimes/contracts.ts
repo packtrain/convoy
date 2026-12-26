@@ -78,6 +78,10 @@ export interface RunnerExecutionOptions {
   threadContext?: string;
   /** A team Space's run: no agent-files instructions, since its credential can't write them yet. */
   team?: boolean;
+  /** The project's service account's run: no Convoy guide, since it may only submit its Guide. */
+  projectRun?: boolean;
+  /** A workflow step's run: no Convoy guide, since the server refuses its subscriptions, self-messages and PR watches. */
+  workflowStep?: boolean;
   continuationId?: string;
   claudeResumeFallbacks?: (string | null)[];
   /** Codex: `continuationId` is another thread's session; fork it through this turn instead of resuming (OS-2073). */
@@ -203,6 +207,8 @@ export interface CliRuntimeRunner {
   /** `cliMode` is the steered messages' mode; runtimes that can switch a live session apply it. */
   steer?(injection: PreparedRuntimeExecution, cliMode?: CliMode): boolean | Promise<boolean>;
   abort(): void;
+  /** After Stop: output the run holds but has not yielded, such as open text, to save without resuming it (OS-3224). */
+  takeUnsent?(): ContentChunk[];
   /** What the last stopped run confirmed while stopping, for `acknowledgeStop` (Codex goal pause, OS-2277). */
   stopReport?(): { goalPaused: boolean } | undefined;
   shutdown(): Promise<void>;
@@ -254,7 +260,7 @@ export interface CliRuntimeRunnerFactoryOptions {
    * sandbox support must fail runs fast instead of degrading silently.
    */
   sandbox?: RunnerSandboxOptions;
-  /** Supplied to Claude Code, Codex app-server and Antigravity runs; absent when the project could not be resolved. */
+  /** Supplied to Claude Code, Codex app-server, Antigravity and Copilot runs; absent when the project could not be resolved. */
   convoyMcp?: ConvoyMcpServer;
   /** A team environment's member workspace: a run needs an organization key and no Convoy key in its MCP configs. */
   team?: boolean;

@@ -11,7 +11,7 @@ import {
   type RunnerExecutionResult,
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { agentInstructionsBlock, threadIdentityInstruction } from "../agent-instructions.js";
+import { agentInstructionsBlock, convoyInstructions, forgetConvoyInstructions, hasConvoyInstructions, recordConvoyInstructions, withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import {
   ACP_AUTH_REQUIRED_CODE,
   createAcpClient,
@@ -21,6 +21,7 @@ import {
   type AcpContentBlock,
 } from "../acp/client.js";
 import { JsonRpcError } from "../json-rpc.js";
+import { applyModelSelection } from "../acp/models.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
 import type { ConvoyMcpServer } from "../../../lib/constants.js";
 import {
@@ -66,8 +67,8 @@ function addUsage(total: Record<string, number>, usage: unknown): void {
   }
 }
 
-function systemAppend(options: RunnerExecutionOptions): string {
-  return [agentInstructionsBlock(options, "raw"), threadIdentityInstruction(options.threadId), options.workspaceNotice]
+function systemAppend(options: RunnerExecutionOptions, convoyMcp: boolean): string {
+  return [agentInstructionsBlock(options, "raw"), convoyInstructions(options, convoyMcp), options.workspaceNotice]
     .filter((part): part is string => typeof part === "string" && part.length > 0)
     .join("\n\n");
 }
@@ -108,30 +109,6 @@ async function openSession(
   }
 }
 
-/**
- * Applies the thread's model, then its thinking level when the model offers it, and returns
- * the model agy will run. Runs on every session, since `session/resume` comes back on the
- * account default. A value agy refuses rejects with agy's message and fails the run.
- */
-export async function applyModelSelection(
-  acp: Pick<AcpClient, "setConfigOption">,
-  sessionId: string,
-  configOptions: AcpConfigOption[],
-  options: Pick<RunnerExecutionOptions, "resolvedCliModel" | "resolvedCliEffort">
-): Promise<string | undefined> {
-  let current = configOptions;
-  if (options.resolvedCliModel) {
-    const modelId = current.find((option) => option.category === "model")?.id ?? "model";
-    current = await acp.setConfigOption(sessionId, modelId, options.resolvedCliModel);
-  }
-  const effort = options.resolvedCliEffort;
-  const level = current.find((option) => option.category === "thought_level");
-  if (effort && level?.options.some((choice) => choice.value === effort) && level.currentValue !== effort) {
-    await acp.setConfigOption(sessionId, level.id, effort);
-  }
-  return current.find((option) => option.category === "model")?.currentValue || undefined;
-}
-
 export function createAntigravityRunner(factoryOptions: {
   partialStreaming?: boolean;
   antigravityAuth?: AntigravityAuth;
@@ -147,6 +124,7 @@ export function createAntigravityRunner(factoryOptions: {
   let abandonInteractions: (() => void) | null = null;
   let forceKillTimer: NodeJS.Timeout | null = null;
   let activeSteer: ((blocks: AcpContentBlock[]) => boolean) | null = null;
+  let takeUnsent: (() => ContentChunk[]) | null = null;
 
   const abort = (): void => {
     aborted = true;
@@ -165,6 +143,7 @@ export function createAntigravityRunner(factoryOptions: {
       prompt: string,
       options: RunnerExecutionOptions
     ): AsyncGenerator<ContentChunk, RunnerExecutionResult, unknown> {
+      takeUnsent = null;
       aborted = false;
       if (auth?.mode === "disabled") throw new RunnerExecutionError(ANTIGRAVITY_DISABLED_MESSAGE, { continuationId: options.continuationId });
       const executable = await resolveAntigravityExecutablePath();
@@ -221,6 +200,10 @@ export function createAntigravityRunner(factoryOptions: {
       const closeSegment = () => {
         if (segment && segment.text.length > 0) push({ type: segment.type, data: JSON.stringify({ sessionId, text: segment.text }) });
         segment = null;
+      };
+      takeUnsent = () => {
+        closeSegment();
+        return chunks.splice(0);
       };
       // The run ends when the last prompt has answered and no non-daemon command is still running.
       let prompted = false;
@@ -327,7 +310,7 @@ export function createAntigravityRunner(factoryOptions: {
 
       try {
         const initialized = await acp.initialize({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
-        const append = systemAppend(options);
+        const append = systemAppend(options, geminiDir !== undefined);
         const meta = isRecord(initialized.agentCapabilities?._meta) ? initialized.agentCapabilities._meta : {};
         const canAppend = isRecord(meta.antigravity) && isRecord(meta.antigravity.systemPrompt) && meta.antigravity.systemPrompt.append === true;
         const opened = await openSession(acp, workingDirectory, options, canAppend ? { antigravity: { systemPrompt: { append } } } : undefined, auth?.mode === "managed");
@@ -336,7 +319,9 @@ export function createAntigravityRunner(factoryOptions: {
           type: "convoy/acp_session",
           data: JSON.stringify({ sessionId, agentVersion: initialized.agentInfo?.version ?? null }),
         };
-        const effectiveModel = await applyModelSelection(acp, sessionId, opened.configOptions, options);
+        // Set on every run: session/resume comes back on the account default.
+        const selected = await applyModelSelection(acp, sessionId, opened.configOptions, { model: options.resolvedCliModel, effort: options.resolvedCliEffort });
+        const effectiveModel = selected.find((option) => option.category === "model")?.currentValue || undefined;
 
         if (aborted) throw fail("Antigravity run aborted");
         const openedSession = sessionId;
@@ -353,12 +338,17 @@ export function createAntigravityRunner(factoryOptions: {
           openPrompts += 1;
           acp.prompt(openedSession, blocks).then(
             (result) => {
+              if (!canAppend) recordConvoyInstructions(openedSession, options, geminiDir !== undefined);
               addUsage(usage, result.usage);
               // A steered prompt answers the one before it with end_turn; the turn goes on.
               if (--openPrompts > 0) return;
               interactions.endPrompt();
               closeSegment();
-              if (compacting) push(compaction(result.stopReason === "end_turn" ? "completed" : "failed"));
+              if (compacting) {
+                const compacted = result.stopReason === "end_turn";
+                if (compacted) forgetConvoyInstructions(options.threadId);
+                push(compaction(compacted ? "completed" : "failed"));
+              }
               const summed = Object.keys(usage).length > 0 ? { usage } : {};
               const model = effectiveModel ? { model: effectiveModel } : {};
               push({ type: "convoy/acp_prompt_result", data: JSON.stringify({ sessionId, ...result, ...summed, ...model }) });
@@ -377,8 +367,11 @@ export function createAntigravityRunner(factoryOptions: {
             }
           );
         };
-        // A prefix would turn a raw command back into prose.
-        const text = canAppend || options.rawRuntimeCommand ? prompt : `${append}\n\n${prompt}`;
+        // A session can open without taking the instructions (model refused, raw command), so the record decides, not the resume.
+        const instructed = hasConvoyInstructions(openedSession, options, geminiDir !== undefined);
+        const text = canAppend
+          ? prompt
+          : withFirstMessageAgentInstructions(prompt, instructed ? options : { ...options, continuationId: undefined }, geminiDir !== undefined);
         sendPrompt([...images, { type: "text", text }]);
         // Steering is another session/prompt; with none open the message waits for the next run.
         activeSteer = (blocks) => {
@@ -440,6 +433,8 @@ export function createAntigravityRunner(factoryOptions: {
     },
 
     abort,
+
+    takeUnsent: () => takeUnsent?.() ?? [],
 
     async shutdown(): Promise<void> {
       abort();

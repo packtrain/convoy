@@ -39,6 +39,11 @@ Follow the setup wizard to connect your deployment, project and local repo.
 Keep the CLI running, open a thread in the web app, select your connected
 profile and agent, and send a message. Run `convoy connect` to reconnect later.
 
+Run `convoy update` or choose **Local → Actions → Update CLI** in `convoy tui`.
+The local service finishes active runs before restarting.
+On macOS, memory warnings leave concurrency unchanged. Critical
+pressure pauses new runs. Check `convoy service status` for memory warnings.
+
 See [CLI setup](https://docs.convoy.build/docs/cli/setup-and-connect) for details.
 
 Convoy is developed and tested on macOS. Linux should work but gets less
@@ -54,28 +59,32 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Skills, prompts and workflows packs | Bundle reusable skills, prompts and workflows. | Next |
 | Mobile app | Access Convoy from a dedicated mobile app. | Next |
 | Live background jobs | See how many Claude and Codex jobs are running on the response's Working line, and open the list. | Available |
+| Image annotations | Draw on thread images and add notes. Press L for a straight line and hold Shift while dragging to snap it horizontally or vertically. | Available |
 | Scheduled thread messages | Schedule a thread message for later from the CLI or MCP, so an agent can wake itself up to check its work. Optionally continue a thread once a Claude or Codex usage limit resets. | Available |
 | Thread subscriptions | An agent that starts a thread with `convoy threads create --subscribe` hears when it finishes, fails, or is stopped, with its last reply, so a coordinator can keep going without you relaying results. | Available |
-| Automations | Set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | Available |
+| Automations | Start with a template or set up project rules that start an agent thread or create a task when a pull request opens, is merged, or is closed, when an issue opens, closes, or gets a label, when a task is created or changes status, or when checks fail on a branch, filtered by repository, branch, labels, author, title, List, task type, or status. Automations that hand work to each other through tasks and pull requests stop after three rounds. | Available |
 | Bash prechecks | Recurring tasks and Automations can run Bash on your CLI before starting a thread. Exit 0 starts work, 1 skips it, and other exits record a failure. | Available |
 | Environments in every project | Enroll a machine once and use it in every project, then set it up or remove it from the web. | Available |
 | Recurring tasks | Create tasks on a repeating schedule, optionally starting an agent thread on each one, in the thread list or as a background thread. | Available |
-| GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. Merge when ready turns on GitHub's auto-merge from the reader or with the watch, and the watch tells the agent if it turns off. The agent can re-run failed GitHub Actions jobs when a failure isn't the code's fault, and open a pull request as the member with `convoy threads create-pr`, attached to its thread. | Available |
+| GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. A gray eye marks a watched thread and turns blue while checks run. Merge when ready turns on GitHub's auto-merge from the reader or with the watch, and the watch tells the agent if it turns off. The agent can re-run failed GitHub Actions jobs when a failure isn't the code's fault, and open a pull request as the member with `convoy threads create-pr`, attached to its thread. | Available |
 | PR guided reviews | Review pull requests with a guided review flow. | Available |
-| Kanban and task lists | Track tasks with custom statuses, labels, priorities and sections. | Available |
+| Kanban and task lists | Track tasks with custom statuses, labels, priorities and sections. Getting started → Organize shows how to create sections, switch board views and schedule recurring tasks. A project can archive Done and Canceled tasks on its own after a set number of days. | Available |
 | Claude Code, Codex, OpenCode, Cursor and Antigravity | Run agents against your repos, follow their output and answer questions at the end of the conversation, with Claude's option previews (mockups, code) shown under the choices. The transcript marks model and runtime changes between replies. | Available |
 | Diff review | Inspect code changes and leave inline comments. | Available |
 | Usage and cost tracking | See reported usage and estimated costs per thread. | Available |
+| Agent templates | Start with a code reviewer, bug triage agent, test writer or docs writer in organization settings. Customize the prompt and copy the agent into your projects. | Available |
 | Task assignment to agents | Start work automatically when a task is assigned to a project agent. | Available |
 | Workflow editor | Define agent stages, checks and human approval gates. | Available |
+| [Convoy Desktop for Mac](docs/specs/desktop-onboarding.md) | Approve your Mac in the browser, choose an agent and connect a working folder. Start a thread in another project to set it up there with one confirmation. Requires Convoy CLI 0.277.0 or later. | Source build |
 | Shared and isolated environments | Run every project under your own account and logins, or opt in to a Linux account and sandbox per project. | Available |
 | Git worktree isolation | Give agent threads separate working copies and branches, optionally set up by a per-repo setup script. | Available |
 | Thread concurrency limits | Cap simultaneous agent threads per profile. | Available |
 | Quick thread | Click Start thread on a task card, or open its Runs badges and choose Start new. Press Shift+N on any page to start a thread in the background; Cmd/Ctrl+Enter starts it and opens it. | Available |
-| Watch Tower | Track your threads across projects, or view team activity inside a project. | Available |
+| Watch Tower | See every thread in a project, your own or the whole team's, sorted by what needs attention. | Available |
+| Inline forks | Click Side chat under a reply to ask a side question without adding to the main conversation. The question stays under that reply; click it to reopen the fork. | Available |
 | Thread sharing | Give project teammates a read-only link to a conversation. | Available |
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |
-| Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Type `@` in a thread to attach a task or project artifact by reference. Compare two versions of an artifact from its Version history. | Available |
+| Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Play MP4 attachments directly in a thread. Type `@` in a thread to mention a task or project artifact inline and attach it by reference. Type `/` in a Markdown artifact to format a block or insert content. Compare two versions of an artifact from its Version history. | Available |
 | Project permissions | Manage organizations, roles and invitations. | Available |
 | CLI and MCP server | Manage tasks, place them in order, see and set a task's section, manage sections, and connect external AI tools to Convoy. | Available |
 | Terminal UI | Browse environments, projects and execution history with `convoy tui`. | Available |

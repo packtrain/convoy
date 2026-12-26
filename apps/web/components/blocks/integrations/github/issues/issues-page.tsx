@@ -147,12 +147,14 @@ export function IssuesPage() {
           ) : off ? (
             <EmptyState
               fill
+              variant="panel"
+              titleAs="h2"
               icon={Github}
               title="Issues are off for this project"
               description={status?.canManage ? "Turn them on in GitHub settings." : "A project admin can turn them on in GitHub settings."}
               action={
                 status?.canManage ? (
-                  <Button variant="secondary" asChild>
+                  <Button asChild>
                     <AppLink href={integrationHref}>Open GitHub settings</AppLink>
                   </Button>
                 ) : null
@@ -176,6 +178,8 @@ export function IssuesPage() {
           ) : (
             <EmptyState
               fill
+              variant="panel"
+              titleAs="h2"
               icon={Github}
               title="No connected repositories"
               description={
@@ -185,7 +189,7 @@ export function IssuesPage() {
               }
               action={
                 status?.canManage ? (
-                  <Button variant="secondary" asChild>
+                  <Button asChild>
                     <AppLink href={integrationHref}>Open Integrations</AppLink>
                   </Button>
                 ) : null

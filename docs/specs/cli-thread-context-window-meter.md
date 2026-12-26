@@ -96,8 +96,14 @@ This document defines the context-window usage meter rendered under the shared C
   `context-window` with `usedTokens` and `maxTokens`. A zero or missing count,
   such as the `used: 0` sent when a session opens, is silent metadata.
 - A `/compact` run's own `usage_update` counts the old context plus the
-  summary, so the runner drops it and the meter falls at the next reply. See
+  summary, so the runner drops it. agy reports the new size only with the next
+  reply (still true on agy 1.6.1). The runner's `completed` marker normalizes
+  to the "Conversation compacted" row plus a `context-window` event with
+  `usedTokens: 0` and `compacted: true`. See
   [cli-antigravity-runtime.md](cli-antigravity-runtime.md#slash-commands).
+- That event is folded into the stored snapshot with the stored `maxTokens`
+  kept, as `{ usedTokens: 0, maxTokens, compacted: true }`. With no stored
+  snapshot it changes nothing. The next real `usage_update` replaces it.
 
 ## Rendering Rules
 
@@ -117,6 +123,10 @@ This document defines the context-window usage meter rendered under the shared C
   full-width "Compact context" menu row (icon + label, highlight on hover).
   Clicking it closes the popover and sends
   `/compact` ahead of the queue. See `cli-runtime-commands.md` → Compact button (OS-2339).
+- After a compaction (`compacted: true`) the ring is empty with a dashed track,
+  the trigger is labelled "Context window compacted", and the popover says
+  "Compacted" and "New size shows after your next message" in place of the
+  token lines.
 - Compact token formatting:
   - `<1000`: full number
   - `1k–999k`: compact `k`
@@ -152,6 +162,8 @@ This document defines the context-window usage meter rendered under the shared C
   can display these historical values below the warning threshold; see
   `cli-sdk-integration.md`, Account usage on request.
 - `context-compaction` events are message-body timeline events and do not update the meter unless a separate `context-window` event is emitted.
+- A `compacted` event is the newest snapshot until a newer event with a
+  positive count arrives. Its max carries forward like any other.
 - Message-body rendering remains unchanged for `context-window` events.
 
 ## Usage-Limit Pills (same footer row)

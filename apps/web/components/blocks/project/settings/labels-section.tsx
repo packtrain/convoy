@@ -64,13 +64,14 @@ export function LabelsSection({ projectId, canEdit }: { projectId: Id<"projects"
 
       {labels.length === 0 ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={Tag}
           title="No labels yet"
           description="Create labels to group the Board by them."
           action={
             canEdit ? (
-              <Button type="button" variant="secondary" className="cursor-pointer" onClick={() => setCreateOpen(true)}>
+              <Button type="button" className="cursor-pointer" onClick={() => setCreateOpen(true)}>
                 <Plus className="size-4" />
                 Create label
               </Button>

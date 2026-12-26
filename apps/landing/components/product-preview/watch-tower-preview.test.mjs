@@ -66,8 +66,8 @@ test("Watch Tower navigation, layouts and responsive crops", async (t) => {
     await t.test("board task icons retain task-type colors", async () => {
       for (const [title, icon, color] of [
         ["Review the webhook delivery plan", "layers", "rgb(139, 92, 246)"],
-        ["Document webhook authentication", "square-check-big", "rgb(100, 116, 139)"],
-        ["Fix the signup form validation", "bug", "rgb(239, 68, 68)"],
+        ["Review the event schema", "square-check-big", "rgb(100, 116, 139)"],
+        ["Add retry handling for failed deliveries", "bug", "rgb(239, 68, 68)"],
         ["Keep delivery filters in the URL", "sparkles", "rgb(34, 197, 94)"],
       ]) {
         const glyph = page.getByRole("button", {name:`Open thread ${title}`,exact:true}).locator(`svg.lucide-${icon}`);
@@ -89,14 +89,13 @@ test("Watch Tower navigation, layouts and responsive crops", async (t) => {
       const waiting = page.getByRole("button", {name:"Open thread Review the webhook delivery plan",exact:true});
       assert.equal(await waiting.getByText("Waiting", {exact:true}).count(), 1);
     });
-    await t.test("cross-project failure opens the matching project and transcript", async () => {
-      await page.getByRole("button", {name:"Open thread Fix the signup form validation",exact:true}).click();
-      await page.getByRole("heading", {name:"Fix the signup form validation",exact:true}).waitFor();
-      await page.getByText("The run stopped because the test browser could not start.", {exact:false}).waitFor();
-      assert.equal(await page.getByRole("complementary", {name:"Example threads"}).getByText("Website", {exact:true}).count(), 1);
-      assert.equal(await page.getByRole("button", {name:"Toggle task details"}).isVisible(), false);
-      await page.getByRole("complementary", {name:"Example workspace navigation"}).getByRole("button", {name:"Threads",exact:true}).click();
-      await page.getByRole("heading", {level:2,name:"Add retry handling for failed deliveries",exact:true}).waitFor();
+    await t.test("the hero shows only the sidebar's project, and a failure opens its transcript", async () => {
+      const cards = await page.getByRole("button", {name:/^Open thread/}).allTextContents();
+      assert.equal(cards.length, 7);
+      assert(cards.every((card)=>card.includes("Northstar")), cards.join(" | "));
+      await page.getByRole("button", {name:"Open thread Review the event schema",exact:true}).click();
+      await page.getByRole("heading", {level:2,name:"Review the event schema",exact:true}).waitFor();
+      await page.getByText("The run stopped because", {exact:false}).waitFor();
     });
     await t.test("keyboard settings and section filtering", async () => {
       await page.getByRole("button", {name:"Watch Tower",exact:true}).click();
@@ -128,6 +127,9 @@ test("Watch Tower navigation, layouts and responsive crops", async (t) => {
       assert.equal(edge.bottom,"0px","Faded edge has no bottom border");
       assert.deepEqual(await page.locator('[data-watch-tower] h3').allTextContents(), ["Waiting for your input", "Failed", "Needs your review"]);
       assert.equal(await page.getByRole("button", {name:/Open thread/}).count(), 0);
+      const projects = await page.locator('[data-watch-tower] [data-project]').allTextContents();
+      assert.deepEqual([...new Set(projects)], ["Northstar"], "Watch Tower shows one project");
+      assert.equal(projects.length, 5);
       await page.locator('summary[aria-label="View settings"]').click();
       await page.getByRole("button", {name:"Board",exact:true}).click();
       const board=page.getByRole("region", {name:"Watch Tower board"});

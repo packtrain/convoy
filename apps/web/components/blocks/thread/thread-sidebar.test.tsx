@@ -60,7 +60,9 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
 });
 
 vi.mock("./thread-connected-clis-section", () => ({
-  ThreadConnectedClisSection: () => <div>Connected CLIs</div>,
+  ThreadConnectedClisSection: ({ showOffline }: { showOffline: boolean }) => (
+    <div data-show-offline={showOffline}>Connected CLIs</div>
+  ),
 }));
 
 vi.mock("@/components/ui/scroll-area", () => ({
@@ -181,9 +183,11 @@ function buildThreadSidebarProps(
     sortBy: "created",
     compactLayout: false,
     groupDone: false,
+    showOfflineClis: true,
     onSortByChange: vi.fn(),
     onCompactLayoutChange: vi.fn(),
     onGroupDoneChange: vi.fn(),
+    onShowOfflineClisChange: vi.fn(),
     hasMoreDone: false,
     isLoadingMoreDone: false,
     onLoadMoreDone: vi.fn(),
@@ -1090,6 +1094,16 @@ describe("ThreadSidebar list memoization (OS-1581)", () => {
       },
     };
   }
+
+  // The other tests here patch a thread; this one changes a sidebar setting.
+  test("turning off offline CLIs reaches the Connected CLIs section", () => {
+    const props = buildThreadSidebarProps({ threads: [makeThread(1)] });
+    const { rerender } = render(<ThreadSidebar {...props} />);
+
+    rerender(<ThreadSidebar {...props} showOfflineClis={false} />);
+
+    expect(screen.getByText("Connected CLIs").dataset.showOffline).toBe("false");
+  });
 
   test("a thread that gains a pull request shows its badge", () => {
     const { applyThreadPatch } = renderWithStableProps(makeThread(1, { branch: "feat/x" }));

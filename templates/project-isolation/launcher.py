@@ -760,14 +760,21 @@ def supervise(config, entry, request, shell=False):
             payload = {**request["config"], "paths": [entry["path"]], "projectIdentity": entry["identity"]}
             child.stdin.write((json.dumps(payload) + "\n").encode())
             child.stdin.flush()
+            if request.get("holder") == "service":
+                print('{"v":1,"event":"drain-ready"}', flush=True)
         while child.poll() is None:
             # Wakes when the sandbox is up and on each kill, so the count is read before a killed worker's scope disappears.
             readable, _, _ = select.select(([] if shell or stopping else [sys.stdin]) + starting, [], [] if events is None else [events], 0.1)
             count_kills()
             if started in readable:
                 up, starting = bool(os.read(started, 1)), []
-            if sys.stdin in readable and not os.read(sys.stdin.fileno(), 1024):
-                stop()
+            if sys.stdin in readable:
+                command = os.read(sys.stdin.fileno(), 1024)
+                if not command:
+                    stop()
+                elif command == b"D" and not stopping:
+                    child.stdin.write(b"D")
+                    child.stdin.flush()
             if deadline and time.monotonic() >= deadline:
                 child.kill()
         count_kills()

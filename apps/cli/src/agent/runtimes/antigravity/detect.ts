@@ -1,4 +1,4 @@
-import { execFile, spawn } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,11 +6,10 @@ import { promisify } from "node:util";
 import { convoyMcpHeaders, ENV_THREAD_CONTEXT, ENV_THREAD_ID, type ConvoyMcpServer } from "../../../lib/constants.js";
 import { isRecord } from "../../sdk/adapters/adapter-interface.js";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
-import { signalProcessTree } from "../../sdk/runtime/process-group.js";
 import type { ResolvedExecutable } from "../../sdk/types.js";
 import { satisfiesVersionRange } from "../../sdk/versioning/provider-version.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
-import { ACP_PERMISSION_CANCELLED, createAcpClient, type AcpClient } from "../acp/client.js";
+import { runAcpInventory } from "../acp/models.js";
 import type { CliRuntimeDetectOptions, DetectedCli, DetectedCliModel } from "../contracts.js";
 
 const execFileAsync = promisify(execFile);
@@ -19,10 +18,6 @@ const execFileAsync = promisify(execFile);
 export const ANTIGRAVITY_EXECUTABLE_ENV = "CONVOY_ANTIGRAVITY_EXECUTABLE";
 /** Oldest agy with ACP session resume and the system prompt append (docs/specs/cli-antigravity-runtime.md). */
 export const MIN_ANTIGRAVITY_VERSION = "1.5.12";
-/** Registration must not stall on a slow or hung inventory session. */
-const INVENTORY_TIMEOUT_MS = 20_000;
-/** Same budget as OpenCode's; the backend parser holds the hard ceiling. */
-export const MAX_ADVERTISED_MODELS = 150;
 
 export async function resolveAntigravityExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[ANTIGRAVITY_EXECUTABLE_ENV]?.trim();
@@ -51,28 +46,6 @@ export function buildAntigravitySubprocessEnv(threadId?: string, auth?: Antigrav
   if (threadContext) env[ENV_THREAD_CONTEXT] = threadContext;
   env.AGY_CLI_DISABLE_AUTO_UPDATE = "1";
   return env;
-}
-
-/** Reads the model option, then selects each model once to learn its thinking levels. */
-export async function collectAntigravityModels(
-  acp: Pick<AcpClient, "initialize" | "authenticate" | "newSession" | "setConfigOption">,
-  cwd: string,
-  onSession: (sessionId: string) => void,
-  authMethod?: string
-): Promise<DetectedCliModel[]> {
-  await acp.initialize({ fs: { readTextFile: false, writeTextFile: false }, terminal: false });
-  if (authMethod) await acp.authenticate(authMethod);
-  const { sessionId, configOptions } = await acp.newSession({ cwd });
-  onSession(sessionId);
-  const modelOption = configOptions.find((option) => option.category === "model");
-  if (!modelOption) throw new Error("agy advertised no model option");
-  const models: DetectedCliModel[] = [];
-  for (const choice of modelOption.options.slice(0, MAX_ADVERTISED_MODELS)) {
-    const updated = await acp.setConfigOption(sessionId, modelOption.id, choice.value);
-    const levels = updated.find((option) => option.category === "thought_level")?.options.map((level) => level.value) ?? [];
-    models.push({ slug: choice.value, name: choice.name, ...(levels.length > 0 ? { variants: levels } : {}) });
-  }
-  return models;
 }
 
 const geminiRoot = () => join(homedir(), ".gemini");
@@ -138,43 +111,15 @@ async function deleteAgySessionFiles(sessionId: string): Promise<void> {
   );
 }
 
-/** Runs the inventory in a fresh temp directory, then kills agy and deletes its files. */
+/** Runs the inventory in a fresh temp directory, then deletes the session's agy files. */
 async function runInventorySession(executable: ResolvedExecutable, cwd: string, auth?: AntigravityAuth): Promise<DetectedCliModel[]> {
   // Native after a key: re-choose the Google sign-in, which the stored token completes without a browser.
   const authMethod = auth?.mode === "managed" ? GEMINI_API_KEY_METHOD : (await keyMarkerLeft()) ? "oauth-personal" : undefined;
-  const child = spawn(executable.command, [...executable.args, "acp"], {
-    cwd,
-    env: buildAntigravitySubprocessEnv(undefined, auth),
-    stdio: ["pipe", "pipe", "ignore"],
-    detached: process.platform !== "win32",
-  });
-  const exited = new Promise<void>((resolve) => {
-    child.once("close", () => resolve());
-    child.once("error", () => resolve());
-  });
-  child.stdin?.on("error", () => {});
-  const acp = createAcpClient(
-    { stdin: child.stdin!, stdout: child.stdout! },
-    { onSessionUpdate: () => {}, onRequestPermission: async () => ACP_PERMISSION_CANCELLED },
-    "Antigravity"
-  );
-  child.once("error", (error) => acp.close(error.message));
-  child.once("close", () => acp.close("agy exited"));
   let sessionId: string | undefined;
-  let timer: NodeJS.Timeout | undefined;
   try {
-    return await Promise.race([
-      collectAntigravityModels(acp, cwd, (id) => (sessionId = id), authMethod),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Antigravity inventory timed out")), INVENTORY_TIMEOUT_MS);
-        timer.unref?.();
-      }),
-    ]);
+    const spec = { executable, args: ["acp"], env: buildAntigravitySubprocessEnv(undefined, auth), cwd, label: "Antigravity" };
+    return (await runAcpInventory({ ...spec, ...(authMethod ? { authMethod } : {}) }, (id) => (sessionId = id))).models;
   } finally {
-    clearTimeout(timer);
-    acp.close("inventory finished");
-    if (child.exitCode === null && child.signalCode === null) void signalProcessTree(child, "SIGKILL");
-    await exited;
     if (sessionId) await deleteAgySessionFiles(sessionId).catch(() => {});
   }
 }

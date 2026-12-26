@@ -30,6 +30,7 @@ import { GoalButton } from "@/components/blocks/thread/goal";
 import { WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
 import { ThreadAgentSelector } from "@/components/blocks/thread/thread-agent-selector";
 import { OverloadWarning } from "@/components/blocks/cli/environment-load";
+import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { WorkingDirectorySelector } from "@/components/blocks/thread/working-directory-selector";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { ThreadAttachmentMenu } from "@/components/blocks/thread/thread-attachment-menu";
@@ -89,6 +90,7 @@ import { AppLink, appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 import { useArtifactMentions, type ArtifactMentions } from "./artifact-mentions";
+import { useOptionalComposerCatalog } from "./composer-catalog-context";
 import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
 /**
@@ -382,7 +384,7 @@ interface ThreadComposerTiptapInputProps {
   /** The attached task, whose artifacts lead the `@` menu's Artifacts section. */
   attachedTaskId?: Id<"tasks">;
   /** Attaches an artifact picked from `@`; absent where the composer takes no artifacts (OS-2865). */
-  onSelectArtifact?: (artifact: CliMessageArtifact) => void;
+  onSelectArtifact?: (artifact: CliMessageArtifact) => boolean;
   /** The draft's artifact pills, which the `@` menu marks as attached. */
   attachedArtifactIds?: readonly string[];
 }
@@ -431,26 +433,85 @@ function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, 
   );
 }
 
+function hasSlashInitialContent(
+  initialInput?: string,
+  initialComposerContent?: ThreadComposerTiptapInputProps["initialComposerContent"]
+): boolean {
+  if (initialInput?.includes("/")) {
+    return true;
+  }
+  if (!isTiptapDocJsonContent(initialComposerContent)) {
+    return false;
+  }
+  const serialized = JSON.stringify(initialComposerContent);
+  return serialized.includes("slashCommand") || serialized.includes("/");
+}
+
 function ThreadComposerTiptapInputWithCatalog({
   projectId,
   organizationId,
   attachedTaskId,
   onSelectArtifact,
   attachedArtifactIds,
+  onInputChange,
   ...props
 }: Omit<ThreadComposerTiptapInputProps, "organizationId"> & {
   organizationId: Id<"organizations">;
 }) {
-  const slashCommands = useQuery(api.slashCommands.core.listComposerCatalog, {
-    organizationId,
-    ...(projectId ? { projectId } : {}),
-  });
+  const sharedCatalog = useOptionalComposerCatalog();
+  const useSharedCatalog =
+    sharedCatalog !== null &&
+    sharedCatalog.organizationId === organizationId &&
+    sharedCatalog.projectId === projectId;
+  const shouldActivateInitially = Boolean(
+    props.autoFocus || hasSlashInitialContent(props.initialInput, props.initialComposerContent)
+  );
+  const [localActivated, setLocalActivated] = useState(shouldActivateInitially);
+
+  useEffect(() => {
+    if (shouldActivateInitially && useSharedCatalog) {
+      sharedCatalog.activate();
+    }
+  }, [sharedCatalog, shouldActivateInitially, useSharedCatalog]);
+
+  const activateCatalog = useCallback(() => {
+    if (useSharedCatalog) {
+      sharedCatalog.activate();
+    } else {
+      setLocalActivated(true);
+    }
+  }, [sharedCatalog, useSharedCatalog]);
+
+  const handleInputChange = useCallback(
+    (value: string) => {
+      if (value.includes("/")) {
+        activateCatalog();
+      }
+      onInputChange?.(value);
+    },
+    [activateCatalog, onInputChange]
+  );
+
+  const shouldQueryLocal = !useSharedCatalog && localActivated;
+  const slashCommands = useQuery(
+    api.slashCommands.core.listComposerCatalog,
+    shouldQueryLocal
+      ? {
+          organizationId,
+          ...(projectId ? { projectId } : {}),
+        }
+      : "skip"
+  );
   // The project's Skills join the same `/` menu (docs/specs/skills.md#composer-mentions).
-  const skills = useQuery(api.skills.core.listByProject, projectId ? { projectId } : "skip");
-  const catalog = useMemo(
+  const skills = useQuery(
+    api.skills.core.listByProject,
+    shouldQueryLocal && projectId ? { projectId } : "skip"
+  );
+  const localCatalog = useMemo(
     () => [...(slashCommands ?? []), ...buildSkillComposerItems(skills ?? [])],
     [skills, slashCommands]
   );
+  const catalog = useSharedCatalog ? sharedCatalog.catalog : localCatalog;
   // Both queries are already subscribed by the sidebar, so these add no reads.
   const orgRoute = useOptionalCurrentOrgProject();
   const orgRole = useQuery(api.organizations.members.getMyRole, { organizationId });
@@ -472,13 +533,16 @@ function ThreadComposerTiptapInputWithCatalog({
   const artifactMentions = useArtifactMentions({ projectId, organizationId, taskId: attachedTaskId, onSelect: onSelectArtifact, attachedIds: attachedArtifactIds });
 
   return (
-    <ThreadComposerTiptapInputBase
-      {...props}
-      slashCommands={catalog}
-      getPromptEditHref={getPromptEditHref}
-      pullRequestMentions={pullRequestMentions}
-      artifactMentions={artifactMentions}
-    />
+    <div className="w-full" onFocusCapture={activateCatalog}>
+      <ThreadComposerTiptapInputBase
+        {...props}
+        onInputChange={handleInputChange}
+        slashCommands={catalog}
+        getPromptEditHref={getPromptEditHref}
+        pullRequestMentions={pullRequestMentions}
+        artifactMentions={artifactMentions}
+      />
+    </div>
   );
 }
 
@@ -1270,9 +1334,14 @@ function ThreadComposerContent({
     [onComposerDocumentChange]
   );
   const [hasText, setHasText] = useState(() => initialInput.trim() !== "");
+  // Keeps a message while the selected computer is set up, then sends it, unless it was edited meanwhile.
+  const managedSendRef: ManagedSend["ref"] = useRef(null);
+  const inputRef = useRef(initialInput);
   const handleInputChange = useCallback(
     (value: string) => {
       setHasText(value.trim() !== "");
+      if (value !== inputRef.current) managedSendRef.current?.drop();
+      inputRef.current = value;
       onInputChange?.(value);
     },
     [onInputChange]
@@ -1300,17 +1369,18 @@ function ThreadComposerContent({
       setAttachedTask(task);
       onAttachedTaskChange?.(task);
     },
-    [onAttachedTaskChange]
+    [onAttachedTaskChange, setAttachedTask]
   );
 
   const attachArtifact = useCallback(
     (dropped: { artifactId: string; name: string }) => {
-      if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return;
+      if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return true;
       if (attachedArtifacts.length >= MAX_MESSAGE_ARTIFACTS) {
         toast.error(`A message can reference up to ${MAX_MESSAGE_ARTIFACTS} artifacts`);
-        return;
+        return false;
       }
       setAttachedArtifacts([...attachedArtifacts, { artifactId: dropped.artifactId as Id<"artifacts">, name: dropped.name }]);
+      return true;
     },
     [attachedArtifacts, setAttachedArtifacts]
   );
@@ -1433,6 +1503,8 @@ function ThreadComposerContent({
     }
   }, [isSubmitting]);
   const handleSubmit = async (message: { text: string; files: FileUIPart[] }) => {
+    // Throwing keeps the message in the composer.
+    if (managedSendRef.current?.hold()) throw new Error("Waiting for the computer to be set up");
     refocusAfterSendRef.current = containerRef.current?.contains(document.activeElement) ?? false;
     // Runtime command = whole message is "/name args" with a known agent
     // command and nothing attached; it is forwarded to the runtime raw.
@@ -1493,6 +1565,11 @@ function ThreadComposerContent({
     }
   }, [focusRequestKey]);
 
+  // Changing any of these after Send drops a held message; an upload finishing changes none.
+  const managedSendScope = JSON.stringify([
+    draftScopeKey, attachedTask?._id, attachedPullRequest, attachedIssue,
+    attachedArtifacts.map((artifact) => artifact.artifactId), pendingAttachments.map((attachment) => attachment.filePartId ?? attachment.id),
+  ]);
   const topBar = showTopBar && !hideContextBar ? (
     <>
       {showTopBarWorkingDirectory && (
@@ -1503,6 +1580,7 @@ function ThreadComposerContent({
           onChange={selectorsProps.onPathChange ?? (() => {})}
           disabled={controlsDisabled || selectorsProps.lockAgentContext === true}
           projectId={projectId}
+          managedSend={{ ref: managedSendRef, send: hasBlockingAttachmentState ? undefined : handleAutoSubmit, scope: managedSendScope }}
         />
       )}
       {showWorkspaceSelectors && baseRefProfile && onBaseRefChange && (

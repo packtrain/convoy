@@ -5,6 +5,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import type { Id } from "@/convex/_generated/dataModel";
+import { href, isNewThreadComposerTarget } from "@/lib/navigation";
 import { useThreadHandoff } from "@/lib/threads/hooks/use-thread-handoff";
 import type { ThreadMarkdownExportMessages } from "@/lib/threads/hooks/use-thread-markdown-export";
 import type { ThreadComposerDraft } from "@/lib/threads/draft-storage";
@@ -115,9 +116,9 @@ afterEach(() => {
 });
 
 describe("useThreadHandoff", () => {
-  test("seeds the new-thread draft with the transcript through the reply's run and the source's settings", async () => {
+  test.each([chat.associatedTask, undefined])("seeds the draft through the reply's run and opens the mobile composer with task %j", async (associatedTask) => {
     draftProvider.getDraftSnapshot.mockReturnValue({ text: "", updatedAt: 0, attachments: { pending: false, uploaded: [] } });
-    const { result } = render();
+    const { result } = render({ ...chat, associatedTask });
 
     act(() => result.current.handoffToNewThread("a2" as Id<"cliMessages">));
 
@@ -140,7 +141,10 @@ describe("useThreadHandoff", () => {
         uploaded: [{ storageId: "s1", fileName: expect.stringMatching(/^handoff-fix-login-\d{4}-\d{2}-\d{2}\.md$/), url: "https://files/s1" }],
       },
     });
-    expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/o/acme/app/threads" }));
+    const destination = new URL(href(push.mock.calls[0]![0]), window.location.origin);
+    expect(destination.pathname).toBe("/o/acme/app/threads");
+    expect(destination.searchParams.get("attachedTask")).toBe(associatedTask?.refId ?? null);
+    expect(isNewThreadComposerTarget(destination.search)).toBe(true);
   });
 
   test("fails with a toast before uploading when the draft has no room for the files", async () => {

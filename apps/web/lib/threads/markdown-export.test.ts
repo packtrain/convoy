@@ -161,7 +161,7 @@ describe("buildThreadMarkdown", () => {
     });
 
     expect(markdown).toContain(
-      "> Earlier messages are outside the loaded window and were not exported."
+      "> Earlier messages could not be loaded and were not exported."
     );
   });
 

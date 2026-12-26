@@ -265,6 +265,7 @@ The local identity and recovery contracts are defined in `cli-worktrees.md`.
   the Pierre preset falls back to `github-light` / `github-dark-high-contrast`
   for markdown. Both members are highlighted at once and CSS picks one under
   `.dark`, so code does not re-highlight while the app theme resolves.
+  Highlighting runs in a worker: [Code highlighting](code-highlighting.md).
 - Terminal tool blocks use theme tokens rather than a code theme
   (`cli-thread-tool-parts.md`).
 

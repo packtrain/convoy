@@ -15,6 +15,8 @@ Done tasks closed in a date range. The answer feeds release notes and changelogs
   - A patch that changes `status` to an open status clears `closedAt`.
   - A patch that keeps the same status, or doesn't touch `status`, leaves
     `closedAt` alone.
+- Unarchiving a closed task keeps `closedAt`. The auto-archive wait is a separate
+  field, `autoArchiveFrom` ([task-auto-archive.md](task-auto-archive.md#the-timer)).
 - No backfill. Tasks closed before the field shipped have no `closedAt` and
   never appear in closed-task results until they are reopened and closed again.
 - `closedAt` is part of the task payload (`taskReturnValidator`), the MCP task

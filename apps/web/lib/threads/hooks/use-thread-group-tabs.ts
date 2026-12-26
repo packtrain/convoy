@@ -11,6 +11,7 @@ import { useThreadDraft } from "@/components/blocks/thread/thread-draft-provider
 import type { Id } from "@/convex/_generated/dataModel";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import { buildAddToGroupDraftSeed } from "@/lib/threads/draft-flow";
+import { loadRememberedNewThreadCliSelection } from "@/lib/threads/remembered-new-thread-cli-models";
 import { writeGroupLastTab } from "@/lib/threads/group-last-tab";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreatedThreadHold } from "@/lib/threads/hooks/use-created-thread-hold";
@@ -183,7 +184,7 @@ export function useThreadGroupTabs({
     // close/reopen from the same source.
     const text = addToGroupDraftValue?.text ?? "";
     if (!text.trim() && (!addToGroupDraftValue?.profileId || addToGroupDraftValue.seededFrom !== threadId)) {
-      setAddToGroupDraftValue(buildAddToGroupDraftSeed(chat, profiles));
+      setAddToGroupDraftValue(buildAddToGroupDraftSeed(chat, profiles, loadRememberedNewThreadCliSelection()));
     }
     showAddToGroupDraft();
   }, [chat, profiles, showAddToGroupDraft, setAddToGroupDraftValue, addToGroupDraftValue, threadId]);

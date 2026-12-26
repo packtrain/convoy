@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,8 +16,6 @@ import { disableConnectEvents } from "../../lib/connect-events.js";
 
 const config = { convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "a", paths: ["/workspace/a"] };
 beforeEach(() => {
-  // Isolated registrations need the Linux launcher; Windows refuses them first (OS-2982).
-  stubPlatform("linux");
   vi.clearAllMocks();
   mocks.configured.mockReturnValue(true);
   mocks.profile.mockReturnValue({
@@ -28,6 +26,8 @@ beforeEach(() => {
 });
 
 describe("isolated direct connect", () => {
+  // Isolated registrations need the Linux launcher; Windows refuses them first (OS-2982).
+  beforeEach(() => stubPlatform("linux"));
   it("forwards an explicit name and force decision", async () => {
     await connectUsingProfile({ ...config, profileName: "A", connectionName: "vm-a", force: true });
     expect(mocks.launch).toHaveBeenCalledWith(expect.any(String), { config: expect.objectContaining({ connectionName: "vm-a", force: true }) });
@@ -91,7 +91,8 @@ describe("shared direct connect", () => {
     await runConnect(config);
     expect(mocks.runner).toHaveBeenCalled();
     expect(mocks.launch).not.toHaveBeenCalled();
-    expect(existsSync(leasePath(identity, home))).toBe(false);
+    // The next holder gets it; Windows keeps the released record on disk.
+    acquireLock(leasePath(identity, home), "service")();
   });
   it("fails with project-active while the service holds the lease", async () => {
     const release = acquireLock(leasePath(identity, home), "service");
@@ -119,7 +120,7 @@ describe("shared direct connect", () => {
   });
   it("refuses an isolated registration when the environment is shared", async () => {
     mocks.profile.mockReturnValue({ ...shared, project_mode: undefined, project_organization: undefined, project_isolation: { identity, organization_id: "org" } });
-    await expect(runConnect(config)).rejects.toThrow("isolated registrations");
+    await expect(runConnect(config)).rejects.toThrow(process.platform === "win32" ? "An isolated project registration is unsupported on Windows" : "isolated registrations");
     expect(mocks.launch).not.toHaveBeenCalled();
   });
 });

@@ -74,13 +74,14 @@ const listFixture: TaskListItem = {
   updatedAt: 1,
 };
 
-function renderDialog(list?: TaskListItem) {
+function renderDialog(list?: TaskListItem, onCreated?: () => void) {
   return render(
     <TaskListFormDialog
       projectId={projectId}
       list={list}
       open
       onOpenChange={vi.fn()}
+      onCreated={onCreated}
     />
   );
 }
@@ -136,8 +137,9 @@ describe("TaskListFormDialog default view selector", () => {
     );
   });
 
-  test("creating with a Board option passes both fields in one call", async () => {
-    renderDialog();
+  test("creating with a Board option passes both fields in one call, and hands them to onCreated", async () => {
+    const onCreated = vi.fn();
+    renderDialog(undefined, onCreated);
 
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Sprint 20" },
@@ -158,6 +160,8 @@ describe("TaskListFormDialog default view selector", () => {
         })
       );
     });
+    // The opener needs them to open the List in that view.
+    expect(onCreated).toHaveBeenCalledWith(expect.objectContaining({ defaultViewMode: "board", defaultBoardGroupBy: "priority" }));
   });
 
   test("choosing Project default on an overridden List clears the override", async () => {

@@ -30,16 +30,15 @@ export first drains what pagination can reach:
 
 - While older chunks are fetchable, the export calls `loadOlderChunks()` once
   per settled round and shows the shared progress toast
-  (`lib/batch-progress-toast.tsx`) with loaded/total messages of the envelope
-  window. The user does not have to click "Show more" first.
+  (`lib/batch-progress-toast.tsx`) with loaded/total messages read so far. The user does not have to click "Show more" first.
 - The visible-slice budget is irrelevant here: the export reads every **loaded**
   message, not the rows currently rendered.
 - **Inactivity guard:** if no chunk arrives for `EXPORT_STALL_MS`, the export
   finishes with what it has rather than spinning forever. `hasOlderChunks` is
   reported by the backend and can outlive a usable cursor, in which case
   `loadOlderChunks()` is a no-op and no further state change would ever arrive.
-- History older than the envelope window is unreachable by design
-  (`hasOlderEnvelopes`, OS-1600). The export cannot include it and says so in
+- The drain reads history back to message 1 (OS-3188). If it stops early (the
+  inactivity guard), `hasOlderEnvelopes` stays true and the export says so in
   the document instead of pretending the thread starts there.
 - The done toast reports the exported message count.
 
@@ -85,7 +84,8 @@ Committed on `main` as `adfa1f173` …
 
 - The metadata line carries only what is thread-wide: task ref (when the thread
   has one), CLI label, exported message count, export time.
-- The `>` note appears only when `hasOlderEnvelopes` is true or a fork's
+- The `>` note appears only when `hasOlderEnvelopes` is still true after the
+  drain or a fork's
   ancestor walk ended early (see Forks).
 - Author is `You`, `Another agent` (a message another thread's agent sent —
   `sentBy`, OS-1631), `GitHub` (a Pull request watch's message), or the CLI

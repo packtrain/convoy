@@ -43,7 +43,9 @@ overflow and reduced-motion operation. Route integration and current-product
 visual comparison are separate checks.
 
 The supplied `CleanShot 2026-10-09 at 17.56.00.png` is the reference for the
-second playground pass. Notifications use normal navigation contrast. The workspace links have no muted global Threads entry; Threads lives under each project. The
+second playground pass. Notifications use normal navigation contrast. The sidebar (`WorkspaceNavigation`)
+shows Northstar only, with the product's rows and order
+([app-sidebar.md](app-sidebar.md#project-navigation)): change both together. The
 composer has the product's bordered context strip, workspace, local execution,
 branch, sample cost and usage indicator. Model and mode selectors use 12px,
 half-opacity chevrons, the OpenAI runtime icon and the Act pointer icon.
@@ -197,8 +199,8 @@ The feature cards cover:
 - Skills for reusable procedures, agent instructions for ongoing responsibilities,
   and slash commands for reusable messages. Organization Skills and agent
   templates install as project copies that can be adapted independently.
-- Watch Tower for the user's runs across projects in an organization, with
-  List and Board views and batch triage.
+- Watch Tower for the runs in one project, with List and Board views and batch
+  triage.
 - Artifact review: an agent writes a plan, a teammate comments on a passage,
   and the agent revises it. Inline comments apply to Markdown; HTML artifacts
   provide rendered reports and interactive outputs.
@@ -284,7 +286,7 @@ for review. Compare source markup and desktop/mobile renders before delivery.
 ## Watch Tower playground
 
 OS-2082 adds `/playground/watch-tower` and a Watch Tower destination to the
-hero. Both use the same list rows, board cards and fictional fixtures. Threads
+hero. Both use the same list rows and board cards. Threads
 remain the initial hero view. Sidebar Watch Tower defaults to the full Board; its
 View settings dropdown switches List/Board and hides sections. Returning to
 Threads preserves selection; opening a run selects its matching transcript.
@@ -301,7 +303,9 @@ the application are marketing composition. At widths where the hero sidebar
 is hidden, preview navigation sits outside the application frame. It is an
 inspection control, not a replica of the product's mobile bottom navigation.
 
-Fixtures include Northstar, Documentation and Website. Waiting/failed/running
+Both scenes list Northstar's threads only (`watchThreads`), because the sidebar
+opens one project's Watch Tower (OS-3305). The organization-wide route has no
+link in the product, so the site doesn't advertise it. Waiting/failed/running
 transcripts describe their actual state. The dedicated scene has static rows;
 hero rows open local conversations. Homepage wiring remains a separate review
 step. The shared module lives under product-preview/watch-tower; the hero and
@@ -496,7 +500,7 @@ same space beside every row, including narrow crops.
 ## Project organization playground
 
 OS-2087 adds one shared `ProjectOrganizationPreview` module, mounted in the
-hero through the Northstar project and Milestone 1 navigation, and at
+hero through its Lists, and at
 `/playground/project-organization`. Compact hero navigation also exposes it.
 The hero still starts in Threads; Watch Tower retains its Board default.
 Project views start in Table and provide a local Kanban toggle and search. The
@@ -566,8 +570,8 @@ stacks behind the latest with a 10px overlap as in `AgentThreadWorkCell`.
 All landing preview avatars show only the uppercase first letter of the name,
 including assignment choices, project cards and artifact-review authors.
 
-All five Northstar lists in the hero are clickable: Backlog, Inbox, Milestone 1,
-Milestone 2 and Ideas. The new lists each contain eight fixture tasks; Milestone 1
+All five Northstar lists in the hero are clickable: Inbox (the default List, so
+it leads), Backlog, Milestone 1, Milestone 2 and Ideas. The new lists each contain eight fixture tasks; Milestone 1
 retains its existing tasks. List selection updates its active marker, toolbar
 identity and task metadata. Switching lists resets search/details and preserves
 the hero Table/Kanban mode. Dedicated project preview defaults to Milestone 1.

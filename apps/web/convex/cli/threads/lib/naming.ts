@@ -18,30 +18,38 @@ export function normalizeChatTitle(title: string): string {
 }
 
 /** Derive a stored thread title from a seed string: first non-empty line, trimmed and truncated. */
-export function deriveTitleFromSeed(seed: string): string {
+export function deriveTitleFromSeed(seed: string, maxLength = THREAD_TITLE_MAX_LENGTH): string {
   const firstLine =
     slashCommandDisplayText(seed)
       .replace(MODEL_MENTION_PATTERN, "$1")
       .split("\n")
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";
-  if (firstLine.length <= THREAD_TITLE_MAX_LENGTH) {
+  if (firstLine.length <= maxLength) {
     return firstLine;
   }
   // Truncate at a word boundary if possible
-  const truncated = firstLine.slice(0, THREAD_TITLE_MAX_LENGTH);
+  const truncated = firstLine.slice(0, maxLength);
   const lastSpace = truncated.lastIndexOf(" ");
-  if (lastSpace > THREAD_TITLE_MAX_LENGTH * 0.6) {
+  if (lastSpace > maxLength * 0.6) {
     return truncated.slice(0, lastSpace) + "…";
   }
-  return truncated.slice(0, THREAD_TITLE_MAX_LENGTH - 1) + "…";
+  return truncated.slice(0, maxLength - 1) + "…";
+}
+
+/** Far past a thread title: the marker's tooltip is where the question can be read whole. */
+const INLINE_FORK_TITLE_MAX_LENGTH = 1000;
+
+/** An Inline fork's marker names its first question. */
+export function deriveInlineForkTitle(question: { content: string; attachments?: readonly { fileName: string }[] }): string {
+  return deriveTitleFromSeed(question.content, INLINE_FORK_TITLE_MAX_LENGTH) || question.attachments?.[0]?.fileName || "New fork";
 }
 
 const FORK_TAB_TITLE_PREFIX = "Forked from: ";
 
 /** A fork opened as a tab: "Forked from: <title>", not stacked on a fork of a fork. */
 export function deriveForkTabTitle(sourceTitle: string): string {
-  return sourceTitle.startsWith(FORK_TAB_TITLE_PREFIX) ? sourceTitle : deriveTitleFromSeed(FORK_TAB_TITLE_PREFIX + sourceTitle);
+  return deriveTitleFromSeed(sourceTitle.startsWith(FORK_TAB_TITLE_PREFIX) ? sourceTitle : FORK_TAB_TITLE_PREFIX + sourceTitle);
 }
 
 /** Normalize display snapshots from the composer scan or a CLI execution report. */

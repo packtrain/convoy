@@ -5,10 +5,11 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
+import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
 import { ALL_CATEGORY, UNCATEGORIZED_CATEGORY, filterAgents, getAgentCategories } from "@/components/blocks/agents/agent-list-utils";
 import { ProjectAgentListFrame, ProjectAgentRow } from "@/components/blocks/project/settings/project-agent-list";
 import { SettingsCatalogCategoryNav } from "@/components/blocks/settings-catalog/settings-catalog-category-nav";
-import { Empty, EmptyState } from "@/components/custom/empty-state";
+import { Empty, EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { SearchInput } from "@/components/custom/search-input";
 import { Button } from "@/components/ui/button";
 import { SettingsCatalogSectionSkeleton } from "@/components/blocks/settings-catalog/settings-catalog-skeletons";
@@ -16,9 +17,11 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { OrgPermission, hasOrgPermission } from "@/lib/authz/permissions";
 import { showConvexErrorToast } from "@/lib/errors";
-import { AppLink, appRoute } from "@/lib/navigation";
+import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
+import { AGENT_STARTERS } from "./agent-catalog";
 
 export function AgentsSection({ organizationId, organizationSlug }: { organizationId: Id<"organizations">; organizationSlug: string }) {
+  const navigation = useNavigation();
   const [selectedCategory, setSelectedCategory] = useState(ALL_CATEGORY);
   const [search, setSearch] = useState("");
   const [agentToDelete, setAgentToDelete] = useState<Id<"agents"> | null>(null);
@@ -80,13 +83,18 @@ export function AgentsSection({ organizationId, organizationSlug }: { organizati
     >
       {!hasAgents ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={Bot}
           title="No agents yet"
-          description="Create organization agent templates for reusable project agents."
+          description={
+            canManage
+              ? "Give your agent a name and a prompt."
+              : "An organization owner or admin can create agent templates for your projects."
+          }
           action={
             canManage ? (
-              <Button variant="secondary" asChild>
+              <Button asChild>
                 <AppLink href={appRoute.organizationAgentNew(organizationSlug)}>
                   <Plus className="size-4" />
                   Create agent
@@ -94,7 +102,26 @@ export function AgentsSection({ organizationId, organizationSlug }: { organizati
               </Button>
             ) : null
           }
-        />
+        >
+          {canManage && (
+            <EmptySection label="Or start with an example">
+              {AGENT_STARTERS.map(({ id, values }) => (
+                <EmptyShortcut
+                  key={id}
+                  className="basis-52 cursor-pointer text-sm"
+                  icon={
+                    <span aria-hidden>
+                      <AgentAvatar name={values.name} color={values.appearance.color} size="sm" />
+                    </span>
+                  }
+                  onClick={() => navigation.push(appRoute.organizationAgentNew(organizationSlug, id))}
+                >
+                  {values.name}
+                </EmptyShortcut>
+              ))}
+            </EmptySection>
+          )}
+        </EmptyState>
       ) : (
         <>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

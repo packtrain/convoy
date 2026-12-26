@@ -9,5 +9,6 @@ export const DEFAULT_PROVIDER_COMMANDS: Record<string, string[]> = {
   coderabbit: ["coderabbit", "code-rabbit"],
   gemini: ["gemini"],
   antigravity: ["agy", "antigravity"],
+  copilot: ["copilot"],
   generic: [],
 };

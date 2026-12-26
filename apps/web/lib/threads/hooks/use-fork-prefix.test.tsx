@@ -8,12 +8,36 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { CliThreadForkedFrom } from "@/convex/lib/contracts/validators";
 import { formatAskUserQuestionResponse } from "@/lib/ai-tools/ask-user-question";
+import { HISTORY_STALL_MS } from "./use-cli-messages";
 import { readWholeForkPrefix, useForkPrefix, type ForkPrefixView } from "./use-fork-prefix";
 
 const queryMock = vi.fn();
 
 // One client object: `useConvex()` is referentially stable in the app, and the hook's effect depends on it.
-const convexClient = { query: (...args: unknown[]) => queryMock(...args) };
+const convexClient = {
+  query: (...args: unknown[]) => queryMock(...args),
+  watchQuery: (...args: unknown[]) => {
+    let read: () => unknown = () => undefined;
+    return {
+      localQueryResult: () => read(),
+      onUpdate: (notify: () => void) => {
+        let left = false;
+        const settle = (next: () => unknown) => {
+          if (left) return;
+          read = next;
+          notify();
+        };
+        Promise.resolve(queryMock(...args)).then(
+          (value) => settle(() => value),
+          (error: unknown) => settle(() => { throw error; })
+        );
+        return () => {
+          left = true;
+        };
+      },
+    };
+  },
+};
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
 }));
@@ -335,6 +359,39 @@ describe("useForkPrefix", () => {
       await waitFor(() => expect(ids(result.current)).toEqual(["message_1", "message_2"]));
       expect(windowCalls(grandparentThreadId)).toHaveLength(0);
       expect(result.current.hasOlder).toBe(true);
+    });
+
+    // New: "pages the parent before moving on" answers every page; this one hangs until the retry.
+    test("a page that hangs stalls, and a retry reads it again (OS-3187)", async () => {
+      const olderCursor = { createdAt: 2000, messageId: "message_2", chunkOrder: 0 };
+      routeQueries({
+        [parentThreadId]: {
+          envelopes: [envelope("message_2", "assistant", 2000), envelope("message_1", "user", 1000)],
+          windows: [
+            { page: [row("message_2", 2000, "reply")], nextOlderCursor: olderCursor, hasMore: true },
+            { page: [row("message_1", 1000, "ask")], nextOlderCursor: null, hasMore: false },
+          ],
+        },
+      });
+      const { result } = renderHook(() => useForkPrefix({ forkedFrom }));
+      await waitFor(() => expect(result.current.status).toBe("loaded"));
+
+      vi.useFakeTimers();
+      try {
+        queryMock.mockImplementationOnce(() => new Promise(() => {}));
+        act(() => result.current.loadOlder());
+        expect(result.current.isOlderStalled).toBe(false);
+        act(() => void vi.advanceTimersByTime(HISTORY_STALL_MS));
+        expect(result.current.isOlderStalled).toBe(true);
+        expect(result.current.isLoadingOlder).toBe(true);
+
+        act(() => result.current.loadOlder());
+        expect(result.current.isOlderStalled).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+      await waitFor(() => expect(ids(result.current)).toEqual(["message_1", "message_2"]));
+      expect(result.current.isLoadingOlder).toBe(false);
     });
 
     test("ends the walk when the grandparent is gone, keeping what is loaded", async () => {

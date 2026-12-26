@@ -14,7 +14,7 @@ import {
   type RunnerSandboxOptions,
 } from "../contracts.js";
 import { getDebugLevel } from "../debug.js";
-import { withFirstMessageAgentInstructions } from "../agent-instructions.js";
+import { recordConvoyInstructions, withFirstMessageAgentInstructions } from "../agent-instructions.js";
 import { ENV_THREAD_CONTEXT, ENV_THREAD_ID } from "../../../lib/constants.js";
 import { codexModelKey } from "./models.js";
 
@@ -301,9 +301,10 @@ export function createCodexRunner(runnerOptions?: {
       // codex exec has no per-thread RPC channel for developerInstructions
       // (unlike the app-server transport), so the agent prompt falls back to
       // first-message delivery like opencode/cursor.
-      child.stdin?.end(withFirstMessageAgentInstructions(prompt, options));
+      child.stdin?.end(withFirstMessageAgentInstructions(prompt, options, false));
 
       let continuationId = options.continuationId;
+      let recorded = false;
       let lastOutputAt = Date.now();
       let idleTimedOut = false;
       const idleWatchdog = setInterval(() => {
@@ -350,6 +351,11 @@ export function createCodexRunner(runnerOptions?: {
             const nextContinuation = extractCodexContinuationId(parsed);
             if (nextContinuation) {
               continuationId = nextContinuation;
+            }
+            // An item is the turn's own output, so Codex took the prompt.
+            if (!recorded && continuationId && type.startsWith("item.")) {
+              recorded = true;
+              recordConvoyInstructions(continuationId, options, false);
             }
 
             debugLog(type, trimmed);

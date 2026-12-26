@@ -5,12 +5,16 @@ import { ensure } from "../../../lib/shared/ensure";
 import { parseAttachedIssue, parseAttachedPullRequest, type AttachedIssue, type AttachedPullRequest } from "../../../lib/contracts/github";
 import { errors } from "../../errors";
 import { getOnlineSessionForProfile } from "../cliSessionsRepo";
+import type { CliRuntimeSlug } from "../runtimes/contracts";
+import { isHiddenRuntimeCommand } from "../runtimes/registry";
 
 /** A current quota lookup cannot be answered by an offline runner. */
 export async function requireRuntimeCommandRunner(
   ctx: MutationCtx,
-  args: { profileId: Id<"cliProfiles">; cliType?: string; content: string; runtimeCommand?: boolean },
+  args: { profileId: Id<"cliProfiles">; cliType?: CliRuntimeSlug; content: string; runtimeCommand?: boolean },
 ): Promise<void> {
+  // The composer never offers these; MCP and API callers could still send one raw.
+  if (args.runtimeCommand && args.cliType && isHiddenRuntimeCommand(args.cliType, args.content)) throw new ConvexError(errors.RUNTIME_COMMAND_HIDDEN);
   if (!args.runtimeCommand || (args.cliType !== "codex" && args.cliType !== "claude-code") || !/^\/usage(?:\s|$)/.test(args.content)) return;
   await ensure(getOnlineSessionForProfile(ctx, args.profileId)).notNull(errors.USAGE_RUNNER_OFFLINE);
 }

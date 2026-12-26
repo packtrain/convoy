@@ -161,6 +161,25 @@ describe("agent-runner shutdown lifecycle", () => {
     });
   });
 
+  // Unlike normal shutdown, registration has no handler yet and its lookup can stay pending.
+  it("drains a pending registration lookup", async () => {
+    closeMock.mockReturnValueOnce(new Promise(() => {}));
+    const stopped = vi.fn();
+    queryMock.mockReturnValueOnce(new Promise(() => {}));
+    const drain = new AbortController();
+    const runner = await createAgentRunner({
+      convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"],
+      drainSignal: drain.signal, onDrained: () => { void runner.stop().then(stopped); },
+    });
+    const finished = vi.fn();
+    void runner.run().then(finished);
+    await vi.waitFor(() => expect(queryMock).toHaveBeenCalled());
+    drain.abort();
+    await vi.waitFor(() => expect(finished).toHaveBeenCalled());
+    await vi.waitFor(() => expect(stopped).toHaveBeenCalled());
+    expect(subscribeMock).not.toHaveBeenCalled();
+  });
+
   it("prints the claude provider slug for anthropic while registering", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const runner = await createAgentRunner({

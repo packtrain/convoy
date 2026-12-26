@@ -3,10 +3,9 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ComponentProps, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { AgentsSection } from "./agents-section";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
+import { href } from "@/lib/navigation";
 import type { OrganizationAgentListItem } from "@/components/blocks/agents/agent-list-utils";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
@@ -35,30 +34,9 @@ vi.mock("@/convex/_generated/api", () => ({
   },
 }));
 
-vi.mock("@/lib/navigation", () => ({
-  AppLink: ({
-    children,
-    href,
-    ...props
-  }: {
-    children: ReactNode;
-    href: { pathname: string } | string;
-  } & Omit<ComponentProps<"a">, "href">) => (
-    <a href={typeof href === "string" ? href : href.pathname} {...props}>
-      {children}
-    </a>
-  ),
-  appRoute: {
-    organizationAgentNew: (organizationSlug: string) => ({
-      pathname: `/o/${organizationSlug}/settings/agents/new`,
-    }),
-    organizationAgentDetail: (organizationSlug: string, agentId: string) => ({
-      pathname: `/o/${organizationSlug}/settings/agents/${agentId}`,
-    }),
-  },
-  useNavigation: () => ({
-    push: navigationPushMock,
-  }),
+vi.mock("@/lib/navigation/core", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useNavigation: () => ({ push: navigationPushMock }),
 }));
 
 vi.mock("@/lib/errors", () => ({
@@ -119,23 +97,34 @@ describe("AgentsSection", () => {
     expect(screen.getByLabelText("Loading agents")).toBeDefined();
   });
 
-  test("renders empty state and create action for managers", () => {
+  test("managers can create a blank agent or start with an example in the empty panel", () => {
     mockQueries({ agents: [], role: "owner" });
-
     renderSection();
 
-    expect(screen.getByRole("heading", { name: "No agents yet" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Create agent" }).getAttribute("href")).toBe("/o/acme/settings/agents/new");
+    const panel = within(screen.getByRole("region", { name: "No agents yet" }));
+    expect(panel.getByRole("heading", { name: "No agents yet", level: 2 })).toBeDefined();
+    const create = panel.getByRole("link", { name: "Create agent" });
+    expect(create.getAttribute("href")).toBe("/o/acme/settings/agents/new");
+    expect(create.getAttribute("data-variant")).toBe("default");
+
+    for (const [name, starter] of [
+      ["Code Reviewer", "code-reviewer"],
+      ["Bug Triage", "bug-triage"],
+      ["Test Writer", "test-writer"],
+      ["Docs Writer", "docs-writer"],
+    ]) {
+      fireEvent.click(panel.getByRole("button", { name }));
+      expect(href(navigationPushMock.mock.lastCall![0])).toBe(`/o/acme/settings/agents/new?starter=${starter}`);
+    }
   });
 
-  test("the empty state is the shared unframed pattern, centered in the section", () => {
-    mockQueries({ agents: [], role: "owner" });
-
+  test("members see the empty panel without create actions or examples", () => {
+    mockQueries({ agents: [], role: "member" });
     renderSection();
 
-    const section = screen.getByTestId("agents-section");
-    const empty = expectEmptyState("No agents yet", { boundary: section, action: { role: "link", name: "Create agent" } });
-    expectVerticallyCentered(empty, section);
+    const panel = within(screen.getByRole("region", { name: "No agents yet" }));
+    expect(panel.queryByRole("link")).toBeNull();
+    expect(panel.queryByRole("button")).toBeNull();
   });
 
   test("members can browse agents without create actions", () => {
@@ -156,6 +145,7 @@ describe("AgentsSection", () => {
 
     renderSection();
 
+    expect(screen.queryByRole("button", { name: "Code Reviewer" })).toBeNull();
     expect(screen.getByRole("link", { name: "New agent" }).getAttribute("data-variant")).toBe("outline");
     expect(screen.getByRole("button", { name: "Agent actions" })).toBeDefined();
   });

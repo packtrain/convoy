@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import { appRoute } from "@/lib/navigation";
@@ -172,18 +172,17 @@ describe("PullRequestsPage", () => {
   test("an admin without a connection gets a link to Integrations settings, even before the App is set up", () => {
     status = { configured: false, installUrl: null, canManage: true, setup: null, connections: [] };
     render(<PullRequestsPage />);
-    const open = screen.getByRole("link", { name: "Open Integrations" });
-    expect(open.getAttribute("href")).toBe("/o/org/WEB/settings/integrations/github");
+    const panel = screen.getByRole("region", { name: "No connected repositories" });
+    const action = within(panel).getByRole("link", { name: "Open Integrations" });
+    expect(action.getAttribute("data-variant")).toBe("default");
+    expect(action.getAttribute("href")).toBe("/o/org/WEB/settings/integrations/github");
   });
 
-  test("the empty state centers in the page: every ancestor up to the page grows as a flex column", () => {
-    status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [] };
+  test("viewers see the connection panel without the settings link", () => {
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [] };
     render(<PullRequestsPage />);
-    let node = screen.getByText("No connected repositories").closest('[data-slot="empty"]')!.parentElement!;
-    while (node.tagName !== "MAIN") {
-      expect(node.className.split(" ")).toEqual(expect.arrayContaining(["flex", "flex-1", "flex-col"]));
-      node = node.parentElement!;
-    }
+    const panel = screen.getByRole("region", { name: "No connected repositories" });
+    expect(within(panel).queryByRole("link")).toBeNull();
   });
 
   test("a sync error that ends in a period is not followed by a second one", () => {

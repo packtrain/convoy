@@ -282,6 +282,10 @@ re-read their URLs:
   render as file cards and split image groups.
 - Clicking a thumbnail opens that image in the attachment lightbox, which
   navigates every image and video of the reply.
+- Video cards show a play icon. Clicking one opens the same lightbox with
+  native playback controls and a download button. The CLI uploads `.mp4`
+  files as `video/mp4`. For older uploads, the thread also recognizes
+  `.mp4` regardless of case when the stored type is `application/octet-stream`.
 - Clicking a text file card opens the
   [text preview](task-attachments.md#text-attachment-preview-os-2133); other
   file cards download.
@@ -447,3 +451,7 @@ the prompt — both threads run on the same machine.
   over 10 MiB, or past 50 MiB for the run's images in total, stays a
   local-path line, as do all other attachments. See
   [cli-antigravity-runtime.md](cli-antigravity-runtime.md#attachments).
+- GitHub Copilot does the same for `image/png`, `image/jpeg`, `image/gif` and
+  `image/webp`, with the same limits. A run with images fails before the
+  prompt when the agent doesn't advertise image input. See
+  [cli-acp-runtime.md](cli-acp-runtime.md#images).

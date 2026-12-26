@@ -19,6 +19,7 @@ import {
 } from "react";
 import { BackgroundTasksStatus } from "@/components/blocks/background-tasks";
 import { EditLastMessage } from "../edit-last-message";
+import { InlineForkSlot } from "../inline-forks";
 import { resolveRunModel } from "../run-model";
 import type { ThreadComposer } from "../thread-composer";
 import type { EditCliMessageOptions } from "@/lib/threads/hooks/use-cli-messages";
@@ -85,7 +86,8 @@ import type {
 } from "@/lib/ai-tools/ask-user-question";
 import type { UseCliMessagesResult } from "@/lib/threads/hooks/use-cli-messages";
 import { unapprovedWorktreeSetupRepoKey } from "@/lib/cli-stream-ui/runtime-notices";
-import { rendersAsOwnRow } from "@/lib/threads/message-rows";
+import { DiffWorkerPool } from "@/lib/code-highlighting/diff-worker-pool";
+import { splitQueueStrip } from "@/lib/threads/message-rows";
 import type { PlanDecision } from "@/lib/threads/plan-decision";
 import { CLI_TYPE_MAP, type CliModel, type CliTypeSlug } from "@/lib/threads/types";
 import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/contracts";
@@ -94,6 +96,7 @@ import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
 import { useMinuteClock } from "@/lib/threads/hooks/use-minute-clock";
 import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
 import type { CliKeyUsageLimit } from "@/convex/lib/contracts/validators";
+import { InlineCode } from "../message-parts/runtime-notice-part";
 import { ToolSurface } from "../message-parts/components/tool-surface";
 import type { ContinueOnKey } from "./use-thread-detail-message-actions";
 
@@ -235,7 +238,7 @@ function usePrintTranscript(hostRef: RefObject<HTMLDivElement | null>, setPrinti
       const clone = document.createElement("div");
       clone.dataset.printClone = "";
       clone.append(source.cloneNode(true));
-      clone.querySelector("[data-question-host]")?.remove();
+      clone.querySelectorAll("[data-question-host]").forEach((host) => host.remove());
       document.body.append(clone);
       cloneRef.current = clone;
       document.documentElement.dataset.printing = "thread";
@@ -314,8 +317,8 @@ interface HistoryCutFocus {
 }
 
 /**
- * The history cut swaps between button, skeleton and end marker: focus that was on
- * one moves to the next, and the rows a click showed are announced.
+ * The history cut swaps between button and skeleton: focus that was on one moves
+ * to the other, and the rows a click showed are announced.
  */
 function useHistoryCutFocus(ownRowIds: readonly string[], loading: boolean, showCut: boolean): HistoryCutFocus {
   const held = useRef(false);
@@ -366,8 +369,9 @@ function useHistoryCutFocus(ownRowIds: readonly string[], loading: boolean, show
  * viewport in place when rows above it change (OS-2170, OS-3177).
  * Spec: cli-thread-message-pagination.md#reading-position.
  */
-function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown }) {
+function KeepReaderAnchored({ rows, farRows, waiting }: { rows: unknown; farRows: unknown; waiting: boolean }) {
   const { scrollRef, contentRef, state } = useStickToBottomContext();
+  const waitingRef = useRef(waiting);
   const reconcileRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     const scroller = scrollRef.current;
@@ -398,16 +402,21 @@ function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown
       if (!anchor) setTimeout(pick, 2);
     };
     const reconcile = () => {
-      if (!anchor || state.isAtBottom) {
+      if (state.isAtBottom) {
+        // Before output, layout changes would make Working drift back on the stream spring.
+        if (waitingRef.current && state.scrollDifference > 0) {
+          state.scrollTop = state.calculatedTargetScrollTop;
+        }
         return;
       }
+      if (!anchor) return;
       // The reader's own scroll since the anchor was measured stays; only the rows' shift is made up.
       // A drop to the end is the browser clamping after rows above shrank, not the reader.
       const clamped = scroller.scrollTop < measuredAt && scroller.scrollTop >= scroller.scrollHeight - scroller.clientHeight - 1;
       const scrolled = clamped ? 0 : scroller.scrollTop - measuredAt;
       if (scrolled !== 0) anchor = anchor.map((point) => ({ ...point, top: point.top - scrolled }));
       // A row that left hands over to the row enclosing it (a group collapsed), then to
-      // the message row below (the envelope window moved past it).
+      // the message row below (its message was deleted).
       const held = anchor.find((point) => point.element.isConnected);
       if (held) {
         const shift = offsetIn(scroller, held.element) - held.top;
@@ -444,7 +453,10 @@ function KeepReaderAnchored({ rows, farRows }: { rows: unknown; farRows: unknown
     };
   }, [scrollRef, contentRef, state]);
   // A row leaving above and one joining below can keep the content's size: no resize reports it.
-  useLayoutEffect(() => reconcileRef.current?.(), [rows, farRows]);
+  useLayoutEffect(() => {
+    waitingRef.current = waiting;
+    reconcileRef.current?.();
+  }, [rows, farRows, waiting]);
   return null;
 }
 
@@ -496,7 +508,7 @@ function readerAnchor(scroller: HTMLElement): ReaderAnchor | null {
 }
 
 /** Stand-in stream while a thread's first message page loads (OS-1434). */
-function LoadingMessagesPlaceholder() {
+export function LoadingMessagesPlaceholder() {
   return (
     // Same 200ms hold as the thread skeleton: a fast load shows nothing.
     <div
@@ -526,9 +538,9 @@ interface ThreadMessageListProps {
   projectId?: Id<"projects">;
   showOlderMessagesCut: boolean;
   showOlderMessagesPlaceholder?: boolean;
+  /** The page being loaded has not answered for a while: Retry replaces the skeleton (OS-3187). */
+  showOlderMessagesStalled?: boolean;
   showOlderMessagesLabel?: string;
-  /** False renders the cut as a static marker instead of a button (OS-1600). */
-  isOlderMessagesCutActionable?: boolean;
   /** First load of the thread's messages — placeholders fill the stream. */
   isLoadingMessages?: boolean;
   visibleMessages: ThreadDetailMessage[];
@@ -541,6 +553,7 @@ interface ThreadMessageListProps {
   pendingAssistantLabel?: string;
   /** The thread's CLI profile is offline: pending replies read as queued. */
   isCliOffline?: boolean;
+  memoryPressure?: "warning" | "critical";
   latestThreadMessageId?: Id<"cliMessages">;
   userTextById: Map<string, string>;
   userMessageResponseMap?: Map<string, AskUserQuestionResponsePayload>;
@@ -630,7 +643,7 @@ interface ThreadMessageListProps {
   /** A line after one row (fork divider); nothing when its row is gone. */
   transcriptDivider?: { afterMessageId: Id<"cliMessages"> | null; node: ReactNode };
   taskLinkHref: (task: ThreadDetailTaskLink) => string;
-  /** Render the rows only, inside a host transcript's scroll container; the fork prefix (OS-1397). */
+  /** Render the rows only, inside a host transcript's scroll container; the fork prefix (OS-1397) and an Inline fork (OS-3069). */
   embedded?: boolean;
   /** Opens the task in a host surface; when omitted, task pills navigate normally. */
   onOpenTaskInSidebar?: (task: ThreadDetailTaskLink) => void;
@@ -649,8 +662,8 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   projectId,
   showOlderMessagesCut,
   showOlderMessagesPlaceholder = false,
+  showOlderMessagesStalled = false,
   showOlderMessagesLabel,
-  isOlderMessagesCutActionable = true,
   isLoadingMessages = false,
   visibleMessages,
   farRowHeights,
@@ -658,6 +671,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   hasPendingAssistantPlaceholder = false,
   pendingAssistantLabel = "CLI",
   isCliOffline = false,
+  memoryPressure,
   latestThreadMessageId,
   userTextById,
   userMessageResponseMap = EMPTY_RESPONSE_MAP,
@@ -710,6 +724,14 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onOpenTaskRef,
   conversationRef,
 }: ThreadMessageListProps) {
+  function waitingLabel(runtime: string) {
+    if (isCliOffline) return CLI_OFFLINE_PENDING_LABEL;
+    const machine = profileName || "the connected Mac";
+    if (memoryPressure === "critical") return `Waiting for available memory on ${machine}`;
+    if (memoryPressure === "warning") return `Waiting for ${runtime}... Low memory on ${machine}`;
+    return `Waiting for ${runtime}...`;
+  }
+
   const jobsMessageId = backgroundTasks?.totalCount ? backgroundTasks.messageId : stopConfirmation?.messageId;
   // Same subscription as each reply's checks card, which Convex shares.
   const taskChecks = useThreadChecks(threadId, taskId);
@@ -721,9 +743,10 @@ export const ThreadMessageList = memo(function ThreadMessageList({
     useState<Id<"cliMessages"> | null>(null);
   const layoutBodyRef = useRef<HTMLDivElement>(null);
   const ownRowIds = useMemo(
-    () => visibleMessages.filter((message) => rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)).map((message) => message._id),
+    () => splitQueueStrip(visibleMessages, isThreadStreaming || isQueueHeld).rows.map((message) => message._id),
     [visibleMessages, isThreadStreaming, isQueueHeld]
   );
+  const ownRowIdSet = useMemo(() => new Set(ownRowIds), [ownRowIds]);
   const { focusRef: cutFocusRef, onBlur: onCutBlur, onActivate: onCutActivate, announcement: cutAnnouncement } = useHistoryCutFocus(
     ownRowIds,
     Boolean(showOlderMessagesPlaceholder),
@@ -750,9 +773,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   // Plan decisions belong to the run that proposed the plan, so they anchor to
   // the last assistant message — a trailing queued/steered user message must
   // not push them out of the plan panel (OS-1458).
-  const latestAssistantMessageId = visibleMessages
-    .filter((message) => message.role === "assistant")
-    .at(-1)?._id;
+  const latestAssistant = visibleMessages.findLast((message) => message.role === "assistant");
+  const latestAssistantMessageId = latestAssistant?._id;
+  const waitingForOutput =
+    hasPendingAssistantPlaceholder ||
+    latestAssistant?.status === "pending" ||
+    (latestAssistant?.status === "streaming" && !renderStateByMessageId.get(latestAssistant._id)?.parts.length);
 
   const switches = useMemo(
     () => modelSwitches(loadedMessages ?? visibleMessages, renderStateByMessageId),
@@ -768,11 +794,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
       {isLoadingMessages && visibleMessages.length === 0 ? (
         <LoadingMessagesPlaceholder />
       ) : null}
-      <span className="sr-only" aria-live="polite">{cutAnnouncement}</span>
+      <span className="sr-only" aria-live="polite">
+        {showOlderMessagesStalled ? "Earlier messages are taking too long to load" : cutAnnouncement}
+      </span>
       {showOlderMessagesCut &&
-        (showOlderMessagesPlaceholder ? (
+        (showOlderMessagesPlaceholder && !showOlderMessagesStalled ? (
           <OlderMessagesSkeletonRow focusRef={cutFocusRef} onBlur={onCutBlur} />
-        ) : isOlderMessagesCutActionable ? (
+        ) : (
           <button
             ref={cutFocusRef}
             type="button"
@@ -785,25 +813,20 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             }}
           >
             <span className="h-px flex-1 bg-border" />
-            <span>{showOlderMessagesLabel ?? "Show earlier messages"}</span>
+            {showOlderMessagesStalled ? (
+              <span>
+                Earlier messages are taking too long. <span className="font-medium text-foreground">Retry</span>
+              </span>
+            ) : (
+              <span>{showOlderMessagesLabel ?? "Show earlier messages"}</span>
+            )}
             <span className="h-px flex-1 bg-border" />
           </button>
-        ) : (
-          <div
-            ref={cutFocusRef}
-            tabIndex={-1}
-            onBlur={onCutBlur}
-            className="flex w-full items-center gap-3 py-3 text-sm text-muted-foreground"
-          >
-            <span className="h-px flex-1 bg-border" />
-            <span>{showOlderMessagesLabel}</span>
-            <span className="h-px flex-1 bg-border" />
-          </div>
         ))}
       {visibleMessages.map((message, index) => {
         // Steered messages render inline in the assistant stream at their injection position.
-        // Queued (streaming) and held (Stop) messages live in the composer strip instead.
-        if (!rendersAsOwnRow(message, isThreadStreaming || isQueueHeld)) {
+        // Queued and held messages live in the composer strip instead.
+        if (!ownRowIdSet.has(message._id)) {
           return null;
         }
         // A far row keeps its element, empty at its height; an open edit form never goes far.
@@ -855,13 +878,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
             : streamedRender;
         const hasJobs = jobsMessageId === message._id;
         const hasCheckResults = reportedMessageIds.has(message._id);
-        // An attachment- or check-only reply mounts the assistant renderer too, so its files keep one host (OS-2091, OS-2291).
-        const hasAssistantContent =
+        // Mount the footer with Working so the first chunk does not add a row below it.
+        const showAssistantReply =
           message.role === "assistant" &&
-          ((assistantRender
-            ? assistantRender.parts.length > 0 ||
-              Object.keys(assistantRender.metadata).length > 0
-            : false) ||
+          (isStreaming ||
+            (assistantRender &&
+              (assistantRender.parts.length > 0 || Object.keys(assistantRender.metadata).length > 0)) ||
             message.attachments.length > 0 ||
             hasCheckResults);
         const failure = splitFailureMessage(message.errorMessage);
@@ -903,7 +925,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
               {message.role === "assistant" ? (
                 <MessageContent>
                   <>
-                    {hasAssistantContent ? (
+                    {showAssistantReply ? (
                       <AssistantCliMessage
                         messageId={message._id}
                         status={message.status}
@@ -961,25 +983,19 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                       <Spinner
                         className="text-sm text-muted-foreground"
                         shimmer
-                        text={
-                          isCliOffline
-                            ? CLI_OFFLINE_PENDING_LABEL
-                            : `Waiting for ${CLI_TYPE_MAP[message.cliType] ?? "CLI"}...`
-                        }
+                        text={waitingLabel(CLI_TYPE_MAP[message.cliType] ?? "CLI")}
                         textClassName="text-current"
                         textPlacement="inline"
                       />
                     ) : null}
-                    {!hasAssistantContent && (
+                    {!showAssistantReply && (
                       <BackgroundTasksStatus
-                        working={isStreaming}
                         snapshot={hasJobs ? backgroundTasks : undefined}
                         stopConfirmation={hasJobs ? stopConfirmation : undefined}
                       />
                     )}
-                    {!hasAssistantContent &&
+                    {!showAssistantReply &&
                       !isPending &&
-                      !isStreaming &&
                       !isFailed &&
                       message.chunkCount === 0 && (
                         <div className="text-sm text-muted-foreground">
@@ -998,7 +1014,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                       <DangerCallout
                         title={
                           stoppedByThreadId === undefined
-                            ? failure.title
+                            ? <InlineCode text={failure.title} />
                             : AGENT_STOP_TITLES[stoppedBySelf ? "self" : "other"]
                         }
                         description={
@@ -1008,7 +1024,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                               organizationSlug={organizationSlug}
                               projectAlias={projectAlias}
                             />
-                          ) : failure.detail || undefined
+                          ) : failure.detail ? <InlineCode text={failure.detail} /> : undefined
                         }
                         details={
                           // Raw reason and stderr, for troubleshooting only (OS-2840).
@@ -1187,6 +1203,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                 </Message>
             )}
               </div>
+              {message.role === "assistant" ? <InlineForkSlot threadId={threadId} replyId={message._id} composerProps={editComposerProps} /> : null}
               {transcriptDivider?.afterMessageId === message._id ? transcriptDivider.node : null}
               </Fragment>
             );
@@ -1198,7 +1215,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                   <Spinner
                     className="text-sm text-muted-foreground"
                     shimmer
-                    text={isCliOffline ? CLI_OFFLINE_PENDING_LABEL : `Waiting for ${pendingAssistantLabel}...`}
+                    text={waitingLabel(pendingAssistantLabel)}
                     textClassName="text-current"
                     textPlacement="inline"
                   />
@@ -1211,7 +1228,13 @@ export const ThreadMessageList = memo(function ThreadMessageList({
 
   if (embedded) {
     // `contents`: rows stay flex children of the host transcript and keep its gap.
-    return <div data-testid="thread-fork-prefix" data-thread-fork-prefix className="contents">{body}</div>;
+    return (
+      <div ref={layoutBodyRef} data-testid="thread-fork-prefix" data-thread-fork-prefix className="contents">
+        {body}
+        {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
+        {onQuoteSelection ? <QuoteSelectionButton rootRef={layoutBodyRef} onQuote={onQuoteSelection} /> : null}
+      </div>
+    );
   }
 
   return (
@@ -1227,11 +1250,11 @@ export const ThreadMessageList = memo(function ThreadMessageList({
           data-thread-print-root
           className="mx-auto max-w-3xl px-4 py-6"
         >
-          {body}
+          <DiffWorkerPool>{body}</DiffWorkerPool>
           {questionHost ? <div ref={questionHost} data-question-host className="min-w-0 empty:hidden" /> : null}
         </ConversationContent>
         <ConversationScrollButton />
-        <KeepReaderAnchored rows={visibleMessages} farRows={farHeights} />
+        <KeepReaderAnchored rows={visibleMessages} farRows={farHeights} waiting={waitingForOutput} />
       </Conversation>
       {onQuoteSelection ? <QuoteSelectionButton rootRef={layoutBodyRef} onQuote={onQuoteSelection} /> : null}
     </div>

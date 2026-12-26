@@ -7,11 +7,14 @@ import { CompactThreadRowContent } from "./compact-thread-row-content";
 
 type CompactThreadDestination = Pick<
   ThreadListItemData,
+  | "kind"
+  | "isDone"
   | "title"
   | "status"
   | "hasPendingInteraction"
   | "requiresAttention"
   | "pullRequestChecksRunning"
+  | "pullRequestWatched"
   | "cliType"
   | "lastActivityAt"
   | "hasUnread"
@@ -33,6 +36,7 @@ export function CompactThreadDestinationContent({
       cliType={thread.cliType}
       lastActivityAt={thread.lastActivityAt}
       isUnread={thread.hasUnread}
+      watch={thread}
       forceStatusIndicator
       agent={thread.agent}
       titlePrefix={

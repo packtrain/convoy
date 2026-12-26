@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Play } from "lucide-react";
 import { useConvex } from "convex/react";
 import { cachedRead, settledRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import { toast } from "sonner";
@@ -152,7 +153,11 @@ export function ResponseAttachments({
     () =>
       attachments.map((attachment) => {
         const resolvedUrls = urls?.get(attachment.storageId);
-        return { ...attachment, url: resolvedUrls?.url ?? null, originalUrl: resolvedUrls?.originalUrl };
+        // Older CLI versions uploaded MP4s as generic binary files.
+        const contentType = attachment.contentType === "application/octet-stream" && /\.mp4$/i.test(attachment.fileName)
+          ? "video/mp4"
+          : attachment.contentType;
+        return { ...attachment, contentType, url: resolvedUrls?.url ?? null, originalUrl: resolvedUrls?.originalUrl };
       }),
     [attachments, urls]
   );
@@ -226,7 +231,7 @@ export function ResponseAttachments({
       key={attachment.storageId}
       fileName={attachment.fileName}
       fileSize={attachment.fileSize}
-      icon={getFileIcon(attachment.contentType)}
+      icon={attachment.contentType.startsWith("video/") ? Play : getFileIcon(attachment.contentType)}
       state={state ?? (isBusy(attachment) ? "loading" : "idle")}
       onClick={() => handleFileClick(attachment)}
     />

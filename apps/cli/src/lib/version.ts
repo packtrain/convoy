@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, realpathSync } from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareVersions } from "../agent/sdk/versioning/provider-version.js";
 
-const NPM_LATEST_URL = "https://registry.npmjs.org/@useconvoy/cli/latest";
+export const NPM_LATEST_URL = "https://registry.npmjs.org/@useconvoy/cli/latest";
 
 function readPackageVersion(packageJsonPath: string): string | null {
   let packageJson: unknown;
@@ -40,10 +41,19 @@ export function cliPackageRoot(): string | undefined {
   return undefined;
 }
 
-/** The @useconvoy/cli package version. */
-export function getCliVersion(): string {
-  const root = cliPackageRoot();
+export function installationId(root = cliPackageRoot()): string | undefined {
+  if (!root) return undefined;
+  return createHash("sha256").update(realpathSync.native(root)).digest("hex");
+}
+
+export function installedVersion(root = cliPackageRoot()): string {
   return (root && readPackageVersion(path.join(root, "package.json"))) || "0.0.0";
+}
+
+const startupVersion = installedVersion();
+export const startupInstallation = installationId();
+export function getCliVersion(): string {
+  return startupVersion;
 }
 
 /**

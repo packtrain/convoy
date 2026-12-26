@@ -3,6 +3,7 @@ import { availableClaudeCliValidator } from "./claudeCode/validators";
 import { availableCodexCliValidator } from "./codex/validators";
 import { availableOpencodeCliValidator } from "./opencode/validators";
 import { availableAntigravityCliValidator } from "./antigravity/validators";
+import { availableGithubCopilotCliValidator } from "./githubCopilot/validators";
 
 export const cliTypeValidator = v.union(
   v.literal("claude-code"),
@@ -25,7 +26,6 @@ export const availableGenericCliValidator = v.object({
     v.literal("cursor"),
     v.literal("gemini"),
     v.literal("coderabbit"),
-    v.literal("github-copilot"),
     v.literal("other"),
   ),
   version: v.string(),
@@ -36,6 +36,7 @@ export const availableCliValidator = v.union(
   availableCodexCliValidator,
   availableOpencodeCliValidator,
   availableAntigravityCliValidator,
+  availableGithubCopilotCliValidator,
   availableGenericCliValidator,
 );
 

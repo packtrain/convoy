@@ -7,7 +7,7 @@ import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { assertCredentialNames, authDescriptor, mutateCredentials } from "../../lib/config/credentials/resolution.js";
 import { MANAGED_RUNTIME_LABELS, OPENCODE_SLOT_LABELS, managedRuntimeSchema, opencodeSlotSchema, runtimeDescriptor, secretSchema, type ManagedCredentialStatus, type CredentialMutation } from "../../lib/config/credentials/validators.js";
 import { inspectProjectEnvironmentAsync, isProjectEnvironment } from "../project/launcher.js";
-import { serviceRequest, serviceEndpoint } from "../service/client.js";
+import { serviceRequest, serviceEndpoint, type ConfirmedProject } from "../service/client.js";
 import { environmentMode } from "../environment/resolution.js";
 import { registrationIdentity } from "../project/validators.js";
 import { remoteTarget, targetRemote } from "../remote/index.js";
@@ -50,14 +50,16 @@ export async function inputSecret(
   return parsed.data;
 }
 
-export function managedProfile(profile?: string): string {
+/** The project a key change names, and here the registration it means; a target's service resolves the name itself. */
+export function managedProfile(profile?: string): ConfirmedProject {
   if (targeted()) {
     if (!profile) throw new Error("Pass --profile for a registered target project.");
-    return profile;
+    return { profile };
   }
   const resolved = resolveProfile(process.cwd(), { profile });
   if (!resolved.key) throw new Error("Pass --profile for a registered isolated project.");
-  return resolved.key;
+  const identity = resolved.profile && registrationIdentity(resolved.profile);
+  return { profile: resolved.key, ...(identity ? { identity } : {}) };
 }
 
 export async function changeCredentials(request: CredentialMutation) {
@@ -83,6 +85,8 @@ export async function changeCredentials(request: CredentialMutation) {
       throw new Error("Managed credentials require an updated service. Stop and upgrade it before changing keys.");
     if (environment === "shared" && !status.capabilities.includes("credentials-shared-v1"))
       throw new Error("This service predates shared-environment credentials. Restart it: convoy service stop, then convoy service start.");
+    if ("identity" in request && !status.capabilities.includes("project-identity-v1"))
+      throw new Error("This service can't check which project a key goes to. Restart it: convoy service stop, then convoy service start.");
   } catch (error) {
     if (!(error instanceof ServiceUnavailableError)) throw error;
     mutateCredentials(request, environment);

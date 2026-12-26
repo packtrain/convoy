@@ -319,6 +319,30 @@ can be in several rows):
 The largest artifact (92,403 characters) is 155,759 bytes of ProseMirror JSON,
 15% of the sync component's 1 MB doc cap.
 
+### Slash menu
+
+In editable rich text, type `/` at the start of a block or after whitespace.
+The menu opens with four suggested commands (Heading 1, To-do list, Table
+and Code block) above Basic blocks. Rows show Markdown hints where available.
+Filtering by name or alias removes the Suggested section. Up and Down wrap.
+Enter or a click chooses. Escape and the fixed Close menu button leave the
+typed text in place. Paths, inline code,
+code blocks, remote edits, source mode and read copies leave the menu closed.
+The menu belongs to artifacts only. Saved prompts and runtime commands stay
+in chat. This editor gesture needs no CLI command. The CLI already writes
+the resulting Markdown.
+
+- Text, headings 1 through 6, lists, checklists, quotes, code and Mermaid
+  convert the current block. Choosing `/h2` after `Hello world ` produces
+  `## Hello world`. The Turn into menu groups conversions.
+- Insert a divider, table, image, link, emoji, local date or time. Images
+  and links use the same controls as the toolbar.
+- Toggle bold, italic, underline, strike, highlight or inline code for
+  subsequent typing, or clear formatting.
+- Duplicate, delete or move a top-level paragraph or heading. Hide actions
+  that would affect a containing list, quote or table. Table cells expose
+  inline commands only.
+
 ### Code Blocks
 
 A fenced block is the schema's `codeBlock`, and its `language` attribute is

@@ -3,6 +3,7 @@ import { listAgentThreadWorkByTask } from "../../tasks/lib/agentThreadWorkRepo";
 import { api } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { buildCliThread, createTestContext, setupFakeTimers } from "../../../convex-testing";
+import { listInlineForksOf, markThreadStreamEnded } from "./lib/cliThreadsRepo";
 import { CHUNK_COPY_BATCH_CHARS, CHUNK_COPY_BATCH_SIZE } from "../lib/chunks/lifecycle";
 import { errors } from "../errors";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
@@ -2644,8 +2645,8 @@ describe("fork", () => {
   const BASE = 1_000;
 
   /** A Claude thread with two completed runs; run 2's user message carries an attachment. */
-  async function seedTwoRunThread(options?: { cliType?: "claude-code" | "codex" | "cursor"; replyChunks?: number; replyChunkChars?: number; steered?: boolean }) {
-    const ctx = createTestContext();
+  async function seedTwoRunThread(options?: { cliType?: "claude-code" | "codex" | "cursor"; replyChunks?: number; replyChunkChars?: number; steered?: boolean; limits?: Parameters<typeof createTestContext>[0] }) {
+    const ctx = createTestContext(options?.limits);
     const { user, project, asUser, t } = await ctx.setupProject();
     const profile = await ctx.cliProfile(user._id, project._id, {
       paths: [{ id: "repo", path: "/repo", label: "repo" }],
@@ -3200,6 +3201,176 @@ describe("fork", () => {
     await expect(ctx.asUser(stranger).mutation(api.cli.threads.core.fork, { messageId: reply2._id })).rejects.toThrow(
       "Not authorized"
     );
+  });
+
+  // Closest are the `fork` tests above; these need a different mutation on the same fixture.
+  describe("forkInline (docs/specs/cli-thread-fork.md#inline-forks)", () => {
+    async function seedInlineFork(limits?: Parameters<typeof createTestContext>[0]) {
+      const seed = await seedTwoRunThread({ limits });
+      const forkId = await seed.asUser.mutation(api.cli.threads.core.forkInline, { messageId: seed.reply2._id, content: "Why this way?\nDetails", cliModel: "sonnet" });
+      const listInline = () => seed.asUser.query(api.cli.threads.lists.listInlineForks, { threadId: seed.parent._id });
+      /** Copies of the fork, enough to reach the caps. */
+      const addForks = (count: number, overrides: (index: number) => Partial<Doc<"cliThreads">> = () => ({})) =>
+        seed.t.run(async (runCtx) => {
+          const { _id, _creationTime, ...fork } = (await runCtx.db.get("cliThreads", forkId))!;
+          for (let i = 0; i < count; i++) await runCtx.db.insert("cliThreads", { ...fork, ...overrides(i) });
+        });
+      return { ...seed, forkId, listInline, addForks };
+    }
+
+    test("creates the fork and sends its first question after the copied run; the marker follows an edit of it", async () => {
+      const { t, asUser, parent, reply2, forkId, listInline } = await seedInlineFork();
+      const { thread, messages } = await readFork(t, forkId);
+
+      expect(thread).toMatchObject({ title: "Why this way?", inlineForkOf: parent._id, status: "pending", hasPendingUserMessages: true });
+      expect(thread?.parentThreadId).toBeUndefined();
+      expect(messages.map((message) => [message.role, message.runId])).toEqual([["user", "run-2"], ["assistant", "run-2"], ["user", undefined]]);
+      expect(messages[2]!.cliModel).toBe("sonnet");
+      expect(messages[2]!.createdAt).toBeGreaterThan(messages[1]!.createdAt);
+      expect(await listInline()).toEqual([{ threadId: forkId, replyId: reply2._id, title: "Why this way?", isWorking: true, hasUnread: false }]);
+
+      // The marker's tooltip shows the whole first line, past the length of a thread title.
+      const long = `Forked from: Why that way ${"and not the other ".repeat(12)}at all?`;
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: messages[2]!._id, content: long });
+      expect(await listInline()).toMatchObject([{ title: long }]);
+      vi.advanceTimersByTime(10);
+      const second = await asUser.mutation(api.cli.messages.send, { threadId: forkId, content: "And then?" });
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: second, content: "And after?" });
+      expect(await listInline()).toMatchObject([{ title: long }]);
+      for (const groupWithThreadId of [undefined, forkId]) {
+        const branched = await asUser.mutation(api.cli.threads.core.fork, { messageId: messages[1]!._id, groupWithThreadId });
+        expect((await readFork(t, branched.threadId)).thread!.title.length).toBeLessThanOrEqual(120);
+      }
+    });
+
+    test("a rejected first send leaves no fork, so the retry succeeds", async () => {
+      const { asUser, parent, reply2 } = await seedTwoRunThread();
+      const send = (content: string) => asUser.mutation(api.cli.threads.core.forkInline, { messageId: reply2._id, content });
+      await expect(send("  ")).rejects.toThrow(errors.MESSAGE_CONTENT_REQUIRED);
+      expect(await asUser.query(api.cli.threads.lists.listInlineForks, { threadId: parent._id })).toEqual([]);
+      await send("Now with text");
+      expect(await asUser.query(api.cli.threads.lists.listInlineForks, { threadId: parent._id })).toHaveLength(1);
+    });
+
+    test("allows one inline fork per reply and none inside an inline fork; ordinary forks still work", async () => {
+      const { asUser, t, parent, reply1, reply2, forkId } = await seedInlineFork();
+      const inline = (messageId: Id<"cliMessages">) => asUser.mutation(api.cli.threads.core.forkInline, { messageId, content: "again" });
+
+      await expect(inline(reply2._id)).rejects.toThrow(errors.FORK_INLINE_EXISTS);
+      const copiedReply = (await readFork(t, forkId)).messages.find((message) => message.role === "assistant")!;
+      await expect(inline(copiedReply._id)).rejects.toThrow(errors.FORK_INLINE_NESTED);
+
+      await inline(reply1._id);
+      await asUser.mutation(api.cli.threads.core.fork, { messageId: reply2._id });
+      // A tab forked from inside opens beside the thread the inline fork shows in.
+      const tab = await asUser.mutation(api.cli.threads.core.fork, { messageId: copiedReply._id, groupWithThreadId: forkId });
+      const group = await asUser.query(api.cli.threads.groups.getGroup, { containerId: tab.containerId! });
+      expect(group?.children.map((child) => child._id)).toEqual([parent._id, tab.threadId]);
+    });
+
+    test("stays out of the thread lists, task runs, the desktop feed and Watch Tower", async () => {
+      const { asUser, t, project, parent, task, forkId } = await seedInlineFork();
+      const lists = async () => {
+        const paginationOpts = { cursor: null, numItems: 50 };
+        const pages = await Promise.all([
+          asUser.query(api.cli.threads.lists.listByProject, { projectId: project._id, paginationOpts }),
+          asUser.query(api.cli.threads.lists.listByProject, { projectId: project._id, paginationOpts, background: true }),
+          asUser.query(api.cli.threads.lists.listByProject, { projectId: project._id, paginationOpts, isDone: false }),
+        ]);
+        return [
+          ...pages.flatMap((page) => page.page),
+          ...(await asUser.query(api.cli.threads.lists.listByAssociatedTask, { projectId: project._id, taskId: task._id })),
+          ...(await asUser.query(api.cli.threads.lists.listActiveForUser, {})),
+        ].map((thread) => thread._id);
+      };
+      expect(await lists()).toContain(parent._id);
+      expect(await lists()).not.toContain(forkId);
+
+      await t.run((runCtx) => markThreadStreamEnded(runCtx, forkId, { status: "failed", hasPendingUserMessages: false, processingState: "idle", lastActivityAt: Date.now() }));
+      expect(await lists()).not.toContain(forkId);
+      expect((await readFork(t, forkId)).thread?.statusProjection).toBeUndefined();
+      const work = await t.run((runCtx) => runCtx.db.query("agentThreadWork").collect());
+      expect(work.map((row) => row.threadId)).not.toContain(forkId);
+    });
+
+    test("cannot be pinned or shared; the parent's share covers it", async () => {
+      const { ctx, asUser, project, parent, reply2, forkId } = await seedInlineFork();
+      await expect(asUser.mutation(api.cli.threads.core.pin, { threadId: forkId })).rejects.toThrow(errors.PIN_INLINE_FORK);
+      await expect(asUser.mutation(api.cli.threads.core.share, { threadId: forkId })).rejects.toThrow(errors.SHARE_INLINE_FORK);
+
+      const viewer = await ctx.user();
+      await ctx.orgMember(project.organizationId, viewer._id, "member");
+      await ctx.projectMember(project._id, viewer._id, "member");
+      const asViewer = ctx.asUser(viewer);
+      const view = async () => ({
+        markers: (await asViewer.query(api.cli.threads.lists.listInlineForks, { threadId: parent._id })).map((fork) => fork.replyId),
+        readable: (await asViewer.query(api.cli.threads.core.get, { threadId: forkId })) !== null,
+      });
+      expect(await view()).toEqual({ markers: [], readable: false });
+      await asUser.mutation(api.cli.threads.core.share, { threadId: parent._id });
+      expect(await view()).toEqual({ markers: [reply2._id], readable: true });
+    });
+
+    test("a thread holds a bounded number, and deleting a full group of them fits its transactions", async () => {
+      const { asUser, t, parent, reply1, addForks } = await seedInlineFork({ transactionLimits: true });
+      await addForks(99);
+      await expect(asUser.mutation(api.cli.threads.core.forkInline, { messageId: reply1._id, content: "One more" })).rejects.toThrow(errors.FORK_INLINE_LIMIT);
+
+      const { containerId } = await asUser.mutation(api.cli.threads.core.fork, { messageId: reply1._id, groupWithThreadId: parent._id });
+      const memberIds = [parent._id];
+      for (let i = 0; i < 8; i++) {
+        const memberId = await t.run(async (runCtx) => {
+          const { _id, _creationTime, ...member } = (await runCtx.db.get("cliThreads", parent._id))!;
+          return runCtx.db.insert("cliThreads", member);
+        });
+        memberIds.push(memberId);
+        await addForks(100, () => ({ inlineForkOf: memberId }));
+      }
+      await asUser.mutation(api.cli.threads.core.remove, { threadId: containerId! });
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      for (const memberId of memberIds) expect(await t.run((runCtx) => listInlineForksOf(runCtx, memberId))).toEqual([]);
+    });
+
+    test("newer inline forks neither fill a task's capped list nor are read for it", async () => {
+      const { asUser, project, parent, task, addForks } = await seedInlineFork({ transactionLimits: { documentsRead: 100 } });
+      await addForks(200, (i) => ({ lastActivityAt: Date.now() + 1000 + i }));
+      const listed = await asUser.query(api.cli.threads.lists.listByAssociatedTask, { projectId: project._id, taskId: task._id });
+      expect(listed.map((thread) => thread._id)).toEqual([parent._id]);
+    });
+
+    test("goes with its parent, and with the reply it shows under", async () => {
+      const deleted = await seedInlineFork();
+      await deleted.asUser.mutation(api.cli.threads.core.remove, { threadId: deleted.parent._id });
+      await deleted.t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect((await readFork(deleted.t, deleted.forkId)).thread?.isDeleted).toBe(true);
+
+      const edited = await seedInlineFork();
+      const kept = await edited.asUser.mutation(api.cli.threads.core.forkInline, { messageId: edited.reply1._id, content: "Older reply" });
+      await edited.asUser.mutation(api.cli.messages.editLastResend, { messageId: edited.user2._id, content: "changed" });
+      expect((await readFork(edited.t, edited.forkId)).thread?.isDeleted).toBe(true);
+      expect((await edited.listInline()).map((fork) => fork.threadId)).toEqual([kept]);
+
+      const retried = await seedTwoRunThread();
+      await retried.t.run((runCtx) => runCtx.db.patch("cliMessages", retried.reply2._id, { status: "failed" }));
+      const retriedFork = await retried.asUser.mutation(api.cli.threads.core.forkInline, { messageId: retried.reply2._id, content: "Why did it fail?" });
+      await retried.asUser.mutation(api.cli.messages.retry, { messageId: retried.reply2._id });
+      expect((await readFork(retried.t, retriedFork)).thread?.isDeleted).toBe(true);
+    });
+
+    test("the marker reports an unread answer until it is read", async () => {
+      const { asUser, t, forkId, listInline } = await seedInlineFork();
+      // An agent may mark its own thread done, during the run or after it. That isn't the owner reading the answer.
+      const markDone = () => asUser.mutation(api.cli.threads.core.markDone, { threadId: forkId });
+      vi.advanceTimersByTime(10);
+      await markDone();
+      await t.run((runCtx) => markThreadStreamEnded(runCtx, forkId, { status: "completed", hasPendingUserMessages: false, processingState: "idle", lastActivityAt: Date.now() }));
+      expect(await listInline()).toMatchObject([{ isWorking: false, hasUnread: true }]);
+      vi.advanceTimersByTime(10);
+      await markDone();
+      expect(await listInline()).toMatchObject([{ isWorking: false, hasUnread: true }]);
+      await asUser.mutation(api.cli.threads.core.markRead, { threadId: forkId });
+      expect(await listInline()).toMatchObject([{ isWorking: false, hasUnread: false }]);
+    });
   });
 });
 

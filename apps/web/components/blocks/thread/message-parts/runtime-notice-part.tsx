@@ -45,8 +45,9 @@ function getNoticeIcon(part: RuntimeNoticePartModel): {
 }
 
 /** `a `b` c` with the backticked spans as `<code>`, as the CLI writes repo keys. */
-function InlineCode({ text }: { text: string }) {
-  return text.split("`").map((piece, index) =>
+export function InlineCode({ text }: { text: string }) {
+  // The group keeps each pair's text at the odd places; a backtick on its own stays text.
+  return text.split(/`([^`]+)`/).map((piece, index) =>
     index % 2 === 1 ? (
       <code key={index} className="font-mono text-foreground">
         {piece}

@@ -6,8 +6,9 @@ function buildKey(orgSlug: string): string {
   return `${STORAGE_KEY_PREFIX}${orgSlug}`;
 }
 
+/** Uppercase, as projects store it: a lowercase link opens the same project. */
 export function getLastProjectAlias(orgSlug: string): string | null {
-  return readLocalString(buildKey(orgSlug));
+  return readLocalString(buildKey(orgSlug))?.toUpperCase() ?? null;
 }
 
 export function setLastProjectAlias(

@@ -24,6 +24,7 @@ const PEN_MIN_STEP = 4;
 export type Point = { x: number; y: number };
 export type Shape =
   | { kind: "note"; id: string; at: Point; comment: string }
+  | { kind: "line"; id: string; from: Point; to: Point }
   | { kind: "arrow"; id: string; from: Point; to: Point }
   | { kind: "rect"; id: string; from: Point; to: Point; filled: boolean }
   | { kind: "pen"; id: string; points: Point[] };
@@ -61,7 +62,7 @@ export const rectBox = (from: Point, to: Point) => ({ x: Math.min(from.x, to.x),
 export function extent(s: Shape, size: ImageSize): Band {
   const k = markScale(size);
   const ys = pointsOf(s).map((p) => p.y);
-  const pad = { note: DOT_RADIUS + DOT_RING, arrow: ARROW_HEAD / 2, rect: RECT_STROKE / 2, pen: PEN_STROKE / 2 }[s.kind] * k;
+  const pad = { note: DOT_RADIUS + DOT_RING, arrow: ARROW_HEAD / 2, line: PEN_STROKE / 2, rect: RECT_STROKE / 2, pen: PEN_STROKE / 2 }[s.kind] * k;
   return { y0: Math.min(...ys) - pad, y1: Math.max(...ys) + pad };
 }
 export const overlaps = (a: Band, b: Band) => a.y0 < b.y1 && b.y0 < a.y1;
@@ -101,6 +102,7 @@ export function toStoredMarks(shapes: Shape[]): ImageAnnotationMark[] {
   let n = 0;
   return shapes.map((s) => {
     if (s.kind === "note") return { kind: "note", n: ++n, ...round(s.at), comment: s.comment.trim() };
+    if (s.kind === "line") return { kind: "pen", points: [round(s.from), round(s.to)] };
     if (s.kind === "arrow") return { kind: "arrow", from: round(s.from), to: round(s.to) };
     if (s.kind === "rect") return { kind: "rect", from: round(s.from), to: round(s.to), filled: s.filled };
     const points: Point[] = [];
@@ -116,6 +118,7 @@ export function fromStoredMarks(annotation: Pick<ImageAnnotation, "marks" | "fra
   const shapes = annotation.marks.map((m): Shape => {
     if (m.kind === "note") return { kind: "note", id: newMarkId(), at: { x: m.x, y: m.y }, comment: m.comment };
     if (m.kind === "arrow" || m.kind === "rect") return { ...m, id: newMarkId() };
+    if (m.points.length === 2) return { kind: "line", id: newMarkId(), from: m.points[0]!, to: m.points[1]! };
     return { kind: "pen", id: newMarkId(), points: m.points };
   });
   return { shapes, frames: annotation.frames, whole: annotation.whole };
@@ -124,7 +127,11 @@ export function fromStoredMarks(annotation: Pick<ImageAnnotation, "marks" | "fra
 /** Equal for marks that render the same crops: a restored pill sent unchanged reuses its crops. */
 export const marksSignature = ({ shapes, frames, whole }: Marks) => JSON.stringify([toStoredMarks(shapes), frames ?? [], whole ?? false]);
 
-/** Moves the whole shape, or with `handle` only that arrow end or rectangle corner. */
+export function snapLineEnd(anchor: Point, end: Point): Point {
+  return Math.abs(end.x - anchor.x) >= Math.abs(end.y - anchor.y) ? { x: end.x, y: anchor.y } : { x: anchor.x, y: end.y };
+}
+
+/** Moves the whole shape or a single endpoint or corner. */
 export function moveShape(s: Shape, dx: number, dy: number, handle?: Handle): Shape {
   const m = (p: Point) => ({ x: p.x + dx, y: p.y + dy });
   if (s.kind === "note") return { ...s, at: m(s.at) };

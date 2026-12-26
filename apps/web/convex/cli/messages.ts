@@ -1,4 +1,5 @@
 import { toRawRunLogRow } from "./lib/chunks/formatters";
+import { deleteInlineForks, retitleInlineFork } from "./threads/core";
 import { recordSubscriptionOutcome } from "./threads/lib/cliThreadsRepo";
 import { requireAttachedIssue, requireAttachedPullRequest, requireRuntimeCommandRunner } from "./lib/messages/invariants";
 import { attachedIssueValidator, attachedPullRequestValidator } from "../lib/contracts/github";
@@ -20,13 +21,14 @@ import {
 } from "./lib/messages/attachments";
 import { createUserMessage, normalizeMessageSelection } from "./lib/messages/normalize";
 import { enrichMessageSummaries } from "./lib/messageSummaries";
-import { serviceRunValidator, toServiceRun, cliExecutionWorkspaceValidator, cliMessageSummaryValidator, cliResumeHandleValidator, cliWorkspaceNoticeValidator, toExecutionWorkspace, type CliExecutionWorkspace } from "./lib/validators";
+import { serviceRunValidator, toServiceRun, cliExecutionWorkspaceValidator, cliMessageEnvelopeValidator, cliMessageSummaryValidator, cliResumeHandleValidator, cliWorkspaceNoticeValidator, toExecutionWorkspace, toMessageEnvelope, type CliExecutionWorkspace } from "./lib/validators";
 import { resolveTaskSummaries, taskSummaryValidator, type TaskSummary } from "../lib/contracts/taskSummaries";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import {
   assertThreadOwnedByUser,
   getAccessibleThread,
   getViewableThreadAccess,
+  requireMessageAppendableBySession,
   requireMessageClaimedBySession,
   requireSessionOwnership,
   requireThreadClaimedBySession,
@@ -58,10 +60,8 @@ import {
   cliMessageAttachmentSummaryValidator,
   cliMessageSentByValidator,
   cliMessageThreadSenderValidator,
-  cliRunFailureReasonValidator,
   cliRunFailureValidator,
   cliScheduledMessageSenderValidator,
-  cliRunDiffSummaryPreviewValidator,
   cliRunDiffSummaryValidator,
   cliScriptRequestValidator,
   cliScriptResultValidator,
@@ -71,13 +71,9 @@ import {
   relativePathInside,
   SCRIPT_OUTPUT_TAIL_MAX_CHARS,
   type CliMessageAttachmentInput,
-  type CliMessageAttachmentMetadata,
   type CliMessageAttachmentSummary,
   type CliMessageSentBy,
-  type CliRunDiffRepo,
-  type CliRunDiffRepoPreview,
   type CliRunDiffSummary,
-  type CliRunDiffSummaryPreview,
   cliMessageArtifactValidator,
 } from "../lib/contracts/validators";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -86,7 +82,7 @@ import { assertThreadClaimedBySession, isThreadClaimExpired } from "./lib/claims
 import { ENVELOPE_WINDOW_LIMIT, MAX_PROFILE_REPOS, PENDING_UPLOAD_RETENTION_MS, PENDING_UPLOAD_SWEEP_BATCH, STREAM_WATCHDOG_INTERVAL_MS } from "./lib/constants";
 import { hasAwaitingUserInputTool } from "./lib/waitingInput";
 import { isContainerThread } from "./lib/watchStatus";
-import { resolveRunWindDown } from "./lib/parkedWindDown";
+import { isParkedWindDown } from "./lib/parkedWindDown";
 import { emitEvent } from "../lib/events";
 import {
   appendAssistantChunks,
@@ -123,6 +119,7 @@ import { getRuntimeCatalog } from "./lib/cliRuntimeCatalogsRepo";
 import { upsertSlashCommandsFact } from "./lib/cliRuntimeFactsRepo";
 import { getSessionById, sessionSupportsSteeringForCliType } from "./lib/cliSessionsRepo";
 import {
+  clearSteerRequests,
   deleteCliMessage,
   getLatestUserMessage,
   getMessageById,
@@ -134,6 +131,7 @@ import {
   listInterruptedUserMessages,
   listNewestThreadMessagesDesc,
   listRunMessages,
+  listThreadMessagesFromDesc,
   listThreadMessagesAsc,
   listUnprocessedUserMessages as listUnprocessedUserMessagesRepo,
   paginateThreadMessagesDesc,
@@ -233,51 +231,6 @@ const cliMessageItemFields = {
 // Return validator for a single message
 const cliMessageItemValidator = v.object(cliMessageItemFields);
 
-const cliMessageEnvelopeFields = {
-  _id: v.id("cliMessages"),
-  threadId: v.id("cliThreads"),
-  role: v.union(v.literal("user"), v.literal("assistant")),
-  profileId: v.id("cliProfiles"),
-  cliType: cliTypeValidator,
-  cliMode: v.optional(v.string()),
-  cliModel: v.optional(cliModelValidator),
-  resolvedCliModel: v.optional(v.string()),
-  cliEffort: v.optional(cliEffortValidator),
-  cliVersion: v.optional(v.string()),
-  cliContext: v.optional(cliMessageContextValidator),
-  task: v.optional(taskSummaryValidator),
-  pullRequest: v.optional(attachedPullRequestValidator),
-  issue: v.optional(attachedIssueValidator),
-  artifacts: v.optional(v.array(cliMessageArtifactValidator)),
-  // Metadata only — signed URLs resolve lazily (OS-1600).
-  attachments: v.array(cliMessageAttachmentMetadataValidator),
-  status: cliMessageStatusValidator,
-  claimedBySessionId: v.optional(v.id("cliSessions")),
-  claimedAt: v.optional(v.number()),
-  processedAt: v.optional(v.number()),
-  processedBySessionId: v.optional(v.id("cliSessions")),
-  runId: v.optional(v.string()),
-  steerRequestedAt: v.optional(v.number()),
-  steeredAt: v.optional(v.number()),
-  runtimeCommand: v.optional(v.boolean()),
-  queueFirst: v.optional(v.boolean()),
-  scriptRequest: v.optional(cliScriptRequestValidator),
-  scriptResult: v.optional(cliScriptResultValidator),
-  sentBy: v.optional(cliMessageSentByValidator),
-  stoppedBy: v.optional(cliMessageThreadSenderValidator),
-  errorMessage: v.optional(v.string()),
-  failureReason: v.optional(cliRunFailureReasonValidator),
-  errorDiagnostics: v.optional(v.string()),
-  // Compact preview — the full file list loads on demand (OS-1600).
-  diffSummary: v.optional(cliRunDiffSummaryPreviewValidator),
-  chunkCount: v.number(),
-  hasLegacyContent: v.boolean(),
-  createdAt: v.number(),
-  updatedAt: v.number(),
-};
-
-const cliMessageEnvelopeValidator = v.object(cliMessageEnvelopeFields);
-
 async function resolveMessageAttachments(ctx: MutationCtx | QueryCtx, message: Doc<"cliMessages">): Promise<CliMessageAttachmentSummary[]> {
   const attachments = message.attachments ?? [];
   if (attachments.length === 0) {
@@ -354,104 +307,6 @@ async function toMessageItem(
     stoppedBy: msg.stoppedBy,
     errorMessage: msg.errorMessage,
     diffSummary: msg.diffSummary,
-    createdAt: msg.createdAt,
-    updatedAt: msg.updatedAt,
-  };
-}
-
-/**
- * Number of file rows the envelope's compact diff summary carries. The
- * collapsed Changes card renders 3 (`COLLAPSED_FILE_COUNT` in
- * `run-changes-card.tsx`); a small margin keeps the common case free of a
- * follow-up fetch without shipping 200-file lists on every envelope re-send.
- */
-const DIFF_SUMMARY_PREVIEW_FILES = 5;
-
-/** Compact the stored summary down to the envelope-sized preview (OS-1600). */
-function toDiffSummaryPreview(summary: CliRunDiffSummary): CliRunDiffSummaryPreview {
-  let additions = 0;
-  let deletions = 0;
-  for (const file of summary.files) {
-    additions += file.additions;
-    deletions += file.deletions;
-  }
-  return {
-    preRef: summary.preRef,
-    postRef: summary.postRef,
-    files: summary.files.slice(0, DIFF_SUMMARY_PREVIEW_FILES),
-    fileCount: summary.files.length,
-    additions,
-    deletions,
-    ...(summary.truncated !== undefined ? { truncated: summary.truncated } : {}),
-    ...(summary.repos ? { repos: summary.repos.map((repo) => toRepoPreview(repo, summary.files)) } : {}),
-  };
-}
-
-function toRepoPreview(repo: CliRunDiffRepo, files: CliRunDiffSummary["files"]): CliRunDiffRepoPreview {
-  const own = files.filter((file) => file.repo === repo.path);
-  return {
-    ...repo,
-    fileCount: own.length,
-    additions: own.reduce((sum, file) => sum + file.additions, 0),
-    deletions: own.reduce((sum, file) => sum + file.deletions, 0),
-  };
-}
-
-/**
- * The envelope shape — deliberately free of storage I/O and of the full diff
- * file list. `listEnvelopesByThread` is subscribed for as long as a thread view
- * is open and re-runs on every message write in the thread, so per-message cost
- * here is paid over and over (OS-1600).
- */
-function toMessageEnvelope(msg: Doc<"cliMessages">, task?: TaskSummary) {
-  const attachments = (msg.attachments ?? []).map((attachment): CliMessageAttachmentMetadata => ({
-    storageId: attachment.storageId,
-    fileName: attachment.fileName,
-    fileSize: attachment.fileSize,
-    contentType: attachment.contentType,
-    uploadedAt: attachment.uploadedAt,
-    dimensions: attachment.dimensions,
-    display: attachment.display,
-    caption: attachment.caption,
-    annotation: attachment.annotation,
-  }));
-  return {
-    _id: msg._id,
-    threadId: msg.threadId,
-    role: msg.role,
-    profileId: msg.profileId,
-    cliType: msg.cliType,
-    cliMode: msg.cliMode,
-    cliModel: msg.cliModel,
-    resolvedCliModel: msg.role === "assistant" ? msg.codexModelState?.model : undefined,
-    cliEffort: msg.cliEffort,
-    cliVersion: msg.cliVersion,
-    cliContext: msg.cliContext,
-    ...(task ? { task } : {}),
-    ...(msg.pullRequest ? { pullRequest: msg.pullRequest } : {}),
-    ...(msg.issue ? { issue: msg.issue } : {}),
-    ...(msg.artifacts ? { artifacts: msg.artifacts } : {}),
-    attachments,
-    status: msg.status,
-    claimedBySessionId: msg.claimedBySessionId,
-    claimedAt: msg.claimedAt,
-    processedAt: msg.processedAt,
-    processedBySessionId: msg.processedBySessionId,
-    runId: msg.runId,
-    steerRequestedAt: msg.steerRequestedAt,
-    steeredAt: msg.steeredAt,
-    runtimeCommand: msg.runtimeCommand,
-    queueFirst: msg.queueFirst,
-    scriptRequest: msg.scriptRequest,
-    scriptResult: msg.scriptResult,
-    sentBy: msg.sentBy,
-    stoppedBy: msg.stoppedBy,
-    errorMessage: msg.errorMessage,
-    failureReason: msg.failureReason,
-    errorDiagnostics: msg.errorDiagnostics,
-    diffSummary: msg.diffSummary ? toDiffSummaryPreview(msg.diffSummary) : undefined,
-    chunkCount: msg.nextChunkOrder ?? 0,
-    hasLegacyContent: msg.content.length > 0,
     createdAt: msg.createdAt,
     updatedAt: msg.updatedAt,
   };
@@ -582,7 +437,7 @@ export const send = mutation({
     /** Artifacts referenced by ID, not copied (docs/specs/task-artifacts.md, OS-3036). */
     artifactIds: v.optional(v.array(v.id("artifacts"))),
     runtimeCommand: v.optional(v.boolean()),
-    /** Deliver this runtime command before every queued message (OS-2339). */
+    /** Run before the queued messages: a runtime command (OS-2339), or a message that continues a failed run (OS-3288). */
     queueFirst: v.optional(v.boolean()),
     /** Best-effort (OS-1873): mark the message for injection into the target's
      * in-progress run. Ignored when the run cannot consume it — the message
@@ -689,7 +544,7 @@ export const send = mutation({
       content: trimmedContent,
       processedContent,
       runtimeCommand,
-      queueFirst: runtimeCommand && args.queueFirst === true ? true : undefined,
+      queueFirst: args.queueFirst === true && (runtimeCommand || thread.status === "failed") ? true : undefined,
       steerRequestedAt,
       workflowRunStepId: answeredStepId,
       sentBy: args.sentBy,
@@ -900,7 +755,9 @@ export const sendForThreadSubscription = internalMutation({
 export const sendForScheduledMessage = internalMutation({
   args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliScheduledMessageSenderValidator) },
   returns: v.union(v.id("cliMessages"), v.null()),
-  handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, args.sentBy),
+  handler: async (ctx, args) =>
+    // An automatic continuation resumes the failed run, so it goes first; a message someone scheduled joins the queue.
+    queueAsThreadOwner(ctx, args.threadId, args.content, args.sentBy, { continuesFailedRun: args.sentBy !== undefined && args.sentBy.kind !== "thread" }),
 });
 
 /** Queue as the owner on the remembered selection; null when the thread is gone, its profile is gone, or the owner lost access. */
@@ -908,7 +765,8 @@ async function queueAsThreadOwner(
   ctx: MutationCtx,
   threadId: Id<"cliThreads">,
   rawContent: string,
-  sentBy: CliMessageSentBy | undefined
+  sentBy: CliMessageSentBy | undefined,
+  opts?: { continuesFailedRun: boolean }
 ): Promise<Id<"cliMessages"> | null> {
   const thread = await getThreadById(ctx, threadId);
   const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
@@ -934,6 +792,7 @@ async function queueAsThreadOwner(
     taskId: thread.associatedTaskId,
     pullRequest: thread.attachedPullRequest,
     content,
+    queueFirst: opts?.continuesFailedRun && thread.status === "failed" ? true : undefined,
     sentBy,
     timestamp: now,
   });
@@ -1210,9 +1069,11 @@ export const listEnvelopesByThread = query({
     threadId: v.id("cliThreads"),
     /** Only messages created before this (exclusive); the fork prefix (cli-thread-fork.md). */
     before: v.optional(v.number()),
+    /** Only messages created at or before this: an older page, inclusive so a same-millisecond sibling isn't skipped. */
+    upTo: v.optional(v.number()),
   },
   returns: v.object({
-    /** Newest-first, capped at `ENVELOPE_WINDOW_LIMIT`. */
+    /** Newest-first, capped at `ENVELOPE_WINDOW_LIMIT`; read once on open and for older pages. */
     envelopes: v.array(cliMessageEnvelopeValidator),
     /** Older messages exist above the window (drives the top cut). */
     hasOlderEnvelopes: v.boolean(),
@@ -1228,16 +1089,32 @@ export const listEnvelopesByThread = query({
       return { envelopes: [], hasOlderEnvelopes: false };
     }
 
-    const { messages, hasOlder } = await listNewestThreadMessagesDesc(ctx, args.threadId, ENVELOPE_WINDOW_LIMIT, args.before);
-    const taskSummaries = await resolveTaskSummaries(
-      ctx,
-      messages.map((message) => message.taskId)
-    );
+    const { messages, hasOlder } = await listNewestThreadMessagesDesc(ctx, args.threadId, ENVELOPE_WINDOW_LIMIT, { before: args.before, upTo: args.upTo });
+    return { envelopes: await toEnvelopes(ctx, messages), hasOlderEnvelopes: hasOlder };
+  },
+});
 
-    return {
-      envelopes: messages.map((message) => toMessageEnvelope(message, taskSummaries.get(message.taskId))),
-      hasOlderEnvelopes: hasOlder,
-    };
+async function toEnvelopes(ctx: QueryCtx, messages: Doc<"cliMessages">[]) {
+  const taskSummaries = await resolveTaskSummaries(ctx, messages.map((message) => message.taskId));
+  return messages.map((message) => toMessageEnvelope(message, taskSummaries.get(message.taskId)));
+}
+
+/**
+ * The live end of a thread view: every envelope created at or after `from`,
+ * newest first. The client picks `from` and moves it forward as messages
+ * finish (cli-thread-message-pagination.md#live-end). `capped` when more than
+ * `ENVELOPE_WINDOW_LIMIT` messages are newer than `from`.
+ */
+export const listLiveEnvelopesByThread = query({
+  args: { threadId: v.id("cliThreads"), from: v.number() },
+  returns: v.object({ envelopes: v.array(cliMessageEnvelopeValidator), capped: v.boolean() }),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    if (!user || !(await getViewableThreadAccess(ctx, user._id, args.threadId))) {
+      return { envelopes: [], capped: false };
+    }
+    const { messages, capped } = await listThreadMessagesFromDesc(ctx, args.threadId, args.from, ENVELOPE_WINDOW_LIMIT);
+    return { envelopes: await toEnvelopes(ctx, messages), capped };
   },
 });
 
@@ -1505,6 +1382,11 @@ export const listUnprocessedUserMessages = query({
 
     const hasAccess = await hasProjectAccess(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
     if (!hasAccess) {
+      return [];
+    }
+
+    // A CLI asks again right after `fail`, still holding its claim; a held queue offers nothing (OS-3288).
+    if (chat.queueHeldAt !== undefined) {
       return [];
     }
 
@@ -1785,6 +1667,7 @@ export const editLastResend = mutation({
         await deleteMessageAttachmentRefs(ctx, assistant._id);
         await deleteAssistantChunkRows(ctx, message.threadId, assistant._id);
         await deleteCliMessage(ctx, assistant._id);
+        await deleteInlineForks(ctx, message.threadId, now, chat.userId, assistant._id);
       }
 
       await unstampRunUserMessages(ctx, message.threadId, runId, now, {
@@ -1823,7 +1706,8 @@ export const editLastResend = mutation({
         errorMessage: undefined,
         processedContent,
         runtimeCommand,
-        queueFirst: runtimeCommand ? message.queueFirst : undefined,
+        // Kept unless a command became prose or the other way round.
+        queueFirst: runtimeCommand === message.runtimeCommand ? message.queueFirst : undefined,
         ...selection,
         taskId,
         pullRequest,
@@ -1836,9 +1720,17 @@ export const editLastResend = mutation({
     );
 
     await setThreadLastUsedCliSelection(ctx, chat, selection);
+    if (chat.inlineForkOf) {
+      // The first question comes right after the copied run.
+      const { messages: [previous] } = await listNewestThreadMessagesDesc(ctx, chat._id, 1, { before: message.createdAt });
+      if (previous?.runId === chat.forkedFrom?.runId) await retitleInlineFork(ctx, chat._id, { content: trimmedContent, attachments });
+    }
 
-    // Resend is the "go" signal: claim cleared, hold released, whole queue
-    // (edited message first, in original order) reruns as the next run.
+    if (chat.status === "failed") {
+      await deletePendingContinuationsForThread(ctx, chat._id);
+    }
+
+    // Resend is the "go" signal: claim cleared, hold released, the queue reruns in its order.
     await reopenThreadForUserTurn(ctx, chat);
     await resetThreadClaim(ctx, chat._id, {
       status: "pending",
@@ -2099,6 +1991,8 @@ const startRunResponseReturns = {
   worktreeSetup: v.optional(worktreeSetupForRunValidator),
   resolvedCliModel: v.optional(v.string()),
   resolvedCliEffort: v.optional(v.string()),
+  // The CLI leaves the Convoy guide out of a workflow step's run.
+  workflowStep: v.optional(v.boolean()),
 };
 
 type StartRunResponseArgs = {
@@ -2116,6 +2010,8 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
     const { thread: chat, session, profile } = await requireThreadClaimedBySession(
       ctx, principal, args.threadId, args.sessionId,
     );
+    // After `fail` the session keeps its claim, and may hold IDs it read before the hold (OS-3288).
+    ensure(chat.queueHeldAt).isNull(errors.USER_MESSAGES_NOT_PENDING);
 
     const userMessages = await getMessagesByIds(ctx, args.userMessageIds);
     // Stranded runs are re-deliverable (OS-1672), so the stamp predicate has
@@ -2136,10 +2032,10 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
         validMessages.push(message);
       }
     }
-    // The CLI may have read the queue before a queue-first command landed (OS-2339).
+    // The CLI may have read the queue before a queue-first message landed (OS-2339).
     if (validMessages.some((message) => message.processedAt === undefined && !message.queueFirst)) {
       const [head] = await listUnprocessedUserMessagesRepo(ctx, args.threadId);
-      ensure(head?.queueFirst !== true || args.userMessageIds.includes(head._id)).isTrue(errors.USER_MESSAGES_NOT_PENDING);
+      ensure(head?.queueFirst !== true).isTrue(errors.USER_MESSAGES_NOT_PENDING);
     }
 
     const now = Date.now();
@@ -2260,6 +2156,7 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
       ...(resolvedCliModel !== undefined ? { resolvedCliModel } : {}),
       ...(resolvedCliEffort !== undefined ? { resolvedCliEffort } : {}),
       ...(commitAuthor ? { commitAuthor } : {}),
+      ...(chat.workflowRunId !== undefined ? { workflowStep: true } : {}),
     };
 }
 
@@ -2300,11 +2197,12 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     await requireSessionOfKey(ctx, principal, args.sessionId);
 
-    // Verify message is claimed by this session
-    const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
+    const now = Date.now();
+    // Stop releases the thread claim, so a stopped run's last output skips the thread check.
+    const { message, stopped } = await requireMessageAppendableBySession(ctx, args.messageId, args.sessionId, now);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
     assertThreadOwnedByUser(chat, user._id);
-    await assertThreadClaimedBySession(ctx, chat, args.sessionId);
+    if (!stopped) await assertThreadClaimedBySession(ctx, chat, args.sessionId);
 
     // Intentionally skipped: appending chunks is a high-frequency in-flight operation on a
     // message already created through an authorized `startRunResponse`. Project/scope
@@ -2312,7 +2210,11 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
     // permissions per streamed chunk. To re-enable, destructure `principal` above and call
     // `requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD)`.
 
-    const now = Date.now();
+    if (stopped) {
+      // Output only: cost, continuation and runtime facts belong to the live run.
+      await appendAssistantChunks(ctx, message, args.chunks, now, true);
+      return null;
+    }
     if (message.role === "assistant") {
       await appendAssistantChunks(ctx, message, args.chunks, now);
       const newContinuationId =
@@ -2744,7 +2646,11 @@ export const fail = mutation({
 
     await cancelStreamWatchdog(ctx, chat.streamWatchdogId);
 
-    const hasRemainingUnprocessed = await hasUnprocessedUserMessages(ctx, message.threadId);
+    // The next run would likely fail the same way, so the queue is held (OS-3288):
+    // docs/specs/cli-thread-cancel-processing.md → Failed runs.
+    const queued = await listUnprocessedUserMessagesRepo(ctx, message.threadId);
+    await clearSteerRequests(ctx, queued, now);
+    const holdsQueue = queued.length > 0;
 
     const cancelledPendingInteractions = await cancelPendingInteractionRequestsForThread(
       ctx,
@@ -2756,18 +2662,19 @@ export const fail = mutation({
     // A run that failed while parked on an approval/question was waiting on
     // the user, not working (OS-1463). The message keeps its failure and
     // error text (the CLI reported a real reason); only the thread softens.
-    const windDown = resolveRunWindDown(cancelledPendingInteractions, hasRemainingUnprocessed);
+    const parked = isParkedWindDown(cancelledPendingInteractions, holdsQueue);
 
     await markThreadStreamEnded(ctx, message.threadId, {
-      status: windDown.threadStatus,
-      hasPendingUserMessages: hasRemainingUnprocessed,
-      processingState: hasRemainingUnprocessed ? "claimed" : "idle",
+      status: parked ? "waiting_input" : "failed",
+      hasPendingUserMessages: holdsQueue,
+      queueHeldAt: holdsQueue ? now : undefined,
+      processingState: "idle",
       lastActivityAt: now,
       runError: args.errorMessage,
     });
 
     // Thread lifecycle event (OS-1243); no actor — CLI acts as the owner.
-    if (windDown.emitFailedEvent) {
+    if (!parked) {
       await recordSubscriptionOutcome(ctx, chat._id, "failed");
       await emitEvent(ctx, {
         type: "thread.failed",
@@ -2827,19 +2734,24 @@ export const retry = mutation({
 /**
  * The retry itself, shared by `retry` and `retryForWorkflowStep`: a failed
  * assistant message is deleted and its run's user messages requeued; a user
- * message is reset to pending. Either way the thread requeues for a fresh run.
+ * message is reset to pending. Either way the thread requeues for a fresh run,
+ * which the messages queued behind the failed one wait for (OS-3288).
  */
 async function retryMessageOnThread(ctx: MutationCtx, thread: Doc<"cliThreads">, message: Doc<"cliMessages">, now: number): Promise<void> {
   await cancelStreamWatchdog(ctx, thread.streamWatchdogId);
+  if (thread.status === "failed") {
+    await deletePendingContinuationsForThread(ctx, thread._id);
+  }
 
   const runId = message.runId;
   if (message.role === "assistant" && runId) {
     // Failed assistant reply: delete it and return its run's user messages to the queue.
-    await unstampRunUserMessages(ctx, message.threadId, runId, now);
+    await unstampRunUserMessages(ctx, message.threadId, runId, now, { queueFirst: true });
 
     await deleteMessageAttachmentRefs(ctx, message._id);
     await deleteAssistantChunkRows(ctx, message.threadId, message._id);
     await deleteCliMessage(ctx, message._id);
+    await deleteInlineForks(ctx, thread._id, now, thread.userId, message._id);
   } else if (message.role === "user") {
     // User message: un-process it back to a fresh queue entry (claim, run stamp, and steer marks cleared).
     await updateCliMessage(
@@ -2855,6 +2767,7 @@ async function retryMessageOnThread(ctx: MutationCtx, thread: Doc<"cliThreads">,
         runId: undefined,
         steerRequestedAt: undefined,
         steeredAt: undefined,
+        queueFirst: true,
       },
       now
     );

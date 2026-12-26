@@ -124,12 +124,50 @@ describe("notifications core API", () => {
     const recent = await asUser.query(api.notifications.core.recent, { organizationId: org._id });
     expect(recent.items.map((row) => row.snapshot.taskTitle)).toEqual(["here"]);
 
+    // A project of another organization reads and clears nothing, and a project read skips the legacy row too.
+    const mismatched = { organizationId: org._id, projectId: otherProject._id };
+    const numItems = { paginationOpts: { numItems: 10, cursor: null } };
+    expect((await asUser.query(api.notifications.core.list, { ...mismatched, ...numItems })).page).toEqual([]);
+    expect(await asUser.query(api.notifications.core.unreadCount, mismatched)).toBe(0);
+    expect((await asUser.query(api.notifications.core.recent, mismatched)).items).toEqual([]);
+    await asUser.mutation(api.notifications.core.markAllAsRead, mismatched);
+    expect(await asUser.query(api.notifications.core.unreadCount, { organizationId: org._id, projectId: project._id })).toBe(1);
+
     // Clearing one org's inbox leaves the other org's badge alone.
     await asUser.mutation(api.notifications.core.markAllAsRead, { organizationId: org._id });
     await t.run(async (runCtx) => {
       expect((await runCtx.db.get("notifications", elsewhere))?.read).toBe(false);
     });
     expect(await asUser.query(api.notifications.core.unreadCount, { organizationId: otherOrg._id })).toBe(1);
+  });
+
+  test("a project's feed, badge, toasts, and mark-all leave out the organization's other projects", async () => {
+    const ctx = createTestContext();
+    const { user, org, project, asUser, t } = await ctx.setupProject();
+    const task = await ctx.task(project._id, user._id);
+    const sibling = await ctx.project(org._id, user._id, { alias: "SIB" });
+    const siblingTask = await ctx.task(sibling._id, user._id);
+    const row = { userId: user._id, organizationId: org._id };
+    await insertNotification(t, { ...row, projectId: project._id, taskId: task._id, taskTitle: "here, read", read: true });
+    await insertNotification(t, { ...row, projectId: project._id, taskId: task._id, taskTitle: "here" });
+    await insertNotification(t, { ...row, projectId: sibling._id, taskId: siblingTask._id, taskTitle: "sibling" });
+    const here = { organizationId: org._id, projectId: project._id };
+    const titles = async (scope: typeof here | { organizationId: Id<"organizations"> }, unreadOnly: boolean) =>
+      (await asUser.query(api.notifications.core.list, { ...scope, unreadOnly, paginationOpts: { numItems: 10, cursor: null } })).page.map(
+        (item) => item.snapshot.taskTitle
+      );
+
+    expect(await titles(here, false)).toEqual(["here", "here, read"]);
+    expect(await titles(here, true)).toEqual(["here"]);
+    // Without a project the read still covers the whole organization.
+    expect(await titles({ organizationId: org._id }, true)).toEqual(["sibling", "here"]);
+    expect(await asUser.query(api.notifications.core.unreadCount, here)).toBe(1);
+    const recent = await asUser.query(api.notifications.core.recent, here);
+    expect(recent.items.map((item) => item.snapshot.taskTitle)).toEqual(["here", "here, read"]);
+
+    await asUser.mutation(api.notifications.core.markAllAsRead, here);
+    expect(await asUser.query(api.notifications.core.unreadCount, here)).toBe(0);
+    expect(await titles({ organizationId: org._id }, true)).toEqual(["sibling"]);
   });
 
   test("list enriches rows with org slug, project alias, and actor avatar", async () => {
@@ -485,6 +523,10 @@ describe("notifications core API", () => {
     const ctx = createTestContext();
     const { user, org, project, asUser, t } = await ctx.setupProject();
     const task = await ctx.task(project._id, user._id);
+    // Stays unread: the sweep must keep the project it was started for.
+    const sibling = await ctx.project(org._id, user._id, { alias: "SIB" });
+    const siblingTask = await ctx.task(sibling._id, user._id);
+    await insertNotification(t, { userId: user._id, organizationId: org._id, projectId: sibling._id, taskId: siblingTask._id });
 
     const total = MARK_ALL_READ_BATCH + 1;
     await t.run(async (runCtx) => {
@@ -501,7 +543,7 @@ describe("notifications core API", () => {
       }
     });
 
-    await asUser.mutation(api.notifications.core.markAllAsRead, { organizationId: org._id });
+    await asUser.mutation(api.notifications.core.markAllAsRead, { organizationId: org._id, projectId: project._id });
 
     // First batch is synchronous; the overflow row waits on the sweep.
     const unreadAfterFirstRun = await t.run(async (runCtx) => {
@@ -513,7 +555,7 @@ describe("notifications core API", () => {
         .collect();
       return rows.length;
     });
-    expect(unreadAfterFirstRun).toBe(1);
+    expect(unreadAfterFirstRun).toBe(2);
 
     try {
       vi.advanceTimersByTime(1);
@@ -531,6 +573,6 @@ describe("notifications core API", () => {
         .collect();
       return rows.length;
     });
-    expect(unreadAfterSweep).toBe(0);
+    expect(unreadAfterSweep).toBe(1);
   });
 });

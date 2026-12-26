@@ -1,8 +1,10 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
+import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { existsSync, linkSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { verifyPrivateRecord } from "../service/paths.js";
+import { accessSync, constants, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { verifyPrivateRecord, withRecordLock } from "../service/paths.js";
+import { COMMAND_FILE_WAIT, discard, publishFile } from "../../lib/paths.js";
 import { windowsUnsupported } from "../../lib/config/toml.js";
 import { IMAGE_RECORD, environmentName, environmentSchema, imageRecordSchema, isolatedMounts, localEnvironmentSchema, sharedMounts, type Enrollment, type Environment, type EnvironmentMode, type LocalEnvironment } from "./validators.js";
 
@@ -27,9 +29,7 @@ export function readEnvironment(directory: string): Environment | undefined {
   return environmentSchema.parse(JSON.parse(readFileSync(file, "utf8")));
 }
 export function saveEnvironment(directory: string, value: Environment) {
-  const temporary = join(directory, `environment-${process.pid}.tmp`);
-  writeFileSync(temporary, JSON.stringify(environmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
-  renameSync(temporary, join(directory, "environment.json"));
+  publishFile(join(directory, "environment.json"), JSON.stringify(environmentSchema.parse(value)) + "\n");
 }
 
 /** Never steal an ambiguous lock. A crashed writer needs explicit local recovery. */
@@ -118,35 +118,38 @@ export function claimLocalEnvironment(home: string) {
   return () => rmSync(file, { force: true });
 }
 
+/** One change to the record, while no other command makes one or is choosing the mode. */
+function changeLocalEnvironment<T>(home: string, change: (file: string) => T): T {
+  const directory = recordDirectory(home), file = join(directory, "environment.json"), claim = join(directory, "environment.claim");
+  return withRecordLock(file, () => {
+    const holder = existsSync(claim) ? liveClaim(claim) : undefined;
+    if (holder) throw claimError(holder);
+    return change(file);
+  });
+}
+
 /** Creates the record whole and never replaces one, since the mode is fixed; returns the record now saved. */
 export function saveLocalEnvironment(home: string, value: LocalEnvironment): LocalEnvironment {
-  const directory = recordDirectory(home);
-  const claim = join(directory, "environment.claim"), holder = existsSync(claim) ? liveClaim(claim) : undefined;
-  if (holder) throw claimError(holder);
-  const temporary = join(directory, `environment-${process.pid}.tmp`);
-  writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
-  try { linkSync(temporary, join(directory, "environment.json")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
-  finally { rmSync(temporary); }
-  return readLocalEnvironment(home)!;
+  return changeLocalEnvironment(home, file => {
+    const temporary = `${file}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse(value)) + "\n", { mode: 0o600, flag: "wx" });
+    try { linkSync(temporary, file); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+    finally { discard(temporary); }
+    return readLocalEnvironment(home)!;
+  });
 }
 
 /** Rewrite one backend's enrollment, or drop it when `update` returns undefined, keeping the record's mode (`mode` on a machine without one). */
 export function updateEnrollment(home: string, mode: EnvironmentMode, url: string, update: (current?: Enrollment) => Enrollment | undefined) {
-  const directory = recordDirectory(home);
-  const claim = join(directory, "environment.claim"), holder = existsSync(claim) ? liveClaim(claim) : undefined;
-  if (holder) throw claimError(holder);
-  const current = readLocalEnvironment(home);
-  const enrollments = current?.enrollments ?? [];
-  const updated = update(enrollments.find(item => item.url === url));
-  const others = enrollments.filter(item => item.url !== url);
-  const next = !updated ? others : others.length < enrollments.length ? enrollments.map(item => item.url === url ? updated : item) : [...enrollments, updated];
-  const temporary = join(directory, `environment-${process.pid}.tmp`);
-  // ponytail: two enroll commands at once can lose one write; the service never writes this file.
-  try {
-    writeFileSync(temporary, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n", { mode: 0o600, flag: "wx" });
-    renameSync(temporary, join(directory, "environment.json"));
-  } finally { rmSync(temporary, { force: true }); }
+  changeLocalEnvironment(home, file => {
+    const current = readLocalEnvironment(home);
+    const enrollments = current?.enrollments ?? [];
+    const updated = update(enrollments.find(item => item.url === url));
+    const others = enrollments.filter(item => item.url !== url);
+    const next = !updated ? others : others.length < enrollments.length ? enrollments.map(item => item.url === url ? updated : item) : [...enrollments, updated];
+    publishFile(file, JSON.stringify(localEnvironmentSchema.parse({ schema: 1, mode: current?.mode ?? mode, enrollments: next })) + "\n", 0o600, COMMAND_FILE_WAIT);
+  });
 }
 
 /** The mode and mounts baked into a managed image; undefined outside one. */
@@ -167,6 +170,60 @@ export function realFolder(folder: string) {
   if (info.isSymbolicLink()) throw new Error(`Mount folder ${folder} is a symlink. Mount ${realpathSync(folder)} instead.`);
   if (!info.isDirectory()) throw new Error(`Mount folder ${folder} is not a folder.`);
   return realpathSync(folder);
+}
+
+/** A project's profile key on a Desktop computer. Its registration in config.toml is the project's folder mapping. */
+export function desktopProfileKey(url: string, environmentId: string, projectId: string): string {
+  return "desktop-" + createHash("sha256").update(JSON.stringify([url, environmentId, projectId])).digest("hex").slice(0, 32);
+}
+
+/** `~/Documents/Convoy`, created when missing; undefined when a part of it is a link or a file. */
+export function convoyFolder(home: string): string | undefined {
+  let folder = home;
+  for (const part of ["Documents", "Convoy"]) {
+    folder = join(folder, part);
+    if (!lstatSync(folder, { throwIfNoEntry: false })) mkdirSync(folder, { mode: 0o700 });
+    if (!lstatSync(folder).isDirectory()) return undefined;
+  }
+  return folder;
+}
+
+/** An existing real folder this account can work in: no link, and not a folder that holds other projects. */
+export function isProjectFolder(folder: string, home: string): boolean {
+  try {
+    if (!isAbsolute(folder) || realpathSync(folder) !== resolve(folder) || !lstatSync(folder).isDirectory() ||
+        ["/", home, join(home, "Documents"), join(home, "Documents", "Convoy")].includes(resolve(folder))) return false;
+    accessSync(folder, constants.R_OK | constants.W_OK | constants.X_OK);
+    return true;
+  } catch { return false; }
+}
+
+/**
+ * A new project's folder under `~/Documents/Convoy`, named after the project, then numbered. Skips links, files, folders
+ * with anything in them and `inUse` ones. Spec: docs/specs/cli-user-environments.md#managed-setup
+ */
+export function createManagedFolder(projectName: string, inUse: (folder: string) => boolean, home = homedir()): string {
+  // Another member picks the name, so it becomes one plain folder name on every system.
+  const plain = [...projectName.replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")].slice(0, 60).join("");
+  const name = plain.replace(/^[.\s]+|[.\s]+$/g, "") || "Project";
+  try {
+    const parent = convoyFolder(home);
+    if (!parent) throw new Error("Documents/Convoy on this computer is a link or a file, so Convoy didn't use it. Replace it with a folder, then retry.");
+    for (let number = 1; number <= 100; number++) {
+      const folder = join(parent, number === 1 ? name : `${name}-${number}`);
+      if (inUse(folder)) continue;
+      const info = lstatSync(folder, { throwIfNoEntry: false });
+      // An empty one is a setup that stopped before it registered.
+      if (info && !(info.isDirectory() && readdirSync(folder).length === 0)) continue;
+      if (!info) mkdirSync(folder, { mode: 0o700 });
+      return folder;
+    }
+  } catch (error) {
+    // macOS answers this until the user allows the Documents folder.
+    if (!["EACCES", "EPERM"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    throw new Error("Convoy can't use the Documents folder on this computer. On a Mac, allow it in System Settings → Privacy & Security → Files and Folders, then retry.");
+  }
+  throw new Error(`Documents/Convoy already has too many folders named ${name}. Move some away, then retry.`);
 }
 
 /** Host folders to bind-mount at the same path, checked before Docker sees them. Spec: docs/specs/cli-shared-environments.md#host-folder-mounts */

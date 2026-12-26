@@ -56,7 +56,7 @@ function managedBind(cmd: Command, binding: Binding): CredentialMutation {
   if (!runtime) throw new Error(`Use --runtime with one of ${RUNTIMES} for managed keys.`);
   return {
     action: "bind",
-    profile: managedProfile(cmd.optsWithGlobals().profile),
+    ...managedProfile(cmd.optsWithGlobals().profile),
     ...(runtime !== "codex" ? { runtime } : {}),
     binding,
   };
@@ -71,7 +71,7 @@ async function extraKey(cmd: Command, name: string | undefined, remove?: true) {
   if (profile && !profile.project_isolation && !profile.project_mode)
     throw new Error("This profile already offers every [keys.*] entry per message. Extra keys are for isolated and shared projects.");
   await runManagedCommand(async () =>
-    changeCredentials({ action: "extra", profile: managedProfile(cmd.optsWithGlobals().profile), name, ...(remove ? { remove } : {}) }));
+    changeCredentials({ action: "extra", ...managedProfile(cmd.optsWithGlobals().profile), name, ...(remove ? { remove } : {}) }));
 }
 
 /** `--team`: the key every member workspace of a team environment runs on (cli-team-environments.md#model-credential). */

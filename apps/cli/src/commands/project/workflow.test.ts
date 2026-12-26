@@ -163,6 +163,9 @@ describe("local project workflow", () => {
     await expect(setProjectConcurrency("a", 8, false, false)).rejects.toThrow("offline");
     expect(mocks.state.config.profiles.a).not.toHaveProperty("concurrency");
     expect(() => configureProject("missing", 3)).toThrow("Unknown service profile");
+    // The registration the user confirmed, not whichever has its key by now (OS-2981).
+    expect(() => configureProject("a", 3, "another")).toThrow("Project registration changed.");
+    expect(mocks.state.config.profiles.a).not.toHaveProperty("concurrency");
   });
   it("reports a running project's saved concurrency as pending until reload (OS-2612)", async () => {
     mocks.service.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ applied: true });
@@ -479,7 +482,8 @@ it.skipIf(ON_WINDOWS)("names the overlapping profile, its folder and the fix (OS
   await expect(addProject("b-worktrees", options)).rejects.toThrow('This folder overlaps /workspace/b-worktrees, where profile "os-local" keeps its worktrees.');
 });
 
-describe("project login", () => {
+// These registrations are isolated; the shared login is covered below.
+describe.skipIf(ON_WINDOWS)("project login", () => {
   const identity = "a".repeat(64);
   const worker = (patch: object) => ({ profiles: [{ profile: "a", identity, status: "online", activeRuns: 0, ...patch }], pid: 1, stopping: false });
   beforeEach(() => { mocks.state.config = { profiles: { a: { paths: ["/workspace/a"], project_isolation: { identity } } } } as unknown as ConfigFile; });

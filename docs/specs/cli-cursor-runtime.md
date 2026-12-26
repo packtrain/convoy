@@ -76,7 +76,7 @@ only permission knob is `--force`.
 Selectable curated slots (Cursor advertises no inventory over the wire; catalog
 refreshed from Cursor's model documentation in August 2026): `default`
 (machine's configured model, no `--model` flag), `auto`, `composer-2.5`,
-`claude-sonnet-5-5`, `claude-sonnet-5`, `claude-opus-5-5`, `claude-opus-5`, `claude-fable-5-2`, `claude-fable-5-1`,
+`claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-sonnet-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-opus-5`, `claude-fable-5-2`, `claude-fable-5-1`,
 `claude-fable-5` (Fable slots: no zero-data-retention), `claude-haiku-5-5`,
 `gpt-5.6-sol`, `gpt-5.6-terra`, `gpt-5.6-luna`,
 `gpt-5.5`, `gpt-5.4`, `gpt-5-mini`, `gpt-5.3-codex`, `gemini-3.1-pro`,
@@ -100,6 +100,13 @@ Sonnet 5.5 follows the same rule for the same reason: base ID
 `claude-sonnet-5-5`, 200k context with a 1M maximum, and runtime-default
 reasoning only until its CLI effort variants are verified.
 Source: [Cursor Sonnet 5.5](https://cursor.com/docs/models/claude-sonnet-5-5).
+
+Opus 5.6 and Sonnet 5.6 (OS-3210) follow the same rule: base IDs
+`claude-opus-5-6` and `claude-sonnet-5-6`, 300k context with a 1M maximum,
+and runtime-default reasoning only. Cursor documents low through max effort
+and always-on thinking, but not the CLI IDs.
+Sources: [Cursor Opus 5.6](https://cursor.com/docs/models/claude-opus-5-6),
+[Cursor Sonnet 5.6](https://cursor.com/docs/models/claude-sonnet-5-6).
 
 Haiku 5.5 follows the same rule: base ID `claude-haiku-5-5`, up to 1M
 context, and runtime-default reasoning only. Cursor documents effort levels
@@ -140,7 +147,7 @@ are **per model** (backend `cursor/effort.ts`, surfaced through
 - `grok-4.5`: `default/low/medium/high`
 - `glm-5.2`: `default/max` (only two tiers ship: `glm-5.2-high` canonical,
   `glm-5.2-max`)
-- `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`, `auto`, `composer-2.5`, `gpt-5-mini`, `gemini-3.1-pro`,
+- `claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`, `auto`, `composer-2.5`, `gpt-5-mini`, `gemini-3.1-pro`,
   `gemini-3.7-flash`, `gemini-3.5-flash`, `kimi-k2.7-code`,
   `grok-build-0.1`, `default`: none (selector hidden)
 
@@ -161,7 +168,7 @@ combines them into the final `--model` id (`resolveCursorModelName`):
 - `gpt-5.3-codex`: the unsuffixed base is the canonical medium tier.
 - `glm-5.2`: `default` → `glm-5.2-high` (bare id invalid), `max` →
   `glm-5.2-max`.
-- Plain ids (`claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`, `auto`, `composer-2.5`, `gpt-5-mini`, `gemini-*`,
+- Plain ids (`claude-sonnet-5-6`, `claude-sonnet-5-5`, `claude-opus-5-6`, `claude-opus-5-5`, `claude-haiku-5-5`, `claude-fable-5-2`, `auto`, `composer-2.5`, `gpt-5-mini`, `gemini-*`,
   `kimi-k2.7-code`, `grok-build-0.1`) pass through.
 
 An effort the selected model does not offer never resolves, and is not

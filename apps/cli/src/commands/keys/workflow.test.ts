@@ -13,7 +13,7 @@ vi.mock("../../lib/config/credentials/store.js", () => ({
 }));
 vi.mock("../../lib/config/index.js", () => ({
   readConfig: () => ({ profiles: {} }),
-  resolveProfile: () => ({ key: "a" }),
+  resolveProfile: () => ({ key: "a", profile: { project_isolation: { identity: "a-identity" } } }),
 }));
 vi.mock("../service/paths.js", () => ({ servicePaths: () => ({ socket: "/fixture.sock" }) }));
 vi.mock("../service/client.js", () => ({ serviceRequest: mocks.request, serviceEndpoint: () => "/target.sock" }));
@@ -24,7 +24,7 @@ vi.mock("../../lib/config/credentials/resolution.js", () => ({
   assertCredentialNames: vi.fn(),
   authDescriptor: vi.fn(),
 }));
-import { changeCredentials, inputSecret, printManagedStatus, managedStatus } from "./workflow.js";
+import { changeCredentials, inputSecret, managedProfile, printManagedStatus, managedStatus } from "./workflow.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { ServiceUnavailableError } from "../service/errors.js";
 beforeEach(() => {
@@ -50,6 +50,19 @@ describe("managed credential commands", () => {
     mocks.request.mockResolvedValueOnce({ capabilities: ["credentials-v1"] }).mockRejectedValueOnce(new Error("outcome unknown"));
     await expect(changeCredentials({ action: "rotate", name: "work", secret: "sentinel" })).rejects.toThrow("outcome unknown");
     expect(mocks.mutate).not.toHaveBeenCalled();
+  });
+  it.each(["bind", "extra"] as const)("sends %s with the registration its name meant, which an older service couldn't check (OS-2981)", async (action) => {
+    const change = action === "bind" ? { action, ...managedProfile(), binding: { mode: "disabled" as const } } : { action, ...managedProfile(), name: "team" };
+    expect(change).toMatchObject({ profile: "a", identity: "a-identity" });
+    mocks.request.mockResolvedValueOnce({ capabilities: ["credentials-v1"] });
+    await expect(changeCredentials(change)).rejects.toThrow("This service can't check which project a key goes to. Restart it: convoy service stop, then convoy service start.");
+    expect(mocks.request).toHaveBeenCalledTimes(1); expect(mocks.mutate).not.toHaveBeenCalled();
+    mocks.request.mockResolvedValueOnce({ capabilities: ["credentials-v1", "project-identity-v1"] }).mockResolvedValueOnce({ registered: true, applied: true });
+    await changeCredentials(change);
+    expect(mocks.request).toHaveBeenLastCalledWith("/fixture.sock", { op: "credentials.mutate", credentials: change });
+    mocks.request.mockRejectedValueOnce(new ServiceUnavailableError("offline"));
+    await changeCredentials(change);
+    expect(mocks.mutate).toHaveBeenCalledWith(change, expect.anything());
   });
   it("refuses old launchers before sending credentials", async () => {
     mocks.inspect.mockResolvedValueOnce({ capabilities: [] });

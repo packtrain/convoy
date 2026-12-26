@@ -29,11 +29,19 @@ interface Demo {
 }
 
 const demos: Demo[] = [
+  { topic: "threads", slug: "assistants", title: "Assistants", ref: "OS-3233" },
+  { topic: "projects", slug: "personal-inbox", title: "Personal inbox & project navigation" },
+  { topic: "threads", slug: "inline-forks-path", title: "Inline forks · Follow a fork", ref: "OS-3069" },
+  { topic: "projects", slug: "getting-started-setup", title: "Getting started · Setup panel", ref: "OS-3228" },
+  { topic: "projects", slug: "getting-started", title: "Getting started · After onboarding", ref: "OS-3228" },
+  { topic: "threads", slug: "antigravity-compaction-meter", title: "Antigravity context meter after compaction" },
+  { topic: "projects", slug: "connector-gateways", title: "Connectors · Gateway accounts & services", ref: "OS-3209" },
   { topic: "projects", slug: "connectors", title: "Connectors · Project & organization", ref: "OS-3164" },
   { topic: "projects", slug: "connector-layouts", title: "Connectors · Workspace & access matrix", ref: "OS-3164" },
   { topic: "projects", slug: "connector-directory", title: "Connectors · Directory & detail (V3)", ref: "OS-3164" },
   { topic: "projects", slug: "connector-overview", title: "Connectors · Organization overview (V3)", ref: "OS-3164" },
   { topic: "projects", slug: "desktop-onboarding", title: "Convoy Connect · Desktop onboarding" },
+  { topic: "projects", slug: "desktop-settings", title: "Convoy Connect · Desktop settings" },
   { topic: "projects", slug: "artifact-sidebar", title: "Artifact sidebar", ref: "OS-3074" },
   { topic: "threads", slug: "image-annotations", title: "Image annotations", ref: "OS-2773" },
   { topic: "projects", slug: "backend-behind", title: "Backend behind the app", ref: "OS-2999" },

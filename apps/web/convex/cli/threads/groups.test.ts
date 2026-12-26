@@ -2,7 +2,7 @@ import { expect, test, describe, vi } from "vitest";
 import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { buildCliThread, createTestContext, setupFakeTimers } from "../../../convex-testing";
-import { markThreadPending, markThreadStreamEnded, setThreadPullRequestChecksRunning } from "./lib/cliThreadsRepo";
+import { markThreadPending, markThreadStreamEnded, setThreadPullRequestWatch } from "./lib/cliThreadsRepo";
 
 setupFakeTimers();
 
@@ -77,7 +77,7 @@ describe("container denorms (OS-1473)", () => {
     };
 
     // Rising from idle takes the escalate tier.
-    await t.run(async (run) => setThreadPullRequestChecksRunning(run, (await run.db.get("cliThreads", watched._id))!, true));
+    await t.run(async (run) => setThreadPullRequestWatch(run, (await run.db.get("cliThreads", watched._id))!, { checksRunning: true }));
     expect(await groupRow()).toEqual({ status: "completed", checks: true });
 
     // A live run outranks waiting on checks.
@@ -88,7 +88,7 @@ describe("container denorms (OS-1473)", () => {
     await t.run((run) => markThreadStreamEnded(run, sibling._id, { status: "completed", hasPendingUserMessages: false, processingState: "idle", lastActivityAt: Date.now() }));
     expect(await groupRow()).toEqual({ status: "completed", checks: true });
 
-    await t.run(async (run) => setThreadPullRequestChecksRunning(run, (await run.db.get("cliThreads", watched._id))!, false));
+    await t.run(async (run) => setThreadPullRequestWatch(run, (await run.db.get("cliThreads", watched._id))!, { checksRunning: false }));
     expect(await groupRow()).toEqual({ status: "completed", checks: false });
   });
 
@@ -1131,6 +1131,7 @@ describe("getGroup (OS-1477)", () => {
       hasPendingInteraction: false,
       requiresAttention: false,
       pullRequestChecksRunning: false,
+      pullRequestWatched: false,
       attachedPullRequest: undefined,
       // Never opened, so the tab's dot is what says there is output to read.
       hasUnread: true,

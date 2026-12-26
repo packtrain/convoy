@@ -169,9 +169,13 @@ async function resolveViewable<T extends ThreadAccess>(
  *
  * Plain groups only. `share` already rejects run containers (OS-1366), but this
  * is the single seam deciding cross-user reads, so it re-checks rather than
- * leaning on a mutation-side invariant.
+ * leaning on a mutation-side invariant. An Inline fork is covered by its parent's share.
  */
-export async function isSharedForViewer(ctx: Ctx, thread: Pick<ThreadAccess, "sharedAt" | "parentThreadId">): Promise<boolean> {
+export async function isSharedForViewer(ctx: Ctx, thread: Pick<ThreadAccess, "sharedAt" | "parentThreadId" | "inlineForkOf">): Promise<boolean> {
+  if (thread.inlineForkOf) {
+    const parent = await getThreadAccess(ctx, thread.inlineForkOf);
+    return !!parent && !parent.isDeleted && !parent.inlineForkOf && isSharedForViewer(ctx, parent);
+  }
   if (thread.sharedAt !== undefined) {
     return true;
   }
@@ -293,16 +297,34 @@ export async function requireMessageClaimedBySession(
   messageId: Id<"cliMessages">,
   sessionId: Id<"cliSessions">
 ): Promise<Doc<"cliMessages">> {
-  const message = await getMessageById(ctx, messageId);
+  return assertMessageClaimedBySession(await getMessageById(ctx, messageId), sessionId);
+}
+
+function assertMessageClaimedBySession(
+  message: Doc<"cliMessages"> | null,
+  sessionId: Id<"cliSessions">
+): Doc<"cliMessages"> {
   if (!message) {
     throw new ConvexError("Message not found");
   }
-
   if (message.claimedBySessionId !== sessionId) {
     throw new ConvexError("Message not claimed by this session");
   }
-
   return message;
+}
+
+/** The run's claimed message, or one Stop just took from this session's run, open briefly for its last output (OS-3224). */
+export async function requireMessageAppendableBySession(
+  ctx: Ctx,
+  messageId: Id<"cliMessages">,
+  sessionId: Id<"cliSessions">,
+  now: number
+): Promise<{ message: Doc<"cliMessages">; stopped: boolean }> {
+  const message = await getMessageById(ctx, messageId);
+  if (message && message.claimedBySessionId === undefined && message.stopDrain?.sessionId === sessionId && now < message.stopDrain.until) {
+    return { message, stopped: true };
+  }
+  return { message: assertMessageClaimedBySession(message, sessionId), stopped: false };
 }
 
 /**

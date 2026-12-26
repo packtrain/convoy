@@ -32,7 +32,7 @@ vi.mock("@/components/blocks/tasks/attachment-lightbox", () => ({
     textPreview,
   }: {
     open: boolean;
-    slides: Array<{ fileName: string }>;
+    slides: Array<{ fileName: string; sources?: { type: string }[] }>;
     initialIndex: number;
     textPreview?: { fileName: string } | null;
   }) =>
@@ -40,6 +40,7 @@ vi.mock("@/components/blocks/tasks/attachment-lightbox", () => ({
       <div data-testid="text-preview">{textPreview.fileName}</div>
     ) : open ? (
       <div>
+        <div data-testid="video-type">{slides[initialIndex]?.sources?.[0]?.type}</div>
         <div data-testid="slide-count">{slides.length}</div>
         <div data-testid="selected-slide">{slides[initialIndex]?.fileName}</div>
       </div>
@@ -296,6 +297,20 @@ describe("ResponseAttachments", () => {
     expect(screen.getByRole("button", { name: /export\.html/ })).toBeTruthy();
     expect(document.querySelector("iframe")).toBeNull();
     expect(queryMock).not.toHaveBeenCalled();
+  });
+
+  // The markdown preview uses a separate dialog and cannot verify the video source.
+  test.each(["application/octet-stream", "video/mp4"])("opens a %s MP4 in the player on click", async (contentType) => {
+    const attachments = [file("s1", "review.MP4", contentType)];
+    queryMock.mockResolvedValue(urlsFor(attachments));
+    render(<ResponseAttachments messageId="msg_1" attachments={attachments} />);
+    const card = screen.getByRole("button", { name: /review\.MP4/ });
+    expect(queryMock).not.toHaveBeenCalled();
+    fireEvent.click(card);
+
+    expect((await screen.findByTestId("video-type")).textContent).toBe("video/mp4");
+    expect(card.querySelector(".lucide-play")).not.toBeNull();
+    expect(downloadFileMock).not.toHaveBeenCalled();
   });
 
   test("a markdown file opens the text preview instead of downloading", async () => {

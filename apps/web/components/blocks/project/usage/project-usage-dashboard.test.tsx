@@ -13,7 +13,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ProjectUsageDashboard } from "./project-usage-dashboard";
 import { PROJECT_USAGE_INFO_SLOT_ID } from "@/components/blocks/project/settings/project-settings-config";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 
@@ -361,7 +360,7 @@ test("shows authoritative daily total when it cannot be allocated to models", ()
   ).toBeGreaterThan(0);
 });
 
-test("no usage is the shared unframed empty state, centered", () => {
+test("no usage shows an informational panel", () => {
   renderDashboard({
     ...dashboardFixture(),
     totalCostUsd: 0,
@@ -374,8 +373,8 @@ test("no usage is the shared unframed empty state, centered", () => {
     topTasks: [],
   });
 
-  const empty = expectEmptyState("No usage recorded yet");
-  expectVerticallyCentered(empty, empty);
+  const panel = screen.getByRole("region", { name: "No usage recorded yet" });
+  expect(within(panel).queryByRole("button")).toBeNull();
 });
 
 test("discloses history gaps even without surviving usage", () => {

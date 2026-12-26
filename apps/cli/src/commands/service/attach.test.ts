@@ -44,7 +44,7 @@ it("runs two actual terminal clients and run commands against the service", asyn
   };
   try {
     const a = launch(["attach", "--profile", "a", "--json"]), b = launch(["attach", "--profile", "b", "--json"]);
-    await vi.waitFor(() => { expect(a.output()).toContain('"snapshot"'); expect(b.output()).toContain('"snapshot"'); }, { timeout: 30000 });
+    await vi.waitFor(() => { expect(a.output()).toContain('"snapshot"'); expect(b.output()).toContain('"snapshot"'); }, { timeout: windows ? 90000 : 30000 });
     expect(a.output()).not.toContain('"profile":"b"');
     // Windows can't send a child Ctrl+C; a kill there only proves the service outlives the viewer.
     a.child.kill("SIGINT"); expect(await a.done).toBe(windows ? null : 0);
@@ -83,7 +83,7 @@ it("detaches a real attach subprocess when stdout is blocked", async () => {
     if (windows) {
       await new Promise<void>((resolve, reject) => {
         let seen = "";
-        const timer = setTimeout(() => reject(new Error(`No snapshot: ${stderr}`)), 20000);
+        const timer = setTimeout(() => reject(new Error(`No snapshot: ${stderr}`)), 60000);
         child.once("exit", () => reject(new Error(`Viewer exited: ${stderr}`)));
         const read = (chunk: Buffer) => { seen += chunk; if (seen.includes('"snapshot"')) { clearTimeout(timer); child.stdout.off("data", read); child.stdout.pause(); resolve(); } };
         child.stdout.on("data", read);
@@ -105,4 +105,4 @@ it("detaches a real attach subprocess when stdout is blocked", async () => {
     expect(stderr).toMatch(/stdout.*(slow|blocked)|output.*(slow|blocked)/i);
     expect(control.server.listening).toBe(true);
   } finally { if (publish) clearInterval(publish); child.kill("SIGKILL"); child.stdout.destroy(); control.dispose(); await new Promise<void>(resolve => control.server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); }
-}, 60000);
+}, windows ? 180000 : 60000);

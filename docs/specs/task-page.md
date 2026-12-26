@@ -16,8 +16,7 @@ Clicking a row inside a List or Board still opens the side panel
 - The tab title is `<REF> <task name> · Convoy` once a loaded page shows the
   task. Moving between task pages inside the app keeps the route's
   `<REF> · Convoy`, since Next applies route metadata after the page renders.
-- The app sidebar highlights the task's project, as on the artifact page. It
-  does not highlight a List: the URL carries no List ref, and finding it would
+- The app sidebar shows the task's project. It does not highlight a List: the URL carries no List ref, and finding it would
   need a read.
 
 ## Entry points

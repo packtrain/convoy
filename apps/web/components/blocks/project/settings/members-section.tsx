@@ -68,12 +68,14 @@ export function MembersSection({
         <MembersSectionSkeleton />
       ) : projectMembers.length === 0 ? (
         <EmptyState
+          variant="panel"
+          titleAs="h2"
           icon={Users}
           title="No members yet"
           description="Add members to give them access to this project."
           action={
             canManageMembers ? (
-              <Button variant="secondary" onClick={() => setAddDialogOpen(true)}>
+              <Button onClick={() => setAddDialogOpen(true)}>
                 <UserPlus className="size-4" />
                 Add member
               </Button>

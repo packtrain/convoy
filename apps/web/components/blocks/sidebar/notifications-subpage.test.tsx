@@ -27,7 +27,7 @@ vi.mock("@/lib/notifications/hooks/use-notification-preferences", () => ({
 }));
 
 function renderSubpage() {
-  return render(<NotificationsSubpage organizationId={"org_1" as Id<"organizations">} onBack={vi.fn()} />);
+  return render(<NotificationsSubpage project={{ _id: "proj_1" as Id<"projects">, organizationId: "org_1" as Id<"organizations"> }} onBack={vi.fn()} />);
 }
 
 describe("NotificationsSubpage", () => {

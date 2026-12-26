@@ -330,7 +330,7 @@ export function NewThreadComposerView({
       }
       sidebarContent={renderTaskPane(activePanel)}
     >
-    <main className="grid h-full min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
+    <main className="grid h-full min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden">
       <ThreadHeader
         title="New thread"
         leading={

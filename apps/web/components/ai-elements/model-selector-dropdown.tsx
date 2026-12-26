@@ -5,7 +5,6 @@ import {
   CommandItem,
   CommandList,
   CommandSeparator,
-  CommandShortcut,
 } from "@/components/ui/command";
 import {
   DropdownMenu,
@@ -160,15 +159,6 @@ export const ModelSelectorDropdownItem = (
   props: ModelSelectorDropdownItemProps
 ) => <CommandItem {...props} />;
 
-export type ModelSelectorDropdownShortcutProps = Omit<
-  ComponentPropsWithoutRef<typeof CommandShortcut>,
-  "key"
->;
-
-export const ModelSelectorDropdownShortcut = (
-  props: ModelSelectorDropdownShortcutProps
-) => <CommandShortcut {...props} />;
-
 export type ModelSelectorDropdownSeparatorProps = Omit<
   ComponentPropsWithoutRef<typeof CommandSeparator>,
   "key"
@@ -254,21 +244,6 @@ export const ModelSelectorDropdownLogo = ({
     height={12}
     src={`https://models.dev/logos/${provider}.svg`}
     width={12}
-  />
-);
-
-export type ModelSelectorDropdownLogoGroupProps = ComponentPropsWithoutRef<"div">;
-
-export const ModelSelectorDropdownLogoGroup = ({
-  className,
-  ...props
-}: ModelSelectorDropdownLogoGroupProps) => (
-  <div
-    className={cn(
-      "flex shrink-0 items-center -space-x-1 [&>img]:rounded-full [&>img]:bg-background [&>img]:p-px [&>img]:ring-1 dark:[&>img]:bg-foreground",
-      className
-    )}
-    {...props}
   />
 );
 

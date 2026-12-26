@@ -16,24 +16,28 @@ const DEFAULTS = {
   threadSortBy: "lastActivity" as const,
   threadCompactLayout: true,
   threadGroupDone: true,
+  threadShowOfflineClis: true,
   pullRequestCompactLayout: true,
   continueAfterUsageLimit: false,
   continueAfterApiError: false,
   cliFavoriteCombos: [] as CliFavoriteCombo[],
   sectionHeaderStyle: "compact" as const,
   sectionColorStyle: "tint" as const,
+  gettingStartedDismissedAt: null,
 };
 
 const preferencesReturnValidator = v.object({
   threadSortBy: threadSortByValidator,
   threadCompactLayout: v.boolean(),
   threadGroupDone: v.boolean(),
+  threadShowOfflineClis: v.boolean(),
   pullRequestCompactLayout: v.boolean(),
   continueAfterUsageLimit: v.boolean(),
   continueAfterApiError: v.boolean(),
   cliFavoriteCombos: v.array(cliFavoriteComboValidator),
   sectionHeaderStyle: sectionHeaderStyleValidator,
   sectionColorStyle: sectionColorStyleValidator,
+  gettingStartedDismissedAt: v.union(v.number(), v.null()),
 });
 
 export const get = query({
@@ -54,12 +58,14 @@ export const get = query({
       threadSortBy: prefs.threadSortBy ?? DEFAULTS.threadSortBy,
       threadCompactLayout: prefs.threadCompactLayout ?? DEFAULTS.threadCompactLayout,
       threadGroupDone: prefs.threadGroupDone ?? DEFAULTS.threadGroupDone,
+      threadShowOfflineClis: prefs.threadShowOfflineClis ?? DEFAULTS.threadShowOfflineClis,
       pullRequestCompactLayout: prefs.pullRequestCompactLayout ?? DEFAULTS.pullRequestCompactLayout,
       continueAfterUsageLimit: prefs.continueAfterUsageLimit ?? DEFAULTS.continueAfterUsageLimit,
       continueAfterApiError: prefs.continueAfterApiError ?? DEFAULTS.continueAfterApiError,
       cliFavoriteCombos: prefs.cliFavoriteCombos ?? DEFAULTS.cliFavoriteCombos,
       sectionHeaderStyle: prefs.sectionHeaderStyle ?? DEFAULTS.sectionHeaderStyle,
       sectionColorStyle: prefs.sectionColorStyle ?? DEFAULTS.sectionColorStyle,
+      gettingStartedDismissedAt: prefs.gettingStartedDismissedAt ?? DEFAULTS.gettingStartedDismissedAt,
     };
   },
 });
@@ -69,12 +75,14 @@ export const upsert = mutation({
     threadSortBy: v.optional(threadSortByValidator),
     threadCompactLayout: v.optional(v.boolean()),
     threadGroupDone: v.optional(v.boolean()),
+    threadShowOfflineClis: v.optional(v.boolean()),
     pullRequestCompactLayout: v.optional(v.boolean()),
     continueAfterUsageLimit: v.optional(v.boolean()),
     continueAfterApiError: v.optional(v.boolean()),
     cliFavoriteCombos: v.optional(v.array(cliFavoriteComboValidator)),
     sectionHeaderStyle: v.optional(sectionHeaderStyleValidator),
     sectionColorStyle: v.optional(sectionColorStyleValidator),
+    gettingStartedDismissedAt: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -94,12 +102,14 @@ export const upsert = mutation({
           threadSortBy: args.threadSortBy,
           threadCompactLayout: args.threadCompactLayout,
           threadGroupDone: args.threadGroupDone,
+          threadShowOfflineClis: args.threadShowOfflineClis,
           pullRequestCompactLayout: args.pullRequestCompactLayout,
           continueAfterUsageLimit: args.continueAfterUsageLimit,
           continueAfterApiError: args.continueAfterApiError,
           cliFavoriteCombos: args.cliFavoriteCombos,
           sectionHeaderStyle: args.sectionHeaderStyle,
           sectionColorStyle: args.sectionColorStyle,
+          gettingStartedDismissedAt: args.gettingStartedDismissedAt,
         })
       );
     } else {
@@ -107,12 +117,14 @@ export const upsert = mutation({
         threadSortBy: args.threadSortBy ?? DEFAULTS.threadSortBy,
         threadCompactLayout: args.threadCompactLayout ?? DEFAULTS.threadCompactLayout,
         threadGroupDone: args.threadGroupDone ?? DEFAULTS.threadGroupDone,
+        threadShowOfflineClis: args.threadShowOfflineClis ?? DEFAULTS.threadShowOfflineClis,
         pullRequestCompactLayout: args.pullRequestCompactLayout ?? DEFAULTS.pullRequestCompactLayout,
         continueAfterUsageLimit: args.continueAfterUsageLimit ?? DEFAULTS.continueAfterUsageLimit,
         continueAfterApiError: args.continueAfterApiError ?? DEFAULTS.continueAfterApiError,
         cliFavoriteCombos: args.cliFavoriteCombos ?? DEFAULTS.cliFavoriteCombos,
         sectionHeaderStyle: args.sectionHeaderStyle ?? DEFAULTS.sectionHeaderStyle,
         sectionColorStyle: args.sectionColorStyle ?? DEFAULTS.sectionColorStyle,
+        gettingStartedDismissedAt: args.gettingStartedDismissedAt,
       });
     }
 

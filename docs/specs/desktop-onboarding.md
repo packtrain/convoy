@@ -1,111 +1,178 @@
 # Desktop Onboarding (OS-1238)
 
-## Playground proposal
+Follow the [Desktop UX guidelines](../../apps/desktop/UX-GUIDELINES.md#onboarding) for step layout, copy and interactions.
 
-`/playground/desktop-onboarding` previews Convoy Connect. Sign in through
-the browser, follow the provider's installation guide for one agent, choose
-a project and confirm its working folder. Each project suggests its own
-`~/Documents/Convoy/<project>` folder. Change opens a simulated folder picker.
-The preview remembers each project's choice until restart and shows the
-project and path on the final screen. Only the provider guide links and
-Open Convoy navigate outside the mockup. This visual prototype adds no CLI command and changes none
-of the shipped behavior described below. Provider keys and embedded provider
-sign-in are outside this experiment.
+## Playground
 
-## Current desktop app
+`/playground/desktop-onboarding` previews Convoy Connect. Welcome asks for the Convex
+deployment URL. Continue in browser handles both sign-in and signup.
+The preview validates the URL locally and simulates approval without contacting
+the deployment. The preview toolbar switches between account types. After browser approval and agent
+selection, new users name their organization and first project. The project
+key follows the project name until edited. Existing users can select a
+project or connect just the computer, skipping the folder step.
 
-First-launch wizard in the desktop app (`apps/desktop`). Shows when
-`~/.config/convoy/config.toml` has no profiles; otherwise the window opens
-on the settings window (see `desktop-app.md`, OS-1239). Settings' "New
-profile" button re-enters this wizard with a Cancel button on step 1. Visual
-direction: dark-first charcoal, hairline borders, quiet buttons (approved
-mockup).
+For a selected project, confirm the suggested `~/Documents/Convoy/<project>`
+or use Change to pick a sample folder. Ready shows the project, folder and
+agent. Open Convoy previews the configured project without another setup
+prompt. With no project, Ready explains how to connect one later and Open
+Convoy opens the app home. Folder choices persist per project until restart.
+Start at login defaults to on. Only provider guides and the app home link
+leave the preview. This playground change adds no CLI command because it
+simulates setup without creating real projects or folders. The simulated browser lets you approve or deny the named Mac and return to Desktop.
 
-## Steps
+The Installed menu in the preview toolbar simulates desktop detection.
+With fewer than two installed agents, show Claude Code and Codex CLI.
+Otherwise show the first two installed agents in catalog order. More agents
+lists the remaining choices, installed ones first. Choosing one replaces the
+second card and updates the setup guide and subsequent steps. The preview
+includes GitHub Copilot so we can try the flow before support ships.
 
-### 1. Connect
+## Mac setup (OS-3154)
 
-- Input: **Server URL** (Convex deployment URL, same value the CLI setup asks
-  for; last value remembered in localStorage).
-- Primary: **Continue with browser** — the OS-1137 browser-approve flow,
-  identical to `convoy login`: POST `{site}/api/cli/login/start` with a
-  SHA-256 verifier hash, open `loginUrl` via the opener plugin, poll
-  `{site}/api/cli/login/poll` every 2s until approved/denied/expired (15 min
-  local cap). HTTP goes through `tauri-plugin-http` because these routes have
-  no CORS headers; the webview cannot call them directly.
-- While waiting, the device-code fallback is shown (`deviceUrl` + `userCode`
-  from the start response — the code only exists after start, so it cannot be
-  offered earlier).
-- Secondary (behind "OR"): **Paste an API key**. Accepted as-is; validated
-  implicitly when step 3 fetches projects.
-- `hostname` sent to login/start is the constant `"Convoy Desktop"` (labels
-  the minted key in the web app).
+Desktop and the playground share the five screens in `SetupPanel`. Desktop uses
+the dark theme, native title bar and folder picker. The playground adds the
+window frame and simulation controls.
 
-### 2. Install coding agents
+While a step is working, its main button shows what it is doing, such as
+Connecting, with a spinner in place of the arrow.
 
-Row per agent from the shared catalog (Claude Code `claude`, Codex `codex`,
-OpenCode `opencode`, Cursor `cursor-agent`). Detection and installs run in
-Rust **through the user's login shell** (`$SHELL -lc`, fallback `/bin/zsh`) —
-GUI apps get a minimal PATH without homebrew/nvm otherwise.
+Desktop opens setup on a fresh Mac. Closing the window destroys its webview.
+Settings opens setup again until Desktop has a saved enrollment or a legacy
+connection. See [Desktop](desktop-app.md) for the native menu and legacy profiles.
 
-Row lifecycle: `missing → installing → (sign-in required | failed) → ready`.
+### Opening setup during development
 
-- **Install** runs the real installer (`npm install -g …` / `curl … | bash`)
-  in its own process group. Desktop kills the group after five minutes.
-  Detection probes time out after ten seconds. Desktop drains both pipes,
-  keeping the first 4 KiB per pipe for detection or the last 4 KiB for
-  installer diagnostics. An inherited pipe cannot hold the reader open
-  indefinitely after the shell exits.
-- On failure: inline panel with the manual command (copyable) + numbered
-  steps (Terminal → paste → sign in → Scan again). Button becomes Retry.
-- On success: amber **Sign-in required** panel with the per-CLI login command
-  (`codex login`, `opencode auth login`, `cursor-agent login`, `claude` first
-  run). "Check again" marks the row ready — most CLIs have no reliable
-  auth-status probe, so the first run surfaces auth errors instead.
-- Continue requires ≥ 1 ready agent; already-detected agents count.
+Quit any running Desktop instance. From the worktree root, run
+`CONVOY_DESKTOP_ONBOARDING=1 pnpm desktop:dev`. Tauri starts Vite and opens
+setup even when Desktop already has profiles. This debug-only override
+keeps saved connections running. If Desktop already has an enrollment,
+setup stops before browser approval to protect that enrollment. Otherwise
+setup uses the real CLI and can create a connection. Debug builds run
+`environment desktop` through the checkout’s CLI for setup and resume.
+Use `CONVOY_DESKTOP_CLI=convoy` to test the installed CLI instead.
+Restart without `CONVOY_DESKTOP_ONBOARDING` to use Settings again.
+Use the playground for a simulated walkthrough.
+Return to Convoy Desktop in the browser does nothing for a `desktop:dev`
+build, or opens an installed Convoy instead: macOS learns the `convoy-desktop`
+link from an app bundle, which `desktop:dev` doesn't make.
 
-### 3. Project & folders
+### Sign in
 
-- Projects via `api.projects.core.listAccessible` (Convex WebSocket client
-  with the API key — websockets are not CORS-restricted).
-- Folders via the native directory picker (`tauri-plugin-dialog`), ≥ 1
-  required.
+Convoy has no hosted default. Welcome starts with a blank Convex deployment
+URL unless the build supplies `VITE_CONVEX_URL`. Users can edit it before
+sign-in or signup. Copy the CLI / Convex URL from Settings → API keys in
+Convoy or use the deployment URL from the Convex dashboard. Accept bare
+domains over HTTPS, `.convex.cloud` URLs and self-hosted HTTP(S) origins.
+Keep the URL on Back and retry. Both browser forms let users switch between
+signup and sign-in.
 
-### 4. Save & launch
+The user supplies only the Convex client URL. Keep it for enrollment, queries
+and mutations. On submit, Desktop asks that deployment for its HTTP actions
+origin through `appVersion.core.siteUrl` (`CONVEX_SITE_URL`). Use the same
+origin for login start and poll. The CLI uses the same discovery for agent registration and MCP.
+If discovery fails, Desktop can infer the HTTP address for a standard
+`.convex.cloud` host or a self-hosted deployment on port 3210. For other
+hosts it stops and suggests the original Convex URL. Only an explicit
+discovery response can select the same custom host for both services.
 
-- `save_profile` writes the standard CLI profile to config.toml via
-  `toml_edit` (read-modify-write: preserves other profiles/comments; key
-  slugified from the project name, `-2` suffix on collisions with a different
-  project; `settings.default_profile` set if absent; 0600 perms).
-- `start_agent` spawns `<bin> connect --json --profile <key>` in its own
-  process group (the shell wrapper forks the CLI, so signals must target the
-  group). Stop is graceful: SIGTERM to the group, 25s grace for the CLI's
-  own shutdown (release claims, POST /api/agent/disconnect), then SIGKILL;
-  app Quit uses the same path with a 2s grace. The real supervision state
-  machine is OS-1237. If the binary is missing → "CLI missing" state with
-  fix instructions and Retry. Finish hides the window (tray/Dock hint
-  shown).
-- **Dev CLI switch**: dev builds can pick what the supervisor spawns —
-  `convoy` (published npm CLI, resolved on the login-shell PATH) or
-  `convoy-dev` (runs `tsx apps/cli/bin/convoy.ts` directly from the
-  source checkout the app was compiled in, via `CARGO_MANIFEST_DIR`) — via a
-  selector on the connected panel (persisted in localStorage). Release
-  builds always spawn `convoy`. Never spawn through an interactive shell
-  (`-i`): without a controlling TTY the kernel stops it (SIGTTIN, state
-  `T`), which also rules out resolving `.zshrc` aliases.
-- **Debug log**: the child's stdout (NDJSON) and stderr (verbose logging
-  is opt-in) go to
-  `~/.config/convoy/logs/desktop-agent-YYYY-MM-DD.log` (one file per local
-  day, appended with a per-start header). See the [memory guard and log
-  limits](desktop-app.md#memory-guard-os-3153) for OS-3153. The
-  connected panel shows at most the last 16 KiB of today's file.
+Welcome has one Continue in browser action. Show Connecting until the
+browser opens. Users can switch from sign-in to signup there without losing
+the pending approval. Workspace membership determines the project step.
 
-## Rust commands (src-tauri)
+Login start returns a `loginUrl` built from the deployment's
+`NEXT_PUBLIC_APP_URL`. Use its origin for sign-in, signup and the final project
+link. Changing a custom domain requires no Desktop or CLI release. The
+playground simulates discovery without contacting the entered host.
 
-`load_config`, `save_profile`, `detect_agents`, `install_agent`,
-`start_agent`, `stop_agent`, `running_agents` — see `src-tauri/src/{config,agents,supervisor}.rs`.
-Shell safety: only fixed catalog strings and the pattern-validated
-(`^[a-z][a-z0-9_-]*$`) profile key are interpolated into shell commands.
+Desktop asks `convoy environment desktop` to check the local environment and
+get the hostname before opening the browser. It leaves an isolated environment,
+an existing enrollment or shared service projects on the same server alone.
+
+Start a shared Environment challenge with the existing verifier and polling
+protocol in [CLI browser login](cli-browser-login.md). The auth redirect
+carries the challenge and `desktop=1` through either form. The callback stores
+the identity and opens approval. It leaves workspace creation to Desktop.
+The browser shows the computer name and asks for explicit approval. Denial
+or expiry lets the user try again. Polling resumes Desktop automatically.
+“I’ve approved this computer” requests an immediate check of the same challenge.
+The optional `convoy-desktop://return` link focuses the open window and
+carries no credentials. Ordinary CLI approvals keep their terminal copy.
+
+After successful polling, Desktop saves the approved environment key, server
+and app origin in `~/.config/convoy/desktop-approval.json` (owner-only, 0600).
+Reopening unfinished setup starts at Agent and checks installed agents again.
+Back from Agent discards the approval so the user can change account or server.
+Completing the connection removes this temporary copy. The CLI owns completed
+enrollments. This window state needs no separate CLI command.
+
+### Agent
+
+Check Claude Code, Codex CLI, OpenCode and Cursor CLI through the login shell.
+Use the preview’s card order and More agents menu with these four choices.
+“I’ve set up” checks the selected agent again before loading projects. Link to each
+provider's official setup page and let the user check again. Continue with
+an installed agent. Provider credentials and sign-in stay with the provider.
+
+### Project
+
+Desktop checks `appVersion.core.get` for `desktopSetup`. Older deployments
+support connecting an existing project or skipping without clearing the web
+wizard. If they have no active projects, Desktop checks organization membership
+before offering Skip. Users with no memberships must first set up a project
+in the web app and retry.
+
+On updated deployments, use the personal environment key to read membership. Without a membership,
+ask for the organization, project and key. Names have two non-space characters
+at minimum and at most 60 characters. Suggest the web project's alias until
+the user edits it. Keys have two to five uppercase letters or digits and
+start with a letter. Recheck membership inside the creation transaction so
+accepting an invitation cannot create a second workspace.
+
+Members with multiple organizations choose an organization first, then one
+of its active projects. Start with the first accessible project's organization.
+Hide the organization picker for a single membership. Switching organizations
+selects its first active project or disables Continue if there are none.
+Both lists scroll within a fixed maximum height without scroll buttons.
+Members choose an accessible active project or skip to Ready. Skip registers
+only the Mac. It creates no project, profile or folder. Completing setup clears
+any open web wizard.
+
+### Folder
+
+Suggest `~/Documents/Convoy/<project>`. Change opens the native directory
+picker. Keep each choice when going back. Use the same compact card, border and spacing on Folder and Ready. Only Folder
+has a Change button. Ready shows the agent icon instead. Keep the path
+on one line with an ellipsis in the middle. Show the full path on hover and
+pass it unchanged to the CLI. The CLI checks access and refuses
+traversal, symlinks and nonempty suggestions. To use existing files the user
+must pick the folder explicitly. A working directory does not isolate files.
+
+### Ready
+
+The CLI accepts JSON on stdin for `check`, `folder`, `connect` and `resume`.
+It stores the key in the standard private enrollment record and asks the
+existing service to reconcile. It starts a background service only when
+none is listening. A project uses shared registration with a stable profile
+key derived from the server, environment ID and project ID. Wait for the
+service to report an accepted heartbeat and, for a project, an online worker.
+No repository or terminal is required. Release builds expect Convoy CLI 0.273.0
+or later on the login shell's PATH. Bundling it belongs to installer work.
+With 0.277.0 or later, `connect` and `resume` also let the web app set up more
+projects on this computer with one confirmation. That covers a skipped project
+step and every later project. See
+[Managed setup](cli-user-environments.md#managed-setup).
+
+Back from Ready reviews the connected folder without registering it again.
+After a skip, Back returns to project selection.
+
+Desktop saves the computer, agent and optional project mapping without
+credentials in `~/.config/convoy/desktop-enrollment.json`. Start at login
+defaults to on and uses the app's LaunchAgent. On launch Desktop resumes
+the matching enrollment through the same service. The native menu reads
+the service's hello and status replies over the local socket, including
+when the Mac has zero projects. Open Convoy opens the selected project or
+the organization picker on the approval site's origin, then closes setup.
 
 ## Frontend
 
@@ -121,14 +188,6 @@ tokens live on `:root` in `src/index.css` (plus custom tokens `border-strong`,
   stacked label, success-green checked switch — `bg-primary` is a surface
   color here); re-adding them via `shadcn add` will clobber those edits —
   re-apply.
-- `src/components/` — extracted app-level building blocks shared by
-  onboarding, the connected panel, and future settings surfaces:
-  `drag-strip` (window drag region — every screen needs one at the top),
-  `section-header` (Glyph + title + description), `status-chip` (dot+label,
-  tones success/warning/destructive/muted), `status-circle` (✓/!/✕ tinted
-  circle), `command-line` (copyable monospace command box), `inset-panel`
-  (recessed bg-code detail panel), `agents-manager` (agent CLI
-  detect/install/sign-in rows — used by onboarding step 2 and settings
-  Advanced), `glyph`.
-- Wizard under `src/onboarding/`; settings window under `src/settings/`; the
-  headless tray engine under `src/tray/` (see `desktop-app.md`, OS-1237).
+- `src/components/`: building blocks shared by onboarding and Settings, such as
+  `drag-strip` (every screen needs one at the top) and `agents-manager`.
+- Wizard under `src/onboarding/`; Settings under `src/settings/`.

@@ -20,6 +20,7 @@ def profile(name):
     windows = {
         "smoke": (30, 30, 30),
         "idle": (7200, 0, 0),
+        "configured-idle": (7200, 0, 0),
         "stress": (60, 1800, 60),
         "endurance": (60, 18000, 60),
     }
@@ -127,7 +128,33 @@ def managed(command, **options):
         child.wait(timeout=5)
 
 
-def measure(phase, duration, baseline, footprint, desktop, fixture=None):
+def process_table():
+    return subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,rss=,vsz=,comm="], text=True, timeout=4)
+
+
+def web_contents(table):
+    return {int(line.split(None, 1)[0]) for line in table.splitlines() if "WebKit.WebContent" in line}
+
+
+def configured_idle(home, others):
+    """Saves two profiles, then checks that Desktop starts neither a webview nor an agent."""
+    directory = home / ".config/convoy"
+    directory.mkdir(parents=True)
+    (directory / "config.toml").write_text("\n".join(
+        f'[profiles.{key}]\nname = "{key}"\nurl = "http://127.0.0.1:9"\napi_key = "{key}"\nproject_id = "{key}"\npaths = []\n'
+        for key in ("idle-one", "idle-two")
+    ))
+
+    def check(table):
+        if web_contents(table) - others:
+            raise RuntimeError("Unexpected webview while no window is open")
+        if any((directory / "logs").glob("desktop-agent-*.log")):
+            raise RuntimeError("Unexpected agent launch during configured idle")
+
+    return check
+
+
+def measure(phase, duration, baseline, footprint, desktop, fixture=None, check_idle=None):
     print(f"Measuring {phase} for {duration}s", flush=True)
     started = time.monotonic()
     number = 0
@@ -149,13 +176,15 @@ def measure(phase, duration, baseline, footprint, desktop, fixture=None):
             break
         if fixture and elapsed > duration + 30:
             raise RuntimeError("Workload failed to finish")
-        table = subprocess.check_output(["ps", "-ww", "-axo", "pid=,ppid=,rss=,vsz=,comm="], text=True, timeout=4)
+        table = process_table()
         rows = snapshot(table, desktop.pid, fixture.pid if fixture else None, footprint)
         swap = swap_now()
         number += 1
         write_sample(REPORTS / f"{phase}.csv", number, rows, swap)
         check_limits(rows, swap - baseline)
-        if phase == "idle":
+        if check_idle:
+            check_idle(table)
+        elif phase == "idle":  # an empty home opens onboarding
             saw_content |= any(row[2].endswith("-webcontent") for row in rows)
             if elapsed >= 30 and not saw_content:
                 raise RuntimeError("No WebKit content process observed during startup")
@@ -174,8 +203,14 @@ def run(name):
     baseline = swap_now()
     with tempfile.TemporaryDirectory() as home:
         env = {"HOME": home, "PATH": os.environ["PATH"], "TMPDIR": tempfile.gettempdir(), "LANG": "en_US.UTF-8"}
-        with managed([contents / "MacOS" / executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as desktop:
-            measure("idle", idle, baseline, footprint, desktop)
+        check_idle = None
+        if name == "configured-idle":
+            env["SHELL"] = "/usr/bin/false"
+            check_idle = configured_idle(Path(home), web_contents(process_table()))
+        with managed(
+            [contents / "MacOS" / executable], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        ) as desktop:
+            measure("idle", idle, baseline, footprint, desktop, check_idle=check_idle)
             if workload:
                 command = ["node", "--max-old-space-size=192", "--import", "tsx", SCRIPTS / "desktop-memory-workload.mjs", str(workload)]
                 with (REPORTS / "cycles.csv").open("w") as cycles, managed(command, env=env, stdout=cycles) as fixture:
@@ -191,4 +226,7 @@ if __name__ == "__main__":
     except BaseException as error:
         (REPORTS / "status.txt").write_text(f"Stopped: {error}\n")
         raise
-    (REPORTS / "status.txt").write_text("Completed offline test. Connected idle and live runs remain unverified.\n")
+    result = "Completed offline test."
+    if sys.argv[1] == "configured-idle":
+        result = "Completed configured idle with two saved profiles, no webview and no agent starts."
+    (REPORTS / "status.txt").write_text(f"{result} Real connected idle and live runs remain unverified.\n")

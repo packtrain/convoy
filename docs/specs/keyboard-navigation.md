@@ -58,9 +58,10 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Enter / Space             | Collapsed workflow rail button focused                           | Expand and pin the run rail, focus its Pin/Unpin toggle             |
 | Escape                    | Workflow run rail focused                                        | Close the rail and restore focus to its collapsed button           |
 | Shift + K / Shift + J     | Pull request reader on a stack Layer (no editable field focused)  | Open the Layer above / below                                      |
-| V / N / A / R / F / D     | Image annotator (no comment box focused)                          | Select, Note, Arrow, Rectangle, Filled rectangle or Draw tool ([spec](cli-thread-image-annotations.md#keyboard)) |
+| V / N / A / L / R / F / D     | Image annotator (no comment box focused)                          | Select, Note, Arrow, Line, Rectangle, Filled rectangle or Draw tool ([spec](cli-thread-image-annotations.md#keyboard)) |
 | Cmd/Ctrl + Z / Backspace  | Image annotator (no comment box focused)                          | Undo / delete the selected mark                                   |
 | + or = / - / 0            | Image annotator (no comment box focused)                          | Zoom in / zoom out / fit the image                                 |
+| Shift + drag              | Image annotator, drawing a line or moving its endpoint | Snap to horizontal or vertical |
 | Space + drag              | Image annotator (no comment box focused)                          | Pan a zoomed image with any tool                                   |
 | Left / Right              | Image annotator (no unsaved marks, no comment box focused)        | Previous / next image in the message                              |
 | Escape                    | Image annotator                                                   | Close the comment box, then close                                 |
@@ -868,10 +869,11 @@ The task details panel on the list and Board views (`useTaskPanelHotkeys`).
 | Sequence | Destination |
 |----------|-------------|
 | G, I | Inbox (opens the notifications panel in the sidebar) |
-| G, W | Watch Tower for the organization |
-| G, T | Threads of the current project, or the last project visited; nothing if there is none |
+| G, W | Watch Tower of the current project; nothing if there is none |
+| G, T | Threads of the current project; nothing if there is none |
 | G, S | Organization settings |
 
+- The current project is [the sidebar's](app-sidebar.md#current-project).
 - The second key must follow within 1.5 seconds. Any other key cancels the
   chord and is handled normally.
 - The chord listener runs in the window capture phase and claims the second
@@ -1240,3 +1242,9 @@ For completeness, here are the click behaviors that interact with keyboard navig
 - **Mac:** Use Cmd key for move operations
 - **Windows/Linux:** Use Ctrl key for move operations
 - The implementation uses `e.metaKey || e.ctrlKey` to support both platforms
+
+### Artifact block menu
+
+In a Markdown artifact, type `/` at a block boundary or after whitespace to
+[choose an editor command](task-artifacts.md#slash-menu). Up and Down move
+through results, Enter applies the selection and Escape dismisses the menu.

@@ -200,7 +200,7 @@ try {
         assert(plain(frame).includes("Export path:"), "paste must not submit");
       } else {
         stdin.write("\r"); await until(() => plain(frame).includes("✗ Enter a file path."));
-        stdin.write("/tmp"); await until(() => plain(frame).includes("Export path: /tmp"));
+        stdin.write("/"); await until(() => plain(frame).includes("Export path: /"));
         stdin.write("\r"); await until(() => plain(frame).includes("✗ Cannot use that destination"));
         assert(plain(frame).includes("Export path:"), "validation remains editable");
         assert(plain(frame).includes("Type path"), "the error does not replace the hint");

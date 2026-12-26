@@ -11,6 +11,8 @@ export type ContextWindowUsage = {
   inputTokens: number | null;
   cachedInputTokens: number | null;
   outputTokens: number | null;
+  /** Compacted since the last report; the size is unknown until the next one. */
+  compacted?: true;
 };
 
 function asNumber(value: unknown): number | null {
@@ -19,7 +21,7 @@ function asNumber(value: unknown): number | null {
 
 export type ContextWindowSnapshot = Pick<
   Extract<CliNormalizedEvent, { kind: "context-window" }>,
-  "usedTokens" | "maxTokens" | "inputTokens" | "cachedInputTokens" | "outputTokens"
+  "usedTokens" | "maxTokens" | "inputTokens" | "cachedInputTokens" | "outputTokens" | "compacted"
 >;
 
 /** From a `context-window` event or the thread's persisted snapshot (OS-1889). */
@@ -32,6 +34,12 @@ export function toContextWindowUsage(
 
   const usedTokens = asNumber(event.usedTokens);
   const maxTokens = asNumber(event.maxTokens);
+  if (event.compacted && maxTokens !== null && maxTokens > 0) {
+    return {
+      usedTokens: 0, maxTokens, remainingTokens: maxTokens, usedPercentage: 0, remainingPercentage: 100,
+      inputTokens: null, cachedInputTokens: null, outputTokens: null, compacted: true,
+    };
+  }
   if (usedTokens === null || usedTokens <= 0 || maxTokens === null || maxTokens <= 0) {
     return null;
   }
@@ -70,6 +78,9 @@ export function deriveLatestContextWindow(
       const event = events[eventIndex];
       if (event?.kind !== "context-window") {
         continue;
+      }
+      if (!latest && event.compacted) {
+        latest = { usedTokens: 0, compacted: true };
       }
       if (!latest) {
         if (!isPositive(event.usedTokens)) {

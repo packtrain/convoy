@@ -682,6 +682,7 @@ function SidebarMenuSubButton({
 
 export {
   Sidebar,
+  SidebarContext,
   SidebarContent,
   SidebarFooter,
   SidebarGroup,

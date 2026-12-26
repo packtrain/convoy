@@ -36,6 +36,7 @@ export function ContextWindowMeter({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const compacted = usage?.compacted === true;
   const usedPercentage = formatContextWindowPercentage(usage?.usedPercentage ?? 0);
   const remainingPercentage = formatContextWindowPercentage(
     usage?.remainingPercentage ?? 100
@@ -59,7 +60,7 @@ export function ContextWindowMeter({
             SEVERITY_TEXT_CLASS[severity],
             className
           )}
-          aria-label={`Context window ${usedPercentage} used`}
+          aria-label={compacted ? "Context window compacted" : `Context window ${usedPercentage} used`}
         >
           <span className="relative flex size-5 items-center justify-center">
             <svg
@@ -76,6 +77,8 @@ export function ContextWindowMeter({
                 // bar), so tint from the foreground, not the muted bg.
                 stroke="color-mix(in oklab, currentColor 35%, transparent)"
                 strokeWidth="2.5"
+                // Dashed while the size is unknown after a compaction.
+                strokeDasharray={compacted ? "2.4 2.6" : undefined}
               />
               <circle
                 cx="12"
@@ -102,7 +105,14 @@ export function ContextWindowMeter({
           <div className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">
             Context window
           </div>
-          {usage ? (
+          {compacted ? (
+            <>
+              <div className="whitespace-nowrap text-xs font-medium text-foreground">Compacted</div>
+              <div className="whitespace-nowrap text-xs text-muted-foreground">
+                New size shows after your next message
+              </div>
+            </>
+          ) : usage ? (
             <>
               <div className="whitespace-nowrap text-xs font-medium text-foreground">
                 {usedPercentage} used ({remainingPercentage} left)

@@ -7,7 +7,6 @@ import type { ComponentProps, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { SkillSource } from "@/convex/lib/contracts/skills";
 import { SkillsSection } from "./skills-section";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const usePaginatedQueryMock = vi.hoisted(() => vi.fn());
@@ -221,24 +220,30 @@ describe("SkillsSection", () => {
     expect(screen.getByLabelText("Loading skills")).toBeDefined();
   });
 
-  test("renders empty state and create affordance for managers", () => {
+  test("the empty organization panel makes Create skill the primary action", () => {
     mockQueries({ skills: [], role: "owner" });
-
     renderSection();
 
-    expect(screen.getByRole("heading", { name: "No skills yet" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Create skill" }).getAttribute("href")).toBe("/o/acme/settings/skills/new");
+    const panel = within(screen.getByRole("region", { name: "No skills yet" }));
+    expect(panel.getByRole("heading", { name: "No skills yet", level: 2 })).toBeDefined();
+    const create = panel.getByRole("link", { name: "Create skill" });
+    expect(create.getAttribute("href")).toBe("/o/acme/settings/skills/new");
+    expect(create.getAttribute("data-variant")).toBe("default");
+    expect(panel.queryByRole("button", { name: "Install org skill" })).toBeNull();
     expect(screen.queryByLabelText("Search skills")).toBeNull();
   });
 
-  test("the empty state is the shared unframed pattern, centered in the section", () => {
-    mockQueries({ skills: [], role: "owner" });
+  test.each(["organization", "project"])("the empty %s panel has no actions without manage permission", (scope) => {
+    if (scope === "project") {
+      renderProjectSection({ projectSkills: [], organizationSkills: [skill()], role: "viewer" });
+    } else {
+      mockQueries({ skills: [], role: "member" });
+      renderSection();
+    }
 
-    renderSection();
-
-    const section = screen.getByTestId("skills-section");
-    const empty = expectEmptyState("No skills yet", { boundary: section, action: { role: "link", name: "Create skill" } });
-    expectVerticallyCentered(empty, section);
+    const panel = within(screen.getByRole("region", { name: "No skills yet" }));
+    expect(panel.queryByRole("link")).toBeNull();
+    expect(panel.queryByRole("button")).toBeNull();
   });
 
   test("owner sees create affordance and clickable skill rows", () => {
@@ -492,7 +497,13 @@ describe("SkillsSection", () => {
       organizationSkills: [skill({ _id: "skill_template" as Id<"skills"> })],
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Install org skill" }));
+    const panel = within(screen.getByRole("region", { name: "No skills yet" }));
+    const create = panel.getByRole("link", { name: "Create skill" });
+    expect(create.getAttribute("href")).toBe("/o/acme/OS/settings/skills/new");
+    expect(create.getAttribute("data-variant")).toBe("default");
+    const install = panel.getByRole("button", { name: "Install org skill" });
+    expect(install.getAttribute("data-variant")).toBe("secondary");
+    fireEvent.click(install);
     fireEvent.click(screen.getByRole("button", { name: "Install pdf-tools" }));
 
     expect(installMutationMock).toHaveBeenCalledWith({ projectId: "project_1", skillId: "skill_template" });

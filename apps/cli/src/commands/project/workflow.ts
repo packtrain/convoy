@@ -5,7 +5,7 @@ import { confirm } from "@inquirer/prompts";
 import { serviceEndpoint, serviceRequest } from "../service/client.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { leasePath, lockHolder, servicePaths, verifyPrivateRecord } from "../service/paths.js";
-import { ServiceUnavailableError } from "../service/errors.js";
+import { REGISTRATION_CHANGED, ServiceUnavailableError } from "../service/errors.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js";
 import { chooseEnvironmentMode, environmentMode, managedMounts, refuseSavedOnWindows } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
@@ -392,7 +392,7 @@ export function unregisterProject(key: string, expectedIdentity?: string): void 
     const profile = config.profiles[key];
     const identity = profile && registrationIdentity(profile);
     if (!identity) throw new Error("No registered project with that profile key.");
-    if (expectedIdentity && expectedIdentity !== identity) throw new Error("Registration changed. Inspect project list before retrying.");
+    if (expectedIdentity && expectedIdentity !== identity) throw new Error(REGISTRATION_CHANGED);
     const hasOtherProfile = Object.entries(config.profiles).some(([otherKey, other]) =>
       otherKey !== key && registrationIdentity(other) === identity);
     // Without the launcher registry there is no entry to disable, so removal stays possible for recovery.
@@ -403,10 +403,11 @@ export function unregisterProject(key: string, expectedIdentity?: string): void 
 }
 
 /** Writes `profiles.<key>.concurrency`; null clears it, so the default applies. */
-export function configureProject(key: string, concurrency: number | null): void {
+export function configureProject(key: string, concurrency: number | null, expectedIdentity?: string): void {
   mutateConfig((config) => {
     const profile = config.profiles[key];
     if (!profile) throw new Error("Unknown service profile. Inspect project list.");
+    if (expectedIdentity && registrationIdentity(profile) !== expectedIdentity) throw new Error(REGISTRATION_CHANGED);
     if (concurrency === null) delete profile.concurrency; else profile.concurrency = concurrency;
   });
 }

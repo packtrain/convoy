@@ -12,6 +12,7 @@ Commands covered:
 - `convoy orgs list`
 - `convoy projects list`
 - `convoy projects archive|unarchive <project>`
+- `convoy projects auto-archive <project>`
 - `convoy task-types list`
 - `convoy project-agents list`
 - `convoy project-agents create ...`
@@ -68,7 +69,7 @@ Commands covered:
 - `convoy threads get <threadId>`
 - `convoy threads messages <threadId>`
 - `convoy threads create ...`
-- `convoy threads send <threadId> [content] [--at <time> | --in <duration>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]`
+- `convoy threads send <threadId> [content] [--at <time> | --in <duration>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>] [--source-thread <threadId>]`
 - `convoy threads scheduled <threadId>`
 - `convoy threads unschedule <scheduledMessageId>`
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
@@ -83,6 +84,7 @@ Commands covered:
 - `convoy threads checks <threadId>`
 - `convoy threads move-worktree <threadId> <path>`
 - `convoy profiles list`
+- `convoy profiles rename <profileId> <name>`
 - `convoy environment list`
 
 This feature intentionally does **not** add `convoy mcp ...` command surface.
@@ -187,6 +189,14 @@ caller is missing is `--org`.
   `hasPausedRecurringTasks`. When the query fails, as on an older server that
   lacks it, the line is skipped and the key is left out.
 - Rules: [project-archive.md](project-archive.md).
+
+### `projects auto-archive`
+
+- `convoy projects auto-archive <project>` prints how long closed tasks wait
+  before they are archived, from `projects.core.getById`.
+- `--after <days|never>` sets it through `projects.core.update`. The CLI rejects
+  anything but `never` or a whole number of 1 or more before it calls the server.
+- Rules: [task-auto-archive.md](task-auto-archive.md).
 
 ### `task-types list`
 
@@ -938,6 +948,11 @@ does not repeat". `--limit` takes a whole number from 1.
   ones, and effort moves with the model. Values are trimmed and sent with
   `strictSelection: true`, so `send` rejects one the runtime would drop. They
   are rejected with `--at`/`--in`. Output is unchanged.
+- `--source-thread <threadId>` (OS-3292) is sent as `sentBy: { kind: "thread",
+  threadId }` on `send` and `schedule`, so the recipient shows the sending
+  thread. The server checks it as it does MCP's `sourceThreadId`: the caller's
+  own thread, in the same project, and only a scheduled message may name its
+  target. Without it the message shows as the user's own.
 
 ### `threads attach`
 
@@ -1018,6 +1033,13 @@ with no task.
 - `availableClis` entries are objects (`availableCliValidator`), printed as
   `type version`, the same pair the web hover card shows. `hostname` is optional
   and falls back to `Unknown`, as it does in the web UI.
+
+### `profiles rename <profileId> <name>`
+
+Calls `api.cli.profiles.rename`, the mutation behind Rename on the web. The
+caller must own the profile and the key's scope must cover its project. An empty
+name is refused; only the web resets a name to the hostname. There is no MCP
+tool: an agent has no reason to rename its user's machine. OS-3158, CLI 0.264.0.
 
 ### `environment list`
 

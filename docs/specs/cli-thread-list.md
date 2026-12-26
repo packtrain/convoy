@@ -36,6 +36,10 @@ project thread list.
   primary contrast. The background is the dominant cue and remains on hover;
   the outline only defines the rounded card edge. The existing
   unread/working/waiting/failed corner highlight continues to render.
+- Full and compact rows keep the [PR watch eye](pull-request-watch.md#watch-status-slice-4)
+  visible beside the agent status, including on hover. On full rows the
+  status label or time swaps out while the glyphs stay visible. Hidden
+  timestamps and actions take no space between the status dot and its label.
 - Full-layout rows render as rounded cards with a subtle background and no
   separator lines between rows. Card anatomy:
   - Top line: optional task ref chip + thread title on the left; on the right,
@@ -178,7 +182,8 @@ feature, from the pull request page. Their output lands on that page (the Guide
 tab, the Checks card), so in the thread list they are noise. They are
 **background threads** and leave the project list for a view of their own.
 
-- `cliThreads.isBackground` (`true` or unset) marks one. `insertCliThread` sets
+- `cliThreads.isBackground: true` marks one. (`"inlineFork"` keeps an Inline fork
+  out of both lists: [cli-thread-fork.md](cli-thread-fork.md#inline-forks).) `insertCliThread` sets
   it when the thread is created with `pullRequestGuide` or `pullRequestChecks`,
   and nothing changes it afterwards: not a Retry (which clears the old thread's
   `pullRequestGuide`), not a message the user sends it. A future feature that
@@ -371,8 +376,12 @@ freshness** below for the rule that guarantees it.
   Active and Done are separate paginated queries
   (`listByProject` with `isDone: false` / `true`), each with its own Load
   more; the Load more for Done sits inside the collapsible section. Pinned
-  keeps its own non-paginated query and needs no Load more. Done loads a
-  smaller first page (20 vs 60) since the section starts collapsed.
+  keeps its own non-paginated query and needs no Load more. Done loads 20
+  rows since the section starts collapsed.
+- Active and the ungrouped list initially show up to 60 rows. The client
+  requests 30 and automatically loads the next 30 when available, before
+  filtering pins. This keeps a status or read change on the first page
+  from refreshing the second page (OS-3195). Load more still requests 60.
 - The list queries wait for the grouping preference to resolve before the
   first fetch, so a grouped user never briefly loads and renders the
   ungrouped list on navigation.
@@ -438,8 +447,8 @@ freshness** below for the rule that guarantees it.
 - The desktop sidebar shows a **Connected CLIs** section between the New
   thread link and Pinned. It replaced the dropdown on the project-header
   Threads button. That button is gone too: the threads page opens from the
-  project's Threads sub-item in the app sidebar (OS-1957, see
-  [project-sidebar-pinned-lists.md](project-sidebar-pinned-lists.md)).
+  Threads row in the app sidebar
+  ([app-sidebar.md](app-sidebar.md#project-navigation)).
 - Named "Connected CLIs", not "agents", because **Agent** means the
   organization-owned template (see `CONTEXT.md`).
 - It lists the caller's own online CLI sessions in the project
@@ -452,6 +461,10 @@ freshness** below for the rule that guarantees it.
   no longer opens the composer, which the working-directory selector covers.
   Rows use `bg-accent` on hover (`bg-muted` is invisible on `bg-card` in
   dark theme).
+- Online and offline rows use the working-directory picker's format for profile
+  keys. Keys up to eight characters appear in full. Longer keys show their last
+  five characters. Hovering the badge reveals the full key, and copied connect
+  commands always use the full key.
 - Hovering a row opens the shared CLI profile hover card (same card as the
   working-directory selector). It includes a "CLI version" line with the
   connected `@useconvoy/cli` version (`v{appVersion}`, reported at
@@ -499,6 +512,13 @@ freshness** below for the rule that guarantees it.
   [cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md)). These rows
   take the online rows' shape: `rounded-lg` inside `px-2` in the regular
   layout, square and full width in compact.
+- The thread-list settings menu has a **Show offline CLIs** switch, under
+  "Group done threads", on desktop and mobile. It is a server-stored user
+  preference (`userPreferences.threadShowOfflineClis`), on by default. Off
+  hides the offline rows. If nothing is online either, the section shows "No
+  CLIs online" so it doesn't open empty. The setup row for a project with no
+  profiles still appears. There is no `convoy` command for this setting because
+  it only changes what the sidebar shows.
 - Collapsible like Pinned, collapsed by default, persisted in localStorage
   (`convoy.thread-connected-clis-section-collapsed`). Hidden while sessions
   load and in the shared-threads view.

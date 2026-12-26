@@ -16,7 +16,7 @@ import {
   type AttachedPullRequest,
 } from "../../lib/contracts/github";
 import { ensure } from "../../lib/shared/ensure";
-import { getThreadById, setThreadAttachedPullRequest, setThreadPullRequestChecksRunning } from "../../cli/threads/lib/cliThreadsRepo";
+import { getThreadById, setThreadAttachedPullRequest, setThreadPullRequestWatch } from "../../cli/threads/lib/cliThreadsRepo";
 import { errors } from "./errors";
 import { withUserToken } from "./accounts";
 import { setAutoMerge } from "./merges";
@@ -73,7 +73,7 @@ const watchedPullRequestValidator = v.object({
   mergeable: pullRequestOverviewValidator.fields.mergeable,
   // `key` identifies a check across reads; `name` is what the agent is shown.
   checks: v.array(v.object({ key: v.string(), name: v.string(), state: githubCheckStateValidator, url: v.union(v.string(), v.null()) })),
-  // Every required check passed, or every check when none is required. Unread once reported for this head.
+  // Every required check passed, or every check when none is required. Unread once reported for this head and these checks.
   passed: v.optional(v.union(v.literal("required"), v.literal("all"))),
   // The PR's author (GitHub user ID): the watch's account when the owner has no Linked GitHub account.
   authorId: v.union(v.number(), v.null()),
@@ -155,7 +155,7 @@ async function readWatchedPullRequest(
   config: GithubAppConfig,
   context: SyncContext,
   number: number,
-  { passedReportedFor, commentsAfter }: { passedReportedFor: string | null; commentsAfter: number | null }
+  { passedReportedFor, commentsAfter }: { passedReportedFor: { headSha: string; checks: number } | null; commentsAfter: number | null }
 ): Promise<WatchedPullRequest> {
   const token = await mintRepositoryToken(config, context.installationId, context.providerRepositoryId);
   const base = repoPath(context);
@@ -171,9 +171,12 @@ async function readWatchedPullRequest(
     commentsAfter === null ? [] : readNewComments(token, context, number, commentsAfter),
   ]);
   const all = normalizeChecks(config.appId, checkRuns, status);
+  // Convoy's own Pull request checks come from the agent's reports, so they are no news to it.
+  const checks = await toCheckLines(all);
+  const reported = headSha === passedReportedFor?.headSha && checks.length <= passedReportedFor.checks;
   // Unread required checks hold "Checks passed" only; the rest is still reported.
   let passed: WatchedPullRequest["passed"];
-  const required = headSha !== passedReportedFor && all.some((check) => check.state === "success") ? await unlessFailed(() => fetchRequiredChecks(token, context, baseRef)) : null;
+  const required = !reported && all.some((check) => check.state === "success") ? await unlessFailed(() => fetchRequiredChecks(token, context, baseRef)) : null;
   if (required) {
     // GitHub requires every check with a required name to pass: a run and a status can share one.
     const succeeded = (name: string) => {
@@ -188,8 +191,7 @@ async function readWatchedPullRequest(
     headSha,
     baseRef,
     mergeable: normalizeMergeability(pr).mergeable,
-    // Convoy's own Pull request checks come from the agent's reports, so they are no news to it.
-    checks: await toCheckLines(all),
+    checks,
     passed,
     authorId: authorId ?? null,
     comments,
@@ -263,6 +265,7 @@ export const start = internalMutation({
     headSha: v.string(),
     failedChecks: v.array(v.string()),
     passedReported: v.boolean(),
+    passedChecks: v.number(),
     finishOwed: v.boolean(),
     conflicts: v.boolean(),
     checksRunning: v.boolean(),
@@ -291,12 +294,13 @@ export const start = internalMutation({
       headSha: args.headSha,
       failedChecks: args.failedChecks,
       passedReported: args.passedReported || undefined,
+      passedChecks: args.passedReported ? args.passedChecks : undefined,
       finishOwed: args.finishOwed || undefined,
       conflicts: args.conflicts || undefined,
       autoMerge: args.autoMerge || undefined,
       evaluatedAt: now,
     });
-    await setThreadPullRequestChecksRunning(ctx, thread, args.checksRunning);
+    await setThreadPullRequestWatch(ctx, thread, { checksRunning: args.checksRunning });
     return { alreadyWatching: false };
   },
 });
@@ -364,6 +368,7 @@ export async function watchPullRequest(
       headSha: read.headSha,
       failedChecks: failing.map((check) => check.key),
       passedReported: read.passed !== undefined,
+      passedChecks: read.checks.length,
       finishOwed: failing.length > 0 && running.length > 0,
       conflicts: read.mergeable === "conflicting",
       checksRunning: running.length > 0,
@@ -406,7 +411,7 @@ export const unwatch = mutation({
     const watch = await getWatchByThreadId(ctx, thread._id);
     if (watch) await endWatch(ctx, watch);
     // Also a flag no watch holds any more, so it can't keep the thread in Running.
-    await setThreadPullRequestChecksRunning(ctx, thread, false);
+    await setThreadPullRequestWatch(ctx, thread, null);
     return null;
   },
 });
@@ -455,8 +460,8 @@ export const noteRerun = internalMutation({
     const thread = await getThreadById(ctx, threadId);
     if (!watch || !thread) return false;
     // A head the watch hasn't read yet starts fresh, as its evaluation would start it.
-    await patchWatch(ctx, watch._id, watch.headSha === headSha ? { finishOwed: true } : { headSha, failedChecks: [], passedReported: undefined, finishOwed: true });
-    await setThreadPullRequestChecksRunning(ctx, thread, true);
+    await patchWatch(ctx, watch._id, watch.headSha === headSha ? { finishOwed: true } : { headSha, failedChecks: [], passedReported: undefined, passedChecks: undefined, finishOwed: true });
+    await setThreadPullRequestWatch(ctx, thread, { checksRunning: true });
     // Replaces an evaluation on its way, whose read may predate the re-run.
     await scheduleWatchEvaluation(ctx, watch._id, Date.now() + WATCH_EVALUATION_DELAY_MS);
     return true;
@@ -600,8 +605,8 @@ const evaluationTargetValidator = v.object({
   number: v.number(),
   repositoryLinkId: v.id("integrationRepositoryLinks"),
   generation: v.number(),
-  /** The head "Checks passed" was reported for, so the read skips the required checks. */
-  passedReportedFor: v.union(v.string(), v.null()),
+  /** The head "Checks passed" was reported for and how many checks it had then: the read skips the required checks until it has more. */
+  passedReportedFor: v.union(v.object({ headSha: v.string(), checks: v.number() }), v.null()),
   /** Comments and reviews after this are read; null skips them. */
   commentsAfter: v.union(v.number(), v.null()),
 });
@@ -623,7 +628,7 @@ export const beginEvaluation = internalMutation({
       number: watch.number,
       repositoryLinkId: live.link._id,
       generation: live.link.generation,
-      passedReportedFor: watch.passedReported ? watch.headSha : null,
+      passedReportedFor: watch.passedReported ? { headSha: watch.headSha, checks: watch.passedChecks ?? Infinity } : null,
       commentsAfter: args.idle && seenThrough(watch) > Date.now() - WATCH_IDLE_COMMENTS_MS ? null : seenThrough(watch),
     };
   },
@@ -777,7 +782,9 @@ export const applyEvaluation = internalMutation({
     const running = read.checks.some((check) => check.state === "pending");
     const failed = failing.filter((check) => !reported.includes(check.key));
     const alreadyPassed = sameHead && watch.passedReported === true;
-    const passed = !alreadyPassed && read.passed !== undefined;
+    // With none required, a check that appeared since then makes "every check passed" news again (OS-3255).
+    const moreChecks = read.checks.length > (watch.passedChecks ?? Infinity);
+    const passed = read.passed !== undefined && (!alreadyPassed || (read.passed === "all" && moreChecks));
     const settled = sameHead && watch.finishOwed === true && !running;
     const finished = settled && failing.length > 0;
     // A re-run that passed is news too, unless "Checks passed" says it now.
@@ -817,7 +824,7 @@ export const applyEvaluation = internalMutation({
     // GitHub computes mergeability on a read like this one, so read again soon, once.
     const recheck = read.mergeable === "unknown" && watch.mergeableRecheck !== true;
     // A push during the read may have set it for a head this read missed; the follow-up read decides a clear.
-    if (running || !watch.eventDuringRead) await setThreadPullRequestChecksRunning(ctx, live.thread, running);
+    if (running || !watch.eventDuringRead) await setThreadPullRequestWatch(ctx, live.thread, { checksRunning: running });
     await finishEvaluation(
       ctx,
       watch,
@@ -825,6 +832,7 @@ export const applyEvaluation = internalMutation({
         headSha: read.headSha,
         failedChecks: [...new Set([...reported, ...failed.map((check) => check.key)])],
         passedReported: alreadyPassed || passed ? true : undefined,
+        passedChecks: read.passed !== undefined ? read.checks.length : alreadyPassed ? watch.passedChecks : undefined,
         // "Checks finished" is owed from a failure while checks still run, through reruns, until they end.
         finishOwed: running && (failing.length > 0 || (sameHead && watch.finishOwed === true)) ? true : undefined,
         conflicts: conflicts ? true : undefined,

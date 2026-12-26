@@ -19,7 +19,7 @@ export const DEFAULT_FALLBACK_CLI_TYPE: CliRuntimeSlug = "claude-code";
 
 /**
  * Modes each runtime offers, as its composer lists them (registry.test.ts holds them equal).
- * Runners run an unknown mode, or Antigravity anything but `default`, without approvals.
+ * Runners run an unknown mode, or Antigravity and Copilot anything but `default`, without approvals.
  */
 export const CLI_MODES_BY_RUNTIME: Record<CliRuntimeSlug, readonly string[]> = {
   "claude-code": ["agent", "default", "acceptEdits", "auto", "plan"],
@@ -31,7 +31,7 @@ export const CLI_MODES_BY_RUNTIME: Record<CliRuntimeSlug, readonly string[]> = {
   droid: [],
   gemini: [],
   coderabbit: [],
-  "github-copilot": [],
+  "github-copilot": ["agent", "default"],
   other: [],
 };
 
@@ -41,12 +41,11 @@ export const GENERIC_CLI_RUNTIME_SLUGS = [
   "cursor",
   "gemini",
   "coderabbit",
-  "github-copilot",
   "other",
 ] as const;
 
 /** Runtimes that advertise a per-machine model catalog, stored in `cliRuntimeCatalogs` (OS-1721). */
-export const CATALOG_CLI_RUNTIME_SLUGS = ["opencode", "antigravity"] as const;
+export const CATALOG_CLI_RUNTIME_SLUGS = ["opencode", "antigravity", "github-copilot"] as const;
 export type CatalogCliRuntimeSlug = (typeof CATALOG_CLI_RUNTIME_SLUGS)[number];
 
 export function isCatalogCliType(cliType: string): cliType is CatalogCliRuntimeSlug {

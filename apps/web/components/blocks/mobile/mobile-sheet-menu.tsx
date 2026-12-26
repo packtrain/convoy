@@ -47,7 +47,7 @@ function useSheetLevel() {
 }
 
 const SHEET_ROW_CLASS =
-  "flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm active:bg-muted disabled:pointer-events-none disabled:opacity-50";
+  "flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm active:bg-muted disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4";
 
 interface SheetMenuProps {
   open: boolean;
@@ -63,6 +63,7 @@ interface SheetMenuProps {
   align?: "start" | "end";
   contentRef?: Ref<HTMLDivElement>;
   contentClassName?: string;
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }
 
@@ -76,6 +77,7 @@ export function SheetMenu({
   align = "start",
   contentRef,
   contentClassName,
+  onCloseAutoFocus,
   children,
 }: SheetMenuProps) {
   const isMobile = useIsMobile();
@@ -91,7 +93,7 @@ export function SheetMenu({
         onOpenChange={onOpenChange}
       >
         <DropdownMenuTrigger asChild>{trigger}</DropdownMenuTrigger>
-        <DropdownMenuContent ref={contentRef} align={align} className={contentClassName}>
+        <DropdownMenuContent ref={contentRef} align={align} className={contentClassName} onCloseAutoFocus={onCloseAutoFocus}>
           {children}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -111,7 +113,7 @@ export function SheetMenu({
       >
         {trigger}
       </Slot.Root>
-      <MobileSheet open={open} onClose={() => onOpenChange(false)} title={title} description={description}>
+      <MobileSheet open={open} onClose={() => onOpenChange(false)} title={title} description={description} onCloseAutoFocus={onCloseAutoFocus}>
         {page ? (
           <button
             type="button"
@@ -136,6 +138,8 @@ export function SheetMenu({
 
 interface SheetMenuItemProps {
   children: ReactNode;
+  /** Renders the child, a link say, as the row. */
+  asChild?: boolean;
   className?: string;
   disabled?: boolean;
   title?: string;
@@ -148,16 +152,19 @@ interface SheetMenuItemProps {
   "aria-disabled"?: boolean;
 }
 
-export function SheetMenuItem({ onSelect, className, role, ...props }: SheetMenuItemProps) {
+export function SheetMenuItem({ onSelect, className, role, asChild, ...props }: SheetMenuItemProps) {
   const level = useSheetLevel();
   if (!level) {
     // An explicit `role={undefined}` would erase Radix's role="menuitem".
-    return <DropdownMenuItem onSelect={onSelect} className={className} {...(role && { role })} {...props} />;
+    return <DropdownMenuItem asChild={asChild} onSelect={onSelect} className={className} {...(role && { role })} {...props} />;
   }
   if (!level.visible) {
     return null;
   }
   // Sheet rows never close the sheet themselves: hosts close it from onClick.
+  if (asChild) {
+    return <Slot.Root role={role} className={cn(SHEET_ROW_CLASS, className)} {...props} />;
+  }
   return (
     <button
       type="button"

@@ -39,8 +39,10 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
   ThreadComposer: TaskSidebarThreadComposerMock,
 }));
 
+const managedComputer = vi.hoisted(() => ({ offered: false }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: (...args: unknown[]) => useCliProfilesMock(...args),
+  useManagedComputerOffered: (_projectId: unknown, enabled: boolean) => ({ isLoading: false, offered: enabled && managedComputer.offered }),
 }));
 
 vi.mock("@/lib/threads/hooks/use-new-thread-composer", () => ({
@@ -181,6 +183,17 @@ describe("TaskThreadComposer", () => {
     renderFooter();
 
     expect(screen.getByText(/Connect a CLI profile to start a thread from here\./)).toBeTruthy();
+    expect([screen.getByTestId("thread-composer-textarea-disabled").textContent, screen.getByTestId("thread-composer-submit-disabled").textContent]).toEqual(["true", "true"]);
+  });
+
+  test("without CLI profiles, a computer Convoy Desktop connected keeps the composer usable (OS-3155)", () => {
+    useCliProfilesMock.mockReturnValue({ profiles: [], hasProfiles: false, isLoading: false });
+    managedComputer.offered = true;
+    renderFooter();
+    managedComputer.offered = false;
+
+    expect(screen.queryByText(/Connect a CLI profile/)).toBeNull();
+    expect([screen.getByTestId("thread-composer-textarea-disabled").textContent, screen.getByTestId("thread-composer-submit-disabled").textContent]).toEqual(["false", "false"]);
   });
 
   test("binds composer attachments to the task draft (OS-2141)", () => {

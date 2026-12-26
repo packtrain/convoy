@@ -137,6 +137,17 @@ describe("buildTaskTree", () => {
     expect(result[0].depth).toBe(0);
   });
 
+  test("flat keeps a child whose parent is listed as its own root, in input order", () => {
+    const tasks = [
+      createTask({ _id: "2" as Id<"tasks">, name: "Child", parentId: "1", rank: "0|b:" }),
+      createTask({ _id: "1" as Id<"tasks">, name: "Parent", parentId: null, rank: "0|a:" }),
+    ];
+    const result = buildTaskTree(tasks, { flat: true, preserveRootOrder: true });
+
+    expect(result.map((node) => node.name)).toEqual(["Child", "Parent"]);
+    expect(result[1]).toMatchObject({ hasChildren: false, childCount: 0, depth: 0 });
+  });
+
   test("should sort children by rank", () => {
     const tasks = [
       createTask({ _id: "1" as Id<"tasks">, name: "Parent", parentId: null, rank: "0|a:" }),

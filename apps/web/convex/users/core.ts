@@ -1,6 +1,6 @@
-import { internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
+import { internalMutation, mutation, query, type QueryCtx, type MutationCtx } from "../_generated/server";
 import { components } from "../_generated/api";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { UserIdentity } from "convex/server";
 import { v, type Infer } from "convex/values";
 import { ConvexError } from "convex/values";
@@ -37,6 +37,8 @@ import {
   upsertUserFromIdentity,
 } from "./lib/usersRepo";
 import { errors, notAuthenticatedError } from "./errors";
+import { findValidAgentKey } from "../cli/lib/permissions";
+import { findEnvironmentByApiKeyId } from "../cli/lib/environmentsRepo";
 import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 
 function generateSlug(name: string): string {
@@ -103,8 +105,9 @@ const onboardResultValidator = v.object({
 async function onboardUser(
   ctx: MutationCtx,
   user: Doc<"users">,
-  isNewUser: boolean
-): Promise<Infer<typeof onboardResultValidator>> {
+  isNewUser: boolean,
+  desktop?: { organization: string; name: string; alias: string }
+): Promise<Infer<typeof onboardResultValidator> & { projectId?: Id<"projects"> }> {
   const userId = user._id;
   const userName = user.name || "User";
   // Returning users land in their first organization
@@ -117,7 +120,7 @@ async function onboardUser(
     return { organizationId: firstOrg._id, organizationSlug: firstOrg.slug, isNewUser, setupPending: user.setupProjectId !== undefined };
   }
 
-  const baseSlug = generateSlug(userName);
+  const baseSlug = desktop ? generateSlug(desktop.organization) || "workspace" : generateSlug(userName);
 
   let orgSlug: string;
   let attempts = 0;
@@ -134,20 +137,66 @@ async function onboardUser(
     throw new Error("Failed to generate unique organization slug");
   }
 
-  const orgId = await insertOrganization(ctx, { name: `${userName}'s Workspace`, slug: orgSlug }, userId);
+  const orgId = await insertOrganization(ctx, { name: desktop?.organization ?? `${userName}'s Workspace`, slug: orgSlug }, userId);
   await insertOrgMembership(ctx, orgId, userId, OrgRole.OWNER);
 
-  const projectId = await insertProject(ctx, { organizationId: orgId, name: "My First Project", alias: "MFP" }, userId);
+  const projectId = await insertProject(ctx, { organizationId: orgId, name: desktop?.name ?? "My First Project", alias: desktop?.alias ?? "MFP" }, userId);
 
   // Every project owns a persisted default "Inbox" List (OS-842).
   const inboxListId = await createInboxList(ctx, { projectId, userId });
   await initializeProjectLists(ctx, projectId, inboxListId, userId);
 
   await insertProjectMembership(ctx, projectId, userId, ProjectRole.PROJECT_ADMIN);
-  await setUserSetupProjectId(ctx, userId, projectId);
+  if (!desktop) await setUserSetupProjectId(ctx, userId, projectId);
 
-  return { organizationId: orgId, organizationSlug: orgSlug, isNewUser: true, setupPending: true };
+  return { organizationId: orgId, organizationSlug: orgSlug, isNewUser: true, setupPending: !desktop, ...(desktop && { projectId }) };
 }
+
+async function desktopOwner(ctx: QueryCtx, apiKey: string) {
+  const key = await findValidAgentKey(ctx, apiKey);
+  const environment = key && await findEnvironmentByApiKeyId(ctx, key._id);
+  if (!key?.userId || environment?.scope !== "user" || environment.userId !== key.userId || environment.isDeleted) {
+    throw notAuthenticatedError();
+  }
+  const user = await getUserById(ctx, key.userId);
+  if (!user) throw notAuthenticatedError();
+  return user;
+}
+
+export const desktopAccount = query({
+  args: { apiKey: v.string() },
+  returns: v.object({ needsProject: v.boolean() }),
+  handler: async (ctx, { apiKey }) => {
+    const user = await desktopOwner(ctx, apiKey);
+    return { needsProject: (await listOrgMembershipsForUser(ctx, user._id)).length === 0 };
+  },
+});
+
+export const createDesktopProject = mutation({
+  args: { apiKey: v.string(), organization: v.string(), name: v.string(), alias: v.string() },
+  returns: v.id("projects"),
+  handler: async (ctx, args) => {
+    const user = await desktopOwner(ctx, args.apiKey);
+    const organization = args.organization.trim();
+    const name = args.name.trim();
+    if (![organization, name].every(value => value.length <= 60 && /\S.*\S/.test(value)) || !/^[A-Z][A-Z0-9]{1,4}$/.test(args.alias)) {
+      throw new ConvexError("Enter an organization, project and valid project key.");
+    }
+    const result = await onboardUser(ctx, user, true, { organization, name, alias: args.alias });
+    if (!result.projectId) throw new ConvexError("Your memberships changed. Reload projects.");
+    return result.projectId;
+  },
+});
+
+export const finishDesktopSetup = mutation({
+  args: { apiKey: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { apiKey }) => {
+    const user = await desktopOwner(ctx, apiKey);
+    if (user.setupProjectId) await setUserSetupProjectId(ctx, user._id, undefined);
+    return null;
+  },
+});
 
 export const onboard = mutation({
   args: {},

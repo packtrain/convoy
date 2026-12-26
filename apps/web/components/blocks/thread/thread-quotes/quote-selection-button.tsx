@@ -8,6 +8,8 @@ import { Kbd } from "@/components/ui/kbd";
 import { formatHotkeyForPlatformLabel, isEditableHotkeyTarget, THREAD_QUOTE_SELECTION_SHORTCUT } from "@/lib/browser/hotkeys";
 import { selectionToMarkdown } from "./selection-markdown";
 
+const inlineForkOf = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest("[data-inline-fork]") ?? null;
+
 /** The selection's range when it is non-empty and inside `root`, outside any editable field. */
 function transcriptRange(root: HTMLElement | null): Range | null {
   const selection = document.getSelection();
@@ -15,6 +17,8 @@ function transcriptRange(root: HTMLElement | null): Range | null {
   const range = selection.getRangeAt(0);
   const ancestor = range.commonAncestorContainer;
   if (!root.contains(ancestor) || isEditableHotkeyTarget(ancestor) || !range.toString().trim()) return null;
+  // Text inside an Inline fork is quoted into that fork's composer, not the host's.
+  if (inlineForkOf(ancestor) !== inlineForkOf(root)) return null;
   return range;
 }
 

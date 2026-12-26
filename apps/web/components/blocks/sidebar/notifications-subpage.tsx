@@ -139,24 +139,26 @@ function notificationSubject(item: NotificationFeedItem): React.ReactNode {
  * hover toolbar (mark read/unread) or mark-all — never as a click side effect.
  */
 export function NotificationsSubpage({
-  organizationId,
+  project,
   onBack,
   dismissalBoundaryId,
 }: {
-  organizationId: Id<"organizations">;
+  /** The inbox is per project (docs/specs/notifications.md#scope). */
+  project: { _id: Id<"projects">; organizationId: Id<"organizations"> };
   onBack: () => void;
   dismissalBoundaryId?: string;
 }) {
+  const scope = { organizationId: project.organizationId, projectId: project._id };
   const [unreadOnly, setUnreadOnly] = React.useState(readNotificationsUnreadOnly);
   const changeUnreadOnly = (next: boolean) => {
     setUnreadOnly(next);
     writeNotificationsUnreadOnly(next);
   };
-  const unreadCount = useQuery(api.notifications.core.unreadCount, { organizationId }) ?? 0;
+  const unreadCount = useQuery(api.notifications.core.unreadCount, scope) ?? 0;
   const markAllAsRead = useMutation(api.notifications.core.markAllAsRead);
   const { results, status, loadMore } = usePaginatedQuery(
     api.notifications.core.list,
-    { organizationId, unreadOnly, renders: RENDERED_TYPES },
+    { ...scope, unreadOnly, renders: RENDERED_TYPES },
     { initialNumItems: PAGE_SIZE }
   );
   // One subscription for the whole list; rows receive it as a prop instead of
@@ -183,7 +185,7 @@ export function NotificationsSubpage({
             title="Mark all as read"
             disabled={unreadCount === 0}
             className="cursor-pointer text-sidebar-foreground/72"
-            onClick={() => void markAllAsRead({ organizationId })}
+            onClick={() => void markAllAsRead(scope)}
           >
             <CheckCheck className="size-3.5" />
           </Button>

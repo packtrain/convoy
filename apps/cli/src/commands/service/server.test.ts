@@ -244,7 +244,7 @@ it("passes a startup error through and keeps an error that merely contains a kno
     failure.mockImplementation(async () => { throw new Error("unexpected sentinel-text is assigned to a project. Unassign it before deleting."); });
     await expect(client.request({ op: "reconcile" })).rejects.toThrow("Service operation failed");
     // CR3 #3: a long refusal is cut to the protocol's limit, so the reason arrives and the connection stays usable.
-    const long = `Unsafe service state: C:\\${"x".repeat(300)} grants access to S-1-5-32-545. Only your account, SYSTEM and Administrators may change your profile or open C:\\${"x".repeat(300)}.`;
+    const long = `Unsafe service state: C:\\${"x".repeat(300)} grants access to Users (S-1-5-32-545). Allow only your account, SYSTEM and Administrators to open it. C:\\${"x".repeat(300)}.`;
     failure.mockImplementation(async () => { throw new ServiceStartupError(long); });
     await expect(client.request({ op: "reconcile" })).rejects.toThrow(long.slice(0, 200));
     await expect(client.request({ op: "reconcile" })).rejects.toThrow("Unsafe service state");

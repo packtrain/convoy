@@ -556,7 +556,7 @@ describe("setup project creation", () => {
     });
     expect(mockSetProfileInConfig).toHaveBeenLastCalledWith(
       "first",
-      expect.objectContaining({ project_id: "new-project", name: "First", paths: ["/workspace"] })
+      expect.objectContaining({ project_id: "new-project", name: "First", paths: [path.resolve("/workspace")] })
     );
     expect(mockRunConnect).not.toHaveBeenCalled();
   });

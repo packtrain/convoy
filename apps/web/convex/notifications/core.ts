@@ -24,16 +24,16 @@ import {
   TOAST_RECENT_SCAN_LIMIT,
   UNREAD_COUNT_CAP,
 } from "./lib/constants";
-import { notificationFeedItemValidator } from "./lib/validators";
+import { notificationFeedItemValidator, notificationScopeValidator, type NotificationScope } from "./lib/validators";
 import {
   deleteNotification,
   getNotificationById,
   listNotificationsOlderThan,
   markNotificationRead,
   markNotificationUnread,
-  paginateNotificationsByUserInOrg,
-  takeRecentByUserInOrg,
-  takeUnreadByUserInOrg,
+  paginateNotificationsByUser,
+  takeRecentByUser,
+  takeUnreadByUser,
 } from "./lib/notificationsRepo";
 
 /** Types a tab from before the client sent `renders` can draw, frozen; anything newer reaches only tabs that list it. */
@@ -116,14 +116,14 @@ async function toFeedItems(
 }
 
 /**
- * Inbox feed for one organization, newest first. `unreadOnly` backs the UI's
- * all/unread switch; both variants paginate. Every read here is scoped to the
- * caller's rows, so `organizationId` can only narrow the caller's own feed —
+ * Inbox feed for one scope, newest first. `unreadOnly` backs the UI's
+ * all/unread switch; both variants paginate. Every read here is keyed on the
+ * caller's rows, so the scope can only narrow the caller's own feed —
  * no membership check needed (docs/specs/notifications.md).
  */
 export const list = query({
   args: {
-    organizationId: v.id("organizations"),
+    ...notificationScopeValidator.fields,
     unreadOnly: v.optional(v.boolean()),
     paginationOpts: paginationOptsValidator,
     /** The types this client can draw; absent from tabs opened before the argument existed. */
@@ -135,10 +135,10 @@ export const list = query({
     if (!auth) {
       return EMPTY_PAGE;
     }
-    const results = await paginateNotificationsByUserInOrg(
+    const results = await paginateNotificationsByUser(
       ctx,
       auth.user._id,
-      args.organizationId,
+      args,
       args.unreadOnly ?? false,
       args.paginationOpts
     );
@@ -157,7 +157,7 @@ export const list = query({
  * client cursor and re-enabling its type can't replay it.
  */
 export const recent = query({
-  args: { organizationId: v.id("organizations"), renders: v.optional(v.array(v.string())) },
+  args: { ...notificationScopeValidator.fields, renders: v.optional(v.array(v.string())) },
   returns: v.object({
     items: v.array(notificationFeedItemValidator),
     watermark: v.number(),
@@ -168,7 +168,7 @@ export const recent = query({
       return { items: [], watermark: 0 };
     }
     const [rows, preferences] = await Promise.all([
-      takeRecentByUserInOrg(ctx, auth.user._id, args.organizationId, TOAST_RECENT_SCAN_LIMIT),
+      takeRecentByUser(ctx, auth.user._id, args, TOAST_RECENT_SCAN_LIMIT),
       listPreferencesByUser(ctx, auth.user._id),
     ]);
     const toastable = drawable(rows, args.renders)
@@ -187,14 +187,14 @@ export const recent = query({
  * Bounded by UNREAD_COUNT_CAP — the UI renders the cap as "99+".
  */
 export const unreadCount = query({
-  args: { organizationId: v.id("organizations") },
+  args: notificationScopeValidator.fields,
   returns: v.number(),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx);
     if (!auth) {
       return 0;
     }
-    const unread = await takeUnreadByUserInOrg(ctx, auth.user._id, args.organizationId, UNREAD_COUNT_CAP);
+    const unread = await takeUnreadByUser(ctx, auth.user._id, args, UNREAD_COUNT_CAP);
     return unread.length;
   },
 });
@@ -243,9 +243,9 @@ export const markUnread = mutation({
 async function markAllAsReadBatch(
   ctx: MutationCtx,
   userId: Id<"users">,
-  organizationId: Id<"organizations">
+  { organizationId, projectId }: NotificationScope
 ): Promise<void> {
-  const unread = await takeUnreadByUserInOrg(ctx, userId, organizationId, MARK_ALL_READ_BATCH);
+  const unread = await takeUnreadByUser(ctx, userId, { organizationId, projectId }, MARK_ALL_READ_BATCH);
   for (const notification of unread) {
     await markNotificationRead(ctx, notification._id);
   }
@@ -253,33 +253,34 @@ async function markAllAsReadBatch(
     await ctx.scheduler.runAfter(0, internal.notifications.core.markAllAsReadSweep, {
       userId,
       organizationId,
+      projectId,
     });
   }
 }
 
 /**
- * Mark every unread notification of the caller in one organization read —
- * scoped like the list it clears, so another org's badge stays untouched.
+ * Mark every unread notification of the caller in one scope read —
+ * the same scope as the list it clears, so another project's badge stays untouched.
  * The first batch runs synchronously so the badge reacts instantly; a rare
  * overflow (>MARK_ALL_READ_BATCH unread) drains via scheduled sweeps, so the
  * flip is not atomic across batches — fine for notifications.
  */
 export const markAllAsRead = mutation({
-  args: { organizationId: v.id("organizations") },
+  args: notificationScopeValidator.fields,
   returns: v.null(),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
-    await markAllAsReadBatch(ctx, user._id, args.organizationId);
+    await markAllAsReadBatch(ctx, user._id, args);
     return null;
   },
 });
 
 /** Background continuation of markAllAsRead; reschedules itself until drained. */
 export const markAllAsReadSweep = internalMutation({
-  args: { userId: v.id("users"), organizationId: v.id("organizations") },
+  args: { userId: v.id("users"), ...notificationScopeValidator.fields },
   returns: v.null(),
   handler: async (ctx, args) => {
-    await markAllAsReadBatch(ctx, args.userId, args.organizationId);
+    await markAllAsReadBatch(ctx, args.userId, args);
     return null;
   },
 });

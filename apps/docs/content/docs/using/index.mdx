@@ -82,6 +82,12 @@ remain available through Archived and archive-aware search. Search covers
 active tasks by default; include archived work when looking for older records.
 Archiving retains task context, and archived artifacts open read-only in the app.
 
+A project admin can have Convoy archive tasks a set number of days after they
+are Done or Canceled. Set it in Project settings → General, or with
+`convoy projects auto-archive`. It runs once a day and takes subtasks along,
+open ones included. A task you unarchive waits the full time again. Some older
+tasks have no recorded closing date. Archive those by hand.
+
 See [keyboard shortcuts](/docs/using/keyboard-shortcuts) for duplicating,
 deleting, opening details, and copying task links.
 
@@ -114,6 +120,11 @@ project's default view. Board is available for active Lists, including
 Backlog; Archived uses the Table. Open task details from either view to
 work with the task's full context.
 
+To watch a walkthrough, open **Help & resources → Getting started → Organize**.
+Choose **Task sections**, **Board view**, or **Recurring tasks**. The videos
+use sample tasks. Select a segment below the video to pause at that step,
+then press Play to continue.
+
 ## Comments, attachments, and artifacts
 
 Keep the evidence and decisions with the task they explain. For the checkout
@@ -137,6 +148,10 @@ Artifacts are documents attached to a task, such as plans, reviews, and
 handoff notes. Update a document in place as the work changes.
 
 - Markdown artifacts are editable in the task sidebar and full-page view.
+  Type `/` at the start of a block or after whitespace to open the menu.
+  Type to filter, then press Enter to choose or Escape to keep the text.
+  For example, type `Release notes /h2` and press Enter to turn the line
+  into a level-two heading.
 - HTML artifacts render in a sandboxed frame. You can open them as a full
   page; edit their source through CLI or MCP.
 

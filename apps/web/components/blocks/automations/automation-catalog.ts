@@ -1,5 +1,7 @@
 import {
   AlignLeft,
+  ListChecks,
+  ScanSearch,
   CircleArrowRight,
   History,
   ListTodo,
@@ -51,6 +53,36 @@ export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: s
   create_task: { icon: SquarePlus, does: "create a task" },
   generate_pr_guide: { icon: BookOpen, does: "generate a PR Guide" },
 };
+
+export interface AutomationTemplate {
+  id: string;
+  name: string;
+  trigger: AutomationTriggerKind;
+  action: AutomationActionKind;
+  prompt?: string;
+  icon: LucideIcon;
+  color: string;
+}
+
+export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
+  {
+    id: "pr-guide", name: "Write a PR Guide", trigger: "pull_request.opened", action: "generate_pr_guide",
+    icon: BookOpen, color: "text-teal-600 dark:text-teal-400",
+  },
+  {
+    id: "issue-task", name: "Issue to task", trigger: "issue.opened", action: "create_task",
+    icon: CircleDot, color: "text-violet-600 dark:text-violet-400",
+  },
+  {
+    id: "debug-checks", name: "Debug failures", trigger: "commit.checks_failed", action: "start_thread",
+    icon: ScanSearch, color: "text-sky-600 dark:text-sky-400",
+  },
+  {
+    id: "plan-tasks", name: "Plan new tasks", trigger: "task.created", action: "start_thread",
+    prompt: "Read the new task with `convoy tasks get <ref>` using the Task line below. Draft a plan in this thread with steps, open questions, and how to verify the work. Leave the task and code unchanged.",
+    icon: ListChecks, color: "text-amber-600 dark:text-amber-400",
+  },
+];
 
 export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
   repository: { icon: BookMarked },

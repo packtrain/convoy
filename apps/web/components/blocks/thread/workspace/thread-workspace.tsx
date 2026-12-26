@@ -134,6 +134,7 @@ import { RunUndoConfirmDialog } from "./run-undo-confirm-dialog";
 import { AddThreadToGroupDraftView } from "@/components/blocks/thread/add-thread-to-group-draft-view";
 import { MAX_GROUP_CHILDREN } from "@/lib/threads/constants";
 import { pickDefaultChild } from "@/lib/threads/group-children";
+import { isQueueInStrip } from "@/lib/threads/message-rows";
 import { threadCanWrite, threadIsReadOnly } from "@/lib/threads/sharing";
 import { readGroupLastTab } from "@/lib/threads/group-last-tab";
 import { useThreadGroupTabs } from "@/lib/threads/hooks/use-thread-group-tabs";
@@ -241,6 +242,13 @@ export function ThreadWorkspace({
   const { thread: chat, isLoading: chatLoading } = useCliThread(activeThreadId, {
     suppressAutoReadThreadId: threadReadState?.suppressedAutoReadThreadId,
   });
+  // Start transcript loading alongside `useCliThread` instead of waiting for both
+  // `get` and `getStreamMetadata` to resolve before mounting `ThreadWorkspaceBody` (OS-3193).
+  const shouldLoadMessages = chat?.kind !== "group" && (chat !== null || chatLoading);
+  const cliMessages = useCliMessages(shouldLoadMessages ? activeThreadId : undefined, {
+    canWrite: threadCanWrite(chat),
+    queueInStrip: isQueueInStrip(chat),
+  });
 
   // Group scope, sticky while a Group child's doc loads: the incoming tab is a
   // child of the same container, so the strip, header and panels keep
@@ -329,6 +337,10 @@ export function ThreadWorkspace({
     setLastContainer(chat);
   }
 
+  if (chat?.inlineForkOf) {
+    return <InlineForkRedirect parentThreadId={chat.inlineForkOf} params={params} />;
+  }
+
   // A group container has no transcript of its own — its URL resolves to a
   // child tab (OS-1477). A workflow run's container starts with no children
   // (lane threads are created lazily, OS-1366), so it renders the Run view
@@ -374,6 +386,7 @@ export function ThreadWorkspace({
     <ThreadWorkspaceBody
       chat={chat}
       threadId={activeThreadId}
+      cliMessages={cliMessages}
       containerId={containerId}
       group={group}
       groupChild={groupChild}
@@ -391,6 +404,19 @@ export function ThreadWorkspace({
       autoFocusComposer={autoFocusComposer}
     />
   );
+}
+
+/** An Inline fork is read inside its parent, whatever linked to it. Spec: docs/specs/cli-thread-fork.md#inline-forks. */
+function InlineForkRedirect({ parentThreadId, params }: { parentThreadId: Id<"cliThreads">; params: ThreadDetailRouteParams }) {
+  const navigation = useNavigation();
+  useEffect(() => {
+    navigation.replace({
+      ...appRoute.projectThreadDetail(params.organizationSlug, params.projectAlias, parentThreadId),
+      query: new URLSearchParams(navigation.location.search),
+      hash: navigation.location.hash || null,
+    });
+  }, [navigation, parentThreadId, params.organizationSlug, params.projectAlias]);
+  return <ThreadDetailSkeleton />;
 }
 
 /** Resolve container entry to a child. All-done groups open the latest completion;
@@ -452,6 +478,7 @@ function GroupContainerRedirect({
 function ThreadWorkspaceBody({
   chat,
   threadId,
+  cliMessages,
   containerId,
   group,
   groupChild,
@@ -470,6 +497,7 @@ function ThreadWorkspaceBody({
 }: {
   chat: CliThreadDetailItem | null;
   threadId: Id<"cliThreads">;
+  cliMessages: ReturnType<typeof useCliMessages>;
   containerId: Id<"cliThreads"> | undefined;
   group: ThreadGroup | null | undefined;
   groupChild: ThreadGroupChild | undefined;
@@ -524,9 +552,6 @@ function ThreadWorkspaceBody({
   const readOnly = threadIsReadOnly(ownershipChat);
   // The panel a viewer lands on: Changes needs the owner's CLI to serve files.
   const defaultPanel: ThreadWorkspaceTab = readOnly ? "tasks" : "changes";
-  const cliMessages = useCliMessages(threadId, {
-    canWrite: threadCanWrite(chat),
-  });
   const { envelopes, isLoading: messagesLoading, userTextById } = cliMessages;
   // Both detail subscriptions a mutation must keep coherent optimistically.
   const patchTarget = useMemo(
@@ -1508,7 +1533,7 @@ function ThreadWorkspaceBody({
   // through `hasUnreadThreadActivity`, and a client-side `readAt < lastActivityAt` would be a
   // second copy of that rule.
   const tabStatusByThreadId = useMemo(() => {
-    const byThreadId = new Map<string, ThreadDisplayStatusInput & { hasUnread: boolean }>();
+    const byThreadId = new Map<string, ThreadDisplayStatusInput & { hasUnread: boolean; pullRequestWatched: boolean }>();
     for (const child of group?.children ?? []) {
       byThreadId.set(child._id, child);
     }
@@ -1551,11 +1576,10 @@ function ThreadWorkspaceBody({
       indicator: statusInput ? (
         <ThreadStatusIndicator
           status={getThreadDisplayStatus(statusInput)}
-          // On a settled tab this is the only thing left to show, so a finished
-          // run the user hasn't opened still reads as new (OS-1618).
           isUnread={statusInput.hasUnread}
+          watch={statusInput}
           resting="blank"
-          className="flex size-3.5 items-center justify-center"
+          className="flex size-3.5 items-center justify-center gap-0.5"
         />
       ) : undefined,
       // Only the active tab's ref links to the task; on the others the whole

@@ -430,13 +430,15 @@ describe("Watch Tower container identity", () => {
     let hasUnread = true;
     useWatchTowerSectionMock.mockImplementation((_org: string, currentSection: string) => ({
       threads: currentSection === section ? [
-        { ...associatedThread, _id: "standalone", status, hasUnread },
-        { ...associatedThread, _id: "group", kind: "group", childCount: 2, status, hasUnread },
+        { ...associatedThread, _id: "standalone", status, hasUnread, pullRequestWatched: true, pullRequestChecksRunning: true },
+        { ...associatedThread, _id: "group", kind: "group", childCount: 2, status, hasUnread, pullRequestWatched: true, pullRequestChecksRunning: true },
       ] : [],
       status: "Exhausted", loadMore: vi.fn(),
     }));
     const view = render(<WatchTowerPage />);
     expect(screen.getAllByTitle("Unread")).toHaveLength(2);
+    expect(screen.getByTitle("Watching PR · Checks running")).toBeDefined();
+    expect(screen.getByTitle("A child thread is watching a PR · Checks running")).toBeDefined();
     hasUnread = false;
     view.rerender(<WatchTowerPage />);
     expect(screen.queryByTitle("Unread")).toBeNull();
@@ -447,12 +449,13 @@ describe("Watch Tower container identity", () => {
     useWatchTowerSectionMock.mockImplementation((_org: string, section: string) => ({
       threads: section === "running" ? [{
         ...associatedThread, _id: "workflow_group", kind: "group", workflowRunId: "run_1",
-        status: "streaming", title: "Release workflow", childCount: 2,
+        status: "streaming", title: "Release workflow", childCount: 2, pullRequestWatched: true,
       }] : [],
       status: "Exhausted", loadMore: vi.fn(),
     }));
     render(<WatchTowerPage />);
     const icon = screen.getByRole("img", { name: "Workflow run" });
+    expect(screen.getByTitle("A child thread is watching a PR")).toBeDefined();
     // The passive glyph sits above the full-row link, so it must not receive pointer events.
     expect(icon.classList.contains("pointer-events-none")).toBe(true);
     expect(screen.getByRole("link", { name: "Open thread Release workflow" }).getAttribute("href"))
@@ -574,26 +577,11 @@ describe("Watch Tower empty state", () => {
     routeProject = "OS";
     render(<WatchTowerPage />);
 
-    expect(screen.getByText("Nothing to watch yet")).toBeDefined();
+    const panel = screen.getByRole("region", { name: "Nothing to watch yet" });
+    const action = within(panel).getByRole("link", { name: "Start a thread" });
+    expect(action.getAttribute("data-variant")).toBe("default");
     expect(screen.queryByRole("button", { name: "View settings" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Start a thread" }).getAttribute("href")).toBe("/o/acme/OS/threads");
-  });
-
-  // The list view's wrappers are a flex-column chain, so Centered fills the page height.
-  test("centers the empty state vertically in the list view", () => {
-    routeProject = "OS";
-    render(<WatchTowerPage />);
-
-    let node = screen.getByTestId("watch-tower-empty");
-    expect(node.className.split(" ")).toContain("flex-1");
-    while (node.parentElement && node.tagName !== "MAIN") {
-      node = node.parentElement;
-      const classes = node.className.split(" ");
-      expect(classes).toContain("flex");
-      expect(classes).toContain("flex-col");
-      if (node.tagName !== "MAIN") expect(classes).toContain("flex-1");
-    }
-    expect(node.tagName).toBe("MAIN");
+    expect(action.getAttribute("href")).toBe("/o/acme/OS/threads");
   });
 
   test("links the personal tower to the last visited project's threads", () => {
@@ -601,7 +589,8 @@ describe("Watch Tower empty state", () => {
     render(<WatchTowerPage />);
 
     expect(screen.queryByRole("button", { name: "View settings" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Start a thread" }).getAttribute("href")).toBe("/o/acme/WEB/threads");
+    const panel = screen.getByRole("region", { name: "Nothing to watch yet" });
+    expect(within(panel).getByRole("link", { name: "Start a thread" }).getAttribute("href")).toBe("/o/acme/WEB/threads");
   });
 
   test("keeps the view settings when a filter may be hiding threads", () => {
@@ -609,6 +598,7 @@ describe("Watch Tower empty state", () => {
     render(<WatchTowerPage />);
 
     expect(screen.getByText("Nothing to watch yet")).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Nothing to watch yet" })).toBeNull();
     expect(screen.getByRole("button", { name: "View settings" })).toBeDefined();
   });
 

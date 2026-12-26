@@ -97,7 +97,9 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
 - The child's own manual report (`send_thread_message`) does not suppress
   the automatic `finished` message in v1.
 - A finished run whose thread still has queued input emits no
-  `thread.completed`, so nothing is sent until the queue drains.
+  `thread.completed`, so nothing is sent until the queue drains. When
+  `messages.fail` holds that input instead (OS-3288), it emits `thread.failed`
+  at once.
 
 ## Delivery
 

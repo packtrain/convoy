@@ -119,6 +119,17 @@ function isSameFunction(fn: unknown, reference: unknown): boolean {
   return getFunctionName(fn as Parameters<typeof getFunctionName>[0]) === getFunctionName(reference as Parameters<typeof getFunctionName>[0]);
 }
 
+/** Called function names; `api.*` proxies all compare equal, so `toHaveBeenCalledWith(api.x)` matches any call. */
+const calledNames = (mock: ReturnType<typeof vi.fn>) => mock.mock.calls.map(([fn]) => getFunctionName(fn));
+
+/** A Claude text delta: deferrable, so it waits in the flush buffer. */
+function textDelta(text: string): ContentChunk {
+  return {
+    type: "stream_event",
+    data: JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", index: 0, delta: { type: "text_delta", text } } }),
+  };
+}
+
 function createDeferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
   const promise = new Promise<void>((res) => {
@@ -139,6 +150,13 @@ describe("message-handler", () => {
   let mockQuery: ReturnType<typeof vi.fn>;
   const sessionId = "session_test123";
   const attachmentCacheDirs: string[] = [];
+  /** Every chunk's `data` sent through `appendRunContent`, in send order; a delta contributes its text. */
+  const appendedData = () => mockMutation.mock.calls
+    .filter(([fn]) => isSameFunction(fn, api.cli.messages.appendRunContent))
+    .flatMap(([, args]) => (args as { chunks: ContentChunk[] }).chunks)
+    .map((chunk) => chunk.type === "stream_event"
+      ? (JSON.parse(chunk.data) as { event: { delta: { text: string } } }).event.delta.text
+      : chunk.data);
 
   function setQueryResponses(params: {
     pendingRuns?: UnprocessedUserMessage[][];
@@ -546,7 +564,7 @@ describe("message-handler", () => {
     const mutate = mockMutation.getMockImplementation()!;
     mockMutation.mockImplementation(async (fn, args) => {
       const result = await Reflect.apply(mutate, undefined, [fn, args]);
-      if (getFunctionName(fn) === "cli/messages:startRunResponse") return { ...result, workspace };
+      if (getFunctionName(fn) === "cli/messages:startRunResponse") return { ...result, workspace, workflowStep: true };
       if (getFunctionName(fn) === "cli/worktrees:resolveCreated") {
         workspace = { ...workspace, path: args.path, worktree: { ...chat.worktree!, status: "created" } };
       }
@@ -559,7 +577,7 @@ describe("message-handler", () => {
     handler.enqueueChat(chat);
     try {
       await waitFor(() => expect(handler.isProcessing()).toBe(false));
-      expect(mockRunner.execute).toHaveBeenCalledWith(join(root, "repo-worktrees", "feat-test"), expect.any(String), expect.anything());
+      expect(mockRunner.execute).toHaveBeenCalledWith(join(root, "repo-worktrees", "feat-test"), expect.any(String), expect.objectContaining({ workflowStep: true }));
       expect(mockQuery.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"))
         .toHaveLength(1);
     } finally {
@@ -605,7 +623,7 @@ describe("message-handler", () => {
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
     handler.enqueueChat(chat);
     try {
-      await vi.waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 5000 });
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
       expect(mockRunner.execute).toHaveBeenCalledWith(removed, expect.any(String), expect.anything());
       expect(readFileSync(join(removed, "saved.txt"), "utf8")).toBe("kept\n");
       const calls = mockMutation.mock.calls.map(([fn, args]) => ({ name: getFunctionName(fn), args }));
@@ -679,7 +697,7 @@ describe("message-handler", () => {
       currentHandler = handler;
       handler.enqueueChat(chat);
       try {
-        await waitFor(() => expect(handler.isProcessing()).toBe(false), { timeout: 10_000 });
+        await waitFor(() => expect(handler.isProcessing()).toBe(false));
       } finally {
         await handler.shutdown();
       }
@@ -830,13 +848,13 @@ describe("message-handler", () => {
 
     itBash("kills the script once its output can no longer reach the thread", async () => {
       // One line, then quiet: the rejection itself must stop the script, not a later chunk (OS-2985).
-      const repo = await pendingWorktreeChat(approved('echo first-line; sleep 10; touch "$CONVOY_PARENT_PATH/../ran"'));
+      const repo = await pendingWorktreeChat(approved('echo first-line; sleep 30; touch "$CONVOY_PARENT_PATH/../ran"'));
       const startedAt = Date.now();
       const result = await repo.run(onSetupOutput(() => {
         throw new ConvexError("Message not claimed by this session");
       }, "first-line"));
-      // Well before the 10 s sleep; the run waits for the kill, about 2 s on Windows.
-      expect(Date.now() - startedAt).toBeLessThan(8_000);
+      // Well before the 30 s sleep; the run waits for the kill, about 2 s on Windows and more under load.
+      expect(Date.now() - startedAt).toBeLessThan(25_000);
       expect(existsSync(join(repo.root, "ran"))).toBe(false);
       expect(result.calls.some((call) => call.name === "cli/worktrees:resolveCreated")).toBe(false);
     });
@@ -963,6 +981,7 @@ describe("message-handler", () => {
       const [run] = vi.mocked(mockRunner.execute).mock.calls;
       expect(run[1]).not.toContain("git repositories");
       expect(run[2].additionalDirectories).toBeUndefined();
+      expect(run[2]).toMatchObject({ team: true, projectRun: true });
       expect(syncRepos).toHaveBeenCalledWith(TEST_ROOT);
     } finally {
       await handler.shutdown();
@@ -1211,18 +1230,26 @@ describe("message-handler", () => {
   it("pauses claims under memory pressure and resumes only still-pending chats", async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    let pressure = true;
-    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { underMemoryPressure: () => pressure });
+    let pressure = 4;
+    const memoryPressureLevel = vi.fn(() => pressure);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { memoryPressureLevel });
     try {
       const chat = makePendingChat();
       const canceled = makePendingChat({ _id: "canceled" as PendingChat["_id"] });
       handler.syncPendingChats([chat, canceled]);
+      expect(memoryPressureLevel).toHaveBeenCalledOnce();
       handler.syncPendingChats([chat]);
       await vi.advanceTimersByTimeAsync(15_000);
       expect(warn).toHaveBeenCalledOnce();
-      expect(mockMutation.mock.calls.length).toBe(0);
-      pressure = false;
+      expect(mockMutation.mock.calls.some(([, args]) => "leaseMs" in args)).toBe(false);
+      expect(mockMutation).toHaveBeenCalledWith(api.cli.sessions.updateMemoryPressureByKey, { sessionId, pressure: "critical" });
+      pressure = 2;
       await vi.advanceTimersByTimeAsync(5000);
+      expect(mockMutation).toHaveBeenCalledWith(api.cli.sessions.updateMemoryPressureByKey, { sessionId, pressure: "warning" });
+      expect(mockMutation.mock.calls.some(([, args]) => "leaseMs" in args)).toBe(true);
+      pressure = 1;
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(mockMutation).toHaveBeenCalledWith(api.cli.sessions.updateMemoryPressureByKey, { sessionId, pressure: null });
       expect(mockMutation.mock.calls.filter(([, args]) => "leaseMs" in args).map(([, args]) => args.threadId)).toEqual([chat._id]);
     } finally {
       vi.useRealTimers();
@@ -1445,6 +1472,71 @@ describe("message-handler", () => {
         })
       );
     });
+  });
+
+  // Closest is "persists the observed continuation…" above, but its runner fails before any output.
+  it("sends the closing output before failing a run while an append is in flight (OS-3224)", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const mutate = mockMutation.getMockImplementation()!;
+    const inFlight = createDeferred();
+    let appends = 0;
+    mockMutation.mockImplementation(async (fn, args) => {
+      if (isSameFunction(fn, api.cli.messages.appendRunContent) && ++appends === 1) await inFlight.promise;
+      return Reflect.apply(mutate, undefined, [fn, args]);
+    });
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      yield { type: "assistant", data: "first" };
+      yield { type: "assistant", data: "closing segment" };
+      throw new Error("provider boom");
+    });
+
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    // The failure path checks the claim first; `fail` must still wait for the upload.
+    await waitFor(() => expect(calledNames(mockQuery)).toContain("cli/threads/runControl:isClaimActiveForSession"));
+    expect(calledNames(mockMutation)).not.toContain("cli/messages:fail");
+    inFlight.resolve();
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+
+    const names = mockMutation.mock.calls.map(([fn]) => getFunctionName(fn));
+    expect(appendedData()).toEqual(["first", "closing segment"]);
+    expect(names.lastIndexOf("cli/messages:appendRunContent")).toBeLessThan(names.indexOf("cli/messages:fail"));
+  });
+
+  it.each([
+    // The upload fails while the failure path drains it.
+    ["drains", false],
+    // The upload had already failed when the provider error came.
+    ["already failed", true],
+  ] as const)("names a failed last upload next to the provider error when it %s (OS-3224)", async (_case, failsFirst) => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const mutate = mockMutation.getMockImplementation()!;
+    const refused = createDeferred();
+    mockMutation.mockImplementation(async (fn, args) => {
+      if (isSameFunction(fn, api.cli.messages.appendRunContent)) {
+        refused.resolve();
+        throw new ConvexError("append refused");
+      }
+      return Reflect.apply(mutate, undefined, [fn, args]);
+    });
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      if (failsFirst) {
+        // An urgent chunk goes out at once; the runner fails only after it is refused.
+        yield { type: "assistant", data: "sent" };
+        await refused.promise;
+      } else {
+        yield textDelta("unsent");
+      }
+      throw new Error("provider boom");
+    });
+
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+
+    expect(mockMutation).toHaveBeenCalledWith(api.cli.messages.fail, expect.objectContaining({
+      errorMessage: "provider boom (the reply's last output was not saved: append refused)",
+    }));
   });
 
   // Closest is the multi-repo `complete` fallback below; this is the same guard on `fail` (OS-2662).
@@ -2218,7 +2310,7 @@ describe("message-handler", () => {
     );
   });
 
-  it("processes chats in parallel up to maxConcurrentChats", async () => {
+  it.each([1, 2])("processes chats in parallel up to maxConcurrentChats at pressure %i", async (level) => {
     const chatA = makePendingChat({
       _id: "chat_a" as PendingChat["_id"],
       workingDirectory: join(TEST_ROOT, "repo-a"),
@@ -2311,7 +2403,7 @@ describe("message-handler", () => {
       },
       mockClient,
       sessionId,
-      { maxConcurrentChats: 2 }
+      { maxConcurrentChats: 2, memoryPressureLevel: () => level }
     );
 
     handler.enqueueChat(chatA);
@@ -2407,7 +2499,7 @@ describe("message-handler", () => {
       }),
       mockClient,
       sessionId,
-      { maxConcurrentChats: 1 }
+      { maxConcurrentChats: 1, memoryPressureLevel: () => 2 }
     );
 
     handler.enqueueChat(chatA);
@@ -2633,6 +2725,25 @@ describe("message-handler", () => {
     expect(callsTo(api.cli.threads.runControl.claimThread)).toHaveLength(1);
   });
 
+  // Shutdown aborts active work. An update must let an outstanding claim settle.
+  it("drains an outstanding claim without starting another", async () => {
+    const gate = createDeferred();
+    mockMutation.mockImplementationOnce(async () => { await gate.promise; return false; });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(mockMutation).toHaveBeenCalled());
+    let idle = false;
+    const drained = handler.drain().then(() => { idle = true; });
+    handler.enqueueChat(makePendingChat({ _id: "later" as PendingChat["_id"] }));
+    await Promise.resolve();
+    expect(idle).toBe(false);
+    expect(mockRunner.abort).not.toHaveBeenCalled();
+    gate.resolve();
+    await drained;
+    expect(mockMutation).toHaveBeenCalledTimes(1);
+    await handler.shutdown();
+  });
+
   // A runner's shutdown can still be removing a run's key files; foreground connect exits after this (CR3 #6).
   it("shutdown waits for a finished worker's runner shutdown", async () => {
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
@@ -2773,7 +2884,19 @@ describe("message-handler", () => {
   });
 
   describe("claim status watch", () => {
-    it("watches the claim over a subscription and aborts the run when it drops", async () => {
+    // The claim query answers false once Stop has taken the claim.
+    let claimActive = true;
+    function stopTakesClaim(): void {
+      claimActive = true;
+      const query = mockQuery.getMockImplementation()!;
+      mockQuery.mockImplementation(async (fn, args) =>
+        isSameFunction(fn, api.cli.threads.runControl.isClaimActiveForSession) ? claimActive : query(fn, args));
+    }
+    it.each([
+      ["claude-code", false], ["opencode", false],
+      // Shutdown and its acknowledgment must not wait on a slow last upload.
+      ["claude-code", true],
+    ] as const)("%s: watches the claim over a subscription and aborts the run when it drops, upload held=%s", async (cliType, holdUpload) => {
       setQueryResponses({
         pendingRuns: [[makeUserMessage()], []],
         continuationIds: [null],
@@ -2792,19 +2915,41 @@ describe("message-handler", () => {
       );
 
       const gate = createDeferred();
-      const abort = vi.fn();
+      const abort = vi.fn(gate.resolve);
+      const resumedAfterStop = vi.fn();
+      const closed = vi.fn();
+      const upload = createDeferred();
+      const mutate = mockMutation.getMockImplementation()!;
+      mockMutation.mockImplementation(async (fn, args) => {
+        if (holdUpload && !claimActive && isSameFunction(fn, api.cli.messages.appendRunContent)) await upload.promise;
+        return Reflect.apply(mutate, undefined, [fn, args]);
+      });
       const runner: CliRuntimeRunner = {
         execute: vi.fn().mockImplementation(async function* () {
-          yield { type: "assistant", data: "chunk-1" };
-          await gate.promise;
-          return {} satisfies RunnerExecutionResult;
+          try {
+            yield { type: "assistant", data: "chunk-1" };
+            // Buffered for the flush window when Stop lands.
+            yield textDelta("unflushed tail");
+            await gate.promise;
+            // What the runner was producing when the abort landed (OS-3224).
+            yield textDelta("closing segment");
+            // Reading on would let a runner start work Stop meant to prevent.
+            resumedAfterStop();
+            yield textDelta("after Stop");
+            return {} satisfies RunnerExecutionResult;
+          } finally {
+            closed();
+          }
         }),
+        // Output the runner holds but never yielded, such as an open text segment.
+        takeUnsent: () => [textDelta(" and the held text")],
         abort,
         shutdown: vi.fn().mockResolvedValue(undefined),
       };
+      stopTakesClaim();
 
       const handler = createMessageHandler(() => runner, mockClient, sessionId);
-      handler.enqueueChat(makePendingChat());
+      handler.enqueueChat(makePendingChat({ cliType }));
 
       // Read through a getter: a direct read narrows to `never` (assigned only
       // inside the closure), as the steering suite does.
@@ -2812,18 +2957,69 @@ describe("message-handler", () => {
       await waitFor(() => {
         expect(getClaimOnUpdate()).not.toBeNull();
       });
+      await waitFor(() => expect(appendedData()).toContain("chunk-1"));
 
+      claimActive = false;
       getClaimOnUpdate()?.(false);
 
       await waitFor(() => {
         expect(abort).toHaveBeenCalled();
       });
+      if (holdUpload) {
+        await waitFor(() => expect(calledNames(mockMutation)).toContain("cli/threads/runControl:acknowledgeStop"));
+        upload.resolve();
+      }
 
-      gate.resolve();
       await waitFor(() => {
         expect(handler.isProcessing()).toBe(false);
       });
       expect(unsubscribeClaim).toHaveBeenCalled();
+      expect(appendedData().join("")).toContain("unflushed tailclosing segment and the held text");
+      expect(resumedAfterStop).not.toHaveBeenCalled();
+      // Closed, so the runner's own cleanup (watchdog, process) runs on every runtime.
+      expect(closed).toHaveBeenCalledOnce();
+      expect(mockMutation.mock.calls.filter(([fn]) => isSameFunction(fn, api.cli.messages.fail))).toHaveLength(0);
+    });
+
+    // Closest is the case above, but there Stop lands while the runner is read, not during a renewal.
+    it("does not read the runner again when Stop lands during a claim renewal (OS-3224)", async () => {
+      let now = 0;
+      vi.spyOn(Date, "now").mockImplementation(() => (now += 31_000));
+      setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+      let claimOnUpdate: ((isActive: boolean) => void) | null = null;
+      (mockClient.subscribe as ReturnType<typeof vi.fn>).mockImplementation(
+        (fn: unknown, _args: unknown, callbacks: { onUpdate: (value: unknown) => void }) => {
+          if (isSameFunction(fn, api.cli.threads.runControl.isClaimActiveForSession)) {
+            claimOnUpdate = callbacks.onUpdate as (isActive: boolean) => void;
+          }
+          return () => {};
+        }
+      );
+      stopTakesClaim();
+      const mutate = mockMutation.getMockImplementation()!;
+      let started = false;
+      mockMutation.mockImplementation(async (fn, args) => {
+        started ||= isSameFunction(fn, api.cli.messages.startRunResponse);
+        if (started && isSameFunction(fn, api.cli.threads.runControl.heartbeatClaim) && claimActive) {
+          // Stop lands while the renewal is out; the renewal itself still succeeds.
+          claimActive = false;
+          (claimOnUpdate as ((isActive: boolean) => void) | null)?.(false);
+        }
+        return Reflect.apply(mutate, undefined, [fn, args]);
+      });
+      const resumedAfterStop = vi.fn();
+      (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+        yield { type: "assistant", data: "chunk-1" };
+        resumedAfterStop();
+        yield { type: "assistant", data: "chunk-2" };
+        return {};
+      });
+
+      const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+      handler.enqueueChat(makePendingChat());
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      expect(claimActive).toBe(false);
+      expect(resumedAfterStop).not.toHaveBeenCalled();
     });
   });
 
@@ -3195,6 +3391,46 @@ describe("message-handler", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  // Its finally clears the run's idle watchdog and kills the agent, whatever the claim check says (OS-3213 CR rounds 1-2).
+  it.each([
+    ...["github-copilot", "antigravity", "opencode", "cursor"].map((cliType) => [cliType, "lost"] as const),
+    ["github-copilot", "active"] as const,
+    ["github-copilot", "unknown"] as const,
+  ])("%s finishes the run's generator when the claim check finds the claim %s", async (cliType, claim) => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const answer = mockQuery.getMockImplementation() as (fn: unknown, args: unknown) => Promise<unknown>;
+    mockQuery.mockImplementation(async (fn, args) => {
+      if (!isSameFunction(fn, api.cli.threads.runControl.isClaimActiveForSession)) return answer(fn, args);
+      if (claim === "unknown") throw new Error("network down");
+      return claim === "active";
+    });
+    let stop: ((active: boolean) => void) | undefined;
+    (mockClient.subscribe as ReturnType<typeof vi.fn>).mockImplementation(
+      (fn: unknown, _args: unknown, callbacks: { onUpdate: (value: unknown) => void }) => {
+        if (isSameFunction(fn, api.cli.threads.runControl.isClaimActiveForSession)) stop = callbacks.onUpdate;
+        return () => {};
+      }
+    );
+    let finalized = false;
+    (mockRunner.execute as ReturnType<typeof vi.fn>).mockImplementation(async function* () {
+      try {
+        yield { type: "convoy/acp_session", data: "{}" };
+        stop?.(false);
+        yield { type: "convoy/acp_text", data: "{}" };
+        await new Promise<void>(() => {});
+        return {} satisfies RunnerExecutionResult;
+      } finally {
+        finalized = true;
+      }
+    });
+
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat({ cliType }));
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    expect(mockRunner.abort).toHaveBeenCalled();
+    expect(finalized).toBe(true);
   });
 
   describe("interaction bridge cancel (OS-1463)", () => {

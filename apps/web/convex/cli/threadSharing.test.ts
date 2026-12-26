@@ -80,6 +80,7 @@ describe("cli thread sharing", () => {
     expect(
       await as.query(api.cli.messages.listEnvelopesByThread, { threadId })
     ).toEqual({ envelopes: [], hasOlderEnvelopes: false });
+    expect(await as.query(api.cli.messages.listLiveEnvelopesByThread, { threadId, from: 0 })).toEqual({ envelopes: [], capped: false });
 
     const page = await as.query(api.cli.messages.listByThread, {
       threadId,
@@ -125,6 +126,7 @@ describe("cli thread sharing", () => {
       (await as.query(api.cli.messages.listEnvelopesByThread, { threadId }))
         .envelopes
     ).not.toEqual([]);
+    expect((await as.query(api.cli.messages.listLiveEnvelopesByThread, { threadId, from: 0 })).envelopes).not.toEqual([]);
 
     const page = await as.query(api.cli.messages.listByThread, {
       threadId,

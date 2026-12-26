@@ -140,16 +140,19 @@ carry Convoy's persona. Compatibility evidence and plan approval behavior live
 in [Codex runtime](cli-codex-runtime.md#proposed-plans-os-1481).
 
 - **Antigravity**: `_meta.antigravity.systemPrompt.append` on `session/new` and
-  `session/resume`, every run, with the agent prompt, the thread identity line and
-  any workspace notice. When `initialize` does not advertise the capability, the
-  runner prepends the same text to the prompt instead.
+  `session/resume`, every run, with the agent prompt, the thread identity line,
+  the [Convoy guide](#convoy-guide-os-3292) and any workspace notice. When
+  `initialize` does not advertise the capability, the runner follows the
+  first-message rules below instead.
 
 ### first-message runtimes
 
 Runtimes with no per-invocation append mechanism deliver the prompt by
 prepending it to the prompt text of the **first message of a fresh runtime
 session only** (no `continuationId`); the runtime's own transcript carries
-it across resumes:
+it across resumes. The identity line and Convoy guide also reach a resumed
+session whose transcript lacks the current text
+([below](#first-message-delivery-record)):
 
 - **opencode**: the server API's per-message `system` field *replaces* the
   default agent prompt and is therefore not used; server-level config
@@ -172,6 +175,10 @@ not task content (the thread-identity line follows the block, see below):
 
 Your Convoy thread ID is <threadId>. Reference it when calling Convoy MCP thread tools about the current thread.
 
+<convoy-guide>
+...
+</convoy-guide>
+
 ...user message text...
 ```
 
@@ -188,9 +195,7 @@ the agent can reference its own thread when calling MCP thread tools:
   `apps/cli/src/agent/runtimes/agent-instructions.ts`) rides the same
   channel as the agent prompt — appended after it on system-append
   runtimes (every run), and prepended after the agent block on
-  first-message runtimes (fresh sessions only; the thread ID is immutable
-  for the thread's lifetime, so the resumed transcript already carries
-  it). Unlike the agent prompt, it is injected even when the thread has no
+  first-message runtimes (once per session, with the guide). Unlike the agent prompt, it is injected even when the thread has no
   bound agent.
 - **Environment variable**: `CONVOY_THREAD_ID` is set on the spawned
   subprocess for Claude Code, Codex (both transports), Cursor, and Antigravity.
@@ -203,6 +208,73 @@ the agent can reference its own thread when calling MCP thread tools:
   `convoy threads attach`) reach the bridge's backend. A host-exported
   `CONVOY_PROFILE` and path matching do not apply to them. This covers opencode
   too: one bridge process serves one profile.
+
+### Convoy guide (OS-3292)
+
+A user can say "have another thread review this and tell me when it's done"
+without installing a skill or naming a tool. Every thread, with or without a
+Project agent, gets a short guide in a `<convoy-guide>` block right after the
+identity line: when to schedule, delegate, message, share work and watch a PR
+with Convoy, and when to leave Convoy alone. `convoyInstructions`
+(`apps/cli/src/agent/runtimes/agent-instructions.ts`) builds both, and the
+guide's text lives only there. It is about 3,000 characters. It holds no
+user content, credentials or tool output; the thread ID is the only value in it.
+
+The text is cut to what the run can call:
+
+| Run | Guide |
+|---|---|
+| The bridge supplies the MCP server (Claude Code, Codex app-server, Antigravity, Copilot) | names the MCP tools |
+| Cursor, opencode, Codex exec | names the `convoy` commands. An MCP entry from `convoy init` may exist, but the bridge can't tell, and the commands work either way |
+| No signed thread context | no `subscribe`, which would fail; asks for one direct reply and says failures may go unreported |
+| Team Space | only artifacts and PR watches ([what its agent may call](cli-team-environments.md#agent-access-to-convoy)) |
+| Team Space without a context, a project run, or a workflow step | none, only the identity line: these runs can't act in Convoy, may only submit their Guide, or are refused most of what the guide offers |
+
+- The guide says the runtime's own wakeup and cron tools don't outlive the turn.
+  Without that sentence Claude Code took "check back in 30 minutes" to its
+  built-in `ScheduleWakeup`, which is lost when the run ends (probed on
+  2.1.354, Sonnet 5.5).
+- The guide doesn't repeat how to edit agent files. The
+  [files instructions](agent-files.md#files-instructions) say that, to the
+  threads that can.
+- The attach command and its IDs stay in the per-run line below. The guide adds
+  only when to attach and a 10 MB limit per file, under the backend's 50 MB.
+- The server refuses a workflow step's self-messages, subscriptions and PR
+  watches. Only it knows a thread is a step, so `startRunResponse` returns
+  `workflowStep: true`. An older backend omits it and the step gets the guide.
+- "Supplies the MCP server" means the run really has it. When Codex refuses the
+  entry and the runner opens the thread without it, or Antigravity's per-run
+  config can't be written, the guide names the `convoy` commands. When
+  opencode refuses the session metadata that carries the context, the guide
+  is the one without a context.
+- A subscription that includes `finished` delivers every later run's reply, so
+  the guide asks an existing thread for one only without that subscription.
+- `convoy threads send --source-thread` exists so the command variant can name
+  its sender, as MCP's `sourceThreadId` does.
+- A CLI upgrade that changes the text changes each live system-append thread's
+  prefix once, as the files instructions do.
+- No command prints the guide: it is prompt text, not an action.
+
+#### First-message delivery record
+
+A first-message session from before the guide, or from a CLI with other text,
+gets the identity line and guide once more on its next ordinary run, without the
+agent block its transcript already holds. Antigravity sends the agent block with
+them, since its session can open and then refuse the model before any prompt
+goes out. A raw runtime command never gets them.
+
+- `~/.config/convoy/thread-guides/<threadId>` (mode 0600) holds the runtime
+  session ID and a hash of the text. A match means the transcript has it. The
+  hash covers the text and the thread ID, so there is no version to bump, and
+  a changed variant, a new session and a fork each get their own copy.
+- It is written once the runtime took the prompt: when opencode accepts it, at
+  the turn's first output on Cursor, Codex exec and Copilot, and at the
+  prompt's answer on Antigravity. A run that fails before that delivers again.
+- A lost or unwritable file costs one repeated guide, never a failed run.
+- Compaction can drop the guide from the transcript, so opencode's
+  `session.compacted` event and a completed Antigravity `/compact` delete the
+  file and the next run delivers again. Cursor, Codex exec and Copilot
+  report no compaction, so theirs isn't detected.
 
 ### Reply attachment delivery (OS-2091)
 
@@ -247,13 +319,13 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
   by the runtime transcript); the effective system prefix of a session never
   changes mid-thread. The one exception is a CLI upgrade that changes the
   agent files instructions
-  ([agent-files.md](agent-files.md#files-instructions)).
+  ([agent-files.md](agent-files.md#files-instructions)) or the Convoy guide.
 - The CLI receives `agentPromptSnapshot`, the agent display name and the
   `agentFiles` snapshot with the claimed thread data; runners read them from run
   options. The tags of a snapshotted thread use the name in `agentFiles`, never
   the live one, so renaming the agent never changes a running thread's prefix.
 - Threads without a bound agent (or with an empty snapshot) get no agent
-  block; only the thread-identity line (OS-1223) is delivered.
+  block; only the thread-identity line (OS-1223) and the Convoy guide are delivered.
 
 ## Assignment Automation Integration
 
@@ -298,5 +370,5 @@ context. Spec: [task-checks.md](task-checks.md#reporting-agent-side).
 
 Environment capabilities and tool setup belong to the user's project or environment
 instructions. Runtime prompts must not assume browsers or skills are installed.
-Convoy supplies thread identity and attachment routing for its own integration,
+Convoy supplies thread identity, the Convoy guide and attachment routing for its own integration,
 and forwards user-authored agent prompts.

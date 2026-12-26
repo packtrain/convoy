@@ -4,7 +4,7 @@ import { folderRepos, isConfiguredPath, type CliKeyUsageLimit, type CliProfilePa
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useMutation } from "convex/react";
 import { createPortal } from "react-dom";
-import { MoreHorizontal, ChevronDown, FolderGit2, Pencil, Trash2 } from "lucide-react";
+import { MoreHorizontal, ChevronDown, CircleAlert, Clock, FolderGit2, Loader2, Pencil, Trash2 } from "lucide-react";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { MiddleTruncate } from "@/components/ui/middle-truncate";
@@ -24,12 +24,12 @@ import { RenameProfileDialog } from "@/components/blocks/thread/rename-profile-d
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
 import { RenameEnvironmentDialog } from "@/components/blocks/user/settings/environments";
 import { ProfileHoverCard } from "@/components/blocks/cli/profiles/profile-hover-card";
-import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
+import { ProfileKeyBadge, toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AvailableCliInfo } from "@/lib/threads/types";
 import { EnvironmentDot, EnvironmentLoad, useRunningThreads } from "@/components/blocks/cli/environment-load";
-import { NotSetUpGroup, useEnvironmentSetup } from "@/components/blocks/cli/environment-setup";
+import { NotSetUpGroup, useEnvironmentSetup, useManagedSend, type ManagedSend } from "@/components/blocks/cli/environment-setup";
 
 export type WorkingDirectorySelectorProfile = {
   _id: Id<"cliProfiles">;
@@ -67,6 +67,8 @@ interface WorkingDirectorySelectorProps {
   compact?: boolean;
   /** Offers the caller's environments not yet set up here (cli-user-environments.md#first-use-in-a-project). */
   projectId?: Id<"projects">;
+  /** Holds a message until the computer it was sent to is set up (cli-user-environments.md#managed-setup). */
+  managedSend?: ManagedSend;
 }
 
 /** An environment's profile reads as the environment everywhere in the selector. */
@@ -110,6 +112,7 @@ export function WorkingDirectorySelector({
   disabled = false,
   compact = false,
   projectId,
+  managedSend,
 }: WorkingDirectorySelectorProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -149,6 +152,12 @@ export function WorkingDirectorySelector({
 
   const currentProfile = profiles.find((p) => p._id === profileId);
   const currentPath = currentProfile?.paths.find((p) => p.id === pathId);
+  // Focus comes back to the trigger; that must not pop its card over the composer.
+  const focusTrigger = () => {
+    setCardSuppressed(true);
+    return triggerRef.current;
+  };
+  const managed = useManagedSend(setup, { selected: currentProfile && currentPath ? currentProfile : null, composer: managedSend, returnFocus: focusTrigger });
   // A repo reads `acme / new-app`, its worktree `acme / new-app / feat/x`, so two folders' `api` repos stay apart.
   const currentRepo = currentPath?.kind === "repo"
     ? currentPath
@@ -159,14 +168,16 @@ export function WorkingDirectorySelector({
   // A Space's one folder is named after the environment, so beside the environment's name only the repo tells more.
   const triggerPathLabel = currentFolder && currentProfile?.environment?.scope === "team" ? currentPathLabel?.slice(currentFolder.label.length + 3) : currentPathLabel;
   const level = currentProfile?.environment?.loadLevel;
-  const triggerTitle = currentProfile ? `${displayName(currentProfile)}${currentPathLabel ? ` / ${currentPathLabel}` : ""}${level && level !== "calm" ? ` (${level})` : ""}` : "Select working directory";
+  const triggerTitle = managed.trigger ? managed.trigger.text
+    : currentProfile ? `${displayName(currentProfile)}${currentPathLabel ? ` / ${currentPathLabel}` : ""}${level && level !== "calm" ? ` (${level})` : ""}` : "Select working directory";
   // Inside a folder, a narrow bar shows the repo, not the profile name; the branch chip names a worktree.
-  const narrowLabel = currentFolder ? currentRepo?.label : undefined;
+  const narrowLabel = currentFolder && !managed.trigger ? currentRepo?.label : undefined;
 
-  const shouldShowPathInTrigger = !!currentPath && !compact;
+  const shouldShowPathInTrigger = !!currentPath && !compact && !managed.trigger;
 
   const handleSelect = (selectedProfileId: string, selectedPathId: string) => {
     if (disabled) return;
+    managed.release();
     onChange(selectedProfileId, selectedPathId);
     setCardSuppressed(true);
     setOpen(false);
@@ -277,7 +288,7 @@ export function WorkingDirectorySelector({
           "min-w-0 shrink gap-2",
           // Narrow composer bar: shows the profile name only and never shrinks for the
           // pills to its right. Wide bars size to fit, and so does the placeholder, cut only by a full bar.
-          currentProfile && "@max-lg/composer-bar:max-w-36 @max-lg/composer-bar:shrink-0",
+          currentProfile && !managed.trigger && "@max-lg/composer-bar:max-w-36 @max-lg/composer-bar:shrink-0",
           compact && "max-w-40 px-2",
           !disabled && "cursor-pointer",
           disabled && "cursor-default text-muted-foreground/80"
@@ -287,9 +298,13 @@ export function WorkingDirectorySelector({
         title={triggerTitle}
         aria-label={triggerTitle}
       >
-        <EnvironmentDot isOnline={currentProfile?.isOnline ?? false} level={currentProfile?.environment?.loadLevel} />
+        {!managed.trigger ? <EnvironmentDot isOnline={currentProfile?.isOnline ?? false} level={level} />
+          : !managed.trigger.status ? <EnvironmentDot isOnline={managed.trigger.online} />
+          : managed.trigger.status.failed ? <CircleAlert aria-hidden className="text-destructive" />
+          : managed.trigger.online ? <Loader2 aria-hidden className="animate-spin text-muted-foreground" />
+          : <Clock aria-hidden className="text-muted-foreground" />}
         <span className="flex min-w-0">
-          <span className={cn("min-w-0 truncate", narrowLabel && "@max-lg/composer-bar:hidden")}>{currentProfile ? displayName(currentProfile) : "Select working directory"}</span>
+          <span className={cn("min-w-0 truncate", narrowLabel && "@max-lg/composer-bar:hidden")}>{managed.trigger ? managed.trigger.text : currentProfile ? displayName(currentProfile) : "Select working directory"}</span>
           {narrowLabel && (
             <span data-narrow-label className="hidden min-w-0 truncate @max-lg/composer-bar:inline">{narrowLabel}</span>
           )}
@@ -326,7 +341,7 @@ export function WorkingDirectorySelector({
         }}
       >
         {currentProfile ? (
-          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} load={loadSection(currentProfile, projectId)} disabled={open || cardSuppressed || setup.dialogOpen} triggerAsChild>
+          <ProfileHoverCard profile={toProfileDetails(currentProfile, pathId)} load={loadSection(currentProfile, projectId)} disabled={open || cardSuppressed || setup.dialogOpen || managed.trigger !== null} triggerAsChild>
             {selectorTrigger}
           </ProfileHoverCard>
         ) : (
@@ -371,22 +386,22 @@ export function WorkingDirectorySelector({
                 key={profile._id}
                 className="overflow-visible"
                 heading={
-                  <span className="group/profile-heading inline-flex w-full items-center gap-1.5">
+                  <span className="flex w-full items-center gap-1.5 whitespace-nowrap">
                     <ProfileHoverCard
                       key={`${profile._id}-${optionsMenu ? "blocked" : "active"}`}
                       profile={toProfileDetails(profile, profile._id === profileId ? pathId : undefined)}
                       load={loadSection(profile, projectId)}
                       disabled={optionsMenu !== null}
+                      // Leave room for the options button and the menu padding.
+                      sideOffset={disabled ? 24 : 56}
                     >
                       <EnvironmentDot isOnline={isOnline} level={environment?.loadLevel} />
                       {/* An environment's profile is headed by the environment, so renaming it renames the heading. */}
-                      <span className="min-w-0 truncate">{displayName(profile)}</span>
+                      <span className="truncate text-sm text-foreground">{displayName(profile)}</span>
+                      {/* A Space's key repeats as its folder below. */}
+                      {profile.profileKey && environment?.scope !== "team" && <ProfileKeyBadge profileKey={profile.profileKey} className="text-[11px]" />}
                       {environment?.scope === "team" && (
                         <span className="shrink-0 rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">Team</span>
-                      )}
-                      {/* A Space's key repeats as its folder below. The key gives way first: at 99 the name still lost a fraction of a pixel, enough for an ellipsis. */}
-                      {profile.profileKey && environment?.scope !== "team" && (
-                        <span className="min-w-0 shrink-[9999] truncate rounded-sm bg-muted px-1 py-0 text-[10px] text-muted-foreground">{profile.profileKey}</span>
                       )}
                     </ProfileHoverCard>
                     {description && <span hidden id={descriptionId}>{description}</span>}
@@ -399,7 +414,7 @@ export function WorkingDirectorySelector({
                         aria-haspopup="menu"
                         aria-expanded={optionsMenu?.profile._id === profile._id}
                         aria-controls={`profile-options-menu-${profile._id}`}
-                        className="ml-auto inline-flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground cursor-pointer"
+                        className="ml-auto inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
                         onMouseDown={(event) => {
                           event.preventDefault();
                           event.stopPropagation();
@@ -417,7 +432,7 @@ export function WorkingDirectorySelector({
                           openOptionsMenu(profile, event.currentTarget, optionsMenu?.profile._id !== profile._id);
                         }}
                       >
-                        <MoreHorizontal className="size-3" />
+                        <MoreHorizontal className="size-4" />
                       </button>
                     )}
                   </span>
@@ -444,14 +459,11 @@ export function WorkingDirectorySelector({
             <NotSetUpGroup
               setup={setup}
               running={running}
+              profileNames={profiles.map(displayName)}
               onSetUp={(environment) => {
                 setOpen(false);
                 setSearch("");
-                // Focus comes back to the trigger; that must not pop its card over the composer.
-                setup.selectFromMenu(environment, () => {
-                  setCardSuppressed(true);
-                  return triggerRef.current;
-                });
+                setup.selectFromMenu(environment, focusTrigger);
               }}
             />
           </ModelSelectorDropdownList>

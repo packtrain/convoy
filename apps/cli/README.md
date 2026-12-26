@@ -133,7 +133,7 @@ convoy connect --buffered             # Turn off live token streaming (on by def
 convoy connect --codex-exec           # Run Codex through `codex exec` instead of app-server
 ```
 
-`connect` serves the runtimes detected on this machine (Claude Code, Codex, OpenCode, Cursor, Antigravity). If none is installed, startup fails with a clear error.
+`connect` serves the runtimes detected on this machine (Claude Code, Codex, OpenCode, Cursor, Antigravity, GitHub Copilot CLI). If none is installed, startup fails with a clear error.
 Use `-c` / `--concurrency` to control max simultaneous chat subprocesses per `convoy connect` process (valid range: `1-50`). Without the flag, the resolved profile's optional `concurrency` value is used, then the default `5`.
 Partial (delta) agent event streaming is on by default, so responses render token-by-token in the web app. Use `--buffered` to send whole events only (a profile can default this with `streaming = false` in `config.toml`; the flag wins).
 Codex threads are served over the `codex app-server` protocol by default — this enables mid-run approval prompts and questions, read-only Plan mode, steering queued messages into a running turn, live deltas, and the context-window meter. Use `--codex-exec` to fall back to non-interactive `codex exec`. The app-server transport needs codex-cli ≥ 0.142; an older binary is detected at connect time and downgraded to `codex exec` with a warning.
@@ -213,6 +213,24 @@ Update the CLI to the latest npm version (`npm install -g @useconvoy/cli@latest`
 convoy update
 ```
 
+### `acp`
+
+Install a coding agent from the [ACP registry](https://agentclientprotocol.com)
+at the exact version the registry lists, and update or remove it. Threads run
+this install ahead of the one on `PATH`. GitHub Copilot (`github-copilot`) is
+the only agent so far. Restart `convoy connect` after a change. The web app
+offers Copilot only while **Agents: GitHub Copilot** is on in the Developer
+settings.
+
+```bash
+convoy acp install github-copilot
+convoy acp login github-copilot
+convoy acp status
+convoy acp refresh                  # read the registry again
+convoy acp update github-copilot
+convoy acp remove github-copilot    # threads and sign-in stay
+```
+
 ### `projects list`
 
 List accessible projects. Archived projects are left out; `--archived` lists
@@ -233,6 +251,17 @@ project keeps working by URL, CLI, and MCP.
 ```bash
 convoy projects archive WEB
 convoy projects unarchive WEB --org acme
+```
+
+### `projects auto-archive`
+
+Show or set how many days a Done or Canceled task waits before Convoy archives
+it. Setting it needs project admin rights.
+
+```bash
+convoy projects auto-archive WEB
+convoy projects auto-archive WEB --after 30
+convoy projects auto-archive WEB --after never
 ```
 
 ### `orgs list`
@@ -276,6 +305,14 @@ Unlike the other `environment` commands it reads the server, so it takes no
 ```bash
 convoy environment list
 convoy environment list --project WEB --output json
+```
+
+### `profiles rename <profileId> <name>`
+
+Change the name one of your connected machines shows in Convoy.
+
+```bash
+convoy profiles rename <profileId> "Work Mac"
 ```
 
 ### `threads`

@@ -19,12 +19,18 @@ export const VIEW_ONLY_REASON = "You have view-only access to this project";
  */
 export function useProjectPermissions(
   projectId: Id<"projects"> | null,
-  organizationId?: Id<"organizations"> | null
+  organizationId?: Id<"organizations"> | null,
+  options?: {
+    /** Caller's role when already loaded on the project query (e.g. `projects.core.getByAlias`). */
+    myRole?: ProjectRole | null;
+  }
 ) {
-  const myRole = useQuery(
+  const hasKnownRole = options?.myRole !== undefined;
+  const queriedRole = useQuery(
     api.projects.members.getMyRole,
-    projectId ? { projectId } : "skip"
+    projectId && !hasKnownRole ? { projectId } : "skip"
   );
+  const myRole = hasKnownRole ? options.myRole : queriedRole;
   const orgRole = useQuery(
     api.organizations.members.getMyRole,
     organizationId ? { organizationId } : "skip"

@@ -28,6 +28,7 @@ For unsent draft persistence rules (text + selectors + thread keying), see `docs
 | `codex` | `agent`, `default` (labeled "Ask to approve"), `auto` (labeled "Sandboxed"), `plan` (approval/plan behavior requires the app-server transport, the connection default; degrades to sandboxed never-asks under `--codex-exec`) |
 | `opencode` | `agent`, `default` (labeled "Ask to approve"), `plan` (read-only plan agent; no approve-plan gate) |
 | `antigravity` | `agent` (labeled "Act"), `default` (labeled "Ask to approve"). See [Antigravity runtime](cli-antigravity-runtime.md#modes) |
+| `github-copilot` | `agent` (labeled "Act"), `default` (labeled "Ask to approve"). See [ACP runtime](cli-acp-runtime.md#modes) |
 | `droid` | _none_ |
 | `amp` | _none_ |
 | `other` | _none_ |

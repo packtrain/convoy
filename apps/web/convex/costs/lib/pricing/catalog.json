@@ -1,9 +1,9 @@
 {
-  "snapshotVersion": "litellm-v4-94c4f2dae04762e4c00330b7a2fa254fc8038f6d",
-  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/94c4f2dae04762e4c00330b7a2fa254fc8038f6d/model_prices_and_context_window.json",
-  "sourceRevision": "94c4f2dae04762e4c00330b7a2fa254fc8038f6d",
-  "sourceSha256": "2551c3da2a994582ff0b81acd65f9eaeed47e7c0f239a1e134a08af25d2c3633",
-  "retrievedOn": "2026-12-16",
+  "snapshotVersion": "litellm-v4-109cb6974e6a37c969228e2d61073e5e5810c02e",
+  "sourceUrl": "https://raw.githubusercontent.com/BerriAI/litellm/109cb6974e6a37c969228e2d61073e5e5810c02e/model_prices_and_context_window.json",
+  "sourceRevision": "109cb6974e6a37c969228e2d61073e5e5810c02e",
+  "sourceSha256": "0fe6b87b53986fcac0406e65bfa851ad7361d9e4c4b2ab02394ab81d547f42dd",
+  "retrievedOn": "2026-12-21",
   "units": "USD/token",
   "tariffBasis": "standard-short-context-api-equivalent",
   "models": {
@@ -471,6 +471,13 @@
       "cacheWrite1h": 0.000008,
       "output": 0.00002
     },
+    "claude-opus-5-6": {
+      "input": 0.000004,
+      "cacheRead": 2e-7,
+      "cacheWrite": 0.000005,
+      "cacheWrite1h": 0.000008,
+      "output": 0.00002
+    },
     "claude-sonnet-4-5": {
       "input": 0.000003,
       "cacheRead": 3e-7,
@@ -500,6 +507,13 @@
       "output": 0.00001
     },
     "claude-sonnet-5-5": {
+      "input": 0.000002,
+      "cacheRead": 1e-7,
+      "cacheWrite": 0.0000025,
+      "cacheWrite1h": 0.000004,
+      "output": 0.00001
+    },
+    "claude-sonnet-5-6": {
       "input": 0.000002,
       "cacheRead": 1e-7,
       "cacheWrite": 0.0000025,
@@ -812,6 +826,13 @@
       "cacheWrite1h": 0.000008,
       "output": 0.00002
     },
+    "global.anthropic.claude-opus-5-6": {
+      "input": 0.000004,
+      "cacheRead": 2e-7,
+      "cacheWrite": 0.000005,
+      "cacheWrite1h": 0.000008,
+      "output": 0.00002
+    },
     "global.anthropic.claude-sonnet-4-20250514-v1:0": {
       "input": 0.000003,
       "cacheRead": 3e-7,
@@ -840,6 +861,13 @@
       "output": 0.00001
     },
     "global.anthropic.claude-sonnet-5-5": {
+      "input": 0.000002,
+      "cacheRead": 1e-7,
+      "cacheWrite": 0.0000025,
+      "cacheWrite1h": 0.000004,
+      "output": 0.00001
+    },
+    "global.anthropic.claude-sonnet-5-6": {
       "input": 0.000002,
       "cacheRead": 1e-7,
       "cacheWrite": 0.0000025,
@@ -1357,6 +1385,12 @@
       "cacheWrite": 0.00001,
       "output": 0.00004
     },
+    "gpt-6.3-astra-law": {
+      "input": 0.000008,
+      "cacheRead": 4e-7,
+      "cacheWrite": 0.00001,
+      "output": 0.00004
+    },
     "jp.anthropic.claude-haiku-4-5-20251001-v1:0": {
       "input": 0.0000011,
       "cacheRead": 1.1e-7,
@@ -1606,6 +1640,13 @@
       "cacheWrite1h": 0.0000088,
       "output": 0.000022
     },
+    "us.anthropic.claude-opus-5-6": {
+      "input": 0.0000044,
+      "cacheRead": 2.2e-7,
+      "cacheWrite": 0.0000055,
+      "cacheWrite1h": 0.0000088,
+      "output": 0.000022
+    },
     "us.anthropic.claude-sonnet-4-20250514-v1:0": {
       "input": 0.000003,
       "cacheRead": 3e-7,
@@ -1634,6 +1675,13 @@
       "output": 0.000011
     },
     "us.anthropic.claude-sonnet-5-5": {
+      "input": 0.0000022,
+      "cacheRead": 1.1e-7,
+      "cacheWrite": 0.00000275,
+      "cacheWrite1h": 0.0000044,
+      "output": 0.000011
+    },
+    "us.anthropic.claude-sonnet-5-6": {
       "input": 0.0000022,
       "cacheRead": 1.1e-7,
       "cacheWrite": 0.00000275,

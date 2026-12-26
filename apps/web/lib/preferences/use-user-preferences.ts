@@ -31,6 +31,9 @@ export function useUserPreferences() {
           ...(args.threadGroupDone !== undefined && {
             threadGroupDone: args.threadGroupDone,
           }),
+          ...(args.threadShowOfflineClis !== undefined && {
+            threadShowOfflineClis: args.threadShowOfflineClis,
+          }),
           ...(args.pullRequestCompactLayout !== undefined && {
             pullRequestCompactLayout: args.pullRequestCompactLayout,
           }),
@@ -45,6 +48,9 @@ export function useUserPreferences() {
           }),
           ...(args.sectionHeaderStyle !== undefined && { sectionHeaderStyle: args.sectionHeaderStyle }),
           ...(args.sectionColorStyle !== undefined && { sectionColorStyle: args.sectionColorStyle }),
+          ...(args.gettingStartedDismissedAt !== undefined && {
+            gettingStartedDismissedAt: args.gettingStartedDismissedAt,
+          }),
         });
       }),
     [baseUpsert]
@@ -73,6 +79,10 @@ export function useUserPreferences() {
     (threadGroupDone: boolean) => updatePreference({ threadGroupDone }),
     [updatePreference]
   );
+  const setThreadShowOfflineClis = useCallback(
+    (threadShowOfflineClis: boolean) => updatePreference({ threadShowOfflineClis }),
+    [updatePreference]
+  );
   const setPullRequestCompactLayout = useCallback(
     (pullRequestCompactLayout: boolean) => updatePreference({ pullRequestCompactLayout }),
     [updatePreference]
@@ -99,26 +109,36 @@ export function useUserPreferences() {
     [updatePreference]
   );
 
+  const dismissGettingStarted = useCallback(
+    () => updatePreference({ gettingStartedDismissedAt: Date.now() }),
+    [updatePreference]
+  );
+
   return {
     threadSortBy: preferences?.threadSortBy ?? "lastActivity",
     threadCompactLayout: preferences?.threadCompactLayout ?? true,
     threadGroupDone: preferences?.threadGroupDone ?? true,
+    threadShowOfflineClis: preferences?.threadShowOfflineClis ?? true,
     pullRequestCompactLayout: preferences?.pullRequestCompactLayout ?? true,
     continueAfterUsageLimit: preferences?.continueAfterUsageLimit ?? false,
     continueAfterApiError: preferences?.continueAfterApiError ?? false,
     cliFavoriteCombos: preferences?.cliFavoriteCombos,
     sectionHeaderStyle: preferences?.sectionHeaderStyle ?? "compact",
     sectionColorStyle: preferences?.sectionColorStyle ?? "tint",
+    // False while loading, so the card never flashes in for someone who dismissed it.
+    gettingStartedVisible: preferences?.gettingStartedDismissedAt === null,
     isLoading: preferences === undefined,
     setThreadSortBy,
     setThreadCompactLayout,
     setThreadGroupDone,
+    setThreadShowOfflineClis,
     setPullRequestCompactLayout,
     setContinueAfterUsageLimit,
     setContinueAfterApiError,
     setCliFavoriteCombos,
     setSectionHeaderStyle,
     setSectionColorStyle,
+    dismissGettingStarted,
   };
 }
 

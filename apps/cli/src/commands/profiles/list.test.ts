@@ -20,6 +20,7 @@ vi.mock("../../cli.js", () => ({
 import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { listCliProfilesCommand } from "./list.js";
+import { renameCliProfileCommand } from "./rename.js";
 
 const accessibleProjects = [
   {
@@ -68,6 +69,7 @@ const profiles = [
 
 describe("profiles list command", () => {
   const query = vi.fn();
+  const mutation = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -80,7 +82,7 @@ describe("profiles list command", () => {
       await run({
         client: {
           query,
-          mutation: vi.fn(),
+          mutation,
           subscribe: vi.fn(),
           close: vi.fn(),
           client: {} as never,
@@ -121,5 +123,17 @@ describe("profiles list command", () => {
     expect(output).toContain("offline");
     // `hostname` is optional; the second profile omits it.
     expect(output).not.toContain("undefined");
+  });
+
+  // The list case above never writes.
+  it("renames a profile with a trimmed name and refuses an empty one", async () => {
+    const run = (name: string) =>
+      Reflect.get(renameCliProfileCommand, "_actionHandler").call(renameCliProfileCommand, ["prof_online", name]);
+
+    await expect(run("  ")).rejects.toThrow("Name");
+    expect(mutation).not.toHaveBeenCalled();
+
+    await run(" Work Mac ");
+    expect(mutation).toHaveBeenCalledWith(api.cli.profiles.rename, { profileId: "prof_online", name: "Work Mac" });
   });
 });

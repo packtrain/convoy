@@ -10,6 +10,7 @@ import { claudeCodeChunkStreamPolicy } from "../runtimes/claudeCode/streaming.js
 import { codexChunkStreamPolicy } from "../runtimes/codex/streaming.js";
 import { cursorChunkStreamPolicy } from "../runtimes/cursor/streaming.js";
 import { opencodeChunkStreamPolicy } from "../runtimes/opencode/streaming.js";
+import { acpChunkStreamPolicy } from "../runtimes/acp/streaming.js";
 
 /** Merges consecutive chunks whose data shares the same first character. */
 const testPolicy: ChunkStreamPolicy = {
@@ -614,6 +615,18 @@ describe("chunk-flush-buffer", () => {
         expect(uploaded().map((chunk) => chunk.data).join("")).not.toMatch(/[XQZVWJ]/);
         expect(texts().join("")).toBe("key [redacted] done");
       }
+    });
+
+    // Closest is the split-offset test above; ACP's usage, plan and command updates don't end a text segment (OS-3220).
+    test.each(["usage_update", "plan", "available_commands_update"])("an ACP %s between two deltas leaves the held ending alone", async (kind) => {
+      const acp = (update: Record<string, unknown>): ContentChunk => ({ type: "session/update", data: JSON.stringify({ sessionId: "s", update }) });
+      const delta = (text: string) => acp({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
+      const { buffer, texts } = collect(acpChunkStreamPolicy);
+      buffer.enqueue(delta(`key ${secret.slice(0, 5)}`));
+      buffer.enqueue(acp({ sessionUpdate: kind }));
+      buffer.enqueue(delta(`${secret.slice(5)} done`));
+      await buffer.drain();
+      expect(texts().join("")).toBe("key [redacted] done");
     });
 
     test("ordinary text is not held", async () => {

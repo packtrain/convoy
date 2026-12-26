@@ -14,7 +14,16 @@ export type ConnectStatus = "connecting" | "online" | "retrying" | "blocked" | "
 
 export type ThreadPhase = "claimed" | "streaming" | "completed" | "failed" | "released";
 
+export type MemoryPressure = "warning" | "critical" | null;
+
+export function memoryMessage(pressure: MemoryPressure): string {
+  if (pressure === "critical") return "Critical memory pressure. New runs paused.";
+  if (pressure === "warning") return "Memory warning. Concurrency unchanged.";
+  return "Memory pressure cleared.";
+}
+
 export type ConnectEvent =
+  | { event: "memory"; pressure: MemoryPressure }
   | { event: "auth"; runtime: "codex"; result: import("./config/credentials/validators.js").AuthResult["result"] }
   | { event: "status"; status: ConnectStatus; message?: string; sessionId?: string; reason?: ConnectFailureReason; holder?: string; runtimes?: string[]; untrusted?: string[]; loggedOut?: string[];
       /** `online`: each detected runtime's version. */ versions?: Record<string, string>;

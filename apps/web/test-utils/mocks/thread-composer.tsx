@@ -258,18 +258,3 @@ export function TaskSidebarThreadComposerMock(
     </div>
   );
 }
-
-export function MockLink({
-  children,
-  href,
-  ...props
-}: {
-  children: ReactNode;
-  href: string;
-}) {
-  return (
-    <a href={href} {...props}>
-      {children}
-    </a>
-  );
-}

@@ -7,6 +7,8 @@ import {
   getDefaultCliEffort,
   getDefaultCliModel,
   getDefaultMode,
+  isCliGatedOff,
+  isCliSelectable,
   isCliType,
   isSupportedCliEffort,
   isSupportedCliModel,
@@ -18,8 +20,9 @@ import {
   type CliTypeSlug,
 } from "./types";
 import { buildComposerJsonFromPromptContent, type ThreadComposerCommandRef } from "@/lib/slash-commands/composer";
+import type { DevSettingId } from "@/lib/dev-mode/constants";
 import type { ThreadComposerDraft, ThreadDraftPatch } from "./draft-storage";
-import type { RememberedNewThreadCliEfforts, RememberedNewThreadCliModels } from "./remembered-new-thread-cli-models";
+import type { RememberedNewThreadCliEfforts, RememberedNewThreadCliModels, RememberedNewThreadCliSelection } from "./remembered-new-thread-cli-models";
 import { isBaseRefSelectionValid, type BaseRefSelection } from "./base-ref-selection";
 
 interface ProfilePath {
@@ -97,21 +100,35 @@ function resolveCliType({
   rememberedCliType,
   canUseRememberedCliType,
   fallbackCliType,
+  devSettings,
 }: {
   draftCliType: ThreadComposerDraft["cliType"];
   rememberedCliType: CliTypeSlug | undefined;
   canUseRememberedCliType: boolean;
   fallbackCliType: CliTypeSlug;
+  devSettings: Partial<Record<DevSettingId, boolean>> | undefined;
 }): CliTypeSlug {
-  if (draftCliType) {
+  // A runtime its Developer setting hides is not picked for the user.
+  const offered = (cliType: CliTypeSlug) => devSettings === undefined || !isCliGatedOff(cliType, devSettings);
+  if (draftCliType && offered(draftCliType)) {
     return draftCliType;
   }
 
-  if (rememberedCliType && canUseRememberedCliType) {
+  if (rememberedCliType && canUseRememberedCliType && offered(rememberedCliType)) {
     return rememberedCliType;
   }
 
-  return fallbackCliType;
+  return offered(fallbackCliType) ? fallbackCliType : DEFAULT_FALLBACK_CLI_TYPE;
+}
+
+/** The fallback runtime, unless the selected computer reported others and not it: then the first of those offered. */
+function installedCliType(
+  availableClis: AvailableCliInfo[] | undefined,
+  fallbackCliType: CliTypeSlug,
+  devSettings: Partial<Record<DevSettingId, boolean>> | undefined
+): CliTypeSlug {
+  if (!availableClis || getAvailableCli(availableClis, fallbackCliType)) return fallbackCliType;
+  return availableClis.find((cli) => isCliSelectable(cli.type, devSettings))?.type ?? fallbackCliType;
 }
 
 function resolveCliModel({
@@ -199,6 +216,7 @@ export function resolveNewThreadDraftState({
   rememberedCliEfforts = {},
   rememberedCliType,
   projectAgents,
+  devSettings,
 }: {
   profiles: DraftProfile[];
   draft: ThreadComposerDraft | undefined;
@@ -210,6 +228,8 @@ export function resolveNewThreadDraftState({
   rememberedCliEfforts?: RememberedNewThreadCliEfforts;
   rememberedCliType?: CliTypeSlug;
   projectAgents?: readonly ThreadProjectAgentOption[];
+  /** The browser's Developer settings; omitted, gated runtimes are kept (a stored automation config). */
+  devSettings?: Partial<Record<DevSettingId, boolean>>;
 }): ResolvedNewThreadDraftState {
   const draftProfileId = draft?.profileId;
   const draftPathId = draft?.pathId;
@@ -230,7 +250,8 @@ export function resolveNewThreadDraftState({
       rememberedCliType !== undefined &&
       selectedProfile !== undefined &&
       getAvailableCli(selectedProfile.availableClis, rememberedCliType) !== undefined,
-    fallbackCliType,
+    fallbackCliType: installedCliType(selectedProfile?.availableClis, fallbackCliType, devSettings),
+    devSettings,
   });
 
   const rememberedCliModel = rememberedCliModels[cliType];
@@ -576,23 +597,25 @@ export interface AddToGroupSeedThread {
   };
 }
 
-/**
- * Prefill for an add-to-group draft (OS-1477, docs/specs/thread-groups.md). The
- * composer starts from the source thread's settings, all freely changeable before send.
- * Model/effort/mode reuse the chat-detail resolvers, so retired values fall through to
- * runtime defaults exactly like the source's own composer. A source running in a
- * worktree seeds that *existing* worktree rather than spawning a new one.
- */
-export function buildAddToGroupDraftSeed(chat: AddToGroupSeedThread, profiles: readonly DraftProfile[]): ThreadDraftPatch {
+/** The group "+" supplies the browser selection. Transcript handoffs keep the source settings. */
+export function buildAddToGroupDraftSeed(
+  chat: AddToGroupSeedThread,
+  profiles: readonly DraftProfile[],
+  remembered?: RememberedNewThreadCliSelection,
+): ThreadDraftPatch {
   const profile = profiles.find((candidate) => candidate._id === chat.profileId);
   const pathEntry = profile?.paths.find((path) => path.id === chat.pathId);
   const worktreeParentPathId = pathEntry?.kind === "worktree" ? pathEntry.parentPathId : undefined;
 
   const lastUsed = chat.metadata?.cli;
+  const selection = remembered?.lastCliType && getAvailableCli(profile?.availableClis, remembered.lastCliType)
+    ? remembered
+    : undefined;
+  const cliType = selection?.lastCliType ?? chat.cliType;
   const cliModel = resolveChatDetailModel({
-    cliType: chat.cliType,
+    cliType,
     draftCliModel: undefined,
-    lastUsedCliModel: lastUsed?.lastUsedModel,
+    lastUsedCliModel: selection ? selection.modelsByCliType[cliType] : lastUsed?.lastUsedModel,
   });
 
   return {
@@ -601,19 +624,19 @@ export function buildAddToGroupDraftSeed(chat: AddToGroupSeedThread, profiles: r
     profileId: chat.profileId,
     pathId: worktreeParentPathId ?? chat.pathId,
     baseRef: worktreeParentPathId ? { type: "worktree", pathId: chat.pathId } : undefined,
-    cliType: chat.cliType,
+    cliType,
     mode: resolveChatDetailMode({
-      cliType: chat.cliType,
+      cliType,
       draftMode: undefined,
       lastUsedMode: lastUsed?.lastUsedMode,
     }),
     cliModel,
     cliEffort: resolveChatDetailEffort({
-      cliType: chat.cliType,
+      cliType,
       cliModel,
       availableClis: profile?.availableClis,
       draftCliEffort: undefined,
-      lastUsedCliEffort: lastUsed?.lastUsedEffort,
+      lastUsedCliEffort: selection ? selection.effortsByCliType[cliType] : lastUsed?.lastUsedEffort,
     }),
     projectAgentId: chat.agent && !chat.agent.isDeleted ? chat.agent.projectAgentId : undefined,
     attachments: { pending: false },

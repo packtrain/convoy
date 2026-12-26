@@ -64,12 +64,12 @@ import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
+import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
 
-type Props = { mode: "create" } | { mode: "detail"; automationId: string };
+type Props = { mode: "create"; template?: string } | { mode: "detail"; automationId: string };
 
 const PAGE_CLASS = "flex min-h-0 w-full flex-1 flex-col items-center px-6 pb-24 pt-10 md:pb-6 md:pt-12";
 
@@ -101,10 +101,12 @@ export function AutomationSettingsPage(props: Props) {
       </main>
     );
   }
+  const template = props.mode === "create" ? AUTOMATION_TEMPLATES.find((item) => item.id === props.template) : undefined;
   return (
     <main className={PAGE_CLASS}>
       <AutomationForm
-        key={automation?._id ?? "new"}
+        key={automation?._id ?? template?.id ?? "new"}
+        template={template}
         projectId={project._id}
         automation={automation ?? null}
         listHref={listHref}
@@ -134,8 +136,8 @@ function FieldError({ id, field, problem }: { id?: string; field?: string; probl
 }
 
 /** A new thread: its Trigger's default prompt and a worktree per run. */
-function newDraft(trigger: AutomationTriggerKind): ThreadDraft {
-  return { ...toThreadDraft(null), text: TRIGGER_CATALOG[trigger].prompt, workspace: "worktree" };
+function newDraft(trigger: AutomationTriggerKind, prompt?: string): ThreadDraft {
+  return { ...toThreadDraft(null), text: prompt ?? TRIGGER_CATALOG[trigger].prompt, workspace: "worktree" };
 }
 
 /** A Guide stores no prompt and always runs in a new worktree (docs/specs/automations.md#generate-a-pr-guide). */
@@ -144,6 +146,7 @@ function asGuide(draft: ThreadDraft): ThreadDraft {
 }
 
 function AutomationForm({
+  template,
   projectId,
   automation,
   listHref,
@@ -155,6 +158,7 @@ function AutomationForm({
   backgroundThreadsHref,
 }: {
   projectId: Id<"projects">;
+  template?: AutomationTemplate;
   automation: AutomationReturn | null;
   listHref: ReturnType<typeof appRoute.projectSettings>;
   organizationSlug: string;
@@ -171,19 +175,19 @@ function AutomationForm({
     const thread = automation?.actions.find((action) => action.kind === "start_thread");
     const guide = automation?.actions.find((action) => action.kind === "generate_pr_guide");
     const task = automation?.actions.find((action) => action.kind === "create_task");
-    const trigger = automation?.trigger.kind ?? DEFAULT_TRIGGER;
+    const trigger = automation?.trigger.kind ?? template?.trigger ?? DEFAULT_TRIGGER;
     return {
-      name: automation?.name ?? "",
+      name: automation?.name ?? template?.name ?? "",
       triggerKind: trigger,
       conditions: automation?.trigger.conditions ?? ([] as AutomationCondition[]),
       outsideAuthors: automation?.trigger.outsideAuthors === true,
-      actionKind: automation?.actions[0]?.kind ?? ("start_thread" as AutomationActionKind),
+      actionKind: automation?.actions[0]?.kind ?? template?.action ?? ("start_thread" as AutomationActionKind),
       // A Guide's selectors carry over to a thread, which gets the Trigger's prompt.
       draft: thread
         ? toThreadDraft(thread.composer)
         : guide && "profileId" in guide.composer
           ? { ...toThreadDraft(guide.composer), text: TRIGGER_CATALOG[trigger].prompt }
-          : newDraft(trigger),
+          : newDraft(trigger, template?.prompt),
       runAs: automation?.runAs ?? ("member" as const),
       // A project run stores only its runtime (docs/specs/automations.md#run-as-project).
       // The stored runtime with the model, effort and mode the CLI may have set; the form changes only the runtime.
@@ -321,9 +325,9 @@ function AutomationForm({
   const targetGone = automation?.lastRun?.reason === "unavailable" && (automation.lastRun.missing === "cli_profile" || automation.lastRun.missing === "path");
   const othersProfile =
     automation !== null && viewer != null && automation.actingUser._id !== viewer._id && canEditRule && !actionChanged && !triggerChanged && !targetGone ? automation.actingUser.name : null;
-  // New counts as edited once anything differs from the blank form.
+  // New counts as edited once anything differs from the initial draft.
   const edited = isNew
-    ? name.trim() !== "" || triggerKind !== initial.triggerKind || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged
+    ? name.trim() !== initial.name || triggerKind !== initial.triggerKind || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged
     : !unchanged;
   // A Save in flight navigates on its own.
   const leaveGuard = useUnsavedChangesGuard(!readOnly && !saving && edited);

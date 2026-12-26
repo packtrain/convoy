@@ -37,9 +37,9 @@ export function Caret({ value, cursor, width, placeholder }: { value: string; cu
   return <>{breakLines(chars.slice(0, at).join(""), width).at(-1)}<Text inverse>{chars[at] ?? " "}</Text>{chars.slice(at + 1).join("") || (!value && placeholder)}</>;
 }
 
-/** `error` renders first, in the danger color, so a failed submit cannot pass for the review text. `highlight` is a `lines` index drawn as the selected row. */
-export function Dialog({ lines, error, width: columns, height: rows, buttons, onCancel, scrollable = false, onText, onSubmit, inline = false, highlight }: {
-  lines: string[]; error?: string; width: number; height: number; highlight?: number;
+/** `error` renders first, below `title`, in the danger color, so a failed submit cannot pass for the review text; `done` is its counterpart. `highlight` is a `lines` index drawn as the selected row. */
+export function Dialog({ title, lines, error, done, width: columns, height: rows, buttons, onCancel, scrollable = false, onText, onSubmit, inline = false, highlight }: {
+  title?: string; lines: string[]; error?: string; done?: string; width: number; height: number; highlight?: number;
   buttons: { label: string; activate(): void }[];
   onCancel(): void; scrollable?: boolean; inline?: boolean;
   onText?: (input: string, key: Key) => void; onSubmit?: () => void;
@@ -47,9 +47,12 @@ export function Dialog({ lines, error, width: columns, height: rows, buttons, on
   const [selected, setSelected] = useState(onText ? -1 : 0);
   const [offset, setOffset] = useState(0);
   const width = Math.max(6, Math.min(inline ? columns : 72, columns - (inline ? 0 : 4)));
-  const errors = error ? [...wrapLines(`✗ ${plain(error)}`, width - 6), ""] : [];
+  const head = title ? wrapLines(title, width - 6) : [];
+  const marked = error ? `✗ ${plain(error)}` : done && `✓ ${plain(done)}`;
+  const outcome = marked ? [...wrapLines(marked, width - 6), ...title ? [] : [""]] : [];
+  const above = head.length + outcome.length;
   const body = lines.flatMap((line, i) => wrapLines(plain(line), width - 6).map(text => ({ text, i })));
-  const wrapped = [...errors, ...body.map(line => line.text)];
+  const wrapped = [...head, ...outcome, ...body.map(line => line.text)];
   const capacity = Math.max(1, rows - (inline ? 4 : 8));
   const fits = wrapped.length <= capacity && buttons.reduce((sum, button) => sum + button.label.length + 6, -2) <= width - 6;
   // Hidden lines above and below each take a line.
@@ -84,14 +87,15 @@ export function Dialog({ lines, error, width: columns, height: rows, buttons, on
     if (!onText && input === "y" && enabled && buttons.length > 1) buttons.at(-1)?.activate();
   });
   return <Box position={inline ? "relative" : "absolute"} marginLeft={inline ? 0 : Math.max(0, Math.floor((columns - width) / 2))} marginTop={inline ? 0 : Math.max(0, Math.floor((rows - height) / 2))}
-    width={width} height={inline ? Math.min(rows, height) : height} flexDirection="column" borderStyle={inline ? undefined : "round"} borderColor={palette.accent} backgroundColor={inline ? palette.base ?? "black" : palette.surface ?? "black"} paddingX={2} paddingY={1}>
+    width={width} height={inline ? Math.min(rows, height) : height} flexDirection="column" borderStyle={inline ? undefined : "round"} borderColor={palette.accent} borderBackgroundColor={palette.surface ?? "black"} backgroundColor={inline ? palette.base ?? "black" : palette.surface ?? "black"} paddingX={2} paddingY={1}>
     {view.above > 0 && <Text color={palette.muted}>↑ {view.above} more</Text>}
     {visible.map((line, i) => {
-      const lit = fits && highlight !== undefined && body[i + start - errors.length]?.i === highlight;
+      const lit = fits && highlight !== undefined && body[i + start - above]?.i === highlight;
       // Dimmed while Tab is on the buttons, like an unfocused pane's selection.
       const focus = selected === -1 || !onText;
-      return <Text key={i} bold={i + start < errors.length} backgroundColor={lit ? rich ? focus ? palette.selected : palette.idle : "cyan" : undefined}
-        color={i + start < errors.length ? palette.danger ?? "red" : lit ? rich ? focus ? palette.selectedText : palette.idleText : "black" : palette.text ?? "white"}>{lit ? line.padEnd(width - 6) : line || " "}</Text>;
+      const toned = i + start >= head.length && i + start < above;
+      return <Text key={i} bold={toned} backgroundColor={lit ? rich ? focus ? palette.selected : palette.idle : "cyan" : undefined}
+        color={toned ? (error ? palette.danger : palette.success) : lit ? rich ? focus ? palette.selectedText : palette.idleText : "black" : palette.text ?? "white"}>{lit ? line.padEnd(width - 6) : line || " "}</Text>;
     })}
     {view.below > 0 && <Text color={palette.muted}>↓ {view.below} more · PgDn</Text>}
     <Box marginTop={1} gap={2}>

@@ -57,7 +57,9 @@ describe("ChecksSettingsSection", () => {
   test("the Checklists group stays hidden until there is a check", () => {
     render(<ChecksSettingsSection projectId={projectId} canEdit />);
 
-    expect(screen.getByText("No checks yet")).toBeDefined();
+    const panel = screen.getByRole("region", { name: "No checks yet" });
+    const action = within(panel).getByRole("button", { name: "Create check" });
+    expect(action.getAttribute("data-variant")).toBe("default");
     expect(screen.queryByText("Checklists")).toBeNull();
     expect(screen.queryByText("No checklists yet")).toBeNull();
   });
@@ -98,10 +100,23 @@ describe("ChecksSettingsSection", () => {
     expect(screen.getByRole("dialog", { name: "Edit check" })).toBeDefined();
   });
 
+  test("editors can create the first checklist from its panel", () => {
+    data.catalog = [check("tests")];
+    render(<ChecksSettingsSection projectId={projectId} canEdit />);
+
+    const panel = screen.getByRole("region", { name: "No checklists yet" });
+    const action = within(panel).getByRole("button", { name: "Create checklist" });
+    expect(action.getAttribute("data-variant")).toBe("default");
+    fireEvent.click(action);
+    expect(screen.getByRole("dialog", { name: "New checklist" })).toBeDefined();
+  });
+
   test("viewers get plain rows with no edit action", () => {
     data.catalog = [check("tests")];
     render(<ChecksSettingsSection projectId={projectId} canEdit={false} />);
 
+    const panel = screen.getByRole("region", { name: "No checklists yet" });
+    expect(within(panel).queryByRole("button")).toBeNull();
     expect(screen.getByText("Label tests")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Edit Label tests" })).toBeNull();
   });

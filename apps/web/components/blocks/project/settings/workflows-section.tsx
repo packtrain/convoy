@@ -85,7 +85,8 @@ export function WorkflowsSection({ projectId, organizationSlug, projectAlias, ca
     <section className="flex flex-1 flex-col space-y-5" data-testid="workflows-section">
       {workflowItems.length === 0 ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={Workflow}
           title="No workflows yet"
           description={
@@ -95,7 +96,7 @@ export function WorkflowsSection({ projectId, organizationSlug, projectAlias, ca
           }
           action={
             canManage ? (
-              <Button variant="secondary" asChild>
+              <Button asChild>
                 <AppLink href={newWorkflowHref}>
                   <Plus className="size-4" />
                   Create workflow

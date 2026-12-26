@@ -16,6 +16,7 @@ import {
 import { getFunctionName } from "convex/server";
 import type { Id } from "@/convex/_generated/dataModel";
 import { THREAD_TASKS_SIDEBAR_HOTKEY, THREAD_TOGGLE_DONE_HOTKEY } from "@/lib/browser/hotkeys";
+import { rememberNewThreadCliModel } from "@/lib/threads/remembered-new-thread-cli-models";
 import type { ThreadStatus } from "@/lib/threads/types";
 import { api } from "@/convex/_generated/api";
 import { useOpenThreadWorkspaceTask } from "@/lib/threads/hooks/use-open-thread-workspace-task";
@@ -103,6 +104,8 @@ let groupQueryResult:
         // The tab indicator's inputs (OS-1618); omitted where a test is about
         // something else, which reads as a settled, already-read thread.
         status?: ThreadStatus;
+        pullRequestWatched?: boolean;
+        pullRequestChecksRunning?: boolean;
         hasPendingInteraction?: boolean;
         requiresAttention?: boolean;
         hasUnread?: boolean;
@@ -776,7 +779,7 @@ describe("ThreadWorkspace", () => {
           return undefined;
         }
         const functionName = getFunctionName(query);
-        if (functionName === "cli/interactionRequests:listPendingByThread" || functionName === "cli/scheduledMessages:listPending") {
+        if (functionName === "cli/threads/lists:listInlineForks" || functionName === "cli/interactionRequests:listPendingByThread" || functionName === "cli/scheduledMessages:listPending") {
           return [];
         }
         if (functionName === "cli/threads/groups:getGroup") {
@@ -918,7 +921,10 @@ describe("ThreadWorkspace", () => {
         suppressAutoReadThreadId: undefined,
       }
     );
-    expect(useCliMessagesMock).not.toHaveBeenCalled();
+    expect(useCliMessagesMock).toHaveBeenCalledWith(undefined, {
+      canWrite: false,
+      queueInStrip: false,
+    });
     const heading = screen.getByRole("heading", { level: 1, name: "Thread not found" });
     expect(heading.closest('[data-slot="empty"]')).not.toBeNull();
     expect(
@@ -3081,6 +3087,7 @@ describe("ThreadWorkspace", () => {
     await vi.waitFor(() => {
       expect(sendMessageMock).toHaveBeenCalledWith("thread_1", {
         content: "continue",
+        queueFirst: true,
         cliMode: "auto",
         cliModel: "default",
         cliEffort: "default",
@@ -3613,6 +3620,7 @@ describe("ThreadWorkspace", () => {
       // lands — the legacy backfill is deferred a render, never skipped.
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_2", {
         canWrite: false,
+        queueInStrip: false,
       });
       // Only the transcript reloads.
       expect(screen.queryByRole("button", { name: "Composer submit" })).toBeNull();
@@ -3965,6 +3973,7 @@ describe("ThreadWorkspace", () => {
           : { draft: draftValue, setDraft: setDraftMock }
       );
 
+      rememberNewThreadCliModel("claude-code", "opus-5-5", "high");
       renderWorkspace();
 
       // Plain thread in split view: no strip yet, the "+" rides the title.
@@ -3976,7 +3985,9 @@ describe("ThreadWorkspace", () => {
           text: "",
           profileId: "profile_1",
           pathId: "path_1",
-          cliType: "codex",
+          cliType: "claude-code",
+          cliModel: "opus-5-5",
+          cliEffort: "high",
         })
       );
       const tabs = screen.getByTestId("thread-header-tabs");
@@ -5159,9 +5170,7 @@ describe("ThreadWorkspace", () => {
           expect(tabStatus(headerTabs()[1])).toBeNull();
         });
 
-        // Live state outranks read state: a running tab says it is running, and
-        // the dot waits until there is nothing more urgent to show.
-        test("a live status wins over unread on the same tab", () => {
+        test("a watched tab shows live status, running checks and unread activity together", () => {
           useGroupChildThread();
           groupQueryResult = {
             children: [
@@ -5172,6 +5181,8 @@ describe("ThreadWorkspace", () => {
                 lastActivityAt: 2,
                 status: "streaming",
                 hasUnread: true,
+                pullRequestWatched: true,
+                pullRequestChecksRunning: true,
               },
             ],
             totalRowCount: 2,
@@ -5179,7 +5190,10 @@ describe("ThreadWorkspace", () => {
 
           renderWorkspace();
 
-          expect(tabStatus(headerTabs()[1])).toBe("Streaming response");
+          const slot = indicatorSlot(headerTabs()[1])!;
+          for (const title of ["Streaming response", "Watching PR · Checks running", "Unread"]) {
+            expect(slot.querySelector(`[title="${title}"]`)).toBeTruthy();
+          }
         });
 
         test("the active tab takes unread from its own doc, like its status", () => {
@@ -5583,6 +5597,7 @@ describe("ThreadWorkspace", () => {
       renderWorkspace();
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_1", {
         canWrite: true,
+        queueInStrip: false,
       });
       cleanup();
       useCliMessagesMock.mockClear();
@@ -5592,9 +5607,11 @@ describe("ThreadWorkspace", () => {
 
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_1", {
         canWrite: false,
+        queueInStrip: false,
       });
       expect(useCliMessagesMock).not.toHaveBeenCalledWith("thread_1", {
         canWrite: true,
+        queueInStrip: false,
       });
     });
   });
@@ -5664,6 +5681,7 @@ describe("ThreadWorkspace", () => {
 
       expect(useCliMessagesMock).toHaveBeenCalledWith("thread_2", {
         canWrite: false,
+        queueInStrip: false,
       });
       expect(screen.queryByRole("button", { name: "Composer submit" })).toBeNull();
     });
@@ -5761,6 +5779,13 @@ describe("ThreadWorkspace", () => {
       expect(screen.queryByRole("button", { name: "New thread in group" })).toBeNull();
       expect(screen.getByText("Read-only")).toBeDefined();
     });
+  });
+
+  test("an Inline fork's own URL opens the thread it shows in (OS-3069)", () => {
+    const base = useCliThreadMock();
+    useCliThreadMock.mockReturnValue({ ...base, thread: { ...base.thread, inlineForkOf: "thread_parent" } });
+    renderWorkspace();
+    expect(routerReplaceMock).toHaveBeenCalledWith(expect.stringContaining("/o/contoso/OS/threads/thread_parent"), expect.anything());
   });
 
   describe("group container redirect (OS-1477)", () => {

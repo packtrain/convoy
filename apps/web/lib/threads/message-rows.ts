@@ -7,9 +7,11 @@ import {
 } from "@/lib/ai-tools/ask-user-question";
 
 interface ThreadRowMessage {
-  _id: Id<"cliMessages">;
+  _id: string;
   role: "user" | "assistant";
   steeredAt?: number;
+  processedAt?: number;
+  queueFirst?: boolean;
 }
 
 /**
@@ -23,31 +25,23 @@ export function isInlineSteeredMessage(
   return message.role === "user" && message.steeredAt !== undefined;
 }
 
-/**
- * Whether a message draws a transcript row of its own: not an inline steer,
- * and not a queued or held message while the composer strip shows the queue.
- */
-export function rendersAsOwnRow(
-  message: Pick<ThreadRowMessage, "role" | "steeredAt"> & { processedAt?: number },
-  queueInStrip: boolean
+/** Whether the composer strip shows the queued messages: behind a live run, or held after a stop or a failure. */
+export function isQueueInStrip(
+  thread: { processingState?: string; queueHeldAt?: number } | null | undefined
 ): boolean {
-  return (
-    !isInlineSteeredMessage(message) &&
-    !(message.role === "user" && message.processedAt === undefined && queueInStrip)
-  );
+  return thread?.processingState === "streaming" || thread?.queueHeldAt !== undefined;
 }
 
-function findLatestRow<T extends ThreadRowMessage>(
-  messages: T[],
-  matches: (message: T) => boolean
-): T | undefined {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const message = messages[index];
-    if (message !== undefined && !isInlineSteeredMessage(message) && matches(message)) {
-      return message;
-    }
-  }
-  return undefined;
+/**
+ * The transcript's rows (no inline steer, no message the strip shows) and the strip's messages.
+ * Until the CLI starts a `queueFirst` message, that message is the run being sent, so it is a
+ * bubble and the queue behind it stays in the strip (OS-3288).
+ */
+export function splitQueueStrip<T extends ThreadRowMessage>(messages: T[], queueInStrip: boolean): { rows: T[]; strip: T[] } {
+  const queued = messages.filter((message) => message.role === "user" && message.processedAt === undefined);
+  const strip = queueInStrip ? queued : queued.some((message) => message.queueFirst) ? queued.filter((message) => !message.queueFirst) : [];
+  const inStrip = new Set(strip);
+  return { rows: messages.filter((message) => !isInlineSteeredMessage(message) && !inStrip.has(message)), strip };
 }
 
 /**
@@ -55,22 +49,28 @@ function findLatestRow<T extends ThreadRowMessage>(
  * actually sees. Anything keyed to "the latest message" must use this rather
  * than the raw envelope tail: a steer is stored after the run it steers into,
  * so an invisible message would otherwise take the latest slot and silently
- * suppress the failure state of the assistant turn below it (OS-1463).
+ * suppress the failure state of the assistant turn below it (OS-1463). So would
+ * a message queued behind a failed run while the strip shows it (OS-3288).
  */
-export function findLatestRowMessage<T extends ThreadRowMessage>(messages: T[]): T | undefined {
-  return findLatestRow(messages, () => true);
+export function findLatestRowMessage<T extends ThreadRowMessage>(messages: T[], queueInStrip: boolean): T | undefined {
+  return splitQueueStrip(messages, queueInStrip).rows.at(-1);
 }
 
 /**
  * The newest *user* message that renders as its own row — the one the inline
  * Edit action belongs to. Same rule, same reason: after a steered run the
  * newest user message is the steer, which has no bubble to hang Edit on, so
- * the action would render nowhere.
+ * the action would render nowhere. A queued message counts even in the strip:
+ * only the thread's last user message can be edited, so no bubble offers it.
+ * Last by when it ran, as the server's `getLatestUserMessage` has it.
  */
 export function findLatestRowUserMessage<T extends ThreadRowMessage>(
   messages: T[]
 ): T | undefined {
-  return findLatestRow(messages, (message) => message.role === "user");
+  const ranAt = (message: T) => message.processedAt ?? Infinity;
+  return messages
+    .filter((message) => message.role === "user" && !isInlineSteeredMessage(message))
+    .reduce<T | undefined>((last, message) => (last === undefined || ranAt(message) >= ranAt(last) ? message : last), undefined);
 }
 
 /**

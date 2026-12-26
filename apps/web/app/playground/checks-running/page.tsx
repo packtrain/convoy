@@ -3,9 +3,8 @@
 import type { ComponentProps, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ThreadListItem } from "@/components/blocks/thread/thread-list-item";
-import { ThreadStatusIndicator } from "@/components/blocks/thread/thread-status-indicator";
+import { ThreadStatusIndicator, ThreadUnreadIndicator, ThreadWatchIndicator } from "@/components/blocks/thread/thread-status-indicator";
 import { Spinner } from "@/components/custom/spinner";
-import { Eye } from "lucide-react";
 import { getThreadDisplayStatus } from "@/lib/threads/display-status";
 
 type Chat = ComponentProps<typeof ThreadListItem>["chat"];
@@ -22,25 +21,35 @@ const base: Chat = {
   lastActivityAt: now - 60_000,
 };
 
-// Today a settled thread with running checks renders exactly like a live run.
+// Before the eye, a settled thread with running checks rendered exactly like a live run.
 const ROWS: { label: string; today: Chat; next: Chat }[] = [
   {
     label: "Agent idle, watched PR's CI running",
     today: { ...base, status: "streaming" },
-    next: { ...base, pullRequestChecksRunning: true },
+    next: { ...base, pullRequestWatched: true, pullRequestChecksRunning: true },
   },
   {
     label: "Same, with unread activity",
     today: { ...base, status: "streaming", hasUnread: true },
-    next: { ...base, pullRequestChecksRunning: true, hasUnread: true },
+    next: { ...base, pullRequestWatched: true, pullRequestChecksRunning: true, hasUnread: true },
   },
   {
-    label: "Agent run live (unchanged)",
+    label: "Agent working while checks run",
     today: { ...base, status: "streaming" },
-    next: { ...base, status: "streaming", pullRequestChecksRunning: true },
+    next: { ...base, status: "streaming", pullRequestWatched: true, pullRequestChecksRunning: true },
   },
   {
-    label: "Checks finished (unchanged)",
+    label: "Still watching, no check running",
+    today: base,
+    next: { ...base, pullRequestWatched: true },
+  },
+  {
+    label: "Still watching, with unread activity",
+    today: { ...base, hasUnread: true },
+    next: { ...base, pullRequestWatched: true, hasUnread: true },
+  },
+  {
+    label: "Not watching (unchanged)",
     today: base,
     next: base,
   },
@@ -64,7 +73,7 @@ function Row({ chat, compact }: { chat: Chat; compact: boolean }) {
 function Tab({ chat }: { chat: Chat }) {
   return (
     <div className="inline-flex items-center gap-2 border-b-2 border-foreground px-3 py-2 text-sm">
-      <ThreadStatusIndicator status={getThreadDisplayStatus(chat)} isUnread={chat.hasUnread} resting="blank" className="flex size-3.5 items-center justify-center" />
+      <ThreadStatusIndicator status={getThreadDisplayStatus(chat)} isUnread={chat.hasUnread} watch={chat} resting="blank" className="flex size-3.5 items-center justify-center" />
       <span className="truncate">#13 {chat.title}</span>
     </div>
   );
@@ -75,13 +84,14 @@ function WatchTowerRow({ chat }: { chat: Chat }) {
   const display = getThreadDisplayStatus(chat);
   return (
     <div className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-md border px-3 py-2 text-sm">
-      <span className="truncate">{chat.title}</span>
+      <span className="flex min-w-0 items-center gap-1.5">
+        <ThreadWatchIndicator watch={chat} />
+        <ThreadUnreadIndicator isUnread={chat.hasUnread} />
+        <span className="truncate">{chat.title}</span>
+      </span>
       <span className="inline-flex items-center gap-2 text-xs text-foreground">
         {display === "checks_running" ? (
-          <>
-            <Eye className="size-3.5 text-info" />
-            Checks running
-          </>
+          "Checks running"
         ) : display === "streaming" ? (
           <>
             <Spinner className="size-3 text-info" />
@@ -108,8 +118,8 @@ export default function ChecksRunningPlayground() {
       <header className="space-y-1">
         <h1 className="text-xl font-semibold">Checks running</h1>
         <p className="text-sm text-muted-foreground">
-          A watched thread whose agent is idle while its PR&apos;s CI runs. Today it shows the Working spinner; with the change it shows an eye and
-          &quot;Checks running&quot;. The group row in the sidebar keeps Working (not covered).
+          The eye stays visible while the thread watches a PR. It turns blue while checks run.
+          The spinner shows when the agent is working.
         </p>
       </header>
       {SURFACES.map((surface) => (
@@ -119,8 +129,8 @@ export default function ChecksRunningPlayground() {
             <div key={row.label} className="space-y-2">
               <div className="text-xs text-muted-foreground">{row.label}</div>
               <div className="flex gap-6">
-                <Column title="Today (prod)">{surface.render(row.today)}</Column>
-                <Column title="With the change">{surface.render(row.next)}</Column>
+                <Column title="Before">{surface.render(row.today)}</Column>
+                <Column title="Now">{surface.render(row.next)}</Column>
               </div>
             </div>
           ))}

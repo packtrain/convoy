@@ -229,6 +229,7 @@ describe("ThreadComposer", () => {
     createObjectUrlMock.mockReset();
     revokeObjectUrlMock.mockReset();
     useQueryMock.mockReset();
+    vi.unstubAllGlobals();
     cleanup();
   });
 
@@ -470,11 +471,16 @@ describe("ThreadComposer", () => {
       />
     );
 
-    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), {
+    expect(useQueryMock).not.toHaveBeenCalledWith(expect.anything(), {
       organizationId: "org_1",
       projectId: "project_1",
     });
     const editor = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.focus(editor);
+    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), {
+      organizationId: "org_1",
+      projectId: "project_1",
+    });
     fireEvent.paste(editor, { clipboardData: { getData: () => "/", items: [] } });
     expect(await screen.findByText("Project")).toBeDefined();
     expect(screen.getByText("Organization")).toBeDefined();
@@ -1110,15 +1116,25 @@ describe("ThreadComposer", () => {
     expect(screen.queryByText("Attach opened task")).toBeNull();
   });
 
-  test("opens the file dialog from the attach menu action", () => {
+  test.each(["desktop", "mobile"])("opens the file dialog from the %s attach menu", (layout) => {
+    const mobile = layout === "mobile";
+    vi.stubGlobal("innerWidth", mobile ? 390 : 1024);
     const inputClickSpy = vi.spyOn(HTMLInputElement.prototype, "click").mockImplementation(() => {});
     const selectorsProps = createSelectorsProps();
 
     render(<ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Type message..." selectorsProps={selectorsProps} />);
 
-    openAttachMenu();
+    const trigger = screen.getByRole("button", { name: "Open attach menu" });
+    if (mobile) {
+      fireEvent.click(trigger);
+      expect(screen.getByRole("dialog", { name: "Attach" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "Attach task" })).toBeDefined();
+    } else {
+      openAttachMenu();
+    }
     fireEvent.click(screen.getByText("Attach files or photos"));
 
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
     expect(inputClickSpy).toHaveBeenCalledTimes(1);
 
     inputClickSpy.mockRestore();

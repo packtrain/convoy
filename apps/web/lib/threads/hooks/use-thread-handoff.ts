@@ -164,6 +164,7 @@ export function useThreadHandoff({
     }
     navigation.push(
       appRoute.projectThreadsWithPreselection(organizationSlug, projectAlias, {
+        openComposer: true,
         attachedTask: source.associatedTask?.refId,
       })
     );

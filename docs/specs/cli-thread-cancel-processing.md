@@ -19,7 +19,9 @@ This document defines how user-initiated stop/cancel works for CLI threads.
   (OS-1459): the pending messages are the *sent* run, not a queue — they
   are stamped into a run behind a synthetic failed assistant
   ("Response stopped by user") so the turn reads as sent + stopped and stays
-  retryable. No hold is created.
+  retryable. No hold is created, unless messages wait behind a continuation or
+  retry the CLI has not picked up (OS-3288): only that one was sent, and the
+  rest is held.
 
 ## User Interaction Rules
 
@@ -48,6 +50,11 @@ This document defines how user-initiated stop/cancel works for CLI threads.
   the pending reply reads `Queued until the CLI reconnects` instead of
   `Waiting for <CLI>...`. A profile that is still loading shows neither.
 
+An online Mac reports [memory pressure](cli-sdk-integration.md).
+While the thread is idle and its queue is open, the pending reply names the Mac
+and keeps the runtime label at warning. Only critical pressure shows a wait for memory.
+Once claimed, the reply returns to the ordinary runtime label.
+
 ## Backend Cancellation Rules
 
 Public mutation: `cliThreads.cancelProcessing({ threadId, superseded? })`
@@ -72,6 +79,9 @@ pending interaction requests first, because their count decides rules 4, 7 and
      (`completed` with no error when the turn ends as finished — rules 9 and 10)
    - clear assistant claim fields; keep its original `runId` (a run-less
      legacy assistant gets a fresh one)
+   - record `stopDrain`, the session that held the run plus a deadline 30 seconds
+     out, so that run's last output still lands (see [Last output after
+     Stop](#last-output-after-stop-os-3224))
 5. Unprocessed user messages:
    - **active run stopped** → they stay queued and unprocessed; only stale
      `steerRequestedAt` markers are cleared (there is no run left to steer
@@ -79,7 +89,9 @@ pending interaction requests first, because their count decides rules 4, 7 and
    - **no active run** (OS-1459) → they are the sent run: stamped
      `processedAt` under one fresh `runId` and a synthetic **failed**
      assistant message ("Response stopped by user") is inserted for that
-     run
+     run. When a `queueFirst` message waits, only those are the sent run and
+     the rest stays queued (see [Resuming the failed
+     work](#resuming-the-failed-work))
    - the stopped run's own messages remain stamped. Claude and Codex user-stopped
      runs are excluded from automatic stranded-tail recovery, even without a
      continuation ID. Explicit Retry can requeue them. See `docs/specs/cli-message-context.md`.
@@ -89,7 +101,7 @@ pending interaction requests first, because their count decides rules 4, 7 and
    - `processingState = "idle"`
 7. Queue/state outcome — `status = "failed"` unless the turn ends as finished
    (rules 9 and 10):
-   - active run stopped with unprocessed messages behind it →
+   - unprocessed messages remain behind the stopped or sent run →
      `hasPendingUserMessages = true` and `queueHeldAt = now` (held:
      excluded from `listPendingThreads`, `claimThread` refuses; cleared by
      the next send, retry, "Send now", or the queue emptying via deletes)
@@ -123,7 +135,8 @@ pending interaction requests first, because their count decides rules 4, 7 and
     `thread.failed` event is emitted (the request's creation already notified
     the owner). The parked signal is `isParkedWindDown`, shared with
     `failStreamingChat` and `messages.fail`; only the signal is shared, not
-    their status mapping (a stop holds its queue instead of requeueing it).
+    `failStreamingChat`'s status mapping (a stop holds its queue instead of
+    requeueing it).
     Queued messages behind the stop keep the ordinary stopped-run outcome
     (`failed` + held queue): that turn really was interrupted and stays
     retryable. A workflow run's lane thread (`workflowRunId` set) never
@@ -133,7 +146,75 @@ pending interaction requests first, because their count decides rules 4, 7 and
 Held threads are **not running** anywhere in the UI: `deriveThreadWatchStatus`
 buckets a held pending thread as `waiting_input` (not `running`), the thread
 list's running indicator ignores held threads, and the task `agentThreadWork`
-summary mirrors the same rule.
+summary mirrors the same rule. A held thread whose run failed or was stopped
+reads `failed` there, not `pending`.
+
+## Failed runs (OS-3288)
+
+When a run fails and messages are queued behind it, `messages.fail` holds the
+queue the way Stop does. If the cause was a missing login, an API error or a
+usage limit, the next run would fail the same way.
+
+- The thread becomes `failed` with `queueHeldAt = now` and `processingState =
+  "idle"`, and stale `steerRequestedAt` marks are cleared. Every failure holds,
+  whatever its `failureReason`, so there is no list of repeatable errors to
+  maintain.
+- `thread.failed` is emitted, so the owner and
+  [thread subscribers](thread-subscriptions.md) hear about it. While a failed
+  run started the next message by itself, nothing was sent.
+- The CLI still has its claim after `fail` and asks for the next messages.
+  `listUnprocessedUserMessages` returns none for a held thread, so the CLI ends
+  its loop and releases the claim. `startRunResponse` refuses a held thread, for
+  IDs the CLI read earlier. This needs no CLI upgrade.
+- The failure card with Retry stays on the failed reply. Messages in the queued
+  strip don't count as the transcript's latest row, also after a Stop.
+- Releasing the claim (`releaseClaim`) or losing the session
+  (`reconcileClaimsForSessionDisconnect`) keeps a held thread's status. Going
+  back to `pending` would drop an automatic continuation, which fires only on a
+  `failed` thread.
+- The hold ends the same ways as after Stop: Send now, Retry, any new message,
+  or an empty queue. What runs first depends on which one it was: see
+  [Resuming the failed work](#resuming-the-failed-work). Resuming the thread by
+  hand cancels a pending automatic continuation
+  ([scheduled-thread-messages.md](scheduled-thread-messages.md)).
+- In a workflow lane the Step fails, as for any failed run. Before, the queued
+  message kept it running.
+- Shutting the CLI down during a run reports the run through `fail`, so that
+  queue is held too. The runtimes word an aborted run differently, so the server
+  can't tell it from other failures.
+- A run the server ends itself, because the CLI went offline or its claim
+  expired (`failStreamingChat`), does not hold. The queue waits for the CLI to
+  reconnect, which removes the cause.
+
+## Resuming the failed work
+
+Decided 2026-12-24. Continue, Continue on, Retry and an automatic continuation
+pick the failed or stopped work up again. The held messages were written to
+follow that work, so they wait for it. In one run with them, the agent could
+take "continue" as "carry on with the queued message" and drop the failed work.
+
+- The resuming message is stored with `queueFirst`
+  ([cli-runtime-commands.md](cli-runtime-commands.md)). `send` accepts the flag
+  on prose only while the thread is `failed`. Retry sets it on the failed run's
+  user messages, and the automatic continuation gets it when it fires.
+- While a `queueFirst` message waits, `listUnprocessedUserMessages` offers only
+  those, and `startRunResponse` refuses any other queued message. The CLI runs
+  what it is offered and asks again after `complete`, so the held messages are
+  the next run. This needs no CLI upgrade.
+- If the resumed run fails or is stopped, the rest is held again.
+- Stop before the CLI picks the resuming message up ends only that message, as
+  a stopped run with Retry, and holds the rest.
+- "Finished" means the run ended without an error. A reply that ends in a
+  plain-text question still starts the queue, as after any run.
+- Until the run starts, the resuming message is a bubble and the held messages
+  stay in the strip, without Send now.
+- A run's user messages show just before its reply, so a held message that ran
+  after a later "continue" shows below it. The edit pencil follows the same
+  order.
+- Send now runs the held messages without the failed work. A message the user
+  types, or one from an agent or a watch, releases the queue and runs last,
+  with it: Convoy can't tell whether it means "keep going" or something new.
+- No CLI command or MCP tool: Continue and Retry have none either.
 
 ## Releasing a held queue
 
@@ -150,8 +231,9 @@ Public mutation: `cliThreads.releaseQueueHold({ threadId })`
 ## Retry Compatibility Rules
 
 - The stopped turn remains retryable using existing `cliMessages.retry` on
-  its failed assistant message; retry also clears the queue hold, so held
-  messages ride along in the requeued run.
+  its failed assistant message; retry also clears the queue hold, and the held
+  messages run after the retried run
+  ([Resuming the failed work](#resuming-the-failed-work)).
 - Legacy threads with pre-OS-1374 cancellation runs keep working through
   the same retry path (no migration).
 
@@ -169,6 +251,49 @@ Public mutation: `cliThreads.releaseQueueHold({ threadId })`
   claim, run start, and terminal message mutations rather than high-frequency
   lifecycle watches/appends.
 - On claim loss, CLI aborts the local subprocess runner immediately.
+
+## Last output after Stop (OS-3224)
+
+Stop takes the claim first, so whatever the run had not sent yet arrived after
+it: the last flush window of deltas, an append still in flight, and text a
+runner was still holding (Antigravity's open segment; with `convoy connect
+--buffered`, the only copy of the reply). All of it used to be refused.
+
+- After Stop, the CLI does not read the runner again: resuming it could start
+  work Stop meant to prevent, such as a prompt not yet sent. That includes a
+  Stop that lands while the CLI renews its claim. OpenCode also checks for an
+  abort after session setup, before it sends the prompt or command.
+- The CLI takes what the runner holds through the runner's optional
+  `takeUnsent()`, adds it to the flush buffer, and sends what is buffered. It
+  then closes the run's iterator for every runtime, so the runner's own cleanup
+  (idle watchdog, process) runs. Shutdown, the process sweep and
+  `acknowledgeStop` do not wait for that upload.
+- `takeUnsent()`: Antigravity closes its open text segment and returns it with
+  any chunks it queued but had not yielded. GitHub Copilot does the same, and
+  adds a `failed` row for each tool still open, with its output so far. Codex
+  app-server returns the notifications it queued. OpenCode in buffered mode returns each unfinished
+  text or reasoning part as one delta; with partial streaming those deltas were
+  already sent. Both keep it through the aborted run's cleanup, until it is
+  taken or the next run starts.
+- Not covered: in buffered mode, Claude Code requests no partial messages and
+  Codex drops delta notifications, so their unfinished reply is still lost.
+- `appendRunContent` accepts chunks for a message with no claim only from the
+  session in its `stopDrain`, before `stopDrain.until`. Such an append stores
+  the rows and moves the cursor on the settled message. It changes nothing
+  else: not the message's status, cost, or continuation id, and not the
+  thread's metadata, plan pointer, usage cursor or slash commands, because the
+  thread may already run the next turn. Every other write to the stopped
+  message (`complete`, `fail`, `attachToResponse`, steering) still needs the
+  claim.
+- The late chunks arrive through the thread's live chunk subscription, so the
+  stopped reply fills in without a reload.
+- A run that fails while it still holds its claim sends its buffered output
+  before `fail`, so the closing segment is not dropped behind an append in
+  flight. If an upload failed, whether before the provider error or during the
+  drain, the failure message keeps the provider error and adds "(the reply's
+  last output was not saved: …)".
+- Retry deletes the stopped message, so an append after Retry fails as
+  "Message not found".
 
 ## Thread Deletion Rules
 
@@ -206,6 +331,9 @@ CLI workers observe a deleted thread as claim loss through `cliThreads.isClaimAc
   in the queued strip with Edit and Delete, the first row offers "Send now"
   (OS-2171), and the CLI does not pick them up until the next send (or
   "Send now").
+- Messages queued behind a failed run are held the same way (OS-3288).
+- Continue, Retry and an automatic continuation run alone. The held messages
+  start once that run finishes, and are held again if it fails or is stopped.
 - A held thread never shows as running (thread list, Watch Tower, task
   summaries).
 - Stopping an already-stopped held thread changes nothing.

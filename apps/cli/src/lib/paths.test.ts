@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,7 +18,24 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...actual, default: { ...actual, readdir }, readdir };
 });
 
-import { darwinAclProblem, makePrivateTempDir, readWindowsSecurity, removeStaleTempDirs, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
+/** Fails the next `failures` renames with `code`, as Windows does while another program holds the target. */
+const renameHook = vi.hoisted(() => ({ failures: 0, code: "EPERM", calls: 0, held: false }));
+vi.mock("node:fs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs")>();
+  const renameSync: typeof actual.renameSync = (from, to) => {
+    renameHook.calls++;
+    if (renameHook.failures-- > 0) throw Object.assign(new Error(`${renameHook.code}: rename`), { code: renameHook.code });
+    actual.renameSync(from, to);
+  };
+  const rmSync: typeof actual.rmSync = (...args) => {
+    if (renameHook.held) throw Object.assign(new Error("EBUSY: unlink"), { code: "EBUSY" });
+    actual.rmSync(...args);
+  };
+  return { ...actual, default: { ...actual, renameSync, rmSync }, renameSync, rmSync };
+});
+
+import { stubPlatform } from "../__tests__/test-helpers.js";
+import { COMMAND_FILE_WAIT, darwinAclProblem, makePrivateTempDir, publishFile, readWindowsSecurity, removeStaleTempDirs, replaceFile, windowsAccessProblem, windowsWriteProblem, type WindowsSecurity } from "./paths.js";
 
 const USER = "S-1-5-21-1-2-3-1002";
 const OTHER = "S-1-5-21-1-2-3-1003";
@@ -43,8 +60,8 @@ describe("windowsAccessProblem", () => {
   it.each([
     ["another account owns it", { owner: OTHER, dacl: [allow(USER)] }, "is owned by another account"],
     ["it has no owner", { owner: null, dacl: [allow(USER)] }, "is owned by another account"],
-    ["Everyone can read it", withRule(allow("S-1-1-0")), "grants access to S-1-1-0"],
-    ["Users can list it", withRule(allow("S-1-5-32-545")), "grants access to S-1-5-32-545"],
+    ["Everyone can read it", withRule(allow("S-1-1-0")), "grants access to Everyone (S-1-1-0)"],
+    ["Users can list it", withRule(allow("S-1-5-32-545")), "grants access to Users (S-1-5-32-545)"],
     ["another account's rule only children inherit", withRule(allow(OTHER)), `grants access to ${OTHER}`],
     ["the DACL is null", { owner: USER, dacl: null }, "has no access rules"],
     // A conditional Everyone rule once read as safe behind a regex (CR1 #1).
@@ -81,9 +98,9 @@ describe("windowsWriteProblem", () => {
   it.each([
     ["another account owns it", { ...USERS, owner: OTHER }, false, "is owned by another account"],
     ["another account may delete it", { ...USERS, dacl: [...USERS.dacl!, rule(OTHER, 0x10000)] }, false, `lets ${OTHER} change it`],
-    ["Users may delete what is in it", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-5-32-545", 0x40)] }, false, "lets S-1-5-32-545 change it"],
-    ["Everyone may change its rules", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x40000)] }, false, "lets S-1-1-0 change it"],
-    ["Everyone has full control", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x10000000)] }, false, "lets S-1-1-0 change it"],
+    ["Users may delete what is in it", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-5-32-545", 0x40)] }, false, "lets Users (S-1-5-32-545) change it"],
+    ["Everyone may change its rules", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x40000)] }, false, "lets Everyone (S-1-1-0) change it"],
+    ["Everyone has full control", { ...USERS, dacl: [...USERS.dacl!, rule("S-1-1-0", 0x10000000)] }, false, "lets Everyone (S-1-1-0) change it"],
     ["another account may create folders in the profile", { ...PROFILE, dacl: [...PROFILE.dacl!, rule(OTHER, 0x4)] }, true, `lets ${OTHER} change it`],
     ["the DACL is null", { owner: USER, dacl: null }, false, "has no access rules"],
     ["a rule carries no mask", { ...USERS, dacl: [{ type: "AccessAllowed", sid: OTHER, flags: 0 }] }, false, "can't check"],
@@ -268,14 +285,14 @@ describe.runIf(process.platform === "win32")("private temp folders on Windows", 
   it("refuses a temp folder that lets Users read what Convoy creates in it, and leaves nothing there", async () => {
     const shared = ownTemp(dirs);
     icacls(shared, "/grant", "*S-1-5-32-545:(OI)(CI)(RX)");
-    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to S-1-5-32-545. Set TMP and TEMP");
+    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to Users (S-1-5-32-545). Set TMP and TEMP");
     expect(readdirSync(shared)).toEqual([]);
   }, ACL_TIMEOUT);
 
   it("refuses a temp folder with another account's rule that only children inherit", async () => {
     const shared = ownTemp(dirs);
     icacls(shared, "/grant", "*S-1-1-0:(OI)(CI)(IO)(R)");
-    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to S-1-1-0");
+    await expect(makePrivateTempDir("convoy-test-")).rejects.toThrow("grants access to Everyone (S-1-1-0)");
   }, ACL_TIMEOUT);
 
   it("refuses, creating nothing it keeps, when PowerShell can't run (CR1 #10)", async () => {
@@ -294,4 +311,61 @@ describe.runIf(process.platform === "win32")("private temp folders on Windows", 
     vi.stubEnv("PSModulePath", `${modules};${process.env.PSModulePath ?? ""}`);
     dirs.push(await makePrivateTempDir("convoy-test-"));
   }, ACL_TIMEOUT);
+});
+
+describe("replaceFile", () => {
+  let folder: string, from: string, to: string;
+  beforeEach(() => {
+    folder = mkdtempSync(join(tmpdir(), "cv-replace-"));
+    from = join(folder, "new"); to = join(folder, "record.json");
+    writeFileSync(from, "new"); writeFileSync(to, "old");
+  });
+  afterEach(() => { vi.restoreAllMocks(); renameHook.failures = 0; renameHook.held = false; rmSync(folder, { recursive: true, force: true }); });
+  const fail = (failures: number, code = "EPERM") => Object.assign(renameHook, { failures, code, calls: 0 });
+
+  it.each(["EPERM", "EACCES", "EBUSY"])("on Windows, waits out a program that holds the file (%s)", (code) => {
+    stubPlatform("win32");
+    fail(3, code);
+    replaceFile(from, to);
+    expect(readFileSync(to, "utf8")).toBe("new");
+    expect(renameHook.calls).toBe(4);
+  });
+  it("on Windows, gives up after 1.3 s, or 5.1 s for a file only commands write, and keeps the old file", () => {
+    stubPlatform("win32");
+    let waited = 0;
+    vi.spyOn(Atomics, "wait").mockImplementation((...args: unknown[]) => { waited += args[3] as number; return "timed-out"; });
+    for (const [longest, total] of [[undefined, 1270], [COMMAND_FILE_WAIT, 5110]] as const) {
+      waited = 0; fail(1000);
+      expect(() => replaceFile(from, to, longest)).toThrow("EPERM: rename");
+      expect(waited).toBe(total);
+      expect(readFileSync(to, "utf8")).toBe("old");
+    }
+    // Held for 2.55 s, then released.
+    waited = 0; fail(8);
+    replaceFile(from, to, COMMAND_FILE_WAIT);
+    expect(waited).toBe(2550);
+    expect(readFileSync(to, "utf8")).toBe("new");
+  });
+  it("publishes a file whole, and says why it couldn't even when its copy can't be deleted either", () => {
+    publishFile(to, "newer");
+    expect(readFileSync(to, "utf8")).toBe("newer");
+    expect(readdirSync(folder).sort()).toEqual(["new", "record.json"]);
+    if (process.platform !== "win32") expect(lstatSync(to).mode & 0o777).toBe(0o600);
+    fail(1, "ENOSPC");
+    expect(() => publishFile(to, "lost")).toThrow("ENOSPC");
+    expect(readdirSync(folder).sort()).toEqual(["new", "record.json"]);
+    fail(1, "ENOSPC"); renameHook.held = true;
+    expect(() => publishFile(to, "lost")).toThrow("ENOSPC");
+    expect(readFileSync(to, "utf8")).toBe("newer");
+  });
+  it("fails at once for any other error, and on any other system", () => {
+    stubPlatform("win32");
+    fail(1, "ENOSPC");
+    expect(() => replaceFile(from, to)).toThrow("ENOSPC");
+    expect(renameHook.calls).toBe(1);
+    stubPlatform("linux");
+    fail(1);
+    expect(() => replaceFile(from, to)).toThrow("EPERM");
+    expect(renameHook.calls).toBe(1);
+  });
 });

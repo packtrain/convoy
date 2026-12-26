@@ -1,5 +1,10 @@
 # Project connectors
 
+For planned gateway support, follow [ADR 0024](../adr/0024-connection-routes.md).
+Discovery groups methods by service. Settings list named connections. A gateway
+account alone grants no service access. The reference connector and GitHub
+flows below do not require a gateway.
+
 ## Project settings (V3)
 
 Use the approved OS-3164 `connector-directory` and `connectors/pickers.tsx`

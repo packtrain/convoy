@@ -143,6 +143,28 @@ not a placeholder for the secret.
 
 Show configuration and connection status.
 
+### `convoy acp`
+
+Install coding agents from the [ACP registry](https://agentclientprotocol.com).
+GitHub Copilot (`github-copilot`) is the only agent so far. Convoy installs the
+exact npm version the registry lists under `~/.convoy/acp`, and threads run it
+ahead of the one on `PATH`. npm is required. Restart `convoy connect` after a change,
+or for the Convoy service run `convoy service reload --profile <key> --interrupt`,
+which stops that connection's active runs.
+The web app offers Copilot only while **Agents: GitHub Copilot** is on in the
+Developer settings.
+
+| Command | Purpose |
+|---|---|
+| `acp install <agent>` | Install the version the registry lists |
+| `acp update <agent>` | Replace the installed version with the listed one |
+| `acp remove <agent>` | Remove what Convoy installed; threads and sign-in stay |
+| `acp login <agent>` | Sign in to the agent that threads run |
+| `acp status` | Show the installed version, the listed version and what threads run |
+| `acp refresh` | Read the registry again, then show the status |
+
+All but `login` accept `--json`.
+
 ## Agent bridge
 
 ### `convoy connect`
@@ -335,6 +357,7 @@ both steps.
 | `projects list` | List active projects. `--archived` lists archived ones instead |
 | `projects archive <project>` | Hide a project from the sidebar and project pickers. Disconnects its team environments, which fails threads running there |
 | `projects unarchive <project>` | Show an archived project again. Its Recurring tasks stay paused and its team environments stay disconnected |
+| `projects auto-archive <project>` | Show how long closed tasks wait before they are archived. `--after <days>` or `--after never` changes it |
 | `task-types list` | List task types available in a project |
 | `project-agents list` | List Project agents |
 | `project-agents create` | Create a Project agent |
@@ -376,6 +399,7 @@ both steps.
 | `skills update <skillId>` | Update a Skill |
 | `skills remove <skillId>` | Delete a Skill |
 | `profiles list` | List your CLI profiles in a project, with online state and available runtimes |
+| `profiles rename <profileId> <name>` | Rename one of your CLI profiles |
 | `threads list [<containerId>]` | List CLI threads in a project, or one thread group's members |
 | `threads get <threadId>` | Get a thread, or a thread group's metadata |
 | `threads messages <threadId>` | Read a thread's most recent messages |
@@ -1228,6 +1252,11 @@ path IDs. Supports `--output <text|json>` and `--org <org>`.
 This is the server's view of your machines — `convoy paths` and
 `convoy status` read local config instead.
 
+### `convoy profiles rename <profileId> <name>`
+
+Change the name a machine shows in Convoy. Get the ID from `profiles list`. The
+name survives reconnects. Supports `--output <text|json>`.
+
 ## Threads
 
 Read-only views of CLI threads. A **thread group** is a container row with no
@@ -1287,11 +1316,12 @@ Queues a user message for the thread's next run.
 | `--in <duration>` | Schedule it after a delay: a number and `s`, `m`, `h`, `d` or `w` (`30m`, `7d`) |
 | `--cli-model <model>` | Switch the thread to this model from its next run on. Same values as `threads create`. Not with `--at` or `--in` |
 | `--cli-effort <effort>` | Reasoning effort from the next run on. Not with `--at` or `--in` |
-| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor and Antigravity: `agent`, `default`). Not with `--at` or `--in` |
+| `--cli-mode <mode>` | Mode from the next run on, one of the thread runtime's composer modes (Claude Code: `agent`, `default`, `acceptEdits`, `auto`, `plan`; Codex: `agent`, `default`, `auto`, `plan`; OpenCode: `agent`, `default`, `plan`; Cursor, Antigravity and Copilot: `agent`, `default`). Not with `--at` or `--in` |
+| `--source-thread <threadId>` | For agents: your own thread ID, so the message shows as sent by your thread. With `--at` or `--in` you can send to your own thread, at least 5 minutes ahead. From CLI 0.274.0 |
 
 A scheduled message shows in the thread with its send time until it is sent,
 up to a year ahead.
-Without these three flags the message runs on the thread's last-used model,
+Without the three `--cli-*` flags the message runs on the thread's last-used model,
 effort and mode. A new model without `--cli-effort` runs on the runtime's
 default effort. A value the thread's runtime doesn't offer fails the command
 and queues nothing. Later messages keep the new selection.

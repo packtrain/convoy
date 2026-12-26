@@ -1648,6 +1648,7 @@ describe("cancelProcessing", () => {
       runId: "run-active",
       claimedBySessionId: session._id,
       claimedAt: Date.now(),
+      nextChunkOrder: 1,
       content: [],
     });
     await ctx.cliMessageChunks(activeAssistant._id, chat._id, profile._id, [
@@ -1705,6 +1706,37 @@ describe("cancelProcessing", () => {
       expect(updatedChat?.claimedBySessionId).toBeUndefined();
       expect(await runCtx.db.query("cliThreadClaimLeases").collect()).toEqual([]);
     });
+
+    // The stopped run's own session may still send its last output, briefly (OS-3224).
+    const append = (sessionId: Id<"cliSessions">, data: string, extra: Array<{ type: string; data: string }> = []) =>
+      t.mutation(api.cli.messages.appendRunContent, {
+        messageId: activeAssistant._id, sessionId, chunks: [{ type: "assistant", data }, ...extra], apiKey: apiKeyResult.key,
+      });
+    // A late usage event must not land on the thread, which may already run the next turn.
+    const rateLimit = { type: "rate_limit_event", data: JSON.stringify({
+      type: "rate_limit_event", rate_limit_info: { status: "allowed", rateLimitType: "five_hour", utilization: 0.5, resetsAt: 1000 },
+    }) };
+    await append(session._id, "closing segment", [rateLimit]);
+    expect((await t.run((c) => readThreadStreamMetadata(c.db, chat._id)))?.usageLimits).toBeUndefined();
+    const otherSession = await ctx.cliSession(profile._id, apiKeyResult.id);
+    await expect(append(otherSession._id, "intruder")).rejects.toThrow("Message not claimed by this session");
+    await expect(t.mutation(api.cli.messages.fail, {
+      messageId: activeAssistant._id, sessionId: session._id, errorMessage: "late", apiKey: apiKeyResult.key,
+    })).rejects.toThrow("Message not claimed by this session");
+    await t.run(async (runCtx) => {
+      const stopped = await runCtx.db.get("cliMessages", activeAssistant._id);
+      expect(stopped?.status).toBe("failed");
+      expect(stopped?.errorMessage).toBe("Response stopped by user");
+      const chunks = await runCtx.db.query("cliMessageChunks")
+        .withIndex("by_thread_and_message_and_chunkOrder", (q) => q.eq("threadId", chat._id).eq("messageId", activeAssistant._id))
+        .collect();
+      expect(chunks.map((chunk) => chunk.data)).toContain("closing segment");
+      // Settled: the cursor is on the message, with no live head row.
+      expect(stopped?.nextChunkOrder).toBe(chunks.length);
+      expect(await runCtx.db.query("cliMessageStreamHeads").collect()).toEqual([]);
+    });
+    vi.advanceTimersByTime(60_000);
+    await expect(append(session._id, "too late")).rejects.toThrow("Message not claimed by this session");
   });
 
   test("a stop folds the streaming cursor back onto the assistant (OS-1729)", async () => {

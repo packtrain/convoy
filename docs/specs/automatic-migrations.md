@@ -401,6 +401,11 @@ functions. The mockup is `/playground/backend-behind`.
   never counts as newer.
 - Once the app opens, the gate drops the subscription and never closes the
   app again, so a later error can't unmount open work.
+- Once a browser confirms that `NEXT_PUBLIC_CONVEX_URL` has passed this build's
+  last stop (`APP_STOP`), the gate caches `(APP_STOP, NEXT_PUBLIC_CONVEX_URL)`
+  in `localStorage` so repeat cold loads of the same build skip the blocking
+  round trip (OS-3193). A newer build with a newer stop or a different backend
+  URL misses the cache and runs the check again.
 
 | State | Screen |
 |---|---|

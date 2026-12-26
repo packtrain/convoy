@@ -102,6 +102,16 @@ export function resolveProjectId(args: ResolveProjectIdArgs): string {
   return matches[0]._id;
 }
 
+/**
+ * For commands an org admin may run on a project they are not a member of: `listAccessible`
+ * leaves those out, so an unlisted ID goes to the server to decide. Aliases are 2-5 chars.
+ */
+export function resolveManagedProjectId(projects: AccessibleProjects, projectRef: string, orgRef?: string): string {
+  const id = projectRef.trim();
+  if (id.length > 5 && !projects.some((project: AccessibleProject) => project._id === id)) return id;
+  return resolveProjectId({ projects, projectRef: id, orgRef });
+}
+
 export interface ResolvedProjectContext {
   projects: AccessibleProjects;
   projectId: Id<"projects">;

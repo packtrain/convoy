@@ -67,6 +67,31 @@ describe("normalizeAcpChunk", () => {
     }
   });
 
+  test("maps a standard plan update to the plan snapshot when the agent opts in", () => {
+    const plan = update({
+      sessionUpdate: "plan",
+      entries: [
+        { content: "Fix add()", priority: "high", status: "completed" },
+        { content: "Add a README", priority: "medium", status: "in_progress" },
+        { content: "Add a test", priority: "low", status: "pending" },
+        { content: "  ", status: "pending" },
+        { content: "Odd status", status: "blocked" },
+      ],
+    });
+    expect(normalizeAcpChunk(plan, undefined, { plans: true })).toEqual({
+      kind: "plan-progress",
+      steps: [
+        { text: "Fix add()", status: "completed" },
+        { text: "Add a README", status: "in-progress" },
+        { text: "Add a test", status: "pending" },
+        { text: "Odd status", status: "pending" },
+      ],
+    });
+    // Without the opt-in (Antigravity) and with no usable entries, it stays silent.
+    expect(normalizeAcpChunk(plan).kind).toBe("metadata");
+    expect(normalizeAcpChunk(update({ sessionUpdate: "plan", entries: [] }), undefined, { plans: true }).kind).toBe("metadata");
+  });
+
   test("keeps known updates silent and flags anything else as unknown", () => {
     expect(normalizeAcpChunk(update({ sessionUpdate: "available_commands_update", availableCommands: [] })).kind).toBe("metadata");
     expect(normalizeAcpChunk(update({ sessionUpdate: "brand_new_update" }))).toMatchObject({

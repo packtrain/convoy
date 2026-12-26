@@ -32,6 +32,7 @@ import {
   deriveContainerWatchStatus,
   WATCH_STATUS_RANK,
   deriveThreadStatusProjection,
+  deriveThreadWatchStatus,
   hasUnreadThreadActivity,
   isContainerThread,
   isLiveRun,
@@ -74,7 +75,7 @@ type ThreadAccessField = Exclude<keyof ThreadAccessRow, "threadId">;
 /** The `cliThreads` fields mirrored on `cliThreadAccess`; a Record so a new column can't be missed. */
 const THREAD_ACCESS_FIELDS = Object.keys({
   userId: true, projectId: true, profileId: true, pathId: true, cliType: true, isDeleted: true,
-  sharedAt: true, kind: true, parentThreadId: true, workflowRunId: true,
+  sharedAt: true, kind: true, parentThreadId: true, inlineForkOf: true, workflowRunId: true,
   associatedTaskId: true, attachedPullRequest: true, pullRequestChecks: true, checklistId: true,
 } satisfies Record<ThreadAccessField, true>) as ThreadAccessField[];
 
@@ -216,6 +217,28 @@ export async function paginateProjectThreadsByWatchStatus(
   return query.order("desc").paginate(args.paginationOpts);
 }
 
+/** Most live Inline forks one thread may have; creation enforces it, so one read reaches them all. */
+export const INLINE_FORKS_MAX = 100;
+
+/** A thread's live Inline forks, or the one under `replyId` (docs/specs/cli-thread-fork.md#inline-forks). */
+export async function listInlineForksOf(ctx: Ctx, threadId: Id<"cliThreads">, replyId?: Id<"cliMessages">): Promise<Doc<"cliThreads">[]> {
+  return ctx.db
+    .query("cliThreads")
+    .withIndex("by_inlineForkOf_deleted_reply", (q) => {
+      const live = q.eq("inlineForkOf", threadId).eq("isDeleted", false);
+      return replyId ? live.eq("forkedFrom.reply.messageId", replyId) : live;
+    })
+    .take(INLINE_FORKS_MAX);
+}
+
+export async function hasInlineForks(ctx: Ctx, threadId: Id<"cliThreads">): Promise<boolean> {
+  const fork = await ctx.db
+    .query("cliThreads")
+    .withIndex("by_inlineForkOf_deleted_reply", (q) => q.eq("inlineForkOf", threadId).eq("isDeleted", false))
+    .first();
+  return fork !== null;
+}
+
 /**
  * A user's non-deleted threads associated with a task, newest activity first.
  * Bounded by `TASK_THREADS_MAX`: no caller paginates and nothing caps threads per
@@ -227,8 +250,8 @@ export async function listThreadsByAssociatedTask(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_user_project_task_deleted_lastActivity", (q) =>
-      q.eq("userId", args.userId).eq("projectId", args.projectId).eq("associatedTaskId", args.taskId).eq("isDeleted", false)
+    .withIndex("by_user_project_task_deleted_inline_lastActivity", (q) =>
+      q.eq("userId", args.userId).eq("projectId", args.projectId).eq("associatedTaskId", args.taskId).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -241,8 +264,8 @@ export async function listThreadsByAttachedPullRequest(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_project_attachedPullRequestRef_deleted_lastActivity", (q) =>
-      q.eq("projectId", args.projectId).eq("attachedPullRequest.ref", args.ref).eq("isDeleted", false)
+    .withIndex("by_project_attachedPullRequestRef_deleted_inline_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedPullRequest.ref", args.ref).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -255,8 +278,8 @@ export async function listThreadsByAttachedIssue(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_project_attachedIssueRef_deleted_lastActivity", (q) =>
-      q.eq("projectId", args.projectId).eq("attachedIssue.ref", args.ref).eq("isDeleted", false)
+    .withIndex("by_project_attachedIssueRef_deleted_inline_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedIssue.ref", args.ref).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -269,8 +292,8 @@ export async function listThreadsByAttachedArtifact(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_project_attachedArtifactId_deleted_lastActivity", (q) =>
-      q.eq("projectId", args.projectId).eq("attachedArtifactId", args.artifactId).eq("isDeleted", false)
+    .withIndex("by_project_attachedArtifactId_deleted_inline_lastActivity", (q) =>
+      q.eq("projectId", args.projectId).eq("attachedArtifactId", args.artifactId).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(TASK_THREADS_MAX);
@@ -307,8 +330,8 @@ export async function listUserThreadsByProcessingState(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_user_processing_deleted_lastActivity", (q) =>
-      q.eq("userId", args.userId).eq("processingState", args.processingState).eq("isDeleted", false)
+    .withIndex("by_user_processing_deleted_inline_lastActivity", (q) =>
+      q.eq("userId", args.userId).eq("processingState", args.processingState).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(args.limit);
@@ -325,8 +348,8 @@ export async function listUserThreadsWithPendingMessages(
 ): Promise<Doc<"cliThreads">[]> {
   return ctx.db
     .query("cliThreads")
-    .withIndex("by_user_pending_deleted_lastActivity", (q) =>
-      q.eq("userId", args.userId).eq("hasPendingUserMessages", true).eq("isDeleted", false)
+    .withIndex("by_user_pending_deleted_inline_lastActivity", (q) =>
+      q.eq("userId", args.userId).eq("hasPendingUserMessages", true).eq("isDeleted", false).eq("inlineForkOf", undefined)
     )
     .order("desc")
     .take(args.limit);
@@ -490,16 +513,19 @@ type ChildContribution = {
   needsAttention: boolean;
   /** Running on a live turn, as opposed to only on its watched PR's checks. */
   liveRun: boolean;
+  /** It watches its pull request. */
+  watched: boolean;
   lastActivityAt: number;
 };
 
 function childContribution(thread: Doc<"cliThreads">): ChildContribution {
-  const bucket = deriveThreadStatusProjection(thread).watchTowerStatus;
+  const bucket = deriveThreadWatchStatus(thread);
   return {
     bucket,
     isUnread: hasUnreadThreadActivity(thread),
     needsAttention: requiresThreadAttention(thread),
     liveRun: bucket === "running" && isLiveRun(thread),
+    watched: thread.pullRequestWatched === true,
     lastActivityAt: thread.lastActivityAt,
   };
 }
@@ -551,6 +577,7 @@ function classifyContainerImpact(
     (before.isUnread && !after.isUnread) ||
     (before.needsAttention && !after.needsAttention) ||
     (before.liveRun && !after.liveRun) ||
+    (before.watched && !after.watched) ||
     WATCH_STATUS_RANK[after.bucket] < WATCH_STATUS_RANK[before.bucket]
   ) {
     return { tier: "recompute" };
@@ -576,6 +603,9 @@ function classifyContainerImpact(
   }
   if (after.needsAttention && container.hasAttentionChildren !== true) {
     patch.hasAttentionChildren = true;
+  }
+  if (after.watched && container.pullRequestWatched !== true) {
+    patch.pullRequestWatched = true;
   }
   if (after.liveRun && container.pullRequestChecksRunning === true) {
     patch.pullRequestChecksRunning = undefined;
@@ -705,6 +735,7 @@ async function syncContainerDenorms(ctx: MutationCtx, parentThreadId: Id<"cliThr
     next.childWatchStatus === container.childWatchStatus &&
     next.aggregateStatus === container.aggregateStatus &&
     next.pullRequestChecksRunning === container.pullRequestChecksRunning &&
+    next.pullRequestWatched === container.pullRequestWatched &&
     next.hasUnreadChildren === container.hasUnreadChildren &&
     next.hasAttentionChildren === container.hasAttentionChildren &&
     next.originBranch === container.originBranch &&
@@ -765,6 +796,8 @@ export type ThreadInsert = {
   lastUsedCliSelection?: CliMessageSelection;
   /** Container this thread is born into as a group child (OS-1474). */
   parentThreadId?: Id<"cliThreads">;
+  /** The thread whose reply this Inline fork shows under (OS-3069). Set only here at creation. */
+  inlineForkOf?: Id<"cliThreads">;
   /** Born before its first message (OS-1920): opens `completed`, nothing for the CLI to claim yet. */
   awaitsFirstMessage?: true;
   /**
@@ -808,9 +841,11 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
       readAt: now,
       attentionAcknowledgedAt: undefined,
       lastActivityAt: now,
+      inlineForkOf: thread.inlineForkOf,
     }),
     hasPendingUserMessages: !thread.awaitsFirstMessage,
     parentThreadId: thread.parentThreadId,
+    inlineForkOf: thread.inlineForkOf,
     spawnedByThreadId: thread.spawnedByThreadId,
     subscribers: thread.subscribers,
     forkedFrom: thread.forkedFrom,
@@ -824,7 +859,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     pullRequestChecks: thread.pullRequestChecks,
     pullRequestGuide: thread.pullRequestGuide,
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
-    isBackground: thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
+    isBackground: thread.inlineForkOf ? "inlineFork" : thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
     automationId: thread.automationId,
     automationRounds: thread.automationRounds,
     recurrenceId: thread.recurrenceId,
@@ -872,7 +907,7 @@ async function foldInsertedChildIntoContainer(
     return;
   }
   // A contribution that holds nothing, so classify can only escalate or no-op.
-  const nothing: ChildContribution = { bucket: "done", isUnread: false, needsAttention: false, liveRun: false, lastActivityAt: 0 };
+  const nothing: ChildContribution = { bucket: "done", isUnread: false, needsAttention: false, liveRun: false, watched: false, lastActivityAt: 0 };
   const impact = classifyContainerImpact(container, nothing, childContribution(child), false);
   if (impact.tier === "recompute") {
     await syncContainerDenorms(ctx, parentThreadId);
@@ -889,6 +924,7 @@ function containerChildFields(container: Doc<"cliThreads">, children: Doc<"cliTh
     childCount: children.length,
     hasUnreadChildren: children.some(hasUnreadThreadActivity),
     hasAttentionChildren: children.some(requiresThreadAttention),
+    pullRequestWatched: children.some((child) => child.pullRequestWatched) ? (true as const) : undefined,
     // Keep activity monotonic when the newest child is deleted.
     lastActivityAt: Math.max(container.lastActivityAt, ...children.map((child) => child.lastActivityAt)),
   };
@@ -1239,6 +1275,8 @@ type ThreadStreamingEndPatch = {
   preserveProposedPlan?: boolean;
   status: Doc<"cliThreads">["status"];
   hasPendingUserMessages: boolean;
+  /** Set by the fail path: hold the messages queued behind the failed run (OS-3288). */
+  queueHeldAt?: number;
   processingState: Doc<"cliThreads">["processingState"];
   lastActivityAt: number;
   // Cumulative diff totals (OS-1252); the complete path passes them pre-summed.
@@ -1401,10 +1439,11 @@ export async function setThreadAttachedIssue(ctx: MutationCtx, threadId: Id<"cli
   await syncAgentThreadWorkById(ctx, threadId);
 }
 
-/** Whether the watched PR's checks still run; writes only a flip, since every thread list reads this row. */
-export async function setThreadPullRequestChecksRunning(ctx: MutationCtx, thread: Doc<"cliThreads">, running: boolean): Promise<void> {
-  if ((thread.pullRequestChecksRunning === true) === running) return;
-  await patchThreadWithStatusProjection(ctx, thread._id, { pullRequestChecksRunning: running ? true : undefined });
+/** The thread's Pull request watch, null once it has none; writes only a flip, since every thread list reads this row. */
+export async function setThreadPullRequestWatch(ctx: MutationCtx, thread: Doc<"cliThreads">, watch: { checksRunning: boolean } | null): Promise<void> {
+  const next = { pullRequestWatched: watch ? (true as const) : undefined, pullRequestChecksRunning: watch?.checksRunning ? (true as const) : undefined };
+  if (thread.pullRequestWatched === next.pullRequestWatched && thread.pullRequestChecksRunning === next.pullRequestChecksRunning) return;
+  await patchThreadWithStatusProjection(ctx, thread._id, next);
 }
 
 /** Set or clear a task-less thread's own Checklist (OS-2293). */
@@ -1595,6 +1634,7 @@ async function patchThreadDone(
       readAt: patch.now,
       // Done ends the watch below, so its checks no longer hold the thread in Running.
       pullRequestChecksRunning: undefined,
+      pullRequestWatched: undefined,
       ...(patch.acknowledgeAttention ? { attentionAcknowledgedAt: patch.now } : {}),
     },
     opts
@@ -1606,13 +1646,15 @@ async function patchThreadDone(
 /**
  * Explicitly mark a thread done (OS-1382). Done implies reviewed, so it also
  * stamps `readAt`. On a container, children are only marked read; their done
- * marks stay their own (docs/specs/thread-groups.md).
+ * marks stay their own (docs/specs/thread-groups.md). An Inline fork has no
+ * Done, and the read stamp would hide an answer its owner hasn't opened.
  */
 export async function markThreadDone(
   ctx: MutationCtx,
   threadId: Id<"cliThreads">,
   patch: { now: number; acknowledgeAttention: boolean }
 ): Promise<void> {
+  if ((await getThreadById(ctx, threadId))?.inlineForkOf) return;
   const isContainer = await cascadeToChildren(ctx, threadId, async (child) => {
     const acknowledgeAttention = patch.acknowledgeAttention && requiresThreadAttention(child);
     if (threadNeedsReadPatch(child, acknowledgeAttention)) {
@@ -1786,6 +1828,6 @@ export async function unshareThread(ctx: MutationCtx, threadId: Id<"cliThreads">
 /** Execution threads include group children, but never the container itself. */
 export async function paginateServiceThreads(ctx: Ctx, userId: Id<"users">, projectId: Id<"projects">, opts: { cursor: string | null; numItems: number }) {
   return ctx.db.query("cliThreads")
-    .withIndex("by_userId_projectId_isDeleted_kind_lastActivityAt", q => q.eq("userId", userId).eq("projectId", projectId).eq("isDeleted", false).eq("kind", undefined))
+    .withIndex("by_userId_projectId_isDeleted_kind_inline_lastActivityAt", q => q.eq("userId", userId).eq("projectId", projectId).eq("isDeleted", false).eq("kind", undefined).eq("inlineForkOf", undefined))
     .order("desc").paginate(opts);
 }

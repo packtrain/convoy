@@ -124,6 +124,7 @@ export const invitationRoleValidator = v.union(v.literal(InvitationRole.ADMIN), 
 // API Key list item (excludes sensitive keyHash)
 // CLI Types - supported coding CLIs
 export { cliTypeValidator };
+export const memoryPressureValidator = v.union(v.literal("warning"), v.literal("critical"));
 export { DEFAULT_FALLBACK_CLI_TYPE } from "../../cli/lib/runtimes/contracts";
 export { getSupportedCliTypes, isCliType, isSupportedCliEffort, isSupportedCliModel } from "../../cli/lib/runtimes/registry";
 export type CliType = RuntimeCliType;
@@ -732,6 +733,7 @@ export type CliThreadLastUsedCli = Infer<typeof cliThreadLastUsedCliValidator>;
 export const cliThreadContextWindowValidator = v.object({
   usedTokens: v.number(),
   maxTokens: v.number(),
+  compacted: v.optional(v.literal(true)),
 });
 export type CliThreadContextWindow = Infer<typeof cliThreadContextWindowValidator>;
 export const cliThreadUsageLimitValidator = v.object({
@@ -983,6 +985,8 @@ export const cliNormalizedEventValidator = v.union(
     inputTokens: v.optional(v.number()),
     cachedInputTokens: v.optional(v.number()),
     outputTokens: v.optional(v.number()),
+    // Compacted since the last report; the new size is unknown (Antigravity).
+    compacted: v.optional(v.literal(true)),
   }),
   v.object({
     kind: v.literal("context-compaction"),
@@ -1382,7 +1386,8 @@ export function toEnvironmentLoadReport(value: unknown, isProject: (id: string) 
 }
 
 // First-use setup on an environment (cli-user-environments.md#first-use-in-a-project). OS-2299 adds clone.
-export const setupSourceValidator = v.union(v.literal("empty"), v.literal("clone"));
+/** `managed`: the machine picks the folder and profile key itself (docs/specs/cli-user-environments.md#managed-setup). */
+export const setupSourceValidator = v.union(v.literal("empty"), v.literal("clone"), v.literal("managed"));
 export const setupRequestStatusValidator = v.union(v.literal("pending"), v.literal("failed"));
 export type SetupRequestStatus = Infer<typeof setupRequestStatusValidator>;
 

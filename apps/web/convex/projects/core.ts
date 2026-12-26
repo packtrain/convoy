@@ -2,6 +2,7 @@ import { type MutationCtx, mutation, query } from "../_generated/server";
 import { listAutomationsByProject, patchAutomation, pauseByHand } from "../automations/lib/automationsRepo";
 import { internal } from "../_generated/api";
 import { listActiveEnvironmentsByOrganization } from "../cli/lib/environmentsRepo";
+import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { deleteConnection, listConnections, purgeAuditBatch } from "../integrations/lib/connectorConnectionsRepo";
 import { v } from "convex/values";
 import type { Id, Doc } from "../_generated/dataModel";
@@ -42,6 +43,7 @@ import {
   orgManagedProjectValidator,
   projectNavRowValidator,
   projectValidator,
+  projectWithRoleValidator,
   toOrgManagedProject,
   type ProjectNavRow,
 } from "./lib/validators";
@@ -66,7 +68,11 @@ import { listRecurrencesByProject, patchRecurrence } from "../tasks/recurrences/
 import { patchTask } from "../tasks/lib/tasksRepo";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { listMembershipsForUser as listOrgMembershipsForUser } from "../organizations/lib/membersRepo";
-import { getActiveOrganizationById, getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
+import {
+  getActiveOrganizationById,
+  getActiveOrganizationBySlug,
+  getActiveOrganizationsByIds,
+} from "../organizations/lib/organizationsRepo";
 import { errors } from "./errors";
 
 type ProjectNameSortable = {
@@ -107,6 +113,11 @@ function compareProjectsByName(a: ProjectNameSortable, b: ProjectNameSortable): 
 // Alias validation regex: uppercase + numbers, starts with letter, 2-5 chars
 const ALIAS_REGEX = /^[A-Z][A-Z0-9]{1,4}$/;
 
+function validateAutoArchiveDays(days: number): number {
+  ensure(Number.isSafeInteger(days) && days > 0).isTrue(errors.AUTO_ARCHIVE_DAYS_INVALID);
+  return days;
+}
+
 function validateProjectColor(color: string): string {
   ensure(PROJECT_COLOR_PALETTE.some((supported) => supported === color)).isTrue(errors.PROJECT_COLOR_INVALID);
   return color;
@@ -144,15 +155,21 @@ export const listByOrganization = query({
     // List, so nav rows carry that List's own default-view override (OS-1566).
     return Promise.all(
       accessibleProjects.sort(compareProjectsByName).map(async (project): Promise<ProjectNavRow> => {
-        const defaultList = project.defaultListId
-          ? await getTaskListById(ctx, project.defaultListId)
-          : null;
+        const [defaultList, links] = await Promise.all([
+          project.defaultListId ? getTaskListById(ctx, project.defaultListId) : null,
+          listActiveRepositoryLinksForProject(ctx, project._id, 1),
+        ]);
+        const row = {
+          ...project,
+          hasActiveRepository: links.length > 0,
+          defaultList: defaultList ? { ref: defaultList.ref, name: defaultList.name, color: defaultList.color } : undefined,
+        };
         if (!defaultList?.defaultViewMode) {
-          return project;
+          return row;
         }
 
         return {
-          ...project,
+          ...row,
           defaultListView: {
             defaultViewMode: defaultList.defaultViewMode,
             ...(defaultList.defaultListGroupBy === undefined ? {} : { defaultListGroupBy: defaultList.defaultListGroupBy }),
@@ -311,6 +328,7 @@ export const create = mutation({
 
 export const update = mutation({
   args: {
+    apiKey: v.optional(v.string()),
     id: v.id("projects"),
     name: v.optional(v.string()),
     description: v.optional(v.string()),
@@ -325,13 +343,15 @@ export const update = mutation({
     showArtifactsCount: v.optional(v.boolean()),
     publishPullRequestChecks: v.optional(v.boolean()),
     showIssues: v.optional(v.boolean()),
+    // null means never.
+    autoArchiveDays: v.optional(v.union(v.number(), v.null())),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
 
     // Project-admin, or an org admin managing the project from org settings.
-    await requireProjectAdministration(ctx, user._id, args.id, ProjectPermission.PROJECT_UPDATE);
+    await requireProjectAdministration(ctx, principal, args.id, ProjectPermission.PROJECT_UPDATE);
 
     // Only provided fields end up in the patch (updatedAt is stamped by the repo)
     const patch = buildPatch<ProjectUpdatePatch>({
@@ -351,6 +371,7 @@ export const update = mutation({
       showArtifactsCount: args.showArtifactsCount,
       publishPullRequestChecks: args.publishPullRequestChecks,
       showIssues: args.showIssues,
+      autoArchiveDays: clearable(args.autoArchiveDays, validateAutoArchiveDays),
     });
 
     await updateProject(ctx, args.id, patch);
@@ -361,11 +382,12 @@ export const update = mutation({
 
 export const getByAlias = query({
   args: {
-    organizationId: v.id("organizations"),
+    organizationId: v.optional(v.id("organizations")),
+    organizationSlug: v.optional(v.string()),
     alias: v.string(),
     apiKey: v.optional(v.string()),
   },
-  returns: v.union(projectValidator, v.null()),
+  returns: v.union(projectWithRoleValidator, v.null()),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey, AGENT);
     if (!auth) {
@@ -373,7 +395,19 @@ export const getByAlias = query({
     }
     const { principal } = auth;
 
-    const project = await getActiveProjectByAlias(ctx, args.organizationId, args.alias.toUpperCase());
+    let organizationId = args.organizationId;
+    if (!organizationId && args.organizationSlug) {
+      const organization = await getActiveOrganizationBySlug(ctx, args.organizationSlug);
+      if (!organization) {
+        return null;
+      }
+      organizationId = organization._id;
+    }
+    if (!organizationId) {
+      return null;
+    }
+
+    const project = await getActiveProjectByAlias(ctx, organizationId, args.alias.toUpperCase());
     if (!project) {
       return null;
     }
@@ -383,7 +417,10 @@ export const getByAlias = query({
       return null;
     }
 
-    return access.project;
+    return {
+      ...access.project,
+      myRole: access.projectMembership?.role ?? null,
+    };
   },
 });
 

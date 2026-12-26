@@ -20,6 +20,7 @@ describe("agentPromptDelivery", () => {
     expect(getAgentPromptDelivery("opencode")).toBe("first-message");
     expect(getAgentPromptDelivery("cursor")).toBe("first-message");
     expect(getAgentPromptDelivery("antigravity")).toBe("system-append");
+    expect(getAgentPromptDelivery("github-copilot")).toBe("first-message");
   });
 
   it("returns undefined for unknown cli types", () => {
@@ -29,7 +30,7 @@ describe("agentPromptDelivery", () => {
 
 describe("sandbox support (OS-1242)", () => {
   it("fails runs fast on runtimes without OS sandbox support", async () => {
-    for (const cliType of ["cursor", "opencode", "antigravity"]) {
+    for (const cliType of ["cursor", "opencode", "antigravity", "github-copilot"]) {
       const runner = createRunnerForCliType(cliType, {
         sandbox: { writableRoots: ["/repos/a"] },
       });
@@ -146,11 +147,15 @@ describe("a team workspace's MCP configs (OS-2686)", () => {
     expect(performance.now() - started).toBeLessThan(10_000);
   });
 
-  it("refuses a config it can't read, and walks from the folder's real path (CR round 1 #4)", async () => {
-    const { root, home, worktree } = tree();
+  it("refuses a config it can't read (CR round 1 #4)", async () => {
+    const { home, worktree } = tree();
     fs.mkdirSync(path.join(worktree, ".mcp.json"));
     expect(await findConvoyKeyInMcpConfigs(worktree, home)).toEqual({ file: path.join(worktree, ".mcp.json"), unreadable: "EISDIR" });
-    fs.rmdirSync(path.join(worktree, ".mcp.json"));
+  });
+
+  // Windows refuses to follow a junction a standard user made, and a symlink needs Developer Mode.
+  it.skipIf(process.platform === "win32")("walks from the folder's real path (CR round 1 #4)", async () => {
+    const { root, home, worktree } = tree();
     const real = path.join(root, "elsewhere", "repo");
     fs.mkdirSync(real, { recursive: true });
     write(path.join(root, "elsewhere", ".mcp.json"), JSON.stringify({ mcpServers: { c: { url: "sk_user_xAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" } } }));

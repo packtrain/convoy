@@ -3,7 +3,8 @@
 OS-2927. A new owner names their organization and first project at
 `/onboarding`. Then they either open the empty Inbox or connect a machine and
 ask a coding agent to plan three starter tasks. The project works without a
-CLI or an agent; both later steps are optional.
+CLI or an agent; both later steps are optional. Setup continues inside the
+project through [Getting started](getting-started.md).
 
 Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
 `lib/onboarding/` (prompt text, target and agent lists),
@@ -11,6 +12,7 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
 
 ## Who sees it
 
+- [Desktop enrollment](desktop-onboarding.md#sign-in) calls `users.core.store` at the callback and creates a workspace only after folder confirmation.
 - `users.core.onboard` creates the starter organization, owner membership,
   project, project-admin membership and Inbox, and sets
   `users.setupProjectId` to the project. Setup is open while that field is

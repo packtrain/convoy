@@ -48,6 +48,7 @@ import {
 } from "@/lib/threads/cli-favorite-combos";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import { formatKeyUsageLimit } from "@/lib/cli-stream-ui";
 import { findKeyUsageLimit } from "@/convex/cli/lib/keyUsageLimits";
 import type { CliKeyUsageLimit } from "@/convex/lib/contracts/validators";
@@ -215,6 +216,9 @@ export function CliTypeSelector({
 
   const isAllowedCliType = (slug: CliTypeSlug) =>
     !allowedCliTypes || allowedCliTypes.includes(slug);
+  // A runtime behind a Developer setting is left out of the list, not shown disabled.
+  const devSettings = useDevSettings();
+  const isOffered = (slug: CliTypeSlug) => isCliSelectable(slug, devSettings);
   // An older CLI leaves a runtime it doesn't know pending forever; an empty list means unknown.
   const isAdvertised = (slug: CliTypeSlug) =>
     !availableClis?.length || availableClis.some((cli) => cli.type === slug);
@@ -707,7 +711,7 @@ export function CliTypeSelector({
   const visibleFavorites = (favoriteCombos ?? [])
     .filter(
       (combo) =>
-        isAllowedCliType(combo.cliType) && isCliSelectable(combo.cliType),
+        isAllowedCliType(combo.cliType) && isOffered(combo.cliType),
     )
     .sort(
       (a, b) =>
@@ -807,8 +811,8 @@ export function CliTypeSelector({
       {leadingItems}
       {opensUpwards ? null : favoritesSection}
       {isLockedToCurrent
-        ? renderRuntimeOptions(scopeCliType, disabled || !isCliSelectable(scopeCliType))
-        : CLI_TYPE_SELECTOR_ORDER.map((slug) => {
+        ? renderRuntimeOptions(scopeCliType, disabled || !isOffered(scopeCliType))
+        : CLI_TYPE_SELECTOR_ORDER.filter(isOffered).map((slug) => {
             const name = CLI_TYPE_MAP[slug];
             const modelOptions = getCliModelOptions(slug, availableClis);
             const effortOptions = getCliEffortOptions(slug, {
@@ -816,7 +820,7 @@ export function CliTypeSelector({
               availableClis,
             });
             const isLocked = !isAllowedCliType(slug);
-            const isDisabled = !isCliSelectable(slug) || isLocked || !isAdvertised(slug);
+            const isDisabled = isLocked || !isAdvertised(slug);
             const signedOut = getCliLoginCommand(getAvailableCli(availableClis, slug)) !== undefined;
             const row = (
               <div className="flex w-full items-center justify-between gap-2">
@@ -899,9 +903,10 @@ export function CliTypeSelector({
               {triggerLabel}
               {triggerSignedOut ? <span className="sr-only"> (not logged in)</span> : null}
               {triggerEffortLabel ? (
-                <span className="ml-1 text-muted-foreground">
-                  {triggerEffortLabel}
-                </span>
+                <>
+                  {" "}
+                  <span className="text-muted-foreground">{triggerEffortLabel}</span>
+                </>
               ) : null}
             </span>
           )}

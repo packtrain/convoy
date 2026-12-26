@@ -170,6 +170,21 @@ describe("AutomationSettingsPage", () => {
   });
 
   // Closest: the rename test above, which edits a saved row; none renders New, whose fields all start empty.
+  // The blank New test needs an empty name. Templates open populated, unsaved rules.
+  test.each([
+    ["pr-guide", "Write a PR Guide", "When a pull request opens, generate a PR Guide."],
+    ["issue-task", "Issue to task", "When an issue opens, create a task."],
+    ["debug-checks", "Debug failures", "When checks fail on a branch, start a thread."],
+    ["plan-tasks", "Plan new tasks", "When a task is created, start a thread."],
+  ])("%s opens an editable draft", (template, name, rule) => {
+    live.automation = null;
+    render(<AutomationSettingsPage mode="create" template={template} />);
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(name);
+    expect(screen.getByText(rule)).toBeTruthy();
+    if (template === "plan-tasks") expect(screen.getByTestId("composer-prompt").textContent).toContain("plan");
+    expect(createMock).not.toHaveBeenCalled();
+  });
+
   test("a new automation shows no errors until Create, which names what is missing and sends nothing", async () => {
     live.automation = null;
     render(<AutomationSettingsPage mode="create" />);

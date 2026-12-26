@@ -696,6 +696,10 @@ describe("cli worktrees", () => {
     test("picks done and idle worktrees, never a busy one, and under disk pressure every one unused for an hour", async () => {
       const s = await setupCleanup();
       const done = await worktreeWithThread(s, "feat/done", { doneAt: Date.now() - 2 * DAY, isMarkedDone: true, lastActivityAt: Date.now() - 2 * DAY });
+      // An inline fork under a done thread doesn't hold its worktree.
+      const fork = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, {
+        pathId: done.entry.id, path: done.entry.path, git: done.thread.git, inlineForkOf: done.thread._id, lastActivityAt: Date.now() - 2 * DAY,
+      });
       const idle = await worktreeWithThread(s, "feat/idle", { lastActivityAt: Date.now() - 8 * DAY });
       const recent = await worktreeWithThread(s, "feat/recent", { lastActivityAt: Date.now() - DAY });
       const older = await worktreeWithThread(s, "feat/older", { lastActivityAt: Date.now() - 3 * DAY });
@@ -704,7 +708,7 @@ describe("cli worktrees", () => {
       await worktreeWithThread(s, "feat/running", { lastActivityAt: Date.now() - 9 * DAY, claimedBySessionId: s.session._id, claimLeaseExpiresAt: Date.now() + 60_000 });
 
       expect((await plan(s)).worktrees).toEqual([
-        { pathId: done.entry.id, path: done.entry.path, parentPath: s.repoPath.path, branch: "feat/done", threadIds: [done.thread._id], reason: "done" },
+        { pathId: done.entry.id, path: done.entry.path, parentPath: s.repoPath.path, branch: "feat/done", threadIds: [done.thread._id, fork._id], reason: "done" },
         expect.objectContaining({ pathId: idle.entry.id, reason: "idle" }),
       ]);
       expect((await plan(s, 10)).worktrees.map((worktree) => [worktree.pathId, worktree.reason])).toEqual([

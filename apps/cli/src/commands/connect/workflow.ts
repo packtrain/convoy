@@ -80,6 +80,8 @@ interface RunConnectConfig {
   /** Set on retries so the update prompt shows once per process. */
   updateOffered?: boolean;
   shutdownSignal?: AbortSignal;
+  drainSignal?: AbortSignal;
+  onDrained?: () => void;
   streamFile?: string;
   streamDelayMs?: number;
   concurrency?: number;
@@ -514,6 +516,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
 
   try {
     const runner = await createAgentRunner({
+      drainSignal: config.drainSignal, onDrained: config.onDrained,
       convexUrl: config.convexUrl,
       apiKey: config.apiKey,
       projectId: config.projectId,

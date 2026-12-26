@@ -263,15 +263,15 @@ export function SkillsSection({
     >
       {!hasSkills ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={Sparkles}
           title="No skills yet"
-          description="Create reusable, multi-file instruction bundles for your agents."
-          actionClassName="flex flex-wrap justify-center gap-2"
+          description="A skill gives agents instructions and files for a task."
           action={
             canManage ? (
               <>
-                <Button variant="secondary" asChild>
+                <Button asChild>
                   <AppLink href={newSkillHref}>
                     <Plus className="size-4" />
                     Create skill

@@ -17,6 +17,7 @@ interface SendThreadMessageOptions extends OutputOptions {
   cliModel?: string;
   cliEffort?: string;
   cliMode?: string;
+  sourceThread?: string;
 }
 
 export const sendThreadMessageCommand = addGlobalOptions(
@@ -32,6 +33,7 @@ export const sendThreadMessageCommand = addGlobalOptions(
       .option("--cli-model <model>", "Switch the thread to this model from its next run on")
       .option("--cli-effort <effort>", "Reasoning effort from the next run on")
       .option("--cli-mode <mode>", "Mode from the next run on, e.g. plan; one the thread's runtime offers")
+      .option("--source-thread <threadId>", "The thread this message comes from, so the recipient shows it as the sender")
   )
 ).action(async (threadId: string, positional: string | undefined, options: SendThreadMessageOptions, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client }) => {
@@ -51,6 +53,9 @@ export const sendThreadMessageCommand = addGlobalOptions(
     }
 
     const parsedThreadId = parseId<"cliThreads">(threadId, "threadId");
+    const sender = options.sourceThread === undefined
+      ? {}
+      : { sentBy: { kind: "thread" as const, threadId: parseId<"cliThreads">(options.sourceThread, "sourceThread") } };
     const sendAt = parseSendAt(options.at, options.in, Date.now());
     // Omitted fields inherit the thread's last-used selection (OS-1894).
     const selection = {
@@ -70,6 +75,7 @@ export const sendThreadMessageCommand = addGlobalOptions(
         threadId: parsedThreadId,
         content,
         sendAt,
+        ...sender,
       });
       printOutput(outputMode, { threadId: parsedThreadId, scheduledMessageId, sendAt: new Date(sendAt).toISOString() }, (value) => {
         console.log(chalk.green("✓") + ` Message scheduled for ${new Date(sendAt).toLocaleString()}`);
@@ -85,6 +91,7 @@ export const sendThreadMessageCommand = addGlobalOptions(
       client.mutation(api.cli.messages.send, {
         threadId: parsedThreadId,
         content,
+        ...sender,
         // Strict: fails on a value the runtime would drop, so what was asked is what runs.
         ...(hasSelection ? { ...selection, strictSelection: true } : {}),
         ...(attachments.length === 0 ? {} : { attachments }),

@@ -1,3 +1,4 @@
+vi.mock("node:fs", async original => { const fs = await original<typeof import("node:fs")>(); return { ...fs, readFileSync: vi.fn(fs.readFileSync) }; });
 import { spawnSync } from "node:child_process";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { checkForNewerVersion, getCliVersion } from "./version.js";
@@ -55,4 +56,12 @@ describe("checkForNewerVersion", () => {
     const child = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", script], { encoding: "utf-8" });
     expect({ status: child.status, stdout: child.stdout.trim() }).toEqual({ status: 0, stdout: "null" });
   });
+});
+
+// Unlike the registry checks, this changes the local package after startup.
+it("keeps the running version across an npm replacement", async () => {
+  const version = getCliVersion();
+  const fs = await import("node:fs");
+  const read = vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify({ name: "@useconvoy/cli", version: "999.0.0" }));
+  try { expect(getCliVersion()).toBe(version); } finally { read.mockReset(); }
 });

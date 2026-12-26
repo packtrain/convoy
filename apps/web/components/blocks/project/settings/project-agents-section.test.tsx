@@ -8,7 +8,6 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { ProjectAgentsSection } from "./project-agents-section";
 import type { OrganizationAgentListItem, ProjectAgentListItem } from "@/components/blocks/agents/agent-list-utils";
 import { ProjectAgentRow } from "./project-agent-list";
-import { expectEmptyState, expectVerticallyCentered } from "@/test-utils/empty-state";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const useMutationMock = vi.hoisted(() => vi.fn());
@@ -270,12 +269,8 @@ describe("ProjectAgentsSection", () => {
 
     renderSection(true);
 
-    const section = screen.getByTestId("project-agents-section");
-    const empty = expectEmptyState("Import organization agents", {
-      boundary: section,
-      action: { role: "button", name: "Import" },
-    });
-    expectVerticallyCentered(empty, section);
+    const empty = screen.getByRole("region", { name: "No project agents yet" });
+    expect(within(empty).getByRole("heading", { name: "Or import from your organization" })).toBeDefined();
     expect(within(empty).getByRole("checkbox", { name: "Select Template Reviewer" })).toBeDefined();
     expect(within(empty).getByRole("button", { name: "New agent" })).toBeDefined();
     expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
@@ -300,7 +295,7 @@ describe("ProjectAgentsSection", () => {
     });
   });
 
-  test("with no organization templates, the empty state is a plain Empty with the New agent action", () => {
+  test("with no organization templates, the empty state offers only the create actions", () => {
     mockQueries({
       projectAgents: [],
       orgAgents: [],
@@ -308,16 +303,11 @@ describe("ProjectAgentsSection", () => {
 
     renderSection(true);
 
-    const section = screen.getByTestId("project-agents-section");
-    const empty = expectEmptyState("No project agents yet", {
-      boundary: section,
-      action: { role: "button", name: "New agent" },
-    });
-    expectVerticallyCentered(empty, section);
+    const empty = screen.getByRole("region", { name: "No project agents yet" });
     expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Create agent" })).toBeNull();
     expect(screen.queryByRole("searchbox", { name: "Search project agents" })).toBeNull();
-    expect(screen.queryByText("Import organization agents")).toBeNull();
+    expect(screen.queryByText("Or import from your organization")).toBeNull();
 
     fireEvent.click(within(empty).getByRole("button", { name: "New agent" }));
     expect(navigationPushMock).toHaveBeenCalledWith({

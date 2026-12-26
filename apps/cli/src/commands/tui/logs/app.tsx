@@ -110,7 +110,7 @@ export function LogDetail({ browser, row, width, height, small = false, mouse, t
       scrollable={mode === "notice" || mode === "exporting"}
       error={mode === "path" ? notice || undefined : undefined}
       lines={mode === "path" ? ["Export stored run", "", `Export path: ${path}`, "Type path · Tab selects buttons · Enter continues"]
-        : mode === "confirm" ? [`${overwrite ? "Overwrite" : "Create"} ${path}?`, "", "Tab / arrows select · Enter activate"]
+        : mode === "confirm" ? [`${overwrite ? "Overwrite" : "Create"} ${path}?`, "", "y confirm · n cancel · Tab select · Enter activate"]
         : [mode === "checking" ? "Checking destination…" : notice, "", "↑/↓ PgUp/PgDn scroll"]}
       onText={mode === "path" ? editPath : undefined} onSubmit={chooseDestination}
       buttons={mode === "checking" ? [] : mode === "notice" ? [{ label: "Close", activate: cancel }]

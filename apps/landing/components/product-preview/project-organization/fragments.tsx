@@ -175,7 +175,7 @@ export function Terminal({ session = listsSession }: { session?: Shell }) {
 }
 
 // The project sidebar with its Lists beside the open List's Table: app-sidebar.tsx and the project Table.
-const sidebarLists = [["Backlog", "#898989"], ["Inbox", "#898989"], ["Milestone 1", "#93c5fd"], ["Milestone 2", "#3b82f6"], ["Milestone 3", "#1d4ed8"], ["Ideas", "#eab308"]];
+const sidebarLists = [["Inbox", "#898989"], ["Backlog", "#898989"], ["Milestone 1", "#93c5fd"], ["Milestone 2", "#3b82f6"], ["Milestone 3", "#1d4ed8"], ["Ideas", "#eab308"]];
 export function ListsSidebar() {
   return <div className={styles.listsScene}>
     <WorkspaceNavigation destination="project" selectedList="Milestone 2" lists={sidebarLists} />

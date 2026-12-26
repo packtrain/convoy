@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import chalk from "chalk";
 import type { Command } from "commander";
@@ -421,6 +422,23 @@ describe("threads write commands", () => {
       expect(mutation).toHaveBeenCalledWith(api.cli.messages.send, {
         threadId: "thr_1",
         content: "Ship it",
+      });
+    });
+
+    // Closest are the plain send above and the --in test below; each pins a call with no sender.
+    it("names the sending thread with --source-thread, on a send and a scheduled self-message (OS-3292)", async () => {
+      query.mockResolvedValueOnce(threadRow);
+      mutation.mockResolvedValue("msg_1");
+      sendThreadMessageCommand.setOptionValue("sourceThread", "thr_me");
+      await invoke(sendThreadMessageCommand, ["thr_1", "Verdict?"]);
+      expect(mutation).toHaveBeenLastCalledWith(api.cli.messages.send, {
+        threadId: "thr_1", content: "Verdict?", sentBy: { kind: "thread", threadId: "thr_me" },
+      });
+
+      sendThreadMessageCommand.setOptionValue("at", "2030-01-02T03:04:05Z");
+      await invoke(sendThreadMessageCommand, ["thr_me", "Check the build"]);
+      expect(mutation).toHaveBeenLastCalledWith(api.cli.scheduledMessages.schedule, {
+        threadId: "thr_me", content: "Check the build", sendAt: Date.parse("2030-01-02T03:04:05Z"), sentBy: { kind: "thread", threadId: "thr_me" },
       });
     });
 
@@ -1083,7 +1101,7 @@ describe("threads write commands", () => {
       inspectWorktreeMoveTargetMock.mockResolvedValueOnce(target);
       mutation.mockResolvedValueOnce(null);
       await invoke(moveWorktreeCommand, ["thr_1", "/repo-worktrees/feat-x/src"]);
-      expect(inspectWorktreeMoveTargetMock).toHaveBeenCalledWith("/repo", "/repo-worktrees/feat-x/src");
+      expect(inspectWorktreeMoveTargetMock).toHaveBeenCalledWith("/repo", resolve("/repo-worktrees/feat-x/src"));
       expect(mutation).toHaveBeenCalledWith(api.cli.worktrees.moveThread, { threadId: "thr_1", ...target });
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " The thread's next run starts in /repo-worktrees/feat-x on feat/x");
     });

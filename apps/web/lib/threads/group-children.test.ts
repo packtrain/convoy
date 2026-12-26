@@ -15,6 +15,7 @@ function child(id: string, lastActivityAt: number, isDone = false): ThreadGroupC
     hasPendingInteraction: false,
     requiresAttention: false,
     pullRequestChecksRunning: false,
+    pullRequestWatched: false,
     hasUnread: false,
   };
 }

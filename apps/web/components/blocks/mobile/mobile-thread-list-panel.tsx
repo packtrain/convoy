@@ -45,10 +45,12 @@ export function MobileThreadListPanel({
     threadSortBy,
     threadCompactLayout,
     threadGroupDone,
+    threadShowOfflineClis,
     isLoading: preferencesLoading,
     setThreadSortBy,
     setThreadCompactLayout,
     setThreadGroupDone,
+    setThreadShowOfflineClis,
   } = useUserPreferences();
   const {
     threads,
@@ -164,9 +166,11 @@ export function MobileThreadListPanel({
                 sortBy={threadSortBy}
                 compactLayout={threadCompactLayout}
                 groupDone={threadGroupDone}
+                showOfflineClis={threadShowOfflineClis}
                 onSortByChange={setThreadSortBy}
                 onCompactLayoutChange={setThreadCompactLayout}
                 onGroupDoneChange={setThreadGroupDone}
+                onShowOfflineClisChange={setThreadShowOfflineClis}
                 onOpenView={onViewChange}
               />
             </>
@@ -200,6 +204,7 @@ export function MobileThreadListPanel({
                 organizationSlug={organizationSlug}
                 projectAlias={projectAlias}
                 compactLayout={threadCompactLayout}
+                showOffline={threadShowOfflineClis}
               />
               <ThreadListSections
                 threads={threads}

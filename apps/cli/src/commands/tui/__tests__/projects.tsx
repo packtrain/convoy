@@ -37,7 +37,7 @@ const peer = await ServiceClient.open(socket);
 let peerProfiles: WorkerState[] = [];
 await peer.subscribe({}, response => { if (response.profiles) peerProfiles = response.profiles; });
 try {
-  await run([{ id: "fixture", name: "Fixture", endpoint: socket, transport: "unix", open: signal => ServiceClient.open(socket, signal),
+  await run([{ id: "fixture", name: "Fixture", endpoint: socket, transport: "unix", mode: "isolated", open: signal => ServiceClient.open(socket, signal),
     shell: async (profile, _identity, signal) => {
       assert.equal(profile, "a"); assert.equal(process.stdin.isRaw, false);
       assert.equal(projects[0].paused, true); shells++;

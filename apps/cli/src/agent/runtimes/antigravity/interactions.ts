@@ -7,17 +7,11 @@ import {
   type AcpPermissionReply,
   type AcpPermissionRequest,
 } from "../acp/client.js";
+import { ACP_DECISION_KINDS, selectAcpOptionByKind } from "../acp/interactions.js";
 
 /** agy permission requests ↔ web approval and question cards. Spec: docs/specs/cli-antigravity-runtime.md. */
 
 const SECURITY_WARNING_KEY = "agy.security.warning";
-
-/** Web decision → option kinds to try, nearest first. Anything else is `cancelled`. */
-const DECISION_KINDS: Record<string, string[]> = {
-  allow: ["allow_once", "allow_always"],
-  "allow-always": ["allow_always", "allow_once"],
-  deny: ["reject_once", "reject_always"],
-};
 
 function parseJson(text: string): unknown {
   try {
@@ -33,9 +27,6 @@ function getString(value: unknown): string | undefined {
 
 const selected = (option: AcpPermissionOption | undefined): AcpPermissionReply =>
   option ? { outcome: { outcome: "selected", optionId: option.optionId } } : ACP_PERMISSION_CANCELLED;
-
-const byKind = (options: AcpPermissionOption[], kinds: string[]) =>
-  kinds.map((kind) => options.find((option) => option.kind === kind)).find(Boolean);
 
 /** A question rides on the permission method; its options are choices, not approvals (t3code). */
 const isQuestion = (request: AcpPermissionRequest) => request.toolCall.toolCallId.startsWith("interaction_");
@@ -98,8 +89,7 @@ function questionPayload(request: AcpPermissionRequest) {
 }
 
 function approvalReply(request: AcpPermissionRequest, response: Record<string, unknown>): AcpPermissionReply {
-  const kinds = DECISION_KINDS[getString(response.decision) ?? ""];
-  return kinds ? selected(byKind(request.options, kinds)) : ACP_PERMISSION_CANCELLED;
+  return selectAcpOptionByKind(request.options, ACP_DECISION_KINDS[getString(response.decision) ?? ""]);
 }
 
 /** The picked label maps back to its option id; an ambiguous or unknown label cancels. */
@@ -111,7 +101,7 @@ function questionReply(request: AcpPermissionRequest, response: Record<string, u
 
 /** Without a bridge: `allow_once` for tools, `cancelled` for questions (slice 1). */
 function answerWithoutUser(request: AcpPermissionRequest): AcpPermissionReply {
-  return isQuestion(request) ? ACP_PERMISSION_CANCELLED : selected(byKind(request.options, DECISION_KINDS.allow!));
+  return isQuestion(request) ? ACP_PERMISSION_CANCELLED : selectAcpOptionByKind(request.options, ACP_DECISION_KINDS.allow);
 }
 
 export function createAntigravityInteractions(options: { bridge?: InteractionBridge; signal: AbortSignal }) {

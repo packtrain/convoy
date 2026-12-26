@@ -22,7 +22,7 @@ const control = serviceServer(snapshot, async request => {
     control.publish(); return { applied: true };
   }
   if (request.op === "credentials.mutate" && process.argv[2] === "actions-save") {
-    assert.deepEqual(request.credentials, { action: "bind", profile: "a", binding: { mode: "managed", name: "saved-key" } });
+    assert.deepEqual(request.credentials, { action: "bind", profile: "a", identity: "a", binding: { mode: "managed", name: "saved-key" } });
     assigned = true; return { applied: true };
   }
   assert.notEqual(request.op, "credentials.mutate");

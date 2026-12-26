@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Smoke (90s), idle (2h), stress (30m) or endurance (5h), plus build time
+        description: Smoke (90s), idle or configured-idle (2h), stress (30m) or endurance (5h), plus build time
         required: true
         type: choice
         default: smoke
-        options: [smoke, idle, stress, endurance]
+        options: [smoke, idle, configured-idle, stress, endurance]
 
 permissions:
   contents: read
@@ -34,18 +34,26 @@ jobs:
         with:
           python-version: "3.13"
 
+      - run: pnpm install --frozen-lockfile
       - name: Check external memory monitor
         run: python3 -B apps/desktop/scripts/desktop-memory-ci.test.py
-      - run: pnpm install --frozen-lockfile
       - name: Test CLI buffering, cancellation and mocked reconnects
         working-directory: apps/cli
         run: pnpm exec vitest run --maxWorkers=2 src/agent/app/{chunk-flush-buffer,script-runner,runner,thread-processor}.test.ts
       - name: Build release app
-        run: pnpm desktop:build --bundles app -- --locked
+        env:
+          PROFILE: ${{ inputs.profile }}
+        run: |
+          if [[ "$PROFILE" == configured-idle ]]; then
+            config=$(jq -c '{app: {windows: (.app.windows | map(.visible = true))}}' apps/desktop/src-tauri/tauri.conf.json)
+            pnpm desktop:build --bundles app --config "$config" -- --locked
+          else
+            pnpm desktop:build --bundles app -- --locked
+          fi
       - name: Test native supervisor
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --release --lib
 
-      - name: Measure Desktop and offline CLI workload
+      - name: Measure Desktop memory
         timeout-minutes: 310
         env:
           PROFILE: ${{ inputs.profile }}
@@ -55,8 +63,8 @@ jobs:
         if: always() && hashFiles('memory-results/*') != ''
         run: |
           {
-            echo '### Offline Desktop memory test'
-            echo 'Includes unattributed WebKit helpers. This is not a connected idle measurement.'
+            echo '### Desktop memory test'
+            echo 'Includes unattributed WebKit helpers. No real deployment or account is used.'
             echo '```'
             cat memory-results/status.txt || echo 'Interrupted before completion.'
             for phase in idle workload settled; do

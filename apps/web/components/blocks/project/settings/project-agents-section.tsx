@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownToLine, Bot, ChevronDown, FolderInput, Library, Plus } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 
@@ -16,7 +16,7 @@ import {
 } from "@/components/blocks/agents/agent-list-utils";
 import { SettingsCatalogCategoryNav } from "@/components/blocks/settings-catalog/settings-catalog-category-nav";
 import { SearchInput } from "@/components/custom/search-input";
-import { EmptyState } from "@/components/custom/empty-state";
+import { EmptySection, EmptyState } from "@/components/custom/empty-state";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -264,7 +264,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
   const isEmptyProject = projectAgents !== undefined && projectAgentItems.length === 0;
 
   /** The toolbar's create group; an empty project shows it inside the empty state. */
-  function creationActions(variant: "outline" | "secondary") {
+  function creationActions(variant: "outline" | "default") {
     const size = variant === "outline" ? "settings" : "default";
     return (
       <ButtonGroup className="shrink-0">
@@ -299,28 +299,29 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
         {isEmptyProject && shouldLoadOrganizationAgents && organizationAgents === undefined ? (
           <ProjectAgentListSkeleton />
         ) : isEmptyProject ? (
-          canManage && suggestedOrganizationAgents.length > 0 ? (
-            <ProjectAgentImportEmptyState
-              agents={suggestedOrganizationAgents}
-              selectedAgentIds={selectedEmptyAgentIds}
-              isImporting={isImportingEmptyAgents}
-              creationActions={creationActions("outline")}
-              onToggleAgent={toggleEmptyAgentSelection}
-              onImport={handleImportEmptyAgents}
-            />
-          ) : (
-            <EmptyState
-              fill
-              icon={Bot}
-              title="No project agents yet"
-              description={
-                canManage
-                  ? "Create a project agent or copy one from the organization catalog."
-                  : "No project agents have been added yet."
-              }
-              action={canManage ? creationActions("secondary") : null}
-            />
-          )
+          <EmptyState
+            variant="panel"
+            titleAs="h2"
+            icon={Bot}
+            title="No project agents yet"
+            description={
+              canManage
+                ? "Create an agent for this project, or copy one from your organization or another project."
+                : "No project agents have been added yet."
+            }
+            action={canManage ? creationActions("default") : null}
+            actionClassName="max-sm:[&_button]:h-full max-sm:[&_button:first-child]:flex-1"
+          >
+            {canManage && suggestedOrganizationAgents.length > 0 ? (
+              <OrganizationAgentImportSection
+                agents={suggestedOrganizationAgents}
+                selectedAgentIds={selectedEmptyAgentIds}
+                isImporting={isImportingEmptyAgents}
+                onToggleAgent={toggleEmptyAgentSelection}
+                onImport={handleImportEmptyAgents}
+              />
+            ) : null}
+          </EmptyState>
         ) : (
           <>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -552,57 +553,51 @@ function RefreshFileList({ label, paths, localFiles }: { label: string; paths: s
   );
 }
 
-function ProjectAgentImportEmptyState({
+/** The empty state's list of organization templates to pick and import. */
+function OrganizationAgentImportSection({
   agents,
   selectedAgentIds,
   isImporting,
-  creationActions,
   onToggleAgent,
   onImport,
 }: {
   agents: OrganizationAgentListItem[];
   selectedAgentIds: Id<"agents">[];
   isImporting: boolean;
-  creationActions: ReactNode;
   onToggleAgent: (agentId: Id<"agents">, checked: boolean) => void;
   onImport: () => void;
 }) {
   return (
-    <EmptyState
-      fill
-      icon={Library}
-      title="Import organization agents"
-      description="This project does not have agents yet. Select templates from your organization to copy into this project."
-      actionClassName="w-full max-w-xl text-left"
-      action={
-        <>
-          <div className="border-y divide-y">
-            {agents.map((agent) => (
-              <ProjectAgentRow
-                key={agent._id}
-                agent={agent}
-                templateState={{ templateVersion: agent.version }}
-                action={
-                  <Checkbox
-                    aria-label={`Select ${agent.name}`}
-                    className="size-5 cursor-pointer"
-                    checked={selectedAgentIds.includes(agent._id)}
-                    disabled={isImporting}
-                    onCheckedChange={(checked) => onToggleAgent(agent._id, checked === true)}
-                  />
-                }
+    <EmptySection label="Or import from your organization" className="max-w-xl">
+      <div className="w-full divide-y rounded-xl border bg-background text-left shadow-xs">
+        {agents.map((agent) => (
+          <ProjectAgentRow
+            key={agent._id}
+            agent={agent}
+            templateState={{ templateVersion: agent.version }}
+            action={
+              <Checkbox
+                aria-label={`Select ${agent.name}`}
+                className="size-5 cursor-pointer"
+                checked={selectedAgentIds.includes(agent._id)}
+                disabled={isImporting}
+                onCheckedChange={(checked) => onToggleAgent(agent._id, checked === true)}
               />
-            ))}
-          </div>
-          <div className="flex items-center justify-between gap-2 px-4 py-3 sm:px-6">
-            {creationActions}
-            <Button type="button" size="settings" disabled={selectedAgentIds.length === 0 || isImporting} onClick={onImport}>
-              <ArrowDownToLine className="size-4" />
-              Import
-            </Button>
-          </div>
-        </>
-      }
-    />
+            }
+          />
+        ))}
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="settings"
+        className="max-sm:h-10 max-sm:w-full"
+        disabled={selectedAgentIds.length === 0 || isImporting}
+        onClick={onImport}
+      >
+        <ArrowDownToLine className="size-4" />
+        Import
+      </Button>
+    </EmptySection>
   );
 }

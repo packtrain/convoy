@@ -95,6 +95,14 @@ export function renewalNotice(profiles: ConfigFile["profiles"], url: string): st
   return count === 1 ? "1 isolated project gets a new worker key." : count ? `${count} isolated projects get new worker keys.` : undefined;
 }
 
+export async function reconcileEnrollments(home: string) {
+  try { await serviceRequest(servicePaths(home, false).socket, { op: "reconcile" }); }
+  catch (error) {
+    if (!(error instanceof ServiceUnavailableError)) throw error;
+    await startService(true, true);
+  }
+}
+
 /** Saves this backend's enrollment and makes the service pick it up, starting it when stopped. Returns the renewed-keys line. */
 export async function receiveEnrollment(enrollment: Enrollment, home = homedir()): Promise<string | undefined> {
   updateEnrollment(home, environmentMode(home), enrollment.url, current => {
@@ -103,11 +111,7 @@ export async function receiveEnrollment(enrollment: Enrollment, home = homedir()
     if (!replaces) throw new Error(enrolledAs(current));
     return enrollmentSchema.parse(enrollment);
   });
-  try { await serviceRequest(servicePaths(home, false).socket, { op: "reconcile" }); }
-  catch (error) {
-    if (!(error instanceof ServiceUnavailableError)) throw error;
-    await startService(true, true);
-  }
+  await reconcileEnrollments(home);
   // A team key mints no worker keys. The machine is enrolled by now; an unreadable config.toml only drops the notice.
   if (enrollment.scope === "team") return undefined;
   try { return renewalNotice(readConfig().profiles, enrollment.url); } catch { return undefined; }

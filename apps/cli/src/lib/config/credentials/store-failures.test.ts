@@ -13,12 +13,17 @@ afterEach(() => {
   fs.rmSync(directory, { recursive: true, force: true });
 });
 
-it.each(["rename", "marker"])("recovers from an initial %s failure", async (failure) => {
+// Windows refuses to delete a temp file another program holds, and that must not lock the store for good (OS-2981).
+it.each(["rename", "marker", "rename and cleanup"])("recovers from an initial %s failure", async (failure) => {
   let fail = true;
   vi.doMock("node:fs", () => ({
     ...fs,
+    rmSync: (...args: Parameters<typeof fs.rmSync>) => {
+      if (fail && failure === "rename and cleanup") throw new Error("EBUSY: unlink");
+      fs.rmSync(...args);
+    },
     renameSync: (from: fs.PathLike, to: fs.PathLike) => {
-      if (fail && failure === "rename") throw new Error("injected rename failure");
+      if (fail && failure.startsWith("rename")) throw new Error("injected rename failure");
       fs.renameSync(from, to);
     },
     writeFileSync: (...args: Parameters<typeof fs.writeFileSync>) => {

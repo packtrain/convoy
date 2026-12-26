@@ -38,6 +38,7 @@ describe("appVersion.core", () => {
     const ctx = createTestContext();
 
     await expect(ctx.t.query(api.appVersion.core.get, {})).resolves.toEqual({
+      desktopSetup: true,
       buildId: "backend-build-123456",
       buildTime: "2026-05-31T12:00:00.000Z",
       gitRef: "main",

@@ -1,6 +1,16 @@
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { appRoute, useNavigation } from "@/lib/navigation";
 import { getLastProjectAlias, setLastProjectAlias } from "./last-project-storage";
+
+function subscribeToStorage(callback: () => void) {
+  window.addEventListener("storage", callback);
+  return () => window.removeEventListener("storage", callback);
+}
+
+/** The last project opened in the organization, in this tab or another. */
+export function useLastProjectAlias(orgSlug: string): string | null {
+  return useSyncExternalStore(subscribeToStorage, () => getLastProjectAlias(orgSlug), () => null);
+}
 
 export function useLastProject(
   orgSlug: string,

@@ -134,3 +134,64 @@ A state the CLI can't produce on demand (a usage limit, say) can be seeded
 with a throwaway `internalMutation` file deployed to the preview with
 `pnpm worktree:convex:deploy` and run with `npx convex run`. Delete the file
 and deploy again before you commit.
+
+## Testing Desktop on the Mac
+
+Desktop needs macOS, so the user runs it while `pnpm worktree:dev` serves the
+web app from the devcontainer. Fill in the values below before you send the
+commands. Everything lives in `~/tmp/convoy/<task>`, so one delete removes the
+files. Don't use `/tmp`: on macOS it is a link, which the CLI service refuses
+as a home folder.
+
+Set up once, in a Mac terminal. The copy is needed because the worktree's
+`node_modules` are Linux builds. Desktop needs Rust.
+
+```bash
+T=~/tmp/convoy/<task>
+mkdir -p $T/app $T/project
+mkdir -m 700 $T/home
+ln -s ~/.codex $T/home/.codex   # Codex login; Claude's is in the Keychain
+rsync -a --exclude node_modules --exclude .next --exclude .git --exclude .env.local \
+  <worktree path on the Mac>/ $T/app/
+cd $T/app && pnpm install
+```
+
+The devcontainer mounts `<repo>-worktrees` on the Mac as `/workspace-worktrees`.
+`$CONVOY_HOST_WORKSPACE` holds the repo's Mac path.
+
+Quit any running Desktop, then start this one. The scratch `HOME` keeps the
+user's real Desktop enrollment and CLI service out of the test.
+
+```bash
+T=~/tmp/convoy/<task>
+cd $T/app
+VITE_CONVEX_URL=https://<preview>.convex.cloud \
+CARGO_HOME=$HOME/.cargo RUSTUP_HOME=$HOME/.rustup \
+HOME=$T/home \
+pnpm desktop:dev
+```
+
+Pick `$T/project` as the project folder. Default folders are created in
+`$T/home/Documents/Convoy`.
+
+To run setup again from the start, quit Desktop, then remove the test computer
+and its scratch home. Repeat the `rsync` first if the code changed.
+
+```bash
+T=~/tmp/convoy/<task>
+cd $T/app
+HOME=$T/home pnpm cli:dev environment unenroll
+HOME=$T/home pnpm cli:dev service stop
+rm -rf $T/home && mkdir -m 700 $T/home && ln -s ~/.codex $T/home/.codex
+```
+
+`service stop` fails harmlessly when `unenroll` already stopped the service.
+
+Clean up after quitting Desktop. Stop the service first, because it keeps
+running without Desktop.
+
+```bash
+T=~/tmp/convoy/<task>
+cd $T/app && HOME=$T/home pnpm cli:dev service stop
+cd ~ && rm -rf $T
+```

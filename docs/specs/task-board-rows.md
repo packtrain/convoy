@@ -42,7 +42,7 @@ the intersection of its row group and its column group.
 - MCP and CLI List tools do not set rows yet. Their board-mode List updates
   clear stored rows, like the List dialog. MCP `list_task_lists` reports a
   List's `defaultBoardRowGroupBy`.
-- Entry links (sidebar project and pinned-List links) include `rowGroupBy`
+- Entry links (profile menu projects and pinned Lists) include `rowGroupBy`
   when the resolved default is a board with rows.
 
 ## Layout

@@ -30,6 +30,9 @@ Below 768px, every composer selector opens a bottom sheet (`MobileSheet`)
 instead of a dropdown, since dropdowns and fly-out submenus ran off a phone
 screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
 
+- The plus button opens the attachment menu in a bottom sheet. It offers the
+  same actions as desktop and hides the file shortcut hint. Choosing an action
+  closes the sheet and runs the action once.
 - Mode, Agent and CLI/model use `SheetMenu`
   (`components/blocks/mobile/mobile-sheet-menu.tsx`). A submenu becomes a
   page with a Back row that names it. Hosts that pass their own Radix items
@@ -42,6 +45,12 @@ screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
   focuses its search on open, so the phone keyboard stays down.
 - The Plan-mode hotkey hint is hidden on mobile.
 - No CLI command: this changes how the pickers look, not what they do.
+
+## Highlight on open
+
+Working directory, Start in, Base branch and Workflow open with the selected
+row highlighted, so the highlight and the check mark agree. With nothing
+selected the first row is highlighted. Hover and arrow keys move it from there.
 
 ## Working Directory Selector
 
@@ -68,7 +77,13 @@ screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
   profiles, machines, paths, and runtime metadata are not returned by the
   project profile query and never appear in composer selectors.
 - Paths are grouped by profile.
-- Group heading shows profile status dot, profile name, and profile key badge (when available).
+- Keep the status dot, name, key, **Team** badge and actions on one line. A
+  team workspace shows no key, since its folder below repeats it.
+  Truncate the name first. Reserve space for the options or setup button.
+  Show keys up to eight characters in full and longer keys by their last five
+  characters. The details card shows the full key. When a setup row shares
+  a name with another row, show the last five characters of its environment ID.
+  This display change adds no CLI action.
 - Group heading includes a hover/focus options trigger (`...`) when selector is enabled.
 - Hovering or focusing the profile heading for 500ms opens a read-only profile
   details card. The card shows connection status/timing, hostname/profile key,
@@ -162,6 +177,8 @@ new-thread composer, no agent selector on follow-ups).
   The first execution report replaces or clears that snapshot.
   Missing profile paths do not discard known thread metadata. See the
   workspace UI section of `cli-worktrees.md` for unknown-branch behavior.
+- On the New thread page, the composer stays within the available width. Long
+  links wrap in the editor so the send button stays visible on mobile.
 - Footer toolbar keeps: attachment tools, `extraSelectorTools`, the labeled
   CLI type (model/effort) and mode selectors, and the send/stop control. The
   CLI type label truncates when the footer is too narrow for it. On mobile the edit-last-message

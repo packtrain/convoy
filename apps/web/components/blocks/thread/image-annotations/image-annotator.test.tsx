@@ -215,12 +215,43 @@ test("Download saves the image the viewer shows, under its file name, without th
   expect(downloadFile).toHaveBeenCalledWith("blob:shot", "shot.png");
 });
 
-test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {
+function stubDrawing() {
   stubImage();
   vi.stubGlobal("PointerEvent", MouseEvent);
   vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
   Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
   Object.assign(Element.prototype, { setPointerCapture: () => {} });
+}
+
+// The filled rectangle test checks corners. Lines need both drag directions and a free diagonal.
+test("L draws a line at any angle and Shift snaps it to the dominant axis", async () => {
+  stubDrawing();
+  const onSave = vi.fn();
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={onSave} onClose={vi.fn()} />);
+  const line = await screen.findByRole("button", { name: "Line" });
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "l" });
+  expect(line.getAttribute("aria-pressed")).toBe("true");
+  const svg = document.querySelector("svg")!;
+  const draw = (clientX: number, clientY: number, shiftKey: boolean) => {
+    fireEvent.pointerDown(svg, { clientX: 200, clientY: 200, shiftKey });
+    fireEvent.pointerMove(svg, { clientX, clientY, shiftKey });
+    fireEvent.pointerUp(svg, { clientX, clientY, shiftKey });
+  };
+  draw(300, 250, false);
+  draw(80, 230, true);
+  draw(230, 60, true);
+  expect(svg.querySelector("polygon")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  const from = { x: 200, y: 200 };
+  expect(onSave.mock.calls[0]![0].shapes).toMatchObject([
+    { kind: "line", from, to: { x: 300, y: 250 } },
+    { kind: "line", from, to: { x: 80, y: 200 } },
+    { kind: "line", from, to: { x: 200, y: 60 } },
+  ]);
+});
+
+test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {
+  stubDrawing();
   const onSave = vi.fn();
   const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 150, y: 150 }, comment: "secret" }] };
 

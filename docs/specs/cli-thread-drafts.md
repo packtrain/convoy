@@ -116,7 +116,7 @@ For **text, cliType, mode, cliModel, cliEffort**:
 
 1. Valid persisted draft values
 2. For `cliModel` and `cliEffort`, remembered global selection for the active `cliType`, but only when the selected profile exposes that CLI in `availableClis`
-3. Runtime defaults (default cli type/mode/model/effort)
+3. Runtime defaults (default cli type/mode/model/effort). When the selected profile reported its CLIs and the default type isn't one, the first selectable one it has
 
 The UI must backfill missing persisted fields (including `attachments`) so a prefilled state is retained after navigation.
 `cliType`, `cliModel` and `cliEffort` are the exception: an untouched draft

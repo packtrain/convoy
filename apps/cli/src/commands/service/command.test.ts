@@ -91,7 +91,7 @@ it("enables the LaunchAgent on macOS without systemctl", async () => {
 it("enables the Windows sign-in start after the service folder check, and leaves the files when registering fails", async () => {
   const restore = onPlatform("win32"), log = vi.spyOn(console, "log").mockImplementation(() => {}), error = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.stubEnv("PATH", "C:\\Tools;C:\\Windows"); vi.stubEnv("CODEX_HOME", "C:\\codex"); vi.stubEnv("GITHUB_TOKEN", "secret");
-  for (const name of ["CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE"]) vi.stubEnv(name, "");
+  for (const name of ["CLAUDE_CONFIG_DIR", "CONVOY_ANTIGRAVITY_EXECUTABLE", "CONVOY_CLAUDE_EXECUTABLE", "CONVOY_CODEX_EXECUTABLE", "COPILOT_HOME", "CONVOY_COPILOT_EXECUTABLE"]) vi.stubEnv(name, "");
   try {
     await serviceCommand.parseAsync(["enable"], { from: "user" });
     expect(mocks.paths.mock.invocationCallOrder[0]).toBeLessThan(mocks.writeJob.mock.invocationCallOrder[0]);
@@ -293,7 +293,10 @@ it("on Windows, a timed-out -b stops the helper, then the service it reports", a
   try {
     const started = startService(true);
     const failure = expect(started).rejects.toThrow("Service startup timed out");
-    await vi.advanceTimersByTimeAsync(31000);
+    // A busy machine needed more than 30 s (OS-2987).
+    await vi.advanceTimersByTimeAsync(59000);
+    expect(helper.kill).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2000);
     expect(helper.kill).toHaveBeenCalled();
     report(42);
     await failure;
@@ -309,13 +312,14 @@ it("on Windows, a -b that fails after the helper reported its PID stops that ser
     const reported = child();
     mocks.outside.mockImplementationOnce(() => ({ helper: reported, stdout: reported.stdout, pid: Promise.resolve(456), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
     const first = expect(startService(true)).rejects.toThrow("timed out");
-    await vi.advanceTimersByTimeAsync(31000); await first;
+    await vi.advanceTimersByTimeAsync(61000); await first;
     expect(mocks.tree).toHaveBeenCalledWith(456, expect.any(Number));
     const silent = child();
     mocks.outside.mockImplementationOnce(() => ({ helper: silent, stdout: silent.stdout, pid: Promise.resolve(undefined), started: Promise.reject(new Error("Windows PowerShell could not start the service.")) }));
-    const second = expect(startService(true)).rejects.toThrow("timed out");
-    await vi.advanceTimersByTimeAsync(31000); await second;
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining("convoy service status"));
+    // The caller learns that it may have started (OS-2981).
+    const told = vi.fn(), second = expect(startService(true, true, told)).rejects.toThrow("timed out");
+    await vi.advanceTimersByTimeAsync(61000); await second;
+    expect(told).toHaveBeenCalledWith(expect.stringContaining("convoy service status"), true); expect(warn).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); restore(); }
 });
 it("on Windows, a -b whose service is ready succeeds even if the helper's report is lost", async () => {
@@ -328,6 +332,12 @@ it("on Windows, a -b whose service is ready succeeds even if the helper's report
     await expect(started).resolves.toBeUndefined();
     expect(mocks.tree).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("could not confirm"));
+    // OS-2785: the TUI takes the lines, since the console holds its frame.
+    warn.mockClear(); const lines: string[] = [], next = child();
+    mocks.outside.mockImplementation(() => ({ helper: next, stdout: next.stdout, pid: Promise.resolve(42), started: Promise.resolve({ pid: 42, breakaway: false }) }));
+    const quiet = startService(true, true, line => lines.push(line)); next.stdout.write("ready\n"); await quiet;
+    expect(lines).toEqual([expect.stringContaining("stops when the terminal closes")]);
+    expect(warn).not.toHaveBeenCalled();
   } finally { restore(); }
 });
 it("on Windows, a -b that fails names the helper's cause, and an entrypoint that exits on its own is not killed", async () => {
@@ -400,11 +410,14 @@ it.skipIf(process.platform === "win32").each(["linux", "darwin"] as const)("pass
   vi.stubEnv("CONVOY_ANTIGRAVITY_EXECUTABLE", "/opt/agy/custom-agy");
   // The service runs in /, so a relative override is made absolute here, where it was typed (CR2 #5).
   vi.stubEnv("CONVOY_CLAUDE_EXECUTABLE", " bin/my-claude ");
+  // Else `convoy acp status` and `login` act on another Copilot, or another sign-in, than the service's threads (OS-3221).
+  vi.stubEnv("CONVOY_COPILOT_EXECUTABLE", "/opt/copilot"); vi.stubEnv("COPILOT_HOME", ".copilot-local");
   const worker = child(); mocks.spawn.mockReturnValue(worker); vi.spyOn(console, "log").mockImplementation(() => {});
   try {
     const started = startService(true); worker.stdout.write("ready\n"); await started;
     expect(mocks.spawn.mock.calls[0][2].env).toMatchObject({ CODEX_HOME: "/home/node/.codex-local", CLAUDE_CONFIG_DIR: "/home/node/.claude",
-      CONVOY_ANTIGRAVITY_EXECUTABLE: resolve("/opt/agy/custom-agy"), CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude") });
+      CONVOY_ANTIGRAVITY_EXECUTABLE: resolve("/opt/agy/custom-agy"), CONVOY_CLAUDE_EXECUTABLE: resolve("bin/my-claude"),
+      CONVOY_COPILOT_EXECUTABLE: resolve("/opt/copilot"), COPILOT_HOME: resolve(".copilot-local") });
     // systemd's Environment= line, or the LaunchAgent's key and string (CR3 #8).
     expect(mocks.writeJob.mock.calls[0][0]).toMatch(platform === "linux" ? `CONVOY_CLAUDE_EXECUTABLE=${resolve("bin/my-claude")}`
       : new RegExp(`<key>CONVOY_CLAUDE_EXECUTABLE</key>\\s*<string>${resolve("bin/my-claude")}</string>`));
@@ -467,4 +480,39 @@ it("does not put host environment selection into a service mutation frame", asyn
   vi.spyOn(console, "log").mockImplementation(() => {});
   await reload.parseAsync(["--environment", "demo", "--profile", "a", "--interrupt"], { from: "user" });
   expect(mocks.request).toHaveBeenCalledWith("/test", { op: "reconcile", profile: "a", interrupt: true });
+});
+
+// Unlike background readiness, foreground ownership must outlast the first child.
+it("supervises a foreground update until the replacement exits", async () => {
+  const first = child(), next = child();
+  mocks.spawn.mockReturnValueOnce(first).mockReturnValueOnce(next);
+  const running = startService(false).catch(error => error);
+  first.stdout.write("ready\n");
+  first.emit("exit", 75);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(2));
+  expect(mocks.spawn.mock.calls[1][2].detached).toBe(false);
+  next.stdout.write("ready\n");
+  next.emit("exit", 0);
+  expect(await running).toBeUndefined();
+});
+
+it("shows a pending update in plain service status", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  mocks.request.mockResolvedValue({ pid: 1, version: "1.0.0", pendingVersion: "2.0.0" });
+  await serviceCommand.parseAsync(["status"], { from: "user" });
+  expect(log.mock.calls.flat().join(" ")).toContain("2.0.0 pending");
+});
+
+// A successful foreground replacement stays supervised. Startup failure must settle the updater.
+it("reports a failed foreground replacement", async () => {
+  const first = child(), next = child();
+  mocks.spawn.mockReturnValueOnce(first).mockReturnValueOnce(next);
+  const verify = vi.spyOn(await import("./update.js"), "verifyUpdate").mockResolvedValue(undefined);
+  const running = startService(false).catch(error => error);
+  first.stdout.write("ready\n");
+  first.emit("exit", 75);
+  await vi.waitFor(() => expect(mocks.spawn).toHaveBeenCalledTimes(2));
+  next.emit("exit", 1);
+  await running;
+  expect(verify).toHaveBeenCalledWith(mocks.paths(), undefined);
 });

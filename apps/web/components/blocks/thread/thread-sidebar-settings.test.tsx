@@ -42,6 +42,7 @@ function renderSettings(
     onEnableMultiSelect?: () => void;
     onOpenView?: (view: "shared" | "background") => void;
     onHideList?: () => void;
+    onShowOfflineClisChange?: (show: boolean) => void;
   } = {}
 ) {
   return render(
@@ -49,9 +50,11 @@ function renderSettings(
       sortBy="created"
       compactLayout={false}
       groupDone={false}
+      showOfflineClis
       onSortByChange={vi.fn()}
       onCompactLayoutChange={vi.fn()}
       onGroupDoneChange={vi.fn()}
+      onShowOfflineClisChange={callbacks.onShowOfflineClisChange ?? vi.fn()}
       onEnableMultiSelect={callbacks.onEnableMultiSelect}
       onOpenView={callbacks.onOpenView}
       onHideList={callbacks.onHideList}
@@ -65,11 +68,15 @@ describe("ThreadSidebarSettings", () => {
   });
 
   test("the trigger is named and each switch is labelled", () => {
-    renderSettings();
+    const onShowOfflineClisChange = vi.fn();
+    renderSettings({ onShowOfflineClisChange });
 
     expect(screen.getByRole("button", { name: "Thread list settings" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Compact layout" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Group done threads" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("switch", { name: "Show offline CLIs" }));
+    expect(onShowOfflineClisChange).toHaveBeenCalledWith(false);
   });
 
   test("omits Select multiple when no enable callback is provided (mobile)", () => {

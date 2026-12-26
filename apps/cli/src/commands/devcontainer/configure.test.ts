@@ -15,7 +15,8 @@ beforeEach(() => {
   } });
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
-it("replaces a host symlink with private config and preserves unrelated settings", async () => {
+// The container setup is Linux only, and a file symlink needs Developer Mode on Windows.
+it.skipIf(process.platform === "win32")("replaces a host symlink with private config and preserves unrelated settings", async () => {
   const host = path.join(dir, "host.toml");
   const original = '[mcp_servers.other]\nurl = "https://other.example/mcp"\n';
   fs.writeFileSync(host, original);

@@ -4,7 +4,7 @@ import {
   type PreparedRuntimeExecution,
   type RuntimeExecutionInput,
 } from "../contracts.js";
-import { formatUserMessageBlock } from "../message-format.js";
+import { formatUserMessageBlock, rawRuntimeCommandExecution } from "../message-format.js";
 import { detectCursorAgent } from "./detect.js";
 import { isCursorModelSlot } from "./models.js";
 import { createCursorRunner } from "./runner.js";
@@ -28,16 +28,9 @@ export const cursorRuntime: CliRuntimeDefinition = {
   async prepareRunExecution(
     input: RuntimeExecutionInput,
   ): Promise<PreparedRuntimeExecution> {
-    // A solo runtime command ("/name args") is delivered raw — no run
-    // envelope — so cursor-agent interprets the slash command natively.
-    const [message] = input.messages;
-    if (input.messages.length === 1 && message.runtimeCommand === true) {
-      return {
-        prompt: message.contentText.trim(),
-        rawRuntimeCommand: true,
-        inputFormat: "prompt",
-      };
-    }
+    // Raw, so cursor-agent interprets the slash command natively.
+    const command = rawRuntimeCommandExecution(input.messages);
+    if (command) return command;
 
     const formattedMessages = input.messages
       .map((entry, index) =>

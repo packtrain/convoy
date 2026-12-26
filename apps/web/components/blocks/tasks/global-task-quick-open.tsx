@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -13,7 +13,7 @@ import { TaskSelectorOptionContent } from "@/components/blocks/tasks/task-select
 import { TASK_QUICK_OPEN_HOTKEY } from "@/lib/browser/hotkeys";
 import { useDynamicTargetHotkey } from "@/lib/browser/use-dynamic-target-hotkey";
 import { AppLink, appRoute, buildProjectRouteTarget, href, useNavigation } from "@/lib/navigation";
-import { getLastProjectAlias } from "@/lib/routing/last-project-storage";
+import { useLastProjectAlias } from "@/lib/routing/use-last-project";
 import {
   getTaskSelectorArchiveFilter,
   getTaskSelectorListRef,
@@ -26,27 +26,6 @@ const TAB_LABELS: Record<ArchiveFilter, string> = {
   active: "Active",
   archived: "Archived",
 };
-
-function subscribeToLastProjectStorage(callback: () => void) {
-  if (typeof window === "undefined") {
-    return () => {};
-  }
-
-  window.addEventListener("storage", callback);
-  return () => window.removeEventListener("storage", callback);
-}
-
-function getServerLastProjectAliasSnapshot() {
-  return null;
-}
-
-function useLastProjectAliasSnapshot(organizationSlug: string) {
-  return useSyncExternalStore(
-    subscribeToLastProjectStorage,
-    () => getLastProjectAlias(organizationSlug),
-    getServerLastProjectAliasSnapshot
-  );
-}
 
 function isModifiedClick(event: MouseEvent<HTMLAnchorElement>) {
   return event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
@@ -76,7 +55,7 @@ export function GlobalTaskQuickOpen({ organizationId, organizationSlug, projectA
   const inputRef = useRef<HTMLInputElement>(null);
   const skipNextSelectRef = useRef(false);
   const [open, setOpen] = useState(false);
-  const lastProjectAlias = useLastProjectAliasSnapshot(organizationSlug);
+  const lastProjectAlias = useLastProjectAlias(organizationSlug);
   const resolvedProjectAlias = projectAlias ?? lastProjectAlias;
 
   const project = useQuery(

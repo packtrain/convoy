@@ -1,5 +1,6 @@
-import { existsSync, realpathSync, type BigIntStats, type Stats } from "node:fs";
+import { closeSync, existsSync, fsyncSync, openSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats, type Stats } from "node:fs";
 import { lstat, mkdtemp, readdir, realpath, rename, rm, rmdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { tmpdir, userInfo } from "node:os";
 import { promisify } from "node:util";
@@ -18,10 +19,42 @@ export function canonicalPath(target: string): string {
   }
 }
 
+const HELD_ERRORS = new Set(["EPERM", "EACCES", "EBUSY"]);
+/** `longestWait` for a file the running service never writes: 5.1 s in all. Spec: docs/specs/cli-windows.md#private-records */
+export const COMMAND_FILE_WAIT = 2560;
+/**
+ * Renames a finished temp file over a settings file. Windows refuses while another program, such as a virus
+ * scanner, holds either one, so it tries for 1.3 s; longer would block the service past its clients' deadlines.
+ */
+export function replaceFile(from: string, to: string, longestWait = 640): void {
+  for (let wait = 10; ; wait *= 2) {
+    try { return renameSync(from, to); } catch (error) {
+      if (process.platform !== "win32" || wait > longestWait || !HELD_ERRORS.has((error as NodeJS.ErrnoException).code ?? "")) throw error;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, wait);
+  }
+}
+
+/** Deletes a temp file. A program that holds it keeps it, which must never hide why the write failed. */
+export function discard(file: string): void {
+  try { rmSync(file, { force: true }); } catch { /* left behind, as private as the file it was for */ }
+}
+/** Writes a settings file whole: readers see the old content or the new, and a failure keeps the old. */
+export function publishFile(file: string, content: string, mode = 0o600, longestWait?: number): void {
+  const temporary = `${file}.${randomUUID()}.tmp`, fd = openSync(temporary, "wx", mode);
+  try {
+    try { writeFileSync(fd, content); fsyncSync(fd); } finally { closeSync(fd); }
+    replaceFile(temporary, file, longestWait);
+  } catch (error) { discard(temporary); throw error; }
+}
+
 /** A security descriptor as Windows reports it: full SIDs and every DACL entry with its AceFlags and AccessMask; `dacl` null when there is none. */
 export type WindowsSecurity = { owner: string | null; dacl: Array<{ type: string; sid: string | null; flags: number; mask?: number }> | null };
 
 // SYSTEM and Administrators. Spec: docs/specs/cli-windows.md#private-settings
+/** Built-in groups a folder is often shared with, by the names Windows shows for them. */
+const GROUP_NAMES: Record<string, string> = { "S-1-1-0": "Everyone", "S-1-5-11": "Authenticated Users", "S-1-5-32-545": "Users" };
+const accountName = (sid: string) => GROUP_NAMES[sid] ? `${GROUP_NAMES[sid]} (${sid})` : sid;
 const TRUSTED_WINDOWS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 // CREATOR OWNER and OWNER RIGHTS stand for the owner, which is checked first.
 const OWNER_PLACEHOLDERS = new Set(["S-1-3-0", "S-1-3-4"]);
@@ -50,7 +83,7 @@ export function windowsAccessProblem(security: WindowsSecurity, user: string, ho
   for (const ace of security.dacl) {
     if (ace.type === "AccessDenied") continue;
     if (ace.type !== "AccessAllowed" || !ace.sid) return `has an access rule Convoy can't check (${ace.type})`;
-    if (!trustedOwner(ace.sid, user) && !OWNER_PLACEHOLDERS.has(ace.sid)) return `grants access to ${ace.sid}`;
+    if (!trustedOwner(ace.sid, user) && !OWNER_PLACEHOLDERS.has(ace.sid)) return `grants access to ${accountName(ace.sid)}`;
   }
   return undefined;
 }
@@ -66,7 +99,7 @@ export function windowsWriteProblem(security: WindowsSecurity, user: string, cre
   for (const ace of security.dacl) {
     if (ace.type === "AccessDenied" || ace.flags & INHERIT_ONLY) continue;
     if (ace.type !== "AccessAllowed" || !ace.sid || ace.mask === undefined) return `has an access rule Convoy can't check (${ace.type})`;
-    if (!trustedOwner(ace.sid, user) && ace.sid !== TRUSTED_INSTALLER && !OWNER_PLACEHOLDERS.has(ace.sid) && (ace.mask >>> 0) & unsafe) return `lets ${ace.sid} change it`;
+    if (!trustedOwner(ace.sid, user) && ace.sid !== TRUSTED_INSTALLER && !OWNER_PLACEHOLDERS.has(ace.sid) && (ace.mask >>> 0) & unsafe) return `lets ${accountName(ace.sid)} change it`;
   }
   return undefined;
 }

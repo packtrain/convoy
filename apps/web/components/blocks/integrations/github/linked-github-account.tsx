@@ -16,7 +16,6 @@ import { href, useNavigation, type RouteTarget } from "@/lib/navigation";
 
 type LinkedAccounts = FunctionReturnType<typeof api.integrations.github.accounts.listMine>;
 type OrganizationAccount = LinkedAccounts["organizations"][number];
-export type LinkedAccount = NonNullable<OrganizationAccount["account"]>;
 
 /** The caller's Linked GitHub accounts, one row per organization (docs/specs/github-integration.md → GitHub accounts and permissions). */
 export function useLinkedGithubAccounts(): LinkedAccounts | undefined {

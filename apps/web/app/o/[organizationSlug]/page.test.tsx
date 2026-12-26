@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import OrganizationPage from "./page";
 import { useRedirectToLastProject } from "@/lib/routing/use-last-project";
@@ -51,8 +51,8 @@ describe("OrganizationPage", () => {
   test("offers to create the first project from the empty state", () => {
     renderEmptyOrg("member");
 
-    expect(screen.getByText(/no projects yet/i)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+    const panel = screen.getByRole("region", { name: "No projects yet" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Create project" }));
     expect(screen.getByRole("dialog").textContent).toBe("New project dialog");
   });
 

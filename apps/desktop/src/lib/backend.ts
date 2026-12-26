@@ -1,8 +1,11 @@
+import { fallbackSiteUrl } from "../../../web/lib/onboarding/url";
+import { ConvexHttpClient } from "convex/browser";
+import { api } from "../convex/_generated/api";
 import { invoke } from "@tauri-apps/api/core";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 
 /**
- * Typed bridge to the Rust commands (src-tauri/src/{config,agents,supervisor}.rs)
+ * Typed bridge to the Rust commands (src-tauri/src/{lib,config,agents}.rs)
  * and to the backend's CLI login HTTP endpoints. HTTP goes through the Tauri
  * http plugin because the Convex login routes have no CORS headers.
  */
@@ -16,107 +19,29 @@ export interface ProfileInfo {
   apiKey: string;
   projectId: string;
   paths: string[];
-  streaming?: boolean | null;
-  isolated?: boolean | null;
-  concurrency?: number | null;
-  providerKey?: string | null;
-  /** Codex's own assignment (Bedrock/Mantle with a region), independent of `providerKey`. */
-  codexProviderKey?: string | null;
 }
 
-/**
- * A `[keys.<name>]` entry in config.toml — a local Bedrock/Mantle credential,
- * or a credential-free `anthropic` entry pinning this machine's Claude sign-in.
- */
-export interface ProviderKeyInfo {
-  name: string;
-  provider: "bedrock" | "mantle" | "anthropic" | "anthropic-api" | string;
-  token?: string | null;
-  region?: string | null;
-}
-
+/** The connections Desktop runs, not every profile in config.toml. */
 export interface ConfigInfo {
   profiles: ProfileInfo[];
-  defaultProfile?: string | null;
-  keys: ProviderKeyInfo[];
+  approval?: { enrollment: Enrollment; origin: string } | null;
+  computer?: { name: string; folder?: string; agent: string } | null;
+  /** Whose first folder is the work folder. */
+  primaryProfile?: string | null;
 }
 
 export function loadConfig(): Promise<ConfigInfo> {
   return invoke<ConfigInfo>("load_config");
 }
 
-export function saveProfile(args: {
-  name: string;
-  url: string;
-  apiKey: string;
-  projectId: string;
-  paths: string[];
-  profileKey?: string | null;
-  streaming?: boolean | null;
-  isolated?: boolean | null;
-  concurrency?: number | null;
-}): Promise<{ key: string }> {
-  return invoke<{ key: string }>("save_profile", { args });
+/** Replaces the profile's first folder and reconnects it if it is running. */
+export function setWorkFolder(profileKey: string, folder: string): Promise<void> {
+  return invoke<void>("set_work_folder", { profileKey, folder });
 }
 
-export function setDefaultProfile(key: string): Promise<void> {
-  return invoke<void>("set_default_profile", { key });
-}
-
-export function saveProviderKey(args: {
-  name: string;
-  provider: "bedrock" | "mantle" | "anthropic" | "anthropic-api";
-  /** Ignored for `anthropic`, which stores no credential. */
-  token: string;
-  region?: string | null;
-}): Promise<void> {
-  return invoke<void>("save_provider_key", args);
-}
-
-/** Fails while any profile still references the key. */
-export function deleteProviderKey(name: string): Promise<void> {
-  return invoke<void>("delete_provider_key", { name });
-}
-
-/** `keyName: null` clears the runtime's assignment (back to the machine's own config). */
-export function setProfileProviderKey(
-  profileKey: string,
-  keyName: string | null,
-  runtime: "claude-code" | "codex" = "claude-code"
-): Promise<void> {
-  return invoke<void>("set_profile_provider_key", { profileKey, keyName, runtime });
-}
-
-/** macOS: false switches to tray-only (ActivationPolicy::Accessory), applied live. */
-export function setDockIconVisible(visible: boolean): Promise<void> {
-  return invoke<void>("set_dock_icon_visible", { visible });
-}
-
-/** Opens ~/.config/convoy/config.toml in the default editor. */
-export function openConfigFile(): Promise<void> {
-  return invoke<void>("open_config_file");
-}
-
-// ---------- tray (OS-1237) ----------
-
-/** Tray state text: title renders next to the icon, tooltip on hover. Empty clears. */
-export function setTrayStatus(title: string, tooltip: string): Promise<void> {
-  return invoke<void>("set_tray_status", { title, tooltip });
-}
-
-/** One entry of the native tray menu; the webview owns the menu content. */
-export interface TrayMenuEntry {
-  kind: "item" | "header" | "separator";
-  id?: string;
-  text?: string;
-  /** Gray second line inside the row (NSMenuItem.subtitle, macOS 14.4+). */
-  subtext?: string;
-}
-
-/** Replaces the native tray menu. Static ids (open-web, settings, quit) are
- * handled in Rust; any other id comes back via the "tray-menu-action" event. */
-export function setTrayMenu(entries: TrayMenuEntry[]): Promise<void> {
-  return invoke<void>("set_tray_menu", { entries });
+/** Stops these connections, then removes them and their Convoy keys from config.toml. */
+export function signOut(profileKeys: string[]): Promise<void> {
+  return invoke<void>("sign_out", { profileKeys });
 }
 
 // ---------- agents ----------
@@ -137,85 +62,45 @@ export function installAgent(kind: AgentKind): Promise<{ ok: boolean; error?: st
   return invoke<{ ok: boolean; error?: string | null }>("install_agent", { kind });
 }
 
-// ---------- supervisor ----------
-
-/** `verboseLogging` sets CONVOY_CLI_DEBUG=1 on the child (Advanced toggle):
- * a log line per stream chunk, so it is off unless the user asks for it. */
-export function startAgent(
-  profileKey: string,
-  cliBin?: string,
-  verboseLogging?: boolean
-): Promise<{ ok: boolean; error?: string | null }> {
-  return invoke<{ ok: boolean; error?: string | null }>("start_agent", {
-    profileKey,
-    cliBin,
-    verboseLogging,
-  });
-}
-
-/** Profile keys the user stopped on purpose (OS-1240): the tray engine skips
- * the "agent disconnected" notification for these. */
-export const expectedAgentStops = new Set<string>();
-
-export function stopAgent(profileKey: string): Promise<void> {
-  expectedAgentStops.add(profileKey);
-  return invoke<void>("stop_agent", { profileKey });
-}
-
-/** Profile keys with a live `convoy connect` child (OS-1274: one per profile). */
-export function runningAgents(): Promise<string[]> {
-  return invoke<string[]>("running_agents");
-}
-
-export interface LocalAgentInfo {
-  /** Stable only while the underlying process identity is alive. */
-  id: string;
-  pid: number;
-  processGroupId: number;
-  profileKey?: string | null;
-  workingDirectory?: string | null;
-  startedAt: string;
-  processCount: number;
-  managed: boolean;
-}
-
-/** Every `convoy connect` process group visible on the local machine. */
-export function listLocalAgents(): Promise<LocalAgentInfo[]> {
-  return invoke<LocalAgentInfo[]>("list_local_agents");
-}
-
-/** Revalidates the local process identity before stopping it. */
-export function stopLocalAgent(agent: Pick<LocalAgentInfo, "id" | "profileKey">): Promise<void> {
-  if (agent.profileKey) expectedAgentStops.add(agent.profileKey);
-  return invoke<void>("stop_local_agent", { id: agent.id });
-}
-
-/** Tail of ~/.config/convoy/desktop-agent.log (child stdout+stderr). */
-export function readAgentLog(): Promise<string> {
-  return invoke<string>("read_agent_log");
-}
-
 // ---------- browser login (mirrors apps/cli/src/lib/browser-login.ts) ----------
 
 const POLL_INTERVAL_MS = 2_000;
 /** Server TTL is 10 min; cap locally so a hostile expiresAt can't run forever. */
 const MAX_WAIT_MS = 15 * 60 * 1000;
-/** Shown as the API key label in the web app ("CLI login (…)"). */
-const LOGIN_HOSTNAME = "Convoy Desktop";
-
-export function normalizeConvexUrl(url: string): string {
-  return url.trim().replace(/\/+$/, "");
+export interface Enrollment {
+  url: string;
+  apiKey: string;
+  environmentId: string;
+  name: string;
 }
 
-/** Convex queries use *.convex.cloud; HTTP routes live on *.convex.site (self-hosted: port 3211). */
-export function toConvexSiteUrl(cloudUrl: string): string {
-  if (cloudUrl.includes(".convex.cloud")) {
-    return cloudUrl.replace(".convex.cloud", ".convex.site");
+export function desktopRequest<T = void>(input: Record<string, unknown>) {
+  return invoke<T>("desktop_request", { input });
+}
+
+export function backendClient(url: string) {
+  return new ConvexHttpClient(url, { logger: false, fetch: (input, init) => tauriFetch(input, { ...init, connectTimeout: 15000 }) });
+}
+
+export async function resolveSiteUrl(url: string) {
+  try {
+    const reported = await backendClient(url).query(api.appVersion.core.siteUrl, {});
+    if (reported) {
+      const site = new URL(reported);
+      if (site.protocol === "https:" || site.protocol === "http:") return site.origin;
+    }
+  } catch {
+    // Older deployments do not expose the HTTP actions origin.
   }
-  return cloudUrl.replace(/:3210(\/|$)/, ":3211$1");
+  const fallback = fallbackSiteUrl(url);
+  if (fallback) return fallback;
+  throw new Error(
+    `Couldn’t find the sign-in service for ${new URL(url).host}. Check the domain or use your .convex.cloud URL.`
+  );
 }
 
 export interface LoginStart {
+  siteUrl: string;
   challengeId: string;
   userCode: string;
   loginUrl: string;
@@ -225,7 +110,7 @@ export interface LoginStart {
 }
 
 export type LoginOutcome =
-  | { status: "approved"; apiKey: string; email: string }
+  | { status: "approved"; enrollment: Enrollment; email: string }
   | { status: "denied" }
   | { status: "expired" };
 
@@ -251,16 +136,14 @@ async function postJson(url: string, body: unknown): Promise<unknown> {
   return data;
 }
 
-export async function startBrowserLogin(convexUrl: string): Promise<LoginStart> {
-  const siteUrl = toConvexSiteUrl(normalizeConvexUrl(convexUrl));
-
+export async function startBrowserLogin(siteUrl: string, hostname: string): Promise<LoginStart> {
   const verifier = toHex(crypto.getRandomValues(new Uint8Array(32)));
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
   const verifierHash = toHex(new Uint8Array(hashBytes));
 
   const raw = (await postJson(`${siteUrl}/api/cli/login/start`, {
     verifierHash,
-    hostname: LOGIN_HOSTNAME,
+    hostname, purpose: "environment", mode: "shared",
   })) as Record<string, unknown> | undefined;
 
   if (
@@ -275,6 +158,7 @@ export async function startBrowserLogin(convexUrl: string): Promise<LoginStart> 
   }
 
   return {
+    siteUrl,
     challengeId: raw.challengeId,
     userCode: raw.userCode,
     loginUrl: raw.loginUrl,
@@ -288,13 +172,22 @@ export async function startBrowserLogin(convexUrl: string): Promise<LoginStart> 
 export async function pollBrowserLogin(
   convexUrl: string,
   start: LoginStart,
-  signal: AbortSignal
+  signal: AbortSignal,
+  checks?: EventTarget
 ): Promise<LoginOutcome> {
-  const siteUrl = toConvexSiteUrl(normalizeConvexUrl(convexUrl));
+  const { siteUrl } = start;
   const deadline = Math.min(start.expiresAt, Date.now() + MAX_WAIT_MS);
 
   while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+    await new Promise<void>((resolve) => {
+      function wake() {
+        clearTimeout(timer);
+        checks?.removeEventListener("check", wake);
+        resolve();
+      }
+      const timer = setTimeout(wake, POLL_INTERVAL_MS);
+      checks?.addEventListener("check", wake);
+    });
     if (signal.aborted) return { status: "expired" };
 
     let raw: unknown;
@@ -309,8 +202,11 @@ export async function pollBrowserLogin(
 
     const record = (raw ?? {}) as Record<string, unknown>;
     if (record.status === "pending") continue;
-    if (record.status === "approved" && typeof record.apiKey === "string") {
-      return { status: "approved", apiKey: record.apiKey, email: String(record.email ?? "") };
+    if (record.status === "approved" && typeof record.apiKey === "string" &&
+        typeof record.environmentId === "string" && typeof record.environmentName === "string") {
+      return { status: "approved", email: String(record.email ?? ""), enrollment: {
+        url: convexUrl, apiKey: record.apiKey, name: record.environmentName, environmentId: record.environmentId,
+      } };
     }
     if (record.status === "denied") return { status: "denied" };
     break; // expired / not_found / malformed terminal payload

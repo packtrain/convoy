@@ -555,6 +555,9 @@ export type WorkspaceSelectorsProps = Omit<BaseRefSelectorProps, "compact" | "ic
   worktreeOnly?: boolean;
 };
 
+/** A worktree row's cmdk value; the menu's `defaultHighlight` must match it. */
+const worktreeRowValue = (worktree: BaseRefPathEntry) => `worktree ${worktree.branch ?? worktree.label} ${worktree.path}`;
+
 /**
  * Split environment + branch selectors for the composer top bar (OS-1218): "Start in"
  * picks where the thread runs (local checkout, existing worktree, new worktree; Cloud is
@@ -689,7 +692,11 @@ export function WorkspaceSelectors({
             <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />
           </Button>
         </ModelSelectorDropdownTrigger>
-        <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0" sheetTitle="Start in">
+        <ModelSelectorDropdownContent
+          className="[&_[data-slot=command]]:p-0"
+          sheetTitle="Start in"
+          defaultHighlight={selectedWorktree ? worktreeRowValue(selectedWorktree) : environment === "new-worktree" ? "new worktree" : "work locally"}
+        >
           <ModelSelectorDropdownList>
             <ModelSelectorDropdownGroup heading="Start in">
               {!worktreeOnly && <ModelSelectorDropdownItem
@@ -721,7 +728,7 @@ export function WorkspaceSelectors({
               {worktrees.map((worktree) => (
                 <ModelSelectorDropdownItem
                   key={worktree.id}
-                  value={`worktree ${worktree.branch ?? worktree.label} ${worktree.path}`}
+                  value={worktreeRowValue(worktree)}
                   onSelect={() => {
                     onChange({ type: "worktree", pathId: worktree.id });
                     setEnvOpen(false);
@@ -779,7 +786,11 @@ export function WorkspaceSelectors({
               <ChevronDown className="size-3 opacity-50" />
             </Button>
           </ModelSelectorDropdownTrigger>
-          <ModelSelectorDropdownContent className="[&_[data-slot=command]]:p-0" sheetTitle="Base branch">
+          <ModelSelectorDropdownContent
+            className="[&_[data-slot=command]]:p-0"
+            sheetTitle="Base branch"
+            defaultHighlight={branchSelection?.baseRef ? `base ${branchSelection.baseRef}` : undefined}
+          >
             <p className="px-3 pt-2 pb-0.5 text-[10px] text-muted-foreground">Base branch</p>
             <ModelSelectorDropdownInput placeholder="Search branches..." />
             <ModelSelectorDropdownList>

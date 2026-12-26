@@ -57,6 +57,14 @@ export function HeaderMenu({
         return;
       }
 
+      // Radix sends clicks outside a modal select to the dialog backdrop.
+      if (
+        target.matches('[data-slot="dialog-overlay"]') &&
+        document.querySelector('[data-slot="select-content"]')
+      ) {
+        return;
+      }
+
       if (
         target.closest(
           '[data-slot="dialog-content"], [data-slot="dropdown-menu-content"], [data-slot="popover-content"], [data-slot="select-content"]'
@@ -69,7 +77,7 @@ export function HeaderMenu({
     };
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.defaultPrevented) {
         close();
       }
     };

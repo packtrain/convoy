@@ -50,7 +50,9 @@ describe("tasks artifacts upload-image command", () => {
   });
 
   it("refuses a name the server would refuse before uploading", async () => {
-    await expect(run("odd\\name.png")).rejects.toThrow("odd\\name.png is not a valid file name");
+    // On Windows a backslash separates folders, so it never reaches the name.
+    const name = process.platform === "win32" ? "odd\tname.png" : "odd\\name.png";
+    await expect(run(name)).rejects.toThrow(`${name} is not a valid file name`);
     expect(mutation).not.toHaveBeenCalled();
   });
 

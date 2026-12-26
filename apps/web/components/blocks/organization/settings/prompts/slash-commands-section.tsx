@@ -108,13 +108,14 @@ export function SlashCommandsSection({
     >
       {!hasPrompts ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={FileText}
           title="No prompts yet"
-          description="Create reusable prompts for common slash-command workflows."
+          description="Type / in chat to use a saved prompt."
           action={
             canManage ? (
-              <Button variant="secondary" asChild>
+              <Button asChild>
                 <AppLink href={newPromptHref}>
                   <Plus className="size-4" />
                   Create prompt

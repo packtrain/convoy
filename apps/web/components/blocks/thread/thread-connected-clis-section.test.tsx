@@ -72,7 +72,7 @@ function openActions(profileName: string) {
   fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${profileName}` }), { button: 0, ctrlKey: false });
 }
 
-function renderSection({ compactLayout = false }: { compactLayout?: boolean } = {}) {
+function renderSection({ compactLayout = false, showOffline = true }: { compactLayout?: boolean; showOffline?: boolean } = {}) {
   return render(
     <ThreadConnectedClisSection
       projectId={"project_1" as Id<"projects">}
@@ -80,6 +80,7 @@ function renderSection({ compactLayout = false }: { compactLayout?: boolean } = 
       organizationSlug="org"
       projectAlias="ABC"
       compactLayout={compactLayout}
+      showOffline={showOffline}
     />
   );
 }
@@ -144,16 +145,18 @@ describe("ThreadConnectedClisSection", () => {
     expect(container.textContent).toBe("");
   });
 
-  test("is collapsed by default and persists expanding", () => {
+  test("is collapsed by default, skips session queries while collapsed, and persists expanding", () => {
     window.localStorage.clear();
     useQueryMock.mockReturnValue([session({})]);
 
     renderSection();
     expect(screen.queryByText("Online Agent")).toBeNull();
+    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), "skip");
 
     fireEvent.click(screen.getByRole("button", { name: /Connected CLIs/ }));
 
     expect(screen.getByText("Online Agent")).toBeDefined();
+    expect(useQueryMock).toHaveBeenCalledWith(expect.anything(), { projectId: "project_1" });
     expect(window.localStorage.getItem(CONNECTED_CLIS_SECTION_STORAGE_KEY)).toBe("0");
   });
 
@@ -176,13 +179,15 @@ describe("ThreadConnectedClisSection", () => {
     useQueryMock.mockImplementation(sessionsOr([session({ isOnline: false })]));
     useCliProfilesMock.mockReturnValue({
       profiles: [
-        profile({ _id: "p_mac", name: "MacBook Pro", profileKey: "mac" }),
+        profile({ _id: "p_mac", name: "MacBook Pro", profileKey: "macbook-pro" }),
         profile({ _id: "p_dev", name: "devbox", profileKey: "dev" }),
       ],
     });
 
     renderSection();
     const rows = [screen.getByText("devbox"), screen.getByText("MacBook Pro")];
+    expect(screen.getByText("k-pro").title).toBe("macbook-pro");
+    expect(screen.getByText("dev")).toBeTruthy();
     expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getAllByText("Offline")).toHaveLength(2);
     expect(screen.queryByText(/No connected CLIs/)).toBeNull();
@@ -190,7 +195,7 @@ describe("ThreadConnectedClisSection", () => {
     openActions("MacBook Pro");
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy connect command" }));
 
-    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("npx @useconvoy/cli connect --profile mac"));
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("npx @useconvoy/cli connect --profile macbook-pro"));
     expect(toastSuccessMock).toHaveBeenCalledWith("Connect command copied to clipboard");
   });
 
@@ -212,6 +217,22 @@ describe("ThreadConnectedClisSection", () => {
     expect(screen.queryByRole("group", { name: "Online profile" })).toBeNull();
     // A profile on an environment reads as the environment, as in the working-directory dropdown (OS-2675).
     expect(screen.getByRole("group", { name: "iso-test" }).textContent).not.toContain("62be01fa6dc2");
+  });
+
+  // Closest is the test above, but its rows are the ones this setting removes.
+  test.each([
+    { online: true, emptyLine: false },
+    { online: false, emptyLine: true },
+  ])("hides offline profiles when the setting is off (online CLI=$online)", ({ online, emptyLine }) => {
+    useQueryMock.mockImplementation(sessionsOr(online ? [session({})] : []));
+    useCliProfilesMock.mockReturnValue({ profiles: [profile({ _id: "p_sandbox", name: "Sandbox" })] });
+
+    renderSection({ showOffline: false });
+
+    expect(screen.queryByText("Online Agent") !== null).toBe(online);
+    expect(screen.queryByRole("group", { name: "Sandbox" })).toBeNull();
+    expect(screen.queryByText("No CLIs online") !== null).toBe(emptyLine);
+    expect(screen.queryByRole("button", { name: "Copy setup command" })).toBeNull();
   });
 
   test("offline row keeps the online row's layout: actions on the title line, time under them", () => {

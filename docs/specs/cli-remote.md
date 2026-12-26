@@ -1,13 +1,16 @@
 # Remote service targets over SSH
 
 OS-1996, CLI 0.108.0. The host client reaches a Convoy service on another
-machine through SSH. The service, its projects, paths, credentials and logs
+machine through SSH. The host can be macOS, Linux or, since CLI 0.275.0, Windows
+([Linux SSH targets](cli-windows.md#linux-ssh-targets)); the target is always
+POSIX. The service, its projects, paths, credentials and logs
 stay on that machine. Nothing is synced, provisioned or installed remotely.
 
 ## Targets
 
 `convoy remote add <name> --host <destination> [--container <name>] [--command <path>]`
-saves a target in the private `~/.convoy/remotes.json` (mode 0600, owner-only).
+saves a target in the private `~/.convoy/remotes.json` (mode 0600, owner-only; on
+Windows its access rules are checked instead).
 The destination is an SSH destination, `ssh://` URI or `~/.ssh/config` alias. It
 can never start with `-`. `--container` runs Convoy inside an existing container
 on that host through `docker exec`. `--command` gives the absolute path of a remote
@@ -23,8 +26,19 @@ explicit `--command` is never replaced. It rereads the file after that check, so
 saved meanwhile by another command is kept. Saves are not locked. Since CLI 0.140.0 (OS-2252), add then sets the target's
 mode over `ssh -t` when the terminal is interactive or `--mode shared|isolated`
 is given ([choosing the mode](cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets)).
-`remote list [--json]` prints saved targets. `remote remove <name>` forgets
+Before the target asks, add prints that the answer applies to the target, not to
+this computer. The question itself names the target's hostname and says the choice
+can't be changed later (CLI 0.275.0, OS-2981). That call uses `LogLevel=ERROR`, which
+drops ssh's "Connection to … closed." line; other terminal commands keep it, since
+it is how a dropped connection shows. Add ends with a pointer to `convoy tui`.
+`remote list [--json]` prints saved targets: a table of name, host and transport,
+plus container and command when a target has one. `remote remove <name>` forgets
 one and never changes the remote host.
+
+A name that is taken, or unknown to `remote remove` and `--remote`, fails with the
+saved host or the saved names. When the connection was refused or timed out, or the
+host has no route or doesn't resolve, the error says to check the machine, address
+and port. Any other SSH failure says to check that `ssh <host>` works without prompts.
 
 ## SSH invocation
 
@@ -36,7 +50,8 @@ Login-shell output before the bridge marker is discarded like other startup outp
 Every call uses the account's SSH configuration, keys, agent and `known_hosts`, with
 these overrides: `BatchMode=yes`, `ForwardAgent=no`, `ForwardX11=no`,
 `ClearAllForwardings=yes`, `ConnectTimeout=15`, `ServerAliveInterval=15` and
-`ServerAliveCountMax=3`. SSH never prompts, so an unknown or changed host key and a
+`ServerAliveCountMax=3`. A Windows host adds `ControlMaster=no` and
+`ControlPath=none`, since its OpenSSH can't share a connection. SSH never prompts, so an unknown or changed host key and a
 missing key fail. Run `ssh <destination>` once to accept a host key. Host-key
 checking is never disabled. No management port is opened.
 
@@ -106,7 +121,8 @@ CLI 0.109.0 wires these Actions to single SSH commands:
 - Saved logs run `convoy service logs --json` and validate each line. Output
   before the bridge marker is discarded, as for the bridge.
 - Project shell runs `convoy project shell <profile> --expected-identity <id>`
-  over `ssh -t`, after the existing pause confirmation.
+  over `ssh -t`. An isolated project asks to pause first; a shared one opens at
+  once ([Connection states and actions](cli-tui.md#connection-states-and-actions-os-2981)).
 
 Remotes have no environment maintenance.
 
@@ -131,9 +147,10 @@ to allow the deployment host if outbound access is restricted.
 The Credentials tab reads status with `convoy keys status --json` over SSH and
 validates it with the shared schema. Changes use `credentials.mutate` over the
 bridge, as before. An AWS key's Region endpoint is not allowed automatically; the
-review says to allowlist it on that host. Native login from the Credentials editor
-hands over to the runtime login Action, which runs through the existing `ssh -t`
-shell handoff.
+review says to allowlist it on that host. On an isolated target, Native login from the
+Credentials editor hands over to the runtime login Action, which runs through the
+existing `ssh -t` shell handoff. A shared target already uses its account's login, so
+there the project only reloads.
 
 Since CLI 0.122.0, applied registration opens the optional
 [runtime access step](cli-tui.md#runtime-access-after-registration-cli-01220-os-2167).
@@ -143,6 +160,11 @@ credential mutation. Pending application shows the service-start guidance instea
 
 Errors from a transport that failed before hello carry no request ID or epoch,
 because no request reached the service.
+
+A one-shot command (`service start`, saved logs, status) prints a marker before it
+runs. If the connection ends after the marker without the command's own exit status
+(a timeout, a dropped or killed ssh, more output than the CLI reads), the outcome is
+unknown and the TUI says so instead of marking a failure.
 
 ## Tailscale targets, CLI 0.233.0 (OS-2786)
 
@@ -221,6 +243,9 @@ the remote CLI. `--env`, `--environment` and `--remote` stay as they were.
   refuses a name a managed environment has, and `convoy run` (and TUI creation)
   refuses to create an environment named like a saved remote. Existing
   environments are not checked, so resuming one keeps working.
+- `remote add` checks the name again on the list it saves to, so a name another
+  command saved during the SSH check is refused. `remote remove` removes only the
+  target it found, and fails if another one took the name meanwhile. Two saves at the same instant can still lose one of them.
 - A clash saved before 0.120.0 fails with `<name> is both a managed environment
   and a remote. Use --env <name> or --remote <name>.` Nothing guesses.
 - `browser` and the `environment` subcommands stay Docker-only and keep `--env`.

@@ -16,6 +16,212 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-26",
+    title: "One project in the sidebar",
+    summary:
+      "The sidebar now shows only the project you're working in, with its pages and pinned Lists. Switch to another project from the profile menu.",
+    image: {
+      src: "/images/changelog/2026-12-26-one-project.png",
+      alt: "The Lumen Web task list with the sidebar showing only that project, and the profile menu open on Lumen Mobile, Lumen Web and New project",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click your name at the bottom of the sidebar to switch projects or organizations. From Threads, Artifacts or settings, you land on the same page in the new project.",
+          "Organization settings → Agents offers four examples when you have no agents: Code Reviewer, Bug Triage, Test Writer and Docs Writer.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Notifications, Automations, Invite members and Settings have their own rows above your name.",
+          "The unread count and pop-up notifications cover only the current project.",
+          "Archive or delete a project from its settings, under Danger zone. The sidebar's project menu is gone.",
+          "In `convoy tui`, Enroll and Unenroll are now Register with Convoy and Remove from Convoy.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-25",
+    title: "Threads know how to use Convoy",
+    summary:
+      "Ask an agent to bring in another thread or check back later, in your own words. You don't need to install a skill first.",
+    image: {
+      src: "/images/changelog/2026-12-25-another-thread.png",
+      alt: "A thread asking for another thread to review webhook retries, with the new thread in a second tab and its two findings delivered back as a message",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Say \"have another thread review this and tell me when it's done\". The result comes back to the thread you asked in.",
+          "Ask for another check in 30 minutes and the agent schedules a message to its own thread. Weekly work becomes a recurring task.",
+          "On Windows, `convoy tui` manages the PC's service and projects. `convoy remote` manages Linux machines over SSH.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "After `convoy update`, the local service finishes active runs and restarts by itself.",
+          "Pull Requests shows in the sidebar only for projects with a connected GitHub repository.",
+          "Runs per hour stays hidden on the Automations page until you add an automation.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed messages staying queued on a Mac with a memory warning. Only critical memory pressure holds new runs now.",
+          "Fixed an artifact picked from the `@` menu vanishing from your message text.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-24",
+    title: "Start automations from templates",
+    summary:
+      "A project with no automations now offers four templates. Each one opens a draft you can edit before anything runs.",
+    image: {
+      src: "/images/changelog/2026-12-24-automation-templates.png",
+      alt: "The empty Automations settings page with Runs per hour above four template cards: Write a PR Guide, Issue to task, Debug failures and Plan new tasks",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Project settings → Automations offers Write a PR Guide, Issue to task, Debug failures and Plan new tasks until you add your first rule.",
+          "Getting started → Organize plays short videos of task sections, the board view and recurring tasks.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Runs per hour sits on the Automations page instead of a dialog. It saves when you press Enter or leave the field.",
+          "Long profile keys show their last five characters in Connected CLIs and the working directory picker.",
+          "On mobile, Getting started is one row in the menu, so more projects fit on screen.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a failed run failing every queued message behind it. The queue now waits for Continue, Retry or Send now.",
+          "Fixed long names in the working directory picker running under its action buttons.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-23",
+    title: "Side chats under replies",
+    summary:
+      "Ask a quick question about a reply without adding it to the main conversation. The side chat stays under that reply.",
+    image: {
+      src: "/images/changelog/2026-12-23-side-chat.png",
+      alt: "A side chat expanded under a finished reply in the Stop duplicate webhook retries thread, with its own question, answer and composer",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click Side chat under a finished reply to open a composer there. Afterwards the chat folds into one line you can expand again.",
+          "In a Markdown artifact, type `/` to search editor commands such as headings, to-do lists, tables and code blocks.",
+          "A Getting started card in the sidebar links to each page that finishes your project setup. Help & resources reopens it after you dismiss it.",
+          "Convoy can archive Done and Canceled tasks a set number of days after they close. Turn it on in Project settings → General or with `convoy projects auto-archive`.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "When earlier messages take too long to load, the thread offers Retry instead of a stuck skeleton.",
+          "Code blocks and diffs no longer freeze the page while they highlight.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a pull request watch staying silent when CI passed after the agent started watching.",
+          "Fixed the pull request watch icon disappearing from thread lists next to a thread's status.",
+          "Fixed the image viewer opening with a focus ring on the Select tool.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-22",
+    title: "Draw straight lines on images",
+    summary:
+      "The image annotator has a Line tool, so you can point at part of a screenshot before you send it back to the agent.",
+    image: {
+      src: "/images/changelog/2026-12-22-line-tool.png",
+      alt: "The image annotator with the Line tool selected and two red lines underlining task names in a screenshot of the Lumen Web task list",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Pick Line in the annotator toolbar or press `L`, then drag. Hold Shift to keep the line horizontal or vertical.",
+          "`convoy profiles rename` changes the name a machine shows in Convoy.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "On mobile, the composer's attachment menu opens in a drawer.",
+          "A finished \"Moved N tasks\" row hides its task list until you expand it.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed a stopped reply losing its last text.",
+          "Fixed MP4 attachments showing as files instead of playing in the video player.",
+          "Fixed Handoff from here not opening the composer on mobile.",
+          "Fixed a new tab in a thread group ignoring the model you last sent with.",
+          "Fixed Escape on the Default view menu closing the whole list dialog.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-21",
+    title: "Clean up idle worktrees",
+    summary:
+      "Your environments can remove worktree folders nobody uses, so a busy machine doesn't fill its disk. Uncommitted changes come back on your next message.",
+    image: {
+      src: "/images/changelog/2026-12-21-worktree-cleanup.png",
+      alt: "The Worktree cleanup dialog for the Studio Mac mini environment, with Clean up worktrees switched on and 7 idle days before removal",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Open an environment's menu in Settings → Environments and choose Worktree cleanup. It's off by default on your own machines.",
+          "Cleanup removes a worktree 24 hours after its threads are done, or after the idle days you set. Branches stay; ignored files like `.env` don't.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Long threads use less memory and stay responsive while a reply streams.",
+          "Swipe a toast left, right or down to dismiss it.",
+          "Threads open faster.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Show earlier messages stopping at \"Beginning of loaded history\" in threads over 50 messages. It now reaches the first message.",
+          "Fixed a model switch showing after you stopped a Codex reply on AWS.",
+          "Fixed the CLI profile hover card in a thread not listing the thread's worktree.",
+          "Fixed the thread jumping while Working showed after a follow-up.",
+          "Fixed the Antigravity context meter keeping the old size after `/compact`. The new size shows after your next message.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-20",
     title: "Windows PCs run web threads",
     summary:

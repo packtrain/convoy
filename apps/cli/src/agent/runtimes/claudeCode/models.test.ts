@@ -2,9 +2,9 @@ import { describe, expect, it } from "vitest";
 import { isClaudeCodeModelSlot } from "./models.js";
 
 describe("claude-model-catalog", () => {
-  it("recognizes the explicit Sonnet 5.5 slot", () => {
-    expect(isClaudeCodeModelSlot("sonnet-5-5")).toBe(true);
-    expect(isClaudeCodeModelSlot("sonnet-5-5-1m")).toBe(false);
+  it.each(["sonnet-5-6", "sonnet-5-5", "opus-5-6"])("recognizes the explicit %s slot", (slot) => {
+    expect(isClaudeCodeModelSlot(slot)).toBe(true);
+    expect(isClaudeCodeModelSlot(`${slot}-1m`)).toBe(false);
   });
 
   it("recognizes the explicit Haiku 5.5 slot", () => {

@@ -144,7 +144,7 @@ v1; per-user pins would add a `userId`.
   project even when it has no pins. The Artifacts page reads it once (not
   per card) and the artifact header reads it too: same args, so Convex
   shares the subscription. Summaries carry no pin fields.
-- An archived project leaves the sidebar, so it has no entry, and its
+- An archived project shows no pins in the sidebar, so it has no entry, and its
   artifacts show no pin controls: a pin there would show nowhere. Its pins
   stay stored and return when it's unarchived.
 
@@ -532,9 +532,9 @@ is disabled until the artifact has two versions, and the rail says why
 
 ## Pins
 
-- Pinned artifacts render under the project in the left sidebar, below the
+- The current project's pinned artifacts render in the left sidebar, below the
   fixed **Artifacts** item, oldest pin first. Unpin from the sidebar row (on
-  hover) or the artifact. The collapsed sidebar's project menu lists them too.
+  hover) or the artifact. The collapsed sidebar hides them.
 - A pinned row is current on its artifact's page, and the Artifacts item
   isn't then.
 - Members pin and unpin from a card's or row's pin button and `...` menu, the
@@ -556,7 +556,7 @@ is disabled until the artifact has two versions, and the rail says why
 ## Artifacts page
 
 Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
-sidebar's **Artifacts** sub-item sits under Threads.
+sidebar's **Artifacts** row sits under Threads.
 
 - **Pagination:** the grid and the list load pages as you scroll
   (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's
@@ -599,9 +599,9 @@ sidebar's **Artifacts** sub-item sits under Threads.
   time gives way to the row's `...`; the pin sits just before it, as on cards
   (in view when pinned, on hover otherwise). Touch screens show `...` in the
   time's place.
-- **Empty states:** a project with no artifacts offers "Write the first
-  document" (members); a filter or search with no match offers "Clear
-  filters", which resets search, Type, and owner, keeps the sort, and moves
+- **Empty states.** A centered "No artifacts yet" panel offers members
+  **Write the first document**. A filter or search with no match shows
+  an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
 - **The `...` menu:** Pin/Unpin, Copy link, Copy ID,
   Delete…. Delete is for members. It asks first, since there is no undo, and
@@ -658,10 +658,13 @@ Storage, the prompt line, pills, and the drop are in
   arrives, and its rows must not answer the new query. The arrow keys pick a
   row, not a position: when rows arrive late or a search reorders them, the
   row you moved to stays highlighted for that query and Enter still picks it.
-  Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one removes the `@query` text and attaches the
-  artifact as a pill, the same as dropping a task or project artifact on the
-  composer: a repeat does nothing, an eleventh shows the 10-artifact toast,
-  and an older CLI gets the existing warning. A row already attached says
+  Until you move, the first row is highlighted. The section shows at most 8 rows. Picking one
+  replaces the query with an inline `@name` pill and a space, like a file.
+  The message text keeps `@name`. The composer also attaches the artifact by
+  ID above the draft. You can mention it again without attaching it twice.
+  Editing the text and removing the attachment are independent. An eleventh
+  distinct artifact leaves the query in place and shows the limit toast.
+  Older CLIs get the existing warning. This editor change needs no CLI command. A row already attached says
   "Attached" with a check instead of its source hint, and sorts to the end
   of the section before the 8-row cap, so the highlight starts on a row
   Enter can attach and attached rows never crowd one out.
@@ -713,8 +716,8 @@ A fork copies it, as it copies `attachedPullRequest` and `attachedIssue`. The
 field is optional and nothing is backfilled: threads from before it simply
 don't list. Widening change, no upgrade stop.
 
-The index is `by_project_attachedArtifactId_deleted_lastActivity`
-(`[projectId, attachedArtifactId, isDeleted, lastActivityAt]`), project-led
+The index is `by_project_attachedArtifactId_deleted_inline_lastActivity`
+(`[projectId, attachedArtifactId, isDeleted, inlineForkOf, lastActivityAt]`), project-led
 like the PR and Issue ones, so it finds every member's threads. A message
 can only reference an artifact of the thread's own project, so `projectId`
 is always the artifact's project.

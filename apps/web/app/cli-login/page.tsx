@@ -33,6 +33,8 @@ export default function CliLoginApprovePage() {
     isAuthenticated && challengeId ? { challengeId } : "skip"
   );
 
+  const desktop = new URLSearchParams(navigation.location.search).get("desktop") === "1" &&
+    (!request || request.purpose === "environment");
   const approve = useMutation(api.cli.login.approve);
   const deny = useMutation(api.cli.login.deny);
 
@@ -66,15 +68,18 @@ export default function CliLoginApprovePage() {
   return (
     <Centered variant="screen" className="bg-background p-4">
       <ApprovalRequestCard
-        title={request?.purpose === "environment" ? "Enroll environment" : "Approve CLI login"}
-        description={request?.purpose === "environment"
+        title={desktop ? "Connect this computer?" : request?.purpose === "environment" ? "Enroll environment" : "Approve CLI login"}
+        description={desktop
+          ? "Only approve if you started setup in Convoy Desktop on this Mac. It can run tasks in every project you can access. Remove it anytime in Settings under Environments."
+          : request?.purpose === "environment"
           ? "This machine will run your threads in every project you can use, until you delete it in Settings → Environments. Only approve if you just ran convoy environment enroll yourself."
           : "A command-line tool is asking to access your Convoy account. Only approve if you just started this login yourself."}
         subjectLabel="Machine"
         subject={request?.hostname}
         state={displayState}
         errorMessage={errorMessage}
-        approvedMessage="You can return to your terminal."
+        desktop={desktop}
+        approvedMessage={desktop ? "Finish setup on your Mac." : "You can return to your terminal."}
         onApprove={() => runDecision("approve")}
         onDeny={() => runDecision("deny")}
       />

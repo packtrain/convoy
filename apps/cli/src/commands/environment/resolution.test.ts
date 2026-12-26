@@ -68,7 +68,8 @@ describe("agent runtimes", () => {
   });
 });
 
-it("reads versions with a private HOME, since the node user cannot write the image's ~/.config", () => {
+// The probe runs inside a managed Linux image.
+it.skipIf(process.platform === "win32")("reads versions with a private HOME, since the node user cannot write the image's ~/.config", () => {
   const bin = mkdtempSync(join(tmpdir(), "convoy-probe-")), home = mkdtempSync(join(tmpdir(), "convoy-home-"));
   try {
     writeFileSync(join(bin, "timeout"), "#!/bin/sh\nshift\nexec \"$@\"\n", { mode: 0o755 });

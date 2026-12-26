@@ -75,6 +75,9 @@ _Avoid_: Regenerated guide, delta guide
 **Task**:
 A unit of project work that can be tracked, assigned, ordered, and moved through workflow states.
 
+**Closed task**:
+A Task whose status is Done or Canceled. A Closed task can still appear in active planning or belong to the Archived List.
+
 **Subtask**:
 A Task that has another Task as its parent.
 _Avoid_: Promoted child task
@@ -152,7 +155,7 @@ The user a Recurrence or an Automation acts as when it creates Occurrences, perf
 _Avoid_: Owner, runner, creator; Execution principal until OS-1040 defines it for Recurrences and Automations
 
 **Project service account**:
-The built-in, non-human identity a project's Run as Project Automations run as. It has no login, membership or seat, and acts only through the Project grants of the Automation that started a run, in the project's own Space.
+The built-in, non-human identity a project's Run as Project Automations run as. It has no login, membership or seat, and acts only through the Project grants of the Automation that started a run, in the project's own Space. Convoy's daily auto-archive of Closed tasks also records it as the one who archived them; that needs no grant.
 _Avoid_: Bot, system user, project user
 
 **Project grant**:
@@ -462,6 +465,10 @@ _Avoid_: Repo, project folder
 **Forked thread**:
 A CLI thread branched from one Thread run of another thread: it owns a copy of that run, resumes the same agent session, and shows the parent's earlier messages by reference.
 _Avoid_: Branch (unqualified, which means a git branch), sub-thread, cloned thread
+
+**Inline fork**:
+A Forked thread shown under the reply it was forked from, inside the parent's transcript. It has no row in any thread list.
+_Avoid_: Side thread, nested thread, reply thread
 
 **Thread handoff**:
 A new CLI thread started from a Markdown transcript of another thread's conversation through one Thread run. It runs a fresh agent session, so the CLI runtime may differ from the source's. The source is never modified.

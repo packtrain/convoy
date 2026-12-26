@@ -40,7 +40,7 @@ vi.mock("../../lib/config/index.js", () => ({
 vi.mock("./workflow.js", () => ({
   changeCredentials: mocks.mutate,
   inputSecret: async () => "dummy",
-  managedProfile: (profile: string) => profile,
+  managedProfile: (profile: string) => ({ profile, ...(["iso", "sh"].includes(profile) && !mocks.targeted ? { identity: `${profile}-identity` } : {}) }),
   managedStatus: vi.fn(async () => mocks.status),
   printManagedStatus: vi.fn(),
   runManagedCommand: async (fn: () => unknown) => fn(),
@@ -122,12 +122,12 @@ it("assigns and removes a Claude key through its existing provider API", async (
 });
 it("assigns Codex independently from the Claude provider", async () => {
   await run("use", "openai", "--runtime", "codex", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "iso", binding: { mode: "managed", name: "openai" } });
+  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", binding: { mode: "managed", name: "openai" } });
   expect(mocks.assign).not.toHaveBeenCalled();
 });
 it.each([false, true])("unassigns Codex with explicit native choice %s", async (native) => {
   await run("unassign", "--runtime", "codex", "--profile", "iso", ...(native ? ["--native-login"] : []));
-  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "iso", binding: { mode: native ? "native" : "disabled" } });
+  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", binding: { mode: native ? "native" : "disabled" } });
   expect(mocks.assign).not.toHaveBeenCalled();
 });
 it("unassigns Claude independently from Codex", async () => {
@@ -213,18 +213,18 @@ it("refuses a managed AWS add without a region, and a managed OpenAI add with on
 });
 it("binds and unassigns Claude Code on an isolated profile through managed credentials (OS-2108)", async () => {
   await run("use", "work", "--runtime", "claude-code", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "iso", runtime: "claude-code", binding: { mode: "managed", name: "work" } });
+  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", runtime: "claude-code", binding: { mode: "managed", name: "work" } });
   await run("unassign", "--runtime", "claude-code", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", runtime: "claude-code", binding: { mode: "disabled" } });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", runtime: "claude-code", binding: { mode: "disabled" } });
   await run("unassign", "--runtime", "claude-code", "--native-login", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", runtime: "claude-code", binding: { mode: "native" } });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", runtime: "claude-code", binding: { mode: "native" } });
   expect(mocks.assign).not.toHaveBeenCalled();
 });
 it("offers and withdraws an extra Claude Code key on an isolated profile (OS-2835)", async () => {
   await run("use", "team", "--extra", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", name: "team" });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", identity: "iso-identity", name: "team" });
   await run("unassign", "team", "--extra", "--runtime", "claude-code", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", name: "team", remove: true });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "extra", profile: "iso", identity: "iso-identity", name: "team", remove: true });
   await expect(run("use", "team", "--extra", "--runtime", "codex", "--profile", "iso")).rejects.toThrow("Only Claude Code takes extra keys");
   await expect(run("unassign", "--extra", "--profile", "iso")).rejects.toThrow("Name the extra key");
   // --team names every member workspace and --extra one profile, so together they change nothing (CR OS-2685 round 3 #8).
@@ -238,9 +238,9 @@ it("offers and withdraws an extra Claude Code key on an isolated profile (OS-283
 });
 it("binds Claude Code and Codex on a shared registration through managed credentials (OS-2248)", async () => {
   await run("use", "bedrock-a", "--runtime", "claude-code", "--profile", "sh");
-  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "sh", runtime: "claude-code", binding: { mode: "managed", name: "bedrock-a" } });
+  expect(mocks.mutate).toHaveBeenCalledWith({ action: "bind", profile: "sh", identity: "sh-identity", runtime: "claude-code", binding: { mode: "managed", name: "bedrock-a" } });
   await run("use", "openai", "--runtime", "codex", "--profile", "sh");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "sh", binding: { mode: "managed", name: "openai" } });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "sh", identity: "sh-identity", binding: { mode: "managed", name: "openai" } });
   expect(mocks.assign).not.toHaveBeenCalled();
 });
 it("keeps --runtime claude-code on an ordinary profile in config.toml (OS-2108)", async () => {
@@ -262,7 +262,7 @@ it("routes a Cursor add, use and unassign to managed credentials, never config.t
   await run("use", "work", "--runtime", "cursor", "--profile", "a");
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "a", runtime: "cursor", binding: { mode: "managed", name: "work" } });
   await run("unassign", "--runtime", "cursor", "--native-login", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", runtime: "cursor", binding: { mode: "native" } });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", runtime: "cursor", binding: { mode: "native" } });
   expect(mocks.set).not.toHaveBeenCalled();
   expect(mocks.assign).not.toHaveBeenCalled();
 });
@@ -274,7 +274,7 @@ it("routes a Gemini add, use and unassign to managed credentials for Antigravity
   await run("use", "work", "--runtime", "antigravity", "--profile", "a");
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "a", runtime: "antigravity", binding: { mode: "managed", name: "work" } });
   await run("unassign", "--runtime", "antigravity", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", runtime: "antigravity", binding: { mode: "disabled" } });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", runtime: "antigravity", binding: { mode: "disabled" } });
   expect(mocks.set).not.toHaveBeenCalled();
   expect(mocks.assign).not.toHaveBeenCalled();
 });
@@ -284,7 +284,7 @@ it("routes OpenCode use and unassign to managed credentials, never config.toml (
   await run("unassign", "--runtime", "opencode", "--profile", "a");
   expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "a", runtime: "opencode", binding: { mode: "disabled" } });
   await run("unassign", "--runtime", "opencode", "--native-login", "--profile", "iso");
-  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", runtime: "opencode", binding: { mode: "native" } });
+  expect(mocks.mutate).toHaveBeenLastCalledWith({ action: "bind", profile: "iso", identity: "iso-identity", runtime: "opencode", binding: { mode: "native" } });
   expect(mocks.set).not.toHaveBeenCalled();
   expect(mocks.assign).not.toHaveBeenCalled();
 });

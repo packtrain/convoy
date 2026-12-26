@@ -7,10 +7,10 @@ import {
 } from "./effort";
 
 describe("cursor effort", () => {
-  test("Sonnet 5.5 uses runtime defaults until CLI effort variants are verified", () => {
-    expect(getCursorEffortOptions({ cliModel: "claude-sonnet-5-5" })).toEqual([]);
-    expect(resolveCursorRunEffort("high", { cliModel: "claude-sonnet-5-5" })).toBeUndefined();
-    expect(isCursorEffortSupported("thinking", { cliModel: "claude-sonnet-5-5" })).toBe(false);
+  test.each(["claude-sonnet-5-6", "claude-sonnet-5-5", "claude-opus-5-6"])("%s uses runtime defaults until CLI effort variants are verified", (cliModel) => {
+    expect(getCursorEffortOptions({ cliModel })).toEqual([]);
+    expect(resolveCursorRunEffort("high", { cliModel })).toBeUndefined();
+    expect(isCursorEffortSupported("thinking", { cliModel })).toBe(false);
   });
 
   test("Haiku 5.5 uses runtime defaults until CLI effort variants are verified", () => {

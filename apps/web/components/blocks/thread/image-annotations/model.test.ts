@@ -67,6 +67,7 @@ describe("stored marks", () => {
       { kind: "pen", id: "p", points: [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 4, y: 0 }, { x: 10, y: 0 }, { x: 11, y: 0 }] },
       { kind: "rect", id: "r", from: { x: 300.6, y: 40 }, to: { x: 200, y: 90 }, filled: true },
       note("b", 500),
+      { kind: "line", id: "l", from: { x: 10, y: 50 }, to: { x: 60, y: 50 } },
     ];
     const stored = toStoredMarks(shapes);
     expect(stored).toEqual([
@@ -74,7 +75,9 @@ describe("stored marks", () => {
       { kind: "pen", points: [{ x: 0, y: 0 }, { x: 4, y: 0 }, { x: 10, y: 0 }, { x: 11, y: 0 }] },
       { kind: "rect", from: { x: 301, y: 40 }, to: { x: 200, y: 90 }, filled: true },
       { kind: "note", n: 2, x: 100, y: 500, comment: "" },
+      { kind: "pen", points: [{ x: 10, y: 50 }, { x: 60, y: 50 }] },
     ]);
+    expect(fromStoredMarks({ marks: stored }).shapes.at(-1)?.kind).toBe("line");
     const marks = { shapes, frames: [{ y0: 0, y1: 300 }] };
     expect(marksSignature(fromStoredMarks({ marks: stored, frames: marks.frames }))).toBe(marksSignature(marks));
     expect(notesInCrop(stored, { y0: 0, y1: 300 })).toEqual([{ n: 1, comment: "first" }]);

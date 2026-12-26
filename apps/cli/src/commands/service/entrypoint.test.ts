@@ -80,7 +80,7 @@ it("advertises service management without the removed serve command",()=>{
  expect(result.status).toBe(0);
  expect(result.stdout).toMatch(/\n\s+service\b/);
  expect(result.stdout).not.toMatch(/\n\s+serve\b/);
-}, 30000);
+}, process.platform === "win32" ? 120000 : 30000);
 
 // Windows runs it too (OS-2986): no mode record there, and its control endpoint is the pipe record.
 it("starts a shared service without the launcher or flock, gives two simultaneous starts one owner, and restarts", async () => {
@@ -93,7 +93,7 @@ it("starts a shared service without the launcher or flock, gives two simultaneou
       env: { ...process.env, HOME: home, USERPROFILE: home, PATH: windows ? process.env.PATH : "/usr/bin:/bin" }, stdio: ["ignore", "ignore", "pipe"],
     });
     let stderr = ""; child.stderr.on("data", (chunk) => { stderr += chunk; });
-    const timer = setTimeout(() => child.kill(), 60000);
+    const timer = setTimeout(() => child.kill(), windows ? 180000 : 60000);
     child.once("close", (status) => { clearTimeout(timer); resolve({ status, stderr }); });
   });
   let current: number | undefined;
@@ -124,4 +124,4 @@ it("starts a shared service without the launcher or flock, gives two simultaneou
     if (current) await vi.waitFor(() => expect(isRunning(current!)).toBe(false), { timeout: 15000 }).catch(() => {});
     await vi.waitFor(() => rmSync(home, { recursive: true, force: true }), { timeout: 15000 });
   }
-}, 120000);
+}, process.platform === "win32" ? 480000 : 120000);

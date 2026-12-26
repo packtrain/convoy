@@ -9,23 +9,23 @@ function catalogWith(rates: PricingRates) {
 }
 
 describe("model pricing resolution", () => {
-  it.each([
-    "claude-opus-5-5", "anthropic/claude-opus-5-5", "anthropic.claude-opus-5-5",
-  ])("prices Opus 5.5 spelling %s using its own rates", (model) => {
+  it.each(["claude-opus-5-6", "claude-opus-5-5"].flatMap((key) => [
+    [key, key], [`anthropic/${key}`, key], [`anthropic.${key}`, key],
+  ]))("prices Opus spelling %s using its own rates", (model, modelKey) => {
     const result = estimateTokenCost(model, quantities);
     expect(result).toMatchObject({
-      status: "priced", modelKey: "claude-opus-5-5",
+      status: "priced", modelKey,
       rates: { input: 0.000004, output: 0.00002, cacheRead: 0.0000002, cacheWrite: 0.000005 },
       fallbackCategories: [],
     });
     if (result.status === "priced") expect(result.costUsd).toBeCloseTo(0.0994, 12);
   });
 
-  it.each([
-    "claude-sonnet-5-5", "anthropic/claude-sonnet-5-5", "anthropic.claude-sonnet-5-5",
-  ])("prices Sonnet 5.5 spelling %s using its own rates", (model) => {
+  it.each(["claude-sonnet-5-6", "claude-sonnet-5-5"].flatMap((key) => [
+    [key, key], [`anthropic/${key}`, key], [`anthropic.${key}`, key],
+  ]))("prices Sonnet spelling %s using its own rates", (model, modelKey) => {
     expect(resolveModelPricing(model)).toMatchObject({
-      status: "resolved", modelKey: "claude-sonnet-5-5",
+      status: "resolved", modelKey,
       rates: { input: 0.000002, output: 0.00001, cacheRead: 1e-7, cacheWrite: 0.0000025 },
     });
   });
@@ -69,6 +69,8 @@ describe("model pricing resolution", () => {
 
   // Bedrock rows carry AWS on-demand rates: global matches the direct API, geo and Mantle add 10%.
   it.each([
+    ["global.anthropic.claude-opus-5-6", "claude-opus-5-6", 1],
+    ["us.anthropic.claude-sonnet-5-6", "claude-sonnet-5-6", 1.1],
     ["global.anthropic.claude-opus-5-5", "claude-opus-5-5", 1],
     ["us.anthropic.claude-opus-5-5", "claude-opus-5-5", 1.1],
     ["eu.anthropic.claude-sonnet-5-5", "claude-sonnet-5-5", 1.1],

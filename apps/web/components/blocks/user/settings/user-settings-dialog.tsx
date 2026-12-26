@@ -25,7 +25,6 @@ interface UserSettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   section: UserSettingsSectionId;
-  startInSection?: boolean;
   onSectionChange: (section: UserSettingsSectionId) => void;
 }
 
@@ -54,11 +53,12 @@ const sections = [
   { id: "developer" as const, label: "Developer", icon: Wrench, disabled: false },
 ];
 
-export function UserSettingsDialog({ open, onOpenChange, section, onSectionChange, startInSection = false }: UserSettingsDialogProps) {
+export function UserSettingsDialog({ open, onOpenChange, section, onSectionChange }: UserSettingsDialogProps) {
   const showUnfinishedItems = useShowUnfinishedItems();
   const isMobile = useIsMobile();
-  const [showSection, setShowSection] = useState(startInSection);
-  if (!open && showSection !== startInSection) setShowSection(startInSection);
+  // A phone opens on the section its caller picked; Back shows the list.
+  const [showSection, setShowSection] = useState(true);
+  if (!open && !showSection) setShowSection(true);
 
   const visibleSections = sections.filter((s) => showUnfinishedItems || !s.disabled);
   const content = (

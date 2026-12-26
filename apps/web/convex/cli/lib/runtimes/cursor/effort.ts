@@ -83,8 +83,10 @@ const CURSOR_MODEL_EFFORT_OPTIONS: Record<
   "kimi-k2.7-code": [],
   "grok-build-0.1": [],
   // CLI effort variants need verification; see docs/specs/cli-cursor-runtime.md.
+  "claude-sonnet-5-6": [],
   "claude-sonnet-5-5": [],
   "claude-sonnet-5": ANTHROPIC_EFFORT_OPTIONS,
+  "claude-opus-5-6": [],
   "claude-opus-5-5": [],
   "claude-opus-5": ANTHROPIC_EFFORT_OPTIONS,
   "claude-opus-4-8": ANTHROPIC_EFFORT_OPTIONS,

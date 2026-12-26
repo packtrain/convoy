@@ -44,3 +44,9 @@ export function toCloneRepository(cloneUrl: string): { host: string; owner: stri
   const [owner, name, ...rest] = url.pathname.replace(/^\/|\/$/g, "").replace(/\.git$/, "").split("/");
   return owner && name && rest.length === 0 ? { host: url.host, owner, name } : null;
 }
+
+/** The folder name a computer gives a project it sets up itself; the CLI's `createManagedFolder` has the same rule. */
+export function toManagedFolderName(projectName: string): string {
+  const plain = [...projectName.replace(/[\\/:*?"<>|\p{Cc}]/gu, "-")].slice(0, 60).join("");
+  return plain.replace(/^[.\s]+|[.\s]+$/g, "") || "Project";
+}

@@ -43,6 +43,8 @@ export const errors = {
   SETUP_PROFILE_KEY_TAKEN: "You already use this profile key in this project on another machine. Choose another.",
   SETUP_ALREADY_DONE: "This environment is already set up in this project.",
   SETUP_ALREADY_PENDING: "This environment is already setting up this project.",
+  SETUP_CHOSE_FOLDER: "This project already has a setup on this computer with its own folder. Finish or discard that one first.",
+  SETUP_NOT_MANAGED: "This computer doesn't set up projects by itself. Open Convoy Desktop on it, then retry.",
   SETUP_REQUEST_NOT_FOUND: "Setup request not found",
   PROFILE_NOT_AUTHORIZED: "Not authorized",
   PROFILE_RENAME_NO_FALLBACK: "Hostname and profile key unavailable. Enter a name.",
@@ -138,6 +140,11 @@ export const errors = {
   FORK_COPY_IN_PROGRESS: "This thread is still being copied; try again in a moment",
   FORK_GROUP_CROSS_PROJECT: "A branch can only open as a tab beside a thread in the same project",
   FORK_GROUP_TARGET_IS_CONTAINER: "Branch into a tab from a thread, not a thread group",
+  FORK_INLINE_NESTED: "A reply inside an inline fork can only be forked into a new thread or tab",
+  FORK_INLINE_EXISTS: "This reply already has an inline fork",
+  FORK_INLINE_LIMIT: "This thread has too many inline forks. Use Fork from here instead.",
+  PIN_INLINE_FORK: "Inline forks cannot be pinned",
+  SHARE_INLINE_FORK: "Share the thread an inline fork belongs to instead",
   // thread groups (OS-1474)
   ADD_TO_GROUP_SOURCE_IS_CONTAINER: "Use a member thread when adding to a plain group",
   // docs/specs/thread-subscriptions.md
@@ -167,6 +174,7 @@ export const errors = {
   INTERACTION_REQUEST_NOT_PENDING: "Interaction request is no longer pending",
   INTERACTION_REQUEST_EXPIRED: "Interaction request has expired",
   USAGE_RUNNER_OFFLINE: "The runner is offline. Reconnect it before requesting account usage.",
+  RUNTIME_COMMAND_HIDDEN: "This agent's command can't run from a Convoy thread",
   RUNTIME_COMMAND_FIRST_MESSAGE_UNSUPPORTED:
     "This runtime cannot start a thread with a slash command — send the command once the thread is running",
   // worktrees

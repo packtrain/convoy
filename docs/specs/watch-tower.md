@@ -8,15 +8,15 @@ attention. Design playground: `apps/web/app/playground/watch-tower/`.
 
 ## User-visible behavior
 
-- Route: `/o/{organizationSlug}/watch-tower` ("Watch Tower" in the sidebar's
-  main nav, `TowerControl` icon). Content is scoped to the route's
+- Organization route: `/o/{organizationSlug}/watch-tower`. It works by URL, but
+  the sidebar no longer links to it (OS-3305). Content is scoped to the route's
   organization: only the current user's threads from every accessible project
   **in that org**, newest activity first. There is no ownership toggle here.
   Switching organizations switches the feed.
-- Project route: `/o/{organizationSlug}/{projectAlias}/watch-tower`, linked as
-  Watch Tower after Threads in both expanded and collapsed project navigation.
+- Project route: `/o/{organizationSlug}/{projectAlias}/watch-tower`, "Watch Tower"
+  above Threads in the [sidebar](app-sidebar.md#project-navigation), and `G, W`.
   It shows only that project's threads, defaults to All threads, and offers
-  Only mine. Both links require the same `CLI_THREAD` permission as Threads;
+  Only mine. Both routes require the same `CLI_THREAD` permission as Threads;
   unauthorized direct requests return no summaries.
 - Rows are standalone threads and top-level group/workflow containers (OS-1984).
   Threads with `parentThreadId` set never appear separately. Each standalone
@@ -58,7 +58,8 @@ attention. Design playground: `apps/web/app/playground/watch-tower/`.
   keys and malformed payloads are dropped on read.
 - **Empty state.** When the list has no rows, every visible section has
   finished loading, and no filter is applied, the page shows "Nothing to watch
-  yet" and hides the settings dropdown, which has nothing to act on. A filter
+  yet" in a centered panel and hides the settings dropdown. Filtered
+  empty views stay unframed. A filter
   is a hidden section or, in a project, the Only mine scope. With a filter
   applied the dropdown stays so the user can undo it. The board keeps its
   dropdown because its empty columns stay rendered. The empty state links
@@ -214,6 +215,9 @@ visibility does not grant transcript access or permission to control a run.
 - Per-column pagination: each column carries its own "Show more" under its card
   stack, driven by that section's own paginated query. Columns show no count
   badge — a page is 25 rows, so the number would understate a busy bucket.
+- The [PR watch eye](pull-request-watch.md#watch-status-slice-4) sits beside
+  the title in the list and beside the agent status on cards. It remains
+  visible when the list hides its Status column on mobile.
 - Cards mirror the project thread list's **non-compact card** layout (see
   `cli-thread-list.md`), two `minmax(0,1fr) auto` grid rows:
   1. task-ref chip (the shared `ThreadTaskRefLink`, ref only — the title

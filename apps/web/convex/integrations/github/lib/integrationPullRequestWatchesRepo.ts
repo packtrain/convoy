@@ -56,7 +56,7 @@ export async function patchWatch(
   ctx: MutationCtx,
   watchId: Id<"integrationPullRequestWatches">,
   patch: Partial<
-    Pick<Watch, "headSha" | "failedChecks" | "passedReported" | "finishOwed" | "conflicts" | "evaluateAt" | "eventDuringRead" | "evaluatedAt" | "readFailures" | "mergeableRecheck" | "seenThrough" | "seenIds" | "commentOnlyWakes" | "autoMerge">
+    Pick<Watch, "headSha" | "failedChecks" | "passedReported" | "passedChecks" | "finishOwed" | "conflicts" | "evaluateAt" | "eventDuringRead" | "evaluatedAt" | "readFailures" | "mergeableRecheck" | "seenThrough" | "seenIds" | "commentOnlyWakes" | "autoMerge">
   >
 ): Promise<void> {
   await ctx.db.patch("integrationPullRequestWatches", watchId, patch);
@@ -66,7 +66,7 @@ export async function deleteWatch(ctx: MutationCtx, watchId: Id<"integrationPull
   await ctx.db.delete("integrationPullRequestWatches", watchId);
 }
 
-/** Ends a thread's watch on Done or delete; the caller clears `pullRequestChecksRunning` (`endWatch` does both). */
+/** Ends a thread's watch on Done or delete; the caller clears the thread's watch fields (`endWatch` does both). */
 export async function deleteWatchForThread(ctx: MutationCtx, threadId: Id<"cliThreads">): Promise<void> {
   const watch = await getWatchByThreadId(ctx, threadId);
   if (watch) await deleteWatch(ctx, watch._id);

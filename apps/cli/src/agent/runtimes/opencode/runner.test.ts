@@ -21,9 +21,9 @@ import {
   withOpencodeBuiltinCommands,
 } from "./runner.js";
 import type { OpencodeServerHandle } from "./server.js";
-import { threadIdentityInstruction } from "../agent-instructions.js";
+import { convoyInstructions } from "../agent-instructions.js";
 
-const IDENTITY_LINE = threadIdentityInstruction("thread_test");
+const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: "thread_test" }, false);
 
 type FakeEvent = Record<string, unknown>;
 
@@ -95,6 +95,8 @@ type FakeClientOptions = {
   commandAsyncError?: Error;
   compactSessionError?: Error;
   setSessionMetadataError?: Error;
+  /** Holds setSessionMetadata open until it settles. */
+  setSessionMetadataGate?: Promise<void>;
   /** Session model returned by session.get; null = the session has none. */
   sessionModel?: OpencodeModelRef | null;
   /** Provider default used when neither the run nor the session has a model. */
@@ -166,6 +168,7 @@ function createFakeClient(events: FakeEvent[], options?: FakeClientOptions): {
     },
     async setSessionMetadata(sessionID, metadata) {
       calls.setSessionMetadata.push({ sessionID, metadata });
+      await options?.setSessionMetadataGate;
       if (options?.setSessionMetadataError) throw options.setSessionMetadataError;
     },
     async listCommands() {
@@ -623,7 +626,7 @@ describe("createOpencodeRunner", () => {
         sessionID: "ses_1",
         model: undefined,
         // Fresh session: the thread-identity line (OS-1223) is prepended.
-        text: [IDENTITY_LINE, "", "the prompt"].join("\n"),
+        text: [CONVOY_INSTRUCTIONS, "", "the prompt"].join("\n"),
       },
     ]);
     expect(streamedChunkTypes(chunks)).toEqual(["message.part.updated"]);
@@ -634,14 +637,16 @@ describe("createOpencodeRunner", () => {
 
   // A resumed session keeps the last run's context, so the log can't promise the member.
   it("still runs when the session metadata cannot be written, and says who may be credited", async () => {
-    const { runner } = createRunnerWithFakeClient([busyEvent(), textPart("prt_1", "hi", { end: true }), idleEvent()], {
+    const { runner, calls } = createRunnerWithFakeClient([busyEvent(), textPart("prt_1", "hi", { end: true }), idleEvent()], {
       setSessionMetadataError: new Error("400"),
     });
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
 
-    const { result } = await collectChunks(runner.execute("/tmp/wd", "p", { ...baseOptions, continuationId: "ses_1", threadContext: "ctx" }));
+    const { result } = await collectChunks(runner.execute("/tmp/wd", "p", { ...baseOptions, threadId: "thread_unsigned", continuationId: "ses_1", threadContext: "ctx" }));
 
     expect(result).toEqual({ continuationId: "ses_1" });
+    // The agent's commands carry no context, so the guide offers no subscription (OS-3292).
+    expect(calls.promptAsync[0].text).toBe(`${convoyInstructions({ threadId: "thread_unsigned" }, false)}\n\np`);
     expect(log).toHaveBeenCalledWith(expect.stringContaining("may be credited to the previous run, to you, or to the MCP client: 400"));
     log.mockRestore();
   });
@@ -694,29 +699,30 @@ describe("createOpencodeRunner", () => {
         "You are a meticulous reviewer.",
         "</agent-instructions>",
         "",
-        IDENTITY_LINE,
+        CONVOY_INSTRUCTIONS,
         "",
         "the prompt",
       ].join("\n"),
     );
   });
 
-  it("does not inject agent instructions on resumed sessions", async () => {
-    const { runner, calls } = createRunnerWithFakeClient([
-      busyEvent("ses_resume"),
-      idleEvent("ses_resume"),
-    ]);
+  it("gives a resumed session without the guide the guide alone, once (OS-3292)", async () => {
+    const run = async () => {
+      const { runner, calls } = createRunnerWithFakeClient([busyEvent("ses_resume"), idleEvent("ses_resume")]);
+      await collectChunks(
+        runner.execute("/tmp/wd", "the prompt", {
+          ...baseOptions,
+          threadId: "thread_upgraded",
+          continuationId: "ses_resume",
+          agentPrompt: "You are a meticulous reviewer.",
+          agentName: "Reviewer",
+        }),
+      );
+      return calls.promptAsync[0].text;
+    };
 
-    await collectChunks(
-      runner.execute("/tmp/wd", "the prompt", {
-        ...baseOptions,
-        continuationId: "ses_resume",
-        agentPrompt: "You are a meticulous reviewer.",
-        agentName: "Reviewer",
-      }),
-    );
-
-    expect(calls.promptAsync[0].text).toBe("the prompt");
+    expect(await run()).toBe(`${convoyInstructions({ threadId: "thread_upgraded" }, false)}\n\nthe prompt`);
+    expect(await run()).toBe("the prompt");
   });
 
   it("injects only the thread identity without an agent prompt (OS-1223)", async () => {
@@ -733,7 +739,7 @@ describe("createOpencodeRunner", () => {
     );
 
     expect(calls.promptAsync[0].text).toBe(
-      [IDENTITY_LINE, "", "the prompt"].join("\n"),
+      [CONVOY_INSTRUCTIONS, "", "the prompt"].join("\n"),
     );
   });
 
@@ -865,6 +871,26 @@ describe("createOpencodeRunner", () => {
       runner.execute("/tmp/wd", "hi", baseOptions),
     );
     expect(streamedChunkTypes(chunks)).toEqual(["message.part.updated"]);
+  });
+
+  // Closest is the test above, but it reads a finished part; this one stops before the part ends.
+  it("hands an unfinished part's text over after Stop when partial streaming is off (OS-3224)", async () => {
+    const runningTool = sessionEvent("message.part.updated", {
+      sessionID: "ses_1",
+      part: { id: "prt_t", sessionID: "ses_1", type: "tool", tool: "bash", callID: "call_1", state: { status: "running", input: {} } },
+    });
+    const { runner } = createRunnerWithFakeClient([busyEvent(), textPart("prt_1", "before Stop"), runningTool]);
+    const gen = runner.execute("/tmp/wd", "hi", baseOptions);
+    // The tool row comes after the text, so the text was read once it arrives.
+    for (let step = await gen.next(); !step.done && step.value.type !== "message.part.updated"; step = await gen.next());
+    // As in the processor: Stop lands while it waits for the next event.
+    const pending = gen.next();
+    runner.abort();
+    await expect(pending).rejects.toThrow("aborted");
+    expect(runner.takeUnsent!()).toEqual([
+      { type: "text.delta", data: JSON.stringify({ sessionID: "ses_1", partID: "prt_1", text: "before Stop" }) },
+    ]);
+    expect(runner.takeUnsent!()).toEqual([]);
   });
 
   it("yields tool chunks once per running part and again on completion", async () => {
@@ -1144,6 +1170,20 @@ describe("createOpencodeRunner", () => {
     expect(calls.abortSession).toEqual(["ses_1"]);
   });
 
+  // Closest is the test above, but there the prompt went out before the abort.
+  it("sends no prompt when Stop lands during session setup (OS-3224)", async () => {
+    let release!: () => void;
+    const { runner, calls } = createRunnerWithFakeClient([busyEvent()], {
+      setSessionMetadataGate: new Promise<void>((resolve) => { release = resolve; }),
+    });
+    const collecting = collectChunks(runner.execute("/tmp/wd", "hi", baseOptions)).catch((error: unknown) => error);
+    await vi.waitFor(() => expect(calls.setSessionMetadata).toHaveLength(1));
+    runner.abort();
+    release();
+    expect(await collecting).toBeInstanceOf(RunnerExecutionError);
+    expect(calls.promptAsync).toEqual([]);
+  });
+
   it("fails when the event stream ends before the session goes idle", async () => {
     const { runner, endStream, pushEvent } = createRunnerWithFakeClient([]);
 
@@ -1261,6 +1301,35 @@ describe("createOpencodeRunner", () => {
     // The confirmation event reaches the backend so the row can render.
     expect(chunks.some((chunk) => chunk.type === "session.compacted")).toBe(true);
     expect(result).toEqual({ continuationId: "ses_1" });
+  });
+
+  // Closest is the test above, which pins one run's calls; this needs the turns around the compaction.
+  it("gives the guide again after a compaction, which may have dropped it (OS-3292)", async () => {
+    const run = async (prompt: string) => {
+      const compact = prompt === "/compact";
+      const { runner, calls } = createRunnerWithFakeClient([
+        busyEvent(),
+        ...(compact ? [{ type: "session.compacted", properties: { sessionID: "ses_1" } }] : []),
+        idleEvent(),
+      ]);
+      await collectChunks(
+        runner.execute("/tmp/wd", prompt, {
+          ...baseOptions,
+          threadId: "thread_compacted",
+          continuationId: "ses_1",
+          resolvedCliModel: "anthropic/claude-sonnet-5",
+          ...(compact ? { runtimeCommand: { command: "compact" } } : {}),
+        }),
+      );
+      return calls.promptAsync[0]?.text;
+    };
+    const guided = (prompt: string) => `${convoyInstructions({ threadId: "thread_compacted" }, false)}\n\n${prompt}`;
+
+    expect(await run("one")).toBe(guided("one"));
+    expect(await run("two")).toBe("two");
+    await run("/compact");
+    expect(await run("three")).toBe(guided("three"));
+    expect(await run("four")).toBe("four");
   });
 
   // summarize requires an explicit model, so a thread on the default model

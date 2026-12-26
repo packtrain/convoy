@@ -14,15 +14,17 @@ afterEach(cleanup);
 
 test("a row keeps no check-icon slot, so its action sits at the right edge (OS-2298)", () => {
   const environment = { _id: "e1", name: "Box", mode: "shared", scope: "user", isOnline: true, loadLevel: "overloaded", request: null } as unknown as OfferedEnvironment;
-  const setup = { projectName: "Alpha", environments: [environment], discard: vi.fn() } as unknown as EnvironmentSetup;
+  const setup = { projectName: "Alpha", environments: [{ ...environment, _id: "machine93a6b" }, { ...environment, _id: "machine79b4e" }], discard: vi.fn() } as unknown as EnvironmentSetup;
   const { container } = render(<Command><CommandList><NotSetUpGroup setup={setup} running={(environmentId, environment) => `${environment?.loadLevel} · 4 running on ${environmentId}`} onSetUp={vi.fn()} /></CommandList></Command>);
   expect(container.querySelector("[data-slot=command-item]")?.textContent).toContain("Set up");
   expect(screen.queryByText(/^shared$/i)).toBeNull();
-  expect(screen.getByRole("option").getAttribute("data-value")).not.toContain("shared");
+  expect(screen.getAllByRole("option")[0].getAttribute("data-value")).not.toContain("shared");
   // Its load, before anyone sets it up (OS-2672).
-  expect(screen.getByText("online, overloaded")).toBeTruthy();
-  expect(screen.getByText("overloaded · 4 running on e1")).toBeTruthy();
+  expect(screen.getAllByText("online, overloaded")).toHaveLength(2);
+  expect(screen.getByText("overloaded · 4 running on machine93a6b")).toBeTruthy();
   expect(container.querySelector("[data-slot=command-item-check]")).toBeNull();
+  expect(screen.getByText("93a6b")).toBeDefined();
+  expect(screen.getByText("79b4e")).toBeDefined();
 });
 
 test("Enter selects a team row without showing its error or actions inline", () => {

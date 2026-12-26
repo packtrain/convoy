@@ -42,7 +42,7 @@ export type CliThreadBackground = Infer<typeof cliThreadBackgroundValidator>;
 
 /** Derived, not stored. Guide is the fallback because a Retry clears `pullRequestGuide` (OS-2513). */
 function toThreadBackground(chat: Doc<"cliThreads">): CliThreadBackground | undefined {
-  if (!chat.isBackground) return undefined;
+  if (chat.isBackground !== true) return undefined;
   if (chat.automationId) return "automation";
   if (chat.recurrenceId) return "recurrence";
   return chat.pullRequestChecks ? "checks" : "guide";
@@ -93,6 +93,8 @@ export const cliThreadItemValidator = v.object({
   // Set on group children; the detail route uses it to resolve
   // the container for the tabs view and sidebar highlight (OS-1477).
   parentThreadId: v.optional(v.id("cliThreads")),
+  // Set on an Inline fork: the thread it shows in (OS-3069).
+  inlineForkOf: v.optional(v.id("cliThreads")),
   // Set on a Workflow run's container and its lane threads (OS-1366): gates
   // group-only actions (share, move out) and resolves the Run view.
   workflowRunId: v.optional(v.id("workflowRuns")),
@@ -110,6 +112,8 @@ export const cliThreadItemValidator = v.object({
   isDone: v.boolean(),
   // The watched PR's checks still run, so a settled row shows as working (docs/specs/pull-request-watch.md).
   pullRequestChecksRunning: v.boolean(),
+  // It watches its PR, or a group's thread does: the eye on a settled row.
+  pullRequestWatched: v.boolean(),
   associatedTask: v.optional(taskSummaryValidator),
   attachedPullRequest: v.optional(attachedPullRequestValidator),
   // Resolved Project agent binding display (OS-1138); deleted agents fail
@@ -131,6 +135,7 @@ export const watchTowerThreadItemValidator = v.object({
   requiresAttention: v.boolean(),
   isDone: v.boolean(),
   pullRequestChecksRunning: cliThreadItemValidator.fields.pullRequestChecksRunning,
+  pullRequestWatched: cliThreadItemValidator.fields.pullRequestWatched,
   kind: cliThreadItemValidator.fields.kind,
   workflowRunId: cliThreadItemValidator.fields.workflowRunId,
   childCount: cliThreadItemValidator.fields.childCount,
@@ -179,6 +184,7 @@ export function toWatchTowerThreadItem(
     requiresAttention: section === "failed" || section === "waiting_input",
     isDone: thread.kind === undefined ? ownItem?.isDone ?? section === "done" : section === "done",
     pullRequestChecksRunning: thread.pullRequestChecksRunning === true,
+    pullRequestWatched: thread.pullRequestWatched === true,
     kind: thread.kind,
     workflowRunId: thread.workflowRunId,
     childCount: thread.childCount,
@@ -252,6 +258,7 @@ export function toThreadItem(
     background: toThreadBackground(chat),
     kind: chat.kind,
     parentThreadId: chat.parentThreadId,
+    inlineForkOf: chat.inlineForkOf,
     workflowRunId: chat.workflowRunId,
     childCount: chat.childCount,
     aggregateStatus: chat.aggregateStatus,
@@ -263,6 +270,7 @@ export function toThreadItem(
     requiresAttention: extra.requiresAttention,
     isDone: extra.isDone,
     pullRequestChecksRunning: chat.pullRequestChecksRunning === true,
+    pullRequestWatched: chat.pullRequestWatched === true,
     ...(extra.associatedTask ? { associatedTask: extra.associatedTask } : {}),
     ...(extra.agent ? { agent: extra.agent } : {}),
     ...(extra.workflow ? { workflow: extra.workflow } : {}),

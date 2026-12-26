@@ -284,7 +284,6 @@ AI SDK `UIMessage` parts:
 - `event-store.ts` — snapshot + delta merge with dedup
 - `composer.ts` — maps `CliNormalizedEvent` → `TextUIPart` / `ReasoningUIPart` /
   `DynamicToolUIPart`
-- `recovery.ts` — rebootstrap detection
 
 `useCliMessages` subscribes to both message envelopes (pagination) and normalized
 chunks (bootstrap/delta via `useReducer`), exposing
@@ -348,4 +347,5 @@ convoy config show  # Show resolved profile for current directory
 convoy paths list   # List paths for resolved profile
 convoy paths add    # Add path to profile
 convoy status       # Show configuration and connection status
+convoy acp install github-copilot  # Install an agent from the ACP registry (docs/specs/cli-acp-runtime.md)
 ```

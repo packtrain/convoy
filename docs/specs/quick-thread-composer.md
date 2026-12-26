@@ -26,7 +26,12 @@ Start a thread from any page without opening the new-thread page.
 - The draft lives under its own key, `quick`, in the project's draft storage.
   It doesn't share text with the `/threads` composer. Closing the dialog keeps
   the draft, and a successful send clears its text.
-- Without a CLI profile the composer is disabled and links to the CLI setup docs.
+- Without a CLI profile the composer is disabled and links to the CLI setup docs,
+  unless a computer connected by Convoy Desktop is offered. Then it works, and
+  sending sets that computer up first
+  ([Managed setup](cli-user-environments.md#managed-setup)). Focus waits for
+  that check. Confirming the computer keeps the `Enter` or `Cmd/Ctrl + Enter`
+  choice the message was sent with.
 - Opening focuses the message input, not the first pill, so typing starts
   right away. The dialog cancels Radix's open autofocus, and the composer
   (`autoFocus`) focuses its own editor each time it becomes editable, which is

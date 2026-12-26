@@ -22,7 +22,7 @@ export interface ThreadMarkdownInput {
   /** CLI runtime label, e.g. "Claude Code" — also the assistant's author name. */
   cliLabel?: string;
   exportedAt: number;
-  /** `hasOlderEnvelopes`: history no amount of pagination can reach (OS-1600). */
+  /** `hasOlderEnvelopes` after the drain: history it did not read. */
   hasUnreachableHistory: boolean;
   /** Oldest-first. */
   envelopes: ThreadExportEnvelope[];
@@ -136,7 +136,7 @@ function assembleDocument(input: ThreadMarkdownInput, turns: string[]): string {
   const blocks = [`# ${input.title}`, meta];
   if (input.hasUnreachableHistory) {
     blocks.push(
-      "> Earlier messages are outside the loaded window and were not exported."
+      "> Earlier messages could not be loaded and were not exported."
     );
   }
   turns.forEach((turn) => {

@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -40,20 +41,27 @@ vi.mock("@/components/blocks/thread/thread-draft-provider", () => ({
   useThreadDraft: () => ({ draft: undefined, setDraft: vi.fn() }),
 }));
 
+const setup = vi.hoisted(() => ({ confirming: false }));
+
 // Enter in the real composer submits through its form; the key event reaches the host first.
 // Focus needs the real editor and is covered in quick-thread-focus.test.tsx.
 vi.mock("@/components/blocks/thread/thread-composer", () => ({
   ThreadComposer: ({ onSubmit }: { onSubmit: (message: { text: string; files: [] }) => Promise<void> }) => (
+    <>
     <textarea
       aria-label="Quick thread message"
       onKeyDown={(event) => {
-        if (event.key === "Enter") void onSubmit({ text: "Fix the build", files: [] }).catch(() => {});
+        if (event.key === "Enter" && !setup.confirming) void onSubmit({ text: "Fix the build", files: [] }).catch(() => {});
       }}
     />
+    {/* The computer's confirmation: a portal, whose events still bubble to the host. */}
+    {setup.confirming && createPortal(<button type="button" onClick={() => void onSubmit({ text: "Fix the build", files: [] })}>Set up</button>, document.body)}
+    </>
   ),
 }));
 
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
+  useManagedComputerOffered: () => ({ isLoading: false, offered: false }),
   useCliProfiles: () => ({
     profiles: [{ _id: "profile_1", paths: [{ id: "path_1", path: "/tmp/project", label: "project" }] }],
     hasProfiles: true,
@@ -143,5 +151,19 @@ describe("QuickThreadDialog", () => {
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith(appRoute.projectThreadDetail("contoso", "OS", "thread_new")));
     expect(toastSuccessMock).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByLabelText("Quick thread message")).toBeNull());
+  });
+
+  // The test above sends at once; here a computer is confirmed in between (OS-3155 CR round 1 #7).
+  test("Cmd/Ctrl+Enter still opens the thread after confirming a computer", async () => {
+    setup.confirming = true;
+    renderDialog();
+    openWithShiftN();
+    fireEvent.keyDown(await screen.findByLabelText("Quick thread message"), { key: "Enter", ctrlKey: true });
+    const confirm = screen.getByText("Set up");
+    fireEvent.pointerDown(confirm);
+    fireEvent.keyDown(confirm, { key: "Enter" });
+    fireEvent.click(confirm);
+    setup.confirming = false;
+    await waitFor(() => expect(pushMock).toHaveBeenCalledWith(appRoute.projectThreadDetail("contoso", "OS", "thread_new")));
   });
 });

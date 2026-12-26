@@ -190,11 +190,15 @@ strip retains the source and draft tabs while a newly formed group loads.
 - **Creation is lazy, on first send.** The **"+" button in the thread
   header** (after the thread name) on a plain thread switches the detail
   area into tabs mode with a **draft tab**: a new-thread composer prefilled
-  with the current thread's settings (profile, path/worktree, runtime,
-  model, effort, mode, Project agent, attached task), all freely changeable
-  before send —
-  children are ordinary CLI threads with no shared constraints, not even
-  the same machine. A source running in a worktree seeds the draft with
+  with the current thread's profile, path or worktree, compatible mode,
+  Project agent and attached task. When the profile offers the last CLI
+  used to send a message in this browser, the composer uses that CLI and
+  its remembered model and effort. Otherwise it keeps the source thread's
+  CLI, model and effort. A transcript handoff always keeps the source
+  settings. This browser preference needs no new CLI command.
+  You can change any of these settings before sending.
+  Each child can run on a different machine. A source running in a worktree
+  seeds the draft with
   that **existing** worktree selected (parent repo path + the worktree as
   base-ref) — adding a thread to a group never spawns a new worktree by default. The seed is
   stamped with its source thread (`seededFrom`) and re-applies whenever the
@@ -399,14 +403,13 @@ strip retains the source and draft tabs while a newly formed group loads.
     what "working" means. Group child statuses come from `getGroup`; the active tab
     prefers its own `get`, the fresher source and the only one before a group
     exists.
-  - A **settled** tab shows the **unread dot** if the run has activity the
-    viewer has not opened, and otherwise nothing — no resting dot and, per the
-    no-checkmark rule above, no done check either; the struck-through title
-    already says done and the slot is needed for width. The unread case is the
-    whole point of the glyph on a finished tab: a Group child that completes while
-    the viewer is on another tab has no other way to say so, and without it the
-    tab went silent at exactly the moment it had something to report. Live
-    states outrank unread — a streaming tab shows the spinner, not the dot.
+  - A tab with a [PR watch](pull-request-watch.md#watch-status-slice-4)
+    keeps its eye beside the status glyph. Unread activity adds a dot to
+    the eye even during a live run. On other tabs, a live status takes
+    precedence over the unread dot.
+  - A settled tab without a watch shows only the unread dot when the viewer
+    has missed activity. A read tab leaves the slot blank. A struck-through
+    title already marks a done thread.
   - `hasUnread` is therefore part of the child payload, derived server-side by
     `hasUnreadThreadActivity` like every other surface's. `readAt` is
     deliberately **not** shipped to the client: comparing it against

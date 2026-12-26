@@ -12,6 +12,7 @@ export function ProfileHoverCard({
   disabled = false,
   triggerAsChild = false,
   load,
+  sideOffset = 8,
   children,
 }: {
   profile: ProfileDetailsData;
@@ -19,6 +20,7 @@ export function ProfileHoverCard({
   triggerAsChild?: boolean;
   /** Its environment's load, read once the card opens. */
   load?: ReactNode;
+  sideOffset?: number;
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -46,7 +48,7 @@ export function ProfileHoverCard({
             onPointerUp={(event) => { if (event.pointerType === "touch" && !disabled) setOpen(true); }}
             aria-label={`Details for ${profile.name}`}
             className={cn(
-              "inline-flex min-w-0 items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex min-w-0 flex-1 items-center gap-1.5 rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring",
               !disabled && "cursor-default"
             )}
           >
@@ -57,7 +59,7 @@ export function ProfileHoverCard({
       <HoverCardContent
         side={isMobile ? "bottom" : "right"}
         align="start"
-        sideOffset={8}
+        sideOffset={isMobile ? 8 : sideOffset}
         collisionPadding={8}
         // In a sheet the card sits outside it, where the sheet's scroll lock would cancel these.
         onTouchMove={(event) => event.stopPropagation()}

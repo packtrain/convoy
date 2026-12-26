@@ -9,6 +9,7 @@ import {
   type ThreadProjectAgentOption,
 } from "@/lib/threads/draft-flow";
 import { getDefaultCliEffort, getDefaultCliModel, getDefaultMode, type CliModel, type CliTypeSlug } from "@/lib/cli-runtime-ui/registry";
+import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import type { ResolvedAgentContext } from "@/lib/threads/preselection";
 import type { ThreadComposerDraft, ThreadDraftPatch } from "@/lib/threads/draft-storage";
 import type { AvailableCliInfo } from "@/lib/threads/types";
@@ -51,6 +52,7 @@ export function useNewThreadComposer({
   projectAgents = EMPTY_PROJECT_AGENTS,
 }: UseNewThreadComposerParams) {
   const { profileId: fallbackProfileId, pathId: fallbackPathId } = defaultWorkingDirectory(profiles);
+  const devSettings = useDevSettings();
 
   const resolvedDraftState = useMemo(
     () =>
@@ -65,8 +67,9 @@ export function useNewThreadComposer({
         rememberedCliEfforts,
         rememberedCliType,
         projectAgents,
+        devSettings,
       }),
-    [draft, fallbackCliType, fallbackPathId, fallbackProfileId, projectAgents, rememberedCliEfforts, rememberedCliModels, rememberedCliType, preselection, profiles]
+    [devSettings, draft, fallbackCliType, fallbackPathId, fallbackProfileId, projectAgents, rememberedCliEfforts, rememberedCliModels, rememberedCliType, preselection, profiles]
   );
 
   useEffect(() => {

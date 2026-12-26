@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { usePaginatedQuery, useMutation, useQuery, optimisticallyUpdateValueInPaginatedQuery } from "convex/react";
 import type { OptimisticLocalStore } from "convex/browser";
 import type { FunctionReturnType } from "convex/server";
@@ -9,6 +9,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { ThreadSortBy } from "@/convex/lib/contracts/validators";
 
 const PAGE_SIZE = 60;
+const FIRST_PAGE_SIZE = 30;
 // The Done section renders collapsed by default, so its first page stays
 // small; "Load more" pages in the rest (OS-1394).
 const DONE_PAGE_SIZE = 20;
@@ -94,10 +95,10 @@ export function useCliThreads(projectId: Id<"projects"> | undefined, options?: U
   // Grouped mode (OS-1394) pages the Active and Done sections separately;
   // ungrouped keeps the single query every other caller uses.
   const ungrouped = usePaginatedQuery(api.cli.threads.lists.listByProject, listArgs && !groupDone ? listArgs : "skip", {
-    initialNumItems: PAGE_SIZE,
+    initialNumItems: FIRST_PAGE_SIZE,
   });
   const active = usePaginatedQuery(api.cli.threads.lists.listByProject, listArgs && groupDone ? { ...listArgs, isDone: false } : "skip", {
-    initialNumItems: PAGE_SIZE,
+    initialNumItems: FIRST_PAGE_SIZE,
   });
   const done = usePaginatedQuery(api.cli.threads.lists.listByProject, listArgs && groupDone ? { ...listArgs, isDone: true } : "skip", {
     initialNumItems: DONE_PAGE_SIZE,
@@ -140,7 +141,15 @@ export function useCliThreads(projectId: Id<"projects"> | undefined, options?: U
   const doneThreads = useMemo(() => (groupDone ? visibleThreads.filter((thread) => thread.isDone) : []), [groupDone, visibleThreads]);
   const pinnedThreads = useMemo(() => pinnedResults ?? [], [pinnedResults]);
 
-  const { status, loadMore } = groupDone ? active : ungrouped;
+  const { status, loadMore, results } = groupDone ? active : ungrouped;
+  // Keep the first 60 rows available, but let activity near the top invalidate
+  // only the first subscription. Count raw rows before filtering pins.
+  useEffect(() => {
+    if (status === "CanLoadMore" && results.length === FIRST_PAGE_SIZE) {
+      loadMore(PAGE_SIZE - FIRST_PAGE_SIZE);
+    }
+  }, [status, results.length, loadMore]);
+
   const { loadMore: loadMoreDonePage } = done;
 
   const loadMorePage = useCallback(() => {

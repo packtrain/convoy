@@ -392,7 +392,7 @@ threads have no run and nothing queued, and one of these holds:
 
 | Rule | When |
 |---|---|
-| Done | Every thread in it was marked done at least 24 hours ago |
+| Done | Every thread in it was marked done at least 24 hours ago. For an [Inline fork](cli-thread-fork.md#inline-forks) its last activity counts instead |
 | Idle | No thread in it had activity for the environment's idle days (default 7, 1 to 30) |
 | Project cap | The project has more than 30 worktrees across its profiles on the environment |
 | Disk pressure | Under 15% free disk: the profile's worktrees go oldest first, until free space is over 25% |

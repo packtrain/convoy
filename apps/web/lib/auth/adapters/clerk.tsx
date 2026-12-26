@@ -8,6 +8,7 @@ import { api } from "@/convex/_generated/api";
 import { CLERK_THEME_VARIABLES } from "@/lib/theme/constants";
 import { AUTH_REDIRECT_PARAM, buildAuthCallbackPath } from "@/lib/routing/auth-redirects";
 import { useNavigation } from "@/lib/navigation";
+import { href } from "@/lib/navigation/target";
 import { appRoute } from "@/lib/navigation/routes";
 import type { AppAuthState, AppSignOut, AppUserState, AuthAdapter, UpdateProfileNameInput } from "../hooks";
 import { buildFullName } from "./convex-user";
@@ -24,20 +25,22 @@ function ClerkAuthProvider({ client, children }: { client: ConvexReactClient; ch
 
 // Clerk prefers the redirect_url query param over fallbackRedirectUrl, which would
 // skip /auth/callback (and user onboarding). Force the redirect through the callback.
-function useForceRedirectUrl(): string {
+function useRedirectUrl() {
   const navigation = useNavigation();
   return useMemo(() => {
     const params = new URLSearchParams(navigation.location.search);
-    return buildAuthCallbackPath(params.get(AUTH_REDIRECT_PARAM));
+    return params.get(AUTH_REDIRECT_PARAM);
   }, [navigation.location.search]);
 }
 
 function ClerkSignInScreen() {
-  return <SignIn forceRedirectUrl={useForceRedirectUrl()} signUpUrl={appRoute.authSignUp().pathname} />;
+  const redirect = useRedirectUrl();
+  return <SignIn forceRedirectUrl={buildAuthCallbackPath(redirect)} signUpUrl={href(appRoute.authSignUp(redirect))} />;
 }
 
 function ClerkSignUpScreen() {
-  return <SignUp forceRedirectUrl={useForceRedirectUrl()} signInUrl={appRoute.authSignIn().pathname} />;
+  const redirect = useRedirectUrl();
+  return <SignUp forceRedirectUrl={buildAuthCallbackPath(redirect)} signInUrl={href(appRoute.authSignIn(redirect))} />;
 }
 
 function useClerkAppAuth(): AppAuthState {

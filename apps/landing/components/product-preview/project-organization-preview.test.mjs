@@ -204,7 +204,7 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
   }
   await page.setViewportSize({width:1600,height:1050});await page.goto(`${url}#hero`);await page.reload();
   await t.test("Hero project navigation mounts both views alongside existing destinations",async()=>{
-    await page.getByRole('button',{name:'Northstar',exact:true}).click();
+    await page.getByRole('complementary',{name:'Example workspace navigation'}).getByRole('button',{name:'Milestone 1',exact:true}).click();
     await scene.waitFor();
     const search=page.getByRole('textbox',{name:'Search project tasks'});await search.focus();
     assert.equal(await search.evaluate(el=>getComputedStyle(el).outlineStyle),'none');

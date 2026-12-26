@@ -104,6 +104,18 @@ describe("context-window", () => {
     ).toBeNull();
   });
 
+  test("a compaction since the newest size shows the size as unknown, keeping the max", () => {
+    const rows = [
+      makeRow(0, { kind: "context-window", usedTokens: 316_000, maxTokens: 1_048_576 }),
+      makeRow(1, { kind: "context-window", usedTokens: 0, compacted: true }),
+    ];
+    const snapshot = deriveLatestContextWindow(rows);
+    expect(snapshot).toEqual({ usedTokens: 0, maxTokens: 1_048_576, compacted: true });
+    expect(toContextWindowUsage(snapshot)).toMatchObject({ usedTokens: 0, usedPercentage: 0, compacted: true });
+    expect(deriveLatestContextWindow([...rows, makeRow(2, { kind: "context-window", usedTokens: 118_000, maxTokens: 1_048_576 })]))
+      .toEqual({ usedTokens: 118_000, maxTokens: 1_048_576 });
+  });
+
   test("reads bundled context-window events nested inside metadata", () => {
     const snapshot = deriveLatestContextWindow([
       makeRow(0, {

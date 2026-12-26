@@ -42,11 +42,11 @@ export function WatchTowerPreview({ crop = false, mode: controlledMode, onModeCh
   function row(thread: Thread) {
     const TaskIcon = taskIcons[thread.type];
     const content = mode === "list" ? <>
-      <span className={styles.identity}><RuntimeIcon runtime={thread.cli} /><span className={styles.text}><strong>{thread.title}</strong><span className={styles.meta}><span>{thread.project}</span><span>·</span><span className={styles.branch}><GitBranch />{thread.branch}</span><span>·</span><span className={styles.taskRef}><TaskIcon style={{ color: taskColors[thread.type] }} />{thread.id}</span></span></span></span>
+      <span className={styles.identity}><RuntimeIcon runtime={thread.cli} /><span className={styles.text}><strong>{thread.title}</strong><span className={styles.meta}><span data-project>{thread.project}</span><span>·</span><span className={styles.branch}><GitBranch />{thread.branch}</span><span>·</span><span className={styles.taskRef}><TaskIcon style={{ color: taskColors[thread.type] }} />{thread.id}</span></span></span></span>
       <Status status={thread.status} /><Changes thread={thread} /><span className={styles.age}>{thread.age}</span>
     </> : <>
       <span className={styles.cardTitle}><span className={styles.taskRef}><TaskIcon style={{ color: taskColors[thread.type] }} />{thread.id}</span><strong>{thread.title}</strong><Status status={thread.status} board /></span>
-      <span className={styles.cardMeta}><span className={styles.cardProject}><span>{thread.project}</span><span className={styles.branch}><GitBranch />{thread.branch}</span></span><span className={styles.cardEnd}><Changes thread={thread} /><RuntimeIcon runtime={thread.cli} />{thread.age}</span></span>
+      <span className={styles.cardMeta}><span className={styles.cardProject}><span data-project>{thread.project}</span><span className={styles.branch}><GitBranch />{thread.branch}</span></span><span className={styles.cardEnd}><Changes thread={thread} /><RuntimeIcon runtime={thread.cli} />{thread.age}</span></span>
     </>;
     return onOpen ? <button type="button" key={thread.id} className={mode === "list" ? styles.row : styles.card} aria-label={`Open thread ${thread.title}`} onClick={() => onOpen(thread.id)}>{content}</button> : <div key={thread.id} className={mode === "list" ? styles.row : styles.card}>{content}</div>;
   }

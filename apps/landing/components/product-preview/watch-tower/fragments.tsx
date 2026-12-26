@@ -35,7 +35,7 @@ function ListRow({ row, bucket, selected }: { row: Row; bucket: Bucket; selected
       <span className={wt.text}>
         <strong className={styles.title}>{row.unread && <i className={styles.unread} />}<span>{row.title}</span></strong>
         <span className={wt.meta}>
-          <span>{row.project ?? "Northstar"}</span>
+          <span data-project>Northstar</span>
           {row.owner && <span>{row.owner}</span>}
           {row.group && <span>{row.group} threads</span>}
           {row.branch && <><span className={row.task ? undefined : styles.lastDot}>·</span><span className={wt.branch} style={{ flexShrink: 0 }}><GitBranch />{row.branch}</span></>}
@@ -75,7 +75,7 @@ export const TeamStage = () => <div className={`${wt.preview} ${styles.still}`}>
   <div className={wt.list}><Sections board={team} titles={teamSections} /></div>
 </div>;
 
-// Alex's own Watch Tower across projects, with the toast an agent's question raises (notification-toasts.tsx, sonner.tsx).
+// Northstar's Watch Tower on Only mine, with the toast an agent's question raises (notification-toasts.tsx, sonner.tsx).
 export const MineWithToast = () => <div className={styles.window} aria-hidden inert>
   <div className={`${wt.preview} ${styles.still} ${styles.faded}`}>
     <div className={wt.pageHeader}><h2>Watch Tower</h2><Settings /></div>
@@ -101,7 +101,7 @@ function Card({ row, bucket }: { row: Row; bucket: Bucket }) {
       {settled ? row.unread ? <i className={`${styles.unread} ${styles.cardDot}`} /> : null : <span className={`${wt.status} ${styles.cardStatus}`} data-bucket={bucket}><Glyph bucket={bucket} />{words[bucket]}</span>}
     </span>
     <span className={wt.cardMeta}>
-      <span className={wt.cardProject}><span>{row.project ?? "Northstar"}</span>{row.group && <span>{row.group} threads</span>}{row.branch && <span className={wt.branch}><GitBranch />{row.branch}</span>}</span>
+      <span className={wt.cardProject}><span data-project>Northstar</span>{row.group && <span>{row.group} threads</span>}{row.branch && <span className={wt.branch}><GitBranch />{row.branch}</span>}</span>
       <span className={wt.cardEnd}>{row.added !== undefined && <span className={wt.changes}><span>+{row.added}</span><span>−{row.removed}</span></span>}<Icon row={row} /><span className={styles.cardAge}>{row.age}</span></span>
     </span>
   </div>;
@@ -118,7 +118,7 @@ export const Waiting = () => <Column bucket="waiting_input" />;
 export const FailedRun = () => <Column bucket="failed" />;
 export const AwaitingReview = () => <div className={`${styles.fragment} ${styles.panel} ${styles.step}`}><div className={wt.list}><Section bucket="needs_review" rows={mine.needs_review!} titles={mineSections} /></div></div>;
 
-// Alex's own Watch Tower with Needs your review selected and its bulk actions showing (thread-list.tsx SectionBulkActions).
+// Only mine with Needs your review selected and its bulk actions showing (thread-list.tsx SectionBulkActions).
 const bulk = <span className={styles.bulk}>
   <small>{mine.needs_review!.length} selected</small><span className={styles.read}>Mark as read</span><span>Mark as done</span><span className={styles.delete}>Delete</span><span className={styles.clear}><X /></span>
 </span>;
@@ -174,8 +174,8 @@ export const CostChip = () => <Slot className={styles.costScene}>
 </Slot>;
 
 // The CLI: apps/cli src/commands/threads/{list,done,send,get}.ts and their output. `list` shows your own threads in the project.
-const id = { retries: "ms7b2k9dq4c8x1f0v6m3h5ty2r8kq0zn", pick: "ms7c4q1vd8k2x0m5h9tf3r6ye1n8kp2w", worker: "ms7f2d8kq5c1x9v0m4h7ty3r6b2kn8ja", group: "ms7a8d3kx6q1c9v2m0h5tf7r4y1nb3qz", attempts: "ms7e9m3hx1q6c0v8k2d5tf4r7y1nb6pz", replay: "ms7d6h2qx9c4v1m8k0t3fy5r2e7nb9kw" };
-const listed = [["retries", "Add retry handling for failed deliveries", "streaming codex alex-mbp"], ["pick", "Pick a retry limit", "waiting_input claude-code alex-mbp"], ["worker", "Fix the worker test", "failed codex alex-mbp"], ["group", "Review the retry changes", "group 3 children needs_attention"], ["attempts", "Show attempts in the delivery history", "completed codex alex-mbp"], ["replay", "Add a replay button to deliveries", "completed codex alex-mbp"]] as const;
+const id = { retries: "ms7b2k9dq4c8x1f0v6m3h5ty2r8kq0zn", pick: "ms7c4q1vd8k2x0m5h9tf3r6ye1n8kp2w", worker: "ms7f2d8kq5c1x9v0m4h7ty3r6b2kn8ja", group: "ms7a8d3kx6q1c9v2m0h5tf7r4y1nb3qz", attempts: "ms7e9m3hx1q6c0v8k2d5tf4r7y1nb6pz", replay: "ms7d6h2qx9c4v1m8k0t3fy5r2e7nb9kw", docs: "ms7g3f8kx2q5c0v9m1h6ty4r7d2nb8pa", endpoint: "ms7h5j1qd9k3x6c2v8m0tf4y7r1eb5nz", guide: "ms7j8k4xq2c7v0m5h9t1fy6r3d8nb2ka" };
+const listed = [["retries", "Add retry handling for failed deliveries", "streaming codex alex-mbp"], ["pick", "Pick a retry limit", "waiting_input claude-code alex-mbp"], ["worker", "Fix the worker test", "failed codex alex-mbp"], ["docs", "Document webhook authentication", "waiting_input claude-code alex-mbp"], ["endpoint", "Fix the endpoint form validation", "failed codex alex-mbp"], ["group", "Review the retry changes", "group 3 children needs_attention"], ["attempts", "Show attempts in the delivery history", "completed codex alex-mbp"], ["replay", "Add a replay button to deliveries", "completed codex alex-mbp"], ["guide", "Explain retry limits in the guide", "completed claude-code alex-mbp"]] as const;
 const session: Shell = [
   ["convoy threads list", [`Found ${listed.length} thread(s):`, ...listed.map(([key, title, status]) => [`  ${id[key]} ${title} `, ["dim", `[${status}]`]] as (string | ["dim", string])[])]],
   [`convoy threads send ${id.pick} "Cap it at five attempts."`, [[["ok", "✓"], " Message queued"], [["dim", "  Message ID: mh7d3k8vq1c6x2f9m0t5hy4r7e1nb2gs"]]]],

@@ -212,6 +212,7 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "zzz" } });
     expect(screen.getByText("No artifacts match")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "No artifacts match" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
     expect((screen.getByRole("searchbox", { name: "Search artifacts" }) as HTMLInputElement).value).toBe("");
@@ -272,7 +273,7 @@ describe("ProjectArtifactsPage", () => {
 
   test("New document creates a team document on the project and opens it", async () => {
     render(<ProjectArtifactsPage />);
-    expect(screen.getByText("No artifacts yet")).toBeTruthy();
+    const panel = screen.getByRole("region", { name: "No artifacts yet" });
 
     fireEvent.click(screen.getByRole("button", { name: /New document/ }));
 
@@ -280,7 +281,9 @@ describe("ProjectArtifactsPage", () => {
     expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", name: "Untitled" });
 
     // The first-use empty state offers the same action, as Watch Tower's does.
-    fireEvent.click(screen.getByRole("button", { name: "Write the first document" }));
+    const action = within(panel).getByRole("button", { name: "Write the first document" });
+    expect(action.getAttribute("data-variant")).toBe("default");
+    fireEvent.click(action);
     await waitFor(() => expect(createArtifact).toHaveBeenCalledTimes(2));
   });
 

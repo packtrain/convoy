@@ -143,8 +143,12 @@ worker when set (CLI 0.134.1, OS-2250), so the service's runtimes read the same
 config as a foreground connect. `CONVOY_ANTIGRAVITY_EXECUTABLE` passes the same
 way (CLI 0.158.0, OS-2474), so a service worker runs the agy that `project
 check` and `project login` resolved. `CONVOY_CLAUDE_EXECUTABLE` and
-`CONVOY_CODEX_EXECUTABLE` pass too (CLI 0.240.0, OS-2984). `service start`
-makes each executable override absolute against the folder it ran in, since
+`CONVOY_CODEX_EXECUTABLE` pass too (CLI 0.240.0, OS-2984), and so do
+`COPILOT_HOME` and `CONVOY_COPILOT_EXECUTABLE` (CLI 0.271.0, OS-3221), so
+`convoy acp status` and `login` act on the Copilot and the sign-in the service's
+threads use when both start from the same environment. A changed value needs a
+service restart. `service start`
+makes each executable override and `COPILOT_HOME` absolute against the folder it ran in, since
 the service and its workers run in `/`. The devcontainer template depends on this: its
 private `CODEX_HOME` keeps the Codex state database off the host mount. Other
 provider variables, such as the Bedrock token, do not pass; a project under the
@@ -297,8 +301,9 @@ on each runtime row in Details: it confirms, runs the login once,
 then reloads every project so each worker reports the new login
 ([Runtimes in Details](cli-tui.md#runtimes-in-details-cli-01690-os-2502)). The
 worker's `connecting` event also carries the full login map (`logins`), not only
-the logged-out list. Other targets learn their mode in a later
-slice and keep the isolated flow until then.
+the logged-out list. An SSH target works the same once its service
+reports `shared`; until then it keeps the pause and names no login's owner
+([Connection states and actions](cli-tui.md#connection-states-and-actions-os-2981)).
 
 `service start` runs in any shared environment as a non-root user. It owns the
 lock and private socket under `~/.convoy/service`. Status, subscribe snapshots
@@ -312,7 +317,7 @@ advertises `local-shared-v1`.
 `~/Library/LaunchAgents/build.convoy.service.plist`, mode 0644, that runs
 `convoy service start` in the foreground at each login. Nothing installs it
 silently. It holds the running Node and CLI paths as absolute paths, plus
-`PATH`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR` and the `CONVOY_*_EXECUTABLE`
+`PATH`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `COPILOT_HOME` and the `CONVOY_*_EXECUTABLE`
 overrides (made absolute) from the shell that ran enable,
 because launchd starts jobs with a minimal environment. Enable starts nothing
 now. `convoy service disable` deletes the file and leaves a running service
@@ -463,7 +468,9 @@ without one, the CLI writes the store directly. Either way, a running project
 picks up the change after `service reload --profile <profile> --interrupt` or
 TUI Reload. The service advertises `credentials-shared-v1`. A shared service
 started by an older CLI lacks it, so `keys` and the TUI refuse the change and
-say to restart the service.
+say to restart the service. `keys use` and `keys unassign` refuse a service without
+`project-identity-v1` the same way
+([why](cli-provider-keys.md#managed-openai-keys-for-isolated-codex-os-2015)).
 
 The service reads the store with the registrations. Each shared worker's launch
 frame carries only its own assignment, delivered as in isolated mode: Codex

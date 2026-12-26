@@ -6,6 +6,8 @@ type TaskTreeLookup = { _id: string; parentId: string | null };
 interface BuildTaskTreeOptions {
   /** When true, preserve the input order of root nodes (e.g., for archived tasks sorted by archivedAt) */
   preserveRootOrder?: boolean;
+  /** When true, every task is a root: no nesting, no subtask progress (search hits). */
+  flat?: boolean;
 }
 
 /**
@@ -13,6 +15,7 @@ interface BuildTaskTreeOptions {
  * list) become roots.
  *
  * @param options.preserveRootOrder - Keep roots in input order instead of sorting by rank
+ * @param options.flat - Make every task a root, so no hit hides under a collapsed parent
  */
 export function buildTaskTree(
   tasks: Task[],
@@ -37,7 +40,7 @@ export function buildTaskTree(
   // Second pass: build relationships
   for (const task of tasks) {
     const node = taskMap.get(task._id)!;
-    if (task.parentId && taskMap.has(task.parentId)) {
+    if (!options?.flat && task.parentId && taskMap.has(task.parentId)) {
       const parent = taskMap.get(task.parentId)!;
       parent.children!.push(node);
       parent.hasChildren = true;

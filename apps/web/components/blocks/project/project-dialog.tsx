@@ -118,7 +118,7 @@ export type ProjectDialogData = Record<string, never>;
 interface ProjectDialogProps {
   organizationId: string;
   dialog: UseDialogReturnWithData<ProjectDialogData>;
-  onSuccess?: () => void;
+  onSuccess?: (alias: string) => void;
 }
 
 export function ProjectDialog({ organizationId, dialog, onSuccess }: ProjectDialogProps) {
@@ -135,7 +135,7 @@ export function ProjectDialog({ organizationId, dialog, onSuccess }: ProjectDial
         description: data.description?.trim() || undefined,
       });
       dialog.close();
-      onSuccess?.();
+      onSuccess?.(data.alias);
     } catch (error) {
       console.error("Failed to create project:", error);
       showConvexErrorToast(error, "Failed to create project");

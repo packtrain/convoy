@@ -308,6 +308,15 @@ delegatedToAgent:
 ## UI Placement
 
 - Organization Agent templates live in organization settings under Agents.
+- When the organization has no agents, show the shared "No agents yet" panel
+  at the top of the page. Owners and admins can choose **Create agent** for
+  a blank form or start with Code Reviewer, Bug Triage, Test Writer or Docs
+  Writer. Members see the panel without actions.
+- A starter opens the new agent form with an editable name, category,
+  description, color and prompt. The URL carries only the starter ID.
+  A missing, unknown or repeated ID opens a blank form. Only **Create** saves
+  the organization template. Starters are web form defaults, so they need
+  no CLI command.
 - Organization and Project agent create/edit headers include a `Back to agents`
   link to the owning settings list.
 - Organization Agent templates render as list rows, not grid cards. Each row
@@ -417,15 +426,15 @@ delegatedToAgent:
     template dialog and imports selected templates sequentially.
   - The template dialog remains available for searching the full organization
     template catalog and for non-empty project-agent lists.
-  - Both variants use the shared empty state
-    (`docs/guidelines/frontend-development.md#empty-states`), centered in the
-    section. The search and create toolbar is hidden while the project has no
-    agents; the create group (**New agent** plus its From template and From
-    project menu) moves into the empty state.
-  - With suggestions, the header reads "Import organization agents" with a
-    description, and the template list and **Import** button sit below it.
-  - If no organization templates are available, the empty state is a plain
-    "No project agents yet" with the create group as its action.
+  - The empty state is the shared panel
+    (`docs/guidelines/frontend-development.md#empty-states`), titled "No
+    project agents yet". The search and create toolbar is hidden while the
+    project has no agents; the create group (**New agent** plus its From
+    template and From project menu) is the panel's action.
+  - With suggestions, an "Or import from your organization" section below the
+    action holds the template list and the **Import** button. Without
+    organization templates the section is absent.
+  - Viewers see the panel with no actions.
 
 ## Deferred
 

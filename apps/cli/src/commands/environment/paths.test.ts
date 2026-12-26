@@ -1,9 +1,12 @@
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { chmodSync, mkdtempSync, mkdirSync, realpathSync, rmSync, existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { claimLocalEnvironment, readImageRecord, readLocalEnvironment, realFolder, resolveMounts, saveLocalEnvironment, withEnvironmentLock } from "./paths.js";
-import { stubPlatform } from "../../__tests__/test-helpers.js";
+import { claimLocalEnvironment, readImageRecord, readLocalEnvironment, realFolder, resolveMounts, saveLocalEnvironment, updateEnrollment, withEnvironmentLock } from "./paths.js";
+import { readRemotes, saveRemotes } from "../remote/paths.js";
+import { stubPlatform, tsxImport } from "../../__tests__/test-helpers.js";
 it("cancels a pending lock without running the action or releasing another owner's lock", async () => {
   vi.useFakeTimers();
   const directory = mkdtempSync(join(tmpdir(), "convoy-lock-"));
@@ -35,6 +38,24 @@ it.skipIf(process.platform === "win32")("reads and writes the private Local envi
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+// On Windows a save can wait a second for another program, long enough for a second command to save in between (OS-2981).
+it.each(["enrollment", "remote"])("keeps both changes when a second %s is saved while the first is", async kind => {
+  const home = mkdtempSync(join(realpathSync.native(tmpdir()), "convoy-writers-"));
+  const enroll = (name: string) => ({ url: `https://${name}.convex.cloud`, environmentId: name, apiKey: name });
+  const slow = `console.log("reading"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);`;
+  const [module, call] = kind === "enrollment"
+    ? ["./paths.ts", `m.updateEnrollment(home, "shared", "https://a.convex.cloud", () => { ${slow} return ${JSON.stringify(enroll("a"))}; })`]
+    : ["../remote/paths.ts", `m.saveRemotes(saved => { ${slow} return [...saved, { name: "a", host: "a" }]; }, home)`];
+  try {
+    const first = spawn(process.execPath, ["--import", tsxImport(), "-e", `const home = ${JSON.stringify(home)}; import(${JSON.stringify(new URL(module, import.meta.url).href)}).then(m => ${call})`], { stdio: ["ignore", "pipe", "inherit"] });
+    const exit = once(first, "exit");
+    await once(first.stdout, "data");
+    if (kind === "enrollment") updateEnrollment(home, "shared", enroll("b").url, () => enroll("b")); else saveRemotes(saved => [...saved, { name: "b", host: "b" }], home);
+    expect((await exit)[0]).toBe(0);
+    expect(kind === "enrollment" ? readLocalEnvironment(home)?.enrollments?.map(item => item.environmentId) : readRemotes(home).map(item => item.name)).toEqual(["a", "b"]);
+  } finally { rmSync(home, { recursive: true, force: true }); }
+}, 60_000);
+
 // OS-2782: off Linux /etc/convoy-environment.json is C:\etc\…, a folder any account may create, so a planted record must not move setups.
 it.each(["win32", "darwin"] as const)("reads no managed image record on %s", platform => {
   const dir = mkdtempSync(join(tmpdir(), "convoy-image-")), file = join(dir, "convoy-environment.json");
@@ -64,7 +85,8 @@ it.skipIf(process.platform === "win32")("lets no other command save a mode while
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
-describe("host folder mounts (OS-2251)", () => {
+// Mounts belong to managed Docker environments, which Windows refuses.
+describe.skipIf(process.platform === "win32")("host folder mounts (OS-2251)", () => {
   const home = "/Users/me", real = (folder: string) => folder;
   const resolve = (folders: string[]) => resolveMounts(folders, home, real);
   it("expands ~, resolves the list and keeps each folder at its own path", () => {

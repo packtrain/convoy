@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ConversationHandle } from "@/components/ai-elements/conversation";
 import { holdsRow } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
-import { rendersAsOwnRow } from "@/lib/threads/message-rows";
+import { splitQueueStrip } from "@/lib/threads/message-rows";
 
 /** Live window bounds, in rows a message draws on its own (OS-3176). */
 const LIVE_MIN_ROWS = 10;
@@ -21,6 +21,7 @@ interface ThreadDetailMessageLike {
   role: "user" | "assistant";
   steeredAt?: number;
   processedAt?: number;
+  queueFirst?: boolean;
 }
 
 /** What the transcript looks like right now; `null` before it mounts. */
@@ -132,10 +133,10 @@ type WindowState = {
   far: ReadonlyMap<string, number>;
 };
 
-function initialWindow(threadId: string, newestId: string | null): WindowState {
+function initialWindow(threadId: string, newestId: string | null, liveRows = LIVE_MIN_ROWS): WindowState {
   return {
     threadId,
-    liveRows: LIVE_MIN_ROWS,
+    liveRows,
     pinnedRows: 0,
     newestId,
     olderRequestStartCount: null,
@@ -193,6 +194,7 @@ type Committed = {
   liveWindow: WindowState;
   measure?: () => TranscriptMeasure | null;
   isFollowing?: () => boolean;
+  onSlideToLive?: (oldestShownId: string | undefined) => void;
 };
 
 /**
@@ -248,6 +250,8 @@ function sizeLiveWindow(sizing: SizingState, committed: Committed): WindowState 
   // Only an append slides the window down; a resize or rows loading above only grow it.
   const growOnly = !firstPass && !secondPass && !slide;
   const liveRows = growOnly ? Math.max(liveWindow.liveRows, counted.rows) : counted.rows;
+  // Rows above the live size are gone from the view, so the cache may let them go.
+  if (slide) committed.onSlideToLive?.(idsNewestFirst[liveRows - 1]);
   // Revealed rows stay revealed until an append slides them out.
   const shownRows = liveWindow.liveRows + liveWindow.pinnedRows;
   const pinnedRows = slide || liveWindow.pinnedRows === 0 ? 0 : Math.max(0, shownRows - liveRows);
@@ -287,21 +291,24 @@ interface UseThreadDetailMessageVisibilityArgs<T extends ThreadDetailMessageLike
   /** Queued and held messages sit in the composer strip, not the list. */
   queueInStrip?: boolean;
   loadedChunkCount: number;
+  /** More history is fetchable, back to the thread's first message. */
   hasOlderChunks: boolean;
-  /**
-   * History exists above the capped envelope window (OS-1600). Chunk
-   * pagination cannot reach it, so the cut stays visible as a truthful "there
-   * is more above" marker rather than disappearing at the window edge.
-   */
-  hasOlderEnvelopes?: boolean;
   isLoadingOlderChunks: boolean;
   olderHistoryPaused?: boolean;
+  /** The request in flight has not answered for a while; `loadOlderChunks` retries it. */
+  olderHistoryStalled?: boolean;
   loadOlderChunks: () => void;
   measure?: () => TranscriptMeasure | null;
   /** The view follows the live end; read on every scroll, so it must be cheap. */
   isFollowing?: () => boolean;
   /** The scroller, observed for size changes and scrolling. */
   scrollElement?: () => HTMLElement | null;
+  /** Keep the live end visible when a strip below the transcript grows. */
+  onViewportShrink?: () => void;
+  /** The window slid back to its live size at the live end; the id is its oldest row. */
+  onSlideToLive?: (oldestShownId: string | undefined) => void;
+  /** Open on this many rows and only ever grow: an Inline fork, which has no scroller to size a window by. */
+  fixedStartRows?: number;
 }
 
 /**
@@ -316,26 +323,29 @@ export function useThreadDetailMessageVisibility<
   queueInStrip = false,
   loadedChunkCount,
   hasOlderChunks,
-  hasOlderEnvelopes = false,
   isLoadingOlderChunks,
   olderHistoryPaused = false,
+  olderHistoryStalled = false,
   loadOlderChunks,
   measure,
   isFollowing,
   scrollElement,
+  onViewportShrink,
+  onSlideToLive,
+  fixedStartRows,
 }: UseThreadDetailMessageVisibilityArgs<T>) {
-  const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null));
+  const [storedWindow, setWindow] = useState(() => initialWindow(threadId, null, fixedStartRows));
   const sizingRef = useRef(initialSizing(threadId));
 
   const ownRows = useMemo(
-    () => messages.filter((message) => rendersAsOwnRow(message, queueInStrip)),
+    () => splitQueueStrip(messages, queueInStrip).rows,
     [messages, queueInStrip]
   );
   const newestId = ownRows.at(-1)?._id ?? null;
 
   // Adjusted while rendering, so new rows never unmount the top for a frame:
   // they count as pinned until the sizing pass decides whether to slide.
-  let liveWindow = storedWindow.threadId === threadId ? storedWindow : initialWindow(threadId, newestId);
+  let liveWindow = storedWindow.threadId === threadId ? storedWindow : initialWindow(threadId, newestId, fixedStartRows);
   if (liveWindow.newestId !== newestId) {
     const addedRows = rowsAfter(ownRows, liveWindow.newestId);
     liveWindow = { ...liveWindow, pinnedRows: liveWindow.pinnedRows + addedRows, newestId };
@@ -365,12 +375,12 @@ export function useThreadDetailMessageVisibility<
   }, [messages, ownRows, shownRows]);
 
   // The passes read what the last commit showed, not the render that scheduled them.
-  const committedRef = useRef({ threadId, ownRows, newestId, liveWindow, measure, isFollowing });
+  const committedRef = useRef({ threadId, ownRows, newestId, liveWindow, measure, isFollowing, onSlideToLive });
   const frameRef = useRef({ scheduled: false, handle: 0 });
   const readerFrameRef = useRef({ scheduled: false, handle: 0 });
   const scheduleSizing = useCallback(() => {
     const frame = frameRef.current;
-    if (frame.scheduled || !needsSizing(sizingRef.current, committedRef.current)) return;
+    if (fixedStartRows !== undefined || frame.scheduled || !needsSizing(sizingRef.current, committedRef.current)) return;
     // Two frames on, `content-visibility` has decided which rows render, so heights
     // are laid out, not 240 px placeholders. Rows sized late sit above the viewport.
     // Scheduled once per trigger, so streamed renders between frames can't postpone it.
@@ -384,7 +394,7 @@ export function useThreadDetailMessageVisibility<
         if (next) setWindow(next);
       });
     });
-  }, []);
+  }, [fixedStartRows]);
   const scheduleReader = useCallback(() => {
     const frame = readerFrameRef.current;
     if (frame.scheduled) return;
@@ -421,8 +431,12 @@ export function useThreadDetailMessageVisibility<
       typeof ResizeObserver === "undefined"
         ? null
         : new ResizeObserver(() => {
-            if (element.clientHeight === height) return;
-            height = element.clientHeight;
+            const nextHeight = element.clientHeight;
+            if (nextHeight === height) return;
+            if (nextHeight > 0 && nextHeight < height && isFollowing?.()) {
+              onViewportShrink?.();
+            }
+            height = nextHeight;
             sizingRef.current.viewportChanged = true;
             setViewportChanges((count) => count + 1);
           });
@@ -441,10 +455,10 @@ export function useThreadDetailMessageVisibility<
       observer?.disconnect();
       content?.disconnect();
     };
-  }, [scheduleReader, scrollElement, threadId]);
+  }, [isFollowing, onViewportShrink, scheduleReader, scrollElement, threadId]);
 
   useEffect(() => {
-    committedRef.current = { threadId, ownRows, newestId, liveWindow, measure, isFollowing };
+    committedRef.current = { threadId, ownRows, newestId, liveWindow, measure, isFollowing, onSlideToLive };
     if (sizingRef.current.threadId !== threadId) {
       sizingRef.current = initialSizing(threadId);
     }
@@ -458,7 +472,7 @@ export function useThreadDetailMessageVisibility<
     scheduleSizing();
     // Rows joined or left while the reader is away: place them.
     if (sizing.away) scheduleReader();
-  }, [isFollowing, liveWindow, measure, newestId, ownRows, scheduleReader, scheduleSizing, threadId, viewportChanges]);
+  }, [isFollowing, liveWindow, measure, newestId, onSlideToLive, ownRows, scheduleReader, scheduleSizing, threadId, viewportChanges]);
   useEffect(
     () => () => {
       // Strict Mode replays effects: a cancelled pass must be schedulable again.
@@ -488,37 +502,26 @@ export function useThreadDetailMessageVisibility<
     });
   }, [hasOlderChunks, hiddenCount, loadOlderChunks, loadedChunkCount, ownRows.length, shownRows, liveWindow]);
 
+  // Rows a slide hid need no request, so a stalled one gives way to them.
   const showOlderMessagesPlaceholder =
-    liveWindow.olderRequestStartCount !== null || isLoadingOlderChunks;
-  /**
-   * Label and clickability are one decision, derived once: a cut is actionable
-   * exactly when clicking it can reveal or fetch something. Splitting them into
-   * two expressions over the same conditions let a new label become an inert
-   * button (or a clickable static marker) by omission (OS-1600).
-   */
-  const olderMessagesCut =
+    (liveWindow.olderRequestStartCount !== null || isLoadingOlderChunks) && !(olderHistoryStalled && hiddenCount > 0);
+  /** Set exactly when clicking the cut can reveal or fetch something (OS-1600). */
+  const olderMessagesLabel =
     hiddenCount > 0
-      ? { label: SHOW_EARLIER, actionable: true }
+      ? SHOW_EARLIER
       : hasOlderChunks
-        ? {
-            label: olderHistoryPaused
-              ? "More history remains. Continue loading"
-              : SHOW_EARLIER,
-            actionable: true,
-          }
-        : // Nothing left to fetch, but the thread is longer than the envelope
-          // window — say so instead of implying the history starts here.
-          hasOlderEnvelopes
-          ? { label: "Beginning of loaded history", actionable: false }
-          : null;
+        ? olderHistoryPaused
+          ? "More history remains. Continue loading"
+          : SHOW_EARLIER
+        : undefined;
 
   return {
     visibleMessages,
     farRowHeights: liveWindow.far,
-    showOlderMessagesCut: showOlderMessagesPlaceholder || olderMessagesCut !== null,
-    showOlderMessagesLabel: olderMessagesCut?.label,
+    showOlderMessagesCut: showOlderMessagesPlaceholder || olderMessagesLabel !== undefined,
+    showOlderMessagesLabel: olderMessagesLabel,
     showOlderMessagesPlaceholder,
-    isOlderMessagesCutActionable: olderMessagesCut?.actionable ?? false,
+    showOlderMessagesStalled: showOlderMessagesPlaceholder && olderHistoryStalled,
     handleShowOlderMessages,
   };
 }

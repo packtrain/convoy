@@ -19,7 +19,7 @@ export const featureGroups: FeatureGroup[] = [
     features: [
       { name: "Agent threads", body: "Follow coding agents on your connected machines. Read their responses, inspect tool calls and diffs, and send follow-up instructions in a thread." },
       { name: "Supported runtimes", body: "Run Claude Code, Codex, OpenCode, Cursor or Antigravity, and pick the runtime and model for each thread. Steering and approvals depend on what each runtime supports." },
-      { name: "Watch Tower", body: "See agent runs from every project in your organization. Find questions, failures and work ready for review in List or Board view, with batch actions for triage." },
+      { name: "Watch Tower", body: "See every agent run in a project, your own or the whole team's. Find questions, failures and work ready for review in List or Board view, with batch actions for triage." },
       { name: "Agent dispatch", body: "Assign a task to an agent with its own instructions and preferences. Start a thread from the task and follow its progress from the board." },
       { name: "Steering & approvals", body: "Review diffs and send feedback to the agent. Supported runtimes also let you steer a running agent and approve or deny tool use." },
       { name: "Branching", body: "Branch a thread from any earlier run to try a different approach, or retry a run that failed." },

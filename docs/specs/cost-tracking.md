@@ -236,13 +236,15 @@ attribution together with pricing and source/completeness metadata.
 
 `convex/costs/lib/pricing/catalog.json` is a checked-in, pruned LiteLLM
 snapshot. Convex never fetches prices at runtime. The current snapshot uses
-[upstream revision 94c4f2d](https://github.com/BerriAI/litellm/blob/94c4f2dae04762e4c00330b7a2fa254fc8038f6d/model_prices_and_context_window.json),
-retrieved on 2026-12-16. It contains 120 direct OpenAI and Anthropic model
-entries, 150 AWS Bedrock entries and 17 direct Gemini API entries. This
-revision (OS-2917) adds the Mantle row for GPT-6.3 Astra, so Codex runs of
-that model are priced on Mantle too, and the `-healthcare` variants of GPT-6
-Luna, 6.1 Terra and 6.3 Astra. Every prior rate is unchanged. The previous
-revision (ed0f2fe, 2026-12-12, OS-2917) added the `global.` and `us.` Bedrock
+[upstream revision 109cb69](https://github.com/BerriAI/litellm/blob/109cb6974e6a37c969228e2d61073e5e5810c02e/model_prices_and_context_window.json),
+retrieved on 2026-12-21. It contains 123 direct OpenAI and Anthropic model
+entries, 154 AWS Bedrock entries and 17 direct Gemini API entries. This
+revision (OS-3210) adds Opus 5.6 and Sonnet 5.6 (direct, `global.` and `us.`
+rows) and `gpt-6.3-astra-law`. Upstream has no Mantle or other geo rows for
+the 5.6 models yet. Every prior rate is unchanged. The previous revision
+(94c4f2d, 2026-12-16, OS-2917) added the Mantle row for GPT-6.3 Astra and the
+`-healthcare` variants of GPT-6 Luna, 6.1 Terra and 6.3 Astra. The revision
+before it (ed0f2fe, 2026-12-12, OS-2917) added the `global.` and `us.` Bedrock
 rows for GPT-6.3 Astra. The revision before it (e0fd666, 2026-12-11, OS-2905) added direct GPT-6.3 Astra,
 the `-healthcare` variants of GPT-6 Astra, 6.1 Sol, 6.2 Astra and 6.2 Sol, and
 Bedrock GPT-6 Cyber. Upstream also raised GPT-5.6 Sol (and `gpt-5.6`) from
@@ -328,6 +330,11 @@ long-context tariff from tokens aggregated across calls or runs.
 - `anthropic/claude-fable-5-2` and `anthropic.claude-fable-5-2`. Fable 5.2 uses $8 input,
   $40 output, $0.20 cache read, and $10 base cache write per million tokens.
   Source: [pricing](https://platform.claude.com/docs/en/about-claude/pricing).
+- `anthropic/claude-opus-5-6`, `anthropic.claude-opus-5-6`,
+  `anthropic/claude-sonnet-5-6` and `anthropic.claude-sonnet-5-6` (OS-3210).
+  Opus 5.6 and Sonnet 5.6 keep the 5.5 rates. The bare `anthropic.` spelling
+  is also what Claude Code sends on Mantle; it takes the direct rate until
+  upstream adds `bedrock_mantle/` rows.
 - `anthropic/claude-opus-5-5` and `anthropic.claude-opus-5-5`. Opus 5.5 uses $4 input, $20 output,
   $0.20 cache read, and $5 base cache write per million tokens.
   These match the [official rates](https://platform.claude.com/docs/en/models/opus-5-5/overview).

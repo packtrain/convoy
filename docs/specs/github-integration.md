@@ -1099,8 +1099,11 @@ Name the external wiring before implementation:
   `settings/integrations/github/page.tsx` mounts it with `provider="github"`.
 - The project PR route mounts `PullRequestsPage`; the existing sidebar
   navigation adds a "Pull Requests" item with a pull request icon (GitHub is
-  only one possible source) right after the project's Watch Tower item,
-  using the route helper.
+  only one possible source) in the Developer group,
+  using the route helper. The [sidebar](app-sidebar.md#project-navigation)
+  uses the project navigation row's `hasActiveRepository` flag to hide the
+  item when no repository is connected. This only changes navigation, so
+  direct links and CLI commands stay the same.
 - The user settings dialog mounts `ConnectedAccountsSection` from the same
   entry as its Connected accounts section.
 - Existing thread PR badges (`ThreadPrBadge`, so every thread surface),
@@ -1234,8 +1237,7 @@ disconnected, "Pull requests are hidden. They'll be deleted on <date> unless
 you reconnect." Settings shows
 the active links and the 30 most recently disconnected ones. With nothing
 connected the card reads No repository connected, with Connect GitHub for
-admins. The project's sidebar ··· menu links to Integrations for whoever can
-manage it.
+admins.
 
 1. **Connect GitHub** (`integrations.github.setup.beginSetup`, project admins only)
    stores a setup with a hashed random state and sends the browser to
@@ -1314,8 +1316,9 @@ configured.
   Last updated, Newest by default). Each row shows the state icon and title
   over "owner/repo #number · author · updated <time>", and up to two labels.
   An empty tab (no PRs, still importing, or a failed import) shows its empty
-  state right under the toolbar. Only "No connected repositories" centers on
-  the page. The filters survive opening a PR and coming back. A repository whose sync
+  state right under the toolbar. With no connected repositories, a centered
+  panel offers **Open Integrations** to admins. The filters survive opening
+  a PR and coming back. A repository whose sync
   failed puts "owner/repo: <error>. Showing the last successful update." in
   a banner above the rows. The Closed tab imports closed history as it pages
   (see [Closed history and search](#closed-history-and-search)), and its count
@@ -1832,7 +1835,7 @@ OS-2193 attaches PRs to threads.
   have no row. `attachedPullRequest` (`{ owner, name, number, ref }`) sits
   on `cliThreads` and as `pullRequest` on `cliMessages`. `ref` is
   `owner/name#number` lowercased, and
-  `by_project_attachedPullRequestRef_deleted_lastActivity` finds a project's
+  `by_project_attachedPullRequestRef_deleted_inline_lastActivity` finds a project's
   threads for one PR. A renamed repository's earlier threads stop matching.
 - `cliThreads.create`, `cliMessages.send`, and `editLastResend` take
   `pullRequestUrl`; `cli.threads.core.attachPullRequest` takes `pullRequest`.

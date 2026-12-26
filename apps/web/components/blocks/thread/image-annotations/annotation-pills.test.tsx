@@ -90,6 +90,7 @@ test("a thread image opens ready to draw; Add to message says so and stays open;
   fireEvent.click(screen.getByRole("button", { name: "Open first" }));
   await screen.findByRole("button", { name: /Arrow/ });
   expect(screen.getByText("1/2")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("dialog"));
 
   const svg = document.querySelector('svg[viewBox="0 0 1200 800"]')!;
   fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
@@ -105,6 +106,7 @@ test("a thread image opens ready to draw; Add to message says so and stays open;
   expect(toast.success).toHaveBeenCalledWith("Added to message");
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
   expect(await screen.findByText("2/2")).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("dialog"));
   fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
   expect(await screen.findByText("1/2")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Next image" }));

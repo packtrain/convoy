@@ -74,8 +74,8 @@ Resolutions:
   "Remove label from tasks"; "Reassign to…" is hidden when no other label
   exists; "Archive these tasks"). No per-label usage counts in v1. Non-admins
   see the list read-only with a lock hint. With no labels the section is the
-  shared empty state ("No labels yet") with **Create label** inside it, in
-  place of the button above the list.
+  "No labels yet" panel. Admins see **Create label** as its primary action
+  in place of the button above the list.
 - **Board**: label columns can also be reordered by dragging their headers,
   new labels can be created from the trailing "+", and hovering a label column
   header swaps its task count for a pencil that opens the shared label dialog

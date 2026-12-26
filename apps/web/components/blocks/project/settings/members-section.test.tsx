@@ -1,10 +1,9 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { MembersSection } from "./members-section";
-import { expectEmptyState } from "@/test-utils/empty-state";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const useProjectPermissionsMock = vi.hoisted(() => vi.fn());
@@ -122,12 +121,11 @@ describe("project MembersSection", () => {
     useQueryMock.mockImplementation((ref: string) => (ref === "list" ? [] : { _id: "u_1" }));
     useProjectPermissionsMock.mockReturnValue({ myRole: "admin", canManageMembers: true });
 
-    const { container } = renderSection();
+    renderSection();
 
-    expectEmptyState("No members yet", {
-      boundary: container.firstElementChild as HTMLElement,
-      action: { role: "button", name: /add member/i },
-    });
+    const panel = screen.getByRole("region", { name: "No members yet" });
+    const action = within(panel).getByRole("button", { name: "Add member" });
+    expect(action.getAttribute("data-variant")).toBe("default");
     expect(screen.getAllByRole("button", { name: /add member/i })).toHaveLength(1);
   });
 });

@@ -41,6 +41,16 @@ newest content and when it preserves the user's manual scroll position.
   `cli-sdk-integration.md`), and an instant follow moves the view one batch of
   lines at a time (OS-2694). Opening a thread still lands on the bottom
   instantly.
+- While waiting for the first reply part, keep the bottom aligned before
+  paint as the waiting row changes to "Working" and earlier rows settle.
+  Once output starts, resume smooth following. Scrolling away still releases
+  the lock at any point.
+- The first streaming frame shows the reply footer with "Working", even
+  before any chunks arrive. Metadata fills the existing footer so its arrival
+  does not push the status line up.
+- When the composer or a strip shrinks the transcript viewport, keep the
+  bottom visible immediately if the reader is following the stream. Preserve
+  the reading position if they have scrolled away.
 
 ## Verification
 

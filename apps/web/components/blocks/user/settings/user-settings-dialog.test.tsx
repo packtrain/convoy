@@ -99,7 +99,7 @@ describe("UserSettingsDialog", () => {
     expect(screen.getByText("Environments content")).toBeTruthy();
   });
 
-  // The Environments test covers the desktop sidebar. Phones open the list first.
+  // The Environments test covers the desktop sidebar. Phones show one level at a time.
   test("on a phone, pick a section, go back to the list or close settings", () => {
     vi.stubGlobal("innerWidth", 390);
     try {
@@ -107,19 +107,19 @@ describe("UserSettingsDialog", () => {
       const onSectionChange = vi.fn();
       const dialog = <UserSettingsDialog open onOpenChange={onOpenChange} section="environments" onSectionChange={onSectionChange} />;
       const view = render(dialog);
-      expect(screen.queryByText("Environments content")).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Environments" }));
-      expect(onSectionChange).toHaveBeenCalledWith("environments");
       expect(screen.getByText("Environments content")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "General" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Back to settings" }));
       expect(screen.queryByText("Environments content")).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Environments" }));
+      expect(onSectionChange).toHaveBeenCalledWith("environments");
+      expect(screen.getByText("Environments content")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Back to settings" }));
       fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
       expect(onOpenChange).toHaveBeenCalledWith(false);
       view.rerender(<UserSettingsDialog open={false} onOpenChange={onOpenChange} section="environments" onSectionChange={onSectionChange} />);
       view.rerender(dialog);
-      expect(screen.getByRole("button", { name: "General" })).toBeTruthy();
+      expect(screen.getByText("Environments content")).toBeTruthy();
     } finally {
       vi.unstubAllGlobals();
     }

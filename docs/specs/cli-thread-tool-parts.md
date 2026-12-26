@@ -29,6 +29,9 @@ This document defines the rendering rules for specialized tool-call parts inside
 - The debug action that copies the raw tool call JSON renders only under the
   `Threads: Tool call debug` developer setting
   (`user-settings-developer-section.md#tool-call-debug`).
+- A generic row's title is the tool's name and its first input value
+  (`Find 'add'`), or the name alone when it already shows that value in quotes or as its
+  last word (`Searching for 'add'`).
 - Tool approval cards and MCP elicitation cards show their input previews on
   the shared tool surface and use the same header row as the other
   interaction cards.
@@ -110,14 +113,17 @@ accordion once they are done (OS-1440).
   as the `<system-reminder>` blocks Claude wraps around file contents — are
   preserved.
 
-## Apply Changes Tool (Codex)
+## Apply Changes Tool (Codex, Copilot)
 
-- Codex file changes surface as a `dynamic-tool` part named `Apply changes` whose input/output carries `changes: [{ path, kind, diff }]`.
+- Codex file changes, and Copilot edits, surface as a `dynamic-tool` part named `Apply changes` whose input/output carries `changes: [{ path, kind, diff }]`. Copilot's input names the files with empty diffs, and its diffs come only in the output, hunk-only and without `kind` (wire details: [cli-acp-runtime.md](cli-acp-runtime.md#event-normalization)); the `kind`, raw-content and input-diff rules below are Codex's.
+- Line counts take every `+` or `-` line inside a hunk, so a hunk line `---i` (a removed `--i`) counts; file headers before the first hunk don't.
 - `kind` may be a plain string (app-server events) or an object `{ type, move_path }` (exec events); both forms are recognized.
 - The part renders a collapsible row titled `Apply changes to <filename>` for a single file, or `Apply changes to <N> files` for multiple.
 - Completed rows include the compact `+N -N` line-change summary derived from the diffs.
-- The expanded body renders each change's diff through the standard unified diff component; hunk-only diffs get synthesized `---`/`+++` file headers (using `move_path` for the new-file side when present).
+- The expanded body renders each change's diff through the standard unified diff component; hunk-only diffs get synthesized `diff --git`, `---` and `+++` file headers (the first keeps a removed `-- x` line from reading as another header; using `move_path` for the new-file side when present).
 - `add`/`delete` diffs arrive as raw file content with no hunk markers; the UI synthesizes a whole-file hunk (all lines `+` for add, all `-` for delete) so the body is never empty and line counts stay accurate.
+- A row with one file and no diff for it has no body to open: its title names the file.
+- In an opened row, a change with an empty `diff` (Copilot's, when its patch was cut) shows the file with "No diff to show.", and the row shows no `+N -N` summary, which would read as the whole patch's.
 - With multiple files, each diff is preceded by a header showing the file path (and `old → new` for moves).
 - Failed/declined calls keep the diffs from the tool input visible, so the attempted changes stay readable; the error message is on the row.
 
@@ -185,10 +191,10 @@ accordion once they are done (OS-1440).
 - Tier-1-detected Convoy writer calls render as one-line action summaries built from the tool input: `Created task OS-1300 “<name>”`, `Updated OS-1250 → In Progress`, `Moved OS-1250 to top level`, `Moved 3 tasks to <list>`, `Deleted OS-1250 (keeping subtasks)`, `Updated link on OS-1269` / `Removed link from OS-1269`. The verb is past tense once output is available, base form otherwise.
 - `create_task` shows the ref from the tool output (`refId`) once available; the input alone has no ref.
 - `move_task` details read `to top level`, `under OS-12`, `after OS-12`, `before OS-12`, `to the top` (`afterTaskId: null`), `to section Launch`, `to the top of Launch` (no "section", so the name survives a narrow row), `to No section`, or `to the top of No section`. A multi-task call reads `Moved 3 tasks after OS-12`.
-- **A writer row is a destination, not a disclosure** (OS-1686). It is *not* a collapsible: the summary row is itself the task link (whole row, icon and server badge included), and clicking it opens the task in the sidebar. Rows whose ref cannot be linked (no ref yet, a raw Convex id, no project route params) render the same layout as plain text — never a dead link, and never an expander.
+- **A writer row is a destination, not a disclosure** (OS-1686). It is *not* a collapsible: the summary row is itself the task link (whole row, icon and server badge included), and clicking it opens the task in the sidebar. Rows whose ref cannot be linked (no ref yet, a raw Convex id, no project route params) render the same layout as plain text — never a dead link, and never an expander. The one exception is a completed multi-task move, which has no single task to open (see below).
 - **A body renders only when it carries more than the row already says**, so the common writes are a single line with nothing under them. The row is the summary; a box repeating it is noise:
   - **No body:** every write except one. `create_task` (the row already has the ref and quoted name), `delete_task`, single-task `move_task`/`move_tasks_to_list`, a status-only `update_task` (the row's detail is `→ <status>`), and — inline on the row instead of under it (OS-1769) — `update_task_link`'s link and an `update_task`'s other changed fields.
-  - **Body:** a multi-task `move_tasks_to_list` or `move_task` (`taskIds`), whose moved refs are a list (one ref row per task).
+  - **Body:** a multi-task `move_tasks_to_list` or `move_task` (`taskIds`), whose moved refs are a list (one ref row per task). The row is a standard `CollapsibleToolPart`, collapsed by default; clicking it shows or hides the list.
   - **No body for pending or failed writes either** — the row's state icon says it (see Overview).
 - Titles use present/past text only. The multi-move body's ref rows use the shared ref-link component, which only links identifiers that match the task-ref shape (raw Convex ids render as plain text) and requires project route params. Nothing beside the row repeats the row's own ref.
 - `update_task_link` renders the written link **inline on the summary row**, not in a box under it (OS-1769): the same kind-colored icon + label component the task detail sidebar uses (`TaskExternalLinkLabel`), so a commit reads `83f69e1 <title>` with the amber commit icon. It links out to the link's URL when it has one, and takes the row's spare width (the summary stops flexing). A link input that lacks the fields its kind requires (`sha`, `name`, or `url`) renders no link at all — the row alone.

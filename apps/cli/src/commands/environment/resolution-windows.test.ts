@@ -52,7 +52,7 @@ describe("Windows refusals (OS-2982)", () => {
 });
 
 describe("the real command tree on Windows (OS-2982)", () => {
-  it.each([["run"], ["env", "status", "--env", "demo"], ["environment", "enroll", "--env", "demo"], ["attach", "--env", "demo"], ["tui", "--env", "demo"],
+  it.each([["run"], ["env", "status", "--env", "demo"], ["environment", "enroll", "--env", "demo"], ["attach", "--env", "demo"], ["tui", "--env", "demo"], ["tui", "--package", "cli.tgz"], ["tui", "--package="], ["tui", "--package", ""],
     ["service", "start", "--env", "demo"], ["keys", "status", "--env", "demo"], ["--isolated", "connect"], ["connect", "--isolated"], ["project", "add", ".", "--mode", "isolated"],
     ["environment", "unenroll", "--env", "demo"], ["project", "add", ".", "--env", "demo"]])("refuses %j before its action", async (...argv) => {
     stubPlatform("win32");

@@ -29,6 +29,8 @@ export const LOGIN_COMMANDS: Record<LoginRuntime, string> = {
   codex: "codex login --device-auth", "claude-code": "claude auth login", cursor: "NO_OPEN_BROWSER=1 cursor-agent login", opencode: "opencode auth login",
   antigravity: "agy acp --login",
 };
+/** Without the `NAME=value` prefix, which cmd.exe and PowerShell can't run. */
+export const windowsLoginCommand = (runtime: LoginRuntime) => LOGIN_COMMANDS[runtime].replace(/^\S+=\S+ /, "");
 const runtimeFactsSchema = z.object({ state: z.enum(["ready", "untrusted", "missing"]), home: z.boolean(), loggedIn: z.boolean() }).strict();
 /** The launcher's read-only `check` answer. Spec: docs/specs/cli-project-isolation.md#failure-reasons-and-project-check-cli-01110-os-2161-os-2162 */
 export const launcherCheckSchema = z.object({

@@ -1,3 +1,6 @@
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { tsxImport } from "../../__tests__/test-helpers.js";
 import * as fs from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,7 +14,8 @@ const config = { convexUrl: "https://example.com", apiKey: "secret-value", proje
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("CONVOY_PROJECT_IDENTITY", config.projectIdentity);
-  vi.spyOn(process, "getuid").mockReturnValue(20001);
+  // Absent on Windows, where the worker runs shared frames through the same code.
+  if (process.getuid) vi.spyOn(process, "getuid").mockReturnValue(20001);
   mocks.query.mockResolvedValue({ kind: "organization", organizationId: "org", projectIds: ["a"] });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
@@ -166,7 +170,7 @@ it("runs a team workspace as its member's identity, with a private profile that 
   expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ team: true, apiKey: "secret-value" }));
   // The agent's `convoy` runs the CLI, not this worker again (CR round 2 #1).
   const { cliEntry } = mocks.connect.mock.calls[0][0] as { cliEntry: string };
-  expect(cliEntry).toMatch(/bin\/convoy\.ts$/);
+  expect(cliEntry).toMatch(/bin[\\/]convoy\.ts$/);
   expect(fs.existsSync(cliEntry)).toBe(true);
   expect(mocks.connect.mock.calls[0][0]).not.toHaveProperty("executionIdentity");
 
@@ -176,3 +180,33 @@ it("runs a team workspace as its member's identity, with a private profile that 
   other.write(JSON.stringify({ ...config, projectIdentity: identity }) + "\n");
   await expect(refused).rejects.toThrow("does not match the Linux boundary");
 });
+
+// EOF ends the worker. An update must also settle a pending lookup with stdin open.
+it("drains while offline during scope verification", async () => {
+  const input = new PassThrough();
+  mocks.query.mockReturnValueOnce(new Promise(() => {}));
+  const running = runProjectWorker(input);
+  input.write(JSON.stringify(config) + "\n");
+  await vi.waitFor(() => expect(mocks.query).toHaveBeenCalled());
+  input.write("D");
+  await vi.waitFor(() => expect(mocks.close).toHaveBeenCalled());
+  await running;
+  expect(mocks.connect).not.toHaveBeenCalled();
+});
+
+// The mocked offline lookup cannot detect a paused stdin pipe keeping Node alive.
+it("exits the offline worker process without waiting for stdin EOF", async () => {
+  const child = spawn(process.execPath, ["--import", tsxImport(), fileURLToPath(new URL("./worker.ts", import.meta.url))]);
+  const convexUrl = "https://127.0.0.1:9";
+  let ready = false;
+  child.stdout.on("data", data => {
+    if (String(data).includes("worker-ready")) { ready = true; child.stdin.write("D"); }
+  });
+  child.stderr.resume();
+  try {
+    child.stdin.write(JSON.stringify({ ...config, convexUrl, mode: "shared", jsonEvents: true,
+      projectIdentity: projectIdentity(convexUrl, "org", "a") }) + "\n");
+    await vi.waitFor(() => expect(ready).toBe(true), { timeout: 15000 });
+    await vi.waitFor(() => expect(child.exitCode).toBe(0), { timeout: 4000 });
+  } finally { if (child.exitCode === null) child.kill(); }
+}, 25000);

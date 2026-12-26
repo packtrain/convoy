@@ -145,6 +145,10 @@ Slash commands without a category render under `Uncategorized`.
   - create: `/o/{organizationSlug}/settings/prompts/new`
   - detail/edit: `/o/{organizationSlug}/settings/prompts/{promptId}`
 - The page title is `Prompts`.
+- When there are no prompts, organization and project settings show the shared
+  "No prompts yet" panel below the page header. **Create prompt** is the
+  primary action and opens the editor in the current scope. Anyone without
+  permission to manage prompts sees the panel without actions.
 - The list surface shows Slash command rows:
   - displayed command key as the primary label
   - description or derived content preview

@@ -15,6 +15,7 @@ import { codexRuntime } from "./codex/runtime.js";
 import { cursorRuntime } from "./cursor/runtime.js";
 import { opencodeRuntime } from "./opencode/runtime.js";
 import { antigravityRuntime } from "./antigravity/runtime.js";
+import { githubCopilotRuntime } from "./githubCopilot/runtime.js";
 import { RunnerExecutionError } from "./contracts.js";
 import { loginRuntimeLabels } from "../../commands/project/validators.js";
 import { readFile, realpath } from "node:fs/promises";
@@ -29,6 +30,7 @@ const runtimeDefinitions: Record<string, CliRuntimeDefinition> = {
   cursor: cursorRuntime,
   codex: codexRuntime,
   antigravity: antigravityRuntime,
+  "github-copilot": githubCopilotRuntime,
 };
 
 /** The project launcher lists the tested runtimes it found root-owned at launch. */

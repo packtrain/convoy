@@ -17,10 +17,12 @@ export type EnvironmentSetup = {
   environments: OfferedEnvironment[];
   isLoading: boolean;
   /** Opens the Set up popup; with a failed request, prefilled with its values (Retry). Focus returns to `returnFocus` on close. */
-  startSetup: (environment: OfferedEnvironment, returnFocus?: () => HTMLElement | null | undefined) => void;
+  startSetup: (environment: OfferedEnvironment, returnFocus?: () => HTMLElement | null | undefined, onSubmitted?: () => void) => void;
   selectFromMenu: (environment: OfferedEnvironment, returnFocus: () => HTMLElement | null | undefined) => void;
   /** The environment whose setup was submitted here, until `settle` clears it or the setup fails or is canceled. */
   awaiting: Id<"environments"> | null;
+  /** Await a setup already pending, submitted before this composer opened. */
+  waitFor: (environmentId: Id<"environments">) => void;
   settle: () => void;
   /** Cancel a pending setup, with an Undo toast, or dismiss a failed one. */
   discard: (environment: OfferedEnvironment) => void;
@@ -39,9 +41,11 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
   const remove = useMutation(api.cli.setupRequests.remove);
   const create = useMutation(api.cli.setupRequests.create);
   const createTeam = useMutation(api.cli.setupRequests.createTeam);
+  const createManaged = useMutation(api.cli.setupRequests.createManaged);
   const [editing, setEditing] = useState<OfferedEnvironment | null>(null);
   // Outlives `editing`: the dialog restores focus after onClose has cleared it.
   const returnFocus = useRef<(() => HTMLElement | null | undefined) | undefined>(undefined);
+  const afterSubmit = useRef<(() => void) | undefined>(undefined);
   const [awaiting, setAwaiting] = useState<{ environmentId: Id<"environments">; seenPending: boolean } | null>(null);
   const environments = offered?.environments ?? [];
   // A failed or canceled setup no longer selects its machine if it registers later another way. Canceled:
@@ -58,7 +62,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
   if (editing?.scope === "team" && !team) setEditing(null);
   const status = team && setupStatus(team);
 
-  const startSetup: EnvironmentSetup["startSetup"] = (environment, target) => {
+  const startSetup: EnvironmentSetup["startSetup"] = (environment, target, onSubmitted) => {
     // A team environment's workspace needs no choices: first use and Retry start it at once (cli-team-environments.md).
     if (environment.scope === "team") {
       if (!projectId) return;
@@ -69,6 +73,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
       return;
     }
     returnFocus.current = target;
+    afterSubmit.current = onSubmitted;
     setEditing(environment);
   };
 
@@ -87,6 +92,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
           onClick: () => {
             toast.dismiss(toastId);
             (environment.scope === "team" ? createTeam({ environmentId: environment._id, projectId })
+              : isManagedSetup(environment) ? createManaged({ environmentId: environment._id, projectId })
               : create({ environmentId: environment._id, projectId, folder: request.folder, profileKey: request.profileKey, ...(request.cloneUrl && { cloneUrl: request.cloneUrl }) })).then(
               () => { if (wasAwaiting) setAwaiting({ environmentId: environment._id, seenPending: false }); },
               (error: unknown) => showConvexErrorToast(error, "Failed to set up"),
@@ -108,6 +114,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     },
     startSetup,
     awaiting: awaiting?.environmentId ?? null,
+    waitFor: (environmentId) => setAwaiting({ environmentId, seenPending: false }),
     settle: () => setAwaiting(null),
     dialogOpen: editing !== null,
     discard,
@@ -128,10 +135,18 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
         environment={editing}
         returnFocus={() => returnFocus.current?.()}
         onClose={() => setEditing(null)}
-        onSubmitted={(environmentId) => setAwaiting({ environmentId, seenPending: false })}
+        onSubmitted={(environmentId) => {
+          setAwaiting({ environmentId, seenPending: false });
+          afterSubmit.current?.();
+        }}
       />
     ),
   };
+}
+
+/** One confirmation sets it up. A request with a folder came from the form, so its Retry and Undo keep that folder. */
+export function isManagedSetup(environment: OfferedEnvironment): boolean {
+  return environment.managed === true && environment.request?.folder === undefined;
 }
 
 /** The state line under an environment that is not set up yet, or null when nothing is running. */

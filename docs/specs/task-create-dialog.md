@@ -22,14 +22,15 @@ Related:
 - The primary sidebar `Add task` action opens a modal dialog.
 - On a project task-list page, pressing `N` with no editable field focused opens
   the same modal dialog.
-- The action is available from the organization workspace sidebar, not only from an individual project page.
+- The action is available on every organization page. It belongs to the sidebar's [current project](app-sidebar.md#current-project).
+- The `+` on a sidebar List row opens the same dialog for that List.
 
 ## Project Selection
 
 - The project selector renders as a compact dropdown button on the metadata row.
 - Opening the project selector shows a searchable list so the user can type to filter/select a project.
 - When the current route is inside a project (`/o/:organizationSlug/:projectAlias...`), that project is preselected when the dialog opens.
-- When the current route is not inside a project, the project field starts empty.
+- Outside a project route, sidebar `Add task` preselects the sidebar's project.
 - The selector lists only projects where the user has `TASK_CREATE`. A view-only current project is not preselected, so the field starts empty ([read-only-viewer-ux.md](read-only-viewer-ux.md#task-create-affordances-slice-3-os-1539)).
 - Project selection is required before creation.
 - The selected project trigger renders the project alias alongside the project name.
@@ -132,7 +133,7 @@ The dialog does not render a modal header title/description block or a top-right
 
 - Clicking sidebar `Add task` opens the dialog.
 - Opening from a project route preselects that project.
-- Opening outside a project route requires the user to select a project manually.
+- Opening outside a project route preselects the sidebar's project.
 - The compact layout renders in the agreed order.
 - Creating a task navigates to the selected project's list route with the new `task` query param.
 - Status selector shows as an icon-only trigger in the footer row, defaulting to `To Do`.

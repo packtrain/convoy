@@ -6,6 +6,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { connect, Socket } from "node:net";
+import { installedVersion } from "../../lib/version.js";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
@@ -235,6 +236,10 @@ it("reports structured status, omits raw secrets, and stops via control EOF", as
   const children: ChildProcessWithoutNullStreams[] = [];
   const service = await runService(p, serviceSnapshot(config, environment), () => {
     const child = spawn(process.execPath, ["-e", `
+      console.log(JSON.stringify({v:1,event:'memory',pressure:'warning'}));
+      console.log(JSON.stringify({v:1,event:'memory',pressure:null}));
+      console.log(JSON.stringify({v:1,event:'memory',pressure:'critical'}));
+      console.log(JSON.stringify({v:1,event:'memory',pressure:'secret-token'}));
       console.log(JSON.stringify({v:1,event:'status',status:'online',message:'secret-token'}));
       console.error('secret-token');
       console.log(JSON.stringify({v:1,event:'thread',phase:'completed',error:'secret-token'}));
@@ -244,6 +249,10 @@ it("reports structured status, omits raw secrets, and stops via control EOF", as
   }); services.push(service);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
   const logs = await serviceRequest(p.socket, { op: "logs" });
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].memoryPressure).toBe("critical");
+  expect(JSON.stringify(logs)).toContain("Memory warning. Concurrency unchanged.");
+  expect(JSON.stringify(logs)).toContain("Memory pressure cleared");
+  expect(JSON.stringify(logs)).toContain("Critical memory pressure");
   expect(JSON.stringify(logs)).not.toContain("secret-token");
   expect(logs.entries?.some((entry) => entry.message === "online")).toBe(true);
   await serviceRequest(p.socket, { op: "stop" });
@@ -672,6 +681,51 @@ it("defers live config changes until targeted interruption and leaves other work
   expect(launches).toEqual(["a", "b"]);
   expect((await serviceRequest(p.socket, { op: "reconcile", profile: "a", interrupt: true })).applied).toBe(true);
   expect(launches).toEqual(["a", "b", "a"]);
+  // Same config: a plain reload keeps the worker, and only an interrupt reconnects it (what `convoy acp` tells the user).
+  expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(true);
+  expect(launches).toEqual(["a", "b", "a"]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "b", interrupt: true });
+  expect(launches).toEqual(["a", "b", "a", "b"]);
+  // A caller that names the registration it confirmed never interrupts another one under that key (OS-2981).
+  for (const op of ["reconcile", "project.remove"] as const) {
+    await expect(serviceRequest(p.socket, { op, profile: "b", identity: "c".repeat(64), interrupt: true })).rejects.toThrow("Project registration changed.");
+  }
+  expect(launches).toEqual(["a", "b", "a", "b"]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "b", identity: b.identity, interrupt: true });
+  expect(launches).toEqual(["a", "b", "a", "b", "b"]);
+});
+
+// Aliases a and z of one project, a removed while its worker runs, then a names another project (OS-2981).
+it("acts only on the confirmed registration when its old name now belongs to another project", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const x = serviceSnapshot(config, environment)[0];
+  const y = { ...x, key: "a", identity: "b".repeat(64) };
+  let desired = [x]; const launches: string[] = [], removed: string[] = [], saved: unknown[] = [];
+  const service = await runService(p, desired, (entry) => {
+    launches.push(`${entry.key}:${entry.identity === x.identity ? "x" : "y"}`);
+    return spawn(process.execPath, ["-e", "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]);
+  }, 1000, 35000, { snapshot: () => desired, removal: () => ({ identity: y.identity, last: true }), remove: (profile) => { removed.push(profile); },
+    configure: (profile, concurrency, identity) => { saved.push([profile, concurrency, identity]); } }); services.push(service);
+  const target = { profile: "a", identity: x.identity, interrupt: true };
+  const workers = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.map(w => [w.profile, w.identity === x.identity ? "x" : "y", w.pending ?? false]);
+  // x left the config and still runs, so both workers answer to "a".
+  desired = [y]; expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(false);
+  expect(await workers()).toEqual([["a", "x", true], ["a", "y", false]]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "a", identity: y.identity, interrupt: true });
+  expect(launches).toEqual(["a:x", "a:y", "a:y"]); expect(await workers()).toEqual([["a", "x", true], ["a", "y", false]]);
+  await expect(serviceRequest(p.socket, { op: "project.remove", ...target })).rejects.toThrow("Project registration changed.");
+  expect(removed).toEqual([]);
+  // With its alias back, x waits for its new settings under the name it has now.
+  desired = [{ ...x, key: "z", config: { ...x.config, concurrency: 5 } }, y];
+  expect((await serviceRequest(p.socket, { op: "reconcile" })).applied).toBe(false);
+  expect(await workers()).toEqual([["z", "x", true], ["a", "y", false]]);
+  for (const request of [{ op: "reconcile" as const }, { op: "reconcile" as const, pause: true }, { op: "project.configure" as const, concurrency: 9 }]) {
+    await expect(serviceRequest(p.socket, { ...request, ...target })).rejects.toThrow("Project registration changed.");
+  }
+  expect(saved).toEqual([]);
+  await serviceRequest(p.socket, { op: "project.configure", profile: "a", identity: y.identity, concurrency: 9 });
+  expect(saved).toEqual([["a", 9, y.identity]]);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "z", identity: x.identity, interrupt: true });
+  expect(launches).toEqual(["a:x", "a:y", "a:y", "z:x"]);
 });
 
 it("saves a project's concurrency and applies it to a running worker only on interrupt (OS-2612)", async () => {
@@ -1033,4 +1087,44 @@ it("never vouches for a running worker whose OpenCode holds a removed credential
   await serviceRequest(p.socket,{op:"credentials.mutate",credentials:{action:"remove",name:"work"}});
   await serviceRequest(p.socket,{op:"credentials.mutate",credentials:{action:"remove",name:"other"}});
   expect(calls).toEqual([[], [desired[0].identity]]);
+});
+
+// Unlike stop, an update waits for the worker even with zero observed runs.
+it("drains once after updater disconnect and waits for worker exit", async () => {
+  const p = paths();
+  const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  const service = await runService(p, sharedServiceSnapshot({ profiles: { a: sharedProfile() } }), () => worker as unknown as ChildProcessWithoutNullStreams);
+  services.push(service);
+  try {
+    worker.stdout.write(JSON.stringify({ v: 1, event: "worker-ready", version: "1.2.3" }) + "\n");
+    expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].cliVersion).toBe("1.2.3");
+    for (let i = 0; i < 2; i++) {
+      await serviceRequest(p.socket, { op: "update", version: installedVersion() });
+    }
+    expect(worker.stdin.read().toString()).toBe("D");
+    expect((await serviceRequest(p.socket, { op: "status" })).pendingVersion).toBe(installedVersion());
+    expect(worker.stdin.writableEnded).toBe(false);
+  } finally { worker.emit("close", 0); }
+  await service.done;
+});
+
+// Unlike ordinary stop, a pending restart has an outcome and must still honor revocation.
+it.each(["stop", "revoked"])("honors %s during update", async mode => {
+  const p = paths();
+  const entries = sharedServiceSnapshot({ profiles: { a: sharedProfile() } });
+  let revoked = false;
+  const worker = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
+  worker.stdin.on("finish", () => worker.emit("close", 0));
+  const service = await runService(p, entries, () => worker as unknown as ChildProcessWithoutNullStreams, 1000, 35000,
+    { snapshot: () => entries, revoked: () => revoked });
+  services.push(service);
+  worker.stdout.write(JSON.stringify({ v: 1, event: "worker-ready", version: installedVersion() }) + "\n");
+  await serviceRequest(p.socket, { op: "update", version: installedVersion() });
+  if (mode === "stop") {
+    await serviceRequest(p.socket, { op: "stop" });
+    expect(service.update()).toBeUndefined();
+  } else {
+    revoked = true;
+    await vi.waitFor(() => expect(worker.stdin.writableEnded).toBe(true), { timeout: 3500 });
+  }
 });

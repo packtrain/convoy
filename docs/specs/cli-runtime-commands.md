@@ -17,7 +17,8 @@ interpreted by the agent itself.
   expansion.
 - A row shows the command's own **description** as its secondary text and its
   **argument hint** dimmed after the name (`/review [pr-number] — Review a
-  PR`). A runtime that advertises names only keeps the generic
+  PR`), cut with an ellipsis when it would take over two fifths of the row.
+  A bare ACP hint (`args`) is stored in brackets (`[args]`). A runtime that advertises names only keeps the generic
   `Agent command` label, and a command with no hint shows none.
 - **Autosend (OS-1614):** selecting a *no-argument built-in* from the menu
   submits the message immediately instead of leaving it in the draft. The
@@ -115,6 +116,8 @@ Generic CLI→server inventory mechanism; slash commands are the first key.
   it directly, with no synthetic chunk. `logout` is dropped: it would sign
   agy out on that machine. See
   [cli-antigravity-runtime.md](cli-antigravity-runtime.md#slash-commands).
+- GitHub Copilot sends the same ACP update with an `input.hint` per command. The CLI runner (≥ 0.266.0) forwards it once per change in a run, and the backend reads it with the shared ACP reader, minus the commands a thread can't run. See
+  [cli-acp-runtime.md](cli-acp-runtime.md#slash-commands).
 - Claude Code's own stream advertises **names only** — the descriptions and
   argument hints live in the Agent SDK's initialize control response, not in an
   event. So the CLI runner (≥ 0.54.0) calls `supportedCommands()` once per run
@@ -162,17 +165,18 @@ Generic CLI→server inventory mechanism; slash commands are the first key.
 - The flag is surfaced on message items/envelopes (`listByThread`,
   `listEnvelopesByThread`, `listUnprocessedUserMessages`).
 - `requestSteer` rejects runtime-command messages (`STEER_NOT_AVAILABLE`).
-- `cliMessages.queueFirst?: boolean` (OS-2339) — `send` stores it only on a
-  runtime-command message. `listUnprocessedUserMessages` (the repo read behind
-  the CLI queue and the cancel path) returns `queueFirst` messages first, FIFO
-  among themselves, then the rest of the queue. Stranded-run recovery still
+- `cliMessages.queueFirst?: boolean` (OS-2339) — `send` stores it on a
+  runtime-command message, or on prose that resumes a failed run (OS-3288,
+  [cli-thread-cancel-processing.md](cli-thread-cancel-processing.md#resuming-the-failed-work)).
+  The CLI is offered `queueFirst` messages alone, FIFO among themselves, and the
+  rest of the queue once they ran. Stranded-run recovery still
   leads. The CLI keeps the order it is handed, so this needs no CLI change.
   The queued strip sorts the same way. `startRunResponse` rejects a selection
-  of queued prose while a `queueFirst` command heads the queue
+  of other queued messages while a `queueFirst` one heads the queue
   (`USER_MESSAGES_NOT_PENDING`, which the CLI retries with a fresh read), so a
-  command that lands after the CLI read the queue still runs first. A
-  selection of only stranded messages is accepted. `editLastResend` keeps the
-  flag only while the message stays a runtime command.
+  message that lands after the CLI read the queue still runs first. A
+  selection of only stranded messages is accepted. `editLastResend` drops the
+  flag when a command becomes prose or prose becomes a command.
 - The composer detects command shape at submit (`isRuntimeCommandMessage`:
   first token ∈ advertised list) and passes the flag; the backend re-checks
   only the cheap invariants above, not the inventory.
@@ -213,6 +217,10 @@ shared with the composer; only the caller differs. See
   those `cliType`s with `RUNTIME_COMMAND_FIRST_MESSAGE_UNSUPPORTED` rather than
   silently degrading — the caller asked for a command. Lifting the restriction
   means delivering the bootstrap off the prompt channel in those two runners.
+  `github-copilot` is first-message too and is rejected the same way. Its runner
+  also refuses a command later in a thread that has no session yet, so the
+  instructions still ride the next ordinary message
+  ([cli-acp-runtime.md](cli-acp-runtime.md#slash-commands)).
 - `/compact` as a thread's first message is legal but pointless — a new thread
   has no context to compact. The case this serves is opening on a custom command
   or skill, so in practice this is a `claude-code` feature.
@@ -298,10 +306,11 @@ shared with the composer; only the caller differs. See
 | `opencode` | synthetic `convoy.commands` chunk from `command.list()` plus the built-ins executed through dedicated endpoints (`compact`, CLI ≥ 0.43.0) | `session.command()` RPC (OS-1120); `/compact` → `session.summarize()` (OS-1614) |
 | `codex` | synthetic `convoy.commands` chunk listing the built-ins backed by an app-server RPC (`compact`, `usage`, `goal` with description and argument hint, CLI ≥ 0.130.0); exec transport advertises nothing (CLI ≥ 0.42.0). Custom prompts (`~/.codex/prompts`) are still OS-1119 | dedicated app-server RPC per command (`/compact` → `thread/compact/start`, `/usage` → `account/rateLimits/read`, `/goal` → `thread/goal/get`/`set`/`clear`, see [cli-thread-goal.md](cli-thread-goal.md#codex)); exec transport fails the run (OS-1582) |
 | `antigravity` | agy's own `available_commands_update`, read from the stream at chunk append; `logout` hidden (CLI ≥ 0.154.0). Before discovery, agy's built-ins except `compact` | raw prompt; `/compact` shows "Compacting…", then the compaction row ([cli-antigravity-runtime.md](cli-antigravity-runtime.md#slash-commands)) |
+| `github-copilot` | Copilot's own `available_commands_update`, read from the stream at chunk append, `hiddenRuntimeCommands` left out and refused at send (CLI ≥ 0.266.0) | raw prompt, only once the thread has a session ([cli-acp-runtime.md](cli-acp-runtime.md#slash-commands)) |
 | `cursor` | synthetic `convoy.commands` chunk from a CLI-side scan of `<cwd>/.cursor/commands/` + `~/.cursor/commands/` (`*.md` basenames, project wins dedup, CLI ≥ 0.14.0) | raw prompt (cursor-agent interprets slash text; unknown commands degrade to prose) |
 
 `/compact` is therefore offered on `claude-code`, `codex` (app-server
-transport), `opencode` and `antigravity`. **Cursor deliberately has none:** `cursor-agent
+transport), `opencode`, `antigravity` and `github-copilot`. **Cursor deliberately has none:** `cursor-agent
 --print` resolves only custom commands and skills — compaction is a TUI-side
 affordance with no print-mode equivalent — so advertising it would deliver
 `/compact` as prose and let the model narrate a compaction that never

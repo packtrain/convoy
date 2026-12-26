@@ -33,6 +33,7 @@ import { threadsCommand } from "./commands/threads/index.js";
 import { workflowsCommand } from "./commands/workflows/index.js";
 import { profilesCommand } from "./commands/profiles/index.js";
 import { updateCommand } from "./commands/update/command.js";
+import { acpCommand } from "./commands/acp/command.js";
 import { serviceCommand } from "./commands/service/command.js";
 import { gitCredentialCommand } from "./commands/git-credential/command.js";
 
@@ -64,6 +65,7 @@ export function registerCommands(program: Command): void {
   program.addCommand(pathsCommand);
   program.addCommand(keysCommand);
   program.addCommand(updateCommand);
+  program.addCommand(acpCommand);
 
   // Agent commands
   program.addCommand(connectCommand);

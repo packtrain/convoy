@@ -1,5 +1,5 @@
 import { internalMutation, mutation, query, type MutationCtx } from "../../_generated/server";
-import { internal } from "../../_generated/api";
+import { api, internal } from "../../_generated/api";
 import { v, ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedUser } from "../../lib/access/auth";
@@ -37,6 +37,8 @@ import {
   getThreadById,
   getThreadStreamMetadataById,
   listGroupRows,
+  hasInlineForks,
+  listInlineForksOf,
   markThreadDone,
   markThreadNotDone,
   markThreadRead,
@@ -61,7 +63,7 @@ import { appRoute } from "../../../lib/navigation/routes";
 import { href } from "../../../lib/navigation/target";
 import { createEmptyThreadCore, createThreadCore, forkThreadCore, resolveCallerThread, spawnedAutomationRounds } from "./lib/lifecycle";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
-import { normalizeChatTitle } from "./lib/naming";
+import { deriveInlineForkTitle, normalizeChatTitle } from "./lib/naming";
 import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
 
 /**
@@ -98,7 +100,35 @@ export const fork = mutation({
   returns: v.object({ threadId: v.id("cliThreads"), containerId: v.optional(v.id("cliThreads")) }),
   handler: async (ctx, args) => {
     const access = await getAuthenticatedAccess(ctx);
-    return forkThreadCore(ctx, access, args.messageId, args.groupWithThreadId);
+    return forkThreadCore(ctx, access, args.messageId, { groupWithThreadId: args.groupWithThreadId });
+  },
+});
+
+/**
+ * Create a reply's Inline fork with its first question (OS-3069). One transaction: a failed send leaves
+ * no fork behind. Spec: docs/specs/cli-thread-fork.md#inline-forks.
+ */
+export const forkInline = mutation({
+  args: {
+    messageId: v.id("cliMessages"),
+    content: createThreadArgs.content,
+    composerDocument: createThreadArgs.composerDocument,
+    runtimeCommand: createThreadArgs.runtimeCommand,
+    attachments: createThreadArgs.attachments,
+    artifactIds: createThreadArgs.artifactIds,
+    cliMode: createThreadArgs.cliMode,
+    cliModel: createThreadArgs.cliModel,
+    cliEffort: createThreadArgs.cliEffort,
+    taskId: createThreadArgs.taskId,
+    pullRequestUrl: createThreadArgs.pullRequestUrl,
+    issueUrl: createThreadArgs.issueUrl,
+  },
+  returns: v.id("cliThreads"),
+  handler: async (ctx, { messageId, ...question }) => {
+    const access = await getAuthenticatedAccess(ctx);
+    const { threadId } = await forkThreadCore(ctx, access, messageId, { inlineTitle: deriveInlineForkTitle(question) });
+    await ctx.runMutation(api.cli.messages.send, { threadId, ...question });
+    return threadId;
   },
 });
 
@@ -543,12 +573,44 @@ export async function deleteThreadWithCleanup(
       await deleteThreadWithCleanup(ctx, child, now, actorUserId, { inCascade: true });
     }
   }
+  // In a transaction per thread: each member of a group may hold up to 100 forks.
+  if (await hasInlineForks(ctx, chat._id)) {
+    await ctx.scheduler.runAfter(0, internal.cli.threads.core.removeInlineForks, { threadId: chat._id, actorUserId });
+  }
   if (chat.processingState === "streaming" && chat.activeAssistantMessageId) {
     await failStreamingChat(ctx, chat, STREAM_THREAD_DELETED_REASON, now, actorUserId);
   } else if (chat.claimedBySessionId || chat.processingState !== "idle" || chat.streamWatchdogId) {
     await requeueClaimedNonStreamingChat(ctx, chat, now);
   }
   await softDeleteThread(ctx, chat._id, now, opts);
+}
+
+/** The Inline forks of a thread that was deleted. */
+export const removeInlineForks = internalMutation({
+  args: { threadId: v.id("cliThreads"), actorUserId: v.id("users") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    await deleteInlineForks(ctx, args.threadId, Date.now(), args.actorUserId);
+    return null;
+  },
+});
+
+/** An edit of its first question renames an Inline fork. */
+export async function retitleInlineFork(ctx: MutationCtx, forkId: Id<"cliThreads">, question: Parameters<typeof deriveInlineForkTitle>[0]): Promise<void> {
+  await setThreadTitle(ctx, forkId, deriveInlineForkTitle(question));
+}
+
+/** Delete a thread's Inline forks, or the one under `replyId`: without its reply a fork has no place to show. */
+export async function deleteInlineForks(
+  ctx: MutationCtx,
+  threadId: Id<"cliThreads">,
+  now: number,
+  actorUserId: Id<"users">,
+  replyId?: Id<"cliMessages">
+): Promise<void> {
+  for (const fork of await listInlineForksOf(ctx, threadId, replyId)) {
+    await deleteThreadWithCleanup(ctx, fork, now, actorUserId);
+  }
 }
 
 /**
@@ -577,6 +639,7 @@ export const pin = mutation({
     // Pin is container-local (OS-1475): the pinned index doesn't discriminate on
     // parentThreadId, so a pinned child would leak into listPinnedByProject.
     ensure(chat.parentThreadId).isNull(errors.PIN_GROUP_CHILD);
+    ensure(chat.inlineForkOf).isNull(errors.PIN_INLINE_FORK);
 
     await pinThread(ctx, args.threadId);
     return null;
@@ -639,6 +702,7 @@ export const share = mutation({
     // starting user (docs/specs/workflows.md → Who acts on a run).
     ensure(chat.workflowRunId).isNull(errors.SHARE_WORKFLOW_RUN);
     ensure(chat.parentThreadId).isNull(errors.SHARE_GROUP_CHILD);
+    ensure(chat.inlineForkOf).isNull(errors.SHARE_INLINE_FORK);
 
     await shareThread(ctx, args.threadId);
     return null;

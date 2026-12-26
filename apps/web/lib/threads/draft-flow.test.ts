@@ -42,7 +42,19 @@ describe("buildAddToGroupDraftSeed", () => {
   });
 
   test("a worktree source selects the existing worktree instead of spawning a new one", () => {
-    const seed = buildAddToGroupDraftSeed({ ...baseChat, pathId: "wt-1" }, profiles);
+    const source = { ...baseChat, pathId: "wt-1" };
+    const remembered = {
+      lastCliType: "codex" as const,
+      modelsByCliType: { codex: "gpt-6.3-astra" },
+      effortsByCliType: { codex: "high" },
+      combosByCliType: {},
+    };
+    const seed = buildAddToGroupDraftSeed(source, [
+      { ...profiles[0], availableClis: [{ type: "codex", version: "0.156.1" }] },
+    ], remembered);
+
+    expect(seed).toMatchObject({ cliType: "codex", cliModel: "gpt-6.3-astra", cliEffort: "high" });
+    expect(buildAddToGroupDraftSeed(source, profiles, remembered)).toEqual(buildAddToGroupDraftSeed(source, profiles));
 
     expect(seed.pathId).toBe("path-1");
     expect(seed.baseRef).toEqual({ type: "worktree", pathId: "wt-1" });
@@ -115,4 +127,48 @@ describe("resolveNewThreadDraftState detected repos (OS-2647)", () => {
     });
     expect(state.pathId).toBe("repo");
   });
+});
+
+// New case: no resolver test covers a runtime behind a Developer setting.
+describe("resolveNewThreadDraftState Developer-setting runtimes (OS-3213)", () => {
+  const resolve = (from: { draft?: "github-copilot"; remembered?: "github-copilot"; fallback?: "github-copilot" }, githubCopilot: boolean) =>
+    resolveNewThreadDraftState({
+      profiles: [{ _id: "profile-1", isOnline: true, availableClis: [{ type: "claude-code", version: "2.0.0" }, { type: "github-copilot", version: "1.0.129" }],
+        paths: [{ id: "path-1" }] }],
+      draft: { text: "", updatedAt: 0, cliType: from.draft, profileId: "profile-1", pathId: "path-1" },
+      preselection: null,
+      fallbackCliType: from.fallback ?? "claude-code",
+      fallbackProfileId: "profile-1",
+      fallbackPathId: "path-1",
+      rememberedCliModels: {},
+      rememberedCliType: from.remembered,
+      devSettings: { githubCopilot },
+    }).cliType;
+
+  test.each([{ draft: "github-copilot" }, { remembered: "github-copilot" }, { fallback: "github-copilot" }] as const)(
+    "picks Copilot from %o only while its setting is on",
+    (from) => {
+      expect(resolve(from, false)).toBe("claude-code");
+      expect(resolve(from, true)).toBe("github-copilot");
+    }
+  );
+});
+
+// New case: the closest, the Developer-setting runtimes above, have the fallback runtime installed.
+test("a computer without the fallback runtime starts on one it has (OS-3155)", () => {
+  const resolve = (availableClis: { type: "codex" | "claude-code"; version: string }[] | undefined, cliType?: "claude-code") =>
+    resolveNewThreadDraftState({
+      profiles: [{ _id: "profile-1", isOnline: true, availableClis, paths: [{ id: "path-1" }] }],
+      draft: { text: "", updatedAt: 0, cliType },
+      preselection: null,
+      fallbackCliType: "claude-code",
+      fallbackProfileId: "profile-1",
+      fallbackPathId: "path-1",
+      rememberedCliModels: {},
+    }).cliType;
+  expect(resolve([{ type: "codex", version: "0.179.0" }])).toBe("codex");
+  expect(resolve([{ type: "codex", version: "0.179.0" }, { type: "claude-code", version: "2.1.0" }])).toBe("claude-code");
+  // Offline before it reported anything, or picked by the user: unchanged.
+  expect(resolve(undefined)).toBe("claude-code");
+  expect(resolve([{ type: "codex", version: "0.179.0" }], "claude-code")).toBe("claude-code");
 });

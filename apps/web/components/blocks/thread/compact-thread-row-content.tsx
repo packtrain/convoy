@@ -8,7 +8,7 @@ import type { ThreadDisplayStatus } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { ThreadAgentChip, type ThreadAgentChipAgent } from "./thread-agent-chip";
-import { ThreadStatusIndicator } from "./thread-status-indicator";
+import { ThreadStatusIndicator, type ThreadWatch } from "./thread-status-indicator";
 
 export function CompactThreadRowContent({
   title,
@@ -17,6 +17,7 @@ export function CompactThreadRowContent({
   lastActivityAt,
   isUnread = false,
   isDone = false,
+  watch,
   forceStatusIndicator = false,
   showStatusLabel = false,
   userName,
@@ -32,6 +33,7 @@ export function CompactThreadRowContent({
   lastActivityAt: number;
   isUnread?: boolean;
   isDone?: boolean;
+  watch?: ThreadWatch;
   forceStatusIndicator?: boolean;
   /**
    * Word the status next to the glyph. Off by default: in a dense thread list
@@ -48,7 +50,7 @@ export function CompactThreadRowContent({
   className?: string;
 }) {
   const threadLabel = slashCommandDisplayText(title || "New thread");
-  const renderIndicator = forceStatusIndicator || status !== "completed" || isUnread || isDone;
+  const renderIndicator = forceStatusIndicator || status !== "completed" || isUnread || isDone || watch?.pullRequestWatched;
 
   return (
     <div
@@ -71,6 +73,7 @@ export function CompactThreadRowContent({
           status={status}
           isUnread={isUnread}
           isDone={isDone}
+          watch={watch}
           showDoneCheck
           resting="blank"
           className="flex size-4 items-center justify-center"

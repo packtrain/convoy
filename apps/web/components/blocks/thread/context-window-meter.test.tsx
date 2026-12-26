@@ -24,3 +24,11 @@ test("no Compact button without a compact handler", () => {
   expect(screen.getByText("Context window")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Compact context" })).toBeNull();
 });
+
+test("after a compaction the meter says the new size comes with the next message", () => {
+  render(<ContextWindowMeter usage={toContextWindowUsage({ usedTokens: 0, maxTokens: 1_000_000, compacted: true })} />);
+  fireEvent.click(screen.getByRole("button", { name: "Context window compacted" }));
+  expect(screen.getByText("Compacted")).toBeTruthy();
+  expect(screen.getByText("New size shows after your next message")).toBeTruthy();
+  expect(screen.queryByText(/tokens used/)).toBeNull();
+});

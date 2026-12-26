@@ -18,9 +18,9 @@ export function isParkedWindDown(
  * requeue as `pending`. Parked emits no lifecycle event — the interaction
  * request's creation already emitted `thread.waiting_input`.
  *
- * `cancelProcessing` uses the *signal* but not this mapping: a stop holds its
- * queue (OS-1374) and its outcome depends on whether the user is taking the turn
- * over or handing it back.
+ * `cancelProcessing` and `messages.fail` use the *signal* but not this mapping:
+ * both hold their queue (OS-1374, OS-3288), and a stop's outcome depends on
+ * whether the user is taking the turn over or handing it back.
  */
 export function resolveRunWindDown(
   cancelledPendingInteractions: number,

@@ -13,6 +13,8 @@ import { buildAutomationDraftSeed, resolveNewThreadDraftState } from "@/lib/thre
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
+import { isCliGatedOff } from "@/lib/cli-runtime-ui/registry";
+import { useDevSettings } from "@/lib/dev-mode/use-dev-mode";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "@/lib/threads/types";
 import type { Task } from "@/lib/tasks/types";
 
@@ -64,6 +66,7 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
   // through the same function — the assigned agent is bound, automation config
   // wins, profile/path follows the persisted new-thread draft, then the
   // online-profile fallback.
+  const devSettings = useDevSettings();
   const resolved = useMemo(() => {
     const defaultProfile = profiles.find((profile) => profile.isOnline) ?? profiles[0];
     return resolveNewThreadDraftState({
@@ -82,10 +85,11 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
       fallbackPathId: defaultProfile?.paths[0]?.id ?? "",
       rememberedCliModels,
       rememberedCliEfforts,
-      rememberedCliType,
+      // A saved automation runtime stays; a last-used one its Developer setting hides does not.
+      rememberedCliType: rememberedCliType && isCliGatedOff(rememberedCliType, devSettings) ? undefined : rememberedCliType,
       projectAgents,
     });
-  }, [agent._id, automation, newThreadDraft, profiles, projectAgents, rememberedCliEfforts, rememberedCliModels, rememberedCliType]);
+  }, [agent._id, automation, devSettings, newThreadDraft, profiles, projectAgents, rememberedCliEfforts, rememberedCliModels, rememberedCliType]);
 
   const attachedTask: ThreadComposerAttachedTask = useMemo(
     () => ({ _id: task._id, refId: task.refId, name: task.name, taskType: task.taskType }),

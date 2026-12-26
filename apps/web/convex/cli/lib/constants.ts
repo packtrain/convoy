@@ -35,6 +35,12 @@ export const STREAM_CLAIM_LEASE_EXPIRED_REASON =
 export const STREAM_CLAIM_RELEASED_REASON =
   "CLI claim released before response completion";
 export const STREAM_CANCELLED_BY_USER_REASON = "Response stopped by user";
+/** The CLI's refusal of a Copilot command in a thread with no session; the same text as its `commandNeedsSessionMessage`. */
+export const COPILOT_COMMAND_NEEDS_SESSION_REASON =
+  "Copilot runs slash commands only after the thread's first reply. Send an ordinary message first, then the command.";
+/** The CLI's refusal of images Copilot doesn't advertise; the same text as its `imagesUnsupportedMessage`. */
+export const COPILOT_IMAGES_UNSUPPORTED_REASON =
+  "Copilot on this machine doesn't accept images, so it would not see the ones attached to this message. Update Copilot, or send the message without images.";
 export const STREAM_THREAD_DELETED_REASON =
   "CLI thread deleted during response generation";
 export const STREAM_PROFILE_DELETED_REASON =
@@ -43,15 +49,9 @@ export const STREAM_ENVIRONMENT_DELETED_REASON = "Environment deleted";
 export const STREAM_SPACE_REMOVED_REASON = "Workspace removed by an admin";
 
 /**
- * How many message envelopes a thread view loads. Threads have no length ceiling and
- * `listEnvelopesByThread` stays subscribed while the view is open, so an unbounded
- * read there is re-paid on every message write in the thread (OS-1600).
- *
- * The whole window is one subscription read set, so any write to a message in it
- * re-reads all of them — the window size is a direct multiplier (OS-1719). A
- * steady-state flush no longer writes a message doc (OS-1729), so raising it back
- * now waits on re-measured read volume rather than on that fix. 50 still
- * exceeds what the client's render budget reveals without ~10 "Show more" clicks.
+ * Envelopes one envelope read returns: the newest page a thread view reads once on
+ * open, and the cap on its live end (`listLiveEnvelopesByThread`), which re-runs on
+ * every write to a message in it (OS-1719). Spec: cli-thread-message-pagination.md.
  */
 export const ENVELOPE_WINDOW_LIMIT = 50;
 
