@@ -85,9 +85,10 @@ ${t.sourceId} For other machines, check ${t.profiles} for profile, runtime and p
     full && "Prompts are slash commands. Skills bundle procedures and files. Project agent prompts define role and voice. `SOUL.md` is reserved.",
     `${full ? `If this thread has no task, link the task you create for it via ${t.attachTask}. ` : ""}Use ${t.createArtifact}. Read ${t.listComments}, edit in place and resolve only addressed feedback via ${t.resolveComment}.`,
     full && "Use this run's `convoy threads attach` for requested files or evidence like screenshots and short videos. Inspect, caption and size-check each file. Never exceed 10 MB (10,000,000 bytes) per file. Compress a copy and recheck, or skip and explain.",
-    `## PRs
-
-When authorized to open and follow a PR, call ${t.watch} once. Check initial failures and base conflicts. Handle check, conflict, review, comment, merge and closure messages within scope. End each turn. Merge requires permission.
+    "## PRs",
+    // A Space's `gh` has no login (cli-team-environments.md#opening-a-pull-request-from-a-space).
+    !full && 'To open a PR, push the branch with `git push -u origin HEAD`, then run `convoy threads create-pr` with this ID, `--title` and `--body-file`. `gh` has no login here.',
+    `When authorized to open and follow a PR, call ${t.watch} once. Check initial failures and base conflicts. Handle check, conflict, review, comment, merge and closure messages within scope. End each turn. Merge requires permission.
 
 Confirm cleanup when starting the watch unless already agreed. After confirmed merge, remove only an authorized clean worktree from the main checkout. Never force removal. Delete branches only on request.`,
   ].filter(Boolean).join("\n\n");

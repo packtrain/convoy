@@ -46,10 +46,13 @@ describe("convoyInstructions (OS-3292)", () => {
     expect(text).toContain("ask for one reply to this ID");
   });
 
-  it("cuts a team Space's guide to artifacts and PR watches, and drops it when the run can't call Convoy", () => {
+  it("cuts a team Space's guide to artifacts and PRs, and drops it when the run can't call Convoy", () => {
     const team = convoyInstructions({ ...signed, team: true }, true);
     expect(team).toContain("`create_artifact`");
     expect(team).toContain("`watch_pull_request`");
+    // A Space has no `gh` login: the PR goes through the member's Linked GitHub account.
+    for (const text of [team, convoyInstructions({ ...signed, team: true }, false)]) expect(text).toContain("`convoy threads create-pr`");
+    expect(convoyInstructions(signed, true)).not.toContain("create-pr");
     expect(team).not.toMatch(/create_thread|send_thread_message|recurrence|automations|attach_task_to_thread|convoy threads attach/);
     const identity = `Your Convoy thread ID is ${THREAD_ID}. Reference it when calling Convoy MCP thread tools about the current thread.`;
     expect(convoyInstructions({ threadId: THREAD_ID, team: true }, true)).toBe(identity);
