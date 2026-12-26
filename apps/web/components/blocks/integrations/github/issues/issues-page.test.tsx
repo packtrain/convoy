@@ -185,22 +185,39 @@ describe("IssuesPage", () => {
     expect(screen.getByText("2 issues")).toBeTruthy();
   });
 
-  // Closest: the no-repositories state below the list, but this one needs a connected repository to stay hidden.
+  // Unlike the disabled case, Issues is on and the project has no connections.
+  test("only admins can open Integrations from the connection panel", () => {
+    status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [] };
+    render(<IssuesPage />);
+    const panel = screen.getByRole("region", { name: "No connected repositories" });
+    const action = within(panel).getByRole("link", { name: "Open Integrations" });
+    expect(action.getAttribute("data-variant")).toBe("default");
+    expect(action.getAttribute("href")).toBe("/o/org/WEB/settings/integrations/github");
+    cleanup();
+
+    status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [] };
+    render(<IssuesPage />);
+    expect(screen.getByRole("region", { name: "No connected repositories" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Open Integrations" })).toBeNull();
+  });
+
   test("with Issues off, the page and a reader link say so; an admin gets a link to GitHub settings", () => {
     project = { _id: "project_1" };
     status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(1, "web")] };
     results = [issue(412)];
     render(<IssuesPage />);
-    expect(screen.getByText("Issues are off for this project")).toBeTruthy();
+    const panel = screen.getByRole("region", { name: "Issues are off for this project" });
+    const action = within(panel).getByRole("link", { name: "Open GitHub settings" });
+    expect(action.getAttribute("data-variant")).toBe("default");
     expect(screen.queryByRole("link", { name: "Issue 412" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Manage repositories" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Open GitHub settings" }).getAttribute("href")).toBe("/o/org/WEB/settings/integrations/github");
+    expect(action.getAttribute("href")).toBe("/o/org/WEB/settings/integrations/github");
     cleanup();
 
     search = "?repo=repo_1&issue=412";
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(1, "web")] };
     render(<IssuesPage />);
-    expect(screen.getByText("Issues are off for this project")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Issues are off for this project" })).toBeTruthy();
     expect(screen.queryByLabelText("Issue reader")).toBeNull();
     expect(screen.queryByRole("link", { name: "Open GitHub settings" })).toBeNull();
   });

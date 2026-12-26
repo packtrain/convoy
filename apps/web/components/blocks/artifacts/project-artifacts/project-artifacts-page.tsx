@@ -205,7 +205,7 @@ export function ProjectArtifactsPage() {
         <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
       </header>
       <div className="flex flex-1 flex-col overflow-y-auto">
-        <div className="mx-auto w-full max-w-6xl px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
           <div className="@container mb-4">
             <div className="flex items-center gap-2">
               <SearchInput
@@ -261,6 +261,10 @@ export function ProjectArtifactsPage() {
             <ArtifactsSkeleton layout={layout} />
           ) : shown.length === 0 ? (
             <EmptyState
+              fill={!isFiltered}
+              variant={isFiltered ? "default" : "panel"}
+              titleAs={isFiltered ? "h3" : "h2"}
+              className={isFiltered ? undefined : "mx-auto w-full max-w-4xl"}
               icon={FileText}
               title={isFiltered ? "No artifacts match" : "No artifacts yet"}
               description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole project show up here."}
@@ -270,7 +274,7 @@ export function ProjectArtifactsPage() {
                     Clear filters
                   </Button>
                 ) : showCreate ? (
-                  <Button variant="secondary" disabled={!canCreate} onClick={createDocument}>
+                  <Button disabled={!canCreate} onClick={createDocument}>
                     Write the first document
                   </Button>
                 ) : null

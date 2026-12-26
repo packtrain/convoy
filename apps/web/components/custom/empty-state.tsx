@@ -186,7 +186,7 @@ interface EmptyStateProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "ti
   /** A create button, or richer content such as a command or a template list. */
   action?: React.ReactNode;
   actionClassName?: string;
-  /** Grow into the parent flex column and center vertically. */
+  /** Center vertically in a flex column. Panels keep their natural height. */
   fill?: boolean;
   /** `panel` frames it as a labelled region; put `EmptySection`s in `children`. */
   variant?: keyof typeof emptyStateVariants;
@@ -201,7 +201,7 @@ const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
       <Empty
         ref={ref}
         variant={styles.root}
-        className={cn(fill && "flex-1", className)}
+        className={cn(fill && (variant === "panel" ? "my-auto shrink-0" : "flex-1"), className)}
         {...(variant === "panel" && { role: "region", "aria-labelledby": heading })}
         {...props}
       >

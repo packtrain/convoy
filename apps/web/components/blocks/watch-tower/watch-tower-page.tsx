@@ -287,6 +287,9 @@ function WatchTowerContent({ organizationSlug, projectAlias }: { organizationSlu
   const emptyState = (testId?: string) => (
     <EmptyState
       fill
+      variant={isFiltered ? "default" : "panel"}
+      titleAs={isFiltered ? "h3" : "h2"}
+      className={isFiltered ? undefined : "mx-auto w-full max-w-4xl"}
       data-testid={testId}
       icon={TowerControl}
       title="Nothing to watch yet"
@@ -297,7 +300,7 @@ function WatchTowerContent({ organizationSlug, projectAlias }: { organizationSlu
       }
       action={
         threadsAlias ? (
-          <Button variant="secondary" asChild>
+          <Button variant={isFiltered ? "secondary" : "default"} asChild>
             <AppLink href={appRoute.projectThreads(organizationSlug, threadsAlias)}>
               Start a thread
             </AppLink>

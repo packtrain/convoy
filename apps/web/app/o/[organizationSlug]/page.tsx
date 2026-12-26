@@ -42,9 +42,12 @@ export default function OrganizationPage() {
   // Empty state - no projects
   if (projects.length === 0) {
     return (
-      <>
+      <div className="flex flex-1 flex-col px-5 py-6 md:px-8">
         <EmptyState
           fill
+          variant="panel"
+          titleAs="h2"
+          className="mx-auto w-full max-w-4xl"
           icon={FolderKanban}
           title="No projects yet"
           description="Create a project to start organizing tasks and members."
@@ -58,7 +61,7 @@ export default function OrganizationPage() {
           }
         />
         {org ? <ProjectDialog organizationId={org._id} dialog={projectDialog} /> : null}
-      </>
+      </div>
     );
   }
 

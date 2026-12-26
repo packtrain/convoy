@@ -577,26 +577,11 @@ describe("Watch Tower empty state", () => {
     routeProject = "OS";
     render(<WatchTowerPage />);
 
-    expect(screen.getByText("Nothing to watch yet")).toBeDefined();
+    const panel = screen.getByRole("region", { name: "Nothing to watch yet" });
+    const action = within(panel).getByRole("link", { name: "Start a thread" });
+    expect(action.getAttribute("data-variant")).toBe("default");
     expect(screen.queryByRole("button", { name: "View settings" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Start a thread" }).getAttribute("href")).toBe("/o/acme/OS/threads");
-  });
-
-  // The list view's wrappers are a flex-column chain, so Centered fills the page height.
-  test("centers the empty state vertically in the list view", () => {
-    routeProject = "OS";
-    render(<WatchTowerPage />);
-
-    let node = screen.getByTestId("watch-tower-empty");
-    expect(node.className.split(" ")).toContain("flex-1");
-    while (node.parentElement && node.tagName !== "MAIN") {
-      node = node.parentElement;
-      const classes = node.className.split(" ");
-      expect(classes).toContain("flex");
-      expect(classes).toContain("flex-col");
-      if (node.tagName !== "MAIN") expect(classes).toContain("flex-1");
-    }
-    expect(node.tagName).toBe("MAIN");
+    expect(action.getAttribute("href")).toBe("/o/acme/OS/threads");
   });
 
   test("links the personal tower to the last visited project's threads", () => {
@@ -604,7 +589,8 @@ describe("Watch Tower empty state", () => {
     render(<WatchTowerPage />);
 
     expect(screen.queryByRole("button", { name: "View settings" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Start a thread" }).getAttribute("href")).toBe("/o/acme/WEB/threads");
+    const panel = screen.getByRole("region", { name: "Nothing to watch yet" });
+    expect(within(panel).getByRole("link", { name: "Start a thread" }).getAttribute("href")).toBe("/o/acme/WEB/threads");
   });
 
   test("keeps the view settings when a filter may be hiding threads", () => {
@@ -612,6 +598,7 @@ describe("Watch Tower empty state", () => {
     render(<WatchTowerPage />);
 
     expect(screen.getByText("Nothing to watch yet")).toBeDefined();
+    expect(screen.queryByRole("region", { name: "Nothing to watch yet" })).toBeNull();
     expect(screen.getByRole("button", { name: "View settings" })).toBeDefined();
   });
 

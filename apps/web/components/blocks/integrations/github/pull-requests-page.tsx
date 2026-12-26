@@ -155,6 +155,8 @@ export function PullRequestsPage() {
           ) : (
             <EmptyState
               fill
+              variant="panel"
+              titleAs="h2"
               icon={Github}
               title="No connected repositories"
               description={
@@ -164,7 +166,7 @@ export function PullRequestsPage() {
               }
               action={
                 status?.canManage ? (
-                  <Button variant="secondary" asChild>
+                  <Button asChild>
                     <AppLink href={appRoute.projectGithubIntegration(organizationSlug, projectAlias)}>Open Integrations</AppLink>
                   </Button>
                 ) : null

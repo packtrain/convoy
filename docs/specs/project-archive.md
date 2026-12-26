@@ -66,7 +66,9 @@ B cannot archive project A even when its owner is an org owner.
   default), Archived, All. It filters on the client, because
   `listAllForOrganization` already returns archived rows. Each row's menu has
   Archive or Unarchive, opening the same confirmation. The page is for org
-  owners and admins, who can always archive.
+  owners and admins, who can always archive. When the organization has no
+  projects, a "No projects yet" panel sits below the heading with **Create
+  project** for users who can create one. Filter misses stay unframed.
 
 ## CLI
 

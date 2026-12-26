@@ -1250,8 +1250,9 @@ configured.
   Last updated, Newest by default). Each row shows the state icon and title
   over "owner/repo #number · author · updated <time>", and up to two labels.
   An empty tab (no PRs, still importing, or a failed import) shows its empty
-  state right under the toolbar. Only "No connected repositories" centers on
-  the page. The filters survive opening a PR and coming back. A repository whose sync
+  state right under the toolbar. With no connected repositories, a centered
+  panel offers **Open Integrations** to admins. The filters survive opening
+  a PR and coming back. A repository whose sync
   failed puts "owner/repo: <error>. Showing the last successful update." in
   a banner above the rows. The Closed tab imports closed history as it pages
   (see [Closed history and search](#closed-history-and-search)), and its count

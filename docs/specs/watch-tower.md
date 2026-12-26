@@ -58,7 +58,8 @@ attention. Design playground: `apps/web/app/playground/watch-tower/`.
   keys and malformed payloads are dropped on read.
 - **Empty state.** When the list has no rows, every visible section has
   finished loading, and no filter is applied, the page shows "Nothing to watch
-  yet" and hides the settings dropdown, which has nothing to act on. A filter
+  yet" in a centered panel and hides the settings dropdown. Filtered
+  empty views stay unframed. A filter
   is a hidden section or, in a project, the Only mine scope. With a filter
   applied the dropdown stays so the user can undo it. The board keeps its
   dropdown because its empty columns stay rendered. The empty state links

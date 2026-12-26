@@ -599,9 +599,9 @@ sidebar's **Artifacts** row sits under Threads.
   time gives way to the row's `...`; the pin sits just before it, as on cards
   (in view when pinned, on hover otherwise). Touch screens show `...` in the
   time's place.
-- **Empty states:** a project with no artifacts offers "Write the first
-  document" (members); a filter or search with no match offers "Clear
-  filters", which resets search, Type, and owner, keeps the sort, and moves
+- **Empty states.** A centered "No artifacts yet" panel offers members
+  **Write the first document**. A filter or search with no match shows
+  an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
 - **The `...` menu:** Pin/Unpin, Copy link, Copy ID,
   Delete…. Delete is for members. It asks first, since there is no undo, and

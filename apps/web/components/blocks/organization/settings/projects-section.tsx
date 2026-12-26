@@ -111,13 +111,14 @@ export function ProjectsSection({
     <section className="flex flex-1 flex-col space-y-5" data-testid="organization-projects-section">
       {projects.length === 0 ? (
         <EmptyState
-          fill
+          variant="panel"
+          titleAs="h2"
           icon={FolderKanban}
           title="No projects yet"
           description="Create a project to start organizing tasks and members."
           action={
             canCreate ? (
-              <Button variant="secondary" onClick={() => projectDialog.open({})}>
+              <Button onClick={() => projectDialog.open({})}>
                 <Plus className="size-4" />
                 Create project
               </Button>

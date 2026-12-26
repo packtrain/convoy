@@ -571,8 +571,11 @@ For a full page with no items, follow Project settings → Agents
   Organization settings → Agents. An `EmptySection` can also hold a list
   of templates to import, as in Project settings → Agents.
 - On settings pages, omit `fill` so the panel sits under the page header.
-  For a vertically centered state, pass `fill` and give each ancestor up
-  to the page's flex column `flex flex-1 flex-col`.
+  On main pages such as Watch Tower, pass `fill` to center the panel at
+  its natural height. Give ancestors up to the page's flex column
+  `flex flex-1 flex-col`. In wide layouts, use `mx-auto w-full max-w-4xl`
+  on the panel unless the page already provides a column that narrow.
+  Keep search and filter misses unframed.
 - Test the panel with `getByRole("region", { name })` and check the actions
   inside it. The unframed variant still uses `expectEmptyState` and,
   when centered, `expectVerticallyCentered` from `test-utils/empty-state.ts`.

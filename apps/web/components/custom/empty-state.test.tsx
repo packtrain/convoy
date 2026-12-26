@@ -58,6 +58,15 @@ describe("EmptyState", () => {
     expect(classes).toEqual(expect.arrayContaining(["flex", "flex-1", "flex-col", "items-center", "justify-center"]));
   });
 
+  test("fill centers a panel without stretching its frame", () => {
+    render(<EmptyState icon={Tag} title="No labels yet" variant="panel" titleAs="h2" fill />);
+
+    const panel = screen.getByRole("region", { name: "No labels yet" });
+    expect(panel.classList.contains("my-auto")).toBe(true);
+    expect(panel.classList.contains("flex-1")).toBe(false);
+    expect(within(panel).getByRole("heading", { level: 2 })).toBeDefined();
+  });
+
   test("has no frame of its own", () => {
     render(<EmptyState icon={Tag} title="No labels yet" fill />);
 

@@ -57,7 +57,7 @@ From the top:
 - While projects load, placeholder rows hold each group's place. Without a
   project the sidebar shows only the brand row and the profile menu. The
   organization home (`/o/{organizationSlug}`) then shows the "No projects yet"
-  empty state with a "Create project" button, which needs the org
+  centered panel with a primary "Create project" button, which needs the org
   `project:create` permission. Once a project exists the page redirects to it.
 
 ## Profile menu
