@@ -154,7 +154,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
     assert.equal(await page.getByRole('tablist').count(), 0, 'one picker, no runtime tabs');
     const runtimes = sections.nth(1);
     const wall = runtimes.locator('[data-cli-wall]');
-    assert.deepEqual(await wall.locator(':scope > div').allInnerTexts(), ['Claude Code', 'Codex', 'opencode', 'Cursor', 'Antigravity'], 'the logo wall lists the supported CLIs');
+    assert.deepEqual(await wall.locator(':scope > div').allInnerTexts(), ['Claude Code', 'Codex', 'opencode', 'Cursor', 'Antigravity', 'GitHub Copilot'], 'the logo wall lists the supported CLIs');
     assert.equal(await wall.getAttribute('aria-hidden'), 'true', 'the wall is decorative');
     assert.equal(await wall.locator(':is(a, button)').count(), 0, 'the wall is static');
     const runtimeMock = runtimes.locator('xpath=./div/div[2]');

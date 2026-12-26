@@ -25,8 +25,7 @@ The Installed menu in the preview toolbar simulates desktop detection.
 With fewer than two installed agents, show Claude Code and Codex CLI.
 Otherwise show the first two installed agents in catalog order. More agents
 lists the remaining choices, installed ones first. Choosing one replaces the
-second card and updates the setup guide and subsequent steps. The preview
-includes GitHub Copilot so we can try the flow before support ships.
+second card and updates the setup guide and subsequent steps.
 
 ## Mac setup (OS-3154)
 

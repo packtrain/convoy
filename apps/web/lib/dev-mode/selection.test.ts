@@ -17,7 +17,6 @@ const DISABLED_SETTINGS = {
   teamEnvironments: false,
   toolCallDebug: false,
   connectionsPreview: false,
-  githubCopilot: false,
 } as const;
 
 describe("developer settings selection helpers", () => {

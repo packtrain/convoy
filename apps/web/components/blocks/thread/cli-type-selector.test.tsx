@@ -5,7 +5,6 @@ import { afterEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { CliTypeSelector } from "./cli-type-selector";
-import { setStoredDevSetting } from "@/lib/dev-mode/storage";
 
 vi.mock("@/components/custom/tooltip-ext", () => ({
   TooltipExt: ({ children, content }: { children: ReactNode; content: string }) => (
@@ -993,34 +992,27 @@ describe("CliTypeSelector", () => {
       />
     );
 
-    const antigravity = screen.getByRole("button", { name: /Antigravity/ });
-    expect(antigravity.hasAttribute("disabled")).toBe(true);
-    fireEvent.click(antigravity);
+    for (const name of [/Antigravity/, /Copilot/]) {
+      const runtime = screen.getByRole("button", { name });
+      expect(runtime.hasAttribute("disabled")).toBe(true);
+      fireEvent.click(runtime);
+    }
     expect(onChange).not.toHaveBeenCalled();
   });
 
   test("keeps every runtime enabled while the machine's runtimes are unknown", () => {
     render(<CliTypeSelector value="claude-code" onChange={vi.fn()} availableClis={[]} />);
     expect(screen.getByRole("button", { name: /Antigravity/ }).hasAttribute("disabled")).toBe(false);
+    expect(screen.getByRole("button", { name: /Copilot/ }).hasAttribute("disabled")).toBe(false);
   });
 
   test("omits not-yet-selectable runtimes from the selector list", () => {
     render(<CliTypeSelector value="claude-code" onChange={vi.fn()} />);
 
-    for (const name of ["Gemini CLI", "Amp", "Droid", "Copilot", "CodeRabbit"]) {
+    for (const name of ["Gemini CLI", "Amp", "Droid", "CodeRabbit"]) {
       expect(screen.queryByText(name)).toBeNull();
     }
     expect(screen.queryByText("Soon")).toBeNull();
-  });
-
-  test("offers Copilot only where its Developer setting is on (OS-3213)", () => {
-    setStoredDevSetting("githubCopilot", true);
-    try {
-      render(<CliTypeSelector value="claude-code" onChange={vi.fn()} />);
-      expect(screen.getByRole("button", { name: /Copilot/ }).hasAttribute("disabled")).toBe(false);
-    } finally {
-      setStoredDevSetting("githubCopilot", false);
-    }
   });
 
   test("selecting an advertised OpenCode model switches the type and model", () => {

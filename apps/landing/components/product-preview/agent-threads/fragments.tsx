@@ -129,6 +129,7 @@ const runtimes: Runtime[] = [
   { runtime: "opencode", name: "OpenCode", models: ["Default", ["Anthropic", "claude-code"], ["OpenAI", "codex"]], model: "Default", mode: "Plan" },
   { runtime: "cursor", name: "Cursor", models: ["Default", "Auto", "Composer 2.5", ["Anthropic", "claude-code"], ["OpenAI", "codex"]], model: "Composer 2.5", mode: "Guarded" },
   { runtime: "antigravity", name: "Antigravity", efforts: ["Default", "Low", "High"], models: ["Default", "Gemini 3.8 Flash", "Gemini 3.1 Pro"], model: "Gemini 3.1 Pro", effort: "High", mode: "Ask to approve" },
+  { runtime: "github-copilot", name: "Copilot", models: ["Default", "Auto"], model: "Auto", mode: "Ask to approve" },
 ];
 const Item = ({ children, checked = false, sub = false }: { children: ReactNode; checked?: boolean; sub?: boolean }) => <span className={styles.item} data-checked={checked}>{children}{checked && <Check className={styles.check} />}{sub && <ChevronRight className={styles.check} />}</span>;
 export function RuntimePicker({ runtime }: { runtime: PreviewRuntime }) {

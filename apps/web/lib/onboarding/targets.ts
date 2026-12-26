@@ -2,7 +2,6 @@ import type { FunctionReturnType } from "convex/server";
 import type { api } from "@/convex/_generated/api";
 import { isConfiguredPath } from "@/convex/lib/contracts/validators";
 import { getCliLoginCommand, isCliSelectable, isCliSignedOut, type CliTypeSlug } from "@/lib/cli-runtime-ui/registry";
-import type { DevSettingId } from "@/lib/dev-mode/constants";
 import { SETUP_CLI_TYPES } from "./first-thread";
 
 type Profile = FunctionReturnType<typeof api.cli.profiles.listByProject>[number];
@@ -38,11 +37,11 @@ export function listSetupTargets(profiles: Profile[]): SetupTarget[] {
     );
 }
 
-/** The target's coding agents the setup thread accepts, in selector order; `devSettings` gate as in the selector. */
-export function listSetupAgents(target: SetupTarget, devSettings?: Partial<Record<DevSettingId, boolean>>): SetupAgent[] {
+/** The target's coding agents the setup thread accepts, in selector order. */
+export function listSetupAgents(target: SetupTarget): SetupAgent[] {
   return SETUP_CLI_TYPES.flatMap((type) => {
     const runtime = target.availableClis.find((cli) => cli.type === type);
-    if (!runtime || !isCliSelectable(type, devSettings)) return [];
+    if (!runtime || !isCliSelectable(type)) return [];
     return [{ type, loginCommand: getCliLoginCommand(runtime), signedOut: isCliSignedOut(runtime) }];
   });
 }

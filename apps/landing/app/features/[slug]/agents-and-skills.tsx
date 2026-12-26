@@ -91,7 +91,7 @@ export const agentsAndSkills: FeaturePageContent = {
     },
   ],
   details: [
-    { label: "Runs on", items: ["Claude Code", "Codex", "Cursor", "OpenCode", "Antigravity"] },
+    { label: "Runs on", items: ["Claude Code", "Codex", "Cursor", "OpenCode", "Antigravity", "GitHub Copilot"] },
     { label: "Skill limits", items: ["50 files", "256 KB per file", "1 MB per skill"] },
     { label: "Agent file limits", items: ["16 KB memory", "50 files", "256 KB per file", "1 MB per agent"] },
     { label: "Prompt options", items: ["Auto expand", "Autosubmit"] },

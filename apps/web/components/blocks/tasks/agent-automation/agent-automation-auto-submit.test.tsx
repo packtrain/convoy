@@ -166,7 +166,7 @@ describe("AgentAutomationAutoSubmit", () => {
   });
 
   // New case: the test above uses a saved runtime, which must win; this one has none saved.
-  test("does not start a last-used Copilot while its Developer setting is off (OS-3213)", async () => {
+  test("starts the last-used Copilot when the agent has no saved runtime (OS-3244)", async () => {
     useCliProfilesMock.mockReturnValue({
       profiles: [{ _id: "profile_1", name: "Primary profile", isOnline: true,
         availableClis: [{ type: "claude-code", version: "2.1.0" }, { type: "github-copilot", version: "1.0.129" }],
@@ -177,6 +177,6 @@ describe("AgentAutomationAutoSubmit", () => {
     useRememberedNewThreadCliModelsMock.mockReturnValue({ rememberedCliModels: {}, rememberedCliType: "github-copilot", rememberCliModel: vi.fn() });
     renderAutoSubmit({ agent: { ...agent, automation: { ...agent.automation!, cliType: undefined, cliModel: undefined } } });
     await waitFor(() => expect(createThreadMock).toHaveBeenCalledTimes(1));
-    expect(createThreadMock).toHaveBeenCalledWith(expect.objectContaining({ cliType: "claude-code" }));
+    expect(createThreadMock).toHaveBeenCalledWith(expect.objectContaining({ cliType: "github-copilot" }));
   });
 });

@@ -331,9 +331,9 @@ on `/playground/agent-threads`.
    the same thread on a phone mid-run, so the phone claim is shown once,
    there.
 2. **Runtimes** (split, mock right): under the body, the homepage logo wall
-   (`CliLogoGrid stacked` from `components/cli-logos.tsx`) stacks the five
+   (`CliLogoGrid stacked` from `components/cli-logos.tsx`) stacks the six
    CLIs in one column, decorative and static. From 1024px it fills the copy
-   column under the body edge to edge, its five rows share the height and
+   column under the body edge to edge, its six rows share the height and
    the section's bottom rule closes the last one. The mock
    is one picker filling its frame, Codex selected: a first message and
    reply, the composer, and the runtime list with its Reasoning and Model
@@ -343,7 +343,7 @@ on `/playground/agent-threads`.
    showed the same picker five times, and a CLI list inside the mock repeated
    the picker's own runtime list. Runtime limits (steering, approvals, forks)
    are said where they apply, in sections 4 and 7. Below `lg` the wall is two
-   bordered columns of 48px cells with the fifth spanning the row, above the
+   bordered columns of 48px cells, above the
    picker; on a phone
    both menus narrow to sit side by side, the submenu keeps its Model list,
    and the mode pill keeps its icon only so the model pill keeps its name.
@@ -740,8 +740,8 @@ Copy follows the product where the outline did not:
 - Assigning opens a thread ready to send only with the agent's automation on,
   so the agents body names automation.
 - The agent prompt is supplied on every run (`cli-thread-agents.md`), so the
-  agent cell says it shapes every reply. Claude Code, Codex, Cursor, OpenCode
-  and Antigravity each deliver it, so Details lists them under Runs on.
+  agent cell says it shapes every reply. Claude Code, Codex, Cursor, OpenCode,
+  Antigravity and GitHub Copilot each deliver it, so Details lists them under Runs on.
 - Project settings call the section Agents, not AI Agents.
 
 ### Multi-agent work

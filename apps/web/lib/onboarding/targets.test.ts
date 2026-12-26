@@ -58,14 +58,13 @@ describe("listSetupAgents", () => {
     expect(listSetupAgents(target)).toEqual([
       { type: "claude-code", signedOut: false, loginCommand: undefined },
       { type: "codex", signedOut: true, loginCommand: "codex login --device-auth" },
+      { type: "github-copilot", signedOut: false, loginCommand: undefined },
     ]);
-    // Copilot only where its Developer setting is on (OS-3213).
-    expect(listSetupAgents(target!, { githubCopilot: true }).map((agent) => agent.type)).toEqual(["claude-code", "codex", "github-copilot"]);
   });
 });
 
 test("setup runtimes are the agent selector's runtimes", () => {
-  expect([...SETUP_CLI_TYPES]).toEqual(CLI_TYPE_SELECTOR_ORDER.filter((type) => isCliSelectable(type, { githubCopilot: true })));
+  expect([...SETUP_CLI_TYPES]).toEqual(CLI_TYPE_SELECTOR_ORDER.filter(isCliSelectable));
 });
 
 describe("pickOption", () => {

@@ -7,8 +7,6 @@ export const githubCopilotRuntimeUi: CliRuntimeUiDefinition = {
   type: "github-copilot",
   icon: GithubCopilotIcon,
   availableInSelector: true,
-  // Until the Copilot batch's acceptance run (OS-3211).
-  devSettingId: "githubCopilot",
   modes: [
     {
       value: "agent",
