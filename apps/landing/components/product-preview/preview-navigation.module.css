@@ -4,28 +4,15 @@
 .brand { display: flex; align-items: center; justify-content: space-between; height: 56px; flex-shrink: 0; padding: 0 8px; }
 .brand svg:first-child { height: 18px; width: auto; max-width: 112px; }
 .brand svg:last-child { color: var(--muted); }
-.mainNav { padding: 8px 0; }
-.mainNav > div, .mainNav > button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 8px; }
-.mainNav strong { font-weight: 500; }
-.projectLabel { display: flex; align-items: center; justify-content: space-between; height: 32px; padding: 0 8px; margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
-.project { width:100%; color:inherit; border:0; text-align:left; display: flex; align-items: center; gap: 8px; height: 32px; padding: 8px; background: var(--selected); border-radius: 8px; }
-.project > svg, .collapsedProject summary > svg:first-child { color: #3b82f6; stroke-width: 1; }
-.projectChildren { margin: 4px 4px 4px 14px; padding-left: 10px; border-left: 1px solid var(--border); }
-.projectChildren > div, .projectChildren > button { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; }
-.projectChildren svg { width: 14px; height: 14px; }
-.activeProjectThread { font-weight: 600; }
-.activeProjectThread::before { position: absolute; content: ""; width: 2px; top: 4px; bottom: 4px; left: -11px; background: #fafafa80; }
-.collapsedProject summary { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; list-style: none; }
-.collapsedProject summary::-webkit-details-marker, .group summary::-webkit-details-marker { display: none; }
-.collapsedProject summary svg:last-child { margin-left: auto; opacity: 0; width: 14px; height: 14px; }
-.collapsedProject summary:hover svg:last-child { opacity: 1; }
-.collapsedProject[open] summary svg:last-child { transform: rotate(90deg); }
-.footer { margin-top: auto; padding-top: 12px; padding-bottom: 8px; font-size: 12px; }
-.footer > div { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 8px; }
-.footer .shortcuts { border-top: 1px solid var(--border); margin-top: 8px; padding-top: 12px; }
-.footer .profile { gap: 10px; font-size: 14px; padding-top: 12px; }
+.navGroup { padding: 4px 0 8px; }
+.navGroup > * { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; }
+.navGroup > button:hover, .navGroup > button[aria-current="page"] { background: var(--selected); }
+.navGroup > button[aria-current="page"], .navGroup > .addTask { font-weight: 500; }
+.navGroup > .groupLabel { justify-content: space-between; color: var(--muted); font-size: 12px; font-weight: 500; }
+.footer { margin-top: auto; }
+.navGroup > .profile { height: 48px; margin-top: 8px; line-height: 1.25; }
 .profile small { display: block; color: var(--muted); font-size: 12px; }
-.profile > svg { margin-left: auto; }
+.profile > svg { margin-left: auto; color: var(--muted); }
 .avatar { width: 32px; height: 32px; display: grid; place-items: center; background: #008577; border: 1px solid #54b5a9; border-radius: 50%; }
 .threads { background: #181818; border-right: 1px solid var(--border); min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .header { height: 56px; flex-shrink: 0; display: flex; align-items: center; gap: 12px; padding: 0 16px; border-bottom: 1px solid var(--border); color: var(--muted); }
@@ -37,6 +24,7 @@
 .newThread svg { width: 16px; height: 16px; flex-shrink: 0; }
 .newThread kbd { margin-left: auto; background: var(--selected); border-radius: 4px; padding: 0 5px; font-size: 12px; }
 .scroll { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.group summary::-webkit-details-marker { display: none; }
 .group > summary { display: flex; align-items: center; gap: 4px; height: 32px; padding: 0 12px; font-size: 12px; font-weight: 500; color: var(--muted); list-style: none; }
 .group summary svg { width: 14px; height: 14px; opacity: 0; }
 .group summary:hover svg { opacity: 1; }
@@ -70,6 +58,3 @@
 .epic { color: #8b5cf6; }
 .feature { color: #22c55e; }
 .task { color: #64748b; }
-
-.mainNav > button, .projectChildren > button { width:100%; border:0; color:inherit; background:transparent; text-align:left; border-radius:6px; }
-.mainNav > button:hover, .mainNav > button[aria-current="page"] { background:var(--selected); }

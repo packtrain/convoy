@@ -79,7 +79,7 @@
 - Helpers live in `apps/web/lib/tasks/task-drag.ts`; drop targets must read
   the payload with `readTaskDragPayload` (shape-validated, returns null on
   malformed data).
-- Current external drop targets: sidebar pinned Lists and the project row
+- Current external drop targets: sidebar pinned Lists and the unpinned default List
   (see [project-sidebar-pinned-lists.md](project-sidebar-pinned-lists.md)),
   Board columns, which promote dropped subtasks to root and apply the
   column's grouping field (see

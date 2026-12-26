@@ -447,8 +447,8 @@ freshness** below for the rule that guarantees it.
 - The desktop sidebar shows a **Connected CLIs** section between the New
   thread link and Pinned. It replaced the dropdown on the project-header
   Threads button. That button is gone too: the threads page opens from the
-  project's Threads sub-item in the app sidebar (OS-1957, see
-  [project-sidebar-pinned-lists.md](project-sidebar-pinned-lists.md)).
+  Threads row in the app sidebar
+  ([app-sidebar.md](app-sidebar.md#project-navigation)).
 - Named "Connected CLIs", not "agents", because **Agent** means the
   organization-owned template (see `CONTEXT.md`).
 - It lists the caller's own online CLI sessions in the project

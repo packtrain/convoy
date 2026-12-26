@@ -1,7 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery } from "convex/react";
+import { useCallback, useEffect, useState } from "react";
 import {
   BotMessageSquare,
   ListChecks,
@@ -10,11 +9,9 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
 import { hasProjectPermission, ProjectPermission } from "@/lib/authz/permissions";
-import type { ProjectRole } from "@/lib/authz/roles";
 import {
   AppLink,
   appRoute,
@@ -27,7 +24,7 @@ import {
   withProjectTaskAndArchive,
   type RouteTarget,
 } from "@/lib/navigation";
-import { getLastProjectAlias } from "@/lib/routing/last-project-storage";
+import { useCurrentProject } from "@/lib/routing/use-current-project";
 import type { ArchiveFilter } from "@/lib/tasks/types";
 import type {
   TaskSearchHrefBuilder,
@@ -73,32 +70,10 @@ export function MobileNavBar({
   const { hiddenCount, pageConfig } = useMobileNavBarState();
   const [activePanel, setActivePanel] = useState<PanelId | null>(null);
 
-  // Mirrors useOrganizationBackTarget: outside a project, the Tasks/Threads
-  // tabs target the remembered last project so the bar works on org-level
-  // pages (settings, watch-tower) too.
-  const [lastProjectAlias, setLastProjectAlias] = useState<string | null>(() =>
-    getLastProjectAlias(organizationSlug)
-  );
-  useEffect(() => {
-    setLastProjectAlias(getLastProjectAlias(organizationSlug));
-  }, [organizationSlug]);
-
-  // Already subscribed by the sidebar's project list, so Convex dedupes this.
-  const projects = useQuery(api.projects.core.listByOrganization, {
-    organizationId,
-  });
-
+  // The menu's project, so the bar works on org-level pages (settings) too.
+  const { project: navProject } = useCurrentProject(organizationId, organizationSlug);
   const routeProjectAlias = routeParams.projectAlias ?? null;
-  const navProject = useMemo(() => {
-    const aliasCandidates = [routeProjectAlias, lastProjectAlias];
-    for (const alias of aliasCandidates) {
-      if (!alias) continue;
-      const match = projects?.find((project) => project.alias === alias);
-      if (match) return match;
-    }
-    return null;
-  }, [lastProjectAlias, projects, routeProjectAlias]);
-  const navAlias = navProject?.alias ?? routeProjectAlias ?? lastProjectAlias;
+  const navAlias = navProject?.alias ?? routeProjectAlias;
 
   const pathname = stripTrailingSlash(navigation.location.pathname);
   const projectRootPath = navAlias
@@ -113,21 +88,11 @@ export function MobileNavBar({
       (pathname === href(appRoute.project(organizationSlug, routeProjectAlias)) ||
         pathname === href(appRoute.projectBoard(organizationSlug, routeProjectAlias)))
   );
-  // The + slot is hidden where it would only fail: in the resolved project
-  // without the right permission, or outside one with no creatable project.
-  const canCreateTask = (project: { myRole: ProjectRole }) =>
-    hasProjectPermission(project.myRole, ProjectPermission.TASK_CREATE);
-  const canUseThreads = (project: { myRole: ProjectRole }) =>
-    hasProjectPermission(project.myRole, ProjectPermission.CLI_THREAD);
-  const showPlus = navProject
-    ? inThreadsArea
-      ? canUseThreads(navProject)
-      : canCreateTask(navProject)
-    : Boolean(projects?.some(canCreateTask));
-  // The Threads tab follows the same rule: viewers have no threads area.
-  const showThreadsTab = navProject
-    ? canUseThreads(navProject)
-    : Boolean(projects?.some(canUseThreads));
+  // Viewers have no threads area, and the + slot is hidden where it would only fail.
+  const showThreadsTab = hasProjectPermission(navProject?.myRole, ProjectPermission.CLI_THREAD);
+  const showPlus = inThreadsArea
+    ? showThreadsTab
+    : hasProjectPermission(navProject?.myRole, ProjectPermission.TASK_CREATE);
   const isNewThreadOpen =
     inThreadsArea && !routeParams.threadId && isNewThreadComposerTarget(navigation.location.search);
 
@@ -170,6 +135,14 @@ export function MobileNavBar({
       return panel;
     });
   }, []);
+
+  // Creating a List or a project from the menu navigates without a link click.
+  const page = navigation.location.pathname + navigation.location.search;
+  const [lastPage, setLastPage] = useState(page);
+  if (page !== lastPage) {
+    setLastPage(page);
+    if (activePanel === "menu") setActivePanel(null);
+  }
 
   useEffect(() => {
     const handlePopState = () => {
@@ -260,6 +233,7 @@ export function MobileNavBar({
         <MobileMenuPanel
           organizationId={organizationId}
           organizationSlug={organizationSlug}
+          onAddTask={() => togglePanel("create")}
           onClose={closePanel}
         />
       </MobileDrawerPanel>
@@ -274,7 +248,7 @@ export function MobileNavBar({
           open={activePanel === "create"}
           organizationId={organizationId}
           organizationSlug={organizationSlug}
-          activeProjectAlias={routeProjectAlias ?? navAlias ?? ""}
+          activeProjectAlias={navAlias ?? ""}
           activeListRef={pageConfig?.createTaskListRef ?? null}
           onClose={closePanel}
         />

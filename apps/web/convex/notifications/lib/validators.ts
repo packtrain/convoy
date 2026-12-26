@@ -1,10 +1,22 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { eventSubjectValidator } from "../../lib/contracts/appEvents";
 import { attributionValidator } from "../../lib/contracts/attribution";
 import {
   notificationSnapshotValidator,
   notificationTypeValidator,
 } from "../../lib/contracts/notifications";
+
+/**
+ * What one read covers: a project, or without `projectId` the whole organization.
+ * No caller in the app reads the organization scope since OS-3305. Keep it anyway:
+ * it is meant to come back (docs/specs/notifications.md#scope).
+ */
+export const notificationScopeValidator = v.object({
+  organizationId: v.id("organizations"),
+  projectId: v.optional(v.id("projects")),
+});
+
+export type NotificationScope = Infer<typeof notificationScopeValidator>;
 
 const notificationRowFields = {
   _id: v.id("notifications"),

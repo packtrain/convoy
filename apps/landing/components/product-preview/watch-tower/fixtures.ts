@@ -18,6 +18,12 @@ export const watchThreads = [
   { id: "NS-119", type: "bug", title: "Fix duplicate event timestamps", age: "1h", status: "done", project: "Northstar", cli: "claude-code", branch: "fix/event-timestamps", added: 12, removed: 5, prompt: "Fix duplicate timestamps in the event log.", intro: "I traced the duplicate entries to the event serializer.", tools: [{label: "Update event serializer", detail: "src/events/serialize.ts"}], result: "Duplicate timestamps are fixed and the regression tests pass. This thread has been marked as done.", checks: ["Event ordering tests pass"] },
 ] as const;
 
+/** Northstar's own Watch Tower, which the hero's sidebar opens. */
+export const projectThreads = [
+  ...watchThreads.filter((thread) => thread.project === "Northstar"),
+  { id: "NS-124", type: "task", title: "Review the event schema", age: "2d", status: "failed", project: "Northstar", cli: "claude-code", branch: "review/event-schema", added: 18, removed: 6, prompt: "Review the event schema and check it against the stored events.", intro: "I'll compare the schema with a sample of stored events.", tools: [{ label: "Run schema tests", detail: "pnpm test events" }], result: "The run stopped because the test database could not start. The schema notes are saved, but verification is incomplete.", checks: [] },
+] as const;
+
 // The Watch Tower feature page: Northstar seen by Alex Morgan, and Alex's own threads. Team titles: watch-tower-view.ts.
 export type Bucket = "running" | "waiting_input" | "failed" | "needs_review" | "done";
 export type Row = { title: string; unread?: boolean; /** A thread group: its live child count. */ group?: number; cli: "codex" | "claude-code"; age: string; project?: string; owner?: string; branch?: string; task?: { id: string; type: "bug" | "feature" | "task" | "epic"; /** Shown when it differs from the title. */ name?: string }; added?: number; removed?: number };

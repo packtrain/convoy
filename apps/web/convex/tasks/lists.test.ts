@@ -1290,9 +1290,13 @@ describe("taskLists", () => {
     const listId = await asUser.mutation(api.tasks.lists.create, {
       projectId: project._id,
       name: "Sprint 1",
+      color: "#3b82f6",
     });
+    expect((await readNavRow()).defaultList).toEqual({ ref: "INBOX", name: "Inbox" });
     await asUser.mutation(api.tasks.lists.setDefault, { id: listId });
 
+    // The sidebar shows the default List from this row when it isn't pinned (OS-3305).
+    expect((await readNavRow()).defaultList).toEqual({ ref: "SPRINT-1", name: "Sprint 1", color: "#3b82f6" });
     // No override yet: the field stays absent so inheriting costs nothing.
     expect("defaultListView" in (await readNavRow())).toBe(false);
 

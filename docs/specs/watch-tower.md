@@ -8,15 +8,15 @@ attention. Design playground: `apps/web/app/playground/watch-tower/`.
 
 ## User-visible behavior
 
-- Route: `/o/{organizationSlug}/watch-tower` ("Watch Tower" in the sidebar's
-  main nav, `TowerControl` icon). Content is scoped to the route's
+- Organization route: `/o/{organizationSlug}/watch-tower`. It works by URL, but
+  the sidebar no longer links to it (OS-3305). Content is scoped to the route's
   organization: only the current user's threads from every accessible project
   **in that org**, newest activity first. There is no ownership toggle here.
   Switching organizations switches the feed.
-- Project route: `/o/{organizationSlug}/{projectAlias}/watch-tower`, linked as
-  Watch Tower after Threads in both expanded and collapsed project navigation.
+- Project route: `/o/{organizationSlug}/{projectAlias}/watch-tower`, "Watch Tower"
+  above Threads in the [sidebar](app-sidebar.md#project-navigation), and `G, W`.
   It shows only that project's threads, defaults to All threads, and offers
-  Only mine. Both links require the same `CLI_THREAD` permission as Threads;
+  Only mine. Both routes require the same `CLI_THREAD` permission as Threads;
   unauthorized direct requests return no summaries.
 - Rows are standalone threads and top-level group/workflow containers (OS-1984).
   Threads with `parentThreadId` set never appear separately. Each standalone

@@ -1021,6 +1021,8 @@ export default defineSchema({
   })
     .index("by_user_and_org", ["userId", "organizationId"])
     .index("by_user_and_org_and_read", ["userId", "organizationId", "read"])
+    .index("by_user_and_org_and_project", ["userId", "organizationId", "projectId"])
+    .index("by_user_and_org_and_project_and_read", ["userId", "organizationId", "projectId", "read"])
     .index("by_user_and_type_and_subjectId_and_read", ["userId", "type", "subject.id", "read"]),
 
   // Sparse per-user notification preference overrides (OS-1354): only rows

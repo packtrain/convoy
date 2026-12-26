@@ -14,33 +14,79 @@
   collapse or expand buttons. The app sidebar brand row is the canonical
   visible control.
 
-## User Menu
+## Current project
 
-- The footer user menu trigger uses the larger profile row treatment.
-- The trigger shows the user avatar, the user's name, and the selected
-  organization name below it in smaller muted text.
-- Organization color is not shown in the trigger.
-- The user menu dropdown header shows the profile avatar, name, email, and an
-  icon-only profile settings button on the right.
-- Organization switching is handled inside the user menu dropdown below the
-  profile header.
-- On mobile, the same user menu content opens in the shared bottom drawer
-  surface instead of a dropdown.
-- Organization colors are shown only in the dropdown organization list.
-- The selected organization row shows the user's organization role as a compact
-  badge after the organization name.
-- The dropdown includes a `New organization` action and does not include
-  organization settings or add-members actions.
+The sidebar shows one project (OS-3305, mockup:
+[playground-single-project-sidebar.md](playground-single-project-sidebar.md)).
+`useCurrentProject` (`lib/routing/use-current-project.ts`) picks it: the page's
+project, else the last one opened in this organization, else the first in the
+[canonical order](project-sidebar-sorting.md). An archived project is current
+only on its own pages. The route's alias matches in any case, as the page
+itself does. While a tab shows no project, opening one in another tab moves its
+sidebar there too.
 
-## Projects Section
+The mobile menu, the bottom nav bar, Getting started, notifications and the G
+chords use the same hook, so they always agree with the sidebar.
 
-- With no projects, the Projects section shows one "+ New project" row. It is a
-  real `<button>`, so Tab reaches it and Enter or Space opens the create
-  project dialog, the same dialog as the section's `+` action.
-- The organization home (`/o/{organizationSlug}`) with no projects shows the
-  "No projects yet" empty state with a "Create project" button that opens the
-  same dialog. The button needs the org `project:create` permission and stays
-  hidden while the role loads. Once a project exists the page redirects to it.
+There is no `convoy` command for this. It only rearranges navigation in the web
+app, and the CLI already takes a project on every command that needs one.
+
+## Project navigation
+
+From the top:
+
+1. **Add task**, **Watch Tower**, **Threads**, **Artifacts** with the
+   [pinned artifacts](project-artifacts.md#pins) under it.
+2. **Developer**: Pull Requests while the project has an active repository,
+   Issues once an admin [turns them on](github-issues.md#turning-issues-on).
+   The group is left out when it would be empty.
+3. **Lists**: the [pinned Lists](project-sidebar-pinned-lists.md).
+4. In the footer: **Notifications** with the project's unread count
+   ("99+" cap), **Automations**, **Invite members** for people who can add
+   members, and **Settings** (project settings, General). Invite members opens
+   the project's Members settings, where Settings keeps the highlight.
+
+- Rows follow the caller's project role
+  ([read-only-viewer-ux.md](read-only-viewer-ux.md)).
+- The mockup's Inbox and Assistants pages don't exist yet. Add task and Watch
+  Tower take their place.
+- Watch Tower is the project's. The organization route
+  (`/o/{organizationSlug}/watch-tower`) still works but nothing links to it.
+- Archiving and deleting a project live in its settings, under Danger zone. The
+  project row and its `...` menu are gone.
+- While projects load, placeholder rows hold each group's place. Without a
+  project the sidebar shows only the brand row and the profile menu. The
+  organization home (`/o/{organizationSlug}`) then shows the "No projects yet"
+  empty state with a "Create project" button, which needs the org
+  `project:create` permission. Once a project exists the page redirects to it.
+
+## Profile menu
+
+- The footer trigger shows the avatar, the user's name, and the current project
+  below it, or the organization when there is no project.
+- The menu opens to the right of the trigger. On a phone it is a bottom drawer
+  with the same rows (`SheetMenu`).
+- From the top: the profile with a gear that opens General profile settings,
+  Profile settings, [Help & resources](getting-started.md#help--resources),
+  Organization settings, the organization's projects with a check on the
+  current one, New project, the other organizations, New organization, Log out.
+- Each other organization is a submenu of its projects. They are read when the
+  submenu opens, so opening the menu costs one read per organization looked at.
+  An organization without projects links to its home.
+- Creating a project opens it.
+- On a phone a submenu opens as the drawer's next page, with a Back row.
+  Picking a dialog closes the drawer first, then opens the dialog.
+- Closing a dialog opened from the menu returns focus to the trigger.
+
+### Switching projects
+
+Picking a project opens the page on screen in that project
+(`projectSwitchTarget`): Threads, Watch Tower, Artifacts, Pull Requests, Issues
+or the same settings section. A page about one thing (a thread, an artifact)
+opens its list. Task views, task pages, and pages the project lacks or the
+caller can't open there go to the project's tasks in its default List and view.
+A settings section the caller can't open there falls back to General, as its
+route does everywhere.
 
 ## Environment Notice
 
@@ -52,24 +98,22 @@
   state is not persisted to local storage, cookies, or backend state.
 - The notice is hidden in icon-collapsed sidebar mode.
 
-## Getting started and Help & resources
+## Getting started
 
-The footer shows the Getting started card above Organization settings and a
-Help & resources menu above the profile. Keyboard shortcuts are in that menu.
-See [getting-started.md](getting-started.md).
+The footer shows the Getting started card above Notifications. See
+[getting-started.md](getting-started.md).
 
 ## Sub-Sidebar Navigation
 
 - Desktop routes may opt into a split sidebar mode with a temporary icon rail
   on the left and a wider sub-sidebar on the right.
-- The temporary icon rail uses icon-collapsed project navigation regardless of
-  the persisted app-sidebar state: project icons stay visible, pinned Lists open
-  from the project icon menu, and hidden expanded List rows add no spacing.
+- The temporary icon rail shows the same rows as icons, with their tooltips,
+  whatever the persisted app-sidebar state.
 - Split mode does not mutate the persisted app-sidebar collapsed state.
 - The split layout uses the normal expanded sidebar footprint so page content
   does not shift when a sub-sidebar route is active.
 - The Notifications inbox (`docs/specs/notifications.md`) reuses the same
-  split layout but is state-driven, not route-driven: the main-nav bell
+  split layout but is state-driven, not route-driven: the footer bell
   toggles it over any page without navigating, its back button only closes
   the panel, and while open it takes precedence over a settings sub-sidebar.
   Outside-click and navigation dismissal follow `docs/specs/notifications.md`.
@@ -85,23 +129,23 @@ See [getting-started.md](getting-started.md).
 - The Settings sub-sidebar Back action links to `/o/{organizationSlug}/`.
 - If the client has a remembered last project for the organization, Settings
   Back actions link directly to that project (avoiding the org-root redirect
-  loader), resolving the project's stored default view the same way sidebar
-  project links do: List opens `/o/{organizationSlug}/{projectAlias}`, Board
+  loader), resolving the project's stored default view the same way the
+  profile menu does: List opens `/o/{organizationSlug}/{projectAlias}`, Board
   opens the kanban route. Until the project's settings have loaded, Back falls
   back to the bare `/o/{organizationSlug}/{projectAlias}` route.
 - Clicking the Settings sub-sidebar Back action immediately exits split sidebar
   mode while the route transition finishes.
-- The main sidebar Settings item is route-active only while an organization
-  settings route is active.
+- The main sidebar's Settings row is active on the project's settings routes,
+  except Automations, which has its own row. Organization settings opens from
+  the profile menu.
 - The organization settings nav includes active sections for `General`,
   `Members`, `Projects`, `Prompts`, `Agents`, and `Skills`.
 - Under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items), the
   organization settings nav also shows disabled future sections: `Workflows`,
   `Task Templates`, and `Project Templates`. They do not render as links, and
   are hidden while the toggle is off.
-- Mobile does not render the split sub-sidebar panel. The mobile menu exposes a
-  `Organization settings` action that opens a bottom drawer with the same active
-  section links plus the same disabled future sections.
+- Mobile does not render the split sub-sidebar panel. Organization settings in
+  the profile menu opens General, and the page's header switches sections.
 - Mobile organization settings pages render the global bottom nav bar (fixed
   Tasks / Threads / + / Search / Menu slots; see
   `docs/specs/mobile-bottom-nav.md`). Section switching is a mobile-only
@@ -119,6 +163,9 @@ See [getting-started.md](getting-started.md).
 ## Collapsed State
 
 - In icon-collapsed desktop mode, the brand row shows the Convoy mark.
+- Every row stays as an icon with a tooltip, Lists included, and the rail
+  scrolls when they don't fit. Pinned artifacts,
+  group labels and the unread count are hidden.
 - Hovering anywhere over the collapsed sidebar fades the mark into the expand
   sidebar button.
 - The collapsed brand row remains an accessible button for expanding the

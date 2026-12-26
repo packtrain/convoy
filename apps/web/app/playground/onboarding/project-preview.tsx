@@ -70,7 +70,7 @@ const projectLinks: [LucideIcon, string][] = [
   [Github, "Issues"],
 ];
 
-// Mirrors the sub-item classes in components/blocks/sidebar/nav-projects.tsx.
+// The sub-item classes of the sidebar this mockup was drawn from.
 const subItemButtonClass =
   "relative w-full bg-transparent hover:bg-transparent data-active:bg-transparent data-active:font-semibold data-active:text-sidebar-foreground";
 const activeRuleClass =

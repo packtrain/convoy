@@ -22,8 +22,8 @@ Table `notifications` (`convex/schema.ts`):
 - `actorUserId` (optional) — who caused it; absent for CLI/system-originated
   events (thread lifecycle).
 - `organizationId` — the project's org, denormalized at fan-out (OS-1398).
-  Every read is org-scoped: the inbox, badge and toasts only ever show the
-  organization the user is currently in. Optional in the schema for rows
+  Every read is scoped to it, and the web app narrows further to one project
+  (see [Scope](#scope)). Optional in the schema for rows
   predating the field. A one-time backfill (since removed) stamped them and
   deleted rows whose project was gone.
 - `projectId`, `subject` (same subject union as bus events: task, thread, automation, or artifact).
@@ -48,6 +48,8 @@ Table `notifications` (`convex/schema.ts`):
   frozen at fan-out; a later task/thread rename does not rewrite them.
 - Indexes: `by_user_and_org` (inbox list, `_creationTime` ordering),
   `by_user_and_org_and_read` (unread list/badge),
+  `by_user_and_org_and_project` and `by_user_and_org_and_project_and_read` (the
+  same two for one project),
   `by_user_and_type_and_subjectId_and_read` (coalescing lookup, fully
   index-backed — coalescing is per subject, so it needs no org key).
 
@@ -209,14 +211,26 @@ comments on a private artifact: only its owner can write there.
 
 ## Inbox API (`convex/notifications/core.ts`)
 
-Every read is **scoped to one organization**: `list`, `unreadCount`, `recent`
-and `markAllAsRead` all take an `organizationId` and only see rows stamped
-with it (OS-1398) — switching orgs swaps the whole inbox, badge and toast
-feed. The arg needs no membership check: the reads are already keyed on the
-caller's own rows, so it can only narrow their own feed. `markRead` /
-`markUnread` address one row by id and are org-agnostic.
+### Scope
 
-- `list` — the caller's notifications in that org, newest first, paginated;
+`list`, `unreadCount`, `recent` and `markAllAsRead` take an `organizationId` and
+an optional `projectId`.
+
+- With a `projectId` they see only that project's rows. A project of another
+  organization matches nothing. The web app always
+  passes the [current project](app-sidebar.md#current-project) (OS-3305), so
+  switching projects swaps the inbox, badge and toasts.
+- Without one they see the whole organization (OS-1398). No screen does this
+  today. **Keep it on purpose**: organization-wide notifications are planned to
+  come back, so the branch, its indexes and its tests are not dead code.
+
+The args need no membership check: the reads are already keyed on the caller's
+own rows, so they can only narrow the caller's own feed. `markRead` /
+`markUnread` address one row by id, whatever its scope.
+
+### Functions
+
+- `list` — the caller's notifications in that scope, newest first, paginated;
   `unreadOnly: true` switches to the unread index (the UI's all/unread
   toggle). Unauthenticated callers get an empty page. Rows are returned as
   **feed items**: the row plus `orgSlug` + `projectAlias` (for the task deep
@@ -258,8 +272,7 @@ caller's own rows, so it can only narrow their own feed. `markRead` /
   muted rows still advance the cursor (see Toast channel). Bounded and
   reactive; the client does the "what's new" filtering.
 - `markAllAsRead` — marks every unread notification of the caller **in that
-  organization** read, so clearing one workspace's inbox leaves another's
-  badge alone. Bounded per transaction: the first `MARK_ALL_READ_BATCH`
+  scope** read, so clearing one project's inbox leaves another's badge alone. Bounded per transaction: the first `MARK_ALL_READ_BATCH`
   (500) rows are marked synchronously (so the badge reacts instantly); a
   full batch schedules `markAllAsReadSweep`, which repeats until the unread
   index drains. The unread index is the cursor, so the sweep is idempotent
@@ -272,7 +285,7 @@ Notion-style inbox living in the app sidebar
 (`components/blocks/sidebar/notifications-subpage.tsx`), following the
 settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
 
-- The **Notifications bell** in the main sidebar nav toggles the panel; a
+- The **Notifications bell** in the sidebar footer toggles the panel; a
   red pill badge shows the unread count ("99+" cap). Unlike the
   route-driven settings subpages, the panel is **state-driven**: it opens
   over any page without navigating, and the back button restores the normal
@@ -298,8 +311,8 @@ settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
   open, so stopped propagation cannot leave it stuck. Dismissal runs in the
   next timer task after click activation; closing or unmounting cancels pending
   dismissal. A per-instance boundary identifies the inbox, its menus, and bell.
-  Main sidebar controls stay mounted across split-layout changes, and open
-  project List menus remain mounted until dismissed or selected.
+  Main sidebar controls stay mounted across split-layout changes, so an open
+  menu survives until dismissed or selected.
 - Header: back button + "Notifications" title, a mark-all-as-read button
   (disabled at zero unread), and a filter dropdown with "Unread" (default) /
   "Unread & read". The filter choice persists in localStorage
@@ -363,9 +376,9 @@ toasts fire on any app page. It renders nothing; it subscribes to `recent`
 and keeps a client-side creation-time cursor:
 
 - On mount the cursor snaps to the server watermark — existing rows are
-  inbox backlog, never toasted. The org shell keys the component by org id,
-  so switching organizations remounts it and the cursor re-snaps to the new
-  org's watermark: that org's backlog is backlog too.
+  inbox backlog, never toasted. The feed is keyed by project id, so switching
+  projects remounts it and the cursor re-snaps to the new project's watermark:
+  that project's backlog is backlog too.
   Rows created after mount toast oldest first,
   unless a user already read them (`readAt` set, e.g. on another device);
   born-read toast-only rows (read without `readAt`) still toast — the toast
@@ -431,18 +444,18 @@ and keeps a client-side creation-time cursor:
   rows whose type has the `toast` channel disabled — "in the inbox but not
   as a toast" — so the toaster never sees them; the reverse ("as a toast but
   not unread in the inbox") is the born-read row from fan-out.
-- **Events in other organizations never toast** (OS-1398), deliberately: the
-  toaster follows the org you are in, like the inbox and the badge. Such a
-  row is not lost — it waits in that org's inbox — but by the time you switch
-  it is backlog, so it arrives silently. Agent-run rows (toast-only by
-  default, born read) therefore show up only in that org's "all" view
-  without raising its badge. Cross-org delivery is email/push/desktop's job,
-  not the toaster's.
+- **Events in other projects and organizations never toast** (OS-1398,
+  OS-3305), deliberately: the toaster follows the project you are in, like the
+  inbox and the badge. Such a row waits in that project's inbox, but by the time
+  you switch it is backlog, so it arrives silently. Agent-run rows (toast-only
+  by default, born read) therefore show up only in that project's "all" view
+  without raising its badge. Delivery across projects is email/push/desktop's
+  job, not the toaster's.
 
 ## Sound (OS-1754)
 
 `lib/notifications/sound.ts`, called from the toast loop, so sound inherits
-every toast rule: org scope, the mount watermark, muted types, "No access"
+every toast rule: project scope, the mount watermark, muted types, "No access"
 rows, and **no sound while that thread's page is open** (the toast's `continue`
 covers both, and a visible thread page claims the sound too — see Toast).
 The one rule it does not inherit is the toast's delivery claim —

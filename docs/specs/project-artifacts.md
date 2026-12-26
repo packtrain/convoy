@@ -144,7 +144,7 @@ v1; per-user pins would add a `userId`.
   project even when it has no pins. The Artifacts page reads it once (not
   per card) and the artifact header reads it too: same args, so Convex
   shares the subscription. Summaries carry no pin fields.
-- An archived project leaves the sidebar, so it has no entry, and its
+- An archived project shows no pins in the sidebar, so it has no entry, and its
   artifacts show no pin controls: a pin there would show nowhere. Its pins
   stay stored and return when it's unarchived.
 
@@ -532,9 +532,9 @@ is disabled until the artifact has two versions, and the rail says why
 
 ## Pins
 
-- Pinned artifacts render under the project in the left sidebar, below the
+- The current project's pinned artifacts render in the left sidebar, below the
   fixed **Artifacts** item, oldest pin first. Unpin from the sidebar row (on
-  hover) or the artifact. The collapsed sidebar's project menu lists them too.
+  hover) or the artifact. The collapsed sidebar hides them.
 - A pinned row is current on its artifact's page, and the Artifacts item
   isn't then.
 - Members pin and unpin from a card's or row's pin button and `...` menu, the
@@ -556,7 +556,7 @@ is disabled until the artifact has two versions, and the rail says why
 ## Artifacts page
 
 Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
-sidebar's **Artifacts** sub-item sits under Threads.
+sidebar's **Artifacts** row sits under Threads.
 
 - **Pagination:** the grid and the list load pages as you scroll
   (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's

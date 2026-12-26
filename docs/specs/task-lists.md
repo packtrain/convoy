@@ -428,7 +428,8 @@ Deferred:
 
 - New tasks are created in the selected List when a List is selected.
 - Sidebar and mobile quick-create inherit the selected List, including Backlog,
-  and preserve that List in the created task's deep link.
+  and preserve that List in the created task's deep link. The `+` on a sidebar
+  List row creates in that List instead.
 - If quick-create switches to a different project, the source project's List is
   not carried over; the target project's default List applies.
 - If no List is selected, new tasks go to the project default List in the target model.
@@ -658,8 +659,8 @@ Target Board behavior:
 - Task tags are not modified by List moves.
 - List moves create activity log entries.
 - A List with no default view override opens in the project default view.
-- Clicking the sidebar project row opens the project's default List in that
-  List's default view, not the project-level one.
+- Picking a project in the profile menu opens its default List in that List's
+  default view, not the project-level one.
 - A List whose override is Board opens on the kanban route with its grouping,
   even when selected from a Table view.
 - A List explicitly set to `List` opens on the Table route even when the project

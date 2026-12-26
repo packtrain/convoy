@@ -2,12 +2,12 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { MobileNavBar } from "./mobile-nav-bar";
 import { MobileNavBarProvider } from "./mobile-nav-context";
 
-const routeMock = vi.hoisted(() => ({ pathname: "/o/acme/WEB" }));
+const routeMock = vi.hoisted(() => ({ pathname: "/o/acme/WEB", search: "" }));
 const projectsMock = vi.hoisted(() => ({ value: undefined as unknown }));
 
 vi.mock("convex/react", () => ({
@@ -23,24 +23,23 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
     ),
     useRouteParams: () => ({ projectAlias: "WEB" }),
     useNavigation: () => ({
-      location: { pathname: routeMock.pathname, search: "", hash: "" },
+      location: { pathname: routeMock.pathname, search: routeMock.search, hash: "" },
       push: vi.fn(),
       replace: vi.fn(),
     }),
   };
 });
 
-vi.mock("./mobile-menu-panel", () => ({ MobileMenuPanel: () => null }));
+vi.mock("./mobile-menu-panel", () => ({ MobileMenuPanel: () => <div>Menu panel</div> }));
 vi.mock("./mobile-search-panel", () => ({ MobileSearchPanel: () => null }));
 vi.mock("./mobile-create-task-panel", () => ({ MobileCreateTaskPanel: () => null }));
 
-function renderNavBar() {
-  return render(
-    <MobileNavBarProvider>
-      <MobileNavBar organizationId={"org_1" as Id<"organizations">} organizationSlug="acme" />
-    </MobileNavBarProvider>
-  );
-}
+const navBar = () => (
+  <MobileNavBarProvider>
+    <MobileNavBar organizationId={"org_1" as Id<"organizations">} organizationSlug="acme" />
+  </MobileNavBarProvider>
+);
+const renderNavBar = () => render(navBar());
 
 const project = (myRole: string) => [{ _id: "project_web", alias: "WEB", myRole }];
 
@@ -56,8 +55,8 @@ describe("MobileNavBar + slot", () => {
     ["a viewer is on task views", "/o/acme/WEB", project("viewer"), null],
     ["a member is in threads", "/o/acme/WEB/threads", project("member"), "New thread"],
     ["a viewer is in threads", "/o/acme/WEB/threads", project("viewer"), null],
-    ["no project resolves and none is creatable", "/o/acme/WEB", [{ _id: "p2", alias: "OPS", myRole: "viewer" }], null],
-    ["no project resolves but another is creatable", "/o/acme/WEB", [{ _id: "p2", alias: "OPS", myRole: "member" }], "Create task"],
+    ["the menu's first project is view-only", "/o/acme/WEB", [{ _id: "p2", alias: "OPS", myRole: "viewer" }], null],
+    ["the menu's first project is creatable", "/o/acme/WEB", [{ _id: "p2", alias: "OPS", myRole: "member" }], "Create task"],
   ])("when %s", (_case, pathname, projects, label) => {
     routeMock.pathname = pathname;
     projectsMock.value = projects;
@@ -78,8 +77,8 @@ describe("MobileNavBar Threads tab", () => {
     ["the projects load", undefined, false],
     ["a member's project resolves", project("member"), true],
     ["a viewer's project resolves", project("viewer"), false],
-    ["no project resolves and none allows threads", [{ _id: "p2", alias: "OPS", myRole: "viewer" }], false],
-    ["no project resolves but another allows threads", [{ _id: "p2", alias: "OPS", myRole: "member" }], true],
+    ["the menu's first project is view-only", [{ _id: "p2", alias: "OPS", myRole: "viewer" }], false],
+    ["the menu's first project allows threads", [{ _id: "p2", alias: "OPS", myRole: "member" }], true],
   ])("when %s", (_case, projects, shown) => {
     projectsMock.value = projects;
 
@@ -87,4 +86,19 @@ describe("MobileNavBar Threads tab", () => {
 
     expect(Boolean(screen.queryByRole("link", { name: "Threads" }))).toBe(shown);
   });
+});
+
+// Creating a List or a project from the menu navigates without a link click.
+test("the menu closes when the page changes behind it, a query-only change included", () => {
+  projectsMock.value = project("member");
+  const { rerender } = renderNavBar();
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  rerender(navBar());
+  expect(screen.getByText("Menu panel")).toBeDefined();
+
+  routeMock.search = "?list=NEW";
+  rerender(navBar());
+  routeMock.search = "";
+  expect(screen.queryByText("Menu panel")).toBeNull();
+  cleanup();
 });

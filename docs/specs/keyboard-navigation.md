@@ -869,10 +869,11 @@ The task details panel on the list and Board views (`useTaskPanelHotkeys`).
 | Sequence | Destination |
 |----------|-------------|
 | G, I | Inbox (opens the notifications panel in the sidebar) |
-| G, W | Watch Tower for the organization |
-| G, T | Threads of the current project, or the last project visited; nothing if there is none |
+| G, W | Watch Tower of the current project; nothing if there is none |
+| G, T | Threads of the current project; nothing if there is none |
 | G, S | Organization settings |
 
+- The current project is [the sidebar's](app-sidebar.md#current-project).
 - The second key must follow within 1.5 seconds. Any other key cancels the
   chord and is handled normally.
 - The chord listener runs in the window capture phase and claims the second

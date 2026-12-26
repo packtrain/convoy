@@ -58,11 +58,13 @@ export type ProjectWithRole = Infer<typeof projectWithRoleValidator>;
  * List's own default-view override (OS-1566). Entry links that omit the `list`
  * param land on that List, so they must resolve its override before falling
  * back to the project default. Absent when the default List inherits.
+ * `defaultList` names that List where the sidebar shows it unpinned.
  */
 export const projectNavRowValidator = v.object({
   hasActiveRepository: v.boolean(),
   ...projectValidator.fields,
   myRole: projectRoleValidator,
+  defaultList: v.optional(v.object({ ref: v.string(), name: v.string(), color: v.optional(v.string()) })),
   defaultListView: v.optional(
     v.object({
       defaultViewMode: projectViewModeValidator,

@@ -1,29 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import { Settings } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { GettingStartedCard } from "@/components/blocks/getting-started";
-import { HelpMenu } from "@/components/blocks/sidebar/help-menu";
+import { NavFooter } from "@/components/blocks/sidebar/nav-footer";
+import { NavLists } from "@/components/blocks/sidebar/nav-lists";
 import { NavMain } from "@/components/blocks/sidebar/nav-main";
-import { NotificationsSubpage } from "@/components/blocks/sidebar/notifications-subpage";
-import { NavProjects } from "@/components/blocks/sidebar/nav-projects";
 import { NavUser } from "@/components/blocks/sidebar/nav-user";
-import { OrganizationSettingsDrawerContent } from "@/components/blocks/organization/settings/organization-settings-drawer-content";
+import { NotificationsSubpage } from "@/components/blocks/sidebar/notifications-subpage";
+import { useCurrentProject } from "@/lib/routing/use-current-project";
 import { MobileDrawerPanel } from "./mobile-drawer-panel";
 
 interface MobileMenuPanelProps {
   organizationId: Id<"organizations">;
   organizationSlug: string;
+  onAddTask: () => void;
   onClose: () => void;
 }
 
+/** The sidebar's navigation in the mobile Menu drawer (docs/specs/mobile-bottom-nav.md). */
 export function MobileMenuPanel({
   organizationId,
   organizationSlug,
+  onAddTask,
   onClose,
 }: MobileMenuPanelProps) {
-  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
+  const { project, projects } = useCurrentProject(organizationId, organizationSlug);
   const [notificationsDrawerOpen, setNotificationsDrawerOpen] = useState(false);
 
   return (
@@ -32,54 +34,31 @@ export function MobileMenuPanel({
         onClose();
       }
     }}>
-      <div className="flex-1 overflow-y-auto overscroll-contain">
-        <NavMain
-          organizationId={organizationId}
-          organizationSlug={organizationSlug}
-          onAddTask={onClose}
-          notificationsActive={notificationsDrawerOpen}
-          onToggleNotifications={() => setNotificationsDrawerOpen((open) => !open)}
-        />
-        <MobileDrawerPanel
-          open={notificationsDrawerOpen}
-          onClose={() => setNotificationsDrawerOpen(false)}
-        >
-          <NotificationsSubpage
-            organizationId={organizationId}
-            onBack={() => setNotificationsDrawerOpen(false)}
-          />
-        </MobileDrawerPanel>
-        <NavProjects
-          organizationId={organizationId}
-          organizationSlug={organizationSlug}
-        />
-      </div>
-      <div className="border-t border-border p-2">
-        <GettingStartedCard compact organizationId={organizationId} organizationSlug={organizationSlug} />
-        <HelpMenu organizationId={organizationId} organizationSlug={organizationSlug} />
-        <div>
-          <button
-            type="button"
-            className="flex w-full cursor-pointer items-center gap-2 rounded-md p-2 text-sm text-sidebar-foreground transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground active:bg-sidebar-accent"
-            onClick={() => setSettingsDrawerOpen(true)}
-            aria-haspopup="dialog"
-          >
-            <Settings className="size-4 text-sidebar-foreground/70" />
-            <span className="flex-1 text-left">Organization settings</span>
-          </button>
-          <MobileDrawerPanel
-            open={settingsDrawerOpen}
-            onClose={() => setSettingsDrawerOpen(false)}
-            compact
-          >
-            <OrganizationSettingsDrawerContent
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+        <NavMain project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
+        <NavLists project={project} organizationSlug={organizationSlug} />
+        {/* At the bottom while the rows fit, after them once they don't. */}
+        <div className="mt-auto px-2 pt-6">
+          <GettingStartedCard compact organizationId={organizationId} organizationSlug={organizationSlug} />
+          {project ? (
+            <NavFooter
+              compact
+              project={project}
               organizationSlug={organizationSlug}
-              onSelect={() => setSettingsDrawerOpen(false)}
+              notificationsActive={notificationsDrawerOpen}
+              onToggleNotifications={() => setNotificationsDrawerOpen((open) => !open)}
             />
-          </MobileDrawerPanel>
+          ) : null}
         </div>
-        <NavUser currentOrgId={organizationId} />
       </div>
+      <div className="p-2">
+        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
+      </div>
+      {project ? (
+        <MobileDrawerPanel open={notificationsDrawerOpen} onClose={() => setNotificationsDrawerOpen(false)}>
+          <NotificationsSubpage project={project} onBack={() => setNotificationsDrawerOpen(false)} />
+        </MobileDrawerPanel>
+      ) : null}
     </div>
   );
 }

@@ -78,7 +78,7 @@ describe("ProjectDialog", () => {
     await submitProjectForm();
 
     await waitFor(() => expect(dialog.close).toHaveBeenCalled());
-    expect(onSuccess).toHaveBeenCalled();
+    expect(onSuccess).toHaveBeenCalledWith(expect.stringMatching(/^[A-Z]+$/));
     expect(showConvexErrorToastMock).not.toHaveBeenCalled();
   });
 });

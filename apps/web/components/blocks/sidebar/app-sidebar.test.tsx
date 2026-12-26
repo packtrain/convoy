@@ -43,11 +43,10 @@ vi.mock("next/navigation", () => ({
 // The settings Back target hook subscribes to org/project queries to resolve
 // the project's default view. These tests don't exercise that path (no
 // remembered project), so undefined results are enough to keep the hook from
-// crashing without a ConvexProvider. The project list only feeds the Add task
-// entry, which needs one project the user can create tasks in.
+// crashing without a ConvexProvider. The sidebar shows the first project.
 // The project settings nav resolves the project and both roles to gate sections.
 const queryResults: Record<string, unknown> = {
-  "projects/core:listByOrganization": [{ _id: "project_abc", alias: "ABC", myRole: "member" }],
+  "projects/core:listByOrganization": [{ _id: "project_abc", organizationId: "org_1", alias: "ABC", myRole: "member" }],
   "organizations/core:getBySlug": { _id: "org_1" },
   "projects/core:getByAlias": { _id: "project_web" },
   "projects/members:getMyRole": "member",
@@ -97,43 +96,19 @@ vi.mock("@/lib/environment/config", () => ({
   }),
 }));
 
-vi.mock("./nav-projects", () => ({
-  NavProjects: ({ iconOnly }: { iconOnly?: boolean }) => (
-    <div data-testid="nav-projects" data-icon-only={iconOnly ? "true" : "false"}>
-      Projects
-    </div>
-  ),
-}));
+vi.mock("./nav-lists", () => ({ NavLists: () => <div>Lists</div> }));
 
 vi.mock("./nav-user", () => ({
-  NavUser: ({ currentOrgId }: { currentOrgId: string }) => (
-    <div>User {currentOrgId}</div>
-  ),
-}));
-
-vi.mock("@/components/blocks/getting-started", () => ({ GettingStartedCard: () => <div>Getting started card</div> }));
-
-vi.mock("./help-menu", () => ({
-  HelpMenu: () => {
+  NavUser: ({ project }: { project?: { alias: string } | null }) => {
     const [open, setOpen] = useState(false);
     return <>
-      <button type="button" onClick={() => setOpen(true)}>Shortcuts</button>
+      <button type="button" onClick={() => setOpen(true)}>Profile menu {project?.alias}</button>
       {open && <div role="dialog" aria-label="Keyboard shortcuts" />}
     </>;
   },
 }));
 
-vi.mock("./workspace-footer-actions", () => ({
-  WorkspaceFooterActions: ({
-    settingsActive,
-  }: {
-    settingsActive?: boolean;
-  }) => (
-    <div>
-      Workspace footer actions {settingsActive ? "settings active" : ""}
-    </div>
-  ),
-}));
+vi.mock("@/components/blocks/getting-started", () => ({ GettingStartedCard: () => <div>Getting started card</div> }));
 
 vi.mock("@/components/blocks/tasks/create-task-dialog", () => ({
   CreateTaskDialog: ({
@@ -148,7 +123,8 @@ vi.mock("@/components/blocks/tasks/create-task-dialog", () => ({
     ) : null,
 }));
 
-vi.mock("@/components/ui/sidebar", () => ({
+vi.mock("@/components/ui/sidebar", async () => ({
+  SidebarContext: (await import("react")).createContext(null),
   Sidebar: ({
     children,
     className,
@@ -174,6 +150,8 @@ vi.mock("@/components/ui/sidebar", () => ({
   SidebarFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarRail: () => <div>Rail</div>,
   SidebarGroup: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SidebarGroupLabel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SidebarMenuBadge: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarGroupContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarMenuItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -312,14 +290,14 @@ describe("AppSidebar", () => {
     setPathname("/o/org/ABC");
     openNotifications();
     await click(screen.getByRole("link", { name: "Watch Tower" }));
-    expect(routerPushMock).toHaveBeenCalledExactlyOnceWith("/o/org/watch-tower", { scroll: false });
+    expect(routerPushMock).toHaveBeenCalledExactlyOnceWith("/o/org/ABC/watch-tower", { scroll: false });
     expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
   });
 
   test("keeps the dialog opened by a rail action when dismissing", async () => {
     setPathname("/o/org/ABC");
     openNotifications();
-    await click(screen.getByRole("button", { name: "Shortcuts" }));
+    await click(screen.getByRole("button", { name: /Profile menu/ }));
     expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeDefined();
   });
@@ -369,7 +347,7 @@ describe("AppSidebar", () => {
     expect(container.contains(filter)).toBe(false);
     await click(filter);
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeDefined();
-    expect(usePaginatedQueryMock.mock.lastCall?.[1]).toEqual({ organizationId: "org_1", unreadOnly: false, renders: [...NOTIFICATION_TYPES] });
+    expect(usePaginatedQueryMock.mock.lastCall?.[1]).toEqual({ organizationId: "org_1", projectId: "project_abc", unreadOnly: false, renders: [...NOTIFICATION_TYPES] });
 
     fireEvent.keyDown(screen.getByRole("button", { name: "Notification settings" }), { key: "ArrowDown" });
     const setting = screen.getAllByRole("menuitemcheckbox")[0];
@@ -438,7 +416,6 @@ describe("AppSidebar", () => {
     expect(screen.getByTestId("app-sidebar-shell").dataset.forceExpanded).toBe(
       "true"
     );
-    expect(screen.getByTestId("nav-projects").dataset.iconOnly).toBe("true");
     expect(screen.getByRole("heading", { name: "Settings" })).toBeDefined();
     expect(
       screen.getByRole("link", { name: "Back from Settings" }).getAttribute("href")
@@ -469,7 +446,6 @@ describe("AppSidebar", () => {
       expect(screen.queryByRole("button", { name: label })).toBeNull();
       expect(screen.queryByRole("link", { name: label })).toBeNull();
     }
-    expect(screen.getByText(/settings active/)).toBeDefined();
   });
 
   test("renders project settings sub-sidebar from project settings routes", () => {
@@ -687,7 +663,7 @@ describe("AppSidebar", () => {
     });
 
     test.each([
-      ["w", "/o/org/watch-tower"],
+      ["w", "/o/org/ABC/watch-tower"],
       ["s", "/o/org/settings/general"],
       ["t", "/o/org/ABC/threads"],
     ])("G then %s goes to %s", (key, pathname) => {
@@ -700,15 +676,13 @@ describe("AppSidebar", () => {
       expect(routerPushMock).toHaveBeenCalledExactlyOnceWith(pathname, { scroll: false });
     });
 
-    test("G then T outside a project opens the last project's threads, or does nothing", () => {
-      setPathname("/o/org/watch-tower");
+    test("outside a project, G then W and T open the sidebar's project", () => {
+      setPathname("/o/org/settings/general");
       renderSidebar();
       chord("t");
-      expect(routerPushMock).not.toHaveBeenCalled();
-
-      window.localStorage.setItem("convoy.last-project:org", "WEB");
-      chord("t");
-      expect(routerPushMock).toHaveBeenCalledExactlyOnceWith("/o/org/WEB/threads", { scroll: false });
+      expect(routerPushMock).toHaveBeenLastCalledWith("/o/org/ABC/threads", { scroll: false });
+      chord("w");
+      expect(routerPushMock).toHaveBeenLastCalledWith("/o/org/ABC/watch-tower", { scroll: false });
     });
   });
 

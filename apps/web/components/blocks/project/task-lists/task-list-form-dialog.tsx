@@ -33,7 +33,10 @@ import {
 } from "@/lib/task-lists/default-view-options";
 import type { TaskListItem } from "./task-list-types";
 
-export type CreatedTaskList = Pick<TaskListItem, "_id" | "name" | "ref" | "color">;
+export type CreatedTaskList = Pick<
+  TaskListItem,
+  "_id" | "name" | "ref" | "color" | "defaultViewMode" | "defaultListGroupBy" | "defaultBoardGroupBy"
+>;
 
 interface TaskListFormDialogProps {
   projectId: Id<"projects">;
@@ -153,6 +156,7 @@ export function TaskListFormDialog({
           name: normalizeSubmittedTaskListName(name),
           ref: normalizeSubmittedTaskListRef(ref),
           color: color ?? undefined,
+          ...defaultViewArgs,
         });
       }
       onOpenChange(false);

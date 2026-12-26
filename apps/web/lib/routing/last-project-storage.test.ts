@@ -18,6 +18,11 @@ describe("last project storage", () => {
     expect(getLastProjectAlias("my-org")).toBe("ABC");
   });
 
+  test("returns the alias as projects store it, whatever the URL's case was", () => {
+    setLastProjectAlias("my-org", "abc");
+    expect(getLastProjectAlias("my-org")).toBe("ABC");
+  });
+
   test("scopes storage per org", () => {
     setLastProjectAlias("org-a", "PROJ1");
     setLastProjectAlias("org-b", "PROJ2");

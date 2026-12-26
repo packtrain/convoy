@@ -25,6 +25,8 @@ interface MobileSheetProps {
    * pinned header/footer inside the sheet (e.g. the List picker's search row).
    */
   body?: "scroll" | "fill";
+  /** Runs once the sheet is gone and focus is free to move. */
+  onCloseAutoFocus?: (event: Event) => void;
   children: ReactNode;
 }
 
@@ -41,6 +43,7 @@ export function MobileSheet({
   description,
   nested,
   body = "scroll",
+  onCloseAutoFocus,
   children,
 }: MobileSheetProps) {
   return (
@@ -53,7 +56,7 @@ export function MobileSheet({
         }
       }}
     >
-      <DrawerContent className="max-h-[85dvh] data-[vaul-drawer-direction=bottom]:max-h-[85dvh]">
+      <DrawerContent onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] data-[vaul-drawer-direction=bottom]:max-h-[85dvh]">
         <DrawerHeader className="sr-only">
           <DrawerTitle>{title}</DrawerTitle>
           <DrawerDescription>{description}</DrawerDescription>

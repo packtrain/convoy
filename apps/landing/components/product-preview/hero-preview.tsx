@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Plus, MoreHorizontal, Bug, Layers3, Sparkles, SquareCheckBig, PanelLeft, PanelRight, Wrench, FileText } from "lucide-react";
 import { ProjectOrganizationPreview, projectLists } from "./project-organization";
-import { WatchTowerPreview, watchThreads } from "./watch-tower";
+import { WatchTowerPreview, projectThreads } from "./watch-tower";
 import { TaskSidebar } from "./task-sidebar";
 import { PreviewComposer } from "./preview-composer";
 import { WorkspaceNavigation, ThreadNavigation, threadRows } from "./preview-navigation";
@@ -67,9 +67,7 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [mobileThreadsOpen, setMobileThreadsOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string>(threads[0].id);
-  const selectedWatchThread = watchThreads.find((thread) => thread.id === selectedId);
-  const project = selectedWatchThread?.project ?? "Northstar";
-  const visibleRows = project === "Northstar" ? threadRows : watchThreads.filter((thread) => thread.project === project).map((thread) => ({ ...thread, group: "Active" as const, unread: true }));
+  const selectedWatchThread = projectThreads.find((thread) => thread.id === selectedId);
   const selectedRow = threadRows.find((thread) => thread.id === selectedId) ?? projectTasks.find((task) => task.id === selectedId) ?? threadRows[0];
   const body = selectedWatchThread ?? threads.find((thread) => thread.id === selectedId);
   const selected = body ?? {
@@ -82,14 +80,14 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
   };
 
   return (
-    <><nav {...holdHandlers} className={styles.compactNavigation} aria-label="Preview navigation"><button type="button" aria-pressed={destination === "threads"} onClick={() => setDestination("threads")}>Threads preview</button><button type="button" aria-pressed={destination === "watch-tower"} onClick={() => setDestination("watch-tower")}>Watch Tower preview</button><button type="button" aria-pressed={destination === "project"} onClick={() => setDestination("project")}>Project preview</button></nav><section {...holdHandlers} className={`${styles.preview} ${destination !== "threads" ? styles.watchTower : sidebarOpen && project === "Northstar" ? styles.withDetails : ""} ${mobileSidebarOpen ? styles.mobileDetailsOpen : ""}`} aria-label="Convoy interactive product preview">
-      <WorkspaceNavigation selectedList={selectedList} onSelectList={(name) => { setSelectedList(name); setProjectTask(undefined); setDestination("project"); }} className={styles.sidebar} destination={destination} onNavigate={(next) => { setDestination(next); if (next === "threads" && project !== "Northstar") setSelectedId(threads[0].id); }} />
+    <><nav {...holdHandlers} className={styles.compactNavigation} aria-label="Preview navigation"><button type="button" aria-pressed={destination === "threads"} onClick={() => setDestination("threads")}>Threads preview</button><button type="button" aria-pressed={destination === "watch-tower"} onClick={() => setDestination("watch-tower")}>Watch Tower preview</button><button type="button" aria-pressed={destination === "project"} onClick={() => setDestination("project")}>Project preview</button></nav><section {...holdHandlers} className={`${styles.preview} ${destination !== "threads" ? styles.watchTower : sidebarOpen ? styles.withDetails : ""} ${mobileSidebarOpen ? styles.mobileDetailsOpen : ""}`} aria-label="Convoy interactive product preview">
+      <WorkspaceNavigation selectedList={selectedList} onSelectList={(name) => { setSelectedList(name); setProjectTask(undefined); setDestination("project"); }} className={styles.sidebar} destination={destination} onNavigate={setDestination} />
       {destination === "project" ? <ProjectOrganizationPreview key={`${selectedList}:${projectTask}`} listName={selectedList} initialMode={projectMode} initialTaskId={projectTask} onModeChange={setProjectMode} compact phoneCrop onOpenRun={(id) => { setSelectedId(id); setDestination("threads"); }} /> : destination === "watch-tower" ? <WatchTowerPreview mode={watchMode} onModeChange={setWatchMode} onOpen={(id) => { setSelectedId(id); setDestination("threads"); }} /> : <>
-      <ThreadNavigation className={`${styles.threadList} ${mobileThreadsOpen ? styles.mobileThreadsOpen : ""}`} selectedId={selectedId} onSelect={(id) => { setSelectedId(id); setMobileThreadsOpen(false); }} project={project} rows={visibleRows} onOpenProject={phone && project === "Northstar" ? () => { setMobileThreadsOpen(false); setDestination("project"); } : undefined} />
+      <ThreadNavigation className={`${styles.threadList} ${mobileThreadsOpen ? styles.mobileThreadsOpen : ""}`} selectedId={selectedId} onSelect={(id) => { setSelectedId(id); setMobileThreadsOpen(false); }} onOpenProject={phone ? () => { setMobileThreadsOpen(false); setDestination("project"); } : undefined} />
       {mobileThreadsOpen && <button type="button" className={styles.scrim} aria-label="Close threads" onClick={() => setMobileThreadsOpen(false)} />}
 
       <div className={styles.conversation}>
-        <header className={styles.threadHeader}><button type="button" className={`${styles.sidebarToggle} ${styles.threadsToggle}`} aria-label="Show threads" aria-expanded={mobileThreadsOpen} onClick={() => setMobileThreadsOpen(true)}><PanelLeft /></button><TaskIcon type={selected.type} /><span className={styles.reference}>{selected.id}</span><h2>{selected.title}</h2><Plus className={styles.headerPlus} /><span className={styles.headerDone}>Mark as done</span><MoreHorizontal />{project === "Northstar" && <button type="button" ref={sidebarToggleRef} className={styles.sidebarToggle} aria-label="Toggle task details" onClick={() => { if (window.matchMedia("(max-width: 1100px)").matches) { setMobileSidebarOpen((open) => !open); } else { setSidebarOpen((open) => !open); } }}><PanelRight /></button>}</header>
+        <header className={styles.threadHeader}><button type="button" className={`${styles.sidebarToggle} ${styles.threadsToggle}`} aria-label="Show threads" aria-expanded={mobileThreadsOpen} onClick={() => setMobileThreadsOpen(true)}><PanelLeft /></button><TaskIcon type={selected.type} /><span className={styles.reference}>{selected.id}</span><h2>{selected.title}</h2><Plus className={styles.headerPlus} /><span className={styles.headerDone}>Mark as done</span><MoreHorizontal /><button type="button" ref={sidebarToggleRef} className={styles.sidebarToggle} aria-label="Toggle task details" onClick={() => { if (window.matchMedia("(max-width: 1100px)").matches) { setMobileSidebarOpen((open) => !open); } else { setSidebarOpen((open) => !open); } }}><PanelRight /></button></header>
         <div className={styles.transcript} key={selected.id}>
           <div className={styles.messageWidth}>
             <div className={styles.userMessage}>{selected.prompt}</div>
@@ -108,9 +106,9 @@ export function HeroPreview({ autoPlay = false }: { autoPlay?: boolean }) {
         </div>
         <PreviewComposer />
       </div>
-      {project === "Northstar" && <div className={styles.detailsPane}>
+      <div className={styles.detailsPane}>
         <TaskSidebar thread={selected} onClose={() => { setSidebarOpen(false); setMobileSidebarOpen(false); sidebarToggleRef.current?.focus(); }} />
-      </div>}
+      </div>
       </>}
     </section></>
   );

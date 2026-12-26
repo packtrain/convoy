@@ -69,7 +69,7 @@ export function deriveProjectSettingsSidebarState(
 
   const section = segments[4];
   return {
-    projectAlias: segments[2],
+    projectAlias: segments[2].toUpperCase(),
     section: isProjectSettingsSection(section) ? section : null,
   };
 }

@@ -5,12 +5,12 @@ import Image from "next/image"
 import { X } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel";
 
+import { NavFooter } from "./nav-footer"
+import { NavLists } from "./nav-lists"
 import { NavMain } from "./nav-main"
-import { NavProjects } from "./nav-projects"
 import { NavUser } from "./nav-user"
-import { HelpMenu } from "./help-menu"
+import { NavItemsSkeleton } from "./nav-section"
 import { SidebarBrand } from "./sidebar-brand"
-import { WorkspaceFooterActions } from "./workspace-footer-actions"
 import { SidebarSplitLayout, SidebarSubpage } from "./sidebar-subpage"
 import { NotificationsSubpage } from "./notifications-subpage"
 import { useGoToHotkeys } from "./use-go-to-hotkeys"
@@ -19,12 +19,12 @@ import {
   deriveProjectSettingsSidebarState,
 } from "./app-sidebar-route-state"
 import { GettingStartedCard } from "@/components/blocks/getting-started"
-import { useCreateTaskDialog } from "@/components/blocks/tasks/create-task-dialog-context";
+import { useCreateTaskDialog, type CreateTaskTarget } from "@/components/blocks/tasks/create-task-dialog-context";
 import { getOrganizationSettingsNavItems } from "@/components/blocks/organization/settings/organization-settings-navigation"
 import { getProjectSettingsNavItems } from "@/components/blocks/project/settings/project-settings-navigation"
 import { useProjectSettingsAccess } from "@/components/blocks/project/settings/use-project-settings-access"
-import { appRoute, useNavigation, useNavigationLocation, useRouteParams, type OrganizationSettingsSection, type ProjectSettingsSection } from "@/lib/navigation"
-import { getLastProjectAlias } from "@/lib/routing/last-project-storage"
+import { appRoute, useNavigation, useNavigationLocation, type OrganizationSettingsSection, type ProjectSettingsSection } from "@/lib/navigation"
+import { useCurrentProject, type NavProject } from "@/lib/routing/use-current-project"
 import { useDevSettings } from "@/lib/dev-mode/use-dev-mode"
 import { useOrganizationBackTarget } from "@/lib/routing/use-organization-back-target"
 import { cn } from "@/lib/utils"
@@ -62,14 +62,14 @@ export const AppSidebar = React.memo(function AppSidebar({
   // over any page and closing it leaves the main content untouched.
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
   const navigation = useNavigation();
-  const { projectAlias } = useRouteParams<{ projectAlias?: string }>();
+  const { project, projects } = useCurrentProject(organizationId, organizationSlug);
   useGoToHotkeys({
     inbox: () => setNotificationsOpen(true),
-    watchTower: () => navigation.push(appRoute.watchTower(organizationSlug)),
+    watchTower: () => {
+      if (project) navigation.push(appRoute.projectWatchTower(organizationSlug, project.alias));
+    },
     threads: () => {
-      // Threads are per project: the current one, else the last one visited.
-      const alias = projectAlias ?? getLastProjectAlias(organizationSlug);
-      if (alias) navigation.push(appRoute.projectThreads(organizationSlug, alias));
+      if (project) navigation.push(appRoute.projectThreads(organizationSlug, project.alias));
     },
     settings: () => navigation.push(appRoute.organizationSettings(organizationSlug, "general")),
   });
@@ -92,7 +92,7 @@ export const AppSidebar = React.memo(function AppSidebar({
     showSettingsSubpage || showProjectSettingsSubpage;
   // Notifications win over a settings subpage: opening the inbox is an
   // explicit action, and closing it restores whatever the route implies.
-  const showNotificationsSubpage = !isMobile && notificationsOpen;
+  const showNotificationsSubpage = !isMobile && notificationsOpen && Boolean(project);
   const showAnySubpage = showNotificationsSubpage || showAnySettingsSubpage;
 
   React.useEffect(() => {
@@ -161,9 +161,9 @@ export const AppSidebar = React.memo(function AppSidebar({
       }
       {...props}
     >
-      {isMobile && notificationsOpen ? (
+      {isMobile && notificationsOpen && project ? (
         // Mobile has no rail: the inbox takes over the whole sheet.
-        <NotificationsSubpage organizationId={organizationId} onBack={() => setNotificationsOpen(false)} />
+        <NotificationsSubpage project={project} onBack={() => setNotificationsOpen(false)} />
       ) : (
         <SidebarSplitLayout
           split={showAnySubpage}
@@ -171,8 +171,9 @@ export const AppSidebar = React.memo(function AppSidebar({
             <AppSidebarMain
               organizationId={organizationId}
               organizationSlug={organizationSlug}
+              project={project}
+              projects={projects}
               onAddTask={openCreateTaskDialog}
-              settingsActive={showSettingsSubpage}
               notificationsActive={notificationsOpen}
               notificationsBoundaryId={notificationsBoundaryId}
               onToggleNotifications={() => setNotificationsOpen((open) => !open)}
@@ -180,13 +181,13 @@ export const AppSidebar = React.memo(function AppSidebar({
             />
           }
           subpage={
-            showNotificationsSubpage ? (
+            showNotificationsSubpage && project ? (
               <div
                 data-notifications-boundary={notificationsBoundaryId}
                 className="flex min-h-0 flex-1 flex-col"
               >
                 <NotificationsSubpage
-                  organizationId={organizationId}
+                  project={project}
                   onBack={() => setNotificationsOpen(false)}
                   dismissalBoundaryId={notificationsBoundaryId}
                 />
@@ -218,8 +219,9 @@ export const AppSidebar = React.memo(function AppSidebar({
 function AppSidebarMain({
   organizationId,
   organizationSlug,
+  project,
+  projects,
   onAddTask,
-  settingsActive,
   notificationsActive,
   notificationsBoundaryId,
   onToggleNotifications,
@@ -227,8 +229,9 @@ function AppSidebarMain({
 }: {
   organizationId: Id<"organizations">;
   organizationSlug: string;
-  onAddTask: () => void;
-  settingsActive: boolean;
+  project: NavProject | null | undefined;
+  projects: NavProject[] | undefined;
+  onAddTask: (target: CreateTaskTarget) => void;
   notificationsActive: boolean;
   notificationsBoundaryId: string;
   onToggleNotifications: () => void;
@@ -239,32 +242,28 @@ function AppSidebarMain({
       <SidebarHeader className="gap-3 py-3.5 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:gap-2 group-data-[collapsible=icon]:px-2">
         {railMode ? <SidebarStaticBrand /> : <SidebarBrand />}
       </SidebarHeader>
-      <SidebarContent>
-        <NavMain
-          organizationId={organizationId}
-          organizationSlug={organizationSlug}
-          onAddTask={onAddTask}
-          notificationsActive={notificationsActive}
-          notificationsBoundaryId={notificationsBoundaryId}
-          onToggleNotifications={onToggleNotifications}
-        />
-        <NavProjects
-          organizationId={organizationId}
-          organizationSlug={organizationSlug}
-          iconOnly={railMode}
-        />
+      {/* The icon rail lists every pinned List, which can be taller than the screen. */}
+      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
+        <NavMain project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
+        <NavLists project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
       </SidebarContent>
       <SidebarFooter>
         <EnvironmentNotice />
         <GettingStartedCard organizationId={organizationId} organizationSlug={organizationSlug} />
-        <div>
-          <HelpMenu organizationId={organizationId} organizationSlug={organizationSlug} />
-          <WorkspaceFooterActions
+        {project ? (
+          <NavFooter
+            project={project}
             organizationSlug={organizationSlug}
-            settingsActive={settingsActive}
+            notificationsActive={notificationsActive}
+            notificationsBoundaryId={notificationsBoundaryId}
+            onToggleNotifications={onToggleNotifications}
           />
-        </div>
-        <NavUser currentOrgId={organizationId} />
+        ) : project === undefined ? (
+          <div>
+            <NavItemsSkeleton count={3} />
+          </div>
+        ) : null}
+        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
       </SidebarFooter>
     </>
   );

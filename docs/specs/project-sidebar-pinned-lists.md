@@ -8,12 +8,12 @@ a List without going through the project's default view.
 - Backend: `apps/web/convex/tasks/lists.ts` (`api.tasks.lists.{pin, unpin,
   pinSystemList, unpinSystemList, listPinnedSystemListKeys,
   listPinnedForOrganization}`).
-- Sidebar: `apps/web/components/blocks/sidebar/nav-projects.tsx`
+- Sidebar: `apps/web/components/blocks/sidebar/nav-lists.tsx`
 - Pin actions UI: `apps/web/components/blocks/project/task-lists/task-list-row.tsx`
   via `task-list-management.tsx`
 - Related specs: [task-lists.md](task-lists.md),
   [permissions-system.md](permissions-system.md),
-  [project-sidebar-actions.md](project-sidebar-actions.md)
+  [app-sidebar.md](app-sidebar.md)
 
 ## Storage Model
 
@@ -26,8 +26,8 @@ a List without going through the project's default view.
   bounded by the system-List catalog, so storing it on the project doc is safe.
 - Pins are per project, not per user: pinned Lists render the same for every
   project member.
-- Pin order: system Lists (Backlog) always render at the **top** of the group,
-  in their own chronological pin order, followed by persisted pins in
+- Pin order from the server: system Lists (Backlog) first, in their own
+  chronological pin order, followed by persisted pins in
   shared List order (`taskLists.rank` ascending, pre-sorted by the
   `by_project_and_isPinned_and_rank` index). Pinning records `pinnedAt` for
   audit/history, but persisted pin display order follows the List rank set in
@@ -64,87 +64,53 @@ a List without going through the project's default view.
 
 ## Sidebar Behavior
 
+- The sidebar shows the pinned Lists of the
+  [current project](app-sidebar.md#current-project) in a **Lists** group. The
+  default List comes first, then the server's order.
+- When the default List isn't pinned, it still leads the group under its own
+  name and color, so every project has a way to its tasks. Projects created
+  before OS-2191 have no pins. The row has no `+` or `...`. A project without
+  a default List shows a **Tasks** row instead.
 - The sidebar subscribes once per organization via
   `api.tasks.lists.listPinnedForOrganization`, which returns pinned Lists grouped by
   project, only for projects the caller can view, and only for projects with at
-  least one pinned List. Each entry is a discriminated union (`kind`): persisted
-  Lists carry the full public List shape (`kind: "list"`); system Lists carry a
-  thin `{ kind: "system", key, ref, name }` shape (`pinnedSidebarListValidator`).
-- A pinned system List (Backlog) renders a slimmed sub-item: it navigates and
-  exposes only a direct Unpin button — no `...` actions menu (Backlog has no
-  edit/default/archive/delete). It still accepts task drops, moving tasks to the
-  Backlog via `listRef: "BACKLOG"` (`tasks.moveToList` resolves the ref).
-- Pinned Lists render as sub-items (`SidebarMenuSub`) under their project row.
-- Every project's first sub-item is **Threads** (OS-1957), linking to
-  `/o/{org}/{alias}/threads`. It replaced the Threads button in the project
-  header. It is active on any threads route of its project and uses the same
-  left-rule active style as pinned Lists. It is not a drop target. Because
-  every project now has a sub-item, every project row gets the expand/collapse
-  button and the icon-collapsed dropdown, with Threads as the first entry.
-  The pinned-List actions (permission query, drop targets) mount only for
-  projects that have pins.
-- **Pull Requests** follows Watch Tower in both layouts (OS-2178), with a
-  pull request icon (GitHub is only one possible source),
-  linking to `/o/{org}/{alias}/pull-requests` through
-  `appRoute.projectPullRequests`. It appears for all members, including viewers,
-  only while the project has at least one active GitHub repository link.
-  Disconnecting the last repository hides the item even while Convoy retains
-  its data for [reconnection](github-integration.md). The item is active on
-  that route and is not a drop target. Artifacts remains available to everyone.
-- Every project exposes a project-row expand/collapse button. On
-  desktop hover or focus, the button appears in the project icon slot in place
-  of the `#` icon; it shows `ChevronDown` when the Lists are expanded and
-  `ChevronRight` when collapsed. The control uses row-specific accessible labels
-  such as `Collapse lists for Alpha` / `Expand lists for Alpha` and reports its
-  state with `aria-expanded`.
-- In icon-collapsed sidebar mode, the project-row pinned-Lists affordance is a
-  click trigger in the icon slot, not a hover-only control. Clicking it opens a
-  dropdown of the project's pinned Lists, and each item navigates to the
-  project's list view with `?list={ref}`. The dropdown opens with the project
-  name as a non-interactive label (truncated), then a separator.
-- Project List groups are expanded by default. Collapse state is local to the
-  browser, stored in `localStorage` as collapsed project ids only, and is not
-  synced through the backend. Stored ids of projects that no longer appear in
-  the sidebar are pruned.
-- Each sub-item links to the project's task view with `?list={ref}`, resolving
+  least one pinned List. Switching projects therefore reads nothing. Each entry
+  is a discriminated union (`type`): persisted Lists carry the full public List
+  shape (`type: "list"`); system Lists carry a thin
+  `{ type: "system", key, ref, name }` shape (`pinnedSidebarListValidator`).
+- Each row links to the project's task view with `?list={ref}`, resolving
   that List's own default view when it has one and falling back to the project
   default (built with `projectEntryTarget`). A pinned List whose default is
-  Board links to the kanban route with its grouping. Pinned system Lists
-  (Backlog) have no List row and always inherit the project default.
-- The pinned-List memo comparator must compare `defaultViewMode` and
-  `defaultBoardGroupBy`, or a changed override leaves a stale href behind.
-- The project row itself links to the project's default List (no `list` param),
-  so it resolves that List's override as well, carried on the project row as
-  `defaultListView` by `api.projects.core.listByOrganization`. Its memo
-  comparator compares that override for the same reason.
-- A sub-item is active when its project is the active project, the active
-  section is a task view that supports List selection (Table or Board), and the
-  `list` query param matches its ref. The pinned default List is also active
-  while the project's default view is on screen (no `list` param) — e.g. right
-  after clicking the project row.
-- Active pinned List sub-items use a left-side rule, full-row hit area, and
-  semibold label text without an active background fill. Project rows keep the
-  filled sidebar active background treatment.
-- Pinned Lists render with vertical breathing room below their project row.
-- Hovering or focusing a pinned List sub-item must not put the parent project
-  row into hover state or reveal the parent project's `...` action.
-- While the pinned query is loading, project rows render without sub-items;
-  pinned Lists must not block or delay project rendering.
-- Each sub-item exposes hover-revealed inline actions: a direct pin-state
-  button immediately before the `...` actions menu. The menu keeps the same
-  items and rules as List management rows (Edit, Set as default, Pin/Unpin,
-  Archive, Delete). One canonical implementation is shared between both
-  surfaces: `TaskListActionsMenu` (menu items), `TaskListPinButton` /
-  `getTaskListPinAction` (direct pin state), and `useTaskListActions`
-  (handlers + edit/confirm dialogs) under
-  `components/blocks/project/task-lists/`.
+  Board links to the kanban route with its grouping. Backlog has no List row
+  and always inherits the project default.
+- The unpinned default row has no `list` param and resolves that List's own view,
+  carried on the project row as `defaultListView` by
+  `api.projects.core.listByOrganization`. The same row's `defaultList`
+  carries that List's `ref`, `name` and `color`.
+- A row is current when a task view (Table or Board) of the project is on
+  screen and the `list` param matches its ref. The default List's row, pinned or
+  not, is also current without a `list` param.
+- The group's `+` (`list:manage`) opens the create List dialog. The new List
+  opens right away in the view it was given, because a member who can't pin would not see it in the
+  sidebar.
+- Hovering or focusing a row shows its actions:
+  - `+` adds a task to that List (`task:create`).
+    The mobile menu leaves it out, since the bottom nav bar has a create button.
+  - `...` has the same items and rules as List management rows (Edit, Set as
+    default, Pin/Unpin, Archive, Delete), from the shared `TaskListActionsMenu`
+    and `useTaskListActions` under `components/blocks/project/task-lists/`. On a
+    phone it is always visible.
+  - Backlog has an Unpin button instead of `...`, because it has nothing else
+    to edit.
+- While the pinned query loads, a placeholder label and two placeholder rows
+  hold the group's place.
 
 ## Drag & Drop Tasks onto Sidebar Lists (OS-979)
 
 - Tasks dragged from the task table (single or multi-selection) can be dropped
   onto sidebar targets:
-  - a pinned List sub-item — moves the dragged tasks to that List;
-  - the project row — moves them to the project's default List (skipped when
+  - a pinned List: moves the dragged tasks to that List;
+  - the unpinned default row: moves them to the project's default List (skipped when
     the project has no `defaultListId`).
 - Targets accept only drags carrying tasks of their own project (gated via the
   project-scoped drag MIME type, see
@@ -152,9 +118,8 @@ a List without going through the project's default view.
   drops are therefore impossible; the backend additionally rejects target
   Lists outside the tasks' project.
 - The currently viewed List is not a drop target (dragged tasks always come
-  from it): the highlighted pinned List rejects drops, and so does the pinned
-  default List / the project row while the project's default view (or the
-  pinned default List) is on screen.
+  from it): the highlighted row rejects drops. Moving a task into its own List
+  would still clear its section and parent.
 - The hovered target highlights (`bg-sidebar-accent` + ring) while a matching
   drag is over it; non-matching drags produce no highlight and no drop.
 - Drops call the existing `tasks.moveToList` mutation with the dragged root
@@ -174,9 +139,8 @@ a List without going through the project's default view.
 
 - Entry points: a hover-revealed direct button immediately to the left of the
   List row `...` menu in List management (settings dialog and the header List
-  picker), the same direct button on sidebar pinned List sub-items, the
-  explicit-save checkbox in the persisted List create/edit dialog, and the
-  existing `...` menu item after `Set as default`.
+  picker), the explicit-save checkbox in the persisted List create/edit dialog,
+  and the `...` menu item after `Set as default`, in the sidebar too.
 - Labels/icons: `Pin to sidebar` (`Pin`) when unpinned, `Unpin from sidebar`
   (`PinOff`) when pinned. The direct button uses row-specific accessible names
   such as `Pin Sprint 1 to sidebar` and `Unpin Sprint 1 from sidebar`.
@@ -198,9 +162,9 @@ a List without going through the project's default view.
 - Project-admin can pin/unpin; member, viewer, and an org owner/admin with no
   project row never see the menu items, and direct mutation calls are rejected
   for them.
-- Pinned List appears under the project in the sidebar for every member.
+- Pinned List appears in the sidebar for every member of the project.
 - Clicking a pinned List navigates to the project list view with `?list=REF`
-  and the sub-item highlights.
+  and the row highlights.
 - Archiving or deleting a pinned List removes it from the sidebar; unarchiving
   leaves it unpinned.
 - The 11th pin attempt is rejected with a clear error.

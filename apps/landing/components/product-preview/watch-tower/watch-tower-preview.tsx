@@ -3,11 +3,11 @@
 import { useRef, useState } from "react";
 import { Bug, Check, Circle, CircleAlert, GitBranch, LayoutGrid, List, ListFilter, LoaderCircle, Layers3, Sparkles, SquareCheckBig } from "lucide-react";
 import { RuntimeIcon } from "../runtime-icons";
-import { sections, watchThreads } from "./fixtures";
+import { projectThreads, sections, watchThreads } from "./fixtures";
 import styles from "./watch-tower-preview.module.css";
 
 type Mode = "list" | "board";
-type Thread = typeof watchThreads[number];
+type Thread = typeof watchThreads[number] | typeof projectThreads[number];
 const taskIcons = { bug: Bug, task: SquareCheckBig, epic: Layers3, feature: Sparkles };
 const taskColors = { bug: "#ef4444", task: "#64748b", epic: "#8b5cf6", feature: "#22c55e" };
 
@@ -28,6 +28,8 @@ export function WatchTowerPreview({ crop = false, mode: controlledMode, onModeCh
   const [hidden, setHidden] = useState<string[]>([]);
   const menu = useRef<HTMLDetailsElement>(null);
   const mode = controlledMode ?? localMode;
+  // The homepage crop has no sidebar and spans the organization; the hero shows its one project.
+  const threads: readonly Thread[] = crop ? watchThreads : projectThreads;
   const visible = sections.filter((section) => !hidden.includes(section.id) && (!crop || !["running", "done"].includes(section.id)));
   function selectMode(next: Mode) { setLocalMode(next); onModeChange?.(next); if (menu.current) { menu.current.open = false; menu.current.querySelector("summary")?.focus(); } }
   const settings = <details className={styles.settings} ref={menu} onKeyDown={(event) => { if (event.key === "Escape" && menu.current) { menu.current.open = false; menu.current.querySelector("summary")?.focus(); } }}>
@@ -57,7 +59,7 @@ export function WatchTowerPreview({ crop = false, mode: controlledMode, onModeCh
         <header>{mode === "board" && <svg aria-hidden="true" viewBox="0 0 8 8" className={`${styles.columnDot} ${styles[section.id]}`}><circle cx="4" cy="4" r="4" /></svg>}<h3>{section.title}</h3>{mode === "list" && <span>{section.description}</span>}</header>
         <div className={mode === "list" ? styles.table : styles.cards}>
           {mode === "list" && <div className={styles.tableHeader}><span>Thread</span><span>Status</span><span>Changes</span><span>Updated</span></div>}
-          {watchThreads.filter((thread) => thread.status === section.id).map(row)}
+          {threads.filter((thread) => thread.status === section.id).map(row)}
         </div>
       </section>)}
       {visible.length === 0 && <p className={styles.empty}>Nothing to watch yet</p>}

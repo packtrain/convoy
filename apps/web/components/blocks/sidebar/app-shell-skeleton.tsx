@@ -4,13 +4,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
   SidebarHeader,
   SidebarInset,
   SidebarProvider,
 } from "@/components/ui/sidebar";
-import { NavItemsSkeleton } from "./nav-section";
+import { NavItemsSkeleton, NavListsSkeleton } from "./nav-section";
 
-/** Org layout placeholder: the sidebar's brand and nav rows beside an empty inset. */
+/** Org layout placeholder: the sidebar's brand, nav, List and footer rows beside an empty inset. */
 export function AppShellSkeleton() {
   return (
     <SidebarProvider aria-label="Loading workspace">
@@ -20,10 +22,21 @@ export function AppShellSkeleton() {
             <Skeleton className="h-4.5 w-24 rounded-sm" />
           </div>
         </SidebarHeader>
-        <SidebarContent className="gap-6 py-2">
-          <NavItemsSkeleton count={4} />
-          <NavItemsSkeleton count={3} />
+        <SidebarContent>
+          <SidebarGroup>
+            <NavItemsSkeleton count={4} />
+          </SidebarGroup>
+          <NavListsSkeleton />
         </SidebarContent>
+        <SidebarFooter>
+          <div>
+            <NavItemsSkeleton count={4} />
+          </div>
+          <div className="flex h-12 items-center gap-2 px-2">
+            <Skeleton className="size-8 shrink-0 rounded-full" />
+            <Skeleton className="h-4 w-28 rounded-sm group-data-[collapsible=icon]:hidden" />
+          </div>
+        </SidebarFooter>
       </Sidebar>
       <SidebarInset />
     </SidebarProvider>

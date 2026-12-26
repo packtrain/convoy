@@ -27,14 +27,18 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
      the user cannot create that object
      ([read-only-viewer-ux.md](read-only-viewer-ux.md#task-create-affordances-slice-3-os-1539)).
   4. **Search** (`Search`) — opens the task search sheet (task-only for v1).
-  5. **Menu** (`Menu`) — opens the app menu panel (nav, projects,
-     notifications, the Getting started row, organization settings,
-     [Help & resources](getting-started.md#help--resources), user).
-- Outside a project (org settings, watch-tower, org root), the Tasks/Threads
-  targets resolve through the remembered last project
-  (`lib/routing/last-project-storage.ts`), falling back to the org root when
-  none resolves. Search uses that project too; the create-task drawer keeps
-  its own project selector.
+  5. **Menu** (`Menu`) — opens the app menu panel, with the desktop sidebar's
+     [rows](app-sidebar.md#project-navigation), the Getting started row and the
+     [profile menu](app-sidebar.md#profile-menu), which opens as a `MobileSheet`
+     over it. Add task opens the create-task drawer. The menu closes whenever
+     the page changes, a query-only change included. Getting started and the
+     sidebar's footer rows sit at the bottom while everything fits, and scroll
+     after the Lists when it doesn't, with space above them and no divider. The
+     profile button stays in place. Automations and Invite members have no row
+     here. Both pages open from Settings, which is highlighted on either one.
+- Outside a project (org settings, org root), the slots use the sidebar's
+  [current project](app-sidebar.md#current-project), falling back to the org
+  root without one. The create-task drawer keeps its own project selector.
 - The bar renders on **all** organization routes, including settings
   subroutes, usage, artifacts, and watch-tower.
 
@@ -67,7 +71,7 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
   `nested`. The thread group strip's overflow uses it too when collapsed
   (OS-1670, docs/specs/thread-groups.md).
 - The older `MobileDrawerPanel` still backs the global nav-bar panels (menu,
-  search, create task) and the user menu; those are not migrated yet.
+  search, create task); those are not migrated yet.
 - The create-task drawer's type + title row reuses the desktop create dialog's
   shared layout (`lib/tasks/create-title-row.ts`): top-aligned row with the
   type trigger centered on the title's first line, so it stays put when a long

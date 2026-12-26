@@ -435,7 +435,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
         {showPreview && (
           <Suspense fallback={null}>
             {welcome ? (
-              <ProjectPreview organization={organizationName} project={name} prefix={prefix || "…"} />
+              <ProjectPreview project={name} prefix={prefix || "…"} />
             ) : (
               <SetupPreview
                 organization={organizationName}

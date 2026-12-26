@@ -91,9 +91,7 @@ export default function OrganizationLayout({
             <AppSidebar organizationId={org._id} organizationSlug={organizationSlug} />
             <GlobalTaskQuickOpen organizationId={org._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
             <QuickThreadDialog organizationId={org._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
-            {/* Keyed by org: a switch remounts the toaster so its cursor
-                re-snaps to that org's watermark. */}
-            <NotificationToasts key={org._id} />
+            <NotificationToasts />
             <SidebarInset>{children}</SidebarInset>
             {/* Global mobile bottom nav bar — fixed slots on every page. */}
             <MobileNavBar organizationId={org._id} organizationSlug={organizationSlug} />

@@ -1033,8 +1033,8 @@ Name the external wiring before implementation:
   `settings/integrations/github/page.tsx` mounts it with `provider="github"`.
 - The project PR route mounts `PullRequestsPage`; the existing sidebar
   navigation adds a "Pull Requests" item with a pull request icon (GitHub is
-  only one possible source) right after the project's Watch Tower item,
-  using the route helper. The [sidebar](project-sidebar-pinned-lists.md)
+  only one possible source) in the Developer group,
+  using the route helper. The [sidebar](app-sidebar.md#project-navigation)
   uses the project navigation row's `hasActiveRepository` flag to hide the
   item when no repository is connected. This only changes navigation, so
   direct links and CLI commands stay the same.
@@ -1171,8 +1171,7 @@ disconnected, "Pull requests are hidden. They'll be deleted on <date> unless
 you reconnect." Settings shows
 the active links and the 30 most recently disconnected ones. With nothing
 connected the card reads No repository connected, with Connect GitHub for
-admins. The project's sidebar ··· menu links to Integrations for whoever can
-manage it.
+admins.
 
 1. **Connect GitHub** (`integrations.github.setup.beginSetup`, project admins only)
    stores a setup with a hashed random state and sends the browser to

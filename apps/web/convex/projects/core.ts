@@ -158,7 +158,11 @@ export const listByOrganization = query({
           project.defaultListId ? getTaskListById(ctx, project.defaultListId) : null,
           listActiveRepositoryLinksForProject(ctx, project._id, 1),
         ]);
-        const row = { ...project, hasActiveRepository: links.length > 0 };
+        const row = {
+          ...project,
+          hasActiveRepository: links.length > 0,
+          defaultList: defaultList ? { ref: defaultList.ref, name: defaultList.name, color: defaultList.color } : undefined,
+        };
         if (!defaultList?.defaultViewMode) {
           return row;
         }

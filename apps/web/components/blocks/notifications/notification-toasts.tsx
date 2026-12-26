@@ -7,12 +7,14 @@ import { useQuery } from "convex/react";
 import { toast } from "sonner";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import { appRoute, useNavigation, useNavigationLocation } from "@/lib/navigation";
 import { CLI_TYPE_MAP, isCliType, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import { isEditableHotkeyTarget } from "@/lib/browser/hotkeys";
 import { claimNotificationDelivery } from "@/lib/notifications/delivery-storage";
 import { playNotificationSound } from "@/lib/notifications/sound";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
+import { useCurrentProject } from "@/lib/routing/use-current-project";
 import { assertNever } from "@/lib/type-guards";
 
 type ToastFeedItem = FunctionReturnType<typeof api.notifications.core.recent>["items"][number];
@@ -177,13 +179,18 @@ export function freshToastItems<T extends { read: boolean; readAt?: number; _cre
 /**
  * Toast notification channel (docs/specs/notifications.md): renders nothing, watches the
  * reactive `recent` feed and fires a sonner toast per notification created after mount.
- * Rows present at mount are inbox backlog; unviewable rows are skipped. The org shell
- * keys this by org id, so a switch remounts it and the cursor re-snaps to the new
- * watermark instead of toasting that org's backlog.
+ * Rows present at mount are inbox backlog; unviewable rows are skipped. Keyed by the
+ * current project, so a switch remounts it and the cursor re-snaps to the new
+ * watermark instead of toasting that project's backlog.
  */
 export function NotificationToasts() {
-  const { organizationId } = useCurrentOrgProject();
-  const feed = useQuery(api.notifications.core.recent, { organizationId, renders: RENDERED_TYPES });
+  const { organizationId, organizationSlug } = useCurrentOrgProject();
+  const { project } = useCurrentProject(organizationId, organizationSlug);
+  return project ? <ProjectNotificationToasts key={project._id} organizationId={organizationId} projectId={project._id} /> : null;
+}
+
+function ProjectNotificationToasts({ organizationId, projectId }: { organizationId: Id<"organizations">; projectId: Id<"projects"> }) {
+  const feed = useQuery(api.notifications.core.recent, { organizationId, projectId, renders: RENDERED_TYPES });
   const { push } = useNavigation();
   const { pathname } = useNavigationLocation();
   const cursorRef = React.useRef<number | null>(null);

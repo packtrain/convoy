@@ -22,7 +22,10 @@ const playSoundMock = vi.fn();
 const pushMock = vi.fn();
 const dismissMock = vi.fn();
 
-vi.mock("convex/react", () => ({ useQuery: () => feed }));
+const useQueryMock = vi.fn<(...args: unknown[]) => unknown>(() => feed);
+let project: { _id: string } | null = { _id: "proj_1" };
+vi.mock("convex/react", () => ({ useQuery: (...args: unknown[]) => useQueryMock(...args) }));
+vi.mock("@/lib/routing/use-current-project", () => ({ useCurrentProject: () => ({ project }) }));
 vi.mock("@/convex/_generated/api", () => ({
   api: { notifications: { core: { recent: "recent" } } },
 }));
@@ -323,5 +326,22 @@ describe("NotificationToasts sound (OS-1754)", () => {
     composer.remove();
     expect(toastMock).not.toHaveBeenCalled();
     expect(playSoundMock.mock.calls).toEqual([["thread.completed", "n1"]]);
+  });
+});
+
+// Closest: `deliver` above, which stays on one project.
+describe("NotificationToasts project scope (OS-3305)", () => {
+  test("reads the current project's feed, and a switch does not toast the next project's backlog", () => {
+    feed = { items: [], watermark: 0 };
+    const { rerender } = render(<NotificationToasts />);
+    expect(useQueryMock.mock.lastCall?.[1]).toMatchObject({ organizationId: "org_1", projectId: "proj_1" });
+
+    const backlog = feedRow({ _id: "backlog" });
+    feed = { items: [backlog], watermark: backlog._creationTime };
+    project = { _id: "proj_2" };
+    rerender(<NotificationToasts />);
+    project = { _id: "proj_1" };
+    expect(useQueryMock.mock.lastCall?.[1]).toMatchObject({ projectId: "proj_2" });
+    expect(toastMock).not.toHaveBeenCalled();
   });
 });

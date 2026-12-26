@@ -13,10 +13,10 @@ Guide design.
 
 ## Card
 
-- Sits at the bottom of the expanded sidebar, above Help & resources. The
-  collapsed icon rail hides it. On mobile, a single row above Help & resources
+- Sits at the bottom of the expanded sidebar, above Notifications. The
+  collapsed icon rail hides it. On mobile, a single row above Notifications
   opens the guide. It keeps the dismiss button and omits the harbor and
-  description so more projects fit on screen.
+  description so more rows fit on screen.
 - Shows for a user who created at least one project in the organization and
   has not dismissed it. It stays while they switch projects. A member who only
   joined projects opens the popup from Help & resources instead.
@@ -33,8 +33,8 @@ Guide design.
 - Opens at the bottom left, above the mobile nav bar on a phone. A pixel art
   harbor follows the theme (day or night), and its boat moves with the
   selected group.
-- It is about the project on screen. Outside a project it uses the last one
-  opened, then the first in the list. Archived projects are never used.
+- It is about the sidebar's [current project](app-sidebar.md#current-project).
+  An archived project is never used.
 
 ### Actions
 
@@ -83,17 +83,15 @@ It includes the renderer and timelines. The reference clips are
 
 ## Help & resources
 
-- A row above Organization settings in the sidebar, with no divider between
-  them, replacing the Keyboard shortcuts row. The mobile menu panel uses the
-  same order. The task list header has no help control.
-- The menu opens to the right on desktop and upward on mobile: Getting
-  started, Keyboard shortcuts, then Documentation, Send feedback and What's new
-  in a new tab.
+- A submenu of the [profile menu](app-sidebar.md#profile-menu), under Profile settings.
+  The task list header has no help control.
+- It has Getting started and Keyboard shortcuts, then Documentation, Send
+  feedback and What's new in a new tab.
 - Getting started works after a dismissal and does not bring the card back. It
   is left out when the organization has no project to set up.
 - `?` still opens the shortcuts sheet
   ([keyboard-navigation.md](keyboard-navigation.md)).
-- Closing a dialog opened from the menu returns focus to the row.
+- Closing a dialog opened from the menu returns focus to the profile button.
 
 ## CLI
 

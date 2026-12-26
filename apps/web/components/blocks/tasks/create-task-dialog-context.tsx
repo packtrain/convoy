@@ -7,12 +7,18 @@ import {
   type ReactNode,
 } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
-import { useDialog } from "@/hooks/ui/use-dialog";
+import { useDialogWithData } from "@/hooks/ui/use-dialog";
 import { parseProjectParams, useNavigationLocation } from "@/lib/navigation";
 import { CreateTaskDialog } from "./create-task-dialog";
 
+/** Where the new task goes when it is not the List on screen. */
+export interface CreateTaskTarget {
+  projectAlias: string;
+  listRef?: string;
+}
+
 interface CreateTaskDialogContextValue {
-  openCreateTaskDialog: () => void;
+  openCreateTaskDialog: (target?: CreateTaskTarget) => void;
 }
 
 const CreateTaskDialogContext =
@@ -31,7 +37,8 @@ export function CreateTaskDialogProvider({
   organizationSlug,
   activeProjectAlias,
 }: CreateTaskDialogProviderProps) {
-  const taskCreateDialog = useDialog();
+  const taskCreateDialog = useDialogWithData<CreateTaskTarget>();
+  const target = taskCreateDialog.data;
   const { search } = useNavigationLocation();
   const activeListRef = useMemo(() => {
     if (!activeProjectAlias) {
@@ -53,8 +60,8 @@ export function CreateTaskDialogProvider({
         dialog={taskCreateDialog}
         organizationId={organizationId}
         organizationSlug={organizationSlug}
-        activeProjectAlias={activeProjectAlias}
-        activeListRef={activeListRef}
+        activeProjectAlias={target?.projectAlias ?? activeProjectAlias}
+        activeListRef={target?.listRef ?? activeListRef}
       />
     </CreateTaskDialogContext.Provider>
   );

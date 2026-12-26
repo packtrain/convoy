@@ -1,18 +1,20 @@
 "use client";
 
-import type { MouseEventHandler, ReactNode } from "react";
+import { useMemo, type MouseEventHandler, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import type { SubpageNavigationItem } from "@/components/custom/subpage-navigation";
 import {
   SidebarContent,
+  SidebarContext,
   SidebarGroup,
   SidebarGroupContent,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +27,10 @@ export function SidebarSplitLayout({
   subpage: ReactNode;
   split?: boolean;
 }) {
+  // The split rail is icons whatever the saved state is, so its rows need their tooltips.
+  const sidebar = useSidebar();
+  const railSidebar = useMemo(() => (split ? { ...sidebar, state: "collapsed" as const } : sidebar), [sidebar, split]);
+
   return (
     <div className="flex size-full overflow-hidden">
       <div
@@ -36,7 +42,7 @@ export function SidebarSplitLayout({
             : "w-full flex-1"
         )}
       >
-        {rail}
+        <SidebarContext.Provider value={railSidebar}>{rail}</SidebarContext.Provider>
       </div>
       {split && (
         <div className="flex min-w-0 flex-1 animate-in fade-in-0 slide-in-from-left-2 flex-col border-r border-sidebar-border duration-100 motion-reduce:animate-none">

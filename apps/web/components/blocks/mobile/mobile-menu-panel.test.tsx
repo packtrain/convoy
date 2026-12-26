@@ -1,129 +1,46 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ComponentProps, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { MobileMenuPanel } from "./mobile-menu-panel";
 
+const project = vi.hoisted(() => ({ _id: "project_web", organizationId: "org_1", alias: "WEB" }));
+
+vi.mock("@/lib/routing/use-current-project", () => ({ useCurrentProject: () => ({ project, projects: [project] }) }));
 vi.mock("@/components/blocks/sidebar/nav-main", () => ({
-  NavMain: () => <div>Main nav</div>,
+  NavMain: ({ onAddTask }: { onAddTask: () => void }) => <button onClick={onAddTask}>Add task</button>,
 }));
-
-vi.mock("@/components/blocks/sidebar/nav-projects", () => ({
-  NavProjects: () => <div>Projects nav</div>,
+vi.mock("@/components/blocks/sidebar/nav-lists", () => ({ NavLists: () => <a href="#inbox">Inbox</a> }));
+vi.mock("@/components/blocks/sidebar/nav-footer", () => ({
+  NavFooter: ({ onToggleNotifications }: { onToggleNotifications: () => void }) => <button onClick={onToggleNotifications}>Notifications</button>,
 }));
-
-vi.mock("@/components/blocks/sidebar/help-menu", () => ({
-  HelpMenu: () => <div>Help menu</div>,
+vi.mock("@/components/blocks/sidebar/nav-user", () => ({ NavUser: () => <div>User nav</div> }));
+vi.mock("@/components/blocks/sidebar/notifications-subpage", () => ({
+  NotificationsSubpage: (props: { project: { _id: string } }) => <div>Notifications of {props.project._id}</div>,
 }));
-
 vi.mock("@/components/blocks/getting-started", () => ({
   GettingStartedCard: ({ compact }: { compact?: boolean }) => <div>Getting started {compact ? "row" : "card"}</div>,
 }));
 
-vi.mock("@/components/blocks/sidebar/nav-user", () => ({
-  NavUser: () => <div>User nav</div>,
-}));
+afterEach(cleanup);
 
-// The real constants stay: List dialogs read them when their modules load.
-vi.mock("@/lib/navigation", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  AppLink: ({
-    children,
-    href,
-    onClick,
-    ...props
-  }: {
-    children: ReactNode;
-    href: string;
-    onClick?: ComponentProps<"a">["onClick"];
-  } & Omit<ComponentProps<"a">, "href">) => (
-    <a
-      href={href}
-      onClick={(event) => {
-        event.preventDefault();
-        onClick?.(event);
-      }}
-      {...props}
-    >
-      {children}
-    </a>
-  ),
-  ORGANIZATION_SETTINGS_SECTION_LABELS: {
-    general: "General",
-    members: "Members",
-    projects: "Projects",
-    prompts: "Prompts",
-    agents: "Agents",
-    skills: "Skills",
-  },
-  appRoute: {
-    organization: (organizationSlug: string) => `/o/${organizationSlug}/`,
-    organizationSettings: (organizationSlug: string, section: string) =>
-      `/o/${organizationSlug}/settings/${section}`,
-  },
-}));
+test("shows the sidebar's rows, opens the project's notifications, and closes on a link", () => {
+  const onClose = vi.fn();
+  const onAddTask = vi.fn();
+  const { container } = render(
+    <MobileMenuPanel organizationId={"org_1" as Id<"organizations">} organizationSlug="acme" onAddTask={onAddTask} onClose={onClose} />
+  );
+  expect(container.textContent).toBe("Add taskInboxGetting started rowNotificationsUser nav");
 
-describe("MobileMenuPanel", () => {
-  afterEach(() => {
-    cleanup();
-  });
+  fireEvent.click(screen.getByRole("button", { name: "Add task" }));
+  expect(onAddTask).toHaveBeenCalledOnce();
 
-  test("opens organization settings drawer with section links", () => {
-    render(
-      <MobileMenuPanel
-        organizationId={"org_1" as Id<"organizations">}
-        organizationSlug="acme"
-        onClose={vi.fn()}
-      />
-    );
+  fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+  expect(screen.getByText("Notifications of project_web")).toBeDefined();
+  expect(onClose).not.toHaveBeenCalled();
 
-    expect(screen.queryByRole("link", { name: "General" })).toBeNull();
-    // Help & resources sits above Organization settings, as in the desktop sidebar (OS-3228).
-    const footer = screen.getByText("User nav").parentElement?.textContent;
-    expect(footer).toMatch(/^Getting started rowHelp menuOrganization settingsUser nav$/);
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Organization settings" })
-    );
-
-    expect(screen.getByRole("link", { name: "General" }).getAttribute("href"))
-      .toBe("/o/acme/settings/general");
-    expect(screen.getByRole("link", { name: "Members" }).getAttribute("href"))
-      .toBe("/o/acme/settings/members");
-    expect(screen.getByRole("link", { name: "Prompts" }).getAttribute("href"))
-      .toBe("/o/acme/settings/prompts");
-    expect(screen.getByRole("link", { name: "Agents" }).getAttribute("href"))
-      .toBe("/o/acme/settings/agents");
-    expect(screen.getByRole("link", { name: "Skills" }).getAttribute("href"))
-      .toBe("/o/acme/settings/skills");
-    for (const label of [
-      "Workflows",
-      "Task templates",
-      "Project templates",
-    ]) {
-      expect(screen.queryByRole("button", { name: label })).toBeNull();
-      expect(screen.queryByRole("link", { name: label })).toBeNull();
-    }
-  });
-
-  test("closes the mobile menu when a settings section is selected", () => {
-    const onClose = vi.fn();
-    render(
-      <MobileMenuPanel
-        organizationId={"org_1" as Id<"organizations">}
-        organizationSlug="acme"
-        onClose={onClose}
-      />
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Organization settings" })
-    );
-    fireEvent.click(screen.getByRole("link", { name: "General" }));
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
+  fireEvent.click(screen.getByText("Inbox"));
+  expect(onClose).toHaveBeenCalledOnce();
 });

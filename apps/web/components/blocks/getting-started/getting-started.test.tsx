@@ -7,7 +7,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { HelpMenu } from "@/components/blocks/sidebar/help-menu";
+import { NavUser } from "@/components/blocks/sidebar/nav-user";
 import { GettingStartedCard } from ".";
 
 const upsert = vi.hoisted(() => Object.assign(vi.fn(async () => null), { withOptimisticUpdate: () => upsert }) as ReturnType<typeof vi.fn>);
@@ -35,6 +35,7 @@ vi.mock("@/components/ui/sidebar", () => ({
   SidebarMenuButton: ({ children, tooltip, size, ...props }: { children: ReactNode; tooltip?: string; size?: string }) => <button title={tooltip} data-size={size} {...props}>{children}</button>,
   useSidebar: () => ({ isMobile: false }),
 }));
+vi.mock("@/lib/auth/hooks", () => ({ useAppSignOut: () => vi.fn(), useAppUser: () => ({ user: null }) }));
 vi.mock("@/components/blocks/user/settings", () => ({
   UserSettingsDialog: ({ open, section }: { open: boolean; section: string }) => (open ? <div>User settings: {section}</div> : null),
 }));
@@ -61,11 +62,6 @@ afterEach(() => {
 const ids = { organizationId: "org_1" as Id<"organizations">, organizationSlug: "acme" };
 const card = () => screen.queryByRole("button", { name: /^Getting started/ });
 const popup = () => screen.queryByRole("dialog", { name: "Getting started" });
-
-async function openFromHelp(item: string) {
-  fireEvent.pointerDown(screen.getByRole("button", { name: /Help & resources/ }), { button: 0, ctrlKey: false });
-  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
-}
 
 test("the popup opens from the card, and closing it leaves the card", async () => {
   render(<GettingStartedCard {...ids} />);
@@ -186,23 +182,14 @@ test("the setup rows are a skeleton until the current setup is known", () => {
 
 test("Help reopens the popup after a dismissal without bringing the card back, and returns focus", async () => {
   results.current[preferences] = { gettingStartedDismissedAt: 1 };
-  render(<><GettingStartedCard {...ids} /><HelpMenu {...ids} /></>);
-  await openFromHelp("Getting started");
+  render(<><GettingStartedCard {...ids} /><NavUser {...ids} project={undefined} projects={undefined} /></>);
+  fireEvent.pointerDown(screen.getByRole("button"), { button: 0, ctrlKey: false });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Help & resources" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Getting started" }));
   await vi.waitFor(() => expect(popup()).not.toBeNull());
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await vi.waitFor(() => expect(popup()).toBeNull());
   expect(card()).toBeNull();
   expect(upsert).not.toHaveBeenCalled();
-  expect(document.activeElement?.textContent).toContain("Help & resources");
-});
-
-test("Help opens the shortcuts, and offers Getting started only with a project", async () => {
-  results.current[projects] = [];
-  render(<HelpMenu {...ids} />);
-  await openFromHelp("Keyboard shortcuts");
-  await vi.waitFor(() => expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeTruthy());
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  fireEvent.pointerDown(await screen.findByRole("button", { name: /Help & resources/ }), { button: 0, ctrlKey: false });
-  await screen.findByRole("menuitem", { name: "Documentation" });
-  expect(screen.queryByRole("menuitem", { name: "Getting started" })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button")));
 });

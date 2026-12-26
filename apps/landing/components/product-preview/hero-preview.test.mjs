@@ -101,10 +101,11 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
       assert(await list.locator('[aria-label="Codex"]').count() > 0);
       assert(await list.locator('[aria-label="Claude Code"]').count() > 0);
     });
-    await t.test("project Threads entry and collapsed projects exist", async () => {
+    await t.test("the sidebar shows one project's rows, like the product", async () => {
       const nav = page.getByRole("complementary", {name:"Example workspace navigation"});
-      assert.equal((await Promise.all((await nav.getByText("Threads", {exact:true}).all()).map(el=>el.isVisible()))).filter(Boolean).length, 1, "Only the project Threads entry; no muted global Threads");
-      assert(await nav.locator('details:not([open])').count() >= 2);
+      const labels = (await nav.innerText()).split("\n").map(line=>line.trim()).filter(Boolean);
+      assert.deepEqual(labels, ["Add task", "Watch Tower", "Threads", "Artifacts", "Developer", "Pull Requests", "Issues", "Lists", "Inbox", "Backlog", "Milestone 1", "Milestone 2", "Ideas", "Notifications", "Automations", "Invite members", "Settings", "A", "Alex Morgan", "Northstar"]);
+      assert.equal(await nav.getByRole("button", {name:"Threads",exact:true}).getAttribute("aria-current"), "page");
     });
     await t.test("task sidebar includes activity composer and history", async () => {
       const side = page.getByRole("complementary", {name:"Task details"});

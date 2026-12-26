@@ -21,7 +21,7 @@ The route shell owns the page title: on desktop it renders the section label
 and its description (`PROJECT_SETTINGS_SECTION_CONFIG`) through
 `SettingsPageHeader`, and section components render no heading of their own.
 
-Entry points (project row actions menu, project header settings dropdown,
+Entry points (the sidebar's Settings row, project header settings dropdown,
 mobile toolbar) navigate to the corresponding section route rather than
 opening a dialog: Settings → `general`, Add members → `members`,
 Agents → `agents`.
@@ -336,8 +336,7 @@ admin who is only an org member.
   it. Both confirm first and stay on the page. Rules are in
   [project-archive.md](project-archive.md).
 - **Delete project** opens a confirmation dialog naming the project. Confirming
-  calls `projects.core.remove`, the mutation the org Projects section and the
-  sidebar row menu use, then replaces the route with the organization home,
+  calls `projects.core.remove`, the mutation the org Projects section uses, then replaces the route with the organization home,
   which redirects to a remaining project or shows the empty state. Back does not
   return to the deleted project's settings. The dialog keeps the project name
   while the delete runs. A failed delete shows the error toast and stays on the

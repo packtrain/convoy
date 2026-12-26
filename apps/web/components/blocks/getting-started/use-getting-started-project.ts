@@ -1,20 +1,12 @@
 "use client";
 
-import { useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
-import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { useRouteParams } from "@/lib/navigation";
-import { getLastProjectAlias } from "@/lib/routing/last-project-storage";
+import { useCurrentProject, type NavProject } from "@/lib/routing/use-current-project";
 
-export type GettingStartedProject = FunctionReturnType<typeof api.projects.core.listByOrganization>[number];
+export type GettingStartedProject = NavProject;
 
-/** The project setup applies to: the one on screen, or outside a project the last one opened. Never an archived one. */
+/** The project setup applies to: the current one, unless it is archived. */
 export function useGettingStartedProject(organizationId: Id<"organizations">, organizationSlug: string): GettingStartedProject | null {
-  const { projectAlias } = useRouteParams<{ projectAlias?: string }>();
-  // Already subscribed by the sidebar's project list, so Convex dedupes this.
-  const projects = useQuery(api.projects.core.listByOrganization, { organizationId })?.filter((project) => !project.isArchived);
-  if (!projects) return null;
-  const alias = projectAlias ?? getLastProjectAlias(organizationSlug);
-  return projects.find((project) => project.alias === alias) ?? (projectAlias ? null : (projects[0] ?? null));
+  const { project } = useCurrentProject(organizationId, organizationSlug);
+  return project && !project.isArchived ? project : null;
 }

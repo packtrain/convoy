@@ -125,7 +125,7 @@ memo's version string, so rows re-render when the role loads.
 | Resource drops onto rows | Refused |
 | Mobile cards and sidebar subtask cards | No field editors (`onTaskUpdate` omitted) |
 | Board cards and card drag | Already gated in `kanban/page.tsx` on `canUpdateTask`. Card menus: see slice 4 |
-| Sidebar project and List rows | Not drop targets (`useSidebarTaskDrop` returns no props) |
+| Sidebar Tasks and List rows | Not drop targets (`useSidebarTaskDrop` returns no props) |
 
 An editor open when write access goes away (role changed mid-session) closes
 and drops the pick: `AssigneeSelector`, `DateTimePickerPopover`, and the date
@@ -136,9 +136,8 @@ progress drops nothing: its pointer-up reads the latest drop callback.
 Table cells do not carry the `VIEW_ONLY_REASON` tooltip. A row full of
 identical tooltips adds noise. The slice 7 badge marks the whole view once.
 
-`useSidebarTaskDrop` calls the hook per sidebar project. That is one
-`getMyRole` subscription per listed project, already shared with pinned List
-rows that call it through `useTaskListActions`.
+`useSidebarTaskDrop` calls the hook for the sidebar's project. That is one
+`getMyRole` subscription, already shared with `useTaskListActions`.
 
 ### Task create affordances (slice 3, OS-1539)
 
@@ -154,8 +153,8 @@ project role with update but no create access would also lose them.
 | `Mod+Shift+A` and `Mod+Shift+B` on the task list page | Not registered (they need `TASK_UPDATE`) |
 | Section group add rows | Already gated on `TASK_CREATE` in `use-task-grouping.tsx` |
 | Create task dialog and mobile create drawer | The project picker lists only projects with `TASK_CREATE`. A view-only active project is not preselected |
-| Sidebar Add task (desktop sidebar and mobile menu) | Hidden when no project in the org allows creating tasks, and while the list loads |
-| Mobile nav bar + slot | Hidden when the resolved project lacks the permission for that slot: `CLI_THREAD` in the threads area, `TASK_CREATE` elsewhere. With no resolved project, shown only if some project allows creating tasks. Hidden while projects load |
+| Sidebar Add task (desktop sidebar and mobile menu) | Hidden without `TASK_CREATE` in the sidebar's project, and while it loads. The same goes for the `+` on a List row |
+| Mobile nav bar + slot | Hidden when the resolved project lacks the permission for that slot: `CLI_THREAD` in the threads area, `TASK_CREATE` elsewhere. Hidden without a project and while projects load |
 
 Losing create access while a form is open (role changed mid-session) leaves
 nothing to submit. An open inline draft disappears and its commit does nothing:
@@ -196,9 +195,8 @@ panel and rail, worktree changes view, shared-threads view) is unreachable.
 |---|---|
 | `/threads` and `/threads/<id>`, deep links included | The threads layout waits for the role, then replaces the route with the project task view. Nothing under it mounts |
 | `N` (new thread) | Not registered (`enabled: canUseThreads`) |
-| Sidebar project Threads and Watch Tower rows, and their collapsed-sidebar menu items | Hidden per project from the row's `myRole`. Viewers see Pull Requests [when a repository is connected](project-sidebar-pinned-lists.md). They always see Artifacts and keep the expand toggle and collapsed-sidebar menu |
-| Sidebar Watch Tower (desktop and mobile menu) | Hidden when no project in the org allows threads, and while the list loads. Its query already drops projects without `CLI_THREAD`, so a deep link shows the empty state |
-| Mobile nav bar Threads tab | Hidden when the resolved project lacks `CLI_THREAD`. With no resolved project, shown only if some project allows threads. Hidden while projects load |
+| Sidebar Threads, Watch Tower and Automations rows (desktop and mobile menu) | Hidden from the project's `myRole`. Viewers see Artifacts, and Pull Requests [when a repository is connected](app-sidebar.md#project-navigation). The Watch Tower query already drops projects without `CLI_THREAD`, so a deep link shows the empty state |
+| Mobile nav bar Threads tab | Hidden when the resolved project lacks `CLI_THREAD`. Hidden without a project and while projects load |
 | Task table Runs column | Badges only, not a button. The cell opens no popover or drawer, so no thread list, mini preview, or composer. `TaskTable` reads `canUseThreads` once and puts it on the table meta |
 | Task detail timeline: thread source, thread composer, Threads row, Open threads page | Already hidden by slice 1 |
 | Keyboard shortcuts dialog | No Threads group inside such a project |
@@ -219,8 +217,8 @@ Unreachable without an entry point, so not gated separately:
 Settings sections that show values stay and render read-only. Sections made of
 editors and things to manage are hidden. `isSectionPermitted` in
 `components/blocks/project/settings/project-settings-config.ts` is the one rule.
-The settings nav (desktop sub-sidebar, mobile section header), the sidebar
-project menu, and the route gate all read it.
+The settings nav (desktop sub-sidebar, mobile section header) and the route
+gate read it.
 
 | Section | Viewer sees |
 |---|---|
@@ -242,19 +240,16 @@ Gated sections are absent from the nav until the roles load.
 
 | Surface | Viewer sees |
 |---|---|
-| Sidebar project `...` menu | Settings. Add members needs `PROJECT_MEMBERS_ADD`. AI Agents, Prompts, Skills, Workflows, and Lists follow the section rule. Delete needs the org `PROJECT_DELETE`, so an org admin who is a project viewer keeps it |
 | Desktop project header settings menu | No Add members (`canManageMembers`), no AI Agents (`AGENTS_MANAGE`) |
 | Mobile filters and view drawer | Members stays, it reads. No AI Agents. Column visibility and default-view rows were already gated |
-| Mobile menu panel | Its project rows are `NavProjects`, so the same `...` menu. Organization Settings is an org-role surface, not gated here |
+| Mobile menu panel | The same rows as the desktop sidebar. Organization settings is an org-role surface, not gated here |
 | Mobile task detail | The vaul drawer over `TaskDetailSidebar`, so slice 1 applies. Menus scroll inside it since OS-2198 |
 | List row menus: header List picker, sidebar pinned Lists | None. `useTaskListActions` returns no `rowActions` without `LIST_MANAGE`, and pinning stays on `LIST_PIN`. Rows are plain links |
 | Header List picker "Create list" row | Hidden without `LIST_MANAGE` |
 | An open List create, edit, default, archive, or delete dialog | Closes when `LIST_MANAGE` goes away (role changed mid-session), so it never submits |
-| An open sidebar project delete confirmation | Closes when the org `PROJECT_DELETE` goes away mid-session |
 
-The sidebar reads each project's role from its `listByOrganization` row and the
-org role from one `organizations.members.getMyRole` subscription in
-`NavProjects`. `task-types-section.tsx` checks the org `ORG_UPDATE` through
+The sidebar reads the project's role from its `listByOrganization` row, and the
+profile menu reads the org role from `organizations.core.listForUser`. `task-types-section.tsx` checks the org `ORG_UPDATE` through
 `hasOrgPermission` instead of comparing role names.
 
 A viewer holds every permission these settings reads need, and Convex
