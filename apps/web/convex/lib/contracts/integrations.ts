@@ -7,8 +7,11 @@ export type SealedCredential = Infer<typeof sealedCredential>;
 /** An ID and display name another service gave us: an account, a workspace or a team. */
 export const namedResource = v.object({ id: v.string(), name: v.string() });
 
-/** What a Linear sign-in turned out to reach. */
-export const linearWorkspace = v.object({ identity: namedResource, teams: v.array(namedResource) });
+/** A service in the catalog that a project connects through a gateway account (docs/specs/connectors.md#the-catalog). */
+export const gatewayServiceId = v.union(v.literal("linear"), v.literal("sentry"));
+
+/** What a sign-in turned out to reach: the external account, and what in it can be granted. */
+export const serviceWorkspace = v.object({ identity: namedResource, resources: v.array(namedResource) });
 
 /** Whether gateway calls reach the service or the local fixture. */
 export const gatewayMode = v.union(v.literal("live"), v.literal("fixture"));

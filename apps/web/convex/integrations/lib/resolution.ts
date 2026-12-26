@@ -1,3 +1,4 @@
+import { gatewayOperation, gatewayService } from "@convoy/integrations";
 import type { Doc } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { composioMode } from "./composio";
@@ -28,4 +29,19 @@ export async function resolveRoute(
 ) {
   const account = await getGatewayAccount(ctx, route.gatewayAccountId);
   return { account, health: gatewayHealth(account, project) };
+}
+
+/** The operation and its service, when Convoy reviewed it for that service. */
+export function reviewedRead(provider: string, id: string) {
+  const service = gatewayService(provider);
+  const operation = service && gatewayOperation(service, id);
+  return service && operation ? { service, operation } : null;
+}
+
+/** The reads agents may run through a gateway-backed connection. One that Convoy adds later stays off until an admin turns it on. */
+export function allowedReads(row: Pick<Doc<"connectorConnections">, "provider" | "operations">) {
+  return (row.operations ?? []).flatMap((id) => {
+    const read = reviewedRead(row.provider, id);
+    return read ? [{ id, operation: read.operation }] : [];
+  });
 }

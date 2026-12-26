@@ -43,16 +43,20 @@ async function fixture() {
   const disable = async (...ids: Id<"projects">[]) =>
     asUser.mutation(gateways.update, { organizationId: org._id, gatewayAccountId, disable: ids, reviewed: await reviewed(...ids) });
 
-  async function signIn(projectId: Id<"projects">) {
-    const { url } = await asUser.action(setups.begin, { projectId, gatewayAccountId });
+  async function signIn(projectId: Id<"projects">, service: "linear" | "sentry" = "linear", through = gatewayAccountId) {
+    const { url } = await asUser.action(setups.begin, { projectId, service, gatewayAccountId: through });
     const query = new URL(url).searchParams;
-    return { projectId, setupId: query.get("setup") as Id<"connectorSetups">, state: query.get("state")! };
+    expect(query.get("service")).toBe(service);
+    return { projectId, service, setupId: query.get("setup") as Id<"connectorSetups">, state: query.get("state")! };
   }
-  async function connect(projectId: Id<"projects">, name: string, teamId = "team_eng") {
-    const { setupId, state } = await signIn(projectId);
-    await asUser.action(setups.complete, { projectId, setupId, state });
-    const connectionId = await asUser.mutation(setups.create, { projectId, setupId, name, teamId, agent: true });
-    return { projectId, connectionId, resourceId: teamId, operation: "linear.get_issue", input: { issue: teamId === "team_eng" ? "ENG-7" : "DES-7" } };
+  /** Connects one resource and turns on `get_issue` alone. Returns the read. */
+  async function connect(projectId: Id<"projects">, name: string, resourceId = "team_eng", through = gatewayAccountId) {
+    const [service, issue] = { team_eng: ["linear", "ENG-7"], team_des: ["linear", "DES-7"], 101: ["sentry", "WEB-7"] }[resourceId] as ["linear" | "sentry", string];
+    const operation = `${service}.get_issue`;
+    const started = await signIn(projectId, service, through);
+    await asUser.action(setups.complete, started);
+    const connectionId = await asUser.mutation(setups.create, { projectId, setupId: started.setupId, name, resourceId, operations: [operation] });
+    return { projectId, connectionId, resourceId, operation, input: { issue } };
   }
   const outcomes = async () => (await t.run((ctx) => ctx.db.query("connectorAudit").collect())).filter((row) => row.operation === "linear.get_issue").map((row) => row.outcome);
   return { ...setup, context, other, gatewayAccountId, enable, disable, reviewed, signIn, connect, outcomes };
@@ -119,30 +123,43 @@ test("a sign-in belongs to one admin, needs its secret and connects one verified
   expect((await asUser.query(connectors.settings, { projectId })).gateways).toEqual([{ gatewayAccountId, name: "Production" }]);
   expect((await asUser.query(connectors.settings, { projectId: other._id })).gateways).toEqual([]);
 
-  const { url } = await asUser.action(setups.begin, { projectId, gatewayAccountId });
+  const { url } = await asUser.action(setups.begin, { projectId, service: "linear", gatewayAccountId });
   expect(new URL(url).searchParams.get("gateway")).toBe(gatewayAccountId);
-  const { setupId, state } = await signIn(projectId);
-  await expect(asUser.mutation(setups.create, { projectId, setupId, name: "Early", teamId: "team_eng", agent: false })).rejects.toThrow(errors.setup);
-  await expect(asUser.action(setups.complete, { projectId, setupId, state: "guess" })).rejects.toThrow(errors.setup);
+  const started = await signIn(projectId);
+  const { setupId, state } = started;
+  await expect(asUser.mutation(setups.create, { projectId, setupId, name: "Early", resourceId: "team_eng", operations: [] })).rejects.toThrow(errors.setup);
+  await expect(asUser.action(setups.complete, { ...started, state: "guess" })).rejects.toThrow(errors.setup);
   const colleague = await context.user();
   await context.orgMember(org._id, colleague._id, "admin");
   await context.projectMember(projectId, colleague._id, "project-admin");
-  await expect(context.asUser(colleague).action(setups.complete, { projectId, setupId, state })).rejects.toThrow(errors.setup);
+  await expect(context.asUser(colleague).action(setups.complete, started)).rejects.toThrow(errors.setup);
+  // The panel in the return address has to be the service that was signed in to.
+  await expect(asUser.action(setups.complete, { ...started, service: "sentry" })).rejects.toThrow(errors.setup);
 
-  const done = await asUser.action(setups.complete, { projectId, setupId, state });
+  const done = await asUser.action(setups.complete, started);
   expect(done).toMatchObject({ gateway: { gatewayAccountId }, workspace: { identity: { name: "acme workspace" } } });
-  expect(done.workspace?.teams.map((team) => team.name)).toEqual(["Engineering", "Design"]);
-  const create = { projectId, setupId, name: "Engineering", teamId: "team_eng", agent: false };
+  expect(done.workspace?.resources.map((team) => team.name)).toEqual(["Engineering", "Design"]);
+  const create = { projectId, setupId, name: "Engineering", resourceId: "team_eng", operations: [] };
   // The return address names the project by an alias that another project may have taken since.
-  await expect(asUser.action(setups.complete, { projectId: other._id, setupId, state })).rejects.toThrow(errors.setup);
+  await expect(asUser.action(setups.complete, { projectId: other._id, service: "linear", setupId, state })).rejects.toThrow(errors.setup);
   await expect(asUser.mutation(setups.create, { ...create, projectId: other._id })).rejects.toThrow(errors.setup);
-  await expect(asUser.mutation(setups.create, { ...create, teamId: "team_forged" })).rejects.toThrow(errors.resources);
+  await expect(asUser.mutation(setups.create, { ...create, resourceId: "team_forged" })).rejects.toThrow(errors.resources);
+  for (const operation of ["linear.create_issue", "sentry.get_issue", "toString"])
+    await expect(asUser.mutation(setups.create, { ...create, operations: [operation] })).rejects.toThrow(errors.unknown);
   await asUser.mutation(setups.create, create);
   await expect(asUser.mutation(setups.create, { ...create, name: "Again" })).rejects.toThrow(errors.setup);
 
   const [row] = (await asUser.query(connectors.settings, { projectId })).accounts;
   expect(row).toMatchObject({ health: "connected", agent: false, native: null, identity: "acme workspace", resourceNames: ["Engineering"], route: { name: "Production" } });
   expect(await asUser.query(connectors.list, { projectId })).toEqual([]);
+
+  // A project that is full says so before anyone signs in.
+  const { _id, _creationTime, ...copy } = (await t.run((ctx) => ctx.db.query("connectorConnections").first()))!;
+  const extra = await t.run((ctx) => Promise.all(Array.from({ length: 19 }, (_, index) => ctx.db.insert("connectorConnections", { ...copy, name: `Extra ${index}` }))));
+  await expect(signIn(projectId)).rejects.toThrow(errors.limit);
+  await t.run(async (ctx) => {
+    for (const id of extra) await ctx.db.delete("connectorConnections", id);
+  });
 
   const abandoned = await signIn(projectId);
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -192,8 +209,8 @@ test("two projects read through one account at once, each only its own connectio
   await expect(context.asUser(member).action(connectors.execute, beta)).rejects.toThrow();
   for (const [change, error] of [
     [{ resourceId: "team_des" }, errors.denied],
-    [{ input: { issue: "DES-7" } }, errors.notFound],
-    [{ input: { issue: "NOPE-7" } }, errors.notFound],
+    [{ input: { issue: "DES-7" } }, "No such issue in this team"],
+    [{ input: { issue: "NOPE-7" } }, "No such issue in this team"],
     [{ input: { issue: "mutation { x }" } }, "ENG-123"],
     [{ operation: "linear.create_issue" }, errors.unknown],
   ] as const)
@@ -206,11 +223,13 @@ test("two projects read through one account at once, each only its own connectio
 });
 
 test("revoking a project blocks only its connections, and access can come back", async () => {
-  const { context, asUser, org, user, project, other, enable, disable, connect, gatewayAccountId, t } = await fixture();
+  const { context, asUser, org, user, project, other, enable, disable, signIn, connect, gatewayAccountId, t } = await fixture();
   await enable(project._id, other._id);
   const alpha = await connect(project._id, "Alpha");
   const beta = await connect(other._id, "Beta");
-  const pending = await asUser.action(setups.begin, { projectId: project._id, gatewayAccountId });
+  const late = await signIn(project._id);
+  const verified = await signIn(project._id);
+  await asUser.action(setups.complete, verified);
   const profile = await context.cliProfile(user._id, project._id);
   for (const [name, paused, id] of [["Digest", false, alpha.connectionId], ["Backfill", true, alpha.connectionId], ["Unrelated", false, "none"]] as const) {
     const composer = { prompt: { displayContent: `Read with connection ${id}` }, profileId: profile._id, pathId: "path-1" };
@@ -231,13 +250,15 @@ test("revoking a project blocks only its connections, and access can come back",
   // Access can shrink while blocked, never grow.
   const access = { projectId: project._id, connectionId: alpha.connectionId, capability: "agent" as const };
   await asUser.mutation(connectors.setAccess, { ...access, enabled: false });
-  await expect(asUser.mutation(connectors.setAccess, { ...access, enabled: true })).rejects.toThrow(errors.blocked);
-  const query = new URL(pending.url).searchParams;
-  const late = { projectId: project._id, setupId: query.get("setup") as Id<"connectorSetups">, state: query.get("state")! };
+  const turnOn = { ...access, operation: "linear.get_issue", enabled: true };
+  await expect(asUser.mutation(connectors.setAccess, turnOn)).rejects.toThrow(errors.blocked);
+  // Access is checked again on the sign-in's return and on save.
   await expect(asUser.action(setups.complete, late)).rejects.toThrow(errors.gatewayUnavailable);
+  const save = { projectId: project._id, setupId: verified.setupId, name: "Late", resourceId: "team_eng", operations: [] };
+  await expect(asUser.mutation(setups.create, save)).rejects.toThrow(errors.gatewayUnavailable);
 
   await enable(project._id);
-  await asUser.mutation(connectors.setAccess, { ...access, enabled: true });
+  await asUser.mutation(connectors.setAccess, turnOn);
   expect(await asUser.action(connectors.execute, alpha)).toHaveProperty("issue");
   const teams = { projectId: project._id, connectionId: alpha.connectionId, expectedResources: ["team_eng"] };
   await expect(asUser.mutation(connectors.edit, { ...teams, resources: ["team_eng", "team_des"] })).rejects.toThrow(errors.resources);
@@ -280,11 +301,12 @@ test("a key replacement keeps the account, and a disconnect blocks every project
 test("a connection made after the preview stops the whole save", async () => {
   const { asUser, org, project, enable, signIn, gatewayAccountId } = await fixture();
   await enable(project._id);
-  const { projectId, setupId, state } = await signIn(project._id);
-  await asUser.action(setups.complete, { projectId, setupId, state });
+  const started = await signIn(project._id);
+  const { projectId, setupId } = started;
+  await asUser.action(setups.complete, started);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     vi.stubGlobal("fetch", composioFixture);
-    await asUser.mutation(setups.create, { projectId, setupId, name: "Late", teamId: "team_eng", agent: true });
+    await asUser.mutation(setups.create, { projectId, setupId, name: "Late", resourceId: "team_eng", operations: ["linear.get_issue"] });
     return composioFixture(url, init);
   });
   const change = { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678", disable: [projectId] };
@@ -302,6 +324,13 @@ test("an account's health follows the encryption key it was stored with", async 
   vi.stubEnv("CONNECTOR_KEYS", JSON.stringify({ second: "broken", first }));
   expect(await list()).toMatchObject({ available: false, accounts: [{ health: "connected" }] });
   expect(await asUser.action(connectors.execute, alpha)).toHaveProperty("issue");
+  // A key Convoy can't store never leaves it.
+  const request = upstream(() => Response.json({}));
+  const organizationId = org._id;
+  await expect(asUser.action(gateways.rotate, { organizationId, gatewayAccountId, gatewayKey: "demo_acme_2" })).rejects.toThrow(errors.gatewayEncryption);
+  await expect(asUser.action(gateways.add, { organizationId, name: "New", gatewayKey: "demo_new_1" })).rejects.toThrow(errors.gatewayEncryption);
+  expect(request).not.toHaveBeenCalled();
+  vi.stubGlobal("fetch", composioFixture);
   vi.stubEnv("CONNECTOR_KEYS", JSON.stringify({ second }));
   expect(await list()).toMatchObject({ available: true, accounts: [{ health: "expired" }] });
   expect(await asUser.query(connectors.list, { projectId: project._id })).toEqual([]);
@@ -335,7 +364,7 @@ test("nothing is dispatched until an operator turns calls on", async () => {
     vi.stubEnv("COMPOSIO_MODE", mode);
     expect(await asUser.action(connectors.execute, alpha)).toEqual({ error: errors.gatewayOff });
     await expect(asUser.action(gateways.add, { organizationId: org._id, name: "B", gatewayKey: "ak_1" })).rejects.toThrow(errors.gatewayOff);
-    await expect(asUser.action(setups.begin, { projectId: project._id, gatewayAccountId })).rejects.toThrow(errors.gatewayUnavailable);
+    await expect(asUser.action(setups.begin, { projectId: project._id, service: "linear", gatewayAccountId })).rejects.toThrow(errors.gatewayUnavailable);
     expect(await asUser.query(connectors.settings, { projectId: project._id })).toMatchObject({ gateways: null, accounts: [{ health: "off" }] });
   }
   // Fixture mode never touches an account added with live calls, not even to revoke; nor the other way around.
@@ -345,7 +374,7 @@ test("nothing is dispatched until an operator turns calls on", async () => {
   await expect(asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_2" })).rejects.toThrow(errors.gatewayOff);
   const fake = await asUser.action(gateways.add, { organizationId: org._id, name: "Fake", gatewayKey: "demo_fake_1" });
   await asUser.mutation(gateways.update, { organizationId: org._id, gatewayAccountId: fake, enable: [project._id] });
-  const { url } = await asUser.action(setups.begin, { projectId: project._id, gatewayAccountId: fake });
+  const { url } = await asUser.action(setups.begin, { projectId: project._id, service: "linear", gatewayAccountId: fake });
   vi.stubEnv("COMPOSIO_MODE", "live");
   await asUser.mutation(setups.cancel, { setupId: new URL(url).searchParams.get("setup") as Id<"connectorSetups"> });
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -361,7 +390,7 @@ test("nothing is dispatched until an operator turns calls on", async () => {
   await expect(asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_2" })).rejects.toThrow(errors.gatewayOff);
   vi.stubGlobal("fetch", request);
   vi.stubEnv("CONNECTOR_ENV", "production");
-  await expect(asUser.action(setups.begin, { projectId: project._id, gatewayAccountId: fake })).rejects.toThrow(errors.gatewayUnavailable);
+  await expect(asUser.action(setups.begin, { projectId: project._id, service: "linear", gatewayAccountId: fake })).rejects.toThrow(errors.gatewayUnavailable);
   expect(request).not.toHaveBeenCalled();
 });
 
@@ -414,4 +443,92 @@ test("a deleted project takes its connections and their authorizations with it",
   expect((await t.run((ctx) => ctx.db.get("gatewayAccounts", gatewayAccountId)))?.projectIds).toEqual([other._id]);
   expect((await t.run((ctx) => ctx.db.query("gatewayAudit").collect())).at(-1)).toMatchObject({ operation: "update", removed: [project._id] });
   expect(request.mock.calls.filter(([url]) => String(url).includes("revoke_on_delete"))).toHaveLength(1);
+});
+
+// Closest: the two-projects test, whose connections all have one service and one read.
+test("agents run only the reads an admin turned on, for each service", async () => {
+  const { context, asUser, user, project, enable, connect, t } = await fixture();
+  const projectId = project._id;
+  await enable(projectId);
+  const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 });
+  for (const [resourceId, name, first] of [["team_eng", "Linear", "ENG-1"], ["101", "Sentry", "WEB-1"]] as const) {
+    const read = await connect(projectId, name, resourceId);
+    const service = read.operation.split(".")[0];
+    const list = { projectId, connectionId: read.connectionId, resourceId, operation: `${service}.list_issues` };
+    expect(await asUser.action(connectors.execute, read)).toMatchObject({ issue: { id: read.input.issue } });
+    expect(await asUser.action(connectors.execute, list)).toEqual({ error: errors.readOff });
+    const listed = async () => ((await context.mcpCall(key, "list_connectors", { projectId })) as { name: string; operations: string[]; usage: string }[]).find((row) => row.name === name);
+    expect(await listed()).toMatchObject({ operations: [read.operation] });
+    expect((await listed())?.usage).not.toContain("list_issues");
+
+    const access = { projectId, connectionId: read.connectionId, capability: "agent" as const };
+    // "On" has to say which read, so nobody grants one they weren't shown.
+    await expect(asUser.mutation(connectors.setAccess, { ...access, enabled: true })).rejects.toThrow(errors.operation);
+    await expect(asUser.mutation(connectors.setAccess, { ...access, operation: `${service}.create_issue`, enabled: true })).rejects.toThrow(
+      `This connection has: ${service}.get_issue, ${service}.list_issues`
+    );
+    await asUser.mutation(connectors.setAccess, { ...access, operation: list.operation, enabled: true });
+    expect(await listed()).toMatchObject({ operations: [read.operation, list.operation], usage: expect.stringContaining("No input") });
+    expect(await context.mcpCall(key, "run_connector", list)).toMatchObject({ issues: [{ id: first }, {}] });
+    expect(await asUser.action(connectors.execute, { ...list, input: { team: "all" } })).toEqual({ error: "This operation takes no input" });
+    await asUser.mutation(connectors.setAccess, { ...access, operation: read.operation, enabled: false });
+    expect(await asUser.action(connectors.execute, read)).toEqual({ error: errors.readOff });
+    expect(await asUser.action(connectors.execute, list)).toHaveProperty("issues");
+    await asUser.mutation(connectors.setAccess, { ...access, enabled: false });
+    expect(await listed()).toBeUndefined();
+    await asUser.mutation(connectors.setAccess, { ...access, operation: read.operation, enabled: true });
+  }
+  // One service's connection never answers another's read, and a read turned off mid-call withholds the result.
+  const [linear, sentry] = (await asUser.query(connectors.settings, { projectId })).accounts;
+  expect([linear.identity, sentry.identity, sentry.resourceNames]).toEqual(["acme workspace", "acme organization", ["web"]]);
+  const crossed = { projectId, connectionId: sentry.connectionId, resourceId: "101", operation: "linear.get_issue", input: { issue: "ENG-1" } };
+  expect(await asUser.action(connectors.execute, crossed)).toEqual({ error: errors.unknown });
+  expect(await asUser.action(connectors.execute, { ...crossed, operation: "sentry.get_issue", input: { issue: "API-1" } })).toEqual({ error: "No such issue in this project" });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    await asUser.mutation(connectors.setAccess, { projectId, connectionId: sentry.connectionId, capability: "agent", enabled: false });
+    return composioFixture(url, init);
+  });
+  expect(await asUser.action(connectors.execute, { ...crossed, operation: "sentry.get_issue", input: { issue: "WEB-1" } })).toEqual({ error: errors.denied });
+  const audit = (await t.run((ctx) => ctx.db.query("connectorAudit").collect())).filter((row) => row.connectionId === sentry.connectionId && row.userId === user._id);
+  expect(audit.map((row) => row.operation)).toEqual(expect.arrayContaining(["enable:sentry.get_issue", "enable:sentry.list_issues", "disable:sentry.get_issue", "disable:agent", "sentry.list_issues", "unknown"]));
+});
+
+// Closest: "disconnecting one service", whose two connections share one gateway account and workspace.
+test("two accounts of one service stay apart: a choice is required, and a saved read never moves", async () => {
+  const { asUser, org, project, enable, connect, gatewayAccountId, t } = await fixture();
+  const projectId = project._id;
+  await enable(projectId);
+  const beta = await asUser.action(gateways.add, { organizationId: org._id, name: "Experiments", gatewayKey: "demo_beta_1" });
+  await asUser.mutation(gateways.update, { organizationId: org._id, gatewayAccountId: beta, enable: [projectId] });
+  const saved = await connect(projectId, "Alpha");
+  const sibling = await connect(projectId, "Beta", "team_eng", beta);
+  // The same workspace again is allowed, with its own grant, and can be recognized by its ID.
+  const twin = await connect(projectId, "Alpha design", "team_des");
+  const rows = async () => (await asUser.query(connectors.settings, { projectId })).accounts;
+  expect((await rows()).map((row) => [row.name, row.identityId, row.route?.name, row.resources])).toEqual([
+    ["Alpha", "org_acme", "Production", ["team_eng"]],
+    ["Beta", "org_beta", "Experiments", ["team_eng"]],
+    ["Alpha design", "org_acme", "Production", ["team_des"]],
+  ]);
+  const ambiguous = { projectId, resourceId: saved.resourceId, operation: saved.operation, input: saved.input };
+  await expect(asUser.action(connectors.execute, ambiguous)).rejects.toThrow(errors.missing);
+
+  await asUser.mutation(connectors.edit, { projectId, connectionId: saved.connectionId, name: "Renamed" });
+  await asUser.mutation(connectors.edit, { projectId, connectionId: sibling.connectionId, name: "Alpha" });
+  const request = vi.fn(composioFixture);
+  vi.stubGlobal("fetch", request);
+  expect(await asUser.action(connectors.execute, saved)).toMatchObject({ connectionId: saved.connectionId, issue: { url: expect.stringContaining("/acme/") } });
+  await asUser.mutation(gateways.update, { organizationId: org._id, gatewayAccountId, disable: [projectId], reviewed: [saved.connectionId, twin.connectionId] });
+  request.mockClear();
+  expect(await asUser.action(connectors.execute, saved)).toEqual({ error: errors.blocked });
+  expect(request).not.toHaveBeenCalled();
+  expect(await asUser.action(connectors.execute, sibling)).toMatchObject({ issue: { url: expect.stringContaining("/beta/") } });
+
+  await enable(projectId);
+  await asUser.mutation(connectors.disconnect, { projectId, connectionId: saved.connectionId });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  request.mockClear();
+  await expect(asUser.action(connectors.execute, saved)).rejects.toThrow(errors.unavailable);
+  expect(request).not.toHaveBeenCalled();
+  for (const read of [sibling, twin]) expect(await asUser.action(connectors.execute, read)).toHaveProperty("issue");
 });

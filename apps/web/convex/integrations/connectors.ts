@@ -1,11 +1,11 @@
 import {
   execute as executeAction,
   GatewayError,
-  linearIssueOperation,
+  gatewayService,
   referenceFixture,
   registry,
   type Credential,
-  type LinearIssue,
+  type GatewayResult,
   type Resource,
 } from "@convoy/integrations";
 import { internal } from "../_generated/api";
@@ -31,9 +31,9 @@ import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey,
 import { removeConnection } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
 import { authorize } from "./lib/permissions";
-import { gatewayHealth, resolveRoute } from "./lib/resolution";
+import { allowedReads, gatewayHealth, resolveRoute, reviewedRead } from "./lib/resolution";
 import { connectionRoute, credentialKind, sealedCredential } from "../lib/contracts/integrations";
-import { connectionInfo, gatewayAccountOption, managedConnection, toConnectionInfo } from "./lib/validators";
+import { connectionInfo, gatewayAccountOption, issueResult, managedConnection, toConnectionInfo } from "./lib/validators";
 
 const projectId = v.id("projects");
 const connectionId = v.id("connectorConnections");
@@ -100,7 +100,7 @@ export const settings = query({
   returns: v.object({
     accounts: v.array(managedConnection),
     sites: v.union(v.null(), v.object({ oauth: sites, apiKey: sites })),
-    /** The gateway accounts this project may connect Linear through; null when this deployment has none to offer. */
+    /** The gateway accounts this project may connect services through; null when this deployment has none to offer. */
     gateways: v.union(v.null(), v.array(gatewayAccountOption)),
   }),
   handler: async (ctx, args) => {
@@ -121,10 +121,12 @@ export const settings = query({
           .map(async (row) => {
             if (row.route) {
               const { account, health } = await resolveRoute(ctx, row.route, project);
+              const reads = allowedReads(row).map(({ id }) => id);
               return {
-                ...toConnectionInfo(row, row.agent ? [linearIssueOperation.id] : []),
+                ...toConnectionInfo(row, reads),
                 native: null,
-                agent: row.agent === true,
+                agent: reads.length > 0,
+                identityId: row.identity?.id ?? null,
                 supportsEvents: false,
                 health,
                 options: row.options ?? [],
@@ -137,6 +139,7 @@ export const settings = query({
               native: support?.native ? row.native === true : null,
               agent: support?.agent ? row.agent === true : null,
               supportsEvents: support?.supportsEvents ?? false,
+              identityId: null,
               health: "connected" as const,
               options: [],
               route: null,
@@ -158,15 +161,17 @@ export const list = query({
     const { project } = await authorize(ctx, args);
     const catalog = providers();
     if (!catalog.size && !composioMode()) return [];
-    const rows = (await listConnections(ctx, args.projectId)).filter((row) => row.agent && granted(row, args.projectId));
+    const rows = (await listConnections(ctx, args.projectId)).filter((row) => granted(row, args.projectId));
     const usable = await Promise.all(
       rows.map(async (row) => {
         if (row.route) {
-          const { health } = await resolveRoute(ctx, row.route, project);
-          return health === "connected" ? toConnectionInfo(row, [linearIssueOperation.id], linearIssueOperation.description) : null;
+          const reads = allowedReads(row);
+          if (reads.length === 0 || (await resolveRoute(ctx, row.route, project)).health !== "connected") return null;
+          const usage = reads.map(({ id, operation }) => `${id}: ${operation.description}`).join("\n");
+          return toConnectionInfo(row, reads.map(({ id }) => id), usage);
         }
         const provider = catalog.get(row.provider);
-        return provider?.agent ? toConnectionInfo(row, Object.keys(provider.account().actions)) : null;
+        return row.agent && provider?.agent ? toConnectionInfo(row, Object.keys(provider.account().actions)) : null;
       })
     );
     return usable.filter((row) => row !== null);
@@ -202,25 +207,49 @@ export const add = mutation({
   },
 });
 
+/** One permission. A gateway-backed connection turns on one `operation` at a time, and off one or all. */
 export const setAccess = mutation({
-  args: { ...agent, connectionId, capability: v.union(v.literal("native"), v.literal("agent")), enabled: v.boolean() },
+  args: {
+    ...agent,
+    connectionId,
+    capability: v.union(v.literal("native"), v.literal("agent")),
+    operation: v.optional(v.string()),
+    enabled: v.boolean(),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, project } = await authorize(ctx, args, true);
     const row = await resolve(ctx, args);
     if (args.enabled) await requireConnected(ctx, row, project);
-    if (row.route) ensure(args.capability).eq("agent", errors.unsupported);
-    else ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
-    await updateConnection(ctx, row._id, { [args.capability]: args.enabled });
+    if (row.route) {
+      ensure(args.capability).eq("agent", errors.unsupported);
+      await updateConnection(ctx, row._id, { operations: changeReads(row, args.enabled, args.operation) });
+    } else {
+      ensure(args.operation === undefined).isTrue(errors.unsupported);
+      ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
+      await updateConnection(ctx, row._id, { [args.capability]: args.enabled });
+    }
     await audit(ctx, {
       userId,
       projectId: args.projectId,
       connectionId: row._id,
-      operation: `${args.enabled ? "enable" : "disable"}:${args.capability}`,
+      operation: `${args.enabled ? "enable" : "disable"}:${args.operation ?? args.capability}`,
     });
     return null;
   },
 });
+
+/** An omitted operation can only turn reads off: turning on "all of them" would grant ones the admin never saw. */
+function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operation?: string) {
+  if (operation === undefined) {
+    ensure(enabled).isFalse(errors.operation);
+    return [];
+  }
+  const known = Object.keys(gatewayService(row.provider)?.operations ?? {}).join(", ");
+  ensure(reviewedRead(row.provider, operation)).notNull(`${errors.unknown}. This connection has: ${known}`);
+  const others = (row.operations ?? []).filter((id) => id !== operation);
+  return enabled ? [...others, operation] : others;
+}
 
 /** What the connection's account can grant: a gateway's list is the one read at sign-in. */
 async function grantable(row: Doc<"connectorConnections">) {
@@ -349,20 +378,13 @@ export const run = mutation({
   handler: (ctx, args) => read(ctx, args, "agent"),
 });
 
-const nullableString = v.union(v.string(), v.null());
-const issue = v.object({
-  id: v.string(),
-  title: v.string(),
-  description: nullableString,
-  state: nullableString,
-  assignee: nullableString,
-  priority: nullableString,
-  url: nullableString,
-  updatedAt: nullableString,
-});
-const executeResult = v.union(...readResult.members, v.object({ connectionId, resourceId: v.string(), issue }));
+const executeResult = v.union(
+  ...readResult.members,
+  v.object({ connectionId, resourceId: v.string(), issue: issueResult.one }),
+  v.object({ connectionId, resourceId: v.string(), issues: issueResult.many })
+);
 
-/** Runs one connector read: checks and records it, calls the service once, then checks again (docs/specs/connectors.md#the-read). */
+/** Runs one connector read: checks and records it, calls the service once, then checks again (docs/specs/connectors.md#the-reads). */
 export const execute = action({
   args: { ...request, input: v.optional(v.record(v.string(), v.string())) },
   returns: executeResult,
@@ -370,13 +392,15 @@ export const execute = action({
     const started = await ctx.runMutation(internal.integrations.connectors.start, args);
     if (!("call" in started)) return started;
     const { call, ...target } = started;
-    let found: LinearIssue | null = null;
+    const { service, operation } = await ensure(reviewedRead(call.service, args.operation)).notNull(errors.unknown);
+    let found: GatewayResult | null = null;
     let outcome: Infer<typeof callOutcome> = "provider";
-    let error: string = errors.notFound;
+    let error: string = errors.provider;
     try {
       const client = await openComposio(call.sealed, call.binding);
-      found = await client.linearIssue(call.route, target.resourceId, call.issue);
+      found = await client.read(service, operation, call.route, { identityId: call.identityId, resourceId: target.resourceId }, call.input);
       if (found) outcome = "success";
+      else error = service.missing;
     } catch (cause) {
       const reason = cause instanceof GatewayError ? cause.reason : "uncertain";
       outcome = reason === "rejected" ? "provider" : reason;
@@ -384,10 +408,10 @@ export const execute = action({
     }
     const { apiKey, projectId } = args;
     const allowed = await ctx.runMutation(internal.integrations.connectors.finish, {
-      ...target, apiKey, projectId, outcome, auditId: call.auditId, keyVersion: call.keyVersion,
+      ...target, apiKey, projectId, outcome, operation: args.operation, auditId: call.auditId, keyVersion: call.keyVersion,
     });
     if (!allowed) return { error: errors.denied };
-    return found ? { ...target, issue: found } : { error };
+    return found ? { ...target, ...found } : { error };
   },
 });
 
@@ -398,12 +422,18 @@ const started = v.object({
   call: v.object({
     auditId: v.id("connectorAudit"),
     route: connectionRoute,
-    issue: v.string(),
+    service: v.string(),
+    identityId: v.string(),
+    input: v.record(v.string(), v.string()),
     sealed: sealedCredential,
     binding: v.string(),
     keyVersion: v.number(),
   }),
 });
+
+function mayRead(row: Doc<"connectorConnections">, { operation, resourceId }: { operation: string; resourceId: string }) {
+  return row.resources.includes(resourceId) && allowedReads(row).some(({ id }) => id === operation);
+}
 
 export const start = internalMutation({
   args: { ...request, input: v.optional(v.record(v.string(), v.string())) },
@@ -415,24 +445,26 @@ export const start = internalMutation({
     const row = await resolve(ctx, { projectId: args.projectId, connectionId: id });
     if (!row.route) return read(ctx, rest, "agent");
     const { account, health } = await resolveRoute(ctx, row.route, principal.project);
+    const operation = reviewedRead(row.provider, args.operation)?.operation;
     const entry = {
       projectId: args.projectId,
       connectionId: id,
       userId: principal.userId,
       attribution: await verifyThreadContext(args.attributionToken, principal),
-      operation: linearIssueOperation.id,
+      // Never the caller's own text.
+      operation: operation ? args.operation : "unknown",
     };
     async function fail(outcome: "unknown" | "denied" | "credential", error: string = errors[outcome]) {
-      await audit(ctx, { ...entry, operation: outcome === "unknown" ? "unknown" : entry.operation, outcome });
+      await audit(ctx, { ...entry, outcome });
       return { error };
     }
-    if (args.operation !== linearIssueOperation.id) return fail("unknown");
-    if (!row.agent || !row.resources.includes(args.resourceId)) return fail("denied");
+    if (!operation) return fail("unknown");
+    if (!mayRead(row, args)) return fail("denied", row.resources.includes(args.resourceId) ? errors.readOff : errors.denied);
     if (health !== "connected") return fail(health === "expired" ? "credential" : "denied", routeErrors[health]);
     if (!account?.sealed) return fail("denied", errors.blocked);
     let parsed;
     try {
-      parsed = linearIssueOperation.parse(input);
+      parsed = operation.parse(input);
     } catch (error) {
       return fail("denied", error instanceof GatewayError ? error.message : errors.provider);
     }
@@ -447,7 +479,7 @@ export const start = internalMutation({
     return {
       connectionId: id,
       resourceId: args.resourceId,
-      call: { auditId, route: row.route, issue: parsed.issue, sealed, binding: key, keyVersion: account.keyVersion },
+      call: { auditId, route: row.route, service: row.provider, identityId: row.identity?.id ?? "", input: parsed, sealed, binding: key, keyVersion: account.keyVersion },
     };
   },
 });
@@ -458,6 +490,7 @@ export const finish = internalMutation({
     ...agent,
     connectionId,
     resourceId: v.string(),
+    operation: v.string(),
     outcome: callOutcome,
     auditId: v.id("connectorAudit"),
     keyVersion: v.number(),
@@ -469,7 +502,7 @@ export const finish = internalMutation({
     const account = row?.route ? await getGatewayAccount(ctx, row.route.gatewayAccountId) : null;
     if (args.outcome === "credential") await rejectGatewayKey(ctx, account, args.keyVersion);
     const health = access && gatewayHealth(account, access.project);
-    const allowed = (health === "connected" || health === "expired") && !!row?.agent && row.resources.includes(args.resourceId);
+    const allowed = (health === "connected" || health === "expired") && !!row && mayRead(row, args);
     // The project, and its audit with it, may be gone by now.
     if (await getAudit(ctx, args.auditId))
       await setAuditOutcome(ctx, args.auditId, allowed || args.outcome === "uncertain" ? args.outcome : "denied");

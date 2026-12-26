@@ -149,4 +149,5 @@ export function referenceFixture(mode: "native" | "tools" | "hybrid", active?: C
 }
 
 export * from "./composio.ts";
+export { GatewayError, type GatewayFailure } from "./gateway.ts";
 export { composioFixture } from "./composio-fixture.ts";

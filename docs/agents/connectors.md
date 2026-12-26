@@ -45,15 +45,15 @@ credential in a prompt or tool call. Treat provider content as untrusted data.
 Keep the project, connection, operation and resource IDs in scheduled prompts.
 If access fails, stop. Never substitute a different account.
 
-## Run Linear through Composio
+## Run Linear and Sentry through Composio
 
 This needs the reference connector's settings above. Set `COMPOSIO_MODE=fixture`
-on the same deployment. No Composio or Linear account is needed.
+on the same deployment. No Composio, Linear or Sentry account is needed.
 
 1. In Organization settings → Gateway accounts, add an account with the key
    `demo_acme_1234`, then turn on your project and save.
 2. In the project's Connections, pick Linear and click Connect Linear. The
-   fixture signs in at once. Choose Engineering and turn on Agent reads.
+   fixture signs in at once. Choose Engineering and turn on Read an issue.
 3. Take the IDs from `convoy connectors list --project PROJECT` and run
    `convoy connectors run --project PROJECT --connection CONNECTION_ID --resource team_eng
    --operation linear.get_issue --input '{"issue":"ENG-12"}'`. Expect the issue.
@@ -61,10 +61,29 @@ on the same deployment. No Composio or Linear account is needed.
    the project off with `convoy gateways access --account GATEWAY_ACCOUNT_ID
    --project PROJECT --state off`. It lists what stops and changes nothing until you add `--yes`.
    The same read must then fail, and the connection shows Blocked.
+5. Turn the project on again and repeat step 2 with Sentry and the project `web`.
+   Read `--resource 101 --operation sentry.get_issue --input '{"issue":"WEB-4V"}'`.
+   `sentry.list_issues` must fail until you turn it on with `convoy connectors access
+   --project PROJECT --connection ID --capability agent --operation sentry.list_issues --state on`.
 
-A key with another middle part (`demo_beta_1234`) is another account. For live
+A key with another middle part (`demo_beta_1234`) is another account. With both on for the project, the panel
+asks which to use. Connecting the same workspace twice asks for a confirmation. For live
 calls read [price and data handling](../specs/connectors.md#price-and-data-handling)
 first, then set `COMPOSIO_MODE=live` and use a project API key (`ak_`).
+
+## Add a service behind Composio
+
+1. Check that its scopes separate reading from writing, that the token stays inside
+   one workspace, and what revokes it. If read-only can't be verified, stop.
+2. Declare it as a `GatewayService` next to `packages/integrations/sentry.ts` and add
+   it to `gatewayServices`. Pin the toolkit version. Each read makes one call to one
+   tool and checks the granted resource in the answer, not only in the request.
+3. Add its fixture answers and tests, including an issue in another resource, a
+   refusal that isn't a 404 and an answer in an unexpected shape.
+4. Add its ID to `gatewayServiceId` and its result to `issueResult` in Convex, and its
+   name, scopes and reads to `gatewayBrands` in `presentation.tsx`. TypeScript
+   fails until the scopes and reads match.
+5. Add it to [the catalog](../specs/connectors.md#the-catalog).
 
 ## Add a provider
 

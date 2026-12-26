@@ -1,0 +1,86 @@
+import type { Resource } from "./index.ts";
+
+// What a service behind a gateway has to declare. See docs/specs/connectors.md#the-catalog.
+
+/** `rejected` means nothing ran, or it ran and failed. `uncertain` means Convoy can't tell, so never repeat it. */
+export type GatewayFailure = "credential" | "rejected" | "uncertain";
+
+export class GatewayError extends Error {
+  readonly reason: GatewayFailure;
+  constructor(reason: GatewayFailure, message: string) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
+/** The upstream authorization one connection uses, and the user it was created for. */
+export type GatewayBinding = { accountId: string; userId: string };
+/** Calls one gateway tool once. An error is the service's own answer. */
+export type GatewayTool = (slug: string, input: Fields) => Promise<{ data: unknown } | { error: unknown }>;
+/** The verified external account behind a sign-in, and what in it can be granted. */
+export type Workspace = { identity: Resource; resources: Resource[] };
+
+export interface GatewayOperation<Output> {
+  description: string;
+  parse(input: unknown): Record<string, string>;
+  /** Null when the item doesn't exist or is outside the granted resource. The caller can't tell which. */
+  read(call: GatewayTool, grant: { identityId: string; resourceId: string }, input: Record<string, string>): Promise<Output | null>;
+}
+
+export interface GatewayService<Output = unknown> {
+  toolkit: string;
+  /** The tool version the operations were reviewed against. */
+  version: string;
+  /** Everything a sign-in may ask for. Read-only. */
+  scopes: readonly string[];
+  /** The answer when an operation returns null. */
+  missing: string;
+  workspace(call: GatewayTool): Promise<Workspace>;
+  operations: Record<string, GatewayOperation<Output>>;
+}
+
+export type Fields = Record<string, unknown>;
+export const invalid = () => new GatewayError("rejected", "Unexpected gateway response");
+
+export function fields(value: unknown): Fields {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw invalid();
+  return value as Fields;
+}
+
+export function list(value: unknown): Fields[] {
+  if (!Array.isArray(value)) throw invalid();
+  return value.map(fields);
+}
+
+export function text(value: unknown): string {
+  if (typeof value !== "string" || !value) throw invalid();
+  return value;
+}
+
+export const optional = (value: unknown) => (typeof value === "string" ? value : null);
+export const optionalName = (value: unknown) => (value ? optional(fields(value).name) : null);
+
+/** Tool output isn't documented, so it may be JSON text. */
+export function parsed(value: unknown): unknown {
+  try {
+    return typeof value === "string" ? JSON.parse(value) : value;
+  } catch {
+    throw invalid();
+  }
+}
+
+export function noInput(input: unknown): Record<string, string> {
+  if (input !== undefined && (typeof input !== "object" || input === null || Object.keys(input).length > 0))
+    throw new GatewayError("rejected", "This operation takes no input");
+  return {};
+}
+
+/** Reads `issue` from the input when it has the service's format. */
+export function issueInput(format: RegExp, example: string) {
+  return (input: unknown): Record<string, string> => {
+    const issue = typeof input === "object" && input !== null && "issue" in input ? input.issue : undefined;
+    if (typeof issue !== "string" || !format.test(issue))
+      throw new GatewayError("rejected", `Pass the issue ID as input, such as {"issue":"${example}"}`);
+    return { issue };
+  };
+}

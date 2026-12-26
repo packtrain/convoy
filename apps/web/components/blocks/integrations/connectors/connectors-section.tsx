@@ -15,8 +15,8 @@ import { ConnectionDetail } from "./connection-detail";
 import { availableServices, ServicePicker, type Services } from "./pickers";
 import { useGithubSetup } from "../github/github-connection";
 import { GithubDetail, installationOf, presentGithub } from "./github";
-import { LinearSetup, LinearTeams } from "./linear";
-import { group, Health, linear, Mark, present, reference, row, SearchBox, type Entry } from "./presentation";
+import { GatewayResources, GatewaySetup } from "./gateway-service";
+import { gatewayBrand, group, Health, Mark, present, reference, row, SearchBox, type Entry } from "./presentation";
 import { ReferenceSetup, ReferenceSites } from "./reference";
 
 type Props = { projectId: Id<"projects"> | null; organizationSlug: string; projectAlias: string; projectName?: string; showIssues?: boolean };
@@ -45,15 +45,15 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
     navigation.push(
       detail(
         item.connectionId,
-        (tab === "agent" && item.agent !== null) || (tab === "route" && item.service === linear) ? tab : undefined
+        (tab === "agent" && item.agent !== null) || (tab === "route" && item.via) ? tab : undefined
       )
     );
   // The picker closes back to the page it opened on.
   const leave = () => navigation.replace(id === null ? directory() : detail(id, tab ?? undefined));
-  // Linear's panel lives in the URL, so a sign-in returns to it and Back reopens it on the same account.
-  const connectingLinear = params.get("service") === "linear";
-  const githubSetup = connectingLinear ? null : params.get("setup");
-  const { status, start, connecting, picker } = useGithubSetup(projectId ?? undefined, githubSetup, leave, installationOf(id));
+  // A gateway service's panel lives in the URL, so a sign-in returns to it and Back reopens it on the same account.
+  const connecting = gatewayBrand(params.get("service"));
+  const githubSetup = connecting ? null : params.get("setup");
+  const { status, start, connecting: startingGithub, picker } = useGithubSetup(projectId ?? undefined, githubSetup, leave, installationOf(id));
   if (!projectId || !settings || status === undefined) return <Loading detail={id !== null} agent={tab === "agent"} />;
   const { sites, gateways } = settings;
   const repositories = presentGithub(status);
@@ -68,28 +68,27 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
   );
   const project = projectName ?? projectAlias;
   const close = () => show(null);
-  const linearPanel = (gateway?: string) =>
+  const panel = (service: string, gateway?: string) =>
     appRoute.projectConnections(organizationSlug, projectAlias, {
       connection: id ?? undefined,
       tab: tab ?? undefined,
       q: query,
       filter: filter === filters[0] ? undefined : filter,
-      service: "linear",
+      service,
       gateway,
     });
-  const addLinear = gateways ? () => navigation.push(linearPanel()) : undefined;
-  const add = current?.service === linear ? addLinear : () => show("reference");
+  const another = gatewayBrand(current?.provider ?? null);
+  const add = !another ? () => show("reference") : gateways ? () => navigation.push(panel(another.id)) : undefined;
   const services = availableServices({
-    count: references.filter((item) => item.service === reference).length,
+    count: (service) => references.filter((item) => item.service === service).length,
     githubCount: repositories.length,
-    linearCount: references.filter((item) => item.service === linear).length,
     reference: sites ? () => show("reference") : undefined,
-    linear:
-      addLinear &&
-      (() => {
-        close();
-        addLinear();
-      }),
+    gateway: gateways
+      ? ({ id }) => {
+          close();
+          navigation.push(panel(id));
+        }
+      : undefined,
     // GitHub's own page explains a deployment without the App, or a member who cannot manage it.
     github: () => {
       close();
@@ -117,7 +116,7 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
             self={detail(installation.connectionId)}
             choose={choose}
             start={(returnTo) => void start(returnTo)}
-            connecting={connecting}
+            connecting={startingGithub}
             showIssues={showIssues}
             organizationSlug={organizationSlug}
           />
@@ -135,7 +134,7 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
             disconnected={() => navigation.replace(directory())}
           >
             {current.service === reference && sites && <ReferenceSites projectId={projectId} sites={sites} account={current} />}
-            {current.service === linear && <LinearTeams projectId={projectId} account={current} />}
+            {another && <GatewayResources projectId={projectId} service={another} account={current} />}
           </ConnectionDetail>
         ) : (
           <ConnectionEmpty
@@ -197,8 +196,10 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
                       <div className="truncate text-xs text-muted-foreground">
                         {item.service.name} · {item.identity}
                       </div>
+                      {item.via && <div className="truncate text-xs text-muted-foreground sm:hidden">{item.via}</div>}
                     </div>
-                    <span className="hidden w-36 text-xs text-muted-foreground sm:block">
+                    <span className="hidden w-44 text-xs text-muted-foreground sm:block">
+                      {item.via && <span className="block truncate">{item.via}</span>}
                       {item.service.summary(item.resources.length)}
                     </span>
                     <span className="sm:w-24">
@@ -236,15 +237,17 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
         </>
       )}
       {picker}
-      {connectingLinear && gateways && (
-        <LinearSetup
+      {connecting && gateways && (
+        <GatewaySetup
+          key={connecting.id}
+          service={connecting}
           projectId={projectId}
           project={project}
           gateways={gateways}
-          names={references.map((item) => item.name)}
+          connections={references}
           initial={params.get("gateway")}
           returned={{ setupId: params.get("setup"), state: params.get("state") }}
-          remember={(gateway) => navigation.replace(linearPanel(gateway))}
+          remember={(gateway) => navigation.replace(panel(connecting.id, gateway))}
           close={leave}
           created={(connection) => navigation.replace(detail(connection))}
         />

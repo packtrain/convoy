@@ -4,6 +4,10 @@ const teams = [
   { id: "team_eng", name: "Engineering", key: "ENG" },
   { id: "team_des", name: "Design", key: "DES" },
 ];
+const projects = [
+  { id: "101", name: "Web", slug: "web" },
+  { id: "102", name: "API", slug: "api" },
+];
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -20,26 +24,32 @@ export const composioFixture: typeof fetch = async (input, init) => {
 
   if (path === "/auth/session/info") return json({ project: { id: `pr_${project}`, name: project } });
   if (path === "/auth_configs")
-    return init?.method === "POST" ? json({ auth_config: { id: `ac_${project}` } }, 201) : json({ items: [] });
+    return init?.method === "POST" ? json({ auth_config: { id: `ac_${project}_${body.toolkit.slug}` } }, 201) : json({ items: [] });
   if (path === "/connected_accounts/link") {
-    const id = `ca_${project}_${crypto.randomUUID()}`;
-    return json({ connected_account_id: id, redirect_url: body.callback_url }, 201);
+    const toolkit = String(body.auth_config_id).split("_").at(-1);
+    return json({ connected_account_id: `ca_${project}_${toolkit}_${crypto.randomUUID()}`, redirect_url: body.callback_url }, 201);
   }
   if (path.startsWith("/connected_accounts/")) {
     const id = path.slice("/connected_accounts/".length);
     if (!mine(id)) return refused(404);
-    return json({ id, status: "ACTIVE", toolkit: { slug: "linear" }, requested_scopes: ["read"] });
+    const slug = id.split("_")[2];
+    return json({ id, status: "ACTIVE", toolkit: { slug }, requested_scopes: slug === "sentry" ? ["org:read", "event:read"] : ["read"] });
   }
-  if (path !== "/tools/execute/LINEAR_RUN_QUERY_OR_MUTATION" || !mine(body.connected_account_id)) return refused(404);
-  const id = body.arguments.variables.id;
+  const slug = path.replace("/tools/execute/", "");
+  // An authorization works only with its own service's tools.
+  if (!mine(body.connected_account_id) || body.connected_account_id.split("_")[2] !== slug.split("_")[0].toLowerCase()) return refused(404);
+  return slug === "LINEAR_RUN_QUERY_OR_MUTATION" ? linear(project, body.arguments.variables) : sentry(project, slug, body.arguments);
+};
+
+function linear(project: string, { id }: { id?: string }) {
   if (!id) {
     const organization = { id: `org_${project}`, name: `${project} workspace` };
     return json({ successful: true, data: { data: { organization, teams: { nodes: teams } } } });
   }
-  const team = teams.find((item) => String(id).toUpperCase().startsWith(`${item.key}-`));
+  const listed = teams.find((item) => item.id === id);
+  const team = listed ?? teams.find((item) => id.toUpperCase().startsWith(`${item.key}-`));
   if (!team) return json({ successful: false, error: "Entity not found: Issue", data: {} });
-  const identifier = String(id).toUpperCase();
-  const issue = {
+  const issue = (identifier: string) => ({
     identifier,
     team: { id: team.id },
     title: `${team.name} fixture issue`,
@@ -49,6 +59,47 @@ export const composioFixture: typeof fetch = async (input, init) => {
     priorityLabel: "Medium",
     state: { name: "In Progress" },
     assignee: null,
-  };
-  return json({ successful: true, data: { data: { issue } } });
-};
+  });
+  const data = listed
+    ? { team: { id, issues: { nodes: [issue(`${team.key}-1`), issue(`${team.key}-2`)] } } }
+    : { issue: issue(id.toUpperCase()) };
+  return json({ successful: true, data: { data } });
+}
+
+function sentry(organization: string, slug: string, input: { project?: number[]; issue_id?: string }) {
+  const issue = (shortId: string, project: (typeof projects)[number]) => ({
+    shortId,
+    project,
+    title: "TypeError: fixture is not a function",
+    culprit: `src/${project.slug}.ts in load`,
+    metadata: { type: "TypeError", value: "fixture is not a function", filename: `src/${project.slug}.ts`, function: "load" },
+    level: "error",
+    status: "unresolved",
+    priority: "medium",
+    assignedTo: null,
+    count: "150",
+    userCount: 12,
+    firstSeen: "2026-12-20T00:00:00Z",
+    lastSeen: "2026-12-26T00:00:00Z",
+    permalink: `https://${organization}.sentry.io/issues/${shortId}/`,
+  });
+  switch (slug) {
+    case "SENTRY_LIST_ORGANIZATIONS":
+      return json({ successful: true, data: [{ id: `sentry_${organization}`, slug: organization, name: `${organization} organization` }] });
+    case "SENTRY_RETRIEVE_ORGANIZATION_PROJECTS":
+      return json({ successful: true, data: projects });
+    case "SENTRY_LIST_AN_ORGANIZATIONS_ISSUES": {
+      const project = projects.find((item) => item.id === String(input.project?.[0]))!;
+      const prefix = project.slug.toUpperCase();
+      return json({ successful: true, data: [issue(`${prefix}-1`, project), issue(`${prefix}-2`, project)] });
+    }
+    case "SENTRY_GET_ORGANIZATION_ISSUE_DETAILS": {
+      const id = String(input.issue_id).toUpperCase();
+      const project = projects.find((item) => id.startsWith(`${item.slug.toUpperCase()}-`));
+      return project
+        ? json({ successful: true, data: issue(id, project) })
+        : json({ successful: false, error: "The requested resource does not exist", data: {} });
+    }
+  }
+  return refused(404);
+}

@@ -303,7 +303,14 @@ convoy connectors access --project PROJECT --connection ID --capability agent --
 convoy connectors access --project PROJECT --connection ID --capability agent --state off
 ```
 
-The last command leaves native viewing on. Neither permission subscribes to events.
+Linear and Sentry connections have a switch for each read. Name the one to turn
+on with `--operation`. Turning agent reads off without it turns off all of them:
+
+```bash
+convoy connectors access --project PROJECT --connection ID --capability agent --operation sentry.get_issue --state on
+```
+
+Turning agent reads off leaves native viewing on. Neither permission subscribes to events.
 
 ### `convoy connectors list` and `convoy connectors run`
 
@@ -314,6 +321,7 @@ Use the connection ID from the JSON result, not the display name:
 convoy connectors list --project PROJECT
 convoy connectors run --project PROJECT --connection ID --resource north --operation read
 convoy connectors run --project PROJECT --connection ID --resource TEAM_ID --operation linear.get_issue --input '{"issue":"ENG-123"}'
+convoy connectors run --project PROJECT --connection ID --resource PROJECT_ID --operation sentry.list_issues
 ```
 
 `--input` takes a JSON object. `usage` in the list says what an operation needs.

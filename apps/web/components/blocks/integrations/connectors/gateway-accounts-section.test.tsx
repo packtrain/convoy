@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { GatewayAccountsSection } from "./gateway-accounts-section";
 
 const { save, role, list, impact } = vi.hoisted(() => ({ save: vi.fn(), role: vi.fn(), list: vi.fn(), impact: vi.fn() }));
@@ -116,6 +116,36 @@ test("a new key and access changes are one save, so neither happens alone", asyn
   await waitFor(() =>
     expect(save).toHaveBeenCalledExactlyOnceWith({ ...target, name: undefined, enable: [], disable: ["web"], reviewed: [], gatewayKey: "ak_new" })
   );
+});
+
+// Closest: the test above, on a deployment that can store keys.
+test("a key can't be replaced where it couldn't be stored or used", () => {
+  open();
+  expect(screen.getByRole("button", { name: "Replace key" })).toBeTruthy();
+  cleanup();
+  open({ health: "off" });
+  expect(screen.queryByRole("button", { name: "Replace key" })).toBeNull();
+  for (const health of ["connected", "expired"]) {
+    list.mockReturnValue({ available: false, accounts: [account({ health })] });
+    cleanup();
+    render(section());
+    expect(screen.queryByRole("button", { name: "Replace key" })).toBeNull();
+    expect(screen.queryByLabelText("API key")).toBeNull();
+    expect(screen.getByText(/isn’t set up to add accounts or replace keys/)).toBeTruthy();
+  }
+});
+
+// Closest: "a new key and access changes are one save", whose key can still be stored when it is sent.
+test("a typed key isn't sent once keys can't be replaced", async () => {
+  const change = open();
+  fireEvent.click(screen.getByRole("button", { name: "Replace key" }));
+  fireEvent.change(screen.getByLabelText("API key"), { target: { value: "demo_acme_2" } });
+  expect(submit().disabled).toBe(false);
+  change({ health: "off" });
+  expect(submit().disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText("Account name"), { target: { value: "Renamed" } });
+  await act(async () => fireEvent.click(submit()));
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.not.objectContaining({ gatewayKey: expect.anything() }));
 });
 
 test("disconnecting waits for the list of what stops", async () => {

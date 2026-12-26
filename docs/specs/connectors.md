@@ -49,7 +49,7 @@ Native viewing and agent reads start off, including on rows with no permission
 fields. Project admins use `convoy connectors permissions --project PROJECT`
 or Settings to inspect accounts. `convoy connectors access --project PROJECT
 --connection ID --capability agent --state on` changes one permission at a
-time. Use `native` for viewing and `off` to revoke. Native reads require an
+time. A gateway connection also needs `--operation` ([the catalog](#the-catalog)). Use `native` for viewing and `off` to revoke. Native reads require an
 admin's browser session. Agent reads require project view access and explicit
 permission. Both recheck the same resource grant on every read. Revocation
 removes the account from agent discovery without changing native access.
@@ -115,7 +115,8 @@ admin replaces the key when the gateway rejected it, on a read or a sign-in, or
 when the deployment no longer has the encryption key it was stored with. The
 account shows the same health in organization settings. Neither state can get
 more access until it works again. Without a valid current encryption key nobody
-can add an account or replace a key, but keys stored earlier still work. Blocked and Expired
+can add an account or replace a key, and Convoy sends no key to the gateway to
+check it. Keys stored earlier still work. Blocked and Expired
 connections leave agent discovery and make no upstream call.
 
 Before a project is turned off or an account is disconnected, settings and CLI
@@ -127,7 +128,8 @@ loaded. Without `--yes` the CLI prints it and stops; with `--yes` the result
 includes it. Both ask for one project at a time, because a single project's
 Automations can come close to what one Convex transaction may read. The change
 sends the connections the admin saw. If any other one would stop, the server
-refuses the whole save and the admin reviews the new list. This check covers
+refuses the whole save and the admin reviews the new list. The CLI reads the list
+again with `--yes`, so it accepts whatever uses the account at that moment. This check covers
 connections, not Automations.
 
 Every call names the organization, and the server refuses an account that
@@ -142,65 +144,128 @@ no reason to manage an organization's credential.
 
 ## Composio
 
-Linear is the first service. A project admin picks it in Add connection. One
-panel shows **Connect via** with each account enabled for the project, or the
-only one inline. There is no Native entry until a native Linear adapter exists.
-With no enabled account the panel says to ask an organization admin and names no
-account. It says that Convoy asks for read access only. **Connect Linear** goes
-straight to sign-in through the selected account. Cancel returns to the page and
-filters the panel opened on. After a sign-in the search and filters are gone:
-the return address passes through Composio, so it doesn't carry them.
+A project admin picks Linear or Sentry in Add connection. One panel shows
+**Connect via**. With one account enabled for the project, it is shown inline and
+used. With several, none is preselected and the admin has to choose. There is no
+Native entry until a native adapter for the service exists. With no enabled
+account the panel says to ask an organization admin and names no account. It
+shows the route, the scopes the sign-in asks for and who handles the data.
+**Connect SERVICE** goes straight to sign-in through the selected account. An
+account on screen that loses its access, picked or the only one, is never
+replaced for the admin. Cancel returns to the page and filters the panel opened on. After a
+sign-in the search and filters are gone: the return address passes through
+Composio, so it doesn't carry them.
 
 1. Convoy creates a setup that lasts 30 minutes, belongs to that admin and is
-   bound to that account. It asks Composio for a sign-in link that requests
-   Linear's `read` scope only.
-2. The return address is built on the server. It names the account and carries a
-   secret that only the browser finishing the sign-in receives. The secret works
-   for that admin until the setup ends. Without the secret, an admin could send
-   the link to someone else and connect that person's Linear.
+   bound to that account and service. It asks Composio for a sign-in link that
+   requests only the scopes in [the catalog](#the-catalog).
+2. The return address is built on the server. It names the service and account and
+   carries a secret that only the browser finishing the sign-in receives. The
+   secret works for that admin until the setup ends. Without the secret, an admin
+   could send the link to someone else and connect that person's account.
 3. On return, Convoy asks Composio about the exact authorization the setup
-   started, never the ID in the URL, then reads the Linear workspace and teams.
-   A cancelled or incomplete return reopens the panel on the same account. One that Composio
-   doesn't report as limited to `read` is refused.
+   started, never the ID in the URL, then reads the workspace and what it can
+   grant. The service in the address has to be the setup's own. A cancelled or
+   incomplete return reopens the panel on the same account. A sign-in that
+   Composio reports with a scope missing or added is refused.
 4. The setup must belong to the project on screen, since a project alias in the
    return address can be reassigned. The admin reviews the verified workspace,
-   names the connection, picks one Linear team and decides on agent reads, which
-   start off.
+   names the connection, picks one Linear team or Sentry project and turns on
+   reads one by one. All start off.
 
-Connecting Linear has no CLI command or MCP tool: a person has to sign in and
+Setup and saving both check that the account still has access to the project, so
+access revoked during a sign-in stops it. A project with 20 connections can't
+start one.
+
+When a connection in this project already reaches the same external account, the
+review names it with its route, and the admin has to confirm before creating
+another. The match uses the service and the account's own ID, never a name. The
+two connections share nothing: each has its own sign-in, resource and reads. The
+server doesn't enforce the confirmation, because a second connection gives nobody
+more access than its own grant.
+
+Connecting a service has no CLI command or MCP tool: a person has to sign in and
 agree in a browser. The CLI runs, lists, permits and denies the connection after
 that.
 
+The list of teams or projects is a snapshot from setup, up to 100. One created
+later needs a new connection. Each row in Connections shows its route, such as
+"Composio · Production". The Connection tab adds where data goes. Only admins see
+the route. Agents see the service, workspace and granted resource.
+
+### Disconnecting
+
 An abandoned setup and a disconnected connection delete the authorization at
-Composio and ask it to revoke the Linear token. This is best effort: a failure
+Composio and ask it to revoke the service's token. This is best effort: a failure
 is logged and the connection is already gone in Convoy. Convoy skips it when the
 gateway account is disconnected or calls are off, and it fails when the key
-expired. The confirmation says when to
-remove the sign-in in Composio by hand.
+expired. The confirmation says when to remove the sign-in in Composio by hand.
 
-The team list is a snapshot from setup, up to 100 teams. A team created later
-needs a new connection. The Connection tab names the account and where data
-goes. Only admins see the route. Agents see the service, workspace and teams.
+Composio revokes in the background and can't for every service. Linear has a
+revocation endpoint. Sentry's documentation names none, and its access tokens last
+30 days, so a deleted authorization may stay valid at Sentry that long. The
+confirmation says to remove the access there too.
 
-### The read
+### The catalog
 
-`linear.get_issue` takes one issue ID such as `ENG-123` and returns its title,
-description, state, assignee, priority, link and last update. The workflow is an
-agent picking up a task that names a Linear issue.
+`gatewayServices` in `packages/integrations` declares each service: its Composio
+toolkit and version, the scopes, how to verify the workspace, and the reads.
+Nothing comes from Composio's own catalog, so a tool Composio adds is never
+offered.
+
+| Service | Scopes | One connection grants | Reads |
+|---|---|---|---|
+| Linear | `read` | One team | `linear.get_issue`, `linear.list_issues` |
+| Sentry | `org:read`, `event:read` | One project | `sentry.get_issue`, `sentry.list_issues` |
+
+A connection stores the reads an admin turned on by name. A read added in a later
+version is off on every existing connection. Turning reads on has to name one.
+Turning them off without a name turns all of them off:
+
+    convoy connectors access --project PROJECT --connection ID \
+      --capability agent --operation sentry.get_issue --state on
+
+Settings shows one switch for each read. A connection with no read on leaves agent
+discovery. A blocked or expired connection can only lose reads.
+
+Sentry is the second service because its sign-in is limited to one organization and
+its scopes separate reading from writing. Notion has no read-only scopes to check.
+Airtable identifies a person, not a workspace. Jira needs more scopes and an extra
+site ID. Activepieces' Linear actions were read for comparison at the revision in
+[ADR 0023](../adr/0023-portable-connectors.md#provider-references). It has no
+Sentry piece. No code was copied.
+
+### The reads
+
+| Read | Input | Returns |
+|---|---|---|
+| `linear.get_issue` | `{"issue":"ENG-123"}` | Title, description, state, assignee, priority, link, last update |
+| `linear.list_issues` | None | The team's 50 open issues updated last, without descriptions |
+| `sentry.get_issue` | `{"issue":"WEB-4V"}` | Title, error message, file and function, level, status, counts, dates, link |
+| `sentry.list_issues` | None | The project's 25 unresolved issues seen last, with the same fields |
+
+An agent lists what is open, picks one and reads it, or picks up a task that names
+an issue. `usage` in `convoy connectors list` describes each read that is on.
 
     convoy connectors run --project PROJECT --connection ID --resource TEAM_ID \
       --operation linear.get_issue --input '{"issue":"ENG-123"}'
 
-Convoy checks that the issue belongs to the granted team and otherwise answers
-as if it didn't exist. Only Linear's error for a missing issue counts as that.
-Any other refusal, such as another missing entity, says that the request was
-refused. Convoy sends a fixed query through Composio's documented
-`LINEAR_RUN_QUERY_OR_MUTATION` tool, pinned to a reviewed version, because the
-dedicated issue tool doesn't document a team ID to check. The query is never
-taken from input, and the token can only read.
+Convoy checks that an issue belongs to the granted team or project and otherwise
+answers as if it didn't exist. A list that contains an issue of another team or
+project is refused whole, since the filter didn't apply. Only the service's own
+error for a missing issue counts as missing. Any other refusal says that the
+request was refused. Sentry has one text for everything it can't find, so a
+deleted organization or project also reads as a missing issue.
+
+Each read is one call to one Composio tool, pinned to a reviewed version. Linear
+reads send a fixed query through `LINEAR_RUN_QUERY_OR_MUTATION`, because the
+dedicated issue tool doesn't document a team ID to check. The query is never taken
+from input, and the token can only read. Sentry reads use
+`SENTRY_GET_ORGANIZATION_ISSUE_DETAILS` and `SENTRY_LIST_AN_ORGANIZATIONS_ISSUES`.
+Stack traces need a second call, so they are left out.
 
 A read runs in three steps: check and record it, call Composio, then check again
-and record the outcome. A grant that is missing when the call returns withholds
+and record the outcome. A grant or read that is off when the call returns withholds
 the result. One removed and restored meanwhile doesn't. The first step records
 `uncertain`, so a crash or timeout stays uncertain. Convoy never retries it. No
 lock is held during the call, so two projects can read through one account at
@@ -217,10 +282,10 @@ Reviewed 26 December 2026 against Composio's pricing, terms and API reference.
 - **Price:** the Hobby plan includes 100,000 calls a month and stops there. Pro
   bills calls past the same allowance, from $0.0003. Convoy can't tell the plan
   from the API, so the price is unknown until an operator vouches for it.
-- **Custody:** Composio stores the Linear tokens and, for up to a year, the
+- **Custody:** Composio stores the services' tokens and, for up to a year, the
   arguments and results of each call, unless Zero Data Retention is on. That
-  includes an issue outside the granted team, which Convoy fetches before it can
-  check the team. Composio doesn't train on any of it. The connect panel says
+  includes an issue outside the granted team or project, which Convoy fetches
+  before it can check where it belongs. Composio doesn't train on any of it. The connect panel says
   that data passes through Composio.
 - **Key:** a project API key. Consumer keys (`ck_`) belong to a different
   product and are refused. The key reaches everything in its Composio project,
@@ -228,8 +293,9 @@ Reviewed 26 December 2026 against Composio's pricing, terms and API reference.
 
 **`live` is unverified.** The client and the fixture follow Composio's API
 reference. No real response has been checked, above all the shape of tool
-output, `requested_scopes`, Linear's not-found message and how Composio extends
-the return address. Record one sanitized response per call and replay them in
+output, `requested_scopes`, the services' not-found messages, whether a Sentry
+organization in the EU region is reachable, and how Composio extends the return
+address. Record one sanitized response per call and replay them in
 `packages/integrations/test.mjs` before turning it on.
 
 `COMPOSIO_MODE` controls dispatch. Unset, nothing is dispatched and settings can
@@ -241,6 +307,7 @@ account works only in the mode it was added in. The other mode shows its
 connections as Blocked and never calls or revokes for it. `fixture` answers from
 a local fixture and works only where the reference connector does. Its keys look
 like `demo_acme_1234`, and the middle part is the account identity.
+
 ## GitHub
 
 Each GitHub App installation with repository links in the project is one

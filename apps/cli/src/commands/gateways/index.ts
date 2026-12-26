@@ -139,18 +139,18 @@ const access = command("access", "Turn one project's use of the account on or of
 })
   .addOption(account())
   .addOption(new Option("--state <state>").choices(["on", "off"]).makeOptionMandatory())
-  .option("-y, --yes", "Turn it off after you have seen what stops");
+  .option("-y, --yes", "Turn it off, stopping whatever uses it at that moment");
 
 const disconnect = command("disconnect", "Delete an account's key and block every connection through it, for good", async (context, options) => {
   const { client, organizationId } = context;
   const gatewayAccountId = options.account;
-  const warning = "These stop for good, and their Linear sign-ins stay in Composio until you remove them there.";
+  const warning = "These stop for good, and their sign-ins stay in Composio until you remove them there.";
   const { stopped, reviewed } = await confirmStops(context, { gatewayAccountId, project: null }, options.yes, warning);
   await client.mutation(gateways.disconnect, { organizationId, gatewayAccountId, reviewed });
   return { gatewayAccountId, disconnected: true, stopped };
 })
   .addOption(account())
-  .option("-y, --yes", "Go ahead after you have seen what stops");
+  .option("-y, --yes", "Go ahead, stopping whatever uses it at that moment");
 
 export const gatewaysCommand = new Command("gateways").description("Organization gateway accounts for connections");
 for (const item of [list, add, rotate, rename, impact, access, disconnect]) gatewaysCommand.addCommand(item);

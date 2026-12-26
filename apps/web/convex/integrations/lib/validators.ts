@@ -1,4 +1,5 @@
-import { v, type Infer } from "convex/values";
+import type { GatewayIssue, GatewayIssues } from "@convoy/integrations";
+import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
 import { credentialKind, namedResource } from "../../lib/contracts/integrations";
@@ -15,6 +16,24 @@ export const connectionInfo = v.object({
 });
 export type ConnectionInfo = Infer<typeof connectionInfo>;
 
+const nullableString = v.union(v.string(), v.null());
+const nullableNumber = v.union(v.number(), v.null());
+const linearIssueSummary = v.object({
+  id: v.string(), title: v.string(), state: nullableString, assignee: nullableString,
+  priority: nullableString, url: nullableString, updatedAt: nullableString,
+});
+const sentryIssue = v.object({
+  id: v.string(), title: v.string(), culprit: nullableString, message: nullableString, file: nullableString,
+  function: nullableString, level: nullableString, status: nullableString, priority: nullableString,
+  assignee: nullableString, events: nullableNumber, users: nullableNumber,
+  firstSeen: nullableString, lastSeen: nullableString, url: nullableString,
+});
+/** What a gateway read returns: one issue or a list, in the service's own shape. A field missing here fails to compile. */
+export const issueResult = {
+  one: v.union(linearIssueSummary.extend({ description: nullableString }), sentryIssue),
+  many: v.union(v.array(linearIssueSummary), v.array(sentryIssue)),
+} satisfies { one: Validator<GatewayIssue, "required", string>; many: Validator<GatewayIssues, "required", string> };
+
 export const gatewayAccountOption = v.object({ gatewayAccountId: v.id("gatewayAccounts"), name: v.string() });
 export type GatewayAccountOption = Infer<typeof gatewayAccountOption>;
 
@@ -30,6 +49,8 @@ export const managedConnection = v.object({
   agent: v.union(v.boolean(), v.null()),
   supportsEvents: v.boolean(),
   health,
+  /** The external account's own ID, so two connections to one account can be told from two that share a name. */
+  identityId: v.union(v.string(), v.null()),
   /** What the connection may be granted, when the grant was read at sign-in. */
   options: v.array(namedResource),
   /** Admins only: the gateway account the connection runs through. */

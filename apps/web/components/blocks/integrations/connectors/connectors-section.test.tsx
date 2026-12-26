@@ -307,6 +307,8 @@ const linearRow = (over = {}) => ({
   identity: "acme",
   native: null,
   agent: true,
+  operations: ["linear.get_issue"],
+  identityId: "w_acme",
   health: "connected",
   options: [{ id: "team_eng", name: "Engineering" }],
   route: { gatewayAccountId: "prod", name: "Production" },
@@ -323,7 +325,7 @@ test("a cancelled Linear sign-in keeps its account, and a revoked one is never r
   const { rerender } = render(section());
   const panel = within(screen.getByRole("dialog", { name: "Connect Linear" }));
   expect(await panel.findByText(/wasn’t finished/)).toBeTruthy();
-  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", setupId: "setup_1", state: "secret" });
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", setupId: "setup_1", service: "linear", state: "secret" });
   expect(panel.getByRole("combobox", { name: "Connect via" }).textContent).toContain("Staging");
   // Back from Linear's own page restores this one with its state; `pageshow` marks the return.
   save.mockResolvedValue({ url: "#linear" });
@@ -342,12 +344,54 @@ test("a cancelled Linear sign-in keeps its account, and a revoked one is never r
   expect(panel.getByRole<HTMLButtonElement>("button", { name: /Connect Linear/ }).disabled).toBe(true);
 });
 
+// Closest: the test above, which starts with an account already in the address.
+test("Sentry asks which of several accounts to use, and takes the only one without asking", async () => {
+  const [prod, staging] = ["Production", "Staging"].map((name) => ({ gatewayAccountId: name.toLowerCase(), name }));
+  const show = (gateways: unknown) => settings.mockReturnValue({ accounts: [], sites: null, gateways });
+  show([prod, staging]);
+  const { unmount } = render(section());
+  fireEvent.click(screen.getByText("Add connection"));
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Sentry"));
+  expect(location.search).toBe("?service=sentry");
+  const connect = () => screen.getByRole<HTMLButtonElement>("button", { name: /Connect Sentry/ });
+  expect(connect().disabled).toBe(true);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/org:read, event:read/)).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("combobox", { name: "Connect via" }), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: /Staging/ }));
+  save.mockReset().mockResolvedValue({ url: "#sentry" });
+  await act(async () => fireEvent.click(connect()));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", gatewayAccountId: "staging", service: "sentry" });
+  unmount();
+  window.history.replaceState(null, "", "?service=sentry");
+  show([prod]);
+  const only = render(section());
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.getByText("Composio · Production")).toBeTruthy();
+  expect(connect().disabled).toBe(false);
+  // Nobody picked it, but the panel showed it: another account never takes its place.
+  show([staging]);
+  only.rerender(section());
+  expect(connect().disabled).toBe(true);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  only.unmount();
+  // Without gateway calls the catalog keeps the native services only.
+  window.history.replaceState(null, "", "?");
+  show(null);
+  render(section());
+  fireEvent.click(screen.getByText("Add connection"));
+  const catalog = within(screen.getByRole("dialog"));
+  expect(catalog.getByText("GitHub")).toBeTruthy();
+  expect(catalog.queryByText("Sentry")).toBeNull();
+  expect(catalog.queryByText("Linear")).toBeNull();
+});
+
 // Closest: the test above, whose sign-in ends in a workspace choice instead of a taken name.
 test("only Linear and reference connections take a name", async () => {
   const gateway = { gatewayAccountId: "prod", name: "Production" };
   settings.mockReturnValue({ accounts: [linearRow({ name: "Other" })], sites: null, gateways: [gateway] });
   github.mockReturnValue(githubStatus());
-  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "w", name: "acme" }, teams: [{ id: "team_eng", name: "Engineering" }] } });
+  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "w", name: "acme" }, resources: [{ id: "team_eng", name: "Engineering" }] } });
   window.history.replaceState(null, "", "?service=linear&gateway=prod&setup=setup_1&state=secret");
   render(section());
   const panel = within(await screen.findByRole("dialog", { name: "Review access" }));
@@ -360,11 +404,51 @@ test("only Linear and reference connections take a name", async () => {
   fireEvent.change(panel.getByDisplayValue("other"), { target: { value: "Engineering" } });
   fireEvent.keyDown(panel.getByRole("combobox"), { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("option", { name: "Engineering" }));
+  for (const read of panel.getAllByRole("switch")) expect(read.getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(panel.getByRole("switch", { name: /List open issues/ }));
   save.mockReset().mockReturnValue(new Promise(() => undefined));
   fireEvent.click(panel.getByRole("button", { name: "Create connection" }));
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
-  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ teamId: "team_eng" }));
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resourceId: "team_eng", operations: ["linear.list_issues"] }));
   expect(screen.getByRole("dialog", { name: "Review access" })).toBeTruthy();
+});
+
+// Closest: the test above, whose existing connection reaches another workspace.
+test("an account that is already connected needs a confirmation, whatever it is called", async () => {
+  const gateway = { gatewayAccountId: "prod", name: "Production" };
+  settings.mockReturnValue({
+    accounts: [
+      linearRow({ identity: "Old name" }),
+      linearRow({ connectionId: "des", name: "Same name, other workspace", identityId: "w_other" }),
+      linearRow({ connectionId: "web", name: "Same ID, other service", provider: "sentry" }),
+    ],
+    sites: null,
+    gateways: [gateway],
+  });
+  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "w_acme", name: "acme" }, resources: [{ id: "team_eng", name: "Engineering" }] } });
+  window.history.replaceState(null, "", "?service=linear&gateway=prod&setup=setup_1&state=secret");
+  render(section());
+  const panel = within(await screen.findByRole("dialog", { name: "Review access" }));
+  const warning = within(panel.getByRole("alert"));
+  expect(warning.getByText("Engineering issues · Composio · Production")).toBeTruthy();
+  expect(warning.queryByText(/other workspace|other service/)).toBeNull();
+  fireEvent.keyDown(panel.getByRole("combobox"), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Engineering" }));
+  const create = panel.getByRole<HTMLButtonElement>("button", { name: "Create connection" });
+  expect(create.disabled).toBe(true);
+  fireEvent.click(warning.getByRole("checkbox"));
+  expect(create.disabled).toBe(false);
+});
+
+// Closest: the two tests above, whose accounts have something to grant.
+test("an account with nothing to grant says so", async () => {
+  const gateway = { gatewayAccountId: "prod", name: "Production" };
+  settings.mockReturnValue({ accounts: [], sites: null, gateways: [gateway] });
+  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "o", name: "acme" }, resources: [] } });
+  window.history.replaceState(null, "", "?service=sentry&gateway=prod&setup=setup_1&state=secret");
+  render(section());
+  const panel = within(await screen.findByRole("dialog", { name: "Review access" }));
+  expect(panel.getByRole("alert").textContent).toContain("acme has no Sentry project");
 });
 
 // Closest: the cancelled sign-in test, whose return address is complete.
@@ -392,10 +476,21 @@ test("a blocked Linear connection stays visible, names its account and only allo
   window.history.replaceState(null, "", "?connection=eng&tab=agent");
   const { rerender } = render(section());
   expect(screen.getByText(/can’t use Production anymore/)).toBeTruthy();
-  expect(screen.getByRole<HTMLButtonElement>("switch").disabled).toBe(false);
-  settings.mockReturnValue({ accounts: [linearRow({ health: "blocked", agent: false })], sites: null, gateways: [] });
+  // The read that is on can go off; the one that is off can't come on.
+  const read = (name: RegExp) => screen.getByRole<HTMLButtonElement>("switch", { name });
+  expect(read(/List open issues/).disabled).toBe(true);
+  save.mockReset().mockResolvedValue(null);
+  await act(async () => fireEvent.click(read(/Read an issue/)));
+  expect(save).toHaveBeenCalledExactlyOnceWith({
+    projectId: "project",
+    connectionId: "eng",
+    capability: "agent",
+    operation: "linear.get_issue",
+    enabled: false,
+  });
+  settings.mockReturnValue({ accounts: [linearRow({ health: "blocked", agent: false, operations: [] })], sites: null, gateways: [] });
   rerender(section());
-  expect(screen.getByRole<HTMLButtonElement>("switch").disabled).toBe(true);
+  expect(read(/Read an issue/).disabled).toBe(true);
   settings.mockReturnValue({ accounts: [linearRow({ health: "disconnected" })], sites: null, gateways: [] });
   rerender(section());
   expect(screen.getByText(/Production was disconnected/)).toBeTruthy();

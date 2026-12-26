@@ -54,8 +54,10 @@ operations but leave forms, schedules and delivery to the host. The community
 Its webmasters scope covers writes. Ask for read-only scopes for reports.
 HubSpot's `deal-stage-updated` poller handles stage entry even if the deal
 has since moved. Preserve event identity and distinguish entry from current
-state. Never share polling cursors across accounts. No code, assets, runtime
-or license dependency came from either project.
+state. The `linear` piece's `issue-get`, `issues-list` and `issues-search` actions
+return whole records. Ours return fixed fields and check the granted team.
+There is no Sentry piece. Never share polling cursors across accounts. No code, assets, runtime
+or license dependency came from any of these.
 
 GitHub setup derives its AES-GCM key from the GitHub client secret. Rotating
 that secret must not disable unrelated accounts. Use dedicated versioned keys

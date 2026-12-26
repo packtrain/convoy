@@ -120,6 +120,7 @@ async function identify(value: string) {
   const key = value.trim();
   ensure(key.length > 0 && key.length <= 500 && !key.startsWith("ck_")).isTrue(errors.gatewayKeyKind);
   const mode = await ensure(composioMode()).notNull(errors.gatewayOff);
+  ensure(await hasCurrentKey()).isTrue(errors.gatewayEncryption);
   const identity = await composioClient(key)
     .identify()
     .catch((error: unknown) => {

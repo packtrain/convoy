@@ -13,8 +13,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { type RouteTarget } from "@/lib/navigation";
-import { LinearRoute } from "./linear";
-import { DetailHeader, group, notice, row, type Account, type Entry } from "./presentation";
+import { GatewayReads, GatewayRoute } from "./gateway-service";
+import { DetailHeader, gatewayBrand, group, notice, row, type Account, type Entry } from "./presentation";
 
 type Props = {
   projectId: Id<"projects">;
@@ -31,6 +31,7 @@ type Props = {
 
 export function ConnectionDetail({ projectId, account, accounts, back, choose, add, disconnected, tab, changeTab, children }: Props) {
   const provider = account.service;
+  const gateway = gatewayBrand(account.provider);
   const available = account.health !== "Unavailable";
   const [dialog, show] = useState<"rename" | "rotate" | "disconnect" | null>(null);
   const [name, setName] = useState(account.name);
@@ -121,10 +122,14 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
           {children}
           {permission("native")}
         </TabsContent>
-        {agent && <TabsContent value="agent">{permission("agent")}</TabsContent>}
-        {account.route && (
+        {agent && (
+          <TabsContent value="agent">
+            {gateway ? <GatewayReads projectId={projectId} service={gateway} account={account} /> : permission("agent")}
+          </TabsContent>
+        )}
+        {gateway && account.route && (
           <TabsContent value="route">
-            <LinearRoute route={account.route} />
+            <GatewayRoute service={gateway} route={account.route} />
           </TabsContent>
         )}
       </Tabs>
@@ -177,7 +182,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         <ConfirmDialog
           open
           title={`Disconnect ${account.name}?`}
-          text={`${account.route ? "Convoy stops reading through this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself." : "This deletes the credential and removes access through this connection."} Saved reads will stop working. Other connections won’t change.`}
+          text={`${account.route ? `Convoy stops reading through this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself. ${provider.name} may keep Composio’s access until it expires, so also remove it there if it should end now.` : "This deletes the credential and removes access through this connection."} Saved reads will stop working. Other connections won’t change.`}
           dialogContentClassName="[overflow-wrap:anywhere]"
           busy={busy}
           disabled={busy}

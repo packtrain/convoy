@@ -15,23 +15,28 @@ import { Switch } from "@/components/ui/switch";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { composio, group, healthLabels, Hero, linear, Mark, Notice, row } from "./presentation";
+import { composio, group, gatewayBrand, healthLabels, Hero, Mark, Notice, row } from "./presentation";
 
 type ProjectId = Id<"projects">;
 type Props = {
   organizationId: Id<"organizations">;
   account?: GatewayAccountInfo;
   accounts: GatewayAccountInfo[];
+  /** Whether this deployment can store a key. */
+  available: boolean;
   back: RouteTarget;
   connection: (projectAlias: string, connectionId: string) => RouteTarget;
   added: (gatewayAccountId: string) => void;
   removed: () => void;
 };
 
+export const keysUnavailable =
+  "This deployment isn’t set up to add accounts or replace keys. You can still turn off access and disconnect accounts.";
+
 const count = (amount: number) => `${amount} ${amount === 1 ? "connection" : "connections"}`;
 
 /** One account: its name, its key and the projects that may use it, saved together. */
-export function GatewayAccountForm({ organizationId, account, accounts, back, connection, added, removed }: Props) {
+export function GatewayAccountForm({ organizationId, account, accounts, available, back, connection, added, removed }: Props) {
   const add = useAction(api.integrations.gateways.add);
   const rotate = useAction(api.integrations.gateways.rotate);
   const update = useMutation(api.integrations.gateways.update);
@@ -39,8 +44,11 @@ export function GatewayAccountForm({ organizationId, account, accounts, back, co
   // What this admin typed and over which name. Until that is an edit, another admin's rename shows up and is never undone.
   const [typed, type] = useState<{ text: string; from?: string } | null>(null);
   const name = typed && (typed.text.trim() !== typed.from || typed.from === account?.name) ? typed.text : (account?.name ?? "");
-  const [key, setKey] = useState("");
-  const [replacing, replace] = useState(!account || account.health === "expired");
+  const [typedKey, setKey] = useState("");
+  const replaceable = !account || (available && account.health !== "off");
+  const [wanted, replace] = useState(!account || account.health === "expired");
+  const replacing = wanted && replaceable;
+  const key = replacing ? typedKey : "";
   // Only what the admin toggled, so a save never repeats a stale list.
   const [toggled, toggle] = useState<Record<ProjectId, boolean>>({});
   const [expanded, expand] = useState<ProjectId | null>(null);
@@ -211,10 +219,13 @@ export function GatewayAccountForm({ organizationId, account, accounts, back, co
               <div className="flex items-center gap-3 rounded-lg border bg-muted/25 py-2 pr-2 pl-3">
                 <KeyRound className="size-4 shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1 truncate font-mono text-xs">•••• •••• {account?.keyHint}</span>
-                <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => replace(true)}>
-                  Replace key
-                </Button>
+                {replaceable && (
+                  <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => replace(true)}>
+                    Replace key
+                  </Button>
+                )}
               </div>
+              {!available && <p className="text-xs text-muted-foreground">{keysUnavailable}</p>}
             </div>
           )}
         </div>
@@ -350,7 +361,7 @@ export function GatewayAccountForm({ organizationId, account, accounts, back, co
         >
           <Impact impact={impact}>
             This deletes the key and blocks every connection through the account for good. Adding the key again won’t unblock them. Their
-            Linear sign-ins stay in Composio until you remove them there.
+            sign-ins stay in Composio until you remove them there.
           </Impact>
         </ConfirmDialog>
       )}
@@ -394,7 +405,7 @@ function Dependents({ target, href }: { target: Target; href: (id: string) => Ro
   if (!impact) return <Skeleton className="h-10 w-full rounded-lg" />;
   return impact.connections.map((item) => (
     <AppLink key={item.connectionId} href={href(item.connectionId)} className="flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-muted/60">
-      <Mark provider={linear} />
+      <Mark provider={gatewayBrand(item.provider) ?? composio} />
       <span className="min-w-0 flex-1 truncate">{item.name}</span>
       <ChevronRight className="size-4 text-muted-foreground" />
     </AppLink>
@@ -419,7 +430,7 @@ function Impact({ impact, children }: { impact?: Stops; children: React.ReactNod
         <div className={cn(group, "max-h-64 overflow-y-auto")}>
           {impact.connections.map((item) => (
             <div key={item.connectionId} className={cn(row, "py-2")}>
-              <Mark provider={linear} />
+              <Mark provider={gatewayBrand(item.provider) ?? composio} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate font-medium">{item.name}</span>
                 <span className="block truncate text-xs text-muted-foreground">{item.project}</span>

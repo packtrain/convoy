@@ -27,6 +27,9 @@ it("passes the discovered IDs to a read without resolving a display name", async
       await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--state", state], { from: "user" });
       expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, { projectId, connectionId, capability: "agent", enabled: state === "on" });
     }
+    query.mockResolvedValueOnce(projects);
+    await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--operation", "sentry.get_issue", "--state", "on"], { from: "user" });
+    expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, expect.objectContaining({ connectionId, operation: "sentry.get_issue", enabled: true }));
     query.mockResolvedValueOnce(projects).mockResolvedValueOnce([{ connectionId }]).mockResolvedValueOnce(projects);
     await connectorsCommand.parseAsync(["list", "--project", "WEB"], { from: "user" });
     expect(query).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId });

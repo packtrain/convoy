@@ -9,6 +9,7 @@ import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useMobileNavBarHidden } from "@/components/blocks/mobile/mobile-nav-context";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
+import type { GatewayServiceId, GatewayServices } from "@convoy/integrations";
 import type { GatewayHealth, ManagedConnection } from "@/convex/integrations/lib/validators";
 
 export const group = "divide-y overflow-hidden rounded-xl border";
@@ -40,14 +41,64 @@ function LinearIcon({ className }: { className?: string }) {
   );
 }
 
-export const linear: Service = {
-  name: "Linear",
-  icon: LinearIcon,
-  tint: "text-indigo-600 dark:text-indigo-400",
-  resourceLabel: "Linear team",
-  summary: (count: number) => `${count} ${count === 1 ? "team" : "teams"}`,
-  agent: "Allow project agents to read issues in this team through Convoy CLI and MCP. No write access.",
+function SentryIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <path d="M13.91 2.505c-.873-1.448-2.972-1.448-3.844 0L6.904 7.92a15.478 15.478 0 0 1 8.53 12.811h-2.221A13.301 13.301 0 0 0 5.784 9.814l-2.926 5.06a7.65 7.65 0 0 1 4.435 5.848H2.194a.365.365 0 0 1-.298-.534l1.413-2.402a5.16 5.16 0 0 0-1.614-.913L.296 19.275a2.182 2.182 0 0 0 .812 2.999 2.24 2.24 0 0 0 1.086.288h6.983a9.322 9.322 0 0 0-3.845-8.318l1.11-1.922a11.47 11.47 0 0 1 4.95 10.24h5.915a17.242 17.242 0 0 0-7.885-15.28l2.244-3.845a.37.37 0 0 1 .504-.13c.255.14 9.75 16.708 9.928 16.9a.365.365 0 0 1-.327.543h-2.287c.029.612.029 1.223 0 1.831h2.297a2.206 2.206 0 0 0 1.922-3.31z" />
+    </svg>
+  );
+}
+
+/** A service connected through a gateway. The scopes and reads are typed after the reviewed ones, so neither can drift. */
+type GatewayPresentation<Id extends GatewayServiceId> = Service & {
+  id: Id;
+  category: string;
+  description: string;
+  /** What one grant covers, such as a team. */
+  resource: string;
+  scopes: GatewayServices[Id]["scopes"];
+  operations: Record<keyof GatewayServices[Id]["operations"], { label: string; description: string }>;
 };
+export type GatewayBrand = { [Id in GatewayServiceId]: GatewayPresentation<Id> }[GatewayServiceId];
+
+export const gatewayBrands: { [Id in GatewayServiceId]: GatewayPresentation<Id> } = {
+  linear: {
+    id: "linear",
+    name: "Linear",
+    category: "Development",
+    description: "Let agents read issues from one team",
+    icon: LinearIcon,
+    tint: "text-indigo-600 dark:text-indigo-400",
+    resource: "team",
+    resourceLabel: "Linear team",
+    summary: (count: number) => `${count} ${count === 1 ? "team" : "teams"}`,
+    scopes: ["read"],
+    operations: {
+      "linear.get_issue": { label: "Read an issue", description: "One issue by its ID, with its description, state and assignee." },
+      "linear.list_issues": { label: "List open issues", description: "The team’s 50 open issues updated last, without descriptions." },
+    },
+  },
+  sentry: {
+    id: "sentry",
+    name: "Sentry",
+    category: "Development",
+    description: "Let agents read errors from one project",
+    icon: SentryIcon,
+    tint: "text-purple-700 dark:text-purple-300",
+    resource: "project",
+    resourceLabel: "Sentry project",
+    summary: (count: number) => `${count} ${count === 1 ? "project" : "projects"}`,
+    scopes: ["org:read", "event:read"],
+    operations: {
+      "sentry.get_issue": { label: "Read an issue", description: "One issue by its ID, with its error message, location and counts." },
+      "sentry.list_issues": { label: "List unresolved issues", description: "The project’s 25 unresolved issues seen last." },
+    },
+  },
+};
+
+export function gatewayBrand(id: string | null): GatewayBrand | undefined {
+  return Object.values(gatewayBrands).find((service) => service.id === id);
+}
 
 export const composio: Brand = { name: "Composio", icon: Boxes, tint: "text-violet-600 dark:text-violet-400" };
 
@@ -61,6 +112,8 @@ export type Entry = Pick<ManagedConnection, "name" | "resources" | "native" | "a
   problem?: string;
   /** Extra search terms beyond `resources`. */
   keywords?: string[];
+  /** The gateway account it runs through, such as "Composio · Production". */
+  via?: string;
 };
 
 export type Account = Omit<ManagedConnection, "health" | "identity"> & Entry & { health: "Connected" | "Unavailable" | "Expired" | "Blocked" };
@@ -81,17 +134,21 @@ const problems: Record<GatewayHealth, (account: string) => string | undefined> =
 };
 
 export function present(item: ManagedConnection, configured: boolean): Account[] {
-  if (item.provider === "linear")
+  const service = gatewayBrand(item.provider);
+  if (service) {
+    const via = `${composio.name} · ${item.route?.name ?? ""}`;
     return [
       {
         ...item,
-        service: linear,
+        service,
+        via,
         identity: item.identity ?? "",
         health: healthLabels[item.health],
         problem: problems[item.health](item.route?.name ?? "the gateway account"),
-        keywords: item.resourceNames,
+        keywords: [...item.resourceNames, via],
       },
     ];
+  }
   if (!["reference", "reference-native", "reference-tools"].includes(item.provider)) return [];
   return [
     {
@@ -198,7 +255,7 @@ export function Switcher({
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{item.name}</span>
                   <span className="block truncate text-xs text-muted-foreground">
-                    {item.identity} · {item.health}
+                    {[item.identity, item.via, item.health].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 {item.connectionId === current.connectionId && <Check />}

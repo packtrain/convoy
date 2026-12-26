@@ -11,7 +11,7 @@ import { SettingsPageHeader } from "@/components/custom/settings-layout";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { AppLink, appRoute, ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS, ORGANIZATION_SETTINGS_SECTION_LABELS, useNavigation } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { GatewayAccountForm } from "./gateway-account-form";
+import { GatewayAccountForm, keysUnavailable } from "./gateway-account-form";
 import { composio, group, Health, healthLabels, Mark, row } from "./presentation";
 
 /** Organization settings → Gateway accounts. Spec: docs/specs/connectors.md#gateway-accounts */
@@ -40,6 +40,7 @@ export function GatewayAccountsSection({ organizationId, organizationSlug }: { o
         organizationId={organizationId}
         account={account}
         accounts={settings.accounts}
+        available={settings.available}
         back={list}
         connection={(projectAlias, connection) => appRoute.projectConnections(organizationSlug, projectAlias, { connection })}
         added={(created) => navigation.replace(appRoute.organizationGateways(organizationSlug, created))}
@@ -59,9 +60,7 @@ export function GatewayAccountsSection({ organizationId, organizationSlug }: { o
         {settings.accounts.length > 0 && add}
       </div>
       {!settings.available && (
-        <p className="mb-6 text-muted-foreground">
-          This deployment isn’t set up to add accounts or replace keys. You can still turn off access and disconnect accounts.
-        </p>
+        <p className="mb-6 text-muted-foreground">{keysUnavailable}</p>
       )}
       {id !== null && id !== "new" && <p className="mb-6 text-muted-foreground">That gateway account isn’t connected anymore.</p>}
       {settings.accounts.length > 0 ? (

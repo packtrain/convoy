@@ -71,6 +71,7 @@ const permissions = command("permissions", "List project accounts and permission
 const access = command("access", "Change one account permission (admin only)")
   .requiredOption("--connection <id>", "Connection ID from connectors permissions")
   .addOption(new Option("--capability <name>").choices(["native", "agent"]).makeOptionMandatory())
+  .option("--operation <name>", "One read of a connection that has several. Needed to turn it on; without it, off means all of them")
   .addOption(new Option("--state <state>").choices(["on", "off"]).makeOptionMandatory())
   .action(async (options, cmd: Command) => {
     await runOneShotCommand(cmd, async ({ client, config }) => {
@@ -79,6 +80,7 @@ const access = command("access", "Change one account permission (admin only)")
         projectId,
         connectionId: options.connection,
         capability: options.capability,
+        operation: options.operation,
         enabled: options.state === "on",
       };
       await client.mutation(api.integrations.connectors.setAccess, change);

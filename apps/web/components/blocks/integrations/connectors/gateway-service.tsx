@@ -5,6 +5,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { GatewayAccountOption } from "@/convex/integrations/lib/validators";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -14,10 +15,10 @@ import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useLeavingForSignIn } from "../github/linked-github-account";
 import { usePicker } from "@/hooks/ui/use-picker";
-import { composio, group, linear, Mark, Notice, row, type Account } from "./presentation";
+import { composio, group, Mark, Notice, row, type Account, type GatewayBrand } from "./presentation";
 
 type Resource = { id: string; name: string };
-type Workspace = { identity: Resource; teams: Resource[] };
+type Workspace = { identity: Resource; resources: Resource[] };
 
 function RouteLabel({ gateway, detail }: { gateway: GatewayAccountOption; detail: string }) {
   return (
@@ -33,26 +34,36 @@ function RouteLabel({ gateway, detail }: { gateway: GatewayAccountOption; detail
   );
 }
 
-const custody = "Issues pass through Composio, which also stores the Linear sign-in and may keep a log of each read.";
+function Custody({ service }: { service: GatewayBrand }) {
+  return (
+    <>
+      Issues pass through Composio, which also stores the {service.name} sign-in and may keep a log of each read. The sign-in asks{" "}
+      {service.name} for read access only: {service.scopes.join(", ")}.
+    </>
+  );
+}
 
 /** Where a connection's data goes. Admins only: agents never see the route. */
-export function LinearRoute({ route }: { route: GatewayAccountOption }) {
+export function GatewayRoute({ service, route }: { service: GatewayBrand; route: GatewayAccountOption }) {
   return (
     <section className="mt-5">
       <div className={cn(group, row)}>
-        <RouteLabel gateway={route} detail="This project → Composio → Linear" />
+        <RouteLabel gateway={route} detail={`This project → Composio → ${service.name}`} />
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">{custody}</p>
+      <p className="mt-2 text-xs text-muted-foreground">
+        <Custody service={service} />
+      </p>
     </section>
   );
 }
 
 type SetupProps = {
+  service: GatewayBrand;
   projectId: Id<"projects">;
   project: string;
   gateways: GatewayAccountOption[];
-  /** The project's connection names, to flag a clash before saving. */
-  names: string[];
+  /** The project's connections, to flag a taken name or an account that is already connected. */
+  connections: Account[];
   initial: string | null;
   returned: { setupId: string | null; state: string | null };
   /** Keeps the choice in the URL before the browser leaves. */
@@ -62,35 +73,37 @@ type SetupProps = {
 };
 
 /** One panel: pick an account, sign in, then review what the project gets (docs/specs/connectors.md#composio). */
-export function LinearSetup({ projectId, project, gateways, names, initial, returned, remember, close, created }: SetupProps) {
+export function GatewaySetup({ service, projectId, project, gateways, connections, initial, returned, remember, close, created }: SetupProps) {
   const { mobile, Root, Content, Title, Description } = usePicker();
   const begin = useAction(api.integrations.setups.begin);
   const complete = useAction(api.integrations.setups.complete);
   const cancel = useMutation(api.integrations.setups.cancel);
   const setupId = returned.setupId as Id<"connectorSetups"> | null;
   const { state } = returned;
-  const [choice, choose] = useState<string | undefined>(initial ?? gateways[0]?.gatewayAccountId);
+  const { id: serviceId, name } = service;
+  // Several accounts need a choice; the only one doesn't.
+  const [choice, choose] = useState(initial ?? (gateways.length === 1 ? gateways[0].gatewayAccountId : null));
   const [checking, setChecking] = useState(!!setupId && !!state);
   const [verified, setVerified] = useState<{ gateway: GatewayAccountOption; workspace: Workspace } | null>(null);
   const [problem, setProblem] = useState(
-    !checking && (setupId ?? state) !== null ? "The Linear sign-in came back incomplete. You can try again." : null
+    !checking && (setupId ?? state) !== null ? `The ${name} sign-in came back incomplete. You can try again.` : null
   );
   const [busy, setBusy] = useLeavingForSignIn();
-  // A revoked choice is never replaced for the admin: they pick again.
+  // An account that went away is never replaced for the admin: they pick again.
   const selected = gateways.find((item) => item.gatewayAccountId === choice);
 
   useEffect(() => {
     if (!setupId || !state) return;
     let current = true;
-    complete({ projectId, setupId, state })
+    complete({ projectId, setupId, service: serviceId, state })
       .then(({ gateway, workspace }) => {
         if (!current) return;
         choose(gateway.gatewayAccountId);
         if (workspace) setVerified({ gateway, workspace });
-        else setProblem("The Linear sign-in wasn’t finished. You can try again.");
+        else setProblem(`The ${name} sign-in wasn’t finished. You can try again.`);
       })
       .catch((error: unknown) => {
-        if (current) setProblem(getMutationErrorMessage(error, "Convoy couldn’t check the Linear sign-in."));
+        if (current) setProblem(getMutationErrorMessage(error, `Convoy couldn’t check the ${name} sign-in.`));
       })
       .finally(() => {
         if (current) setChecking(false);
@@ -98,18 +111,18 @@ export function LinearSetup({ projectId, project, gateways, names, initial, retu
     return () => {
       current = false;
     };
-  }, [complete, projectId, setupId, state]);
+  }, [complete, projectId, setupId, serviceId, name, state]);
 
   async function connect() {
     if (!selected) return;
     setBusy(true);
     setProblem(null);
     try {
-      const { url } = await begin({ projectId, gatewayAccountId: selected.gatewayAccountId });
+      const { url } = await begin({ projectId, gatewayAccountId: selected.gatewayAccountId, service: serviceId });
       remember(selected.gatewayAccountId);
       window.location.assign(url);
     } catch (error) {
-      setProblem(getMutationErrorMessage(error, "Convoy couldn’t start the Linear sign-in."));
+      setProblem(getMutationErrorMessage(error, `Convoy couldn’t start the ${name} sign-in.`));
       setBusy(false);
     }
   }
@@ -129,22 +142,33 @@ export function LinearSetup({ projectId, project, gateways, names, initial, retu
     >
       <Content className="flex max-h-[calc(100dvh-2rem)] flex-col gap-5 overflow-y-auto max-md:px-4 max-md:pb-[calc(1rem+env(safe-area-inset-bottom))] md:max-w-md">
         <div className="flex items-center gap-3 md:pr-6">
-          <Mark provider={linear} />
+          <Mark provider={service} />
           <div className="min-w-0 [overflow-wrap:anywhere]">
-            <Title>{verified ? "Review access" : "Connect Linear"}</Title>
+            <Title>{verified ? "Review access" : `Connect ${name}`}</Title>
             <Description className="mt-1">{subtitle}</Description>
           </div>
         </div>
         {checking ? (
-          <div role="status" aria-label="Checking the Linear workspace" className="space-y-5">
+          <div role="status" aria-label={`Checking the ${name} sign-in`} className="space-y-5">
             <Skeleton className="h-5 w-48" />
             <Skeleton className="h-15 w-full" />
             <Skeleton className="h-15 w-full" />
-            <Skeleton className="h-15 w-full rounded-xl" />
+            <Skeleton className="h-30 w-full rounded-xl" />
             <Skeleton className="ml-auto h-9 w-52" />
           </div>
         ) : verified && setupId ? (
-          <Review projectId={projectId} setupId={setupId} workspace={verified.workspace} names={names} autoFocus={!mobile} busy={busy} setBusy={setBusy} leave={leave} created={created} />
+          <Review
+            service={service}
+            projectId={projectId}
+            setupId={setupId}
+            workspace={verified.workspace}
+            connections={connections}
+            autoFocus={!mobile}
+            busy={busy}
+            setBusy={setBusy}
+            leave={leave}
+            created={created}
+          />
         ) : gateways.length === 0 ? (
           <>
             {problem && <Notice>{problem}</Notice>}
@@ -163,7 +187,7 @@ export function LinearSetup({ projectId, project, gateways, names, initial, retu
             <div className="space-y-2">
               {gateways.length === 1 && selected ? (
                 <div className={cn(group, row)}>
-                  <RouteLabel gateway={selected} detail={`${project} → Composio → Linear`} />
+                  <RouteLabel gateway={selected} detail={`${project} → Composio → ${name}`} />
                 </div>
               ) : (
                 <>
@@ -189,7 +213,7 @@ export function LinearSetup({ projectId, project, gateways, names, initial, retu
                           textValue={gateway.name}
                           className="rounded-lg py-2 pr-9 pl-2"
                         >
-                          <RouteLabel gateway={gateway} detail={`${project} → Composio → Linear`} />
+                          <RouteLabel gateway={gateway} detail={`${project} → Composio → ${name}`} />
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -197,17 +221,17 @@ export function LinearSetup({ projectId, project, gateways, names, initial, retu
                 </>
               )}
               <p className="text-xs text-muted-foreground">
-                Convoy asks Linear for read access only. You choose the team after you sign in. {custody}
+                You choose the {service.resourceLabel} after you sign in. <Custody service={service} />
               </p>
             </div>
-            {!selected && <Notice>This project can’t use the account you picked anymore. Choose another one.</Notice>}
+            {choice !== null && !selected && <Notice>This project can’t use the account shown before. Choose another one.</Notice>}
             {problem && <Notice>{problem}</Notice>}
             <DialogFooter>
               <Button variant="outline" disabled={busy} onClick={leave}>
                 Cancel
               </Button>
               <Button disabled={busy || !selected} onClick={connect}>
-                Connect Linear
+                Connect {name}
                 <ArrowUpRight />
               </Button>
             </DialogFooter>
@@ -218,21 +242,53 @@ export function LinearSetup({ projectId, project, gateways, names, initial, retu
   );
 }
 
+/** Reviewed reads, one switch each. A read added to a later version starts off. */
+function Reads({
+  service,
+  on,
+  disabled,
+  change,
+}: {
+  service: GatewayBrand;
+  on: string[];
+  disabled: (enabled: boolean) => boolean;
+  change: (operation: string, enabled: boolean) => void;
+}) {
+  return (
+    <div className={group} role="group" aria-label="Agent reads">
+      {Object.entries(service.operations).map(([id, { label, description }]) => {
+        const enabled = on.includes(id);
+        return (
+          <label key={id} className={cn(row, "cursor-pointer")}>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">{label}</span>
+              <span className="block text-xs text-muted-foreground">{description}</span>
+            </span>
+            <Switch checked={enabled} disabled={disabled(enabled)} onCheckedChange={(next) => change(id, next)} />
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function Review({
+  service,
   projectId,
   setupId,
   workspace,
-  names,
+  connections,
   autoFocus,
   busy,
   setBusy,
   leave,
   created,
 }: {
+  service: GatewayBrand;
   projectId: Id<"projects">;
   setupId: Id<"connectorSetups">;
   workspace: Workspace;
-  names: string[];
+  connections: Account[];
   autoFocus: boolean;
   /** The panel's own flag, so it can't close while the connection is being created. */
   busy: boolean;
@@ -242,14 +298,18 @@ function Review({
 }) {
   const create = useMutation(api.integrations.setups.create);
   const [name, setName] = useState(workspace.identity.name.slice(0, 80));
-  const [teamId, setTeamId] = useState("");
-  const [agent, setAgent] = useState(false);
-  const taken = names.some((other) => other.toLowerCase() === name.trim().toLowerCase());
+  const [resourceId, setResourceId] = useState("");
+  const [operations, setOperations] = useState<string[]>([]);
+  const [accepted, accept] = useState(false);
+  const taken = connections.some((other) => other.name.toLowerCase() === name.trim().toLowerCase());
+  // By the service's own ID: two workspaces can share a name.
+  const same = connections.filter((other) => other.provider === service.id && other.identityId === workspace.identity.id);
+  const ready = !busy && !!resourceId && !!name.trim() && !taken && (same.length === 0 || accepted);
   async function save() {
-    if (busy || !teamId || !name.trim() || taken) return;
+    if (!ready) return;
     setBusy(true);
     try {
-      created(await create({ projectId, setupId, name: name.trim(), teamId, agent }));
+      created(await create({ projectId, setupId, name: name.trim(), resourceId, operations }));
     } catch (error) {
       showConvexErrorToast(error, "Could not create connection");
       setBusy(false);
@@ -269,6 +329,25 @@ function Review({
           Signed in to <span className="font-medium">{workspace.identity.name}</span>
         </span>
       </p>
+      {workspace.resources.length === 0 && (
+        <Notice>
+          {workspace.identity.name} has no {service.resourceLabel} to grant. Add one there, then connect again.
+        </Notice>
+      )}
+      {same.length > 0 && (
+        <Notice>
+          <p className="font-medium">This account is already connected</p>
+          {same.map((other) => (
+            <p key={other.connectionId} className="[overflow-wrap:anywhere]">
+              {[other.name, other.via].filter(Boolean).join(" · ")}
+            </p>
+          ))}
+          <label className="mt-2 flex cursor-pointer items-start gap-2">
+            <Checkbox className="mt-0.5" checked={accepted} disabled={busy} onCheckedChange={(checked) => accept(checked === true)} />
+            Create another connection with its own permissions
+          </label>
+        </Notice>
+      )}
       <label className="grid gap-2 font-medium">
         <span>Connection name</span>
         <Input
@@ -283,86 +362,114 @@ function Review({
         {taken && <span className="block text-xs font-normal text-destructive">Another connection has this name.</span>}
       </label>
       <div className="space-y-2">
-        <label htmlFor="linear-team" className="block font-medium">
-          Linear team
+        <label htmlFor="resource" className="block font-medium">
+          {service.resourceLabel}
         </label>
-        <Select value={teamId} onValueChange={setTeamId} disabled={busy}>
-          <SelectTrigger id="linear-team" className="w-full">
-            <SelectValue placeholder="Choose a team" />
+        <Select value={resourceId} onValueChange={setResourceId} disabled={busy}>
+          <SelectTrigger id="resource" className="w-full">
+            <SelectValue placeholder={`Choose a ${service.resource}`} />
           </SelectTrigger>
           <SelectContent position="popper" align="start">
-            {workspace.teams.map((team) => (
-              <SelectItem key={team.id} value={team.id}>
-                {team.name}
+            {workspace.resources.map((resource) => (
+              <SelectItem key={resource.id} value={resource.id}>
+                {resource.name}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
-        {workspace.teams.length === 100 && <p className="text-xs text-muted-foreground">Only the first 100 teams are listed.</p>}
+        {workspace.resources.length === 100 && (
+          <p className="text-xs text-muted-foreground">Only the first 100 {service.resource}s are listed.</p>
+        )}
       </div>
-      <div className={group}>
-        <label className={cn(row, "cursor-pointer")}>
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium">Agent reads</span>
-            <span className="block text-xs text-muted-foreground">
-              Project agents can read this team’s issues through Convoy CLI and MCP. No write access.
-            </span>
-          </span>
-          <Switch checked={agent} disabled={busy} onCheckedChange={setAgent} />
-        </label>
+      <div className="space-y-2">
+        <p className="font-medium">Agent reads</p>
+        <Reads
+          service={service}
+          on={operations}
+          disabled={() => busy}
+          change={(id, enabled) => setOperations((current) => (enabled ? [...current, id] : current.filter((other) => other !== id)))}
+        />
+        <p className="text-xs text-muted-foreground">
+          Project agents run these through Convoy CLI and MCP, on this {service.resourceLabel} only. No write access.
+        </p>
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" disabled={busy} onClick={leave}>
           Cancel
         </Button>
-        <Button disabled={busy || !teamId || !name.trim() || taken}>
-          Create connection
-        </Button>
+        <Button disabled={!ready}>Create connection</Button>
       </DialogFooter>
     </form>
   );
 }
 
-/** One team per connection, from the list read at sign-in. */
-export function LinearTeams({
-  projectId,
-  account,
-}: {
-  projectId: Id<"projects">;
-  account: Pick<Account, "connectionId" | "resources" | "options" | "health">;
-}) {
+type DetailProps = { projectId: Id<"projects">; service: GatewayBrand; account: Account };
+
+/** One resource per connection, from the list read at sign-in. */
+export function GatewayResources({ projectId, service, account }: DetailProps) {
   const edit = useMutation(api.integrations.connectors.edit);
   const [busy, setBusy] = useState(false);
+  const title = `Allowed ${service.resourceLabel}`;
   async function pick(id: string) {
     setBusy(true);
     try {
       await edit({ projectId, connectionId: account.connectionId, resources: [id], expectedResources: account.resources });
     } catch (error) {
-      showConvexErrorToast(error, "Could not change the team");
+      showConvexErrorToast(error, `Could not change the ${service.resource}`);
     } finally {
       setBusy(false);
     }
   }
   return (
     <section className="mt-5">
-      <h2 className="mb-3 font-medium">Allowed team</h2>
-      <div className={group} role="radiogroup" aria-label="Allowed team">
-        {account.options.map((team) => (
-          <label key={team.id} className={cn(row, "cursor-pointer")}>
+      <h2 className="mb-3 font-medium">{title}</h2>
+      <div className={group} role="radiogroup" aria-label={title}>
+        {account.options.map((resource) => (
+          <label key={resource.id} className={cn(row, "cursor-pointer")}>
             <input
               type="radio"
-              name="team"
+              name="resource"
               className="size-4"
-              checked={account.resources.includes(team.id)}
+              checked={account.resources.includes(resource.id)}
               disabled={busy || account.health !== "Connected"}
-              onChange={() => void pick(team.id)}
+              onChange={() => void pick(resource.id)}
             />
-            <span className="min-w-0 truncate">{team.name}</span>
+            <span className="min-w-0 truncate">{resource.name}</span>
           </label>
         ))}
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
-        Teams as of the sign-in. For a newer team, add another connection.
+        The list is from the sign-in. For a newer {service.resourceLabel}, add another connection.
+      </p>
+    </section>
+  );
+}
+
+/** Which reviewed reads agents may run. A connection that stopped working can only lose them. */
+export function GatewayReads({ projectId, service, account }: DetailProps) {
+  const access = useMutation(api.integrations.connectors.setAccess);
+  const [busy, setBusy] = useState(false);
+  async function change(operation: string, enabled: boolean) {
+    setBusy(true);
+    try {
+      await access({ projectId, connectionId: account.connectionId, capability: "agent", operation, enabled });
+    } catch (error) {
+      showConvexErrorToast(error, "Could not update connection");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="mt-6">
+      <h2 className="mb-3 font-medium">Read permissions</h2>
+      <Reads
+        service={service}
+        on={account.operations}
+        disabled={(enabled) => busy || (account.health !== "Connected" && !enabled)}
+        change={(operation, enabled) => void change(operation, enabled)}
+      />
+      <p className="mt-2 text-xs text-muted-foreground">
+        Project agents run these through Convoy CLI and MCP, on the allowed {service.resourceLabel} only. No write access.
       </p>
     </section>
   );

@@ -10,6 +10,7 @@ export function listConnections(ctx: QueryCtx, projectId: Id<"projects">) {
     .take(limit);
 }
 
+// ponytail: reads every row with its options, so thousands on one account near the read limit; store counts if one gets there.
 /** The connections that run through the gateway account, in one project or in all. */
 export function listGatewayConnections(ctx: QueryCtx, gatewayAccountId: Id<"gatewayAccounts">, projectId?: Id<"projects">) {
   return ctx.db

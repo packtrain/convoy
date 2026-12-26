@@ -3,22 +3,21 @@ import { ChevronRight, Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { usePicker } from "@/hooks/ui/use-picker";
-import { linear as linearService, Mark, reference as referenceService } from "./presentation";
+import { gatewayBrands, Mark, reference as referenceService, type GatewayBrand, type Service } from "./presentation";
 
+/** The catalog: one entry per service, and only those this deployment can connect right now. */
 export function availableServices({
   count,
   githubCount,
-  linearCount,
   reference,
   github,
-  linear,
+  gateway,
 }: {
-  count: number;
+  count: (service: Service) => number;
   githubCount: number;
-  linearCount: number;
   reference?: () => void;
   github: () => void;
-  linear?: () => void;
+  gateway?: (service: GatewayBrand) => void;
 }) {
   return [
     {
@@ -33,21 +32,21 @@ export function availableServices({
       ),
       count: githubCount,
     },
-    {
-      name: linearService.name,
-      category: "Development",
-      description: "Let agents read issues from one team",
-      open: linear,
-      icon: <Mark provider={linearService} />,
-      count: linearCount,
-    },
+    ...Object.values(gatewayBrands).map((service) => ({
+      name: service.name,
+      category: service.category,
+      description: service.description,
+      open: gateway && (() => gateway(service)),
+      icon: <Mark provider={service} />,
+      count: count(service),
+    })),
     {
       name: referenceService.name,
       category: "Testing",
       description: "Read test counts from selected sites",
       open: reference,
       icon: <Mark provider={referenceService} />,
-      count,
+      count: count(referenceService),
     },
   ].filter((item) => item.open);
 }
