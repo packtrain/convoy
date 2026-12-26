@@ -46,6 +46,12 @@ screen. The trigger is the same; it announces `aria-haspopup="dialog"`.
 - The Plan-mode hotkey hint is hidden on mobile.
 - No CLI command: this changes how the pickers look, not what they do.
 
+## Highlight on open
+
+Working directory, Start in, Base branch and Workflow open with the selected
+row highlighted, so the highlight and the check mark agree. With nothing
+selected the first row is highlighted. Hover and arrow keys move it from there.
+
 ## Working Directory Selector
 
 ### Trigger Text Rules
