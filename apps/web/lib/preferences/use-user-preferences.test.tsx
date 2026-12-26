@@ -36,6 +36,7 @@ describe("useUserPreferences setter identity (OS-1581)", () => {
     "setThreadSortBy",
     "setThreadCompactLayout",
     "setThreadGroupDone",
+    "setThreadShowOfflineClis",
     "setCliFavoriteCombos",
   ] as const)("keeps %s stable across a re-render", (key) => {
     const { result, rerender } = renderHook(() => useUserPreferences());

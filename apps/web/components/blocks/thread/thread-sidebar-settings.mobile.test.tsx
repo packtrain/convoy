@@ -25,9 +25,11 @@ test("on mobile, the settings open in a bottom drawer, and a view or sort pick c
       sortBy="lastActivity"
       compactLayout={false}
       groupDone={false}
+      showOfflineClis
       onSortByChange={onSortByChange}
       onCompactLayoutChange={onCompactLayoutChange}
       onGroupDoneChange={vi.fn()}
+      onShowOfflineClisChange={vi.fn()}
       onOpenView={onOpenView}
     />
   );

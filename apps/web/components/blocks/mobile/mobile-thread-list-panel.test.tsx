@@ -36,10 +36,12 @@ vi.mock("@/lib/preferences/use-user-preferences", () => ({
     threadSortBy: "updatedAt",
     threadCompactLayout: false,
     threadGroupDone: false,
+    threadShowOfflineClis: true,
     isLoading: false,
     setThreadSortBy: vi.fn(),
     setThreadCompactLayout: vi.fn(),
     setThreadGroupDone: vi.fn(),
+    setThreadShowOfflineClis: vi.fn(),
   }),
 }));
 

@@ -31,6 +31,9 @@ export function useUserPreferences() {
           ...(args.threadGroupDone !== undefined && {
             threadGroupDone: args.threadGroupDone,
           }),
+          ...(args.threadShowOfflineClis !== undefined && {
+            threadShowOfflineClis: args.threadShowOfflineClis,
+          }),
           ...(args.pullRequestCompactLayout !== undefined && {
             pullRequestCompactLayout: args.pullRequestCompactLayout,
           }),
@@ -76,6 +79,10 @@ export function useUserPreferences() {
     (threadGroupDone: boolean) => updatePreference({ threadGroupDone }),
     [updatePreference]
   );
+  const setThreadShowOfflineClis = useCallback(
+    (threadShowOfflineClis: boolean) => updatePreference({ threadShowOfflineClis }),
+    [updatePreference]
+  );
   const setPullRequestCompactLayout = useCallback(
     (pullRequestCompactLayout: boolean) => updatePreference({ pullRequestCompactLayout }),
     [updatePreference]
@@ -111,6 +118,7 @@ export function useUserPreferences() {
     threadSortBy: preferences?.threadSortBy ?? "lastActivity",
     threadCompactLayout: preferences?.threadCompactLayout ?? true,
     threadGroupDone: preferences?.threadGroupDone ?? true,
+    threadShowOfflineClis: preferences?.threadShowOfflineClis ?? true,
     pullRequestCompactLayout: preferences?.pullRequestCompactLayout ?? true,
     continueAfterUsageLimit: preferences?.continueAfterUsageLimit ?? false,
     continueAfterApiError: preferences?.continueAfterApiError ?? false,
@@ -123,6 +131,7 @@ export function useUserPreferences() {
     setThreadSortBy,
     setThreadCompactLayout,
     setThreadGroupDone,
+    setThreadShowOfflineClis,
     setPullRequestCompactLayout,
     setContinueAfterUsageLimit,
     setContinueAfterApiError,

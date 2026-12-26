@@ -10,6 +10,7 @@ export type UserPreferencesPatch = {
   threadSortBy?: ThreadSortBy;
   threadCompactLayout?: boolean;
   threadGroupDone?: boolean;
+  threadShowOfflineClis?: boolean;
   pullRequestCompactLayout?: boolean;
   continueAfterUsageLimit?: boolean;
   continueAfterApiError?: boolean;

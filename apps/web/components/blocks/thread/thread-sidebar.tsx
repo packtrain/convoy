@@ -99,9 +99,11 @@ interface ThreadSidebarProps {
   sortBy: ThreadSortBy;
   compactLayout: boolean;
   groupDone: boolean;
+  showOfflineClis: boolean;
   onSortByChange: (sortBy: ThreadSortBy) => void;
   onCompactLayoutChange: (compact: boolean) => void;
   onGroupDoneChange: (group: boolean) => void;
+  onShowOfflineClisChange: (show: boolean) => void;
   isLoading: boolean;
   hasMore: boolean;
   isLoadingMore: boolean;
@@ -161,9 +163,11 @@ function areThreadSidebarPropsEqual(
     prevProps.sortBy === nextProps.sortBy &&
     prevProps.compactLayout === nextProps.compactLayout &&
     prevProps.groupDone === nextProps.groupDone &&
+    prevProps.showOfflineClis === nextProps.showOfflineClis &&
     prevProps.onSortByChange === nextProps.onSortByChange &&
     prevProps.onCompactLayoutChange === nextProps.onCompactLayoutChange &&
     prevProps.onGroupDoneChange === nextProps.onGroupDoneChange &&
+    prevProps.onShowOfflineClisChange === nextProps.onShowOfflineClisChange &&
     prevProps.isLoading === nextProps.isLoading &&
     prevProps.hasMore === nextProps.hasMore &&
     prevProps.isLoadingMore === nextProps.isLoadingMore &&
@@ -199,9 +203,11 @@ function ThreadSidebarComponent({
   sortBy,
   compactLayout,
   groupDone,
+  showOfflineClis,
   onSortByChange,
   onCompactLayoutChange,
   onGroupDoneChange,
+  onShowOfflineClisChange,
   isLoading,
   hasMore,
   isLoadingMore,
@@ -488,9 +494,11 @@ function ThreadSidebarComponent({
                     sortBy={sortBy}
                     compactLayout={compactLayout}
                     groupDone={groupDone}
+                    showOfflineClis={showOfflineClis}
                     onSortByChange={onSortByChange}
                     onCompactLayoutChange={onCompactLayoutChange}
                     onGroupDoneChange={onGroupDoneChange}
+                    onShowOfflineClisChange={onShowOfflineClisChange}
                     onEnableMultiSelect={handleEnableMultiSelect}
                     onOpenView={onOpenView}
                     onHideList={threadList?.toggle}
@@ -526,6 +534,7 @@ function ThreadSidebarComponent({
                     organizationSlug={organizationSlug}
                     projectAlias={projectAlias}
                     compactLayout={compactLayout}
+                    showOffline={showOfflineClis}
                   />
                   <ThreadListSections
                     threads={threads}

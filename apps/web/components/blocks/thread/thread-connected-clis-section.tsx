@@ -34,6 +34,7 @@ interface ThreadConnectedClisSectionProps {
   organizationSlug: string;
   projectAlias: string;
   compactLayout: boolean;
+  showOffline: boolean;
 }
 
 /** Collapsible "Connected CLIs" group at the top of the thread list (OS-1993). */
@@ -43,6 +44,7 @@ export function ThreadConnectedClisSection({
   organizationSlug,
   projectAlias,
   compactLayout,
+  showOffline,
 }: ThreadConnectedClisSectionProps) {
   const changesTarget = parseWorktreeChangesTarget(useNavigation().location.search);
   const [isOpen, setIsOpen] = useState(
@@ -106,7 +108,10 @@ export function ThreadConnectedClisSection({
               </WorktreeList>
             );
           })}
-          {offlineProfiles.length > 0 && <OfflineProfileRows profiles={offlineProfiles} compactLayout={compactLayout} />}
+          {showOffline && offlineProfiles.length > 0 && <OfflineProfileRows profiles={offlineProfiles} compactLayout={compactLayout} />}
+          {!showOffline && offlineProfiles.length > 0 && connectedClis.length === 0 && (
+            <p className={cn("py-1.5 pr-3 text-xs text-muted-foreground", compactLayout ? "pl-2" : "pl-3")}>No CLIs online</p>
+          )}
           {!profilesLoading && profiles.length === 0 && connectedClis.length === 0 && (
             <NoProfilesRow command={setupCommands.interactiveSetupCommand} compactLayout={compactLayout} />
           )}

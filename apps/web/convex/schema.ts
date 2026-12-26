@@ -1979,6 +1979,8 @@ export default defineSchema({
     // persists this explicitly, so the default only reaches rows that never
     // stored it.
     threadGroupDone: v.optional(v.boolean()),
+    // List offline profiles under Connected CLIs, on by default.
+    threadShowOfflineClis: v.optional(v.boolean()),
     // Deprecated (OS-1382): auto mark-read is always on now that done is an
     // explicit action. Kept optional so existing rows keep validating.
     threadAutoMarkRead: v.optional(v.boolean()),

@@ -82,10 +82,12 @@ function ThreadSidebarContainer({
     threadSortBy,
     threadCompactLayout,
     threadGroupDone,
+    threadShowOfflineClis,
     isLoading: preferencesLoading,
     setThreadSortBy,
     setThreadCompactLayout,
     setThreadGroupDone,
+    setThreadShowOfflineClis,
   } = useUserPreferences();
   const {
     threads,
@@ -272,9 +274,11 @@ function ThreadSidebarContainer({
         sortBy={threadSortBy}
         compactLayout={threadCompactLayout}
         groupDone={threadGroupDone}
+        showOfflineClis={threadShowOfflineClis}
         onSortByChange={setThreadSortBy}
         onCompactLayoutChange={setThreadCompactLayout}
         onGroupDoneChange={setThreadGroupDone}
+        onShowOfflineClisChange={setThreadShowOfflineClis}
         isLoading={threadsLoading}
         hasMore={hasMore}
         isLoadingMore={isLoadingMore}

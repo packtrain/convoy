@@ -14,6 +14,7 @@ describe("userPreferences", () => {
         threadSortBy: "lastActivity",
         threadCompactLayout: true,
         threadGroupDone: true,
+        threadShowOfflineClis: true,
         pullRequestCompactLayout: true,
         continueAfterUsageLimit: false,
         continueAfterApiError: false,
@@ -41,6 +42,7 @@ describe("userPreferences", () => {
         threadSortBy: "created",
         threadCompactLayout: true,
         threadGroupDone: true,
+        threadShowOfflineClis: true,
         pullRequestCompactLayout: true,
         continueAfterUsageLimit: true,
         continueAfterApiError: true,
@@ -61,6 +63,7 @@ describe("userPreferences", () => {
         threadSortBy: "lastActivity",
         threadCompactLayout: true,
         threadGroupDone: true,
+        threadShowOfflineClis: true,
         pullRequestCompactLayout: true,
         continueAfterUsageLimit: false,
         continueAfterApiError: false,
@@ -86,6 +89,7 @@ describe("userPreferences", () => {
         threadSortBy: "created",
         threadCompactLayout: true,
         threadGroupDone: true,
+        threadShowOfflineClis: true,
         pullRequestCompactLayout: true,
         continueAfterUsageLimit: false,
         continueAfterApiError: false,
@@ -244,6 +248,17 @@ describe("userPreferences", () => {
 
       const prefs = await asUser.query(api.users.preferences.get, {});
       expect(prefs.threadGroupDone).toBe(true);
+    });
+
+    // Closest is the done-grouping test, which stores the default and so can't show that a change is kept.
+    test("stores hiding offline CLIs on insert and on update", async () => {
+      const ctx = createTestContext();
+      const { asUser } = await ctx.setupUser();
+
+      for (const threadShowOfflineClis of [false, true, false]) {
+        await asUser.mutation(api.users.preferences.upsert, { threadShowOfflineClis });
+        expect(await asUser.query(api.users.preferences.get, {})).toMatchObject({ threadShowOfflineClis });
+      }
     });
 
     // Closest is the done-grouping test, but this one needs a user with no row: other preferences must not dismiss.

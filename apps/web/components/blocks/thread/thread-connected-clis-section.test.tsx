@@ -72,7 +72,7 @@ function openActions(profileName: string) {
   fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${profileName}` }), { button: 0, ctrlKey: false });
 }
 
-function renderSection({ compactLayout = false }: { compactLayout?: boolean } = {}) {
+function renderSection({ compactLayout = false, showOffline = true }: { compactLayout?: boolean; showOffline?: boolean } = {}) {
   return render(
     <ThreadConnectedClisSection
       projectId={"project_1" as Id<"projects">}
@@ -80,6 +80,7 @@ function renderSection({ compactLayout = false }: { compactLayout?: boolean } = 
       organizationSlug="org"
       projectAlias="ABC"
       compactLayout={compactLayout}
+      showOffline={showOffline}
     />
   );
 }
@@ -216,6 +217,22 @@ describe("ThreadConnectedClisSection", () => {
     expect(screen.queryByRole("group", { name: "Online profile" })).toBeNull();
     // A profile on an environment reads as the environment, as in the working-directory dropdown (OS-2675).
     expect(screen.getByRole("group", { name: "iso-test" }).textContent).not.toContain("62be01fa6dc2");
+  });
+
+  // Closest is the test above, but its rows are the ones this setting removes.
+  test.each([
+    { online: true, emptyLine: false },
+    { online: false, emptyLine: true },
+  ])("hides offline profiles when the setting is off (online CLI=$online)", ({ online, emptyLine }) => {
+    useQueryMock.mockImplementation(sessionsOr(online ? [session({})] : []));
+    useCliProfilesMock.mockReturnValue({ profiles: [profile({ _id: "p_sandbox", name: "Sandbox" })] });
+
+    renderSection({ showOffline: false });
+
+    expect(screen.queryByText("Online Agent") !== null).toBe(online);
+    expect(screen.queryByRole("group", { name: "Sandbox" })).toBeNull();
+    expect(screen.queryByText("No CLIs online") !== null).toBe(emptyLine);
+    expect(screen.queryByRole("button", { name: "Copy setup command" })).toBeNull();
   });
 
   test("offline row keeps the online row's layout: actions on the title line, time under them", () => {

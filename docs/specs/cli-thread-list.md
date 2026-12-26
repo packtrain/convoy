@@ -512,6 +512,13 @@ freshness** below for the rule that guarantees it.
   [cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md)). These rows
   take the online rows' shape: `rounded-lg` inside `px-2` in the regular
   layout, square and full width in compact.
+- The thread-list settings menu has a **Show offline CLIs** switch, under
+  "Group done threads", on desktop and mobile. It is a server-stored user
+  preference (`userPreferences.threadShowOfflineClis`), on by default. Off
+  hides the offline rows. If nothing is online either, the section shows "No
+  CLIs online" so it doesn't open empty. The setup row for a project with no
+  profiles still appears. There is no `convoy` command for this setting because
+  it only changes what the sidebar shows.
 - Collapsible like Pinned, collapsed by default, persisted in localStorage
   (`convoy.thread-connected-clis-section-collapsed`). Hidden while sessions
   load and in the shared-threads view.
