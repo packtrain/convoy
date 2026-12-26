@@ -16,7 +16,7 @@ import { errors } from "./errors";
 import { PROFILE_KEY_PATTERN } from "./lib/constants";
 import { executionIdentityValidator, type ExecutionIdentity } from "./lib/validators";
 import { getUserById } from "../users/lib/usersRepo";
-import { toCloneRepository, toHttpsCloneUrl } from "./lib/normalize";
+import { toCloneRepository, toHttpsCloneUrl, toManagedFolderName } from "./lib/normalize";
 import { findLinkedRepository } from "../integrations/github/lib/integrationRepositoriesRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { findValidAgentKey } from "./lib/permissions";
@@ -47,6 +47,8 @@ import {
 const MAX_FOLDER_LENGTH = 1024;
 const MAX_ERROR_LENGTH = 1000;
 const MAX_CLONE_URL_LENGTH = 2048;
+/** A managed request's key until the machine registers under the one it derives from the environment and project. */
+const MANAGED_PROFILE_KEY = "desktop";
 
 /** Absolute or `~/`, without `.`/`..` segments; the CLI expands `~` to its home. */
 function isValidFolder(folder: string): boolean {
@@ -100,6 +102,8 @@ export const listOffered = query({
         mode: environmentModeValidator,
         // A team environment sets up on first use, with no popup (cli-team-environments.md).
         scope: v.union(v.literal("user"), v.literal("team")),
+        // One confirmation, no folder or key: the machine picks them.
+        managed: v.optional(v.literal(true)),
         isOnline: v.boolean(),
         request: v.union(requestValidator, v.null()),
       })
@@ -123,6 +127,7 @@ export const listOffered = query({
         name: environment.name,
         mode: environment.mode,
         scope: environment.scope,
+        ...(environment.scope === "user" && environment.managedSetup && { managed: true as const }),
         isOnline: environment.isOnline === true,
         request: request ? { _id: request._id, status: request.status, error: request.error, profileKey: request.profileKey, folder: request.folder, cloneUrl: request.cloneUrl } : null,
       };
@@ -145,7 +150,8 @@ export const defaults = query({
     const cloneUrl = (await listActiveProfilesByUserAndProject(ctx, user._id, project._id))
       .flatMap((profile) => profile.paths).map((path) => toHttpsCloneUrl(path.gitRemoteUrl)).find((url) => url !== null) ?? undefined;
     const profileKey = await chooseProfileKey(ctx, environment, project, user._id);
-    return { profileKey, ...(environment.mode !== "isolated" && { folder: `~/convoy/${profileKey}` }), cloneUrl };
+    const folder = environment.managedSetup ? `~/Documents/Convoy/${toManagedFolderName(project.name)}` : `~/convoy/${profileKey}`;
+    return { profileKey, ...(environment.mode !== "isolated" && { folder }), cloneUrl };
   },
 });
 
@@ -262,6 +268,31 @@ export const createTeam = mutation({
   },
 });
 
+/**
+ * Confirm the project on a computer Convoy Desktop connected. The request names the project alone; the machine reuses
+ * the folder it already has for it or makes one. Spec: docs/specs/cli-user-environments.md#managed-setup
+ */
+export const createManaged = mutation({
+  args: { environmentId: v.id("environments"), projectId: v.id("projects") },
+  returns: v.id("setupRequests"),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    const environment = await requireOwnEnvironment(ctx, user._id, args.environmentId);
+    await requireAuthorizedProject(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD);
+    ensure(environment.managedSetup === true).isTrue(errors.SETUP_NOT_MANAGED);
+    const profiles = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
+    ensure(profiles.some((profile) => profile.environmentId === environment._id)).isFalse(errors.SETUP_ALREADY_DONE);
+    const existing = await findSetupRequest(ctx, environment._id, args.projectId, user._id);
+    if (existing) {
+      // Chosen in another tab: this confirmation never agreed to that folder, nor may it clear it.
+      ensure(existing.source).eq("managed", errors.SETUP_CHOSE_FOLDER);
+      if (existing.status === "failed") await patchSetupRequest(ctx, existing._id, { status: "pending", error: undefined });
+      return existing._id;
+    }
+    return insertSetupRequest(ctx, { environmentId: environment._id, userId: user._id, projectId: args.projectId, profileKey: MANAGED_PROFILE_KEY, source: "managed" });
+  },
+});
+
 /** Cancel a pending request or dismiss a failed one. */
 export const remove = mutation({
   args: { requestId: v.id("setupRequests") },
@@ -324,16 +355,24 @@ export const listPendingByKey = query({
     _id: v.id("setupRequests"), projectId: v.id("projects"), profileKey: v.string(), folder: v.optional(v.string()), source: setupSourceValidator, cloneUrl: v.optional(v.string()),
     // A team environment's request: who its workspace runs as.
     executionIdentity: v.optional(executionIdentityValidator),
+    // A managed request's folder is named after it.
+    projectName: v.optional(v.string()),
   })),
   handler: async (ctx, args) => {
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     if (!environment) return [];
     // Offered is checked on every read, so a request that waited through a demotion never registers.
     const pending = await listSetupRequestsByStatus(ctx, environment._id, "pending");
-    const allowed = await Promise.all(pending.map((request) => mayRunRequest(ctx, environment, request)));
-    return pending.filter((_, index) => allowed[index]).map((request) => ({
+    const allowed = await Promise.all(pending.map(async (request) => {
+      if (environment.scope !== "user" || request.source !== "managed") return (await mayRunRequest(ctx, environment, request)) ? { request } : null;
+      // One project read serves both the check and the name.
+      const access = await authorizeProjectAccess(ctx, environment.userId, request.projectId, ProjectPermission.CLI_THREAD);
+      return access && { request, projectName: access.project.name };
+    }));
+    return allowed.filter((row) => row !== null).map(({ request, projectName }) => ({
       _id: request._id, projectId: request.projectId, profileKey: request.profileKey, folder: request.folder, source: request.source, cloneUrl: request.cloneUrl,
       ...(environment.scope === "team" && { executionIdentity: identityOf(request) }),
+      ...(projectName !== undefined && { projectName }),
     }));
   },
 });

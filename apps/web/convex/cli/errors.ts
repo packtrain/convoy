@@ -41,6 +41,8 @@ export const errors = {
   SETUP_PROFILE_KEY_TAKEN: "You already use this profile key in this project on another machine. Choose another.",
   SETUP_ALREADY_DONE: "This environment is already set up in this project.",
   SETUP_ALREADY_PENDING: "This environment is already setting up this project.",
+  SETUP_CHOSE_FOLDER: "This project already has a setup on this computer with its own folder. Finish or discard that one first.",
+  SETUP_NOT_MANAGED: "This computer doesn't set up projects by itself. Open Convoy Desktop on it, then retry.",
   SETUP_REQUEST_NOT_FOUND: "Setup request not found",
   PROFILE_NOT_AUTHORIZED: "Not authorized",
   PROFILE_RENAME_NO_FALLBACK: "Hostname and profile key unavailable. Enter a name.",

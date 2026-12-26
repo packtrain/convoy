@@ -1323,7 +1323,8 @@ export const environmentModeValidator = v.union(v.literal("shared"), v.literal("
 export type EnvironmentMode = Infer<typeof environmentModeValidator>;
 
 // First-use setup on an environment (cli-user-environments.md#first-use-in-a-project). OS-2299 adds clone.
-export const setupSourceValidator = v.union(v.literal("empty"), v.literal("clone"));
+/** `managed`: the machine picks the folder and profile key itself (docs/specs/cli-user-environments.md#managed-setup). */
+export const setupSourceValidator = v.union(v.literal("empty"), v.literal("clone"), v.literal("managed"));
 export const setupRequestStatusValidator = v.union(v.literal("pending"), v.literal("failed"));
 export type SetupRequestStatus = Infer<typeof setupRequestStatusValidator>;
 

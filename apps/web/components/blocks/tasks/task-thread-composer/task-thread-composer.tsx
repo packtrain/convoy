@@ -15,7 +15,7 @@ import {
 import { ThreadDraftProvider, useThreadDraft } from "@/components/blocks/thread/thread-draft-provider";
 import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
-import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
+import { useCliProfiles, useManagedComputerOffered } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useNewThreadComposer } from "@/lib/threads/hooks/use-new-thread-composer";
 import { useWorkflowRunComposer } from "@/lib/threads/hooks/use-workflow-run-composer";
@@ -110,6 +110,8 @@ function TaskThreadComposerContent({
   const [composerInstanceKey, setComposerInstanceKey] = useState(0);
   const organizationId = useOptionalCurrentOrgProject()?.organizationId;
   const { profiles, hasProfiles, isLoading: isProfilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
+  // Sending sets the computer up first, so the composer works with no profile.
+  const { offered: setsUpOnSend } = useManagedComputerOffered(projectId, !isProfilesLoading && !hasProfiles);
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
   const { draft, setDraft } = useThreadDraft(threadKey);
   const { rememberedCliModels, rememberedCliEfforts, rememberedCliType, rememberCliModel } = useRememberedNewThreadCliModels();
@@ -215,9 +217,7 @@ function TaskThreadComposerContent({
     isSubmitting ||
     isStarting ||
     isProfilesLoading ||
-    !hasProfiles ||
-    !resolvedDraftState.profileId ||
-    !resolvedDraftState.pathId;
+    (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId || !resolvedDraftState.pathId));
 
   // The composer focuses when its focus key changes and only takes focus once
   // enabled, so derive a bump from the enabled state (profiles resolve async
@@ -226,7 +226,7 @@ function TaskThreadComposerContent({
 
   return (
     <div className={cn(bordered && "border-t border-border", className)}>
-      {!hasProfiles && !isProfilesLoading ? (
+      {!hasProfiles && !isProfilesLoading && !setsUpOnSend ? (
         <p className="px-4 pb-1 pt-3 text-xs text-muted-foreground">
           Connect a CLI profile to start a thread from here.{" "}
           <a href={externalRoutes.docsCliSetupAndConnect} target="_blank" rel="noopener noreferrer" className="text-primary underline">

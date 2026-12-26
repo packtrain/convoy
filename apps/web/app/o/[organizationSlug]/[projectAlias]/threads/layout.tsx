@@ -8,7 +8,7 @@ import { useAppAuth, useAppConvexAuth } from "@/lib/auth/hooks";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NEW_THREAD_HOTKEY } from "@/lib/browser/hotkeys";
-import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
+import { useCliProfiles, useManagedComputerOffered } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCliThreads } from "@/lib/threads/hooks/use-cli-threads";
 import {
   useSidebarViewFromUrl,
@@ -343,6 +343,7 @@ export default function ThreadLayout({
 
   // Catalogs stay subscribed across thread navigation, so a just-opened thread never shows a model slug.
   const { isLoading: profilesLoading, hasProfiles } = useCliProfiles(project?._id, { withModelCatalogs: true });
+  const managedComputer = useManagedComputerOffered(project?._id, !currentRouteThreadId && !profilesLoading && !hasProfiles);
   const [suppressedAutoReadThreadId, setSuppressedAutoReadThreadId] = useState<Id<"cliThreads"> | undefined>(undefined);
   const threadListCollapse = useThreadListCollapseState();
   // Shared / Background threads view (OS-1576, OS-2513): browser-local, not a
@@ -397,7 +398,7 @@ export default function ThreadLayout({
     (isSignedIn && !isAuthenticated) ||
     org === undefined ||
     project === undefined ||
-    (!currentRouteThreadId && profilesLoading)
+    (!currentRouteThreadId && (profilesLoading || managedComputer.isLoading))
   ) {
     return <ThreadLayoutSkeleton />;
   }
@@ -416,7 +417,8 @@ export default function ThreadLayout({
   // a shared-thread link has zero profiles here and would be shown the CLI setup screen instead
   // of the thread they were sent (docs/specs/cli-thread-sharing.md). They get the workspace
   // full-width; the sidebar is suppressed below since its list needs a profile.
-  if (!hasProfiles && !currentRouteThreadId) {
+  // A computer Convoy Desktop connected is set up from the composer instead.
+  if (!hasProfiles && !currentRouteThreadId && !managedComputer.offered) {
     return <NoProfilesState projectId={project._id} projectName={project.name} projectAlias={project.alias} />;
   }
 
@@ -429,6 +431,7 @@ export default function ThreadLayout({
   // sidebar + children and ignores the query param.
   // A worktree changes view (OS-2036) is a conversation-sized screen too.
   const isMobileListScreen =
+    hasProfiles &&
     !routeParams.threadId &&
     !isNewThreadComposerTarget(navigation.location.search) &&
     !parseWorktreeChangesTarget(navigation.location.search);

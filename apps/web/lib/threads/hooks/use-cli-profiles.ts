@@ -46,6 +46,15 @@ export function useCliProfiles(
 }
 
 /**
+ * Whether a composer opens with no profile, because sending from it can set up a computer Convoy Desktop connected
+ * (docs/specs/cli-user-environments.md#managed-setup). Reads only while `enabled`.
+ */
+export function useManagedComputerOffered(projectId: Id<"projects"> | undefined, enabled: boolean) {
+  const offered = useQuery(api.cli.setupRequests.listOffered, projectId && enabled ? { projectId } : "skip");
+  return { isLoading: enabled && offered === undefined, offered: offered?.environments.some((environment) => environment.managed) ?? false };
+}
+
+/**
  * Whether a thread started now has a machine to run on: an online profile, or an online team environment whose
  * workspace starts on first use (cli-team-environments.md). The second read runs only while no profile is online.
  */

@@ -131,6 +131,73 @@ describe("cli/setupRequests", () => {
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toBeNull();
   });
 
+  // Closest tests, "first use" and "a failed setup", send the folder and key this one must never need (OS-3155).
+  test("managed: a Desktop computer is confirmed with the project alone, converges on one request and drops it on register", async () => {
+    const ctx = createTestContext();
+    const setup = await ctx.setupProject({ project: { alias: "OS", name: "Sales" } });
+    const { user, org, project, asUser, t } = setup;
+    const { apiKey, apiKeyId, environmentId } = await enroll(setup);
+    const args = { environmentId, projectId: project._id };
+    // A computer enrolled from the CLI keeps the manual popup.
+    expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0]).not.toHaveProperty("managed");
+    await expect(asUser.mutation(api.cli.setupRequests.createManaged, args)).rejects.toThrow(errors.SETUP_NOT_MANAGED);
+
+    await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey });
+    expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0]).toMatchObject({ managed: true, request: null });
+    // The popup shows the folder the computer makes, cleaned up as the computer does.
+    expect(await asUser.query(api.cli.setupRequests.defaults, args)).toEqual({ profileKey: "os", folder: "~/Documents/Convoy/Sales" });
+    const odd = await ctx.project(org._id, user._id, { name: " ../Q1: plan. " });
+    expect((await asUser.query(api.cli.setupRequests.defaults, { environmentId, projectId: odd._id })).folder).toBe("~/Documents/Convoy/-Q1- plan");
+    const requestId = await asUser.mutation(api.cli.setupRequests.createManaged, args);
+    expect(await asUser.mutation(api.cli.setupRequests.createManaged, args)).toBe(requestId);
+    const sent = [{ _id: requestId, projectId: project._id, profileKey: "desktop", source: "managed", projectName: "Sales" }];
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual(sent);
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+    expect(await asUser.mutation(api.cli.setupRequests.createManaged, args)).toBe(requestId);
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual(sent);
+
+    await t.mutation(internal.cli.sessions.register, { instanceId: "w1", userId: user._id, apiKeyId, projectId: project._id, profileKey: "desktop-abc", paths: [{ path: "/Users/me/Documents/Convoy/Sales" }] });
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([]);
+    await expect(asUser.mutation(api.cli.setupRequests.createManaged, args)).rejects.toThrow(errors.SETUP_ALREADY_DONE);
+    // Another project is only offered; nothing is set up until its own confirmation.
+    const other = await ctx.project(org._id, user._id, { name: "Marketing" });
+    expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: other._id })).environments[0].request).toBeNull();
+    expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([]);
+  });
+
+  test("managed: only the owner with CLI_THREAD can confirm, and only a shared user environment can turn it on", async () => {
+    const ctx = createTestContext();
+    const setup = await ctx.setupProject();
+    const { project, t } = setup;
+    const owner = await enroll(setup);
+    const viewer = await ctx.setupUser();
+    await t.run(async (db) => { await buildProjectMember(db.db, project._id, viewer.user._id, ProjectRole.VIEWER); });
+    const viewers = await enroll(viewer);
+    for (const { apiKey } of [owner, viewers]) await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey });
+    await expect(viewer.asUser.mutation(api.cli.setupRequests.createManaged, { environmentId: owner.environmentId, projectId: project._id })).rejects.toThrow(errors.ENVIRONMENT_NOT_FOUND);
+    await expect(viewer.asUser.mutation(api.cli.setupRequests.createManaged, { environmentId: viewers.environmentId, projectId: project._id })).rejects.toThrow();
+
+    const isolated = await enroll(setup, "isolated");
+    await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey: isolated.apiKey });
+    await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey: "garbage" });
+    await expect(setup.asUser.mutation(api.cli.setupRequests.createManaged, { environmentId: isolated.environmentId, projectId: project._id })).rejects.toThrow(errors.SETUP_NOT_MANAGED);
+  });
+
+  // The managed tests above only repeat managed requests; here another tab chose a folder (OS-3155 CR round 1 #5).
+  test("managed: a request that chose its own folder is kept, pending or failed", async () => {
+    const ctx = createTestContext();
+    const setup = await ctx.setupProject();
+    const { project, asUser, t } = setup;
+    const { apiKey, environmentId } = await enroll(setup);
+    await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey });
+    const args = { environmentId, projectId: project._id };
+    const requestId = await asUser.mutation(api.cli.setupRequests.create, { ...args, profileKey: "mine", folder: "~/code/mine" });
+    await expect(asUser.mutation(api.cli.setupRequests.createManaged, args)).rejects.toThrow(errors.SETUP_CHOSE_FOLDER);
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error: "boom" });
+    await expect(asUser.mutation(api.cli.setupRequests.createManaged, args)).rejects.toThrow(errors.SETUP_CHOSE_FOLDER);
+    expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toMatchObject({ status: "failed", folder: "~/code/mine", profileKey: "mine" });
+  });
+
   test("a key or folder already used on this environment gets the organization slug in front", async () => {
     const ctx = createTestContext();
     const setup = await ctx.setupProject({ project: { alias: "OS" } });

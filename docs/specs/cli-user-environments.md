@@ -23,7 +23,9 @@ environments   owner, scope: "user", name, hostname, mode, url-independent id,
                apiKeyId, isOnline, lastSeenAt, availability, soft delete
 environmentHeartbeats  environmentId, lastHeartbeatAt (liveness only)
 cliProfiles    + environmentId (optional)
-setupRequests  environmentId, userId, projectId, profileKey, folder (shared only), source,
+               + managedSetup (shared only): Convoy Desktop runs here
+setupRequests  environmentId, userId, projectId, profileKey, folder (shared only),
+               source: empty | clone | managed,
                status: pending | failed, error, createdAt
 apiKeys        kind gains "environment"; a worker key may have an environment
                key as its source
@@ -276,6 +278,84 @@ start only after the enrollment's first accepted heartbeat and stop while it is
 deleted or in use elsewhere, as shared ones do; a failed heartbeat changes
 nothing. Workers on a manual key's worker key never wait.
 
+### Managed setup
+
+A computer connected by Convoy Desktop needs one confirmation per project
+(OS-3155). The user doesn't have to type a path, key or repository URL.
+
+The computer says when it can do this. At `connect` and at each launch, Desktop
+calls `environments.enableManagedSetupByKey` once the running service reports
+the `managed-setup-v1` capability (CLI 0.277.0). That sets `managedSetup` on
+the owner's shared environment. An environment enrolled only through the CLI
+never gets it, so its folder form stays. Team and isolated environments refuse
+it.
+
+`setupRequests.createManaged` takes an environment and a project. It checks
+that the caller owns the environment, has `CLI_THREAD` in the project, and that
+the environment has `managedSetup`. The request has `source: "managed"` and no
+folder or URL. Its `profileKey` is a placeholder the computer ignores. A second
+request while one is pending returns the same one. Retry sets a failed one back
+to pending. A request that names its own folder is refused and kept, since this
+call carries no folder. An older service refuses the unknown source with "Update the CLI".
+
+The computer picks the folder in this order:
+
+1. The project's existing registration. Its profile key is derived from the
+   server, the environment ID and the project ID, the same key Desktop's
+   onboarding uses. The registration in `config.toml` is the saved mapping, so
+   the folder confirmed during onboarding, custom or not, is reused after a
+   restart and after the project is renamed.
+2. A new folder in `~/Documents/Convoy`, named after the project with path
+   separators, control characters and leading dots replaced. If that name is a
+   link, has files, or belongs to another project, the computer tries `-2`, `-3`
+   and so on. An empty folder left by an interrupted setup is reused.
+
+It refuses a mapping that points at the home folder, Documents,
+Documents/Convoy or a link. Setup checks this, not every run: only the owner's
+own account can change the folder later, and runs already have that account's
+access. Only the project's own folder is registered. Joining
+or opening a project creates nothing.
+
+In the web app:
+
+- Choosing the computer in the working-directory dropdown opens "Set up
+  {project} on {computer}". One popup holds everything, so nobody has to find a
+  second screen to choose the folder. The folder field starts with
+  `~/Documents/Convoy/{project}`, which `defaults` returns for such a computer,
+  and Set up has focus. The popup says that threads can also reach other files
+  the account can open, and, when the computer is offline, that setup starts
+  later. Clone from URL sits under Advanced.
+- With the folder unchanged and no clone, Set up sends `createManaged` and the
+  computer picks the folder in the order above. The path shown can then differ
+  from the one used: a saved mapping wins, or a number is added. The field's
+  help says so. An edited folder or a clone sends `create` with the values
+  shown, and its Retry keeps them. The profile key appears under Advanced only
+  in that case, because the computer derives its own otherwise.
+- With no directory selected, or while a setup submitted here is running, the
+  dropdown's button shows the state: "Set up {computer}", "Setting up
+  {computer}…", "Waiting for {computer}" when offline, or "Setup failed on
+  {computer}". The row in the dropdown has Cancel or Retry.
+- Send works before setup is done. It opens the same popup if needed, keeps the
+  message in the composer and shows "Sends when {computer} is ready". Once the
+  profile registers, the composer selects it and sends the message once, after
+  any running upload. If setup fails, a toast gives the reason and a Retry that
+  holds the message again. Canceling, editing the text or its attachments,
+  picking another directory or switching to another draft drops the hold and
+  keeps the text, so only what the user sent goes out.
+- The hold lives in the open composer. After a reload or after leaving the
+  page, setup continues and the text stays in the draft, but the user presses
+  Send again. A server-side queue would have to store a message with no thread.
+- With no profile in the project, the threads page, Quick thread and the task
+  composer stay usable when such a computer is offered. The no-profiles state
+  is for everyone else.
+- A new thread starts on a runtime the computer has. If it reported its
+  runtimes and Claude Code isn't one, the first one listed is used, unless the
+  user picked another.
+
+There is no `convoy` command for the request. On the computer itself,
+`convoy project add` and Desktop already do this; the request exists to reach
+the computer from the web.
+
 ### Isolated worker keys after re-enrolling
 
 OS-2669. Enrolling again replaces the environment key and deletes the worker
@@ -434,7 +514,8 @@ threads page's no-profiles state counts offered environments: an enrolled user
 sees one row per offered environment, with its presence and a Set up button,
 or that setup's state, first, and the
 interactive `connect` and the backend URL move under "Other ways to connect".
-The state gives way to the composer once the profile registers. A user with no
+The state gives way to the composer once the profile registers, or at once when
+a computer with [managed setup](#managed-setup) is offered. A user with no
 environment sees `npx @useconvoy/cli environment enroll --url <this backend>`
 first and `connect` under "Other ways to connect".
 
@@ -552,7 +633,11 @@ setup, one heartbeat mutation per environment per 30 seconds that writes only it
 "Not set up" group (`listOffered`, a subscription per open composer) is one
 indexed read of the owner's environments, plus the caller's profiles and
 requests in the project; it re-runs when one of those rows changes, which a
-healthy heartbeat never does. The popup's defaults are one read when it opens.
+healthy heartbeat never does. The threads page, Quick thread and the task composer
+read the same query while the project has no profile; Convex shares it with the
+dropdown's. `enableManagedSetupByKey` runs once per Desktop launch and writes only
+the first time. A managed pending request adds no read to the
+service's subscription: the access check already loads its project's name. The popup's defaults are one read when it opens.
 Register adds one indexed read of `environments` by key and, on an environment
 key, one of `setupRequests`. Any other key adds a point read of the key and,
 for an environment's worker key, a second `environments` read by its source. `listByProject` reads each distinct environment of

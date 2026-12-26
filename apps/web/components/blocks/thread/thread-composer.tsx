@@ -29,6 +29,7 @@ import { UsageLimitPills } from "@/components/blocks/thread/usage-limit-pill";
 import { GoalButton } from "@/components/blocks/thread/goal";
 import { WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
 import { ThreadAgentSelector } from "@/components/blocks/thread/thread-agent-selector";
+import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { WorkingDirectorySelector } from "@/components/blocks/thread/working-directory-selector";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
 import { ThreadAttachmentMenu } from "@/components/blocks/thread/thread-attachment-menu";
@@ -1332,9 +1333,14 @@ function ThreadComposerContent({
     [onComposerDocumentChange]
   );
   const [hasText, setHasText] = useState(() => initialInput.trim() !== "");
+  // Keeps a message while the selected computer is set up, then sends it, unless it was edited meanwhile.
+  const managedSendRef: ManagedSend["ref"] = useRef(null);
+  const inputRef = useRef(initialInput);
   const handleInputChange = useCallback(
     (value: string) => {
       setHasText(value.trim() !== "");
+      if (value !== inputRef.current) managedSendRef.current?.drop();
+      inputRef.current = value;
       onInputChange?.(value);
     },
     [onInputChange]
@@ -1362,7 +1368,7 @@ function ThreadComposerContent({
       setAttachedTask(task);
       onAttachedTaskChange?.(task);
     },
-    [onAttachedTaskChange]
+    [onAttachedTaskChange, setAttachedTask]
   );
 
   const attachArtifact = useCallback(
@@ -1496,6 +1502,8 @@ function ThreadComposerContent({
     }
   }, [isSubmitting]);
   const handleSubmit = async (message: { text: string; files: FileUIPart[] }) => {
+    // Throwing keeps the message in the composer.
+    if (managedSendRef.current?.hold()) throw new Error("Waiting for the computer to be set up");
     refocusAfterSendRef.current = containerRef.current?.contains(document.activeElement) ?? false;
     // Runtime command = whole message is "/name args" with a known agent
     // command and nothing attached; it is forwarded to the runtime raw.
@@ -1556,6 +1564,11 @@ function ThreadComposerContent({
     }
   }, [focusRequestKey]);
 
+  // Changing any of these after Send drops a held message; an upload finishing changes none.
+  const managedSendScope = JSON.stringify([
+    draftScopeKey, attachedTask?._id, attachedPullRequest, attachedIssue,
+    attachedArtifacts.map((artifact) => artifact.artifactId), pendingAttachments.map((attachment) => attachment.filePartId ?? attachment.id),
+  ]);
   const topBar = showTopBar && !hideContextBar ? (
     <>
       {showTopBarWorkingDirectory && (
@@ -1566,6 +1579,7 @@ function ThreadComposerContent({
           onChange={selectorsProps.onPathChange ?? (() => {})}
           disabled={controlsDisabled || selectorsProps.lockAgentContext === true}
           projectId={projectId}
+          managedSend={{ ref: managedSendRef, send: hasBlockingAttachmentState ? undefined : handleAutoSubmit, scope: managedSendScope }}
         />
       )}
       {showWorkspaceSelectors && baseRefProfile && onBaseRefChange && (

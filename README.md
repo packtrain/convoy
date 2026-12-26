@@ -74,7 +74,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Usage and cost tracking | See reported usage and estimated costs per thread. | Available |
 | Task assignment to agents | Start work automatically when a task is assigned to a project agent. | Available |
 | Workflow editor | Define agent stages, checks and human approval gates. | Available |
-| [Convoy Desktop for Mac](docs/specs/desktop-onboarding.md) | Approve your Mac in the browser, choose an agent and connect a working folder. Requires Convoy CLI 0.273.0 or later. | Source build |
+| [Convoy Desktop for Mac](docs/specs/desktop-onboarding.md) | Approve your Mac in the browser, choose an agent and connect a working folder. Start a thread in another project to set it up there with one confirmation. Requires Convoy CLI 0.277.0 or later. | Source build |
 | Shared and isolated environments | Run every project under your own account and logins, or opt in to a Linux account and sandbox per project. | Available |
 | Git worktree isolation | Give agent threads separate working copies and branches, optionally set up by a per-repo setup script. | Available |
 | Thread concurrency limits | Cap simultaneous agent threads per profile. | Available |

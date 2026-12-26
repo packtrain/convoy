@@ -192,6 +192,12 @@ other docs cite these numbers.
     fine only when the main content is short and the panel continues it, like
     a task's description followed by its activity. See
     [Frontend development → Narrow layouts](docs/guidelines/frontend-development.md#narrow-layouts).
+26. **Throwaway files on the user's Mac go in `~/tmp/convoy/<task>`.** When you
+    give the user commands that create test files on their Mac (a code copy, a
+    scratch home, a test project folder), put everything in that one folder,
+    e.g. `~/tmp/convoy/os-3155`, and end with the commands that clean it up.
+    Never pick another location. See
+    [Worktrees → Testing Desktop on the Mac](docs/agents/worktrees.md#testing-desktop-on-the-mac).
 
 ## Working on Convoy tasks
 

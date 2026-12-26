@@ -6,7 +6,7 @@ import { renderHook } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { useCliProfiles, useOnlineThreadTarget } from "./use-cli-profiles";
+import { useCliProfiles, useManagedComputerOffered, useOnlineThreadTarget } from "./use-cli-profiles";
 
 const queryState = vi.hoisted(() => ({
   profiles: undefined as unknown,
@@ -140,4 +140,16 @@ describe("useOnlineThreadTarget (OS-2685)", () => {
     expect(renderHook(() => useOnlineThreadTarget(projectId)).result.current).toEqual({ isLoading: false, online: false });
     expect(renderHook(() => useOnlineThreadTarget(undefined)).result.current).toEqual({ isLoading: false, online: false });
   });
+});
+
+test("useManagedComputerOffered: only a managed computer counts, and it is read only while enabled (OS-3155)", () => {
+  const projectId = "project_1" as Id<"projects">;
+  const read = (enabled: boolean) => renderHook(() => useManagedComputerOffered(projectId, enabled)).result.current;
+  queryState.offered = { projectName: "A", projectAlias: "A", environments: [{ scope: "user", isOnline: true }] };
+  expect(read(true)).toEqual({ isLoading: false, offered: false });
+  queryState.offered = { projectName: "A", projectAlias: "A", environments: [{ scope: "user", isOnline: false, managed: true }] };
+  expect(read(true)).toEqual({ isLoading: false, offered: true });
+  queryState.calls = [];
+  read(false);
+  expect(queryState.calls.every((call) => call.args === "skip")).toBe(true);
 });

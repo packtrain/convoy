@@ -7,19 +7,21 @@ import type { ReactNode } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errors } from "@/convex/cli/errors";
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { SetupDialog } from "./setup-dialog";
 
 const pending = vi.hoisted(() => new Map<string, (value: { profileKey: string; folder?: string; cloneUrl?: string }) => void>());
 const create = vi.hoisted(() => vi.fn(async (): Promise<string> => "request_1"));
+const createManaged = vi.hoisted(() => vi.fn(async (): Promise<string> => "request_1"));
 const remove = vi.hoisted(() => vi.fn(async () => null));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("convex/react", () => ({
-  useMutation: (mutation: string) => (mutation === "create" ? create : remove),
+  useMutation: (mutation: string) => (mutation === "create" ? create : mutation === "createManaged" ? createManaged : remove),
   useConvex: () => ({
     query: (_query: unknown, args: { environmentId: string }) => new Promise((resolve) => pending.set(args.environmentId, resolve)),
   }),
 }));
-vi.mock("@/convex/_generated/api", () => ({ api: { cli: { setupRequests: { defaults: "defaults", create: "create", remove: "remove" } } } }));
+vi.mock("@/convex/_generated/api", () => ({ api: { cli: { setupRequests: { defaults: "defaults", create: "create", createManaged: "createManaged", remove: "remove" } } } }));
 vi.mock("sonner", () => ({ toast }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationSlug: "acme" }) }));
 vi.mock("@/lib/navigation", async (actual) => ({
@@ -27,10 +29,21 @@ vi.mock("@/lib/navigation", async (actual) => ({
   AppLink: ({ href, children, ...props }: { href: { pathname: string }; children: ReactNode }) => <a href={href.pathname} {...props}>{children}</a>,
 }));
 
+// Radix Select calls these, which jsdom lacks.
+Element.prototype.scrollIntoView = () => {};
+Element.prototype.hasPointerCapture = () => false;
+/** Pick in the Source dropdown; focus settles after the menu unmounts. */
+async function chooseSource(name: "Empty folder" | "Clone from URL") {
+  fireEvent.click(screen.getByRole("combobox", { name: "Source" }));
+  await act(async () => { fireEvent.click(screen.getByRole("option", { name })); });
+}
+const source = () => screen.getByRole("combobox", { name: "Source" }).textContent;
+
 afterEach(() => {
   cleanup();
   pending.clear();
   create.mockReset().mockResolvedValue("request_1");
+  createManaged.mockClear();
   remove.mockClear();
   toast.error.mockClear();
   toast.success.mockClear();
@@ -38,6 +51,7 @@ afterEach(() => {
 
 const environment = (id: string) => ({ _id: id as Id<"environments">, name: id, mode: "shared" as const, scope: "user" as const, isOnline: true, request: null });
 const failed = { ...environment("old-mac"), request: { _id: "r1" as Id<"setupRequests">, status: "failed" as const, error: "Workspace overlaps an existing profile.", profileKey: "mfp", folder: "~/convoy/mfp", cloneUrl: undefined } };
+const mac = { ...environment("mac"), managed: true as const };
 const projectId = "project_1" as Id<"projects">;
 
 test("a closed popup's late defaults never fill the next one (CR #6)", async () => {
@@ -133,7 +147,7 @@ test("the popup asks only for the folder: it names the project, explains the fol
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={environment("mbp")} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("mbp")!({ profileKey: "alpha", folder: "~/convoy/alpha" }); });
   expect(screen.getByRole("heading", { name: "Set up Alpha on mbp" })).toBeDefined();
-  expect(screen.getByRole("button", { name: "Empty folder" }).getAttribute("aria-pressed")).toBe("true");
+  expect(source()).toBe("Empty folder");
   expect(screen.queryByLabelText("Repository URL")).toBeNull();
   expect(screen.queryByLabelText("Profile key")).toBeNull();
 
@@ -163,7 +177,7 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
   create.mockRejectedValueOnce(new ConvexError(errors.SETUP_CLONE_URL_INVALID));
   const view = render(<SetupDialog projectId={projectId} projectName="Alpha" environment={environment("mbp")} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("mbp")!({ profileKey: "alpha", folder: "~/convoy/alpha", cloneUrl: "https://github.com/acme/alpha.git" }); });
-  fireEvent.click(screen.getByRole("button", { name: "Clone from URL" }));
+  await chooseSource("Clone from URL");
   const url = screen.getByLabelText("Repository URL") as HTMLInputElement;
   expect(url.value).toBe("https://github.com/acme/alpha.git");
   expect(document.activeElement).toBe(url);
@@ -185,7 +199,7 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
   expect(screen.getByText("Enter the repository's URL, like https://github.com/acme/app.git.")).toBeDefined();
 
   view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...failed, request: { ...failed.request, cloneUrl: "https://github.com/acme/mfp.git" } }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
-  expect(screen.getByRole("button", { name: "Clone from URL" }).getAttribute("aria-pressed")).toBe("true");
+  expect(source()).toBe("Clone from URL");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "old-mac", projectId, folder: "~/convoy/mfp", profileKey: "mfp", cloneUrl: "https://github.com/acme/mfp.git" });
 });
@@ -202,7 +216,7 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   expect(document.activeElement).toBe(screen.getByText("Set up").closest("button"));
 
   // Clone from URL (OS-2675), prefilled as on shared; a private GitHub repository needs the project's integration.
-  fireEvent.click(screen.getByRole("button", { name: "Clone from URL" }));
+  await chooseSource("Clone from URL");
   expect((screen.getByLabelText("Repository URL") as HTMLInputElement).value).toBe("https://github.com/acme/alpha.git");
   expect(description.textContent).toBe("Convoy clones the repository into a new folder for this project in the workspace on box.");
   expect(document.getElementById("environment-setup-url-hint")?.textContent)
@@ -214,7 +228,7 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   expect(link.getAttribute("target")).toBe("_blank");
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "box", projectId, profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" });
-  fireEvent.click(screen.getByRole("button", { name: "Empty folder" }));
+  await chooseSource("Empty folder");
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   expect(document.getElementById("environment-setup-key-hint")?.textContent)
     .toBe("Names this setup and its folder in the workspace. CLI commands use it, like convoy connect --profile alpha.");
@@ -229,4 +243,78 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   expect(document.activeElement).toBe(screen.getByText("Retry").closest("button"));
   expect(focus.mock.calls.every(([options]) => options?.preventScroll)).toBe(true);
   focus.mockRestore();
+});
+
+// New case: every test above sends the form's values; here an untouched popup leaves the folder to the computer.
+test("a computer Convoy Desktop connected shows its folder, and Set up sends no folder, key or URL (OS-3155)", async () => {
+  const onSubmitted = vi.fn();
+  render(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...mac, isOnline: false }} onClose={vi.fn()} onSubmitted={onSubmitted} />);
+  await act(async () => { pending.get("mac")!({ profileKey: "alpha", folder: "~/Documents/Convoy/Alpha" }); });
+  const dialog = screen.getByRole("dialog", { name: "Set up Alpha on mac" });
+  expect((screen.getByLabelText("Project folder") as HTMLInputElement).value).toBe("~/Documents/Convoy/Alpha");
+  expect(dialog.textContent).toContain("mac is offline. Setup starts when it is back online.");
+  // Source and key are for the few who need them.
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set up" }));
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+  expect(createManaged).toHaveBeenCalledWith({ environmentId: "mac", projectId });
+  expect(create).not.toHaveBeenCalled();
+  expect(onSubmitted).toHaveBeenCalledWith("mac");
+});
+
+test("on that computer an edited folder or a clone URL is sent from the same popup (OS-3155)", async () => {
+  render(<SetupDialog projectId={projectId} projectName="Alpha" environment={mac} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  await act(async () => { pending.get("mac")!({ profileKey: "alpha", folder: "~/Documents/Convoy/Alpha" }); });
+  fireEvent.change(screen.getByLabelText("Project folder"), { target: { value: "~/code/alpha" } });
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+  expect(create).toHaveBeenLastCalledWith({ environmentId: "mac", projectId, profileKey: "alpha", folder: "~/code/alpha" });
+
+  fireEvent.change(screen.getByLabelText("Project folder"), { target: { value: "~/Documents/Convoy/Alpha" } });
+  fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+  // The computer names its own setup, so there is no key to show until the folder or a clone is chosen here.
+  expect(screen.queryByLabelText("Profile key")).toBeNull();
+  await chooseSource("Clone from URL");
+  expect(screen.getByLabelText("Profile key")).toBeDefined();
+  // A missing URL is never hidden behind a closed Advanced.
+  fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
+  await act(async () => { fireEvent.click(screen.getByText("Set up").closest("button")!); });
+  expect(document.activeElement).toBe(screen.getByLabelText("Repository URL"));
+  fireEvent.change(screen.getByLabelText("Repository URL"), { target: { value: "https://github.com/acme/alpha.git" } });
+  await act(async () => { fireEvent.click(screen.getByText("Set up").closest("button")!); });
+  expect(create).toHaveBeenLastCalledWith({ environmentId: "mac", projectId, profileKey: "alpha", folder: "~/Documents/Convoy/Alpha", cloneUrl: "https://github.com/acme/alpha.git" });
+  expect(createManaged).not.toHaveBeenCalled();
+});
+
+test("a failed setup on that computer retries the same way: its own folder, or the one chosen before (OS-3155)", async () => {
+  const own = { ...mac, request: { ...failed.request, profileKey: "desktop", folder: undefined, error: "Disk full" } };
+  const view = render(<SetupDialog projectId={projectId} projectName="Alpha" environment={own} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  await act(async () => { pending.get("mac")!({ profileKey: "alpha", folder: "~/Documents/Convoy/Alpha" }); });
+  expect(screen.getByRole("heading", { name: "Retry setup on mac" })).toBeDefined();
+  expect(screen.getByRole("alert").textContent).toContain("Last attempt: Disk full");
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+  expect(createManaged).toHaveBeenCalledWith({ environmentId: "mac", projectId });
+  createManaged.mockClear();
+
+  view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...mac, _id: "mac-2" as Id<"environments">, request: failed.request }} onClose={vi.fn()} onSubmitted={vi.fn()} />);
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+  expect(create).toHaveBeenCalledWith({ environmentId: "mac-2", projectId, profileKey: "mfp", folder: "~/convoy/mfp" });
+  expect(createManaged).not.toHaveBeenCalled();
+});
+
+// The tests above open the popup over a page; Quick thread opens it over its own dialog, whose focus trap wins first.
+test("Set up has focus when that computer's popup opens over another dialog (OS-3155)", async () => {
+  const page = (current: typeof mac | null) => (
+    <Dialog open>
+      <DialogContent aria-describedby={undefined}>
+        <DialogTitle>Quick thread</DialogTitle>
+        <input aria-label="Message" />
+        <SetupDialog projectId={projectId} projectName="Alpha" environment={current} onClose={vi.fn()} onSubmitted={vi.fn()} />
+      </DialogContent>
+    </Dialog>
+  );
+  const view = render(page(null));
+  act(() => screen.getByLabelText("Message").focus());
+  view.rerender(page(mac));
+  await act(async () => { pending.get("mac")!({ profileKey: "alpha", folder: "~/Documents/Convoy/Alpha" }); });
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set up" }));
 });

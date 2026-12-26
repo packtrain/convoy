@@ -19,7 +19,7 @@ import {
 import { appRoute, externalRoutes, useNavigation } from "@/lib/navigation";
 import { getLastProjectAlias } from "@/lib/routing/last-project-storage";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
-import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
+import { useCliProfiles, useManagedComputerOffered } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useNewThreadComposer } from "@/lib/threads/hooks/use-new-thread-composer";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
@@ -37,6 +37,8 @@ interface QuickThreadComposerProps {
 
 function QuickThreadComposer({ projectId, organizationId, onStarted }: QuickThreadComposerProps) {
   const { profiles, hasProfiles, isLoading: isProfilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
+  // Sending sets the computer up first, so the composer works with no profile.
+  const { offered: setsUpOnSend } = useManagedComputerOffered(projectId, !isProfilesLoading && !hasProfiles);
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
   const { draft, setDraft } = useThreadDraft(QUICK_THREAD_DRAFT_KEY);
   const { rememberedCliModels, rememberedCliEfforts, rememberedCliType, rememberCliModel } = useRememberedNewThreadCliModels();
@@ -100,18 +102,21 @@ function QuickThreadComposer({ projectId, organizationId, onStarted }: QuickThre
   );
 
   const composerDisabled =
-    isSubmitting || isProfilesLoading || !hasProfiles || !resolvedDraftState.profileId || !resolvedDraftState.pathId;
+    isSubmitting || isProfilesLoading || (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId || !resolvedDraftState.pathId));
 
   return (
     <div
+      // Not from the computer's confirmation, a portal inside this tree: the message sent before it keeps its choice.
       onKeyDownCapture={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
         openAfterSendRef.current = event.key === "Enter" && (event.metaKey || event.ctrlKey);
       }}
-      onPointerDownCapture={() => {
+      onPointerDownCapture={(event) => {
+        if (!event.currentTarget.contains(event.target as Node)) return;
         openAfterSendRef.current = false;
       }}
     >
-      {!hasProfiles && !isProfilesLoading ? (
+      {!hasProfiles && !isProfilesLoading && !setsUpOnSend ? (
         <p className="px-4 pt-3 text-xs text-muted-foreground">
           Connect a CLI profile to start a thread from here.{" "}
           <a href={externalRoutes.docsCliSetupAndConnect} target="_blank" rel="noopener noreferrer" className="text-primary underline">

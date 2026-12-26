@@ -13,6 +13,7 @@ import ThreadLayout from "./layout";
 const useQueryMock = vi.fn();
 const replaceMock = vi.fn();
 const useRouteParamsMock = vi.fn<() => { threadId?: string }>(() => ({}));
+const managedComputer = vi.hoisted(() => ({ offered: false }));
 const useCliProfilesMock = vi.fn(() => ({ isLoading: false, hasProfiles: false }));
 const hotkeyOptions = new Map<string, { enabled?: boolean } | undefined>();
 
@@ -46,6 +47,7 @@ vi.mock("@/lib/navigation", async (importOriginal) => {
 
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => useCliProfilesMock(),
+  useManagedComputerOffered: (_projectId: unknown, enabled: boolean) => ({ isLoading: false, offered: enabled && managedComputer.offered }),
 }));
 
 vi.mock("@/components/blocks/thread/workspace/thread-workspace-host", () => ({
@@ -85,6 +87,7 @@ describe("ThreadLayout for project viewers", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    managedComputer.offered = false;
   });
 
   test("a viewer is sent to the task view and never sees the threads screen", async () => {
@@ -114,6 +117,17 @@ describe("ThreadLayout for project viewers", () => {
     expect(replaceMock).not.toHaveBeenCalled();
     expect(screen.getByText("CLI setup")).toBeTruthy();
     expect(hotkeyOptions.get(NEW_THREAD_HOTKEY)?.enabled).toBe(true);
+  });
+
+  test("with no profile, a computer Convoy Desktop connected opens the composer instead of the CLI setup (OS-3155)", async () => {
+    managedComputer.offered = true;
+    await act(async () => {
+      renderLayout("member");
+    });
+
+    expect(screen.queryByText("CLI setup")).toBeNull();
+    // Not behind the thread list on a phone: with no profile that list is empty.
+    expect(screen.getByTestId("thread-workspace-host").closest(".max-md\\:hidden")).toBeNull();
   });
 
   test("mounts ThreadWorkspaceHost on a thread URL without waiting for profiles or a separate role query (OS-3193)", async () => {
