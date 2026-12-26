@@ -16,6 +16,34 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-26",
+    title: "One project in the sidebar",
+    summary:
+      "The sidebar now shows only the project you're working in, with its pages and pinned Lists. Switch to another project from the profile menu.",
+    image: {
+      src: "/images/changelog/2026-12-26-one-project.png",
+      alt: "The Lumen Web task list with the sidebar showing only that project, and the profile menu open on Lumen Mobile, Lumen Web and New project",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Click your name at the bottom of the sidebar to switch projects or organizations. From Threads, Artifacts or settings, you land on the same page in the new project.",
+          "Organization settings → Agents offers four examples when you have no agents: Code Reviewer, Bug Triage, Test Writer and Docs Writer.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Notifications, Automations, Invite members and Settings have their own rows above your name.",
+          "The unread count and pop-up notifications cover only the current project.",
+          "Archive or delete a project from its settings, under Danger zone. The sidebar's project menu is gone.",
+          "In `convoy tui`, Enroll and Unenroll are now Register with Convoy and Remove from Convoy.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-25",
     title: "Threads know how to use Convoy",
     summary:
