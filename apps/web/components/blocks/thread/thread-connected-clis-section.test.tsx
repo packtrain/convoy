@@ -206,6 +206,7 @@ describe("ThreadConnectedClisSection", () => {
         profile({ _id: "profile_online", name: "Online profile", isOnline: true }),
         profile({ _id: "p_sandbox", name: "Sandbox" }),
         profile({ _id: "p_env", name: "62be01fa6dc2", profileKey: "mfp", environment: { name: "iso-test" } }),
+        profile({ _id: "p_team", name: "62be01fa6dc3", profileKey: "web-1", environment: { name: "Build box", scope: "team" } }),
       ],
     });
 
@@ -217,6 +218,11 @@ describe("ThreadConnectedClisSection", () => {
     expect(screen.queryByRole("group", { name: "Online profile" })).toBeNull();
     // A profile on an environment reads as the environment, as in the working-directory dropdown (OS-2675).
     expect(screen.getByRole("group", { name: "iso-test" }).textContent).not.toContain("62be01fa6dc2");
+
+    // The organization's machine runs a team workspace; its member can't connect it.
+    openActions("Build box");
+    expect(screen.getByRole("menuitem", { name: "Delete profile" })).toBeTruthy();
+    expect(screen.queryByRole("menuitem", { name: "Copy connect command" })).toBeNull();
   });
 
   // Closest is the test above, but its rows are the ones this setting removes.

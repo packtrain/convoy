@@ -906,7 +906,8 @@ The worker of a Space gets `executionIdentity` in its frame. Before any runtime
 starts, a run whose runtime has no managed key fails with "Team environments
 run on an organization key. Assign one with convoy keys use." A sign-in in
 the Space's HOME is never used: the worker offers no `claude-subscription`
-key, and a runtime left on native login is refused. A Codex key on Bedrock or
+key, and a runtime left on native login is refused. The service doesn't suggest
+`project login` for it either. A Codex key on Bedrock or
 Mantle counts.
 
 The store lists, per runtime, the Spaces whose binding is a copy of the

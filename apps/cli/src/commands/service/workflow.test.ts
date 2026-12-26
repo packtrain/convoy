@@ -337,15 +337,20 @@ it.each([[35, 4], [301, 6]])("counts only time online towards a fresh retry budg
   }
 });
 
-it("keeps a runtime notice while the project is online", async () => {
+// A team workspace runs on the machine's team keys and never uses a sign-in (cli-team-environments.md#model-credential).
+it.each([
+  ["a project", undefined, "Codex is not logged in for this project. Run project login a --runtime codex."],
+  ["a team workspace, without login advice", { kind: "member", userId: "alice" }, undefined],
+] as const)("keeps a runtime notice while online: %s", async (_name, executionIdentity, warning) => {
   const p = paths(); const { config, environment } = snapshot();
-  const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", `
+  const desired = serviceSnapshot(config, environment).map((entry) => ({ ...entry, config: { ...entry.config, ...(executionIdentity && { executionIdentity }) } }));
+  const service = await runService(p, desired, () => spawn(process.execPath, ["-e", `
     console.log(JSON.stringify({v:1,event:'status',status:'connecting',runtimes:['codex'],untrusted:[],loggedOut:['codex']}));
     console.log(JSON.stringify({v:1,event:'status',status:'online'}));
     process.stdin.resume(); process.stdin.on('end',()=>process.exit(0));
   `])); services.push(service);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
-  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].warning).toBe("Codex is not logged in for this project. Run project login a --runtime codex.");
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].warning).toBe(warning);
   await serviceRequest(p.socket, { op: "stop" });
 });
 

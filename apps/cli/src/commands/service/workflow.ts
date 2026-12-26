@@ -122,7 +122,8 @@ export async function runService(
               if (logins.success) state.logins = logins.data;
               // Worker text is never retained; known reasons get service-owned guidance.
               if (event.status === "connecting" && Array.isArray(event.runtimes)) {
-                worker.notice = runtimeNotice(known(event.untrusted), known(event.loggedOut), state.profile, worker.entry.config.mode === "shared")?.slice(0, 256);
+                // A team workspace never uses a sign-in (cli-team-environments.md#model-credential).
+                worker.notice = runtimeNotice(known(event.untrusted), worker.entry.config.executionIdentity ? [] : known(event.loggedOut), state.profile, worker.entry.config.mode === "shared")?.slice(0, 256);
                 if (worker.notice) warn(state, worker.notice);
               }
               const failure = event.status === "failed" ? failureWarning({ reason: event.reason, holder: event.holder,
