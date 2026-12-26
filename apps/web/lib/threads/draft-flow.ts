@@ -8,6 +8,7 @@ import {
   getDefaultCliModel,
   getDefaultMode,
   isCliGatedOff,
+  isCliSelectable,
   isCliType,
   isSupportedCliEffort,
   isSupportedCliModel,
@@ -118,6 +119,16 @@ function resolveCliType({
   }
 
   return offered(fallbackCliType) ? fallbackCliType : DEFAULT_FALLBACK_CLI_TYPE;
+}
+
+/** The fallback runtime, unless the selected computer reported others and not it: then the first of those offered. */
+function installedCliType(
+  availableClis: AvailableCliInfo[] | undefined,
+  fallbackCliType: CliTypeSlug,
+  devSettings: Partial<Record<DevSettingId, boolean>> | undefined
+): CliTypeSlug {
+  if (!availableClis || getAvailableCli(availableClis, fallbackCliType)) return fallbackCliType;
+  return availableClis.find((cli) => isCliSelectable(cli.type, devSettings))?.type ?? fallbackCliType;
 }
 
 function resolveCliModel({
@@ -239,7 +250,7 @@ export function resolveNewThreadDraftState({
       rememberedCliType !== undefined &&
       selectedProfile !== undefined &&
       getAvailableCli(selectedProfile.availableClis, rememberedCliType) !== undefined,
-    fallbackCliType,
+    fallbackCliType: installedCliType(selectedProfile?.availableClis, fallbackCliType, devSettings),
     devSettings,
   });
 

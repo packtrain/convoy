@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, Loader2 } from "lucide-react";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { Input } from "../ui/input";
 import { LogoText } from "./logo/logo-text";
@@ -510,7 +510,7 @@ export function SetupPanel({
           onClick={next}
         >
           {busy || (reviewing ? "Continue" : screen.action)}
-          {(!step && !waiting) || step === 4 ? <ArrowUpRight /> : <ArrowRight />}
+          {busy ? <Loader2 className="animate-spin" /> : (!step && !waiting) || step === 4 ? <ArrowUpRight /> : <ArrowRight />}
         </Button>
       </footer>
     </div>

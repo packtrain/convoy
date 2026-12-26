@@ -1,11 +1,11 @@
 import { ConvexError } from "convex/values";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
-import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
-import { readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
+import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, managedTarget, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
+import { desktopProfileKey, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 import { projectIdentity } from "../project/validators.js";
 
 const homes: string[] = [];
@@ -224,6 +224,58 @@ it("a setup runs the shared project add with the request's values, ~ expanded to
   // A shared clone uses the account's own git login.
   expect(await runSetupRequest(URL_A, "key-a", clone, { add, report: vi.fn(), root: "/home/me", token })).toBe(true);
   expect(token).toHaveBeenCalledTimes(2);
+});
+
+// Closest test, the shared setup above, takes its folder from the request; a managed one names only the project (OS-3155).
+it("a managed setup registers the folder and key this machine picked, and never runs on an isolated or team one", async () => {
+  const add = vi.fn(async () => {}), report = vi.fn(async () => {});
+  const managed = { _id: "r1", projectId: "p1", profileKey: "desktop", source: "managed", projectName: "Sales" } as unknown as PendingSetup;
+  const target = () => ({ folder: "/home/me/Documents/Convoy/Sales", profileKey: "desktop-1" });
+  expect(await runSetupRequest(URL_A, "key-a", managed, { add, report, mode: "shared", profiles: () => ({}), target })).toBe(true);
+  expect(add).toHaveBeenCalledWith("/home/me/Documents/Convoy/Sales", expect.objectContaining({ project: "p1", profileKey: "desktop-1", mode: "shared" }), expect.anything());
+  for (const options of [{ mode: "isolated" as const }, { mode: "shared" as const, scope: "team" as const }]) {
+    expect(await runSetupRequest(URL_A, "key-a", managed, { add, report, profiles: () => ({}), target, ...options })).toBe(false);
+  }
+  expect(add).toHaveBeenCalledTimes(1);
+  const broken = () => { throw new Error("Documents is a link."); };
+  expect(await runSetupRequest(URL_A, "key-a", managed, { add, report, mode: "shared", profiles: () => ({}), target: broken })).toBe(false);
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-a", "r1", "Documents is a link.");
+});
+
+it("a managed folder is the project's saved one, else a new one inside Documents/Convoy that is nobody else's", () => {
+  const home = realpathSync(enrolledHome()), root = join(home, "Documents", "Convoy");
+  const request = (projectId: string, projectName: string) => ({ projectId, projectName }) as unknown as PendingSetup;
+  const saved = (...paths: string[]) => ({ name: "P", url: URL_A, api_key: "key-a", project_id: "p", paths });
+  const first = managedTarget("key-a", request("p1", "Sales"), {}, home);
+  expect(first).toEqual({ folder: join(root, "Sales"), profileKey: desktopProfileKey(URL_A, "env-a", "p1") });
+  // A setup that stopped before registering finds its empty folder again.
+  expect(managedTarget("key-a", request("p1", "Sales"), {}, home)).toEqual(first);
+  // Registered, the folder follows the project through a rename; another project or backend gets its own.
+  const profiles = { [first.profileKey]: saved(first.folder) };
+  expect(managedTarget("key-a", request("p1", "Renamed"), profiles, home)).toEqual(first);
+  expect(managedTarget("key-a", request("p2", "Sales"), profiles, home).folder).toBe(join(root, "Sales-2"));
+  expect(managedTarget("key-b", request("p1", "Sales"), profiles, home).profileKey).not.toBe(first.profileKey);
+  // Onboarding's custom location is reused the same way.
+  const custom = join(home, "Clients"); mkdirSync(custom); writeFileSync(join(custom, "brief.txt"), "x");
+  expect(managedTarget("key-a", request("p1", "Sales"), { [first.profileKey]: saved(custom) }, home).folder).toBe(custom);
+
+  // Files the user already has, and links, are never adopted.
+  mkdirSync(join(root, "Taxes")); writeFileSync(join(root, "Taxes", "2026.pdf"), "x");
+  symlinkSync(custom, join(root, "Linked"), "junction");
+  expect(managedTarget("key-a", request("p3", "Taxes"), {}, home).folder).toBe(join(root, "Taxes-2"));
+  expect(managedTarget("key-a", request("p4", "Linked"), {}, home).folder).toBe(join(root, "Linked-2"));
+  for (const [name, folder] of [["../../.ssh", "-..-.ssh"], ["..", "Project"], ["a/b\\c:d", "a-b-c-d"]]) {
+    expect(managedTarget("key-a", request("p5", name), {}, home).folder).toBe(join(root, folder));
+  }
+
+  // A saved folder swapped for a link, or gone, is an error to fix, never a silent new folder.
+  rmSync(first.folder, { recursive: true });
+  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/Put it back/);
+  symlinkSync(custom, first.folder, "junction");
+  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/Put it back/);
+  rmSync(root, { recursive: true }); symlinkSync(custom, root, "junction");
+  expect(() => managedTarget("key-a", request("p6", "New"), {}, home)).toThrow(/Documents\/Convoy .* is a link/);
+  expect(() => managedTarget("gone", request("p6", "New"), {}, home)).toThrow(/no longer connected/);
 });
 
 it("an isolated setup of a project registered here by hand fails with what to do, before project add (CR round 1 #4, round 2 #1)", async () => {

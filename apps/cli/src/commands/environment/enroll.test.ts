@@ -13,6 +13,8 @@ const exchangeToken = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/browser-login.js", () => ({ runBrowserLogin: login, exchangeEnrollmentToken: exchangeToken, LoginStartError: class extends Error {} }));
 const serviceRequest = vi.hoisted(() => vi.fn(async (..._: unknown[]) => ({})));
 const openService = vi.hoisted(() => vi.fn());
+const mutation = vi.hoisted(() => vi.fn(async (..._: unknown[]) => null));
+vi.mock("../../lib/config/convex-client.js", async (actual) => ({ ...(await actual<object>()), createConvexHttpClient: () => ({ mutation }) }));
 vi.mock("../service/client.js", () => ({ serviceRequest, ServiceClient: { open: openService } }));
 
 // Isolated records, which team environments need; Windows refuses them (resolution-windows.test.ts).
@@ -267,7 +269,7 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
   const workflow = await import("../project/workflow.js");
   const add = vi.spyOn(workflow, "addProject").mockResolvedValue();
   const enrollment = { url: "https://mac.convex.cloud", environmentId: "mac", apiKey: "secret", name: "Mac" };
-  const status = { enrollments: [{ ...enrollment, state: "online" }] };
+  const status = { enrollments: [{ ...enrollment, state: "online" }], capabilities: [] as string[] };
   serviceRequest.mockImplementation(async () => {
     const profile = add.mock.calls.at(-1)?.[1].profileKey;
     return { ...status, profiles: profile ? [{ profile, status: "online" }] : [] };
@@ -277,6 +279,13 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     expect(existsSync(join(home, "Documents"))).toBe(false);
     await desktopRequest({ op: "resume", url: enrollment.url, environmentId: "mac" }, home);
     expect(add).not.toHaveBeenCalled();
+    // The web offers this Mac in more projects only once its service can set them up (OS-3155); an older backend refuses the call.
+    expect(mutation).not.toHaveBeenCalled();
+    status.capabilities = ["managed-setup-v1"];
+    mutation.mockRejectedValueOnce(new Error("Could not find public function"));
+    await desktopRequest({ op: "resume", url: enrollment.url, environmentId: "mac" }, home);
+    await desktopRequest({ op: "connect", enrollment }, home);
+    expect(mutation.mock.calls.map(call => call[1])).toEqual([{ apiKey: "secret" }, { apiKey: "secret" }]);
     const folder = desktopFolder("Sales", undefined, home);
     const request = { op: "connect", enrollment, project: { id: "sales", folder } };
     const result = await desktopRequest(request, home);

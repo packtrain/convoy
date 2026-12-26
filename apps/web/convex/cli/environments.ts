@@ -167,6 +167,19 @@ export const removeByKey = mutation({
   },
 });
 
+/** Convoy Desktop turns on managed setup for its own shared user environment. Spec: docs/specs/cli-user-environments.md#managed-setup */
+export const enableManagedSetupByKey = mutation({
+  args: { apiKey: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const key = await findValidAgentKey(ctx, args.apiKey);
+    const environment = key && await findEnvironmentByApiKeyId(ctx, key._id);
+    if (environment?.scope !== "user" || environment.mode !== "shared" || environment.managedSetup) return null;
+    await patchEnvironment(ctx, environment._id, { managedSetup: true });
+    return null;
+  },
+});
+
 /** Spec: docs/specs/cli-user-environments.md#deleting */
 async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environments">) {
   for (const session of await listSessionsByEnvironment(ctx, environment._id)) {

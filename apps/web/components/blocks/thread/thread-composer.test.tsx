@@ -3,8 +3,9 @@
  */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { createRef, type ComponentProps, type ReactNode } from "react";
+import { createRef, useImperativeHandle, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { ThreadComposer, type ThreadComposerControllerApi } from "./thread-composer";
 
@@ -87,7 +88,7 @@ vi.mock("@/components/ai-elements/prompt-input", () => ({
     className,
   }: {
     children: ReactNode;
-    onSubmit?: (message: { text: string; files: [] }) => void;
+    onSubmit?: (message: { text: string; files: [] }) => void | Promise<void>;
     multiple?: boolean;
     as?: "form" | "div";
     className?: string;
@@ -95,7 +96,7 @@ vi.mock("@/components/ai-elements/prompt-input", () => ({
     const content = (
       <>
         {children}
-        <button type="button" onClick={() => onSubmit?.({ text: submitTextMock.text, files: [] })}>
+        <button type="button" onClick={() => { void Promise.resolve(onSubmit?.({ text: submitTextMock.text, files: [] })).catch(() => {}); }}>
           Submit
         </button>
       </>
@@ -140,13 +141,18 @@ vi.mock("@/components/blocks/thread/thread-attachment-menu", () => ({
   ThreadAttachmentMenu: () => <div>Attachment Menu</div>,
 }));
 
+const holdSend = vi.hoisted(() => ({ value: false, drop: vi.fn(), scope: undefined as string | undefined }));
 vi.mock("@/components/blocks/thread/working-directory-selector", () => ({
-  WorkingDirectorySelector: ({ compact }: { compact?: boolean }) => (
-    <div
-      data-testid="working-directory-selector"
-      data-compact={String(Boolean(compact))}
-    />
-  ),
+  WorkingDirectorySelector: ({ compact, managedSend }: { compact?: boolean; managedSend?: ManagedSend }) => {
+    useImperativeHandle(managedSend?.ref, () => ({ hold: () => holdSend.value, drop: holdSend.drop }));
+    holdSend.scope = managedSend?.scope;
+    return (
+      <div
+        data-testid="working-directory-selector"
+        data-compact={String(Boolean(compact))}
+      />
+    );
+  },
 }));
 
 vi.mock("@/components/blocks/thread/base-ref-selector", () => ({
@@ -495,11 +501,17 @@ describe("ThreadComposer", () => {
         projectId={"project_1" as Id<"projects">}
         onSubmit={onSubmit}
         textareaPlaceholder="Ask"
-        selectorsProps={selectorsWithCli("0.142.0")}
+        selectorsProps={{ ...selectorsWithCli("0.142.0"), hideWorkingDirectory: false }}
       />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Pick PR" }));
+    expect(screen.getByRole("button", { name: "Remove contoso/convoy#482" })).toBeTruthy();
+    // Held while the selected computer is set up: nothing goes out and nothing is lost (OS-3155).
+    holdSend.value = true;
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Submit" })); });
+    holdSend.value = false;
+    expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Remove contoso/convoy#482" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Submit" }));
 
@@ -507,6 +519,21 @@ describe("ThreadComposer", () => {
       expect.objectContaining({ pullRequestUrl: "https://github.com/contoso/convoy/pull/482" })
     ));
     await vi.waitFor(() => expect(screen.queryByRole("button", { name: "Remove contoso/convoy#482" })).toBeNull());
+  });
+
+  // The test above keeps a held message whole; this one changes it (OS-3155 CR round 1 #1).
+  test("editing the text or an attachment drops a held send", async () => {
+    const controllerRef = createRef<ThreadComposerControllerApi | null>();
+    render(<ThreadComposer projectId={"project_1" as Id<"projects">} controllerRef={controllerRef} onSubmit={vi.fn()} textareaPlaceholder="Ask"
+      selectorsProps={{ ...selectorsWithCli("0.142.0"), hideWorkingDirectory: false }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Pick PR" }));
+    const scope = holdSend.scope;
+    holdSend.drop.mockClear();
+    await act(async () => controllerRef.current?.insertFileMention("src/a.ts"));
+    expect(holdSend.drop).toHaveBeenCalled();
+    expect(holdSend.scope).toBe(scope);
+    fireEvent.click(screen.getByRole("button", { name: "Remove contoso/convoy#482" }));
+    expect(holdSend.scope).not.toBe(scope);
   });
 
   // Attached issues follow the PR's composer path (docs/specs/github-issues.md#attached-issues).

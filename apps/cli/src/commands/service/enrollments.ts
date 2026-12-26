@@ -8,7 +8,8 @@ import type { FunctionReturnType } from "convex/server";
 import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
-import { readLocalEnvironment } from "../environment/paths.js";
+import { createManagedFolder, desktopProfileKey, isProjectFolder, readLocalEnvironment } from "../environment/paths.js";
+import { canonicalPath } from "../../lib/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
@@ -289,14 +290,31 @@ export function setupRoot(mounts = managedMounts(), home = homedir()): string {
 }
 
 /**
+ * A managed request's folder and profile key: the project's registration on this machine, from Desktop onboarding or an
+ * earlier setup, else a new folder. Spec: docs/specs/cli-user-environments.md#managed-setup
+ */
+export function managedTarget(apiKey: string, request: Pick<PendingSetup, "projectId" | "projectName">, profiles: ConfigFile["profiles"], home = homedir()): { folder: string; profileKey: string } {
+  const enrollment = readLocalEnvironment(home)?.enrollments?.find(item => item.apiKey === apiKey);
+  if (!enrollment) throw new Error("This computer is no longer connected. Open Convoy Desktop on it, then retry.");
+  const profileKey = desktopProfileKey(enrollment.url, enrollment.environmentId, request.projectId);
+  const saved = profiles[profileKey]?.paths[0];
+  if (saved !== undefined) {
+    if (!isProjectFolder(saved, home)) throw new Error(`This project's folder on this computer, ${saved}, is missing or can't be used. Put it back, then retry.`);
+    return { folder: saved, profileKey };
+  }
+  const used = new Set(Object.values(profiles).flatMap(profile => profile.paths.flatMap(path => [path, `${path}-worktrees`])));
+  return { folder: createManagedFolder(request.projectName ?? "", folder => used.has(canonicalPath(folder)) || used.has(canonicalPath(`${folder}-worktrees`)), home), profileKey };
+}
+
+/**
  * First use from the web: `project add` in the environment's mode, with the request's folder and profile key, cloning
  * when asked. Isolated, the key names a new folder under the launcher's workspace root and the worker key is minted.
  */
 export async function runSetupRequest(url: string, apiKey: string, request: PendingSetup,
   { add = addProject, report = reportFailure, root = setupRoot(), mode = environmentMode(), profiles = () => readConfig().profiles, token = fetchCloneToken,
     launcher = inspectProjectEnvironmentAsync, memberKey = mintMemberKey, teamKeys = applyTeamBindings, dropTeamKeys = dropTeamBindings, scope = "user",
-    teamClones = fetchTeamClones }:
-  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken; teamClones?: TeamClones;
+    teamClones = fetchTeamClones, target = managedTarget }:
+  { add?: typeof addProject; report?: SetupReport; root?: string; mode?: EnvironmentMode; profiles?: () => ConfigFile["profiles"]; token?: CloneToken; teamClones?: TeamClones; target?: typeof managedTarget;
     launcher?: () => Promise<{ capabilities?: string[] }>; memberKey?: MemberKey; teamKeys?: (identity: string) => void; dropTeamKeys?: (identity: string) => void;
     /** The local enrollment's scope, which decides a team request, never the request's own shape (OS-2685). */
     scope?: "user" | "team" } = {}): Promise<boolean> {
@@ -311,7 +329,8 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     sameExecutionIdentity(executionIdentityOf(profile.project_isolation), identity ?? undefined))?.[0] : undefined;
   // A newer backend may ask for a source this CLI predates; never set up an empty folder instead.
   // A team request's "clone" names no URL: it means the project's linked repositories.
-  if (identity === null || (request.source !== "empty" && !(request.source === "clone" && Boolean(request.cloneUrl) !== team))) {
+  const managed = request.source === "managed";
+  if (identity === null || (managed ? team || mode !== "shared" : request.source !== "empty" && !(request.source === "clone" && Boolean(request.cloneUrl) !== team))) {
     failure = new Error(`This CLI can't set up this workspace. Update the CLI on the environment, then retry.`);
   } else if (team !== (identity !== undefined)) {
     // A personal enrollment never takes a team request, nor a team one a personal request, so team keys stay in team workspaces.
@@ -325,18 +344,20 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
     // `project remove` keeps the launcher's workspace, so removing it would not make a retry work.
     failure = new Error(team ? `${identity?.kind === "project" ? "The project's workspace" : "This member's workspace for this project"} is already on this machine as ${handAdded}. An organization admin removes it on the machine, then retry.`
       : `This project is already registered on this machine as ${handAdded}. Keep using that profile; setting it up again from the web isn't supported yet, so discard this setup.`);
-  } else if (mode === "shared" && !request.folder) {
+  } else if (mode === "shared" && !managed && !request.folder) {
     // The backend reads the mode from the environment row, the CLI from this machine.
     failure = new Error("This setup has no folder, but this environment is shared. Delete the environment in Convoy and enroll it again.");
-  } else if (process.platform === "win32" && mode === "shared" && !insideProfile(request.folder, root)) {
+  } else if (process.platform === "win32" && mode === "shared" && !managed && !insideProfile(request.folder, root)) {
     // A leading / is the drive root, where other accounts may create folders. Spec: docs/specs/cli-windows.md#projects
     failure = new Error("On Windows, the project folder must start with ~/, inside your profile. Retry with a folder such as ~/convoy/app.");
   } else {
+    let profileKey = request.profileKey;
     const requested = mode === "isolated" ? request.profileKey : request.folder ?? "";
-    const folder = mode === "shared" && requested.startsWith("~/") ? join(root, requested.slice(2)) : requested;
+    let folder = mode === "shared" && requested.startsWith("~/") ? join(root, requested.slice(2)) : requested;
     const result: ProjectAddResult = { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" };
     let sandbox: string | undefined;
     try {
+      if (managed) ({ folder, profileKey } = target(apiKey, request, profiles()));
       const isolatedClone = mode === "isolated" && request.source === "clone" && !team;
       // An older launcher keeps a failed clone pinned to its URL and drops the token.
       if (isolatedClone && !(await launcher()).capabilities?.includes("clone-v2")) throw new Error(LAUNCHER_PREDATES_CLONES);
@@ -352,7 +373,7 @@ export async function runSetupRequest(url: string, apiKey: string, request: Pend
         throw new Error(`Convoy issued a worker key for another workspace. Nothing was set up; delete that key in API Keys.`);
       }
       if (worker && identity) teamKeys(sandbox = projectIdentity(url, worker.organizationId, request.projectId, identity));
-      await add(folder, { url, apiKey: worker?.key ?? apiKey, project: request.projectId, profileKey: request.profileKey, nonInteractive: true, mode,
+      await add(folder, { url, apiKey: worker?.key ?? apiKey, project: request.projectId, profileKey, nonInteractive: true, mode,
         ...(worker && identity && { team: { identity, environmentKeyId: worker.environmentKeyId } }),
         ...(request.cloneUrl && { clone: request.cloneUrl }), ...(cloneToken && { cloneToken }),
         ...(repositories?.length && { repositories }) }, result);

@@ -8,8 +8,9 @@ import type { ComponentPropsWithoutRef, ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
+import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { toast } from "sonner";
-import { WorkingDirectorySelector } from "./working-directory-selector";
+import { WorkingDirectorySelector, type WorkingDirectorySelectorProfile } from "./working-directory-selector";
 
 type ModelSelectorContentHandlers = {
   side?: string;
@@ -30,11 +31,13 @@ const mutationRefs = vi.hoisted(() => ({
   setupCreate: { type: "setupCreate" },
   setupRemove: { type: "setupRemove" },
   setupCreateTeam: { type: "setupCreateTeam" },
+  setupCreateManaged: { type: "setupCreateManaged" },
 }));
 const offered = vi.hoisted(() => ({ value: undefined as unknown }));
 const createSetupMock = vi.hoisted(() => vi.fn(async () => "request_1"));
 const removeSetupMock = vi.hoisted(() => vi.fn(async () => null));
 const createTeamSetupMock = vi.hoisted(() => vi.fn(async () => "request_team"));
+const createManagedSetupMock = vi.hoisted(() => vi.fn(async () => "request_managed"));
 const modelSelectorContentHandlers = vi.hoisted(
   () =>
     ({
@@ -59,6 +62,7 @@ vi.mock("@/convex/_generated/api", () => ({
         defaults: { type: "defaults" },
         create: mutationRefs.setupCreate,
         createTeam: mutationRefs.setupCreateTeam,
+        createManaged: mutationRefs.setupCreateManaged,
         remove: mutationRefs.setupRemove,
       },
     },
@@ -67,7 +71,7 @@ vi.mock("@/convex/_generated/api", () => ({
 
 vi.mock("convex/react", () => ({
   useMutation: (mutation: unknown) =>
-    mutation === api.cli.profiles.rename ? renameProfileMock : mutation === api.cli.environments.rename ? renameEnvironmentMock : mutation === api.cli.setupRequests.create ? createSetupMock : mutation === api.cli.setupRequests.remove ? removeSetupMock : mutation === api.cli.setupRequests.createTeam ? createTeamSetupMock : deleteProfileMock,
+    mutation === api.cli.profiles.rename ? renameProfileMock : mutation === api.cli.environments.rename ? renameEnvironmentMock : mutation === api.cli.setupRequests.create ? createSetupMock : mutation === api.cli.setupRequests.remove ? removeSetupMock : mutation === api.cli.setupRequests.createTeam ? createTeamSetupMock : mutation === api.cli.setupRequests.createManaged ? createManagedSetupMock : deleteProfileMock,
   useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : offered.value),
   useConvex: () => ({ query: async () => ({ profileKey: "os", folder: "~/convoy/os" }) }),
 }));
@@ -998,5 +1002,158 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     offered.value = { projectName: "Alpha", environments: [] };
     rerender([...singleOptionProfiles, environmentProfile]);
     expect(onChange).toHaveBeenCalledWith("profile_env", "env_path");
+  });
+});
+
+// The environments tests above select a finished setup; none holds a message or shows a state on the trigger.
+describe("WorkingDirectorySelector on a computer Convoy Desktop connected (OS-3155)", () => {
+  const projectId = "project_1" as Id<"projects">;
+  const mac = { _id: "env_mac" as Id<"environments">, name: "mac", mode: "shared", scope: "user" as const, managed: true as const, isOnline: true, request: null };
+  const request = (status: "pending" | "failed", error?: string) => ({ ...mac, request: { _id: "r1", status, error, profileKey: "desktop" } });
+  const macProfile = {
+    _id: "profile_mac" as Id<"cliProfiles">, name: "Alpha", profileKey: "desktop-1", isOnline: true, environmentId: mac._id,
+    environment: { name: "mac", mode: "shared" as const }, paths: [{ id: "mac_path", path: "/Users/me/Documents/Convoy/Alpha", label: "Alpha" }],
+  };
+  afterEach(() => {
+    cleanup();
+    offered.value = undefined;
+    createManagedSetupMock.mockClear();
+    vi.mocked(toast.error).mockClear();
+  });
+
+  /** A composer with one draft: `hold` is its Send, `send` what it does once the computer is ready. */
+  function mount(environments: unknown[], profiles: WorkingDirectorySelectorProfile[] = []) {
+    const ref: ManagedSend["ref"] = { current: null };
+    const send = vi.fn(() => { ref.current?.hold(); });
+    const onChange = vi.fn();
+    let state = { profiles, profileId: "", pathId: "", scope: "draft-1", send: send as (() => void) | undefined };
+    const element = () => (
+      <WorkingDirectorySelector profiles={state.profiles} profileId={state.profileId} pathId={state.pathId} onChange={onChange} projectId={projectId}
+        managedSend={{ ref, send: state.send, scope: state.scope }} />
+    );
+    offered.value = { projectName: "Alpha", environments };
+    const view = render(element());
+    const update = (next: unknown[], patch: Partial<typeof state> = {}) => {
+      offered.value = { projectName: "Alpha", environments: next };
+      state = { ...state, ...patch };
+      view.rerender(element());
+    };
+    const hold = async () => {
+      let held: boolean | undefined;
+      await act(async () => { held = ref.current?.hold(); });
+      return held;
+    };
+    return { update, hold, send, onChange, edit: () => act(() => ref.current?.drop()) };
+  }
+  const ready = { profiles: [macProfile], profileId: "profile_mac", pathId: "mac_path" };
+
+  test("Send asks once, waits for the setup, then sends once to the computer's folder", async () => {
+    const { update, hold, send, onChange } = mount([mac]);
+    expect(screen.getByRole("button", { name: "Set up mac" })).toBeDefined();
+    expect(await hold()).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+    expect(createManagedSetupMock).toHaveBeenCalledWith({ environmentId: "env_mac", projectId });
+
+    update([request("pending")]);
+    expect(screen.getByRole("button", { name: "Sends when mac is ready" })).toBeDefined();
+    update([{ ...request("pending"), isOnline: false }]);
+    expect(screen.getByRole("button", { name: "Sends when mac is online" })).toBeDefined();
+    expect(send).not.toHaveBeenCalled();
+
+    update([], { profiles: [macProfile] });
+    expect(onChange).toHaveBeenCalledWith("profile_mac", "mac_path");
+    expect(send).not.toHaveBeenCalled();
+    update([], ready);
+    update([], ready);
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(await hold()).toBe(false);
+  });
+
+  test("a setup already pending is waited for with no question, and its message waits for a running upload", async () => {
+    const { update, hold, send } = mount([request("pending")]);
+    expect(screen.getByRole("button", { name: "Setting up mac…" })).toBeDefined();
+    expect(await hold()).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    update([], { ...ready, send: undefined });
+    expect(send).not.toHaveBeenCalled();
+    update([], { ...ready, send });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed setup sends nothing, says so, and Retry holds the message again", async () => {
+    const { update, hold, send } = mount([request("pending")]);
+    await hold();
+    update([request("failed", "Disk full.")]);
+    expect(screen.getByRole("button", { name: "Setup failed on mac" })).toBeDefined();
+    const [message, options] = vi.mocked(toast.error).mock.calls.at(-1)! as unknown as [string, { description: string; action: { onClick: () => void } }];
+    expect([message, options.description]).toEqual(["Setup failed on mac", "Disk full. Your message was not sent."]);
+
+    // The popup reads its suggested folder first.
+    await act(async () => { options.action.onClick(); });
+    // As in Convex, the query shows the retried request before the mutation resolves.
+    createManagedSetupMock.mockImplementationOnce(async () => {
+      update([request("pending")]);
+      return "request_managed";
+    });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
+    expect(screen.getByRole("button", { name: "Sends when mac is ready" })).toBeDefined();
+    update([], ready);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(["canceled", "another draft", "edited"] as const)("%s: the held message is dropped", async (reason) => {
+    const { update, hold, send, edit } = mount([request("pending")]);
+    await hold();
+    if (reason === "edited") {
+      edit();
+      expect(screen.getByRole("button", { name: "Setting up mac…" })).toBeDefined();
+    } else if (reason === "canceled") update([mac]);
+    else update([request("pending")], { scope: "draft-2" });
+    update([], ready);
+    expect(send).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  test("picking another directory while the computer is set up keeps the pick", async () => {
+    const { update, hold, send, onChange } = mount([request("pending")], singleOptionProfiles);
+    await hold();
+    fireEvent.click(screen.getByText("project"));
+    expect(onChange).toHaveBeenLastCalledWith("profile_1", "path_1");
+    update([], { profiles: [...singleOptionProfiles, macProfile], profileId: "profile_1", pathId: "path_1" });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  // CR round 1 #3: the Mac took a message meant for the team workspace.
+  test("a team workspace being prepared is not replaced by a computer that is also set up", async () => {
+    const team = { ...mac, _id: "env_team" as Id<"environments">, name: "Build box", mode: "isolated", scope: "team" as const, managed: undefined };
+    const { update, hold } = mount([team, request("pending")]);
+    fireEvent.click(screen.getByText("Build box"));
+    await act(async () => { fireEvent.click(screen.getByText("Use")); });
+    update([{ ...team, request: { _id: "r2", status: "pending", profileKey: "alpha" } }, request("pending")]);
+    expect(screen.getByRole("button", { name: "Select working directory" })).toBeDefined();
+    expect(await hold()).toBe(false);
+  });
+
+  // CR round 1 #4.
+  test("a confirmation canceled while it was being sent holds nothing", async () => {
+    const { update, hold, send } = mount([mac]);
+    let resolve: (id: string) => void = () => {};
+    createManagedSetupMock.mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    await hold();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await act(async () => { resolve("request_managed"); });
+    update([request("pending")]);
+    expect(screen.getByRole("button", { name: "Setting up mac…" })).toBeDefined();
+    update([], ready);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  test("a selected directory sends as before, whatever computers are offered", async () => {
+    const { update, hold } = mount([mac], singleOptionProfiles);
+    update([mac], { profileId: "profile_1", pathId: "path_1" });
+    expect(screen.getByRole("button", { name: "Default profile / project" })).toBeDefined();
+    expect(await hold()).toBe(false);
   });
 });

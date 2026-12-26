@@ -1139,6 +1139,8 @@ export default defineSchema({
         userId: v.id("users"),
         apiKeyId: v.id("apiKeys"),
         availability: v.literal("all"),
+        // Convoy Desktop runs here with a service that picks project folders itself (docs/specs/cli-user-environments.md#managed-setup).
+        managedSetup: v.optional(v.boolean()),
         ...environmentFields,
       }),
       v.object({

@@ -34,6 +34,9 @@ Desktop and the playground share the five screens in `SetupPanel`. Desktop uses
 the dark theme, native title bar and folder picker. The playground adds the
 window frame and simulation controls.
 
+While a step is working, its main button shows what it is doing, such as
+Connecting, with a spinner in place of the arrow.
+
 Desktop opens setup on a fresh Mac. Closing the window destroys its webview.
 Settings opens setup again until Desktop has a saved enrollment or a legacy
 connection. See [Desktop](desktop-app.md) for the native menu and legacy profiles.
@@ -50,6 +53,9 @@ setup uses the real CLI and can create a connection. Debug builds run
 Use `CONVOY_DESKTOP_CLI=convoy` to test the installed CLI instead.
 Restart without `CONVOY_DESKTOP_ONBOARDING` to use Settings again.
 Use the playground for a simulated walkthrough.
+Return to Convoy Desktop in the browser does nothing for a `desktop:dev`
+build, or opens an installed Convoy instead: macOS learns the `convoy-desktop`
+link from an app bundle, which `desktop:dev` doesn't make.
 
 ### Sign in
 
@@ -152,6 +158,10 @@ key derived from the server, environment ID and project ID. Wait for the
 service to report an accepted heartbeat and, for a project, an online worker.
 No repository or terminal is required. Release builds expect Convoy CLI 0.273.0
 or later on the login shell's PATH. Bundling it belongs to installer work.
+With 0.277.0 or later, `connect` and `resume` also let the web app set up more
+projects on this computer with one confirmation. That covers a skipped project
+step and every later project. See
+[Managed setup](cli-user-environments.md#managed-setup).
 
 Back from Ready reviews the connected folder without registering it again.
 After a skip, Back returns to project selection.

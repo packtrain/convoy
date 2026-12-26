@@ -9,6 +9,10 @@ route is not already pointing at a thread**. `hasProfiles` is based only on
 profiles owned by the authenticated user; a teammate's saved or connected
 profile does not suppress onboarding.
 
+A user whose computer Convoy Desktop connected sees the composer instead, and
+sets the computer up from there
+([Managed setup](cli-user-environments.md#managed-setup)).
+
 The route check exists for read-only sharing (`cli-thread-sharing.md`): a
 teammate opening a shared-thread link has no profile of their own in that
 project, and onboarding would replace the thread they were sent. On a thread
