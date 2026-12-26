@@ -1,4 +1,4 @@
-import { Command, Option } from "commander";
+import { Command, InvalidArgumentError, Option } from "commander";
 import { addGlobalOptions } from "../../cli.js";
 import { api } from "../../convex/_generated/api.js";
 import { threadAttributionArgs } from "../../lib/constants.js";
@@ -24,18 +24,33 @@ const list = command("list", "List connection IDs, granted resources and operati
   }
 );
 
+function parseInput(value: string): Record<string, string> {
+  let input: unknown;
+  try {
+    input = JSON.parse(value);
+  } catch {
+    input = null;
+  }
+  if (typeof input !== "object" || input === null || Array.isArray(input)) throw new InvalidArgumentError("Pass a JSON object.");
+  const wrong = Object.entries(input).find(([, field]) => typeof field !== "string");
+  if (wrong) throw new InvalidArgumentError(`"${wrong[0]}" must be a string.`);
+  return input as Record<string, string>;
+}
+
 const run = command("run", "Run a connector read and print JSON")
   .requiredOption("--connection <id>", "Connection ID from connectors list")
   .requiredOption("--resource <id>", "Granted resource ID")
   .requiredOption("--operation <name>", "Read operation from connectors list")
+  .option("--input <json>", "What the operation needs; its usage in connectors list says", parseInput)
   .action(async (options, cmd: Command) => {
     await runOneShotCommand(cmd, async ({ client, config }) => {
       const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
-      const result = await client.mutation(api.integrations.connectors.run, {
+      const result = await client.action(api.integrations.connectors.execute, {
         projectId,
         connectionId: options.connection,
         resourceId: options.resource,
         operation: options.operation,
+        input: options.input,
         ...threadAttributionArgs(),
       });
       if ("error" in result) throw new Error(result.error);

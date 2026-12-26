@@ -16,6 +16,8 @@ const app = defineApp({
     CONNECTOR_KEYS: v.optional(v.string()),
     CONNECTOR_ENV: v.optional(v.string()),
     REFERENCE_CONNECTOR_URL: v.optional(v.string()),
+    // `live` or `fixture`; unset, no gateway call leaves (docs/specs/connectors.md#price-and-data-handling).
+    COMPOSIO_MODE: v.optional(v.string()),
     GITHUB_APP_ID: v.optional(v.string()),
     GITHUB_APP_SLUG: v.optional(v.string()),
     GITHUB_APP_PRIVATE_KEY: v.optional(v.string()),

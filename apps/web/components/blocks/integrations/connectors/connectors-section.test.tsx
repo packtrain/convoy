@@ -296,3 +296,129 @@ test("the sync line counts only importing repositories, and a failed first impor
   rerender(section());
   expect(screen.getByText("Sync failed before the first import finished")).toBeTruthy();
 });
+
+const linearRow = (over = {}) => ({
+  connectionId: "eng",
+  provider: "linear",
+  name: "Engineering issues",
+  kind: "oauth",
+  resources: ["team_eng"],
+  resourceNames: ["Engineering"],
+  identity: "acme",
+  native: null,
+  agent: true,
+  health: "connected",
+  options: [{ id: "team_eng", name: "Engineering" }],
+  route: { gatewayAccountId: "prod", name: "Production" },
+  ...over,
+});
+
+// Closest: the returned GitHub setup test. Linear's panel has its own URL state and never picks an installation.
+test("a cancelled Linear sign-in keeps its account, and a revoked one is never replaced", async () => {
+  const [prod, staging, beta] = ["Production", "Staging", "Beta"].map((name) => ({ gatewayAccountId: name.toLowerCase(), name }));
+  const show = (gateways: unknown[]) => settings.mockReturnValue({ accounts: [], sites: null, gateways });
+  show([prod, staging, beta]);
+  save.mockReset().mockResolvedValue({ gateway: staging, workspace: null });
+  window.history.replaceState(null, "", "?service=linear&gateway=staging&setup=setup_1&state=secret");
+  const { rerender } = render(section());
+  const panel = within(screen.getByRole("dialog", { name: "Connect Linear" }));
+  expect(await panel.findByText(/wasn’t finished/)).toBeTruthy();
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", setupId: "setup_1", state: "secret" });
+  expect(panel.getByRole("combobox", { name: "Connect via" }).textContent).toContain("Staging");
+  // Back from Linear's own page restores this one with its state; `pageshow` marks the return.
+  save.mockResolvedValue({ url: "#linear" });
+  const connect = panel.getByRole<HTMLButtonElement>("button", { name: /Connect Linear/ });
+  await act(async () => fireEvent.click(connect));
+  expect(connect.disabled).toBe(true);
+  fireEvent(window, new Event("pageshow"));
+  expect(connect.disabled).toBe(false);
+  expect(panel.getByRole("combobox", { name: "Connect via" }).textContent).toContain("Staging");
+  show([prod, beta]);
+  rerender(section());
+  expect(panel.getByRole("combobox", { name: "Connect via" }).textContent).toContain("Choose an account");
+  expect(panel.getByRole<HTMLButtonElement>("button", { name: /Connect Linear/ }).disabled).toBe(true);
+  show([prod]);
+  rerender(section());
+  expect(panel.getByRole<HTMLButtonElement>("button", { name: /Connect Linear/ }).disabled).toBe(true);
+});
+
+// Closest: the test above, whose sign-in ends in a workspace choice instead of a taken name.
+test("only Linear and reference connections take a name", async () => {
+  const gateway = { gatewayAccountId: "prod", name: "Production" };
+  settings.mockReturnValue({ accounts: [linearRow({ name: "Other" })], sites: null, gateways: [gateway] });
+  github.mockReturnValue(githubStatus());
+  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "w", name: "acme" }, teams: [{ id: "team_eng", name: "Engineering" }] } });
+  window.history.replaceState(null, "", "?service=linear&gateway=prod&setup=setup_1&state=secret");
+  render(section());
+  const panel = within(await screen.findByRole("dialog", { name: "Review access" }));
+  expect(panel.getByText(/^OS · /)).toBeTruthy();
+  expect(panel.queryByText("Another connection has this name.")).toBeNull();
+  fireEvent.change(panel.getByLabelText("Connection name"), { target: { value: "other" } });
+  expect(panel.getByText("Another connection has this name.")).toBeTruthy();
+
+  // While the connection is being created, nothing closes the panel or cancels the setup it uses.
+  fireEvent.change(panel.getByDisplayValue("other"), { target: { value: "Engineering" } });
+  fireEvent.keyDown(panel.getByRole("combobox"), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: "Engineering" }));
+  save.mockReset().mockReturnValue(new Promise(() => undefined));
+  fireEvent.click(panel.getByRole("button", { name: "Create connection" }));
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ teamId: "team_eng" }));
+  expect(screen.getByRole("dialog", { name: "Review access" })).toBeTruthy();
+});
+
+// Closest: the cancelled sign-in test, whose return address is complete.
+test("an incomplete return offers another sign-in, and Cancel goes back to the page it opened on", async () => {
+  const gateway = { gatewayAccountId: "prod", name: "Production" };
+  settings.mockReturnValue({ accounts: [linearRow(), linearRow({ connectionId: "des", name: "Design issues" })], sites: null, gateways: [gateway] });
+  save.mockReset().mockResolvedValue(null);
+  window.history.replaceState(null, "", "?service=linear&gateway=prod&setup=setup_1&state=");
+  const { unmount } = render(section());
+  expect(screen.getByText(/came back incomplete/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: /Connect Linear/ }).disabled).toBe(false);
+  unmount();
+  window.history.replaceState(null, "", "?connection=eng&tab=route&q=eng&filter=Agent+reads+on");
+  const from = new URLSearchParams(location.search);
+  render(section());
+  fireEvent.click(screen.getByLabelText("Switch connection: Engineering issues"));
+  fireEvent.click(await screen.findByText("Add another Linear account"));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual(Object.fromEntries(from));
+});
+
+// Closest: the reference permissions test, whose connections have no route that can go away.
+test("a blocked Linear connection stays visible, names its account and only allows less access", async () => {
+  settings.mockReturnValue({ accounts: [linearRow({ health: "blocked" })], sites: null, gateways: [] });
+  window.history.replaceState(null, "", "?connection=eng&tab=agent");
+  const { rerender } = render(section());
+  expect(screen.getByText(/can’t use Production anymore/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>("switch").disabled).toBe(false);
+  settings.mockReturnValue({ accounts: [linearRow({ health: "blocked", agent: false })], sites: null, gateways: [] });
+  rerender(section());
+  expect(screen.getByRole<HTMLButtonElement>("switch").disabled).toBe(true);
+  settings.mockReturnValue({ accounts: [linearRow({ health: "disconnected" })], sites: null, gateways: [] });
+  rerender(section());
+  expect(screen.getByText(/Production was disconnected/)).toBeTruthy();
+  settings.mockReturnValue({ accounts: [linearRow({ health: "off" })], sites: null, gateways: null });
+  rerender(section());
+  expect(screen.getByText(/Gateway calls are off/)).toBeTruthy();
+  fireEvent.pointerDown(screen.getByRole("button", { name: "Connection actions" }));
+  fireEvent.click(await screen.findByText("Disconnect"));
+  expect(screen.getByText(/remove the sign-in in Composio/)).toBeTruthy();
+});
+
+// Closest: the reference test that switches connections on its Agent tools tab, which every service has.
+test("switching between Linear connections stays on the Connection tab", async () => {
+  settings.mockReturnValue({ accounts: [linearRow(), linearRow({ connectionId: "des", name: "Design issues" })], sites: null, gateways: [] });
+  window.history.replaceState(null, "", "?connection=eng&tab=route");
+  const { rerender } = render(section());
+  fireEvent.click(screen.getByLabelText("Switch connection: Engineering issues"));
+  expect(await screen.findByText("Add another Linear account")).toBeTruthy();
+  fireEvent.click(screen.getByText("Design issues"));
+  expect(location.search).toBe("?connection=des&tab=route");
+  settings.mockReturnValue({ ...settings(), gateways: null });
+  rerender(section());
+  fireEvent.click(screen.getByLabelText("Switch connection: Design issues"));
+  await screen.findByText("Engineering issues");
+  expect(screen.queryByText("Add another Linear account")).toBeNull();
+});

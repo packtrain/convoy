@@ -16,7 +16,7 @@ authorization, encrypted credentials, refresh coordination, audit and Automation
 - **Service** is what the user looks for, such as Linear. Show it once in
   Add connection. Offer only compatible methods. Recommend native when it
   meets the need. Skip the method picker for a single choice, but still show
-  who receives data, what access is requested and what it can cost.
+  who receives data and what access is requested. V2 adds what it can cost.
 - **Connection** is a named authorization for one external account or workspace.
   List every connection separately. A project can use several accounts for
   the same service. Warn only when the external identity matches a verified
@@ -34,15 +34,34 @@ Projects own their service connections. The organization overview of those
 connections shows only permitted metadata. Personal accounts, including
 GitHub identities, stay private. Never use them for a project run.
 
-## Gateway access and spending
+## Gateway access (V1)
 
-Organization admins connect a gateway once and set a monthly account cap.
-New accounts start with no project access. An admin explicitly enables each
-project and sets its monthly cap on that account. Project admins can select
-only accounts enabled for their project. They authorize each service separately.
-Gateway access reveals neither the credential nor another project's connections,
-resources or grants.
+Organization admins connect a gateway once. New accounts start with no
+project access. An admin explicitly enables each project. Project admins can
+select only accounts enabled for their project. They authorize each service
+separately. Gateway access reveals neither the credential nor another
+project's connections, resources or grants.
 
+V1 has no budgets, so it never spends. Dispatch only a reviewed operation
+that is free on this deployment. Deny a paid one, and deny one whose price
+Convoy can't know. An operator opts in to live calls, because Convoy can't
+read an account's plan. See [the spec](../specs/connectors.md#composio).
+
+Before revoking access, show the affected connections and their active and
+paused Automations. Revoking one project removes the account from its picker
+and blocks calls and event deliveries for that project's dependent connections.
+Disconnecting the gateway account applies the same rule across all projects.
+Work already queued is checked when it runs, so it is blocked too.
+Keep blocked connections visible on their original route. Disconnecting one
+service connection leaves the gateway account and other connections intact.
+
+A replacement key must open the same upstream account. Reject any other key,
+because every connection's upstream authorization lives in that account.
+
+## Gateway spending (V2, OS-3306)
+
+This is the proposal OS-3304 reviews. None of it is built. The organization
+admin sets a monthly cap on the account and one for each project on it.
 Track monthly spend in USD per gateway account and per project on that account.
 All of a project's connections through the account count toward its project
 cap. All projects count toward the account cap. Before a paid call, reserve
@@ -50,13 +69,6 @@ the quoted cost against both caps atomically. Block the call if the price is
 unknown or either budget cannot cover it. Reaching a project cap leaves other
 projects' allowances intact. Reaching the account cap stops paid calls for all
 projects on that account. Separate service fees fall outside these caps.
-
-Before revoking access, show the affected connections and their active and
-paused Automations. Revoking one project removes the account from its picker
-and blocks calls and event deliveries for that project's dependent connections.
-Disconnecting the gateway account applies the same rule across all projects.
-Keep blocked connections visible on their original route. Disconnecting one
-service connection leaves the gateway account and other connections intact.
 
 ## What a connection allows
 
@@ -76,8 +88,8 @@ Ask which named connection to use when several match. Save project, connection,
 resource and operation IDs, not labels. Recheck the binding and grants at execution.
 Renaming is safe. Losing access, hitting a limit or timing out must never send
 the request down another route. That could expose data, charge twice or repeat
-a write. Reserve spend before dispatch, reconcile uncertain outcomes without
-blind retries and audit the selected route. For writes, require single-use
+a write. Record an uncertain outcome as uncertain, never retry it blindly, and
+audit every run against its connection. V2 also reserves spend before dispatch. For writes, require single-use
 approval for the exact actor, project, account, route, operation, target,
 payload and quoted cost.
 

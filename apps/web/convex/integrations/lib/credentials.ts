@@ -7,12 +7,26 @@ import { errors } from "../errors";
 const encoder = new TextEncoder();
 const unavailable = errors.credential;
 
-async function loadKey(id?: string) {
+function readKey(id?: string) {
   const keys: Record<string, string> = JSON.parse(env.CONNECTOR_KEYS ?? "{}");
   const current = Object.keys(keys)[0];
   const keyId = id ?? current;
   const raw = Uint8Array.from(atob(keys[keyId]), (char) => char.charCodeAt(0));
   if (raw.length !== 32) throw new ConvexError(unavailable);
+  return { keyId, raw, current };
+}
+
+/** Whether this deployment still has the key a credential was sealed with. */
+export function hasKey(id: string) {
+  try {
+    return !!readKey(id);
+  } catch {
+    return false;
+  }
+}
+
+async function loadKey(id?: string) {
+  const { keyId, raw, current } = readKey(id);
   const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
   return { keyId, key, current };
 }

@@ -313,13 +313,39 @@ Use the connection ID from the JSON result, not the display name:
 ```bash
 convoy connectors list --project PROJECT
 convoy connectors run --project PROJECT --connection ID --resource north --operation read
+convoy connectors run --project PROJECT --connection ID --resource TEAM_ID --operation linear.get_issue --input '{"issue":"ENG-123"}'
 ```
+
+`--input` takes a JSON object. `usage` in the list says what an operation needs.
 
 The reference connector runs only on configured development and test deployments.
 North returns a count of 12 and South returns 7. If several accounts match, ask
 which to use. Save the project, connection, resource and operation IDs for retries.
 If access is denied, stop and ask an admin to check the grant in Project Settings
-→ Connectors. Never ask for credentials or switch accounts automatically.
+→ Connections. Never ask for credentials or switch accounts automatically.
+
+### `convoy gateways`
+
+Organization owners and admins manage the Composio accounts that projects
+connect services through. No project can use a new account until you turn it on.
+`add` and `rotate` work only on a deployment that has gateway calls on.
+
+```bash
+convoy gateways list
+convoy gateways add --name Production
+convoy gateways access --account ID --project PROJECT --state on
+convoy gateways impact --account ID --project PROJECT
+convoy gateways access --account ID --project PROJECT --state off --yes
+convoy gateways rename --account ID --name Staging
+convoy gateways rotate --account ID
+convoy gateways disconnect --account ID --yes
+```
+
+`add` and `rotate` ask for the API key. In a script, pass it with `--stdin` or
+`--from-env NAME`. `impact` lists the connections and Automations that would stop.
+`access --state off` and `disconnect` print that list and change nothing until
+you add `--yes`, then return it as `stopped`. Disconnecting is final: adding the same key again doesn't
+unblock old connections.
 
 ### `convoy init mcp`
 

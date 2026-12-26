@@ -8,6 +8,10 @@ import { SettingsPageContent } from "./settings-page-content";
 const replaceMock = vi.hoisted(() => vi.fn());
 const useQueryMock = vi.hoisted(() => vi.fn());
 
+const devSettings = vi.hoisted(() => ({ connectionsPreview: true }));
+
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
+vi.mock("@/lib/dev-mode/use-dev-mode", () => ({ useDevSetting: (id: keyof typeof devSettings) => devSettings[id] }));
 vi.mock("convex/react", () => ({
   useQuery: useQueryMock,
 }));
@@ -88,6 +92,14 @@ vi.mock("@/components/blocks/organization/settings/agents/agents-section", () =>
   ),
 }));
 
+vi.mock("@/components/blocks/integrations", () => ({
+  GatewayAccountsSection: ({ organizationId, organizationSlug }: { organizationId: string; organizationSlug: string }) => (
+    <div>
+      Gateways content for {organizationId} / {organizationSlug}
+    </div>
+  ),
+}));
+
 vi.mock("@/components/blocks/organization/settings/danger-section", () => ({
   DangerSection: () => <div>Danger Zone content</div>,
 }));
@@ -152,5 +164,21 @@ describe("SettingsPageContent", () => {
     expect(screen.queryByText("Members content without header")).toBeNull();
     expect(screen.queryByText("General content without header")).toBeNull();
     expect(screen.queryByText("Danger Zone content")).toBeNull();
+  });
+
+  // Closest: the agents test above; every section has its own branch.
+  test("renders gateway accounts only with the Connections preview", () => {
+    useQueryMock.mockReturnValue({ _id: "org_1", name: "Acme", slug: "acme" });
+
+    render(<SettingsPageContent section="gateways" />);
+
+    expect(screen.getByText("Gateways content for org_1 / acme")).toBeDefined();
+    expect(screen.queryByText("General content without header")).toBeNull();
+    cleanup();
+    devSettings.connectionsPreview = false;
+    render(<SettingsPageContent section="gateways" />);
+    expect(screen.queryByText("Gateways content for org_1 / acme")).toBeNull();
+    expect(screen.queryByText("Danger Zone content")).toBeNull();
+    expect(screen.getByText(/aren’t available here/)).toBeDefined();
   });
 });

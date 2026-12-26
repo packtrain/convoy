@@ -23,10 +23,10 @@ export function useLinkedGithubAccounts(): LinkedAccounts | undefined {
 }
 
 /**
- * True from a click until the browser leaves for GitHub. Back restores the
+ * True from a click until the browser leaves for a provider's sign-in. Back restores the
  * page from the back-forward cache with its state, so `pageshow` clears it.
  */
-export function useLeavingForGithub() {
+export function useLeavingForSignIn() {
   const [leaving, setLeaving] = useState(false);
   useEffect(() => {
     const reset = () => setLeaving(false);
@@ -39,7 +39,7 @@ export function useLeavingForGithub() {
 /** Sends the browser through GitHub's App authorization; the callback returns to `returnTo`. */
 export function useConnectGithubAccount() {
   const beginLink = useMutation(api.integrations.github.accounts.beginLink);
-  const [connecting, setConnecting] = useLeavingForGithub();
+  const [connecting, setConnecting] = useLeavingForSignIn();
   const connect = async (organizationId: Id<"organizations">, returnTo: RouteTarget) => {
     setConnecting(true);
     try {

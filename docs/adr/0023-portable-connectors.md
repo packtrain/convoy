@@ -28,11 +28,11 @@ Projects own named service connections, their resources and their permissions.
 The organization overview of those connections stays read-only. Personal
 identities stay private.
 
-Organizations own gateway accounts. Organization admins manage credentials,
-project access and spending caps in separate gateway settings. This lets
-projects use one billing account while each project authorizes its own
-services. Convoy enforces [gateway access and spending](0024-connection-routes.md#gateway-access-and-spending)
-outside the portable package.
+Organizations own gateway accounts. Organization admins manage credentials
+and project access in separate gateway settings. This lets projects use one
+billing account while each project authorizes its own services. Convoy enforces
+[gateway access](0024-connection-routes.md#gateway-access-v1) outside the
+portable package. Spending caps are a [V2 proposal](0024-connection-routes.md#gateway-spending-v2-os-3306).
 
 Convoy owns one directory, account switcher and detail shell. Providers supply
 their own content in Convoy. Neither UI nor transport policy belongs in the

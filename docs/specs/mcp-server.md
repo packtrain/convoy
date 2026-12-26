@@ -409,7 +409,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 |------|-------------|-----------------|
 | `list_projects` | List accessible projects that are not archived | No |
 | `list_connectors` | List granted connections, resources and operations | Yes* |
-| `run_connector` | Run a [connector read](connectors.md) by connectionId, resourceId and operation | Yes* |
+| `run_connector` | Run a [connector read](connectors.md) by connectionId, resourceId and operation, with `input` when the operation needs it | Yes* |
 | `list_task_types` | List built-in task types | No |
 | `list_task_lists` | List project Lists for discovery | Yes* |
 | `create_task_list` | Create a project List | Yes* |

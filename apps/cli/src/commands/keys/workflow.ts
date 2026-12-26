@@ -1,11 +1,11 @@
 import { targetEnvironment, targetCommands } from "../environment/index.js";
-import { password } from "@inquirer/prompts";
 import { readConfig, resolveProfile } from "../../lib/config/index.js";
 import { MANAGED_PROVIDER_LABELS } from "../../lib/config/provider-keys.js";
 import { codexAwsHost } from "../../agent/runtimes/codex/auth.js";
+import { readSecret } from "../../lib/config/credentials/prompts.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { assertCredentialNames, authDescriptor, mutateCredentials } from "../../lib/config/credentials/resolution.js";
-import { MANAGED_RUNTIME_LABELS, OPENCODE_SLOT_LABELS, managedRuntimeSchema, opencodeSlotSchema, runtimeDescriptor, secretSchema, type ManagedCredentialStatus, type CredentialMutation } from "../../lib/config/credentials/validators.js";
+import { MANAGED_RUNTIME_LABELS, OPENCODE_SLOT_LABELS, managedRuntimeSchema, opencodeSlotSchema, runtimeDescriptor, type ManagedCredentialStatus, type CredentialMutation } from "../../lib/config/credentials/validators.js";
 import { inspectProjectEnvironmentAsync, isProjectEnvironment } from "../project/launcher.js";
 import { serviceRequest, serviceEndpoint, type ConfirmedProject } from "../service/client.js";
 import { environmentMode } from "../environment/resolution.js";
@@ -32,22 +32,7 @@ export async function inputSecret(
   assertManagedEnvironment();
   if (options.token !== undefined || options.region !== undefined || (options.fromEnv && options.stdin))
     throw new Error("Managed keys require a masked prompt, --from-env or --stdin; token arguments are not accepted.");
-  let secret: string;
-  if (options.fromEnv) secret = process.env[options.fromEnv] ?? "";
-  else if (options.stdin) {
-    let buffer = "";
-    for await (const chunk of process.stdin) {
-      buffer += chunk.toString();
-      if (Buffer.byteLength(buffer) > 4098) throw new Error("Managed key input is too large.");
-    }
-    secret = buffer;
-  } else {
-    if (!process.stdin.isTTY) throw new Error("Use --stdin or --from-env for non-interactive key input.");
-    secret = await password({ message, mask: "*" });
-  }
-  const parsed = secretSchema.safeParse(secret);
-  if (!parsed.success) throw new Error("Managed key input must be a nonempty single line of at most 4096 characters.");
-  return parsed.data;
+  return readSecret(options, message);
 }
 
 /** The project a key change names, and here the registration it means; a target's service resolves the name itself. */

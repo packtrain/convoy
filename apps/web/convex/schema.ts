@@ -112,7 +112,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { credentialKind, integrationProviderValidator, integrationSetupStatusValidator, sealedCredential } from "./lib/contracts/integrations";
+import { connectionRoute, credentialKind, gatewayMode, integrationProviderValidator, integrationSetupStatusValidator, linearWorkspace, namedResource, sealedCredential } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -162,13 +162,45 @@ export default defineSchema({
       v.object({ kind: v.literal("personal"), userId: v.id("users") }),
     ),
     projectId: v.id("projects"), provider: v.string(), name: v.string(),
-    kind: credentialKind, resources: v.array(v.string()), sealed: sealedCredential,
+    kind: credentialKind, resources: v.array(v.string()),
+    // Absent on a gateway-backed connection, whose credential stays at the gateway.
+    sealed: v.optional(sealedCredential),
     native: v.optional(v.boolean()), agent: v.optional(v.boolean()),
-  }).index("by_project", ["projectId"]),
+    route: v.optional(connectionRoute),
+    identity: v.optional(namedResource), options: v.optional(v.array(namedResource)),
+  })
+    .index("by_project", ["projectId"])
+    .index("by_route_gatewayAccountId_and_projectId", ["route.gatewayAccountId", "projectId"]),
+  // An organization's credential for an intermediary (docs/specs/connectors.md#gateway-accounts).
+  gatewayAccounts: defineTable({
+    organizationId: v.id("organizations"), provider: v.literal("composio"),
+    // How it was added. It works only in that mode, so fixture data never reaches the service.
+    mode: gatewayMode,
+    name: v.string(), identity: namedResource, keyHint: v.string(),
+    // Absent once disconnected; the row then only names the route of blocked connections.
+    sealed: v.optional(sealedCredential),
+    // Set when a call finds the key refused, cleared by a replacement key.
+    rejected: v.boolean(),
+    // Counts replacements, so a late failure of an older key can't reject the current one.
+    keyVersion: v.number(),
+    projectIds: v.array(v.id("projects")),
+  }).index("by_organizationId", ["organizationId"]),
+  gatewayAudit: defineTable({
+    gatewayAccountId: v.id("gatewayAccounts"), organizationId: v.id("organizations"),
+    userId: v.id("users"), operation: v.string(),
+    added: v.optional(v.array(v.id("projects"))), removed: v.optional(v.array(v.id("projects"))),
+  }),
+  // One admin's sign-in through a gateway, until it becomes a connection (docs/specs/connectors.md#composio).
+  connectorSetups: defineTable({
+    projectId: v.id("projects"), userId: v.id("users"), gatewayAccountId: v.id("gatewayAccounts"),
+    stateHash: v.string(), expiresAt: v.number(),
+    accountId: v.optional(v.string()),
+    workspace: v.optional(linearWorkspace),
+  }),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
     userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),
-    outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"))),
+    outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"), v.literal("uncertain"))),
     added: v.optional(v.array(v.string())), removed: v.optional(v.array(v.string())),
     attribution: v.optional(attributionValidator),
   }).index("by_project", ["projectId"]),

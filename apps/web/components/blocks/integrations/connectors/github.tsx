@@ -99,8 +99,7 @@ export function GithubDetail({ projectId, status, account, accounts, back, self,
         account={account}
         accounts={accounts}
         choose={choose}
-        add={() => start(back)}
-        available={canSetup && !connecting}
+        add={canSetup && !connecting ? () => start(back) : undefined}
         actions={
           canManage && active.length > 0 ? (
             <DropdownMenu>

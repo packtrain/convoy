@@ -11,8 +11,10 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { showConvexErrorToast } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { type RouteTarget } from "@/lib/navigation";
-import { DetailHeader, group, row, type Account, type Entry } from "./presentation";
+import { LinearRoute } from "./linear";
+import { DetailHeader, group, notice, row, type Account, type Entry } from "./presentation";
 
 type Props = {
   projectId: Id<"projects">;
@@ -20,7 +22,7 @@ type Props = {
   accounts: Entry[];
   back: RouteTarget;
   choose: (account: Entry) => void;
-  add: () => void;
+  add?: () => void;
   disconnected: () => void;
   tab: string | null;
   changeTab: (tab: string) => void;
@@ -70,8 +72,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         account={account}
         accounts={accounts}
         choose={choose}
-        add={add}
-        available={available}
+        add={available ? add : undefined}
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -90,10 +91,12 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
                 <Pencil />
                 Rename
               </DropdownMenuItem>
-              <DropdownMenuItem disabled={!available} onSelect={() => show("rotate")}>
-                <RefreshCw />
-                Rotate credential
-              </DropdownMenuItem>
+              {!account.route && (
+                <DropdownMenuItem disabled={!available} onSelect={() => show("rotate")}>
+                  <RefreshCw />
+                  Rotate credential
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem variant="destructive" onSelect={() => show("disconnect")}>
                 <Unplug />
                 Disconnect
@@ -102,26 +105,28 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
           </DropdownMenu>
         }
       />
-      {account.health === "Expired" && (
-        <p className="mt-5 rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground">
-          Access expired. Reconnect this account to resume reads.
-        </p>
-      )}
+      {account.problem && <p className={cn(notice, "mt-5")}>{account.problem}</p>}
       {!available && (
-        <p className="mt-5 rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground">
+        <p className={cn(notice, "mt-5")}>
           Setup is unavailable. Check the deployment settings and encryption key, or disconnect this account.
         </p>
       )}
-      <Tabs value={agent && tab === "agent" ? "agent" : "resources"} onValueChange={changeTab} className="mt-5">
+      <Tabs value={(agent && tab === "agent") || (account.route && tab === "route") ? tab : "resources"} onValueChange={changeTab} className="mt-5">
         <TabsList variant="underline">
           <TabsTrigger value="resources">{provider.resourceLabel}</TabsTrigger>
           {agent && <TabsTrigger value="agent">Agent tools</TabsTrigger>}
+          {account.route && <TabsTrigger value="route">Connection</TabsTrigger>}
         </TabsList>
         <TabsContent value="resources">
           {children}
           {permission("native")}
         </TabsContent>
         {agent && <TabsContent value="agent">{permission("agent")}</TabsContent>}
+        {account.route && (
+          <TabsContent value="route">
+            <LinearRoute route={account.route} />
+          </TabsContent>
+        )}
       </Tabs>
       {dialog === "rename" && (
         <ConfirmDialog
@@ -172,7 +177,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         <ConfirmDialog
           open
           title={`Disconnect ${account.name}?`}
-          text="This deletes the credential and removes access through this connection. Saved reads will stop working. Other connections won’t change."
+          text={`${account.route ? "Convoy stops reading through this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself." : "This deletes the credential and removes access through this connection."} Saved reads will stop working. Other connections won’t change.`}
           dialogContentClassName="[overflow-wrap:anywhere]"
           busy={busy}
           disabled={busy}

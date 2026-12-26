@@ -5,6 +5,7 @@ import {
   HardDrive,
   LayoutTemplate,
   MessageSquareText,
+  Router,
   Settings,
   Sparkles,
   UserRound,
@@ -18,6 +19,7 @@ import {
   ORGANIZATION_SETTINGS_SECTION_LABELS,
   type OrganizationSettingsSection,
 } from "@/lib/navigation";
+import { APP_ENVIRONMENT } from "@/lib/environment/config";
 import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 
 interface FutureOrganizationSettingsItem {
@@ -104,6 +106,18 @@ export function getOrganizationSettingsNavItems(
             icon: HardDrive,
             href: appRoute.organizationSettings(organizationSlug, "environments"),
             isActive: activeSection === "environments",
+          },
+        ]
+      : []),
+    // With the project's Connections preview, in the same builds (docs/specs/connectors.md#gateway-accounts).
+    ...(APP_ENVIRONMENT === "dev" && devSettings.connectionsPreview
+      ? [
+          {
+            id: "gateways",
+            label: ORGANIZATION_SETTINGS_SECTION_LABELS.gateways,
+            icon: Router,
+            href: appRoute.organizationGateways(organizationSlug),
+            isActive: activeSection === "gateways",
           },
         ]
       : []),

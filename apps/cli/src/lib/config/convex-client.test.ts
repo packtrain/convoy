@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConvexError } from "convex/values";
 
 const { clientMock, constructorMock } = vi.hoisted(() => ({
-  clientMock: { query: vi.fn(), mutation: vi.fn(), onUpdate: vi.fn(), close: vi.fn() },
+  clientMock: { query: vi.fn(), mutation: vi.fn(), action: vi.fn(), onUpdate: vi.fn(), close: vi.fn() },
   constructorMock: vi.fn(),
 }));
 
@@ -56,6 +56,21 @@ describe("createConvexClient", () => {
     const printed = JSON.stringify(consoleError.mock.calls);
     expect(printed).not.toContain(KEY);
     expect(printed).toContain("<redacted>");
+  });
+
+  // Closest: the two tests above; this secret is only known once a command has read it.
+  it("redacts a secret added later from logs and errors, yet still sends it to an action", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const client = createConvexClient({ url: "https://example.convex.cloud", apiKey: KEY });
+    client.secrets.push("ak_gateway");
+    const echoed = `Object: {gatewayKey: "ak_gateway"}`;
+    clientMock.action.mockRejectedValueOnce(Object.assign(new ConvexError(echoed), { data: echoed }));
+
+    const error = await client.action("a" as never, { gatewayKey: "ak_gateway" } as never).catch((caught: ConvexError<string>) => caught);
+    constructorMock.mock.calls[0][1].logger.error(echoed);
+
+    expect(clientMock.action).toHaveBeenCalledWith("a", expect.objectContaining({ gatewayKey: "ak_gateway" }));
+    expect(JSON.stringify([error.message, error.data, consoleError.mock.calls])).not.toContain("ak_gateway");
   });
 });
 

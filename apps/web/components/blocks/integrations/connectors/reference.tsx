@@ -13,9 +13,10 @@ import { group, Mark, reference, row, SearchBox } from "./presentation";
 import { usePicker } from "@/hooks/ui/use-picker";
 import { cn } from "@/lib/utils";
 type Project = { projectId: Id<"projects"> };
+type ReferenceAccount = Pick<ConnectionInfo, "connectionId" | "name" | "kind" | "resources" | "native">;
 export type Sites = Record<ConnectionInfo["kind"], { id: string; name: string }[]>;
 
-type ReferenceProps = Project & { sites: Sites; account: ConnectionInfo };
+type ReferenceProps = Project & { sites: Sites; account: ReferenceAccount };
 
 export function ReferenceSites({ projectId, sites, account }: ReferenceProps) {
   const [editing, setEditing] = useState(false);
@@ -45,7 +46,7 @@ export function ReferenceSites({ projectId, sites, account }: ReferenceProps) {
 }
 
 type SetupProps = Project & { sites: Sites; close: () => void; back?: () => void } & (
-    | { account: ConnectionInfo; created?: never }
+    | { account: ReferenceAccount; created?: never }
     | { account?: never; created: (id: string) => void }
   );
 

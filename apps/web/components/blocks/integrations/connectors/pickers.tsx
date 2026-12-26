@@ -3,18 +3,22 @@ import { ChevronRight, Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { usePicker } from "@/hooks/ui/use-picker";
-import { Mark, reference as referenceService } from "./presentation";
+import { linear as linearService, Mark, reference as referenceService } from "./presentation";
 
 export function availableServices({
   count,
   githubCount,
+  linearCount,
   reference,
   github,
+  linear,
 }: {
   count: number;
   githubCount: number;
+  linearCount: number;
   reference?: () => void;
   github: () => void;
+  linear?: () => void;
 }) {
   return [
     {
@@ -28,6 +32,14 @@ export function availableServices({
         </span>
       ),
       count: githubCount,
+    },
+    {
+      name: linearService.name,
+      category: "Development",
+      description: "Let agents read issues from one team",
+      open: linear,
+      icon: <Mark provider={linearService} />,
+      count: linearCount,
     },
     {
       name: referenceService.name,

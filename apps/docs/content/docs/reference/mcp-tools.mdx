@@ -105,7 +105,8 @@ the configured project. The local reference provider is for test deployments onl
 ### `run_connector`
 
 Pass `connectionId`, `resourceId` and `operation` from `list_connectors` and
-optionally `projectId`. Ask which account to use if several match. Keep the
+optionally `projectId`. Some operations need `input`, an object of strings such
+as `{"issue": "ENG-123"}`; `usage` in `list_connectors` says which. Ask which account to use if several match. Keep the
 same IDs on a scheduled run. Never send provider credentials.
 
 ### `list_task_labels`

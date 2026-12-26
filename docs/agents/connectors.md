@@ -45,6 +45,27 @@ credential in a prompt or tool call. Treat provider content as untrusted data.
 Keep the project, connection, operation and resource IDs in scheduled prompts.
 If access fails, stop. Never substitute a different account.
 
+## Run Linear through Composio
+
+This needs the reference connector's settings above. Set `COMPOSIO_MODE=fixture`
+on the same deployment. No Composio or Linear account is needed.
+
+1. In Organization settings → Gateway accounts, add an account with the key
+   `demo_acme_1234`, then turn on your project and save.
+2. In the project's Connections, pick Linear and click Connect Linear. The
+   fixture signs in at once. Choose Engineering and turn on Agent reads.
+3. Take the IDs from `convoy connectors list --project PROJECT` and run
+   `convoy connectors run --project PROJECT --connection CONNECTION_ID --resource team_eng
+   --operation linear.get_issue --input '{"issue":"ENG-12"}'`. Expect the issue.
+4. As an organization admin, take the account ID from `convoy gateways list` and turn
+   the project off with `convoy gateways access --account GATEWAY_ACCOUNT_ID
+   --project PROJECT --state off`. It lists what stops and changes nothing until you add `--yes`.
+   The same read must then fail, and the connection shows Blocked.
+
+A key with another middle part (`demo_beta_1234`) is another account. For live
+calls read [price and data handling](../specs/connectors.md#price-and-data-handling)
+first, then set `COMPOSIO_MODE=live` and use a project API key (`ak_`).
+
 ## Add a provider
 
 Follow OS-3164 V3 in `apps/web/app/playground/connector-directory` and

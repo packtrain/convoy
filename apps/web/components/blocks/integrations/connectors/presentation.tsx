@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from "react";
-import { ArrowLeft, Check, ChevronDown, ChevronRight, Globe, Plus, Search } from "lucide-react";
+import { useState, type ComponentType, type ReactNode } from "react";
+import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Globe, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
@@ -9,14 +9,13 @@ import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useMobileNavBarHidden } from "@/components/blocks/mobile/mobile-nav-context";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import type { ManagedConnection } from "@/convex/integrations/lib/validators";
+import type { GatewayHealth, ManagedConnection } from "@/convex/integrations/lib/validators";
 
 export const group = "divide-y overflow-hidden rounded-xl border";
 export const row = "flex items-center gap-3 px-4 py-3";
-export type Service = {
-  name: string;
-  icon: typeof Globe;
-  tint: string;
+export const notice = "rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground";
+export type Brand = { name: string; icon: ComponentType<{ className?: string }>; tint: string };
+export type Service = Brand & {
   resourceLabel: string;
   summary: (count: number) => string;
   native?: string;
@@ -33,19 +32,66 @@ export const reference: Service = {
   agent: "Allow project agents to read selected site counts through Convoy CLI and MCP.",
 };
 
+function LinearIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <path d="M3 5.7A11 11 0 0 1 18.3 21Z M2 7l15 15-2.5.8L1.2 9.5Z M1 11.5 12.5 23A11 11 0 0 1 1 11.5" />
+    </svg>
+  );
+}
+
+export const linear: Service = {
+  name: "Linear",
+  icon: LinearIcon,
+  tint: "text-indigo-600 dark:text-indigo-400",
+  resourceLabel: "Linear team",
+  summary: (count: number) => `${count} ${count === 1 ? "team" : "teams"}`,
+  agent: "Allow project agents to read issues in this team through Convoy CLI and MCP. No write access.",
+};
+
+export const composio: Brand = { name: "Composio", icon: Boxes, tint: "text-violet-600 dark:text-violet-400" };
+
 /** One directory row, of any provider. */
 export type Entry = Pick<ManagedConnection, "name" | "resources" | "native" | "agent"> & {
   connectionId: string;
   service: Service;
   identity: string;
   health: string;
+  /** Why reads are stopped, and what brings them back. */
+  problem?: string;
   /** Extra search terms beyond `resources`. */
   keywords?: string[];
 };
 
-export type Account = ManagedConnection & Entry & { health: "Connected" | "Unavailable" | "Expired" };
+export type Account = Omit<ManagedConnection, "health" | "identity"> & Entry & { health: "Connected" | "Unavailable" | "Expired" | "Blocked" };
+export const healthLabels = {
+  connected: "Connected",
+  expired: "Expired",
+  blocked: "Blocked",
+  disconnected: "Blocked",
+  off: "Blocked",
+} as const;
+const problems: Record<GatewayHealth, (account: string) => string | undefined> = {
+  connected: () => undefined,
+  expired: (account) => `Reads are stopped: ${account} needs a new API key. An organization admin can replace it in Gateway accounts.`,
+  blocked: (account) =>
+    `Reads are blocked: this project can’t use ${account} anymore. An organization admin can turn access back on in Gateway accounts.`,
+  disconnected: (account) => `Reads are blocked: ${account} was disconnected for good. Add a new connection instead.`,
+  off: () => "Gateway calls are off on this deployment, so reads are blocked.",
+};
 
 export function present(item: ManagedConnection, configured: boolean): Account[] {
+  if (item.provider === "linear")
+    return [
+      {
+        ...item,
+        service: linear,
+        identity: item.identity ?? "",
+        health: healthLabels[item.health],
+        problem: problems[item.health](item.route?.name ?? "the gateway account"),
+        keywords: item.resourceNames,
+      },
+    ];
   if (!["reference", "reference-native", "reference-tools"].includes(item.provider)) return [];
   return [
     {
@@ -57,7 +103,7 @@ export function present(item: ManagedConnection, configured: boolean): Account[]
   ];
 }
 
-export function Mark({ large = false, provider }: { large?: boolean; provider: Service }) {
+export function Mark({ large = false, provider }: { large?: boolean; provider: Pick<Brand, "icon" | "tint"> }) {
   return (
     <span
       className={cn(
@@ -70,7 +116,16 @@ export function Mark({ large = false, provider }: { large?: boolean; provider: S
     </span>
   );
 }
-export function Health({ account }: { account: Entry }) {
+/** A caution the reader can act on, such as blocked access. */
+export function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div role="alert" className={cn(notice, "flex items-start gap-2.5 p-3")}>
+      <CircleAlert className="mt-0.5 size-4 shrink-0" />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+export function Health({ account }: { account: Pick<Entry, "health"> }) {
   const dot = account.health === "Connected" ? "bg-success" : account.health === "Disconnected" ? "bg-muted-foreground" : "bg-warning";
   return (
     <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
@@ -99,13 +154,12 @@ export function Switcher({
   items,
   choose,
   add,
-  available,
 }: {
   current: Entry;
   items: Entry[];
   choose: (item: Entry) => void;
-  available: boolean;
-  add: () => void;
+  /** Absent when another account can't be connected right now. */
+  add?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
@@ -152,7 +206,7 @@ export function Switcher({
             ))}
         </CommandList>
       </Command>
-      {available && (
+      {add && (
         <Button
           variant="ghost"
           size={isMobile ? "default" : "sm"}
@@ -197,15 +251,13 @@ export function DetailHeader({
   accounts,
   choose,
   add,
-  available,
   actions,
 }: {
   back: RouteTarget;
   account: Entry;
   accounts: Entry[];
   choose: (item: Entry) => void;
-  add: () => void;
-  available: boolean;
+  add?: () => void;
   actions: ReactNode;
 }) {
   const provider = account.service;
@@ -219,12 +271,32 @@ export function DetailHeader({
         <ChevronRight className="size-3 shrink-0" />
         <span className="hidden sm:inline">{provider.name}</span>
         <ChevronRight className="hidden size-3 sm:block" />
-        <Switcher items={accounts} current={account} available={available} choose={choose} add={add} />
+        <Switcher items={accounts} current={account} choose={choose} add={add} />
       </nav>
+      <Hero brand={provider} title={account.name} subtitle={`${provider.name} · ${account.identity}`} health={account.health} actions={actions} />
+    </>
+  );
+}
+
+/** The tinted card at the top of a detail page. */
+export function Hero({
+  brand,
+  title,
+  subtitle,
+  health,
+  actions,
+}: {
+  brand: Brand;
+  title: string;
+  subtitle: string;
+  health?: string;
+  actions?: ReactNode;
+}) {
+  return (
       <section className="relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
         <div
           aria-hidden
-          className={`pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10 ${provider.tint}`}
+          className={`pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10 ${brand.tint}`}
         >
           <svg
             className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
@@ -239,20 +311,19 @@ export function DetailHeader({
             ))}
           </svg>
         </div>
-        <Mark large provider={provider} />
+        <Mark large provider={brand} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" title={account.name}>
-            {account.name}
+          <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" title={title}>
+            {title}
           </h1>
-          <p className="mt-0.5 text-muted-foreground">
-            {provider.name} · {account.identity}
-          </p>
-          <div className="mt-2 flex">
-            <Health account={account} />
-          </div>
+          <p className="mt-0.5 text-muted-foreground">{subtitle}</p>
+          {health && (
+            <div className="mt-2 flex">
+              <Health account={{ health }} />
+            </div>
+          )}
         </div>
         {actions}
       </section>
-    </>
   );
 }

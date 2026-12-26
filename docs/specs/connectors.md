@@ -1,9 +1,10 @@
 # Project connectors
 
-For planned gateway support, follow [ADR 0024](../adr/0024-connection-routes.md).
-Discovery groups methods by service. Settings list named connections. A gateway
-account alone grants no service access. The reference connector and GitHub
-flows below do not require a gateway.
+Gateway-backed connections follow [ADR 0024](../adr/0024-connection-routes.md)
+and are described under [Gateway accounts](#gateway-accounts) and
+[Composio](#composio). Discovery groups methods by service. Settings list named
+connections. A gateway account alone grants no service access. The reference
+connector and GitHub flows do not require a gateway.
 
 ## Project settings (V3)
 
@@ -60,7 +61,7 @@ resources and read operations. `convoy connectors run --connection ID --resource
 --operation read` and `run_connector` use IDs, never display names. Save all three
 arguments and the project ID for scheduled runs. Every invocation checks current
 project permissions and the current grant. Multiple connections require a choice.
-Only the settings UI manages credentials. This keeps secrets and privileged setup
+Only the settings UI manages a connection's credentials. This keeps secrets and privileged setup
 out of shell history, tool arguments and agent transcripts.
 
 The local provider generates disposable credentials server-side. It starts OAuth
@@ -79,6 +80,167 @@ deletion removes up to 20 accounts immediately and purges audit rows in batches
 of 100. A scheduled mutation continues the purge if a full batch was removed.
 See [connector setup and recovery](../agents/connectors.md).
 
+## Gateway accounts
+
+A gateway account is an organization's credential for an intermediary, Composio
+today. Organization owners and admins (`gateways:manage`) manage it in
+Organization settings → Gateway accounts or with `convoy gateways`. An API key
+limited to projects can't. The page shows with the Connections preview, in the
+same development builds.
+
+- **Add** takes a name and an API key. Names are unique in the organization,
+  ignoring case. Convoy asks the gateway who the key belongs to and stores that
+  identity, the encrypted key and its last four characters. No project starts
+  enabled.
+- **Replace key** checks the new key against the stored identity and refuses
+  another account's key. Connections and project access don't change. A new or
+  replacement key is stored only if `COMPOSIO_MODE` is still the mode it was
+  checked in.
+- **Project access** turns single projects on and off. A save sends only the
+  projects the admin toggled, so it can't restore access another admin removed.
+  Each project shows its alias, since names can repeat. Deleting a project
+  removes its access.
+  A save with a new key applies the key, name and access together or not at all.
+- **Disconnect** deletes the key and keeps the row, so blocked connections can
+  still name their route. It is final: adding the same key again makes a new
+  account and unblocks nothing. The service sign-ins stay at the gateway until
+  someone removes them there, and the confirmation says so.
+
+A connection is usable while its account has a key the gateway accepts and its
+project is enabled. Convoy derives that on every read of the connection, so
+revoking writes nothing to the connections and other projects are unaffected. A
+connection shows Blocked when its project lost access, its account was
+disconnected or gateway calls are off, and says which. It shows Expired until an
+admin replaces the key when the gateway rejected it, on a read or a sign-in, or
+when the deployment no longer has the encryption key it was stored with. The
+account shows the same health in organization settings. Neither state can get
+more access until it works again. Without a valid current encryption key nobody
+can add an account or replace a key, but keys stored earlier still work. Blocked and Expired
+connections leave agent discovery and make no upstream call.
+
+Before a project is turned off or an account is disconnected, settings and CLI
+show the affected connections and the Automations that name them, active and
+paused apart. An Automation names a connection when its Action contains the
+connection ID, as [the recipe](../agents/connectors.md) asks. Convoy doesn't
+guess from grants or past runs. Settings can't confirm before the list has
+loaded. Without `--yes` the CLI prints it and stops; with `--yes` the result
+includes it. Both ask for one project at a time, because a single project's
+Automations can come close to what one Convex transaction may read. The change
+sends the connections the admin saw. If any other one would stop, the server
+refuses the whole save and the admin reviews the new list. This check covers
+connections, not Automations.
+
+Every call names the organization, and the server refuses an account that
+belongs to another one.
+
+Every change is in `gatewayAudit` with its actor and the projects it enabled or
+disabled. `connectorAudit` covers the connections. Neither holds keys.
+
+`convoy gateways add` and `rotate` read the key from a masked prompt, `--stdin`
+or `--from-env NAME`, never from an argument. There is no MCP tool: an agent has
+no reason to manage an organization's credential.
+
+## Composio
+
+Linear is the first service. A project admin picks it in Add connection. One
+panel shows **Connect via** with each account enabled for the project, or the
+only one inline. There is no Native entry until a native Linear adapter exists.
+With no enabled account the panel says to ask an organization admin and names no
+account. It says that Convoy asks for read access only. **Connect Linear** goes
+straight to sign-in through the selected account. Cancel returns to the page and
+filters the panel opened on. After a sign-in the search and filters are gone:
+the return address passes through Composio, so it doesn't carry them.
+
+1. Convoy creates a setup that lasts 30 minutes, belongs to that admin and is
+   bound to that account. It asks Composio for a sign-in link that requests
+   Linear's `read` scope only.
+2. The return address is built on the server. It names the account and carries a
+   secret that only the browser finishing the sign-in receives. The secret works
+   for that admin until the setup ends. Without the secret, an admin could send
+   the link to someone else and connect that person's Linear.
+3. On return, Convoy asks Composio about the exact authorization the setup
+   started, never the ID in the URL, then reads the Linear workspace and teams.
+   A cancelled or incomplete return reopens the panel on the same account. One that Composio
+   doesn't report as limited to `read` is refused.
+4. The setup must belong to the project on screen, since a project alias in the
+   return address can be reassigned. The admin reviews the verified workspace,
+   names the connection, picks one Linear team and decides on agent reads, which
+   start off.
+
+Connecting Linear has no CLI command or MCP tool: a person has to sign in and
+agree in a browser. The CLI runs, lists, permits and denies the connection after
+that.
+
+An abandoned setup and a disconnected connection delete the authorization at
+Composio and ask it to revoke the Linear token. This is best effort: a failure
+is logged and the connection is already gone in Convoy. Convoy skips it when the
+gateway account is disconnected or calls are off, and it fails when the key
+expired. The confirmation says when to
+remove the sign-in in Composio by hand.
+
+The team list is a snapshot from setup, up to 100 teams. A team created later
+needs a new connection. The Connection tab names the account and where data
+goes. Only admins see the route. Agents see the service, workspace and teams.
+
+### The read
+
+`linear.get_issue` takes one issue ID such as `ENG-123` and returns its title,
+description, state, assignee, priority, link and last update. The workflow is an
+agent picking up a task that names a Linear issue.
+
+    convoy connectors run --project PROJECT --connection ID --resource TEAM_ID \
+      --operation linear.get_issue --input '{"issue":"ENG-123"}'
+
+Convoy checks that the issue belongs to the granted team and otherwise answers
+as if it didn't exist. Only Linear's error for a missing issue counts as that.
+Any other refusal, such as another missing entity, says that the request was
+refused. Convoy sends a fixed query through Composio's documented
+`LINEAR_RUN_QUERY_OR_MUTATION` tool, pinned to a reviewed version, because the
+dedicated issue tool doesn't document a team ID to check. The query is never
+taken from input, and the token can only read.
+
+A read runs in three steps: check and record it, call Composio, then check again
+and record the outcome. A grant that is missing when the call returns withholds
+the result. One removed and restored meanwhile doesn't. The first step records
+`uncertain`, so a crash or timeout stays uncertain. Convoy never retries it. No
+lock is held during the call, so two projects can read through one account at
+the same time.
+
+`api.integrations.connectors.execute` runs every connector read. The older `run`
+mutation stays for published CLIs. It can't call a network, so it answers a
+gateway connection with a request to update and records it as denied.
+
+### Price and data handling
+
+Reviewed 26 December 2026 against Composio's pricing, terms and API reference.
+
+- **Price:** the Hobby plan includes 100,000 calls a month and stops there. Pro
+  bills calls past the same allowance, from $0.0003. Convoy can't tell the plan
+  from the API, so the price is unknown until an operator vouches for it.
+- **Custody:** Composio stores the Linear tokens and, for up to a year, the
+  arguments and results of each call, unless Zero Data Retention is on. That
+  includes an issue outside the granted team, which Convoy fetches before it can
+  check the team. Composio doesn't train on any of it. The connect panel says
+  that data passes through Composio.
+- **Key:** a project API key. Consumer keys (`ck_`) belong to a different
+  product and are refused. The key reaches everything in its Composio project,
+  so use a project made for Convoy.
+
+**`live` is unverified.** The client and the fixture follow Composio's API
+reference. No real response has been checked, above all the shape of tool
+output, `requested_scopes`, Linear's not-found message and how Composio extends
+the return address. Record one sanitized response per call and replay them in
+`packages/integrations/test.mjs` before turning it on.
+
+`COMPOSIO_MODE` controls dispatch. Unset, nothing is dispatched and settings can
+still disconnect. `live` calls Composio, and by setting it the operator confirms
+that the Composio plans of every organization on the deployment don't bill per
+call. Convoy has no read limit yet, so don't set it where organizations the
+operator can't vouch for add their own accounts. OS-3306 covers spending. An
+account works only in the mode it was added in. The other mode shows its
+connections as Blocked and never calls or revokes for it. `fixture` answers from
+a local fixture and works only where the reference connector does. Its keys look
+like `demo_acme_1234`, and the middle part is the account identity.
 ## GitHub
 
 Each GitHub App installation with repository links in the project is one

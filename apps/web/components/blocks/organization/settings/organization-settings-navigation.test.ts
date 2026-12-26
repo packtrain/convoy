@@ -1,7 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 import { getOrganizationSettingsNavItems } from "./organization-settings-navigation";
+
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
 
 const DEV_SETTINGS_ALL_DISABLED: DevSettingsSnapshot = {
   extraProjectSettings: false,
@@ -42,5 +44,14 @@ describe("getOrganizationSettingsNavItems", () => {
 
     const shown = getOrganizationSettingsNavItems("acme", "environments", { ...DEV_SETTINGS_ALL_DISABLED, teamEnvironments: true });
     expect(shown.find((item) => item.id === "environments")).toMatchObject({ href: { pathname: "/o/acme/settings/environments" }, isActive: true });
+  });
+
+  // Closest: the Environments test above; this one is behind another setting.
+  test("shows Gateway accounts only with the Connections preview", () => {
+    const hidden = getOrganizationSettingsNavItems("acme", "general", DEV_SETTINGS_ALL_DISABLED);
+    expect(hidden.map((item) => item.id)).not.toContain("gateways");
+
+    const shown = getOrganizationSettingsNavItems("acme", "gateways", { ...DEV_SETTINGS_ALL_DISABLED, connectionsPreview: true });
+    expect(shown.find((item) => item.id === "gateways")).toMatchObject({ href: { pathname: "/o/acme/settings/gateways" }, isActive: true });
   });
 });

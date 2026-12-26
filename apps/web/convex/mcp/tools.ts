@@ -563,6 +563,7 @@ export function getToolDefinitions(
         type: "object",
         properties: {
           projectId: projectIdProperty, connectionId: { type: "string" }, resourceId: { type: "string" }, operation: { type: "string" },
+          input: { type: "object", additionalProperties: { type: "string" }, description: "What the operation needs. Its `usage` in list_connectors says." },
         },
         required: ["connectionId", "resourceId", "operation"],
       },

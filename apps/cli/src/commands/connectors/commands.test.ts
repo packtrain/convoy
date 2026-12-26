@@ -3,10 +3,10 @@ import type { Command } from "commander";
 import { api } from "../../convex/_generated/api.js";
 import { connectorsCommand } from "./index.js";
 
-const { query, mutation } = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn() }));
+const { query, mutation, action } = vi.hoisted(() => ({ query: vi.fn(), mutation: vi.fn(), action: vi.fn() }));
 vi.mock("../../cli.js", () => ({ addGlobalOptions: (cmd: Command) => cmd.option("--project <id>") }));
 vi.mock("../../lib/one-shot-command.js", () => ({
-  runOneShotCommand: (_cmd: Command, run: (context: unknown) => Promise<void>) => run({ client: { query, mutation }, config: {} }),
+  runOneShotCommand: (_cmd: Command, run: (context: unknown) => Promise<void>) => run({ client: { query, mutation, action }, config: {} }),
 }));
 
 it("passes the discovered IDs to a read without resolving a display name", async () => {
@@ -17,7 +17,7 @@ it("passes the discovered IDs to a read without resolving a display name", async
   const projectId = "proj_web_1";
   const projects = [{ _id: projectId, alias: "WEB" }];
   const connectionId = "account_1";
-  mutation.mockResolvedValue({ count: 12 });
+  action.mockResolvedValue({ count: 12 });
   try {
     query.mockResolvedValueOnce(projects).mockResolvedValueOnce({ accounts: [{ connectionId, agent: false }] });
     await connectorsCommand.parseAsync(["permissions", "--project", "WEB"], { from: "user" });
@@ -31,11 +31,16 @@ it("passes the discovered IDs to a read without resolving a display name", async
     await connectorsCommand.parseAsync(["list", "--project", "WEB"], { from: "user" });
     expect(query).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId });
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual([{ connectionId }]);
-    await connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read"], { from: "user" });
-    expect(mutation).toHaveBeenCalledWith(api.integrations.connectors.run, expect.objectContaining({ projectId, connectionId, resourceId: "north", operation: "read" }));
+    await connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read", "--input", '{"issue":"ENG-1"}'], { from: "user" });
+    expect(action).toHaveBeenCalledWith(api.integrations.connectors.execute, expect.objectContaining({ projectId, connectionId, resourceId: "north", operation: "read", input: { issue: "ENG-1" } }));
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual({ count: 12 });
     query.mockResolvedValueOnce(projects);
-    mutation.mockResolvedValueOnce({ error: "Resource not granted" });
+    action.mockResolvedValueOnce({ error: "Resource not granted" });
     await expect(connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read"], { from: "user" })).rejects.toThrow("not granted");
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    await expect(connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read", "--input", '{"issue":7}'], { from: "user" })).rejects.toThrow("exit");
+    expect(String(stderr.mock.calls)).toContain('"issue" must be a string');
+    exit.mockRestore(); stderr.mockRestore();
   } finally { log.mockRestore(); }
 });

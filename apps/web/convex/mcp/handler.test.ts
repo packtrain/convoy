@@ -6113,19 +6113,24 @@ describe("handleMcpRequest task labels", () => {
   ];
 
   test("connector reads forward only the selected IDs and authenticated context", async () => {
-    const { ctx, runQuery, runMutation } = createActionCtx([]);
+    const { ctx, runQuery } = createActionCtx([]);
+    const runAction = vi.fn();
+    Object.assign(ctx, { runAction });
     const request = { jsonrpc: "2.0", id: 81, method: "tools/call" };
     const projectId = "project_123";
     const apiKey = "sk_user_test";
     await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "list_connectors", arguments: { projectId } } });
     expect(runQuery).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId, apiKey });
-    const args = { projectId, connectionId: "conn_1", resourceId: "north", operation: "read" };
-    runMutation.mockResolvedValueOnce({ connectionId: args.connectionId, resourceId: "north", count: 12 });
+    const args = { projectId, connectionId: "conn_1", resourceId: "north", operation: "read", input: { issue: "ENG-1" } };
+    runAction.mockResolvedValueOnce({ connectionId: args.connectionId, resourceId: "north", count: 12 });
     await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: { ...args, apiKey: "forged" } } });
-    expect(runMutation).toHaveBeenCalledWith(api.integrations.connectors.run, { ...args, apiKey });
-    runMutation.mockResolvedValueOnce({ error: "Resource not granted" });
+    expect(runAction).toHaveBeenCalledWith(api.integrations.connectors.execute, { ...args, apiKey });
+    runAction.mockResolvedValueOnce({ error: "Resource not granted" });
     const denied = await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: args } });
     expect(denied?.result).toMatchObject({ isError: true });
+    const invalid = await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: { ...args, input: { issue: 1 } } } });
+    expect(invalid?.error?.message).toContain("issue");
+    expect(runAction).toHaveBeenCalledTimes(2);
   });
 
   test("list_task_labels projects id, name, and color", async () => {

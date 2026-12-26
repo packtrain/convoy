@@ -48,6 +48,7 @@ with no row has no access to that project (OS-1536).
 | `agents:manage` | Create, update, and delete organization Agent templates |
 | `skills:manage` | Create, update, and delete organization Skills |
 | `environments:manage` | Add, enroll, rename, and delete team environments, and list and remove members' Spaces on them ([team environments](cli-team-environments.md)) |
+| `gateways:manage` | Add, rename, and disconnect gateway accounts, replace their keys, and choose which projects use them ([gateway accounts](connectors.md#gateway-accounts)) |
 
 ### Project Permissions (`ProjectPermission`)
 
@@ -90,6 +91,7 @@ with no row has no access to that project (OS-1536).
 | `agents:manage` | X | X | |
 | `skills:manage` | X | X | |
 | `environments:manage` | X | X | |
+| `gateways:manage` | X | X | |
 
 ### Project Role Permissions
 

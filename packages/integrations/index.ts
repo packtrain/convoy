@@ -147,3 +147,6 @@ export function referenceFixture(mode: "native" | "tools" | "hybrid", active?: C
     events,
   } satisfies Connector & { readSite: typeof account.actions.read };
 }
+
+export * from "./composio.ts";
+export { composioFixture } from "./composio-fixture.ts";

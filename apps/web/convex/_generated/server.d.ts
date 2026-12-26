@@ -34,6 +34,7 @@ type Env = {
   readonly AUTH_GOOGLE_CLIENT_ID: string | undefined;
   readonly AUTH_GOOGLE_CLIENT_SECRET: string | undefined;
   readonly AUTH_MODE: "clerk" | "convex" | undefined;
+  readonly COMPOSIO_MODE: string | undefined;
   readonly CONNECTOR_ENV: string | undefined;
   readonly CONNECTOR_KEYS: string | undefined;
   readonly EMAIL_FROM: string | undefined;
