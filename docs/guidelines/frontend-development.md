@@ -577,6 +577,8 @@ The reference is Watch Tower's empty state (`watch-tower-page.tsx`).
   shortcuts below its actions, and put them in `children` as an
   `EmptySection` (a labelled divider) of `EmptyShortcut` buttons. Reference:
   Settings → Connections (`connectors-section.tsx`).
+  An `EmptySection` can also hold a list to pick from, such as the templates
+  in Project settings → Agents (`project-agents-section.tsx`).
 - When the empty state is the whole page body, pass `fill` to center it
   vertically in the space below the page header. Every ancestor up to the
   page's flex column needs `flex flex-1 flex-col`; settings pages already
