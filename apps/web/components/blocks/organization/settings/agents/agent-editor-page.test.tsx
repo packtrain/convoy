@@ -2,10 +2,11 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { AgentEditorPage } from "./agent-editor-page";
 
 // New file: project-agent-editor-page.test.tsx renders the Project agent page, which has different data and permissions.
+const createMock = vi.hoisted(() => vi.fn());
 vi.mock("convex/react", () => ({
   // A fresh object per call, as when a live result changes (a file save bumps `version`).
   useQuery: (ref: string) =>
@@ -13,7 +14,7 @@ vi.mock("convex/react", () => ({
       role: "owner",
       agent: { _id: "agent_1", name: "Reviewer", appearance: { color: "#22c55e" }, version: 2 },
     })[ref],
-  useMutation: () => vi.fn(),
+  useMutation: (ref: string) => ref === "create" ? createMock : vi.fn(),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
@@ -23,7 +24,7 @@ vi.mock("@/convex/_generated/api", () => ({
 }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useCurrentOrgProject: () => ({ organizationId: "org_1", organizationSlug: "acme" }) }));
 const pushMock = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: pushMock }) }));
+vi.mock("@/lib/navigation/core", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: pushMock }) }));
 vi.mock("@/components/blocks/agents/agent-file-section", () => ({
   AgentFilesSections: ({ onDirtyChange, leaveGuard }: { onDirtyChange?: (dirty: boolean) => void; leaveGuard?: { blockedHref: string | null } }) => (
     <>
@@ -52,6 +53,38 @@ describe("AgentEditorPage", () => {
   afterEach(() => {
     cleanup();
     pushMock.mockReset();
+    createMock.mockReset();
+  });
+
+  // The version bump test edits a saved agent. Starters open the create route with no saved record.
+  test.each([
+    ["code-reviewer", "Code Reviewer"],
+    ["bug-triage", "Bug Triage"],
+    ["test-writer", "Test Writer"],
+    ["docs-writer", "Docs Writer"],
+  ])("opens %s as an editable draft and saves only on Create", async (starter, name) => {
+    render(<AgentEditorPage mode="create" starter={starter} />);
+    fireEvent.change(screen.getByDisplayValue(name), { target: { value: "My agent" } });
+    expect(createMock).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(createMock).toHaveBeenCalledWith({
+      organizationId: "org_1",
+      name: "My agent",
+      category: expect.stringMatching(/\S/),
+      description: expect.stringMatching(/\S/),
+      prompt: expect.stringMatching(/\S/),
+      appearance: { color: expect.any(String) },
+    }));
+  });
+
+  // The create test submits a known starter. Missing or stale links should still open a blank form.
+  test.each([undefined, "unknown"])("opens a blank draft for starter %s and cancels without saving", (starter) => {
+    render(<AgentEditorPage mode="create" starter={starter} />);
+    expect(screen.getByRole("textbox", { name: "Agent name" }).getAttribute("value")).toBe("");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(createMock).not.toHaveBeenCalled();
+    expect(pushMock).toHaveBeenCalledOnce();
   });
 
   const page = () => <AgentEditorPage mode="detail" agentId="agent_1" />;

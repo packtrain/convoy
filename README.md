@@ -72,6 +72,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Claude Code, Codex, OpenCode, Cursor and Antigravity | Run agents against your repos, follow their output and answer questions at the end of the conversation, with Claude's option previews (mockups, code) shown under the choices. The transcript marks model and runtime changes between replies. | Available |
 | Diff review | Inspect code changes and leave inline comments. | Available |
 | Usage and cost tracking | See reported usage and estimated costs per thread. | Available |
+| Agent templates | Start with a code reviewer, bug triage agent, test writer or docs writer in organization settings. Customize the prompt and copy the agent into your projects. | Available |
 | Task assignment to agents | Start work automatically when a task is assigned to a project agent. | Available |
 | Workflow editor | Define agent stages, checks and human approval gates. | Available |
 | [Convoy Desktop for Mac](docs/specs/desktop-onboarding.md) | Approve your Mac in the browser, choose an agent and connect a working folder. Start a thread in another project to set it up there with one confirmation. Requires Convoy CLI 0.277.0 or later. | Source build |

@@ -360,8 +360,7 @@ title from `ORGANIZATION_SETTINGS_SECTION_LABELS`, so:
   `tone="danger"` for a Danger Zone) keep their left-column titles.
 - **Put the create action at the top of the section**, as an
   `variant="outline" size="settings"` button, above the list. When the list is
-  empty, move it into the `Empty` state as `variant="secondary"` instead. See
-  Lists And Empty States.
+  empty, move it into the [empty panel](#empty-states) as the primary action.
 - **Render repeated entities as divided rows**, not as an accordion or a card
   grid: `SettingsCatalogListFrame` (`rounded-lg border divide-y`) wrapping `p-4`
   rows. Reference rows: `SlashCommandRow`, `ProjectAgentRow`, `ProjectRow`.
@@ -559,42 +558,32 @@ Use the shared empty state component when a page has no entities to show.
 
 ### Empty states
 
-Every page-level or section-level "nothing here yet" state uses one pattern.
-The reference is Watch Tower's empty state (`watch-tower-page.tsx`).
+For a full page with no items, follow Project settings → Agents
+(`project-agents-section.tsx`).
 
-- Render it with `EmptyState` from `components/custom/empty-state.tsx`:
-  `icon` (a lucide icon, shown in a muted circle), `title`, `description`
-  and `action`. It has no border and no background. The parts it is built
-  from (`EmptyHeader`, `EmptyMedia`, `EmptyTitle`, `EmptyDescription`) are
-  internal, and lint flags importing them.
-- Pass the create action as `action`, a `variant="secondary"` `Button`, and
-  drop the toolbar's create button while the list is empty. Other content
-  the empty state needs, such as a command to copy or templates to import,
-  also goes in `action`; size it with `actionClassName`.
-- Do not wrap it in a card, a bordered box or a dashed box. The one framed
-  form is `variant="panel"`: a bordered gradient panel with the icon in a
-  dotted tile, labelled as a region. Use it when the empty state offers
-  shortcuts below its actions, and put them in `children` as an
-  `EmptySection` (a labelled divider) of `EmptyShortcut` buttons. Reference:
-  Settings → Connections (`connectors-section.tsx`).
-  An `EmptySection` can also hold a list to pick from, such as the templates
-  in Project settings → Agents (`project-agents-section.tsx`).
-- When the empty state is the whole page body, pass `fill` to center it
-  vertically in the space below the page header. Every ancestor up to the
-  page's flex column needs `flex flex-1 flex-col`; settings pages already
-  give the section that chain. When other content sits above or below it in
-  the same section, leave `fill` off so it stays top-aligned.
+- Use `EmptyState` from `components/custom/empty-state.tsx` with
+  `variant="panel"`, `titleAs="h2"`, a Lucide icon, title and description.
+  The panel provides its own border and labels the region with its heading.
+- Move the create button from the toolbar to `action`. Use the default
+  `Button` variant. Hide actions the user lacks permission to take.
+- Put optional shortcuts below the action as children of `EmptyState`.
+  Use an `EmptySection` with a label and `EmptyShortcut` buttons, as in
+  Organization settings → Agents. An `EmptySection` can also hold a list
+  of templates to import, as in Project settings → Agents.
+- On settings pages, omit `fill` so the panel sits under the page header.
+  For a vertically centered state, pass `fill` and give each ancestor up
+  to the page's flex column `flex flex-1 flex-col`.
+- Test the panel with `getByRole("region", { name })` and check the actions
+  inside it. The unframed variant still uses `expectEmptyState` and,
+  when centered, `expectVerticallyCentered` from `test-utils/empty-state.ts`.
 - Small empties inside dropdowns, pickers, comboboxes, command menus and
   popovers keep `EmptyMessage` or the picker's own empty slot. A "no search
   results" message inside a list may use `EmptyMessage` or
   `<Empty variant="dashed">` with the text as its only child.
-- Tests can assert the pattern with `expectEmptyState` and
-  `expectVerticallyCentered` from `test-utils/empty-state.ts`.
 
 Conventions:
 
 - Do not render empty sidebars, placeholder cards, or large plus cards when the list is empty.
-- Show one clear empty state with a secondary action to create the first item when the user has permission.
 - Hide category or filter navigation when there are no real categories or filters to show.
 - Default list views should show all items unless the user has selected a specific filter.
 - Put the primary create action in the page header or toolbar when the list has items. Do not add a large plus card to the list grid.

@@ -195,8 +195,8 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/settings/projects/${projectId}`),
   organizationAgents: (organizationSlug: string) =>
     routeTarget(`/o/${organizationSlug}/settings/agents`),
-  organizationAgentNew: (organizationSlug: string) =>
-    routeTarget(`/o/${organizationSlug}/settings/agents/new`),
+  organizationAgentNew: (organizationSlug: string, starter?: string) =>
+    withQuery(`/o/${organizationSlug}/settings/agents/new`, { starter }),
   organizationAgentDetail: (organizationSlug: string, agentId: string) =>
     routeTarget(`/o/${organizationSlug}/settings/agents/${agentId}`),
   organizationSkills: (organizationSlug: string) =>

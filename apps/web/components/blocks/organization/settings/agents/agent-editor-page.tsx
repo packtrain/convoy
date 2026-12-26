@@ -11,6 +11,7 @@ import {
 } from "@/components/blocks/agents/agent-form";
 import { useAgentFormSubmission } from "@/components/blocks/agents/agent-form-submission";
 import { AgentFilesSections } from "@/components/blocks/agents/agent-file-section";
+import { AGENT_STARTERS } from "./agent-catalog";
 import { AgentReadonlyDetail } from "./agent-readonly-detail";
 import {
   SettingsPageContainer,
@@ -32,7 +33,7 @@ import { appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigatio
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 
 type AgentEditorPageProps =
-  | { mode: "create" }
+  | { mode: "create"; starter?: string }
   | { mode: "detail"; agentId: string };
 
 export function AgentEditorPage(props: AgentEditorPageProps) {
@@ -56,7 +57,8 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
   const canManage = hasOrgPermission(myRole, OrgPermission.AGENTS_MANAGE);
   const backTarget = appRoute.organizationAgents(organizationSlug);
   const pageTitle = props.mode === "create" ? "New agent" : "Edit agent";
-  const initialValues = useAgentFormInitialValues(props.mode === "create" ? null : agent, EMPTY_AGENT_FORM_VALUES);
+  const starter = props.mode === "create" ? AGENT_STARTERS.find(({ id }) => id === props.starter) : undefined;
+  const initialValues = useAgentFormInitialValues(props.mode === "create" ? starter?.values : agent, EMPTY_AGENT_FORM_VALUES);
 
   // An unsaved memory or file draft holds the form's Save and Cancel like a link (docs/specs/agent-files.md#settings-ui).
   const [filesDirty, setFilesDirty] = useState(false);

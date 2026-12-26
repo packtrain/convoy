@@ -308,6 +308,15 @@ delegatedToAgent:
 ## UI Placement
 
 - Organization Agent templates live in organization settings under Agents.
+- When the organization has no agents, show the shared "No agents yet" panel
+  at the top of the page. Owners and admins can choose **Create agent** for
+  a blank form or start with Code Reviewer, Bug Triage, Test Writer or Docs
+  Writer. Members see the panel without actions.
+- A starter opens the new agent form with an editable name, category,
+  description, color and prompt. The URL carries only the starter ID.
+  A missing, unknown or repeated ID opens a blank form. Only **Create** saves
+  the organization template. Starters are web form defaults, so they need
+  no CLI command.
 - Organization and Project agent create/edit headers include a `Back to agents`
   link to the owning settings list.
 - Organization Agent templates render as list rows, not grid cards. Each row

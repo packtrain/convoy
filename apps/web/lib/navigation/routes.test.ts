@@ -75,6 +75,9 @@ describe("appRoute", () => {
     expect(href(appRoute.organizationAgentNew("acme"))).toBe(
       "/o/acme/settings/agents/new"
     );
+    expect(href(appRoute.organizationAgentNew("acme", "code-reviewer"))).toBe(
+      "/o/acme/settings/agents/new?starter=code-reviewer"
+    );
     expect(href(appRoute.organizationAgentDetail("acme", "agent_1"))).toBe(
       "/o/acme/settings/agents/agent_1"
     );
