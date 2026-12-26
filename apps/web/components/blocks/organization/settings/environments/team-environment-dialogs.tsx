@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type ReactNode } from "react";
+import { memo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useConvex, useMutation, useQuery } from "convex/react";
 import { Folder, Info } from "lucide-react";
 import { toast } from "sonner";
@@ -79,7 +79,28 @@ function useProjectSelection(organizationId: Id<"organizations">, { open = true,
   };
 }
 
-const PROJECT_ROW = "flex min-h-12 items-center gap-2 px-3 py-2 sm:gap-3 sm:px-4";
+const PROJECT_ROW = "flex h-12 items-center gap-2 px-3 sm:gap-3 sm:px-4";
+
+const ProjectName = memo(function ProjectName({ name }: { name: string }) {
+  const text = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const clipped = () => !!text.current && text.current.scrollWidth > text.current.clientWidth;
+  return (
+    <Tooltip open={open} onOpenChange={(next) => setOpen(next && clipped())}>
+      <TooltipTrigger asChild>
+        <span ref={text} className="truncate leading-5" onClick={(event) => {
+          // A tap on a clipped name reveals it without toggling access.
+          if (!window.matchMedia?.("(pointer: coarse)").matches || !clipped()) return;
+          event.preventDefault();
+          setOpen(true);
+        }}>
+          {name}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent className="[overflow-wrap:anywhere]">{name}</TooltipContent>
+    </Tooltip>
+  );
+});
 
 function ProjectPicker({ state: { options, allProjects, setAllProjects, selected, overLimit, toggle }, connected = [], disabled, autoFocus }: {
   state: ReturnType<typeof useProjectSelection>;
@@ -169,20 +190,27 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
                 const status = [project.isArchived && "Archived", isConnected && "Connected"].filter(Boolean).join(" · ");
                 return (
                   <Label key={project._id} className={cn(PROJECT_ROW, "focus-within:bg-accent", !readOnly && "cursor-pointer hover:bg-accent")}>
-                    <span className="flex min-w-0 flex-1 items-start gap-2 leading-5 sm:gap-3">
-                      <Folder className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                      <span className="min-w-0 [overflow-wrap:anywhere]">
-                        {project.name}
-                        {showAlias && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{project.alias}</span>}
-                        {warningId && (
-                          <span id={warningId} role="status" className="mt-1 block text-xs font-normal text-warning">Disconnects on save</span>
-                        )}
-                      </span>
+                    <Folder className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <ProjectName name={project.name} />
+                      {showAlias && <span className="shrink-0 text-xs font-normal text-muted-foreground">{project.alias}</span>}
                     </span>
-                    {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}
+                    {status && (
+                      <span
+                        id={warningId}
+                        role={isConnected ? "status" : undefined}
+                        className={cn(
+                          "shrink-0 text-right text-xs whitespace-nowrap font-normal",
+                          isConnected && (project.isArchived ? "min-w-32" : "min-w-30"),
+                          warningId ? "text-warning" : "text-muted-foreground",
+                        )}
+                      >
+                        {warningId ? "Disconnects on save" : status}
+                      </span>
+                    )}
                     <Switch
                       {...getSearchablePickerItemProps(!readOnly)}
-                      aria-label={`${project.name}${showAlias ? " " + project.alias : ""}${status ? " · " + status : ""}`}
+                      aria-label={`${project.name}${showAlias ? " " + project.alias : ""}${status && !warningId ? " · " + status : ""}`}
                       aria-describedby={warningId}
                       checked={checked}
                       disabled={readOnly}

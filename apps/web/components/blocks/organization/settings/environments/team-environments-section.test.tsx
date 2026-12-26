@@ -471,8 +471,12 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Environment options for Build box" })));
 
   open();
-  fireEvent.click(screen.getByRole("switch", { name: "Web · Connected" }));
-  expect(screen.getByText("Disconnects on save")).toBeTruthy();
+  const web = screen.getByRole("switch", { name: "Web · Connected" });
+  fireEvent.click(web);
+  const warning = screen.getByText("Disconnects on save");
+  expect(warning.getAttribute("role")).toBe("status");
+  expect(web.getAttribute("aria-describedby")).toBe(warning.id);
+  expect(screen.queryByText("Connected")).toBeNull();
   const all = screen.getByRole("switch", { name: /All projects/ });
   fireEvent.click(all);
   expect(screen.queryByText("Disconnects on save")).toBeNull();

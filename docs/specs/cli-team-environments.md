@@ -179,15 +179,18 @@ Under all projects none is listed, so only a connected one may.
 
 The machine name wraps below the Edit projects title. Save stays disabled
 until the admin changes the access mode or the set of projects and the
-selection is valid. Turning off a connected project warns in its row that
-saving will disconnect it.
+selection is valid. Turning off a connected project replaces its status,
+including "Archived", with "Disconnects on save" beside the switch. Screen
+readers announce the warning as the switch's description.
 
 Both forms show the enabled count beside **Project access**. Its info button
 explains who connects a project and when the machine runs. A separate **All
 projects** switch turns every project switch on and disables it. Turning it
 off restores the draft picks. Each row shows a folder, the name, any
 "Archived" or "Connected" state and a switch. Only projects that share a
-name show their aliases. Names can wrap on phones.
+name show their aliases. Rows stay on one line at every width. Long names
+end in an ellipsis, leaving the status and switch in place. Hover or tap a
+shortened name to read it in full. The switch keeps the full project name.
 
 With eight or more available projects, search matches names and aliases
 regardless of case. Filtering leaves the selection and count intact. Tab
