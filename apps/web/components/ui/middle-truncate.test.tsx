@@ -1,28 +1,64 @@
 /**
  * @vitest-environment jsdom
  */
-import { describe, expect, test } from "vitest";
-import { render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { MiddleTruncate } from "./middle-truncate";
 
-describe("MiddleTruncate", () => {
-  test("keeps the tail of a long text outside the truncating part", () => {
-    const { container } = render(<MiddleTruncate text="feat/os-2289-evidence-tab-with-agent-attached" />);
-    const root = container.firstElementChild!;
+/** Lays every span out at `width`, with 10px per character. */
+let width = 0;
+let resize: () => void = () => {};
 
-    expect(root.textContent).toBe("feat/os-2289-evidence-tab-with-agent-attached");
-    expect(root.children[0].className).toContain("truncate");
-    expect(root.children[1].textContent).toBe("-agent-attached");
+beforeEach(() => {
+  vi.stubGlobal("ResizeObserver", class {
+    constructor(callback: (entries: unknown[]) => void) {
+      resize = () => callback([{ contentRect: { width } }]);
+    }
+    observe() { resize(); }
+    disconnect() {}
+  });
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({ measureText: (text: string) => ({ width: text.length * 10 }) } as unknown as RenderingContext);
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const LONG = "feat/os-2289-evidence-tab-with-agent-attached";
+
+function visible(text: string, tailLength: number | undefined, at: number) {
+  width = at;
+  const { container } = render(<MiddleTruncate text={text} tailLength={tailLength} />);
+  const cut = container.querySelector("[data-slot=middle-truncate-cut]")?.textContent;
+  // The full name stays for screen readers and gives the element its natural width.
+  expect(screen.getByText(text)).toBeDefined();
+  cleanup();
+  return cut ?? text;
+}
+
+describe("MiddleTruncate", () => {
+  test("a name that fits is one run of text, so the space before its tail survives", () => {
+    expect(visible("Spare box", 3, 90)).toBe("Spare box");
   });
 
-  test("truncates the tail too once the head is gone, so a narrow chip never overflows", () => {
-    const { container } = render(<MiddleTruncate text="feat/os-2289-evidence-tab-with-agent-attached" />);
-    const [head, tail] = Array.from(container.firstElementChild!.children);
+  test("keeps the tail of a long text, right after the ellipsis", () => {
+    expect(visible(LONG, undefined, 250)).toBe("feat/os-2…-agent-attached");
+    expect(visible("Pavlos-MacBook-Pro", 3, 119)).toBe("Pavlos-…Pro");
+    expect(visible("Spare box", 3, 80)).toBe("Spar…box");
+    expect(visible("My spare box", 4, 100)).toBe("My spa…box");
+  });
 
-    expect(head.className).toContain("shrink-[999]");
-    expect(tail.className).not.toContain("shrink-0");
-    expect(tail.className).toContain("min-w-0");
-    expect(tail.className).toContain("truncate");
+  test("cuts the tail too once the head is gone, so a narrow chip never overflows", () => {
+    width = 40;
+    const { container } = render(<MiddleTruncate text={LONG} />);
+    const cut = container.querySelector("[data-slot=middle-truncate-cut]")!;
+    expect(cut.textContent).toBe("…-agent-attached");
+    expect(cut.className).toContain("truncate");
+    // More room brings the name back.
+    width = 450;
+    act(() => resize());
+    expect(container.textContent).toBe(LONG);
   });
 
   test("renders short text as one truncating span", () => {

@@ -417,8 +417,8 @@ describe("WorkingDirectorySelector", () => {
       />
     );
 
-    expect(screen.getByText("-agent-attached")).toBeDefined();
-    expect(screen.getByTitle(`Default profile / ${label}`).textContent).toContain(label);
+    // One run of text; MiddleTruncate's own test cuts it.
+    expect(within(screen.getByTitle(`Default profile / ${label}`)).getByText(label)).toBeDefined();
   });
 
   test("uses default cursor when disabled", () => {
