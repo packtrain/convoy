@@ -119,6 +119,27 @@ Deregistering works the same way: the key goes, sessions end, running turns fail
 with "Environment deleted", unused enrollment tokens stop working, and the
 machine's next heartbeat reports the environment deleted. Files stay.
 
+### Missing server setting
+
+OS-3376. While the backend has no `THREAD_CONTEXT_SECRET`, agents on a team
+environment can't use git with GitHub or call Convoy. The section then shows a
+warning above the list, or above **No environments**:
+
+> Agents on team environments can't use GitHub or Convoy yet. Whoever runs this
+> Convoy server needs to set `THREAD_CONTEXT_SECRET`. Setup guide
+
+**Setup guide** opens `/docs/cli/team-environments#server-settings` on the docs
+site. The warning can't be dismissed and goes away once the setting is there.
+
+`cli/environments.hasThreadContextSecret` answers yes or no, never the value,
+and refuses anyone without `OrgPermission.ENVIRONMENTS_MANAGE`. It is a query of
+its own because `listTeam` returns a plain array: an empty one can't carry the
+answer, and a new shape would break tabs left open during a deploy.
+
+`GITHUB_APP_BOT_USER_ID` gets no warning. It is optional and only changes who a
+commit names as its author. There is no CLI command either, because this is a
+hint on an admin page.
+
 ### Add environment
 
 **Add environment** opens a form:

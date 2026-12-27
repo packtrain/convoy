@@ -554,6 +554,16 @@ describe("team environments (docs/specs/cli-team-environments.md)", () => {
     const adminMembership = await ctx.orgMember(org._id, admin.user._id, "admin");
 
     await expect(member.asUser.query(api.cli.environments.listTeam, { organizationId: org._id })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
+    // Organization settings warns while the backend has no secret, and says so to nobody else (OS-3376).
+    try {
+      for (const [secret, present] of [["", false], ["test-thread-context-secret", true]] as const) {
+        vi.stubEnv("THREAD_CONTEXT_SECRET", secret);
+        expect(await admin.asUser.query(api.cli.environments.hasThreadContextSecret, { organizationId: org._id })).toBe(present);
+        await expect(member.asUser.query(api.cli.environments.hasThreadContextSecret, { organizationId: org._id })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
     await expect(member.asUser.mutation(api.cli.environments.createTeam, { organizationId: org._id, name: "x", projects: [project._id] })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
     await expect(member.asUser.mutation(api.cli.environments.rename, { environmentId, name: "x" })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);
     await expect(member.asUser.mutation(api.cli.environments.setWorktreeCleanup, { environmentId, enabled: false, idleDays: 7 })).rejects.toThrow(errors.ENVIRONMENTS_MANAGE_REQUIRED);

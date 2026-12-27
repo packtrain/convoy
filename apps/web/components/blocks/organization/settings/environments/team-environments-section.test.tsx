@@ -6,7 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import { TeamEnvironmentsSection } from "./index";
 
-const queries = vi.hoisted(() => ({ role: "admin" as string | null, environments: [] as unknown[], spaces: [] as unknown[] }));
+const queries = vi.hoisted(() => ({ role: "admin" as string | null, environments: [] as unknown[], spaces: [] as unknown[], hasSecret: true as boolean | undefined }));
 const removeSpace = vi.hoisted(() => vi.fn(async () => null));
 const createToken = vi.hoisted(() => vi.fn(async () => ({ token: "chal.ver", expiresAt: 0 })));
 const createTeam = vi.hoisted(() => vi.fn());
@@ -20,14 +20,14 @@ const convex = vi.hoisted(() => ({ query: (name: string, args: unknown): Promise
 vi.mock("convex/react", () => ({
   useConvex: () => convex,
   useQuery: (name: string, args: unknown) => args === "skip" ? undefined : name === "getMyRole" ? queries.role : name === "listTeam" ? queries.environments
-    : name === "listAllForOrganization" ? projects.list : name === "listSpaces" ? queries.spaces : [],
+    : name === "listAllForOrganization" ? projects.list : name === "listSpaces" ? queries.spaces : name === "hasThreadContextSecret" ? queries.hasSecret : [],
   useMutation: (name: string) => name === "createEnrollmentToken" ? createToken : name === "createTeam" ? createTeam : name === "removeSpace" ? removeSpace : name === "setProjects" ? setProjects : vi.fn(),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     organizations: { members: { getMyRole: "getMyRole" } },
     projects: { core: { listAllForOrganization: "listAllForOrganization" } },
-    cli: { environmentLoad: { get: "getLoad" }, environments: { listTeam: "listTeam", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove",
+    cli: { environmentLoad: { get: "getLoad" }, environments: { listTeam: "listTeam", hasThreadContextSecret: "hasThreadContextSecret", createTeam: "createTeam", createEnrollmentToken: "createEnrollmentToken", rename: "rename", remove: "remove",
       listSpaces: "listSpaces", removeSpace: "removeSpace", setProjects: "setProjects", countRunningThreads: "countRunningThreads" } },
   },
 }));
@@ -38,13 +38,15 @@ Element.prototype.hasPointerCapture = () => false;
 const extraProjects = Array.from({ length: 5 }, (_, i) => ({ _id: `extra${i}`, name: `Extra ${i}`, alias: `E${i}`, isArchived: false }));
 const organizationId = "org1" as Id<"organizations">;
 const row = { _id: "e1", name: "Build box", isOnline: false, enrolled: false, connected: false, allProjects: false, projects: [{ _id: "p1", name: "Web", alias: "WEB", connected: false }], createdByName: "Ana", createdAt: 0 };
-afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; queries.spaces = []; projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }]; vi.clearAllMocks(); });
+afterEach(() => { cleanup(); queries.role = "admin"; queries.environments = []; queries.spaces = []; queries.hasSecret = true; projects.list = [{ _id: "p1", name: "Web", alias: "WEB", isArchived: false }]; vi.clearAllMocks(); });
 const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name: `Environment options for ${name}` }), { button: 0, ctrlKey: false });
 
 test("a member who is not an admin sees the notice and no list", () => {
   queries.role = "member";
   queries.environments = [row];
+  queries.hasSecret = false;
   render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.queryByText(/THREAD_CONTEXT_SECRET/)).toBeNull();
   expect(screen.getByText("Only organization owners and admins can manage environments.")).toBeTruthy();
   expect(screen.queryByText("Build box")).toBeNull();
 });
@@ -75,6 +77,27 @@ test("a row waiting for its machine shows the project and creator, and New comma
   fireEvent.click(screen.getByRole("menuitem", { name: "New command" }));
   await waitFor(() => expect(screen.getByText(/environment enroll --url .* --token chal\.ver/)).toBeTruthy());
   expect(createToken).toHaveBeenCalledWith({ environmentId: "e1" });
+});
+
+// Closest is the member test above, which cannot hold this: a member never sees the warning.
+test("an admin sees what the backend is missing, with or without environments, until it is set (OS-3376)", () => {
+  queries.hasSecret = false;
+  const { rerender } = render(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.getByRole("region", { name: "No environments" })).toBeTruthy();
+  expect(screen.getByText("THREAD_CONTEXT_SECRET")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Setup guide" }).getAttribute("href")).toBe("https://docs.convoy.build/docs/cli/team-environments#server-settings");
+
+  queries.environments = [row];
+  rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+  expect(screen.getByText("Build box")).toBeTruthy();
+  expect(screen.getByText("THREAD_CONTEXT_SECRET")).toBeTruthy();
+
+  // Neither while loading nor once it is set.
+  for (const hasSecret of [undefined, true]) {
+    queries.hasSecret = hasSecret;
+    rerender(<TeamEnvironmentsSection organizationId={organizationId} />);
+    expect(screen.queryByText("THREAD_CONTEXT_SECRET")).toBeNull();
+  }
 });
 
 test("Add environment lists the risks before the machine is enrolled", () => {

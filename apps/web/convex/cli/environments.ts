@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import { getAuthenticatedUser } from "../lib/access/auth";
 import { API_KEY_USAGE_MIN_INTERVAL_MS, hashApiKey } from "../lib/access/apiKeys";
 import { hasOrgPermission, hasProjectAccess, requireAuthorizedProject, requireOrgPermission } from "../lib/access/permissions";
+import { isThreadContextEnabled } from "../lib/access/threadContext";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
@@ -255,6 +256,17 @@ export const listTeam = query({
         };
       })
       .sort((a, b) => a.name.localeCompare(b.name));
+  },
+});
+
+/** Whether agents on team environments can use GitHub and Convoy; never the secret. Spec: docs/specs/cli-team-environments.md#missing-server-setting */
+export const hasThreadContextSecret = query({
+  args: { organizationId: v.id("organizations") },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const user = await getAuthenticatedUser(ctx);
+    await requireEnvironmentsManage(ctx, user._id, args.organizationId);
+    return isThreadContextEnabled();
   },
 });
 

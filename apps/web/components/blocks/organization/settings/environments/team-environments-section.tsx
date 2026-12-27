@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { Eraser, FolderCog, KeyRound, MoreHorizontal, Pencil, Terminal, Unplug, Users } from "lucide-react";
+import { Eraser, FolderCog, KeyRound, MoreHorizontal, Pencil, Terminal, TriangleAlert, Unplug, Users } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { DeleteEnvironmentDialog, RenameEnvironmentDialog, WorktreeCleanupDialog
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
 import { showConvexErrorToast } from "@/lib/errors";
+import { externalRoutes } from "@/lib/navigation";
 import { EnvironmentDot, EnvironmentLoad } from "@/components/blocks/cli/environment-load";
 import { EnvironmentList } from "./environment-list";
 import { EditProjectsDialog, EnrollCommandDialog, type Enrollment } from "./team-environment-dialogs";
@@ -112,11 +113,25 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
   );
 }
 
+/** Spec: docs/specs/cli-team-environments.md#missing-server-setting */
+function MissingServerSetting() {
+  return (
+    <div role="status" className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-foreground">
+      <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 [overflow-wrap:anywhere]">
+        Agents on team environments can&apos;t use GitHub or Convoy yet. Whoever runs this Convoy server needs to set <code>THREAD_CONTEXT_SECRET</code>.{" "}
+        <a href={externalRoutes.docsTeamEnvironmentsServerSettings} target="_blank" rel="noopener noreferrer" className="font-medium underline underline-offset-4">Setup guide</a>
+      </p>
+    </div>
+  );
+}
+
 /** Organization settings → Environments. Spec: docs/specs/cli-team-environments.md#organization-settings--environments */
 export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id<"organizations"> }) {
   const myRole = useQuery(api.organizations.members.getMyRole, { organizationId });
   const canManage = hasOrgPermission(myRole, OrgPermission.ENVIRONMENTS_MANAGE);
   const environments = useQuery(api.cli.environments.listTeam, canManage ? { organizationId } : "skip");
+  const hasThreadContextSecret = useQuery(api.cli.environments.hasThreadContextSecret, canManage ? { organizationId } : "skip");
   const createEnrollmentToken = useMutation(api.cli.environments.createEnrollmentToken);
   const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [toRename, setToRename] = useState<TeamEnvironment | null>(null);
@@ -152,6 +167,7 @@ export function TeamEnvironmentsSection({ organizationId }: { organizationId: Id
 
   return (
     <section className="flex min-w-0 flex-1 flex-col space-y-5" data-testid="organization-environments-section">
+      {hasThreadContextSecret === false && <MissingServerSetting />}
       <EnvironmentList environments={environments} organizationId={canManage ? organizationId : null}>
         {(environment) => (
           <TeamEnvironmentRow
