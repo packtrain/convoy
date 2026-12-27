@@ -156,19 +156,6 @@ vi.mock("@/components/blocks/thread/working-directory-selector", () => ({
 }));
 
 vi.mock("@/components/blocks/thread/base-ref-selector", () => ({
-  BaseRefSelector: ({
-    compact,
-    iconOnly,
-  }: {
-    compact?: boolean;
-    iconOnly?: boolean;
-  }) => (
-    <div
-      data-testid="base-ref-selector"
-      data-compact={String(Boolean(compact))}
-      data-icon-only={String(Boolean(iconOnly))}
-    />
-  ),
   WorkspaceSelectors: () => <div data-testid="workspace-selectors" />,
 }));
 
@@ -983,12 +970,10 @@ describe("ThreadComposer", () => {
     );
 
     // One layout everywhere: full-text context controls in the top bar (no
-    // compact variants, no combined icon-only base-ref selector) and labeled
-    // footer selectors.
+    // compact variants) and labeled footer selectors.
     expect(
       screen.getByTestId("working-directory-selector").getAttribute("data-compact")
     ).toBe("false");
-    expect(screen.queryByTestId("base-ref-selector")).toBeNull();
     expect(screen.getByTestId("workspace-selectors")).toBeDefined();
     expect(
       screen.getByTestId("wide-thread-agent-selector").getAttribute("data-compact")
