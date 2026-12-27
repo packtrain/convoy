@@ -224,6 +224,11 @@ export function getAvailableCli(
   return availableClis?.find((cli) => cli.type === cliType);
 }
 
+/** Whether a machine runs `cliType`: one that reported no runtimes may have any. */
+export function offersCli(availableClis: readonly CliRuntimeAvailableCli[] | undefined, cliType: CliRuntimeSlug): boolean {
+  return !availableClis?.length || getAvailableCli(availableClis, cliType) !== undefined;
+}
+
 export function parseAvailableCli(
   cli: unknown,
 ): ParseResult<CliRuntimeAvailableCli> {

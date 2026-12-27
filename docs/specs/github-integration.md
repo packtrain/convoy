@@ -537,8 +537,9 @@ guide in the corner menu.
   draft (profile, Working path, worktree, runtime, model, effort, Project
   agent) and a fresh prompt, without showing the popup. The popup opens
   instead when that draft's profile is offline, gone, or no longer has the
-  path or the existing worktree picked, or when the draft is gone (drafts
-  expire after 30 days). A choice that fails to save says so in a toast. Retry always
+  path or the existing worktree picked, when that profile doesn't offer the
+  draft's runtime (OS-3362), or when the draft is gone (drafts expire after 30
+  days). A choice that fails to save says so in a toast. Retry always
   opens the popup, since the failed run's choices are often what failed.
   User settings → Agents shows a "Generate PR guide" dropdown per project
   (Ask each time / Start automatically).

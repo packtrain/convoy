@@ -1900,7 +1900,7 @@ another user all return `[]` as usual.
 | `sourceThreadId` | string | No | — | Spawn beside this thread, inheriting its target. Accepts a group container ID |
 | `profileId` | string | Without a source | inherited | Target machine |
 | `pathId` | string | Without a source | inherited | Checkout on that profile |
-| `cliType` | string | Without a source | inherited | CLI runtime; validated against `getSupportedCliTypes()` |
+| `cliType` | string | Without a source | inherited | CLI runtime; validated against `getSupportedCliTypes()`, and on an online team environment against [the agents it offers](cli-team-environments.md#agents-a-space-offers) |
 | `title` | string | No | derived from `content` | Thread title |
 | `taskId` | string | No | — | Task ID or ref to attach |
 | `projectId` | string | No* | — | Only to resolve a bare `taskId` ref; must match the target profile's project |

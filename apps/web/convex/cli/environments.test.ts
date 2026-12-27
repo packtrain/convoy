@@ -1950,6 +1950,29 @@ describe("team environments slice 4: the project's repositories are cloned, and 
     expect(await worktreeOf(await create(undefined, "wt"))).toMatchObject({ status: "created", branch: "feat/x" });
   });
 
+  // New case: the test above is about worktrees, and its sessions report no agents.
+  test("a new thread names an agent its online Space offers; an unknown list, an offline Space and a personal machine take any (OS-3362)", async () => {
+    const ctx = createTestContext();
+    const { t, asUser, project, user, environmentId, machineKey } = await connectedTeamEnvironment(ctx);
+    const alice = await registerWorkspace(t, machineKey, await asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id }), user._id, project._id);
+    const mine = await laptop(ctx, t, asUser, user._id, project._id);
+    const report = (sessionId: Id<"cliSessions">, ...types: ("claude-code" | "codex")[]) =>
+      t.run(async (db) => db.db.patch("cliSessions", sessionId, { availableClis: types.map((type) => ({ type, version: "2.0.0" })) }));
+    const create = async (profileId: Id<"cliProfiles">, cliType: "github-copilot" | "codex") => {
+      const profile = (await t.run(async (db) => db.db.get("cliProfiles", profileId)))!;
+      return asUser.mutation(api.cli.threads.core.create, { profileId, pathId: profile.paths[0].id, cliType, content: "hi" });
+    };
+
+    await create(alice.profileId, "github-copilot");
+    await report(alice.sessionId, "claude-code", "codex");
+    await report(mine.sessionId, "claude-code");
+    await create(alice.profileId, "codex");
+    await create(mine.profileId, "github-copilot");
+    await expect(create(alice.profileId, "github-copilot")).rejects.toThrow("Copilot isn't available on this team environment. Pick an agent it offers: Claude Code, Codex.");
+    await t.run(async (db) => db.db.patch("cliSessions", alice.sessionId, { isOnline: false }));
+    await create(alice.profileId, "github-copilot");
+  });
+
   // No closer test: workflows/runs/lifecycle.test.ts has no team environment, and its shared-checkout test supplies the worktree.
   test("a workflow run started in a Space without a worktree gets one, shared by its lanes and new for each run (CR round 2 #2)", async () => {
     vi.useFakeTimers();

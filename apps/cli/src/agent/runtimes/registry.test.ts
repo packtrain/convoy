@@ -383,13 +383,24 @@ describe("project runtime detection", () => {
     vi.stubEnv("CONVOY_PROJECT_RUNTIMES", "codex");
     const runner = createRunnerForCliType("claude-code", {});
     expect(runner).not.toBeNull();
-    await expect(runner!.execute("/tmp", "hello", { threadId: "a", cliType: "claude-code" }).next()).rejects.toThrow(/claude-code is not available in this project\. Isolated projects run Codex, Claude Code, Cursor, Antigravity, OpenCode installed/);
+    await expect(runner!.execute("/tmp", "hello", { threadId: "a", cliType: "claude-code" }).next()).rejects.toThrow(
+      "Claude Code isn't available in this isolated project. To use it, install it as root, for example under /usr/local/bin. Start a new thread with an agent this one runs: Codex.");
     expect(createRunnerForCliType("codex", {})).not.toBeNull();
+  });
+  it("says which agents run here when this one never does, on a team environment and in an isolated project (OS-3362)", async () => {
+    vi.stubEnv("CONVOY_PROJECT_IDENTITY", "a".repeat(64));
+    vi.stubEnv("CONVOY_PROJECT_RUNTIMES", "codex,claude-code");
+    const message = (cliType: string, team: boolean) =>
+      createRunnerForCliType(cliType, { team })!.execute("/tmp", "hello", { threadId: "a", cliType }).next().then(() => "", (error: Error) => error.message);
+    expect(await message("github-copilot", true)).toBe("GitHub Copilot doesn't run on team environments. Start a new thread with an agent this one runs: Codex, Claude Code.");
+    expect(await message("github-copilot", false)).toBe("GitHub Copilot doesn't run in isolated projects. Start a new thread with an agent this one runs: Codex, Claude Code.");
+    expect(await message("cursor", true)).toBe(
+      "Cursor isn't available on this team environment. To use it, an organization admin installs it as root, for example under /usr/local/bin. Start a new thread with an agent this one runs: Codex, Claude Code.");
   });
   it("fails closed when the launcher detected no runtime", async () => {
     vi.stubEnv("CONVOY_PROJECT_IDENTITY", "a".repeat(64));
     vi.stubEnv("CONVOY_PROJECT_RUNTIMES", "");
     const runner = createRunnerForCliType("codex", {});
-    await expect(runner!.execute("/tmp", "hello", { threadId: "a", cliType: "codex" }).next()).rejects.toThrow(/not available/);
+    await expect(runner!.execute("/tmp", "hello", { threadId: "a", cliType: "codex" }).next()).rejects.toThrow(/^Codex isn't available in this isolated project\. .*\/usr\/local\/bin\.$/);
   });
 });

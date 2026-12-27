@@ -1,7 +1,7 @@
 "use client";
 
 import type { CliProfilePathEntry } from "@/convex/lib/contracts/validators";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildProjectAgentDraftPatch,
   defaultWorkingDirectory,
@@ -133,37 +133,50 @@ export function useNewThreadComposer({
     [setDraft]
   );
 
+  // Picks made while the draft's runtime isn't offered here belong to the runtime shown. One click can patch several
+  // fields before the next render, so only its first patch replaces the draft's selection.
+  const replacedDraft = useRef<ThreadComposerDraft | undefined>(undefined);
+  const setSelection = useCallback(
+    (patch: ThreadDraftPatch) => {
+      const { cliType, mode, cliModel, cliEffort } = resolvedDraftState;
+      const replaces = draft?.cliType !== undefined && draft.cliType !== cliType && replacedDraft.current !== draft;
+      replacedDraft.current = draft;
+      setDraft(replaces ? { cliType, mode, cliModel, cliEffort, ...patch } : patch);
+    },
+    [draft, resolvedDraftState, setDraft]
+  );
+
   const handleCliTypeChange = useCallback(
     (cliType: CliTypeSlug) => {
-      setDraft({
+      setSelection({
         cliType,
         mode: getDefaultMode(cliType),
         cliModel: getDefaultCliModel(cliType),
         cliEffort: getDefaultCliEffort(cliType),
       });
     },
-    [setDraft]
+    [setSelection]
   );
 
   const handleModeChange = useCallback(
     (mode: string) => {
-      setDraft({ mode });
+      setSelection({ mode });
     },
-    [setDraft]
+    [setSelection]
   );
 
   const handleCliModelChange = useCallback(
     (cliModel: CliModel) => {
-      setDraft({ cliModel });
+      setSelection({ cliModel });
     },
-    [setDraft]
+    [setSelection]
   );
 
   const handleCliEffortChange = useCallback(
     (cliEffort: string) => {
-      setDraft({ cliEffort });
+      setSelection({ cliEffort });
     },
-    [setDraft]
+    [setSelection]
   );
 
   // Bumped when an agent selection seeds the automation prompt into the

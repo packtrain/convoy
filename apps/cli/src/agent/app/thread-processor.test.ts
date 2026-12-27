@@ -1759,7 +1759,7 @@ describe("message-handler", () => {
       const handler = createMessageHandler((type) => createRunnerForCliType(type, {}), mockClient, sessionId);
       expect(() => handler.enqueueChat(makePendingChat())).not.toThrow();
       await waitFor(() => expect(mockMutation).toHaveBeenCalledWith(api.cli.messages.fail,
-        expect.objectContaining({ errorMessage: expect.stringContaining("is not available in this project") })));
+        expect.objectContaining({ errorMessage: expect.stringContaining("isn't available in this isolated project") })));
       await waitFor(() => expect(mockMutation).toHaveBeenCalledWith(api.cli.threads.runControl.releaseClaim, expect.anything()));
     } finally { vi.unstubAllEnvs(); }
   });

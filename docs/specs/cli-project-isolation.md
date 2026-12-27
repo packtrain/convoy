@@ -134,6 +134,13 @@ Node and the CLI: a shared binary an agent could replace would run inside every
 project. The worker receives the result as `CONVOY_PROJECT_RUNTIMES`. A missing
 or untrusted runtime is skipped. With none left, the worker reports
 `runtime-missing` ([cli-sidecar-contract.md](cli-sidecar-contract.md#status-events)).
+A run on any other agent fails and names the ones this worker runs (OS-3362).
+An agent the launcher never supports gets "GitHub Copilot doesn't run in isolated
+projects. Start a new thread with an agent this one runs: Codex, Claude Code."
+One it supports but didn't find says "Cursor isn't available in this isolated
+project. To use it, install it as root, for example under /usr/local/bin." before
+the same list. On a team environment they read "on team environments" and "on
+this team environment", and an organization admin does the install.
 Installing a runtime later needs only a project reload. `verified_runtimes` in
 older configurations is ignored, and the installer drops it on rewrite.
 

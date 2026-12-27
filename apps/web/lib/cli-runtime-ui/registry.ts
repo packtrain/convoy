@@ -95,6 +95,7 @@ function getCliRuntimeUi(
 export {
   cliTypeSupportsSteering,
   getAvailableCli,
+  offersCli,
   getCliEffortOptions,
   getDefaultCliEffort,
   getDefaultCliModel,

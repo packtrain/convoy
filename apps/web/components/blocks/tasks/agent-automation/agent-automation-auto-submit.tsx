@@ -122,7 +122,10 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
     }
     firedRef.current = true;
 
-    if (!hasProfiles || !resolved.profileId || !resolved.pathId) {
+    // Never swaps the agent's saved runtime for another one unasked.
+    const savedCliType = buildAutomationDraftSeed(automation).cliType;
+    const swapsRuntime = savedCliType !== undefined && savedCliType !== resolved.cliType;
+    if (!hasProfiles || !resolved.profileId || !resolved.pathId || swapsRuntime) {
       onFallback();
       return;
     }
@@ -140,12 +143,12 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
     });
   }, [
     attachedTask,
-    automation?.prompt?.composerDocument,
-    automation?.prompt?.displayContent,
+    automation,
     handleSubmit,
     hasProfiles,
     isProfilesLoading,
     onFallback,
+    resolved.cliType,
     resolved.pathId,
     resolved.profileId,
     task._id,

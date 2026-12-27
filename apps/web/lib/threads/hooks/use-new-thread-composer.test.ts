@@ -71,4 +71,26 @@ describe("useNewThreadComposer", () => {
     rerender({ remembered: { codex: "gpt-6.3-astra", "claude-code": "opus-5-5" }, rememberedCliType: "codex" });
     expect(result.current.resolvedDraftState).toMatchObject({ cliType: "claude-code", cliModel: "sonnet-5-5" });
   });
+
+  // New case: the test above never has a stored runtime the machine lacks.
+  test("a pick while the draft's runtime isn't offered belongs to the runtime shown; without one the draft is kept (OS-3362)", () => {
+    const profile = (id: string, ...types: CliTypeSlug[]) => ({ _id: id, isOnline: true, availableClis: types.map((type) => ({ type, version: "1.0.0" })), paths: [{ id: `${id}_path` }] });
+    const profiles = [profile("team", "claude-code", "codex"), profile("laptop", "claude-code", "github-copilot")];
+    const start = (): ThreadComposerDraft => draft({ cliType: "github-copilot", cliModel: "gpt-6-sol", profileId: "team", pathId: "team_path", attachments: { pending: false } });
+    const open = () => {
+      let stored = start();
+      const setDraft = (patch: ThreadDraftPatch) => { stored = mergeThreadDraft(stored, patch); };
+      const view = renderHook(() => useNewThreadComposer({ profiles, draft: stored, setDraft, fallbackCliType: "claude-code" }));
+      return { pick: (picks: (composer: ReturnType<typeof useNewThreadComposer>) => void) => { act(() => picks(view.result.current)); view.rerender(); return view.result.current.resolvedDraftState; } };
+    };
+
+    expect(open().pick((composer) => composer.handleCliModelChange("sonnet-5-5"))).toMatchObject({ cliType: "claude-code", cliModel: "sonnet-5-5" });
+    expect(open().pick((composer) => composer.handleModeChange("plan"))).toMatchObject({ cliType: "claude-code", mode: "plan" });
+    // A favorite sets the runtime, model and effort in one click.
+    expect(open().pick((composer) => { composer.handleCliModelChange("sonnet-5-5"); composer.handleCliEffortChange("high"); }))
+      .toMatchObject({ cliType: "claude-code", cliModel: "sonnet-5-5", cliEffort: "high" });
+    expect(open().pick((composer) => { composer.handleCliTypeChange("codex"); composer.handleCliModelChange("gpt-6-luna"); composer.handleCliEffortChange("high"); }))
+      .toMatchObject({ cliType: "codex", cliModel: "gpt-6-luna", cliEffort: "high" });
+    expect(open().pick((composer) => composer.handleWorkingDirectoryChange("laptop", "laptop_path"))).toMatchObject({ cliType: "github-copilot", cliModel: "gpt-6-sol" });
+  });
 });

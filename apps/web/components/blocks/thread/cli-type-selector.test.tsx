@@ -982,15 +982,22 @@ describe("CliTypeSelector", () => {
     expect(onToggleFavoriteCombo).toHaveBeenCalledWith(combo);
   });
 
-  test("disables a runtime the selected machine does not advertise", () => {
+  test("disables a runtime the selected machine does not advertise, and its favorite", () => {
     const onChange = vi.fn();
+    const onToggleFavoriteCombo = vi.fn();
+    const combo = { cliType: "github-copilot" as const, cliModel: "gpt-6-sol", isAvailable: true };
     render(
       <CliTypeSelector
         value="claude-code"
         onChange={onChange}
         availableClis={[{ type: "claude-code", version: "2.1.329" }]}
+        favoriteCombos={[combo]}
+        onToggleFavoriteCombo={onToggleFavoriteCombo}
       />
     );
+    fireEvent.click(screen.getByTitle("Copilot isn't available on the selected machine."));
+    fireEvent.click(screen.getByRole("button", { name: "Remove from favorites" }));
+    expect(onToggleFavoriteCombo).toHaveBeenCalledWith(combo);
 
     for (const name of [/Antigravity/, /Copilot/]) {
       const runtime = screen.getByRole("button", { name });
@@ -1001,7 +1008,10 @@ describe("CliTypeSelector", () => {
   });
 
   test("keeps every runtime enabled while the machine's runtimes are unknown", () => {
-    render(<CliTypeSelector value="claude-code" onChange={vi.fn()} availableClis={[]} />);
+    const onChange = vi.fn();
+    render(<CliTypeSelector value="claude-code" onChange={onChange} availableClis={[]} favoriteCombos={[{ cliType: "github-copilot", cliModel: "gpt-6-sol", isAvailable: true }]} />);
+    fireEvent.click(screen.getByRole("button", { name: "gpt-6-sol" }));
+    expect(onChange).toHaveBeenCalledWith("github-copilot");
     expect(screen.getByRole("button", { name: /Antigravity/ }).hasAttribute("disabled")).toBe(false);
     expect(screen.getByRole("button", { name: /Copilot/ }).hasAttribute("disabled")).toBe(false);
   });

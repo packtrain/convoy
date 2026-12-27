@@ -94,6 +94,16 @@ export function startFailure(reason: ConnectFailureReason | undefined, setup: "u
   return `The workspace couldn't start. ${reason ? START_FAILURES[reason] : "Its worker stopped before it connected to Convoy."} ${next}`;
 }
 
+const isLoginRuntime = (runtime: string): runtime is LoginRuntime => Object.hasOwn(loginRuntimeLabels, runtime);
+/** Why a run fails on an agent this isolated project doesn't offer; `installed` is the launcher's list. */
+export function unavailableAgent(agent: string, installed: string[], team: boolean): string {
+  const runs = installed.filter(isLoginRuntime).map(runtime => loginRuntimeLabels[runtime]).join(", ");
+  const why = isLoginRuntime(agent)
+    ? `${loginRuntimeLabels[agent]} isn't available ${team ? "on this team environment" : "in this isolated project"}. To use it, ${team ? "an organization admin installs" : "install"} it as root, for example under /usr/local/bin.`
+    : `${agent === "github-copilot" ? "GitHub Copilot" : agent} doesn't run ${team ? "on team environments" : "in isolated projects"}.`;
+  return `${why}${runs && ` Start a new thread with an agent this one runs: ${runs}.`}`;
+}
+
 /** Warning kept while online: a runtime the project ignores or one not logged in. */
 export function runtimeNotice(untrusted: string[], loggedOut: string[], profile: string, shared = false): string | undefined {
   const parts = [

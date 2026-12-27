@@ -639,6 +639,24 @@ they share. Members see how busy the machine is ([environment
 load](cli-environment-load.md)). The plan is to queue on that instead of a fixed
 number (OS-3290); the number is v2 (OS-3318).
 
+### Agents a Space offers
+
+A Space's worker runs only the agents the launcher found installed as root, and
+only the ones the launcher supports. Copilot isn't one: no organization key
+exists for it. The worker reports that list when it connects, and it can't
+change until the worker restarts. Three places use it (OS-3362):
+
+- The composer. It greys out other agents and their favorites, and a draft
+  naming one resolves to an agent the Space offers
+  ([drafts](cli-thread-drafts.md#new-thread-resolution-rules)).
+- Creating a thread, from anywhere. While the Space is online and has reported
+  its list, another agent is refused: "Copilot isn't available on this team
+  environment. Pick an agent it offers: Claude Code, Codex." An offline Space, or
+  one with no list, accepts the thread, which waits for it to connect. Personal
+  machines aren't checked, since an agent installed after connecting runs there.
+- The worker, for a thread that waited. The run fails and lists the agents this
+  Space runs ([messages](cli-project-isolation.md#runtime-detection-and-login-cli-01100-os-2166-os-2160)).
+
 ### Cloning the project's repositories
 
 OS-2687. `createTeam` stores the request with source `clone` and no URL,

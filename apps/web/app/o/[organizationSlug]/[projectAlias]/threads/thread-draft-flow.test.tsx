@@ -24,7 +24,7 @@ describe("resolveNewThreadDraftState", () => {
     },
   ];
 
-  test("preselection overrides draft profile/path but preserves draft text/cliType/mode", () => {
+  test("preselection overrides draft profile/path but keeps the draft's text", () => {
     const state = resolveNewThreadDraftState({
       profiles,
       draft: {
@@ -48,9 +48,8 @@ describe("resolveNewThreadDraftState", () => {
 
     expect(state).toMatchObject({
       text: "draft text",
-      cliType: "codex",
-      mode: "auto",
-      cliModel: "default",
+      // This machine doesn't offer the draft's Codex (OS-3362).
+      cliType: "claude-code",
       profileId: "profile-1",
       pathId: "path-2",
     });
