@@ -99,6 +99,8 @@ interface Revert { filePath: string; rel: string; inHead: boolean; submodule: bo
 /** Reads only: whether HEAD has each file, once it is sure that Git can say so. */
 async function planReverts(cwd: string, filePaths: readonly string[]): Promise<Revert[]> {
   const files = filePaths.map((filePath) => ({ filePath, rel: insidePath(cwd, filePath, "revert").split(sep).join("/") }));
+  const own = files.find(({ rel }) => /(^|\/)\.git(\/|$)/i.test(rel));
+  if (own) throw new Error(`Refusing to revert Git's own file: ${own.filePath}`);
   // Throws outside a repository, where every file would look new and be deleted. So would they inside a larger one.
   if ((await literalGit(cwd, "rev-parse", "--show-prefix")).stdout.trim()) {
     throw new Error("Refusing to revert: this folder is part of a larger repository, not a checkout of its own");
@@ -136,7 +138,8 @@ async function applyRevert(cwd: string, { filePath, rel, inHead, submodule }: Re
     const added = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=A", "-z", "HEAD", "--", rel, ...parents)).stdout.split("\0");
     const conflict = added.find((name) => name.startsWith(`${rel}/`) || parents.includes(name));
     if (conflict) throw refuse(`${conflict} is staged in its place`);
-    await literalGit(cwd, "restore", "--source", "HEAD", "--worktree", "--staged", "--", rel);
+    // With `submodule.recurse`, Git would also reset a submodule's own files.
+    await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", "HEAD", "--worktree", "--staged", "--", rel);
     return;
   }
   // First a staged index entry for the new file, if any: when Git can't drop it, the file stays too. Only this entry, not a folder's.

@@ -168,6 +168,26 @@ describe("checkpoint capture (real git)", () => {
     );
   });
 
+  // Closest is the one above, without a submodule; working-tree.test.ts has the same for uncommitted changes (CR OS-3359 round 4 #1).
+  it("keeps the edits inside a submodule when it undoes a run or one of its files", async () => {
+    const git = (cwd: string, ...args: string[]) => runGit(cwd, ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args]);
+    const source = await mkdtemp(join(tmpdir(), "convoy-submodule-"));
+    try {
+      await git(source, "init", "-q");
+      await writeFile(join(source, "s.txt"), "one\n");
+      await git(source, "add", "."); await git(source, "commit", "-qm", "one");
+      await git(repo, "submodule", "add", "-q", source, "module"); await git(repo, "commit", "-qm", "module");
+      await git(repo, "config", "submodule.recurse", "true");
+      expect(await capturePreRunCheckpoint(repo, "thread1", "sub")).toBe(true);
+      await git(join(repo, "module"), "commit", "-q", "--allow-empty", "-m", "two");
+      for (const file of ["a.txt", undefined]) {
+        await writeFile(join(repo, "module/s.txt"), "edited\n");
+        await revertToCheckpoint(repo, "refs/convoy/checkpoints/thread1/sub/pre", file);
+        expect(await readFile(join(repo, "module/s.txt"), "utf8")).toBe("edited\n");
+      }
+    } finally { await rm(source, { recursive: true, force: true }); }
+  });
+
   it("keeps CRLF files exact through a checkpoint, its diff and a revert with core.autocrlf=true", async () => {
     // Closest: "reverts the working tree to the pre-run checkpoint", which runs with autocrlf off and LF files.
     // Git for Windows' default; the test setup turns it off (GIT_CONFIG_KEY_0).

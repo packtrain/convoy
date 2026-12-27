@@ -65,6 +65,14 @@ it("reads a detect-only worker's runtimes, however large, says it can't tell whe
   const stopped = run("setInterval(() => {}, 1000);", stop.signal);
   stop.abort();
   await expect(stopped).resolves.toBeUndefined();
+  // It gets the time to end what it started, such as OpenCode's server in a process group of its own (CR OS-3359 round 4 #9).
+  const marker = join(dir, "ended"), started = join(dir, "started"), asked = new AbortController();
+  const ending = run(`import fs from "node:fs";
+    process.once("exit", () => fs.writeFileSync(${JSON.stringify(marker)}, "")); process.stdin.on("data", () => fs.writeFileSync(${JSON.stringify(started)}, "")).on("end", () => process.exit(0));`, asked.signal);
+  await vi.waitFor(() => expect(existsSync(started)).toBe(true), { timeout: 5000 });
+  asked.abort();
+  await ending;
+  await vi.waitFor(() => expect(existsSync(marker)).toBe(true), { timeout: 1500 });
 });
 
 // OS-2782: the second hop, service to worker; command.test.ts covers the first. Only the allowlist and the overrides pass.

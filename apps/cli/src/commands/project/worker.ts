@@ -61,7 +61,9 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
     }
     if (config.detectOnly) {
       if (!shared) throw new Error("Only a shared worker detects runtimes without a session.");
-      await reportSharedRuntimes(connectAuth(config));
+      // The process exits after this, and its exit hooks end what detection started.
+      const stopped = new Promise<void>((resolve) => shutdown.signal.addEventListener("abort", () => resolve(), { once: true }));
+      await Promise.race([reportSharedRuntimes(connectAuth(config)), stopped]);
       return;
     }
     try {

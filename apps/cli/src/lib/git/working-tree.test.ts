@@ -277,6 +277,38 @@ describe("revertWorkingTree (real git)", () => {
     expect([(await runGit(repo, ["ls-files", "--stage", "module"])).stdout, await readFile(join(repo, "module/file"), "utf8")]).toEqual([`160000 ${one} 0\tmodule\n`, "mine\n"]);
   });
 
+  // Closest is the one above, whose submodule has no repository of its own to reset (CR OS-3359 round 4 #1).
+  it("keeps the edits inside a submodule, though the user's Git also works in submodules", async () => {
+    const git = (cwd: string, ...args: string[]) => runGit(cwd, ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args]);
+    const source = await mkdtemp(join(tmpdir(), "convoy-submodule-"));
+    try {
+      await git(source, "init", "-q");
+      await writeFile(join(source, "s.txt"), "one\n");
+      await git(source, "add", "."); await git(source, "commit", "-qm", "one");
+      await git(repo, "submodule", "add", "-q", source, "module"); await git(repo, "commit", "-qm", "module");
+      await git(repo, "config", "submodule.recurse", "true");
+      const module = join(repo, "module");
+      await git(module, "commit", "-q", "--allow-empty", "-m", "two");
+      await writeFile(join(module, "s.txt"), "staged\n"); await git(module, "add", ".");
+      await writeFile(join(module, "s.txt"), "edited\n");
+      const inside = async () => [(await git(module, "rev-parse", "HEAD")).stdout, (await git(module, "show", ":s.txt")).stdout, await readFile(join(module, "s.txt"), "utf8")];
+      const before = await inside();
+      for (const revert of [() => revertWorkingFile(repo, "module"), () => revertWorkingTree(repo, ["module"])]) {
+        await git(repo, "add", "module");
+        await revert();
+        expect(await inside()).toEqual(before);
+        expect((await git(repo, "diff", "--cached", "--name-only")).stdout).toBe("");
+      }
+    } finally { await rm(source, { recursive: true, force: true }); }
+  });
+
+  // Closest is "touches nothing when any path escapes the checkout" below; these are inside it (CR OS-3359 round 4 #4).
+  it("never deletes Git's own files", async () => {
+    const index = await readFile(join(repo, ".git/index"));
+    for (const path of [".git/index", ".GIT/index", "sub/.git", ".git"]) await expect(revertWorkingTree(repo, [path])).rejects.toThrow("Git's own");
+    expect(await readFile(join(repo, ".git/index"))).toEqual(index);
+  });
+
   // Closest is "reverts every listed file" above; here each file is in the way of the other (CR OS-3359 round 3 #1).
   it("reverts a file that became a folder and a folder that became a file, in any order", async () => {
     await mkdir(join(repo, "dir/deep"), { recursive: true });

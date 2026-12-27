@@ -11,10 +11,16 @@ import {
 import type { OpencodeAuth } from "../../../lib/config/credentials/validators.js";
 
 // The fake child's process number may be a real group's: signal the fake only.
-vi.mock("../../sdk/runtime/process-group.js", async (original) => ({
-  ...await original<typeof import("../../sdk/runtime/process-group.js")>(),
-  signalProcessTree: async (child: ChildProcess, signal: NodeJS.Signals) => { child.kill(signal); },
-}));
+vi.mock("../../sdk/runtime/process-group.js", async (original) => {
+  const actual = await original<typeof import("../../sdk/runtime/process-group.js")>();
+  return {
+    ...actual,
+    signalProcessTree: async (child: ChildProcess, signal: NodeJS.Signals) => { child.kill(signal); },
+    // As a real one, the fake exits only after the signal returned.
+    killProcessGroup: (child: ChildProcess, options: Parameters<typeof actual.killProcessGroup>[1]) =>
+      actual.killProcessGroup(child, { ...options, platform: "linux", killImpl: (_pid, signal) => { queueMicrotask(() => { if (!actual.hasExited(child)) child.kill(signal); }); } }),
+  };
+});
 
 class FakeChild extends EventEmitter {
   stdout = new PassThrough();
@@ -140,7 +146,7 @@ describe("createOpencodeServerManager", () => {
     const starting = expect(manager.getServer()).rejects.toThrow("exited before becoming ready");
     await vi.waitFor(() => expect(children).toHaveLength(1));
     await manager.shutdown();
-    expect(children[0].signalCode).toBe("SIGKILL");
+    expect(children[0].signalCode).toBe("SIGTERM");
     await starting;
     const early = expect(manager.getServer()).rejects.toThrow("stopped while it started");
     await manager.shutdown();
@@ -170,12 +176,11 @@ describe("createOpencodeServerManager", () => {
       let ended = false;
       const stopping = own ? undefined : manager.shutdown().then(() => { ended = true; });
       answer(401);
-      await failed;
-      if (own) continue;
+      if (own) { await failed; continue; }
       await new Promise((resolve) => setTimeout(resolve, 20));
       expect(ended).toBe(false);
       child.exitAs(null, "SIGKILL");
-      await stopping;
+      await failed; await stopping;
     }
     const last = children.length, started = manager.getServer();
     await vi.waitFor(() => expect(children).toHaveLength(last + 1));
@@ -183,6 +188,37 @@ describe("createOpencodeServerManager", () => {
     await started;
     await manager.shutdown();
     expect(process.listenerCount("exit")).toBe(listeners);
+  });
+
+  // Closest is the one above, where shutdown ends the start; here the start fails by itself (CR OS-3359 round 4 #8).
+  it("waits for the process of a failed start to end, but not forever", async () => {
+    for (const ready of [true, false]) {
+      const { manager, children } = createManager({ readyTimeoutMs: 50, unauthenticatedStatus: 500 });
+      let failed = false;
+      const starting = expect(manager.getServer().finally(() => { failed = true; })).rejects.toThrow(ready ? "HTTP 500" : "did not report readiness");
+      await vi.waitFor(() => expect(children).toHaveLength(1));
+      const signals: (NodeJS.Signals | undefined)[] = [];
+      children[0].kill = (signal) => { signals.push(signal); return true; };
+      if (ready) children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+      await vi.waitFor(() => expect(signals).toEqual(["SIGTERM"]));
+      let ended = false;
+      const stopping = manager.shutdown().then(() => { ended = true; });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect([failed, ended]).toEqual([false, false]);
+      children[0].exitAs(null, "SIGTERM");
+      await Promise.all([starting, stopping]);
+    }
+    vi.useFakeTimers();
+    try {
+      const { manager, children } = createManager({ readyTimeoutMs: 50 });
+      const starting = expect(manager.getServer()).rejects.toThrow("did not report readiness");
+      await vi.waitFor(() => expect(children).toHaveLength(1));
+      const signals: (NodeJS.Signals | undefined)[] = [];
+      children[0].kill = (signal) => { signals.push(signal); return true; };
+      await vi.advanceTimersByTimeAsync(20_000);
+      await starting;
+      expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("shares one start across concurrent callers", async () => {
@@ -239,7 +275,7 @@ describe("createOpencodeServerManager", () => {
     await vi.waitFor(() => expect(children).toHaveLength(1));
     children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
     await expectation;
-    expect(children[0].killedWith).toContain("SIGKILL");
+    expect(children[0].killedWith).toContain("SIGTERM");
   });
 
   it("kills a server that does not answer its health probe", async () => {
@@ -248,7 +284,7 @@ describe("createOpencodeServerManager", () => {
     await vi.waitFor(() => expect(children).toHaveLength(1));
     children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
     await expectation;
-    expect(children[0].killedWith).toContain("SIGKILL");
+    expect(children[0].killedWith).toContain("SIGTERM");
   });
 
   // Detection and runs share this start, so one guard keeps keys off an untested binary (OS-2018 #2).

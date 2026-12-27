@@ -69,6 +69,8 @@ type Project = {
   refreshes?: string;
   /** Setups that ran for it, and times it was gone: an answer to a call from before the last one is outdated. */
   setups: number;
+  /** Repairs without an answer yet. Until then it stays here, so that `setups` counts on. */
+  repairs: number;
   /** Since that publish the keys or the folder changed, so the usage limits Convoy knows may be another key's. */
   configChanged?: boolean;
   /** Ready, but to publish again: `stale` detects the runtimes first, `again` does not. */
@@ -121,10 +123,11 @@ export class OnDemandProjects {
   /** The next hour tries again after a failure. */
   private async repair(project: Project, profileId: string) {
     const { entry, fingerprint, setups } = project;
+    project.repairs++;
     const answer = await this.call.repair(entry, this.instanceId, profileId).catch(() => null);
-    // A blocked project may have been withdrawn and dropped meanwhile. One that was removed and added again is another.
-    const current = this.projects.get(entry.identity) ?? (this.registered.has(entry.identity) ? project : undefined);
-    if (this.stopping.signal.aborted || current !== project || project.fingerprint !== fingerprint || project.setups !== setups) return;
+    project.repairs--;
+    // Removed meanwhile, also when it was added again since: this answer is about the old one.
+    if (this.stopping.signal.aborted || !this.registered.has(entry.identity) || project.fingerprint !== fingerprint || project.setups !== setups) return;
     if (answer === "no_access" || answer === "disconnected") this.refused(project, answer);
   }
 
@@ -181,7 +184,7 @@ export class OnDemandProjects {
       wanted.add(entry.identity);
       const fingerprint = JSON.stringify([entry.config.convexUrl, entry.config.apiKey, entry.path, entry.auth]);
       let project = this.projects.get(entry.identity);
-      if (!project) this.projects.set(entry.identity, project = { entry, fingerprint, state: "publishing", withdrawAt: 0, retryAt: 0, repairAt: 0, failures: 0, setups: 0 });
+      if (!project) this.projects.set(entry.identity, project = { entry, fingerprint, state: "publishing", withdrawAt: 0, retryAt: 0, repairAt: 0, failures: 0, setups: 0, repairs: 0 });
       else if (project.fingerprint !== fingerprint) {
         // Another environment key means another environment, whose profile this is not.
         const refreshes = project.entry.config.apiKey === entry.config.apiKey ? project.refreshes : undefined;
@@ -202,7 +205,7 @@ export class OnDemandProjects {
       if (project.busy || !leaving && project.state !== "unsupported") continue;
       // An enrollment that is gone or held elsewhere needs no call; coming back, it publishes again.
       if (project.reached && accepted.some(item => item.apiKey === project.reached!.apiKey)) { if (now >= project.withdrawAt) void this.withdraw(project, project.reached); }
-      else if (leaving) this.projects.delete(identity);
+      else if (leaving && !project.repairs) this.projects.delete(identity);
     }
   }
 

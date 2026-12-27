@@ -43,6 +43,8 @@ MANAGED_COUNTS = (1, 50)
 TARGET_BYTES = 100 * 1000 * 1000
 # More than this from the first settled window to the last, rising every cycle, counts as growth.
 GROWTH_KIB = 10 * 1024
+# The service gives a login check 8 seconds; a sample comes every 2.
+LOGIN_CHECK_SECONDS = 20
 BACKEND = "https://github.com/get-convex/convex-backend/releases/download/precompiled-2026-12-21-26984c6/convex-local-backend-{}.zip"
 BACKEND_SHA256 = {
     "aarch64-apple-darwin": "8cd3d17bde397cea7fdd1e44e9ddba552c361b54491cdbd87f546044a6009f0a",
@@ -369,7 +371,8 @@ def run_managed(name, counts):
                 number = 0
                 while fixture.poll() is None:
                     if time.monotonic() > deadline:
-                        raise RuntimeError(f"The run with {count} projects hangs")
+                        print(f"The run with {count} projects hangs", flush=True)
+                        break  # and is killed, so it counts as failed
                     number += 1
                     rows = managed_rows(managed_table(), home, int(last_event(events, "desktop") or 0), others, footprint, known)
                     if rows:
@@ -394,7 +397,7 @@ def run_managed(name, counts):
 
 def read_samples(count, phases, required):
     """Per sample its phase, RSS, footprint (None when a reading failed or a `required` process is missing) and process count by role; and each process's CPU seconds by phase."""
-    samples, cpu = {}, {}
+    samples, cpu, checks = {}, {}, {}
     with (REPORTS / f"managed-{count}.csv").open() as source:
         for row in csv.DictReader(source):
             at = int(row["epoch"])
@@ -406,7 +409,14 @@ def read_samples(count, phases, required):
             sample["footprint"] = sample["footprint"] + int(row["footprint_kib"]) if row["footprint_kib"] and sample["footprint"] is not None else None
             sample["found"].add((row["role"], row["pid"]))
             # Every five minutes the service asks the assistants whether they are logged in; only workers start one for a project.
-            role = "service-login-check" if row["role"] == "assistant" and ("cli-service", row["ppid"]) in required else row["role"]
+            role = row["role"]
+            if role == "assistant" and ("cli-service", row["ppid"]) in required:
+                first, last = checks.get(row["pid"], (at, at))
+                # Long unseen, it is another process with that number.
+                first = at if at - last > LOGIN_CHECK_SECONDS else first
+                checks[row["pid"]] = first, at
+                if at - first <= LOGIN_CHECK_SECONDS:
+                    role = "service-login-check"
             sample["roles"][role] = sample["roles"].get(role, 0) + 1
             if row["cpu_seconds"]:
                 cpu.setdefault((phase, row["pid"]), []).append((at, float(row["cpu_seconds"])))

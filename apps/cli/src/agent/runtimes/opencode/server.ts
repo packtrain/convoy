@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
-import { hasExited, signalProcessTree } from "../../sdk/runtime/process-group.js";
+import { hasExited, killProcessGroup, signalProcessTree } from "../../sdk/runtime/process-group.js";
 import type { ResolvedExecutable } from "../../sdk/types.js";
 import type { OpencodeAuth, OpencodeKeys, OpencodeSlot } from "../../../lib/config/credentials/validators.js";
 import { codexAwsHost } from "../codex/auth.js";
@@ -167,6 +167,9 @@ export interface OpencodeServerHandle {
   password: string;
 }
 
+/** Ends a server and what it started. Waits for its exit, but not forever. */
+const end = (child: ChildProcess) => killProcessGroup(child, { terminateGraceMs: SHUTDOWN_FORCE_KILL_MS, forceKillGraceMs: SHUTDOWN_FORCE_KILL_MS });
+
 /** The single spawn shape this module uses (narrower than typeof spawn). */
 type SpawnImpl = (
   command: string,
@@ -271,16 +274,15 @@ export function createOpencodeServerManager(deps?: {
       };
 
       const timer = setTimeout(() => {
-        settle(() => {
-          void signalProcessTree(child, "SIGKILL");
+        settle(() =>
           reject(
             new Error(
               `opencode serve did not report readiness within ${Math.round(readyTimeoutMs / 1000)}s.${
                 outputTail.length > 0 ? ` Output: ${outputTail.join(" | ")}` : ""
               }`,
             ),
-          );
-        });
+          ),
+        );
       }, readyTimeoutMs);
       timer.unref?.();
 
@@ -318,7 +320,6 @@ export function createOpencodeServerManager(deps?: {
     if (stopping) throw new Error("opencode serve was stopped while it started.");
     if (hasExited(child)) throw new Error("opencode serve exited while it started.");
     if (status !== 401) {
-      void signalProcessTree(child, "SIGKILL");
       throw new Error(status
         ? `opencode serve answered without its password (HTTP ${status}). Upgrade OpenCode, then reload.`
         : "opencode serve did not answer its health probe. Check the OpenCode install, then reload.");
@@ -342,7 +343,10 @@ export function createOpencodeServerManager(deps?: {
       }
 
       if (!starting) {
-        starting = startServer(auth).finally(() => {
+        starting = startServer(auth).catch(async (error: unknown) => {
+          if (launched) await end(launched);
+          throw error;
+        }).finally(() => {
           starting = launched = null;
         });
       }
@@ -355,36 +359,13 @@ export function createOpencodeServerManager(deps?: {
       if (starting) {
         // Its caller stopped waiting, so nobody else would end this server.
         stopping = true;
-        const child = launched;
-        const exited = child && !hasExited(child) ? new Promise((resolve) => child.once("exit", resolve).once("error", resolve)) : undefined;
-        if (child) void signalProcessTree(child, "SIGKILL");
-        await starting.catch(() => {});
-        await exited;
+        await Promise.all([launched && end(launched), starting.catch(() => {})]);
         stopping = false;
       }
       process.off("exit", killOnExit);
       const current = state;
       state = null;
-      if (!current) {
-        return;
-      }
-      const { child } = current;
-      if (child.exitCode !== null || child.signalCode !== null) {
-        return;
-      }
-
-      await new Promise<void>((resolve) => {
-        const forceKill = setTimeout(() => {
-          void signalProcessTree(child, "SIGKILL");
-        }, SHUTDOWN_FORCE_KILL_MS);
-        forceKill.unref?.();
-
-        child.once("exit", () => {
-          clearTimeout(forceKill);
-          resolve();
-        });
-        void signalProcessTree(child, "SIGTERM");
-      });
+      if (current) await end(current.child);
     },
   };
 }

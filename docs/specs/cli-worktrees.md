@@ -371,7 +371,10 @@ paths, and for a `HEAD` Git can't read. The op also fails, and changes nothing,
 when something else took the file's place, on disk or staged: Git would clear a
 folder there with everything in it. That covers a file that became a folder, a
 folder on its path that became a file, and a path that goes through a link. A
-submodule is one entry: only its staged commit is reset (OS-3359).
+submodule is one entry: only its staged commit is reset. Its own files, index
+and commit stay as they are, also when the user's Git has `submodule.recurse`
+on; undoing a run and restoring saved worktree changes leave them alone too. A
+path that is Git's own (`.git`, at any depth) is refused (OS-3359).
 Unlike the thread tab's checkpoint
 revert there is nothing to restore from afterwards, which is why the web
 confirms first. A CLI older than 0.78.0 fails the op with the "update

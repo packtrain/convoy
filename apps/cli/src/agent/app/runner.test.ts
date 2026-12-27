@@ -257,10 +257,22 @@ describe("agent-runner shutdown lifecycle", () => {
       calls()[8][2].onError(new Error("Could not find public function for 'cli/threads/lists:listPendingThreads'"));
       await vi.advanceTimersByTimeAsync(60_000);
       expect(subscribeMock).toHaveBeenCalledTimes(9);
+      // A precheck's claim, and the report of a worktree request (CR OS-3359 round 4 #2, #6).
+      mutationMock.mockRejectedValueOnce(new Error("Function execution timed out"));
+      const listed = (name: string) => calls().filter(([fn]) => getFunctionName(fn).includes(name));
+      (listed("prechecks").at(-1)![2] as unknown as { onUpdate: (ops: object[]) => void }).onUpdate([{ _id: "op" }]);
+      const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+      const onReportFailed = vi.mocked(createWorktreeOpProcessor).mock.lastCall![4]!;
+      onReportFailed();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([listed("prechecks").length, listed("worktreeOps").length, subscribeMock.mock.calls.length]).toEqual([3, 3, 11]);
       onClaimFailed();
       void runner.stop();
       await vi.advanceTimersByTimeAsync(60_000);
-      expect([subscribeMock.mock.calls.length, unsubscribeMock.mock.calls.length]).toEqual([9, 9]);
+      // An answer that comes after the session ended (CR OS-3359 round 4 #5).
+      onReportFailed();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([subscribeMock.mock.calls.length, unsubscribeMock.mock.calls.length]).toEqual([11, 11]);
     } finally { vi.useRealTimers(); vi.mocked(console.error).mockRestore(); }
   });
 

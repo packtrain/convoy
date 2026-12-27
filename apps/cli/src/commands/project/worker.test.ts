@@ -148,12 +148,20 @@ it("only reports the runtimes on a detect-only shared frame, and refuses an isol
   expect(mocks.query).not.toHaveBeenCalled();
   expect(mocks.connect).not.toHaveBeenCalled();
 
+  // A stop ends it while it still looks, so the process can clean up (CR OS-3359 round 4 #9).
+  mocks.runtimes.mockReturnValueOnce(new Promise(() => {}));
+  const stopped = new PassThrough(), stopping = runProjectWorker(stopped);
+  stopped.write(JSON.stringify({ ...config, mode: "shared", detectOnly: true }) + "\n");
+  await vi.waitFor(() => expect(mocks.runtimes).toHaveBeenCalledTimes(2));
+  stopped.end();
+  await stopping;
+
   vi.stubEnv("CONVOY_PROJECT_IDENTITY", config.projectIdentity);
   const isolated = new PassThrough();
   const refused = runProjectWorker(isolated);
   isolated.write(JSON.stringify({ ...config, detectOnly: true }) + "\n");
   await expect(refused).rejects.toThrow(/Only a shared worker/);
-  expect(mocks.runtimes).toHaveBeenCalledTimes(1);
+  expect(mocks.runtimes).toHaveBeenCalledTimes(2);
 });
 
 it("still requires the Linux boundary and a one-project key for an isolated frame", async () => {

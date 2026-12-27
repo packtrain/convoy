@@ -720,7 +720,15 @@ it read changes. So when a worker's list of waiting threads, worktree requests,
 prechecks or approvals fails once (a query over Convex's one second is enough),
 or a claim gets no answer, the worker opens that list again after 5 seconds, and
 later and later up to a minute while it keeps failing. Every worker does this,
-not only Desktop's (CLI 0.280.1, OS-3359).
+not only Desktop's (CLI 0.280.1, OS-3359). A claim is a thread's or a
+precheck's. A session that ended opens nothing again.
+
+A worktree request whose result Convoy didn't take is the third case. When it
+changed files (a revert or a removal), the worker keeps the outcome and sends
+only that again, also in its next session: doing it twice would discard what the
+user wrote in between. A request that only reads runs again. A worker that exits
+before Convoy has the outcome forgets it, so the next worker repeats the request.
+Closing that gap needs a claim on the server (CLI 0.280.3).
 
 **A worker that starts nothing.** Its work may be a precheck, something it can't
 claim, or its server may not answer. It makes way after a second without work.

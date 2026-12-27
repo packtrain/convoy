@@ -415,7 +415,7 @@ export async function revertToCheckpoint(
   if (filePath !== undefined) {
     const inCheckpoint = await runGit(cwd, ["cat-file", "-e", `${ref}:${filePath}`], { allowNonZeroExit: true });
     if (inCheckpoint.exitCode === 0) {
-      await runGit(cwd, ["restore", "--source", ref, "--worktree", "--staged", "--", filePath], {
+      await runGit(cwd, ["restore", "--no-recurse-submodules", "--source", ref, "--worktree", "--staged", "--", filePath], {
         timeoutMs: CAPTURE_TIMEOUT_MS,
       });
     } else {
@@ -429,7 +429,7 @@ export async function revertToCheckpoint(
   }
 
   // Worktree+index → checkpoint tree; files absent from it become untracked…
-  await runGit(cwd, ["restore", "--source", ref, "--worktree", "--staged", "--", "."], { timeoutMs: CAPTURE_TIMEOUT_MS });
+  await runGit(cwd, ["restore", "--no-recurse-submodules", "--source", ref, "--worktree", "--staged", "--", "."], { timeoutMs: CAPTURE_TIMEOUT_MS });
   // …and are removed here.
   await runGit(cwd, ["clean", "-fd", "--", "."], { timeoutMs: CAPTURE_TIMEOUT_MS });
   // Leave the user's index at HEAD (changes show as unstaged, not staged).

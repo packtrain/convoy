@@ -187,6 +187,7 @@ export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execAr
 }
 
 const DETECT_TIMEOUT_MS = 90_000;
+const DETECT_STOP_MS = 2_000;
 /** Model catalogs make this event far larger than the service's own frames. */
 const DETECT_LIMIT = 8 * 1024 * 1024;
 
@@ -204,10 +205,11 @@ export async function detectSharedRuntimes(entry: ServiceProfile, signal: AbortS
   child.stderr.resume();
   return new Promise((resolve) => {
     const settle = (detection?: Detection) => { clearTimeout(deadline); signal.removeEventListener("abort", giveUp); child.stdin.end(); resolve(detection); };
-    const giveUp = () => { child.kill("SIGKILL"); settle(); };
+    // The end of its input stops it, with what it started; one that doesn't listen is killed.
+    const giveUp = () => { settle(); setTimeout(() => child.kill("SIGKILL"), DETECT_STOP_MS).unref(); };
     const deadline = setTimeout(giveUp, DETECT_TIMEOUT_MS);
     signal.addEventListener("abort", giveUp);
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; if (output.length > DETECT_LIMIT) child.kill("SIGKILL"); });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; if (output.length > DETECT_LIMIT) giveUp(); });
     child.once("error", () => settle());
     child.once("close", () => {
       for (const line of output.split("\n")) {

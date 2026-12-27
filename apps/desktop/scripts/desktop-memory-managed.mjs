@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { ConvexClient, ConvexHttpClient } from "convex/browser";
 import { anyApi as api } from "convex/server";
+import { answerOf, readServiceLog } from "./desktop-memory-verify.mjs";
 
 const [home, results, backendBinary, desktopApp] = process.argv.slice(2, 6);
 const [projectCount, cycles, switches, baselineSeconds, settleSeconds, idleTimeout] = process.argv.slice(6).map(Number);
@@ -266,9 +267,8 @@ async function outcome({ threadId, marker, starts }) {
   const seen = `${status}, ${starts} starts, ${requests} requests, replies: ${replies.map(item => item.status).join(", ") || "none"}`;
   if (!isDone || replies.length > 1) return `wrong (${seen})`;
   if (starts === 1 && requests === 1 && status === "completed" && reply?.status === "completed") {
-    const text = JSON.stringify(await client.query(api.cli.messageChunks.listNormalizedByMessages, { threadId, messageIds: [reply._id] }));
-    const answers = text.match(/answer to memory-run-\d+/g) ?? [];
-    return answers.length && answers.every(answer => answer === `answer to ${marker}`) ? "answered" : `another answer (${answers.join(", ") || "none"})`;
+    const answer = answerOf(await client.query(api.cli.messageChunks.listNormalizedByMessages, { threadId, messageIds: [reply._id] }));
+    return answer === `answer to ${marker}` ? "answered" : `another answer (${answer.slice(0, 200) || "none"})`;
   }
   // Convoy leaves this reply also in a thread that was stopped before it started. A crash has another message.
   if (status !== "failed" || reply?.status !== "failed" || reply.errorMessage !== "Response stopped by user") return `wrong (${seen})`;
@@ -351,23 +351,16 @@ async function retire() {
   await idle("settled", settleSeconds, 10);
 }
 
-/** Workers and runs from the service's own log, which has them in order: two at once would show here even between samples. */
+/** The service's own log, whose worker times go with the fixture's events. */
 function serviceLog() {
   const directory = join(home, ".convoy/service"), entries = [];
   for (const name of ["operations.ndjson.1", "operations.ndjson"]) {
     const file = join(directory, name);
     if (existsSync(file)) for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) entries.push(JSON.parse(line));
   }
-  const alive = new Set(), running = new Set(), runs = {};
-  let starts = 0, most = 0, failures = 0, overlaps = 0;
-  for (const { ts, profile, message } of entries) {
-    if (message === "connecting" && !alive.has(profile)) { alive.add(profile); starts++; most = Math.max(most, alive.size); appendFileSync(events, `${ts},worker-start,,,,\n`); }
-    if (message === "run streaming") { runs[profile] = (runs[profile] ?? 0) + 1; if (running.size) overlaps++; running.add(profile); }
-    if (/^(run (completed|failed|released)|worker exited)/.test(message)) running.delete(profile);
-    if (message === "online") appendFileSync(events, `${ts},worker-online,,,,\n`);
-    if (message.startsWith("worker exited")) { alive.delete(profile); if (!message.startsWith("worker exited 0")) failures++; appendFileSync(events, `${ts},worker-exit,,,,\n`); }
-  }
-  return { starts, most, failures, runs, overlaps };
+  const log = readServiceLog(entries);
+  for (const [ts, name] of log.events) appendFileSync(events, `${ts},${name},,,,\n`);
+  return log;
 }
 
 async function verify(projects) {

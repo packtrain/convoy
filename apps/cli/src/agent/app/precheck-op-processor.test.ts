@@ -74,6 +74,16 @@ describe("precheck processor (worktree ops do not claim or run Bash)", () => {
       expect([existsSync(join(stranger, "ran")), existsSync(join(folder, "ran"))]).toEqual([false, true]);
     } finally { rmSync(root, { recursive: true, force: true, maxRetries: 20 }); }
   }, 15_000);
+  // Closest is the one below, whose claim is answered; a failed report must not run the script again (CR OS-3359 round 4 #6).
+  it("says when a claim failed, not when a report did", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const failed = new Error("Function execution timed out"), onClaimFailed = vi.fn();
+    const mutation = vi.fn().mockRejectedValueOnce(failed).mockResolvedValueOnce({ path: process.cwd(), script: "exit 0", env: {} }).mockRejectedValueOnce(failed);
+    createPrecheckProcessor({ mutation } as never, "session", undefined, [], onClaimFailed).enqueue([{ _id: "unclaimed" }, { _id: "unreported" }]);
+    await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    expect([mutation.mock.calls.length, onClaimFailed.mock.calls.length]).toEqual([3, 1]);
+    error.mockRestore();
+  });
   it("claims once and reports only the exit code, never output", async () => {
     const mutation = vi.fn().mockResolvedValueOnce({
       path: process.cwd(), script: 'echo private; echo private >&2; test "$CONVOY_TASK_REF" = OS-1 || exit 2; exit 1', env: { CONVOY_TASK_REF: "OS-1" },

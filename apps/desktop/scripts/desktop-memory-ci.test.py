@@ -146,6 +146,12 @@ class MonitorTest(unittest.TestCase):
                 text, found = monitor.managed_summary([1])
                 self.assertEqual("assistant still alive" in " ".join(found), left)
                 self.assertEqual("| Processes: service-login-check, peak / settled | 1 / 1 |" in text, not left)
+            # It asks for a few seconds at most, so one that stays is no login check (CR OS-3359 round 4 #13).
+            for seconds, left in ((8, False), (60, True)):
+                write(Path(folder), False, 1)
+                with (Path(folder) / "managed-1.csv").open("a") as samples:
+                    samples.writelines(f"{number},{2113 + at},x,50,1,cli-service,81920,1,53248,1,,0\n{number},{2113 + at},x,90,50,assistant,1024,1,1024,0,,0\n" for number, at in enumerate(range(0, seconds + 1, 2), 7))
+                self.assertEqual("assistant still alive" in " ".join(monitor.managed_summary([1])[1]), left)
             # Desktop runs but no sample has it: the total would be too good.
             with (Path(folder) / "managed-1-events.csv").open("a") as events:
                 events.write("899000,desktop,0,,,42\n")
@@ -169,6 +175,29 @@ class MonitorTest(unittest.TestCase):
             with patch.object(monitor, "machine", side_effect=OSError("no git")), self.assertRaisesRegex(OSError, "no git"):
                 monitor.run("managed")
             self.assertNotIn("new build", (Path(folder) / "managed-summary.md").read_text())
+
+    # Closest is the one above, which never starts; here the first count hangs (CR OS-3359 round 4 #12).
+    def test_managed_run_that_hangs_leaves_the_other_count(self):
+        def fixture(command, **options):
+            hangs = command[6] == "1"
+            process = Mock(returncode=None)
+            process.poll.side_effect = lambda: process.returncode
+            class Run:
+                def __enter__(self):
+                    process.returncode = None if hangs else 0
+                    return process
+                def __exit__(self, *_):
+                    process.returncode = -9 if hangs else 0
+            return Run()
+        clock = iter(range(0, 10**9, 10**5))
+        with tempfile.TemporaryDirectory() as folder, patch.object(monitor, "REPORTS", Path(folder)), patch.object(monitor, "managed_root", return_value=Path(folder)), \
+                patch.object(monitor, "machine", return_value=""), patch.object(monitor, "backend_binary", return_value="backend"), patch.object(monitor, "footprint_reader"), \
+                patch.object(monitor, "desktop_executable", return_value="none"), patch.object(monitor, "managed_table", return_value=""), patch.object(monitor, "swap_now", return_value=0), \
+                patch.object(monitor.time, "monotonic", side_effect=lambda: next(clock)), patch.object(monitor.time, "sleep"), \
+                patch.object(monitor, "managed", side_effect=fixture) as started:
+            with self.assertRaisesRegex(RuntimeError, "with 1 projects failed"):
+                monitor.run_managed("managed-smoke", [1, 50])
+            self.assertEqual([call.args[0][6] for call in started.call_args_list], ["1", "50"])
 
     # Closest is the stuck fixture below, whose process still runs.
     def test_what_a_crashed_fixture_started_ends_with_it(self):

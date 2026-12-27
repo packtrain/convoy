@@ -120,6 +120,25 @@ describe("worktree op processor", () => {
       expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("a\n");
     });
 
+    // Closest is the one above, whose report arrives; the session may be another one by then (CR OS-3359 round 4 #2).
+    it("reports a finished revert again instead of repeating it", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const pending = { ...op(repo, ["a.txt"]), _id: "op_unreported" } as PendingWorktreeOp;
+      await writeFile(join(repo, "a.txt"), "changed\n");
+      const failed = vi.fn().mockRejectedValue(new Error("Function execution timed out")), onReportFailed = vi.fn();
+      createWorktreeOpProcessor({ mutation: failed } as never, "session_1", "profile_1", [], onReportFailed).enqueue([pending]);
+      await vi.waitFor(() => expect(onReportFailed).toHaveBeenCalledOnce(), GIT_WAIT);
+      // The revert worked, so nothing says that it failed.
+      expect(failed.mock.calls.map(([, args]) => args)).toEqual([{ opId: "op_unreported", sessionId: "session_1" }]);
+      await writeFile(join(repo, "a.txt"), "later edit\n");
+      const mutation = vi.fn().mockResolvedValue(null);
+      createWorktreeOpProcessor({ mutation } as never, "session_2", "profile_1").enqueue([pending]);
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
+      expect(mutation.mock.calls.map(([, args]) => args)).toEqual([{ opId: "op_unreported", sessionId: "session_2" }]);
+      expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("later edit\n");
+      vi.mocked(console.error).mockRestore();
+    });
+
     it("fails the op without a file list", async () => {
       const mutation = vi.fn().mockResolvedValue(null);
       const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");

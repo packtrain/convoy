@@ -36,7 +36,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - name: Check external memory monitor
-        run: python3 -B apps/desktop/scripts/desktop-memory-ci.test.py
+        run: |
+          python3 -B apps/desktop/scripts/desktop-memory-ci.test.py
+          node --test apps/desktop/scripts/desktop-memory-verify.test.mjs
       - name: Test CLI buffering, cancellation and mocked reconnects
         working-directory: apps/cli
         run: pnpm exec vitest run --maxWorkers=2 src/agent/app/{chunk-flush-buffer,script-runner,runner,thread-processor}.test.ts

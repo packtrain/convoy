@@ -379,12 +379,13 @@ Three cycles, each on both project counts:
 
 The run fails when:
 
-- a message starts twice, never, or beside another one, gets another message's
-  answer, or starts though it was canceled while it waited;
+- a message starts twice, never, or beside another one, its final answer isn't
+  exactly the expected one, or it starts though it was canceled while it waited;
 - the service opens another connection while every project sleeps, or loses its
   own;
-- two projects run at once in the service's own ordered log, or a project ran
-  another number of messages there than it was sent;
+- a thread is claimed or runs in the service's own ordered log while another one
+  is still claimed, or a project ran another number of messages there than it was
+  sent;
 - two workers are alive at once, or a worker, an assistant or anything they
   started is alive after retirement, also when its parent died;
 - the service or Desktop exits, or the run takes about twice as long as it should;
@@ -397,14 +398,15 @@ without the recorded service or Desktop process counts for no total, one with a
 footprint reading that failed for no footprint, and the table says how many
 there were. The short-lived process that looks for installed assistants counts
 as `cli-detection`, not as a project's worker, and the service's own login check
-every five minutes as `service-login-check`, not as an assistant left behind. The
+every five minutes as `service-login-check`, not as an assistant left behind,
+unless it stays for more than 20 seconds. The
 summary also names the commit, versions, machine and workload, and is written
 when a run fails too.
 
 The fixture follows a thread only until it ends. With every thread of a long run
 open, one change ran all their queries again, and on the hosted runner's three
-cores one took over Convex's one second. When one project count fails, the other
-is still measured, and the failed one's processes end first.
+cores one took over Convex's one second. When one project count fails or hangs,
+the other is still measured, and the failed one's processes end first.
 
 **Result, 2026-12-27** (commit `9c05c1541b`, hosted M1 with 3 cores and 7 GB).
 Idle memory settled at 61 MiB with 1 project, under the 100 MB target, and at
@@ -413,7 +415,9 @@ Idle memory settled at 61 MiB with 1 project, under the 100 MB target, and at
 all of that is comparing every project's folder with every other one, twice
 every two seconds. Of its 208 MiB only about 22 MiB is live data; the rest is
 memory Node keeps after such work. All 192 messages ended as expected, with one
-worker at a time and one connection.
+worker at a time and one connection. The checks of answers and overlapping runs
+got stricter after this run (OS-3359, review round 4). The new login-check rule
+gives the same result on its samples; the other two need a new run.
 
 The deploy to the local backend gets a clean environment. Convex would prefer a
 `CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.

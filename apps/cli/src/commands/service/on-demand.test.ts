@@ -311,6 +311,18 @@ it("records a disconnect from the web for a project whose ended worker left it b
   expect(call.withdraw).toHaveBeenCalledOnce();
   answer.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
   expect(call.disconnected).toHaveBeenCalledOnce();
+
+  // Removed after that and added again, it is another one, also once that one is blocked too (CR OS-3359 round 4 #7).
+  const old = deferred<"disconnected">(), again = setup();
+  await again.sync(a);
+  again.call.repair.mockReturnValueOnce(old.promise);
+  again.projects.recheck(a);
+  const blocked = async () => { for (let round = 0; round < 3; round++) { again.projects.sync([], [a]); await vi.advanceTimersByTimeAsync(0); } };
+  await blocked(); await again.sync(); await again.sync(a);
+  expect(again.projects.state(a)).toBe("ready");
+  await blocked();
+  old.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
+  expect(again.call.disconnected).not.toHaveBeenCalled();
 });
 
 // Closest is the one above, which asks while no other call runs (CR OS-3359 round 3 #5).

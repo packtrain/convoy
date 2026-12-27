@@ -164,15 +164,16 @@ const MAX_REOPEN_MS = 60_000;
  * without its work for good. `retry` opens it again soon, later and later while it keeps failing. An older server lacks the query.
  */
 function keepOpen(open: (retry: (error?: Error) => void) => () => void): { close: () => void; retry: () => void } {
-  let timer: ReturnType<typeof setTimeout> | undefined, delay = 0, failedAt = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined, delay = 0, failedAt = 0, closed = false;
   const retry = (error?: Error) => {
-    if (timer || error?.message.includes("Could not find public function")) return;
+    // A claim may still fail after the session ended.
+    if (closed || timer || error?.message.includes("Could not find public function")) return;
     delay = Date.now() - failedAt > 2 * MAX_REOPEN_MS ? REOPEN_MS : Math.min(2 * delay, MAX_REOPEN_MS);
     failedAt = Date.now();
     timer = setTimeout(() => { timer = undefined; unsubscribe(); unsubscribe = open(retry); }, delay);
   };
   let unsubscribe = open(retry);
-  return { retry, close: () => { clearTimeout(timer); unsubscribe(); } };
+  return { retry, close: () => { closed = true; clearTimeout(timer); unsubscribe(); } };
 }
 
 /**
@@ -488,7 +489,8 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   function startSession(): () => Promise<void> {
     // Fulfill web-requested worktree ops (rescan/remove) and push the
     // initial worktree scan so synced entries appear in the selector.
-    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths);
+    let opList: ReturnType<typeof keepOpen> | undefined, precheckList: ReturnType<typeof keepOpen> | undefined;
+    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths, () => opList?.retry());
     // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
     const canRun = () => {
       const problem = options.folderProblem?.();
@@ -529,7 +531,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       void reported.then(() => { if (!ended) unsubscribe = subscribe(); });
       return () => unsubscribe?.();
     };
-    const unsubscribeWorktreeOps = whenReported(() => keepOpen((retry) => client!.subscribe(
+    const unsubscribeWorktreeOps = whenReported(() => (opList = keepOpen((retry) => client!.subscribe(
       api.cli.worktreeOps.listPending,
       { profileId: profileId! as Id<"cliProfiles"> },
       {
@@ -541,13 +543,13 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           retry(error);
         },
       }
-    )).close);
+    ))).close);
 
-    const prechecks = createPrecheckProcessor(client!, sessionId!, canRun, paths);
-    const unsubscribePrechecks = whenReported(() => keepOpen((retry) => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
+    const prechecks = createPrecheckProcessor(client!, sessionId!, canRun, paths, () => precheckList?.retry());
+    const unsubscribePrechecks = whenReported(() => (precheckList = keepOpen((retry) => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
       onUpdate: (ops) => { prechecks.enqueue(ops); },
       onError: (error) => { console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")); retry(error); },
-    })).close);
+    }))).close);
 
     // Route answered approval requests back to parked provider callbacks.
     const interactionRouter = createInteractionRouter();

@@ -238,8 +238,8 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
   const existing = registered.filter((_, index) => present[index]);
   const match = existing.find((wt) => !wt.isMain && wt.branch === branch);
   if (match) {
-    // Moved by hand, Git still lists its old place, which may be anyone's by now.
-    if (!(await isWorktreeOf(match.path, parentPath))) {
+    // Moved by hand, Git still lists its old place, which may be anyone's by now, or another branch's.
+    if (!(await isWorktreeOf(match.path, parentPath)) || await getCurrentBranch(match.path) !== branch) {
       throw new GitCommandError(`The folder of branch ${branch} is no worktree of this repository any more: ${match.path}`, ["worktree", "add"], null, "");
     }
     return { path: match.path, reused: true };
@@ -467,7 +467,7 @@ export async function restoreSavedChanges(path: string, branch: string): Promise
   if (current !== savedTree) {
     if ((await revParse(path, "HEAD")) !== (await revParse(path, `${saved}^`))) return { kept: "the branch moved since they were saved" };
     if (current !== (await revParse(path, "HEAD^{tree}"))) return { kept: "the worktree already had other changes" };
-    await runGit(path, ["restore", `--source=${saved}`, "--worktree", "--", ":/"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+    await runGit(path, ["restore", "--no-recurse-submodules", `--source=${saved}`, "--worktree", "--", ":/"], { timeoutMs: CAPTURE_TIMEOUT_MS });
     // A file that was staged when saved but is ignored now goes back in the index, or the next cleanup would drop it.
     const added = (await runGit(path, ["diff", "--name-only", "-z", "--diff-filter=A", "HEAD", saved])).stdout.split("\0").filter(Boolean);
     const ignored = added.length > 0

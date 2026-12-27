@@ -91,11 +91,16 @@ export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | nul
   return deduped;
 }
 
+type Outcome = { resultJson?: string; error?: string; storageId?: Id<"_storage"> };
+/** Outcomes Convoy doesn't have yet, by op id. Kept across sessions: an op may come back in the next one. */
+const unreported = new Map<string, Outcome>();
+const changesFiles = (kind: string) => kind === "remove" || kind.startsWith("revert");
+
 /**
  * Fulfills web-enqueued worktree ops (rescan refs, remove worktree) and keeps
  * the profile's worktree path entries in sync with disk.
  */
-export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string, folders: readonly string[] = []): WorktreeOpProcessor {
+export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string, folders: readonly string[] = [], onReportFailed: () => void = () => {}): WorktreeOpProcessor {
   const typedSessionId = sessionId as Id<"cliSessions">;
   const typedProfileId = profileId as Id<"cliProfiles">;
   const inFlightOps = new Map<string, Promise<void>>();
@@ -186,15 +191,14 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     return paths.map((path) => repoRelativePath(folder, path));
   }
 
-  async function completeOp(
-    opId: PendingWorktreeOp["_id"],
-    outcome: { resultJson?: string; error?: string; storageId?: Id<"_storage"> }
-  ): Promise<void> {
+  async function completeOp(opId: PendingWorktreeOp["_id"], outcome: Outcome): Promise<void> {
+    unreported.set(opId, outcome);
     await client.mutation(api.cli.worktreeOps.complete, {
       opId,
       sessionId: typedSessionId,
       ...outcome,
     });
+    unreported.delete(opId);
   }
 
   async function handleRescan(op: PendingWorktreeOp): Promise<void> {
@@ -325,6 +329,8 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
 
   async function handleOp(op: PendingWorktreeOp): Promise<void> {
     try {
+      const outcome = unreported.get(op._id);
+      if (outcome) return await completeOp(op._id, outcome);
       // A repository that became a link, or a worktree beside a folder that was replaced, may be anyone's by now. `git worktree remove` checks the worktree itself.
       if (!(await (op.kind === "remove" ? isProjectCheckout(folders, op.parentPath ?? op.path) : isProjectCheckout(folders, op.path, op.parentPath)))) {
         await completeOp(op._id, { error: "This checkout doesn't belong to the project's repository any more, so nothing was read or changed." });
@@ -361,7 +367,11 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(chalk.red(`[Worktree] ${op.kind} failed for ${op.path}: ${message}`));
-      await completeOp(op._id, { error: message }).catch(() => {});
+      // Files it changed stay changed, so only the report is tried again: a repeat would discard newer edits. The rest runs again.
+      if (!changesFiles(op.kind) || !unreported.has(op._id)) await completeOp(op._id, { error: message }).catch(() => {});
+      if (!unreported.has(op._id)) return;
+      if (!changesFiles(op.kind)) unreported.delete(op._id);
+      onReportFailed();
     }
   }
 
@@ -369,15 +379,16 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     enqueue(ops: PendingWorktreeOp[]): void {
       // Left pending: the next worker takes them.
       if (draining) return;
+      // Gone from the list: reported after all, or expired.
+      for (const opId of unreported.keys()) if (!inFlightOps.has(opId) && !ops.some((op) => op._id === opId)) unreported.delete(opId);
       for (const op of ops) {
         const opId = op._id as string;
         if (inFlightOps.has(opId)) {
           continue;
         }
         // Release the id once the op settles: a completed op leaves
-        // listPending (real dedup), while one whose completion failed gets
-        // re-delivered by the subscription and retried instead of being
-        // permanently skipped. Also keeps the set from growing unbounded.
+        // listPending (real dedup), while one whose completion failed comes
+        // back with the next list (`onReportFailed`).
         inFlightOps.set(opId, handleOp(op).finally(() => {
           inFlightOps.delete(opId);
         }));
