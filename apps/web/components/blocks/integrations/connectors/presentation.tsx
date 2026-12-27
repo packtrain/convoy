@@ -1,4 +1,4 @@
-import { useState, type ComponentType, type ReactNode } from "react";
+import { useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
 import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Github, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
@@ -17,8 +17,8 @@ import { logoTint, ServiceLogo, useLogoLook } from "./service-logo";
 export const group = "divide-y overflow-hidden rounded-xl border";
 export const row = "flex items-center gap-3 px-4 py-3";
 export const notice = "rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground";
-type IconBrand = { name: string; icon: ComponentType<{ className?: string }>; tint: string; logo?: undefined };
-/** An icon made by hand, or the slug of a service whose logo gives both the icon and the color. */
+type IconBrand = { name: string; icon: ComponentType<{ className?: string }>; tint: string; logo?: undefined; graphic?: string };
+/** An icon made by hand, with the slug of its header graphic, or the slug of a service whose logo gives both the icon and the color. */
 export type Brand = IconBrand | { name: string; logo: string };
 export type Service = Brand & {
   resourceLabel: string;
@@ -29,6 +29,7 @@ export const github: Service & IconBrand = {
   name: "GitHub",
   icon: Github,
   tint: "text-[#8197b7]",
+  graphic: "github",
   resourceLabel: "Repositories",
   summary: repositoryCount,
 };
@@ -71,6 +72,7 @@ export const gatewayBrands: { [Id in GatewayServiceId]: GatewayPresentation<Id> 
     description: "Let agents read issues from one team or the whole workspace",
     icon: LinearIcon,
     tint: "text-indigo-600 dark:text-indigo-400",
+    graphic: "linear",
     resource: "team",
     whole: "Whole workspace",
     resourceLabel: "Linear team",
@@ -88,6 +90,7 @@ export const gatewayBrands: { [Id in GatewayServiceId]: GatewayPresentation<Id> 
     description: "Let agents read errors from one project or the whole organization",
     icon: SentryIcon,
     tint: "text-purple-700 dark:text-purple-300",
+    graphic: "sentry",
     resource: "project",
     whole: "Whole organization",
     resourceLabel: "Sentry project",
@@ -366,6 +369,25 @@ export function DetailHeader({
   );
 }
 
+/** Composio slugs with a drawing in `public/connection-headers`, one file per theme. */
+export const headerGraphics = new Set([
+  "airtable", "asana", "confluence", "discord", "figma", "github", "gitlab", "gmail",
+  "googlecalendar", "googledrive", "googlesheets", "hubspot", "jira", "linear", "microsoft_teams", "notion",
+  "outlook", "salesforce", "sentry", "slack", "stripe", "trello", "zendesk", "zoom",
+]);
+
+/** A CSS background, so only the shown theme's file loads, and none on phones. It follows the app's theme, not the system's. */
+function HeaderGraphic({ slug }: { slug: string }) {
+  const file = (theme: string) => `url(/connection-headers/${slug}-${theme}.svg)`;
+  return (
+    <div
+      data-testid="header-graphic"
+      style={{ "--light": file("light"), "--dark": file("dark") } as CSSProperties}
+      className="absolute top-1/2 right-0 hidden aspect-334/138 w-[334px] max-w-1/2 -translate-y-1/2 bg-(image:--light) bg-contain bg-no-repeat sm:block dark:bg-(image:--dark)"
+    />
+  );
+}
+
 /** The tinted card at the top of a detail page. */
 export function Hero({
   brand,
@@ -381,6 +403,7 @@ export function Hero({
   actions?: ReactNode;
 }) {
   const { tint } = useTint(brand);
+  const graphic = brand.logo ?? brand.graphic;
   return (
       <section className="relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
         <div
@@ -388,18 +411,22 @@ export function Hero({
           style={tint.style}
           className={cn("pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10", tint.className)}
         >
-          <svg
-            className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
-            width="300"
-            height="180"
-            viewBox="0 0 300 180"
-            stroke="currentColor"
-            strokeWidth="1.5"
-          >
-            {Array.from({ length: 18 }, (_, index) => (
-              <path key={index} d={`M${index * 15 - 80} 0l170 180`} />
-            ))}
-          </svg>
+          {graphic && headerGraphics.has(graphic) ? (
+            <HeaderGraphic slug={graphic} />
+          ) : (
+            <svg
+              className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
+              width="300"
+              height="180"
+              viewBox="0 0 300 180"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              {Array.from({ length: 18 }, (_, index) => (
+                <path key={index} d={`M${index * 15 - 80} 0l170 180`} />
+              ))}
+            </svg>
+          )}
         </div>
         <Mark large provider={brand} />
         <div className="min-w-0 flex-1">

@@ -1,0 +1,33 @@
+<svg id="zendesk-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#zendesk-m{--ink:#52574e;--paper:#fdfdf9;--a:#d5d9ca;--b:#777d72;--c:#f3f2df}</style>
+<defs>
+<linearGradient id="zendesk-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="zendesk-m-field"><path fill="url(#zendesk-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="zendesk-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="zendesk-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+
+</defs>
+<g mask="url(#zendesk-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#zendesk-m-dots)" stroke="none" opacity=".13"/>
+<g id="zendesk-m-art">
+<path d="M109 79L180 50L242 76V91L171 114L109 93Z" fill="var(--a)"/>
+<path d="M109 79L180 50L242 76L171 104Z" fill="var(--paper)"/>
+<path d="M109 79L171 104V114L109 93Z" fill="url(#zendesk-m-hatch)"/>
+<path d="M129 87L198 59V44L129 71Z" fill="var(--b)"/>
+<path d="M149 96L220 67V51L149 80Z" fill="var(--a)"/>
+<path d="M171 104L242 76V63L219 72L214 81L201 86L196 81L171 91Z" fill="var(--paper)"/>
+<g transform="matrix(1 -.38 0 1 121 54)">
+<path d="M-4-3H61V28H-4Z" fill="var(--a)"/>
+<path d="M0 0H64V11C56 11 56 21 64 21V32H0V21C8 21 8 11 0 11Z" fill="var(--paper)"/>
+<path d="M42 2V31" stroke-dasharray="2 3"/>
+<path d="M12 12H33M12 20H26" stroke-width="2.2"/>
+<path d="M46 15L49 19L55 11" stroke-width="2"/>
+</g>
+<path d="M201 28Q228 28 228 51M221 46L228 53L235 43" stroke-width="2"/>
+</g>
+</g>
+</svg>

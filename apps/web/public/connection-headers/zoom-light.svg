@@ -1,0 +1,34 @@
+<svg id="zoom-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#zoom-m{--ink:#365b87;--paper:#f9fcff;--a:#67aeff;--b:#badcff;--skin:#fff;--c:#4385ec;--d:#e2efff;--e:#77d7f7}</style>
+<defs>
+<linearGradient id="zoom-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="zoom-m-field"><path fill="url(#zoom-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="zoom-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="zoom-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+<g id="zoom-m-person"><rect width="39" height="22" rx="4" fill="currentColor"/><path d="M9 22Q11 14 19 14T30 22Z" fill="var(--skin)"/><circle cx="19" cy="9" r="4.5" fill="var(--skin)"/></g>
+</defs>
+<g mask="url(#zoom-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#zoom-m-dots)" stroke="none" opacity=".13"/>
+<g id="zoom-m-art">
+<g transform="matrix(1 -.32 0 1 123 56)">
+<rect x="-5" y="-4" width="91" height="58" rx="9" fill="var(--c)"/>
+<rect x="-5" y="-4" width="91" height="58" rx="9" fill="url(#zoom-m-hatch)"/>
+<rect width="91" height="58" rx="9" fill="var(--paper)"/>
+<use href="#zoom-m-person" x="5" y="5" color="var(--b)"/>
+<use href="#zoom-m-person" x="47" y="5" color="var(--a)"/>
+<use href="#zoom-m-person" x="5" y="31" color="var(--a)"/>
+<use href="#zoom-m-person" x="47" y="31" color="var(--b)"/>
+</g>
+<g transform="matrix(1 .4 0 1 202 58)">
+<path d="M30 10L45-2V26L30 19Z" fill="var(--b)"/>
+<rect x="4" y="-4" width="32" height="28" rx="7" fill="var(--b)"/>
+<rect width="32" height="28" rx="7" fill="var(--c)"/>
+<circle cx="9" cy="9" r="3" fill="white" stroke="none"/>
+</g>
+</g>
+</g>
+</svg>
