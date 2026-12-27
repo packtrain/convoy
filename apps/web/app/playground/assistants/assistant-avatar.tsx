@@ -1,3 +1,5 @@
+// CI has no next-env.d.ts, and there vite/client types *.webp as a string.
+/// <reference types="next/image-types/global" />
 import professional from "./portraits.webp";
 import { memo } from "react";
 import { cn } from "@/lib/utils";
