@@ -18,9 +18,11 @@ the project UID, without supplementary groups or capabilities.
 
 Bubblewrap provides a private filesystem view, PID and IPC namespaces. Only
 system tools, the installed CLI, the project's workspace, worktrees and private
-HOME are visible. A fresh private `/tmp` and `/proc` exclude other projects'
-temporary files and process environments. Privilege escalation is disabled.
-The root launcher never imports or executes project files as root.
+HOME are visible. `/etc/alternatives` is among the system tools: on Debian and
+Ubuntu, `awk`, `which` and `vi` are links through it. A fresh private `/tmp`
+and `/proc` exclude other projects' temporary files and process environments.
+Privilege escalation is disabled. The root launcher never imports or executes
+project files as root.
 
 The deployment must permit unprivileged user namespaces. Missing prerequisites
 fail closed. Shared network access remains subject to environment-wide policy;

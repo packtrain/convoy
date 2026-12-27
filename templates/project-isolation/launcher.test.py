@@ -284,12 +284,14 @@ class LauncherPolicyTests(unittest.TestCase):
             child.stderr.close()
             os.close(lock)
 
-    def test_browser_system_fonts_are_read_only_and_no_display_socket_is_shared(self):
+    def test_fonts_and_alternatives_are_read_only_and_no_display_socket_is_shared(self):
         entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a")}
         with patch.object(launcher.Path, "exists", return_value=True):
             args = launcher.sandbox_args(self.config, entry)
-        index = args.index("/etc/fonts")
-        self.assertEqual(args[index - 1:index + 2], ["--ro-bind", "/etc/fonts", "/etc/fonts"])
+        # Debian's awk, which and vi are links through /etc/alternatives.
+        for item in ["/etc/fonts", "/etc/alternatives"]:
+            index = args.index(item)
+            self.assertEqual(args[index - 1:index + 2], ["--ro-bind", item, item])
         self.assertNotIn("/tmp/.X11-unix", args)
 
     def test_failed_reuse_is_audited_again_without_flag(self):

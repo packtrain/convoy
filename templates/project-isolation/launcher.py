@@ -382,7 +382,7 @@ def sandbox_args(config, entry):
     for item in ["/usr", "/bin", "/sbin", "/lib", "/lib64"]:
         if Path(item).exists():
             args += ["--ro-bind", item, item]
-    for item in ["/etc/ssl", "/etc/fonts", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/localtime"]:
+    for item in ["/etc/ssl", "/etc/fonts", "/etc/alternatives", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/localtime"]:
         if Path(item).exists():
             args += ["--ro-bind", item, item]
     for suffix in ["passwd", "group"]:
