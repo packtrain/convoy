@@ -81,8 +81,19 @@ have at most 100 team environments. Delete one first."
 
 ## Organization settings → Environments
 
-A section of Organization settings. Until OS-2689 it was shown only with the
-**Team environments** developer setting on; that setting is gone.
+A section of Organization settings, shown only with the **Team environments**
+developer setting on (Profile settings → Developer, off by default). The
+setting stays until the launch review (OS-2930). OS-2689 removed it and OS-3382
+put it back.
+
+The setting hides this section and
+[Project settings → Environments](#connecting-a-project) in one browser. It is
+not access control: the role checks below apply either way, and this section's
+address opens without it. The project section's address shows General instead.
+Members don't need the setting. A connected environment is in their composer
+and runs their threads with it off, and Profile settings → Environments
+doesn't change. Messages that name these pages keep their text, because the
+server can't know what a browser hides.
 
 Owners and admins manage environments (`OrgPermission.ENVIRONMENTS_MANAGE`).
 Any other member sees "Only organization owners and admins can manage
@@ -344,8 +355,11 @@ with no enrollment.
 ## Connecting a project
 
 OS-2685. Project settings → Environments lists the organization's team
-environments that allow this project, by name or as all projects. Each row shows the name, Online or "Last seen …" or
-"Waiting for the machine", and Connect or Connected. Only a role with
+environments that allow this project, by name or as all projects. It is shown
+only with the **Team environments** developer setting on
+([above](#organization-settings--environments)). Each row shows the name,
+Online or "Last seen …" or "Waiting for the machine", and Connect or
+Connected. Only a role with
 `ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
 `listForProject` and `connectProject` refuse anyone else with "Only project
 admins can connect environments." **Add environment** opens the same form as
@@ -1294,9 +1308,8 @@ their uncommitted changes saved in git on the machine, then restored on the
 thread's next message. Slice 4.5 (OS-2921, OS-2922): automatic Guides run as
 the project's service account in its own Space, under per-Automation grants.
 Slice 5 (OS-2688): a member's run pushes as the App's bot. Slice 6 (OS-2689):
-the agent opens a PR as the member, and Environments shows without a
-developer setting. Slice 7 (OS-2690): one machine serves several projects, or
-all of them, each connected on its own, and Settings shows each project's
+the agent opens a PR as the member. Slice 7 (OS-2690): one machine serves
+several projects, or all of them, each connected on its own, and Settings shows each project's
 connection and the machine's organization keys. Slice 8 (OS-2691): an org admin
 edits the allowed projects, and a project is disconnected by its admin, by
 leaving the list, by archive or by delete. The rest follows the list in the

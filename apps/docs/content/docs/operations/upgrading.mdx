@@ -76,9 +76,11 @@ retryable.
 ### 4. Check team environments
 
 Organization admins can add [team environments](/docs/cli/team-environments) as
-soon as you deploy a version that has them. Nothing needs switching on. If your
-deployment is older than `THREAD_CONTEXT_SECRET`, set it once, or agents there
-can't use git with GitHub or call Convoy. The commands are in
+soon as you deploy a version that has them. Each admin first
+[turns on the settings](/docs/cli/team-environments#turn-on-the-settings) in
+their own browser. If your deployment is older than `THREAD_CONTEXT_SECRET`, set
+it once, or agents there can't use git with GitHub or call Convoy. The commands
+are in
 [Server settings](/docs/cli/team-environments#server-settings).
 `self-hosted/start.sh` sets it for you.
 

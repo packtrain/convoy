@@ -10,6 +10,20 @@ computer.
 
 This guide takes you from an empty Linux machine to a working thread.
 
+## Turn on the settings
+
+Team environments are an early feature, so their settings are hidden at first.
+Before you set one up, open **Profile settings → Developer** and turn on **Team
+environments**. **Environments** then appears in Organization settings and
+Project settings.
+
+The switch works for one browser. Turn it on again in each browser you use for
+the setup. Another admin who follows a step in this guide turns it on in theirs.
+
+Members don't need it. Once a project is connected, they see the machine when
+they start a thread. The switch only shows the settings. Your
+[role](#what-you-need) decides what you can change there.
+
 ## Team or personal environment
 
 | | Personal environment | Team environment |
@@ -242,7 +256,8 @@ See [Managed environments](/docs/cli/managed-environments) for the rest.
 ## Add the environment
 
 1. Open **Organization settings → Environments** and choose **Add
-   environment**.
+   environment**. If **Environments** isn't there,
+   [turn on the settings](#turn-on-the-settings).
 2. Enter a name your team will recognize. Members see it when they pick a
    machine.
 3. Under **Project access**, turn on the projects that may use the machine, or
@@ -327,7 +342,8 @@ key wins over the team default. A key added this way needs a reload:
 
 ## Connect a project
 
-A project admin does this in each project:
+A project admin does this in each project, after
+[turning on the settings](#turn-on-the-settings) in their own browser:
 
 1. If agents need code from GitHub, open **Project settings → Integrations →
    GitHub** and connect the repositories first. A workspace clones only the
@@ -534,6 +550,7 @@ Find the message you see. `<name>` and similar stand for your own values.
 
 | Message | What to do |
 | --- | --- |
+| **Environments** is missing from Organization settings or Project settings | Turn on **Team environments** in **Profile settings → Developer**, in the browser you're using. In Project settings you must also be an admin of that project |
 | "Team environments need an isolated machine. …" | Install the [isolation launcher](#3-install-the-isolation-launcher), or use [Docker](#use-docker-instead) with `--env <name>` |
 | "This enrollment command expired. …" or "This enrollment command expired, was already used, or no longer works: …" | Choose **New command** in the environment's menu, and run the new one within an hour |
 | "That is not an enrollment token. …" | Copy the whole command again |
