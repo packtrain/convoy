@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createRef, useImperativeHandle, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -1191,8 +1191,11 @@ describe("ThreadComposer", () => {
     });
 
     test("middle-truncates a long branch so its end stays visible", () => {
-      render(<ThreadComposer {...props} readOnlyWorkspace={{ kind: "worktree", branch: "feat/os-2289-evidence-tab-with-agent-attached" }} />);
-      expect(screen.getByText("-agent-attached")).toBeDefined();
+      const branch = "feat/os-2289-evidence-tab-with-agent-attached";
+      render(<ThreadComposer {...props} readOnlyWorkspace={{ kind: "worktree", branch }} />);
+      // One run of text; MiddleTruncate's own test cuts it.
+      const chip = screen.getByRole("button", { name: `Copy branch name ${branch}` });
+      expect(within(chip).getByText(branch).parentElement?.className).toContain("overflow-hidden");
     });
 
     test("uses the canonical branch instead of stale worktree path metadata", () => {
