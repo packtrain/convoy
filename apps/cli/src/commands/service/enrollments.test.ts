@@ -7,6 +7,7 @@ import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, managedTarget, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
 import { desktopProfileKey, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 import { projectIdentity } from "../project/validators.js";
+import type { FailedWorker } from "./validators.js";
 
 const homes: string[] = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
@@ -422,6 +423,56 @@ it("a setup whose failure could not be reported runs again at the next sync (CR 
   watcher.sync([{ url: URL_A, apiKey: "key-a" }]);
   await watcher.idle();
   expect(run).toHaveBeenCalledTimes(2);
+});
+
+// Closest: the test above. Its run fails by itself; here the run registers and the worker gives up later (OS-3361).
+it("a registered setup whose worker gave up is reported, and Retry runs it again (OS-3361)", async () => {
+  const { listeners, subscribe } = fakeSubscriptions();
+  const alice = { kind: "member" as const, userId: "alice" }, bob = { kind: "member" as const, userId: "bob" };
+  const worker = (executionIdentity: typeof alice | undefined, convexUrl = URL_A) => ({
+    entry: { key: "os-1", identity: "i", config: { convexUrl, apiKey: "k", projectId: "p1", executionIdentity } }, reason: "sandbox-failed" }) as unknown as FailedWorker;
+  const team = (id: string) => ({ _id: id, projectId: "p1", profileKey: "os-1", source: "clone", executionIdentity: alice }) as unknown as PendingSetup;
+  const run = vi.fn(async () => true);
+  const report = vi.fn(async (..._args: unknown[]) => {});
+  const watcher = new SetupRequestWatcher(run, subscribe, () => {}, report);
+  let failed: FailedWorker[] = [];
+  watcher.failedWorkers = () => failed;
+  const enrollments = [{ url: URL_A, apiKey: "key-t", scope: "team" as const }];
+  watcher.sync(enrollments);
+  const update = (requests: PendingSetup[]) => { listeners.get("key-t")!.onUpdate(requests); return watcher.idle(); };
+  await update([team("r1")]);
+
+  // Another member's, another backend's and a personal worker are not this workspace's.
+  failed = [worker(bob), worker(alice, URL_B), worker(undefined)];
+  await watcher.reportFailed();
+  expect(report).not.toHaveBeenCalled();
+
+  // A report that fails is sent again at the next heartbeat round, without setting the workspace up again.
+  failed = [worker(alice)];
+  report.mockRejectedValueOnce(new Error("offline"));
+  await watcher.reportFailed();
+  watcher.sync(enrollments);
+  await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1",
+    "The workspace couldn't start. The Linux sandbox did not start. Retry, or ask an organization admin to run convoy project check os-1 on the machine.", true);
+  expect(run).toHaveBeenCalledTimes(1);
+
+  await update([]);
+  failed = [];
+  await update([team("r1")]);
+  expect(run).toHaveBeenCalledTimes(2);
+  await watcher.reportFailed();
+  expect(report).toHaveBeenCalledTimes(2);
+
+  // Ready or canceled: its request is gone, so a later crash reports nothing.
+  await update([]);
+  failed = [worker(alice)];
+  await watcher.reportFailed();
+  expect(report).toHaveBeenCalledTimes(2);
+
+  // A worker that could not even launch gave up before the setup finished.
+  await update([team("r2")]);
+  await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r2", expect.stringContaining("couldn't start"), true));
 });
 
 it("a failed setup is reported with its message; a source this CLI does not know fails without touching the disk (CR #8)", async () => {

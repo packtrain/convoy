@@ -731,7 +731,7 @@ describe("team environments slice 2: connect once, a private workspace per membe
     await expect(viewer.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).rejects.toThrow();
   });
 
-  test("the machine's pending list and its key mint drop a member who lost CLI_THREAD; failing or canceling a setup revokes its key", async () => {
+  test("the machine's pending list and its key mint drop a member who lost CLI_THREAD; failing or canceling a setup revokes its key, unless its workspace may still start", async () => {
     const ctx = createTestContext();
     const { t, project, environmentId, machineKey, bob } = await connectedTeamEnvironment(ctx);
     const requestId = await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
@@ -741,6 +741,19 @@ describe("team environments slice 2: connect once, a private workspace per membe
     expect((await bob.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toMatchObject({ status: "failed", error: "boom" });
     expect(await bob.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id })).toBe(requestId);
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey: machineKey })).toEqual([expect.objectContaining({ _id: requestId })]);
+
+    // A workspace that registered on the machine but couldn't start keeps its key, so it is ready if it starts late (OS-3361).
+    const carol = await ctx.setupUser();
+    await ctx.orgMember(project.organizationId, carol.user._id, "member");
+    await ctx.projectMember(project._id, carol.user._id, "member");
+    const crashed = await carol.asUser.mutation(api.cli.setupRequests.createTeam, { environmentId, projectId: project._id });
+    const late = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: crashed });
+    await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: crashed, error: "couldn't start", registered: true });
+    expect((await carol.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0].request).toMatchObject({ status: "failed", error: "couldn't start" });
+    await t.mutation(internal.cli.sessions.register, {
+      instanceId: "late", userId: carol.user._id, apiKeyId: await keyIdOf(t, late.key), projectId: project._id, profileKey: spaceKey(carol.user._id), paths: [{ path: "/p" }],
+    });
+    expect((await carol.asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments).toEqual([]);
 
     // A key minted before Cancel is gone with the request, so a late worker can't register on it (CR round 1 #5).
     const canceled = await t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId });

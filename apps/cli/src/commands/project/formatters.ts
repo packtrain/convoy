@@ -1,4 +1,5 @@
 import { TESTED_OPENCODE_PACKAGE } from "../../agent/runtimes/opencode/server.js";
+import type { ConnectFailureReason } from "../../lib/connect-events.js";
 import type { DiscoveredRepo } from "../../lib/git/index.js";
 import { LOGIN_COMMANDS, loginRuntimeLabels, loginRuntimeSchema, type LauncherCheck, type LoginRuntime, type ProjectCheck, type SharedCheck } from "./validators.js";
 
@@ -75,6 +76,22 @@ export function failureWarning(event: { reason: unknown; holder?: unknown; runti
     case "auth-rejected": return `${guidance.authRejected(profile)} Then run ${reload}`;
     case "backend-unreachable": return `${guidance.unreachable()} Then run ${reload}`;
   }
+}
+
+const START_FAILURES: Record<ConnectFailureReason, string> = {
+  "runtime-missing": "No agent it can run is installed on the machine.",
+  "project-active": "Another process on the machine is using it.",
+  "sandbox-failed": "The Linux sandbox did not start.",
+  "out-of-memory": "Its worker ran out of memory.",
+  "auth-rejected": "Convoy rejected its key.",
+  "backend-unreachable": "The machine could not reach Convoy.",
+};
+export const isConnectFailureReason = (reason: unknown): reason is ConnectFailureReason => typeof reason === "string" && Object.hasOwn(START_FAILURES, reason);
+/** What the web shows when a set-up workspace's worker gives up: fixed text per reason, never worker output. */
+export function startFailure(reason: ConnectFailureReason | undefined, setup: "user" | "team" | "managed", profile: string): string {
+  const check = `convoy project check ${profile} on the machine.`;
+  const next = { user: `Retry, or run ${check}`, team: `Retry, or ask an organization admin to run ${check}`, managed: "Retry once that is fixed." }[setup];
+  return `The workspace couldn't start. ${reason ? START_FAILURES[reason] : "Its worker stopped before it connected to Convoy."} ${next}`;
 }
 
 /** Warning kept while online: a runtime the project ignores or one not logged in. */

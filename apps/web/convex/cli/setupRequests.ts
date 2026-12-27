@@ -381,17 +381,21 @@ export const listPendingByKey = query({
   },
 });
 
-/** The service could not set the project up. Success needs no call: the profile's register deletes the request. */
+/**
+ * The service could not set the project up, or `registered` it but its worker can't stay up: then a Space's key stays, so
+ * a late start still registers. Success needs no call: the profile's register deletes the request.
+ */
 export const failByKey = mutation({
-  args: { apiKey: v.string(), requestId: v.id("setupRequests"), error: v.string() },
+  args: { apiKey: v.string(), requestId: v.id("setupRequests"), error: v.string(), registered: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     const request = await getSetupRequestById(ctx, args.requestId);
     if (!environment || !request || request.environmentId !== environment._id || request.status !== "pending") return null;
-    if (request.workerKeyId) await deleteApiKey(ctx, request.workerKeyId);
+    const revoked = args.registered ? undefined : request.workerKeyId;
+    if (revoked) await deleteApiKey(ctx, revoked);
     const error = args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed";
-    await patchSetupRequest(ctx, request._id, { status: "failed", error, workerKeyId: undefined });
+    await patchSetupRequest(ctx, request._id, { status: "failed", error, ...(revoked && { workerKeyId: undefined }) });
     // Project runs that waited for this Space are skipped, saying why (docs/specs/automations.md#run-as-project).
     if (request.executionKind === "project") await ctx.scheduler.runAfter(0, internal.automations.runs.skipQueued, { projectId: request.projectId, error, before: Date.now() });
     return null;

@@ -256,6 +256,30 @@ same mutation. A request runs once per service
 process unless it failed, so a restarted service runs a still-pending request
 again, and `project add` reuses the registration it already saved.
 
+#### A worker that can't start
+
+OS-3361. `project add` can succeed and the worker still never register. When
+the service gives up on a worker ([retry limit](cli-service.md)), it reports each pending
+request that worker was set up for with `failByKey`, so the web shows the
+error and Retry. One crash that a retry recovers from reports nothing, and
+neither does a worker that already registered. A report that doesn't reach the
+backend is sent again at the next heartbeat round. This holds for personal,
+Desktop and team environments.
+
+The error is fixed text, chosen by the worker's [failure
+reason](cli-service.md#worker-failure-reasons), never its output: "The
+workspace couldn't start. The Linux sandbox did not start. Retry, or run convoy
+project check `<key>` on the machine." With no known reason the middle sentence
+is "Its worker stopped before it connected to Convoy." On a team environment the
+last one says to ask an organization admin to run the check. A computer
+connected by Convoy Desktop may have no `convoy` command, so there it reads
+"Retry once that is fixed."
+
+Retry runs the request again, which starts the failed worker again. If the
+worker comes up after the report, its register deletes the failed request and
+the workspace is ready. An older CLI never reports this, so its request stays
+pending until the user cancels it.
+
 The service runs `project add` in the environment's mode. In isolated mode the
 folder is `<key>` under the launcher's workspace root, which must be absent, and
 the launcher prepares it off the service's event loop. The service mints the project's worker key from the environment

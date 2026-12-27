@@ -13,10 +13,10 @@ import { authResultSchema, descriptorEntryNames } from "../../lib/config/credent
 import { launchAuth } from "../../lib/config/credentials/resolution.js";
 import { spawnProjectLauncher, spawnSharedWorker } from "../project/launcher.js";
 import { ServiceLogs } from "./logs.js";
-import { failureWarning, runtimeNotice } from "../project/formatters.js";
-import { loginRuntimeSchema } from "../project/validators.js";
+import { failureWarning, isConnectFailureReason, runtimeNotice } from "../project/formatters.js";
+import { loginRuntimeSchema, registrationIdentity } from "../project/validators.js";
 import { memoryMessage } from "../../lib/connect-events.js";
-import { memoryPressureSchema, FRAME_LIMIT, runtimeLoginsSchema, runtimeVersionsSchema, statusSchema, toServiceInspection, type WorkerState, type ServiceProfile, type ServiceManagement, type ServiceRequest } from "./validators.js";
+import { memoryPressureSchema, FRAME_LIMIT, runtimeLoginsSchema, runtimeVersionsSchema, statusSchema, toServiceInspection, type WorkerState, type FailedWorker, type ServiceProfile, type ServiceManagement, type ServiceRequest } from "./validators.js";
 
 type Snapshot = ServiceProfile[];
 const RUNTIMES: readonly string[] = loginRuntimeSchema.options;
@@ -31,7 +31,7 @@ export async function runService(
   management?: ServiceManagement,
 ) {
   const logs = new ServiceLogs(paths.directory);
-  type Worker = { drainReady?: boolean; entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string;
+  type Worker = { drainReady?: boolean; entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string; reason?: FailedWorker["reason"];
     /** Convoy rejected its key; `renewAfter` backs off a failed renewal. */
     rejected?: boolean; renewing?: boolean; renewAfter?: number };
   const workers = new Map<string, Worker>();
@@ -78,11 +78,11 @@ export async function runService(
     if (stopping || update || worker.disabled) return;
     const state = worker.state;
     state.attempts++;
-    delete state.exitCode; delete state.warning; delete worker.notice;
+    delete state.exitCode; delete state.warning; delete worker.notice; delete worker.reason;
     state.status = "connecting";
     logs.add(state.profile, "connecting");
     let child: ChildProcess;
-    try { child = launch(worker.entry); } catch { state.status = "failed"; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); return; }
+    try { child = launch(worker.entry); } catch { state.status = "failed"; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); management?.workerFailed?.(); return; }
     delete state.cliVersion;
     worker.drainReady = worker.entry.config.mode === "shared";
     worker.child = child;
@@ -129,6 +129,7 @@ export async function runService(
               const failure = event.status === "failed" ? failureWarning({ reason: event.reason, holder: event.holder,
                 runtimes: known(event.runtimes), untrusted: known(event.untrusted) }, state.profile) : undefined;
               if (failure) warn(state, failure);
+              if (event.status === "failed") worker.reason = isConnectFailureReason(event.reason) ? event.reason : undefined;
               if (event.status === "failed" && event.reason === "out-of-memory") outOfMemory = true;
               if (event.status === "failed" && event.reason === "auth-rejected") { worker.rejected = true; renewRejected(); }
             } else if (event.v === 1 && event.event === "memory") {
@@ -183,6 +184,7 @@ export async function runService(
       } else if (!stopping && !worker.disabled && code !== 0) {
         logs.add(state.profile, "check project list, runtime acceptance and credentials; stop service then use connect --profile for diagnostics");
         if (!state.warning || state.warning === worker.notice) warn(state, `Connection failed after retries. Run project check ${state.profile}, or run connect --profile ${state.profile} with the service stopped for details.`, false);
+        management?.workerFailed?.();
       }
     };
     child.once("error", () => exited(1));
@@ -309,7 +311,8 @@ export async function runService(
     if (request.op === "project.add") {
       if (!request.registration || !management.register) throw new Error("Missing registration.");
       await management.register(request.registration);
-      try { return { registered: true, applied: await reconcile() }; }
+      const identity = registrationIdentity(request.registration.profile);
+      try { return { registered: true, applied: await reconcile(worker => worker.state.identity === identity) }; }
       catch { return { registered: true, applied: false }; }
     }
     if (request.op === "project.remove") {
@@ -422,7 +425,10 @@ export async function runService(
     void done.then(() => { if (poll) clearInterval(poll); });
     // How the load sampler finds shared workers: by their processes.
     const running = () => [...workers.values()].flatMap(({ entry, child }) => child ? [{ entry, pid: child.pid }] : []);
-    return { done, running, update: () => update, stop: async () => { await stop(); finish?.(); }, close: async () => {
+    // One about to restart, on a new key, new settings or a CLI update, has not given up.
+    const failed = (): FailedWorker[] => stopping || update ? [] : [...workers.values()]
+      .filter(({ state, child, renewing }) => state.status === "failed" && !child && !state.pending && !renewing).map(({ entry, reason }) => ({ entry, reason }));
+    return { done, running, failed, update: () => update, stop: async () => { await stop(); finish?.(); }, close: async () => {
       if (poll) clearInterval(poll);
       let failure: unknown;
       try { await stop(false); } catch (error) { failure = error; }

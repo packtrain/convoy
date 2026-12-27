@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { ANTIGRAVITY_BUILD, guidance, installCommand, projectChecks, repoLines, runtimeInstall, sharedProjectChecks } from "./formatters.js";
+import { ANTIGRAVITY_BUILD, guidance, installCommand, projectChecks, repoLines, runtimeInstall, sharedProjectChecks, startFailure } from "./formatters.js";
 import type { LauncherCheck } from "./validators.js";
 
 const facts = (patch: Partial<LauncherCheck> = {}): LauncherCheck => ({ sandbox: null, holder: null, runtimes: {
@@ -130,6 +130,14 @@ it("checks Antigravity in an isolated project with its project login (OS-2475)",
     { id: "antigravity-installed", status: "pass", label: "Antigravity installed root-owned" },
     { id: "antigravity-home", status: "pass", label: "Antigravity config folder" },
     { id: "antigravity-login", status: "fail", label: "Antigravity logged in", fix: "Run project login a --runtime antigravity." }]);
+});
+
+// Closest: "gives each failure its fix", which covers `project check`; this text is for the web (OS-3361).
+it("tells the web why a set-up workspace couldn't start, with who can look into it (OS-3361)", () => {
+  expect(startFailure("out-of-memory", "team", "os-1")).toBe("The workspace couldn't start. Its worker ran out of memory. Retry, or ask an organization admin to run convoy project check os-1 on the machine.");
+  expect(startFailure(undefined, "user", "os")).toBe("The workspace couldn't start. Its worker stopped before it connected to Convoy. Retry, or run convoy project check os on the machine.");
+  // A computer Convoy Desktop connected may have no convoy command.
+  expect(startFailure("runtime-missing", "managed", "desktop-1")).toBe("The workspace couldn't start. No agent it can run is installed on the machine. Retry once that is fixed.");
 });
 
 describe("repoLines (OS-2521)", () => {

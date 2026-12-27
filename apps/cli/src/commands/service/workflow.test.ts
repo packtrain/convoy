@@ -291,6 +291,9 @@ it.each([
   const state = (await serviceRequest(p.socket, { op: "status" })).profiles?.[0];
   expect(state?.warning).toMatch(warning);
   expect(state?.warning).not.toContain("secret-token");
+  // The status fails on the worker's own report; the service gives up once it exits.
+  await until(async () => service.failed().length > 0);
+  expect(service.failed()[0].reason).toBe(event.reason);
   await serviceRequest(p.socket, { op: "stop" });
 });
 
@@ -303,6 +306,7 @@ it("restarts a worker the kernel ended for memory, though its exit code is not a
     console.log(JSON.stringify({v:1,event:'status',status:'failed',reason:'out-of-memory'})); process.exit(137);`]), 10); services.push(service);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
   expect(starts).toBe(2);
+  expect(service.failed()).toEqual([]);
   expect(JSON.stringify(await serviceRequest(p.socket, { op: "logs" }))).toContain("This project's worker ran out of memory. All projects on this machine share one memory limit for agents. If it stays stopped, run service reload --profile a.");
   await serviceRequest(p.socket, { op: "stop" });
 });
@@ -393,9 +397,17 @@ it.skipIf(process.platform === "win32")("names the runtime's own login for a sha
   await serviceRequest(p.socket, { op: "stop" });
 });
 
-it("warns after the last retry", async () => {
-  const p = paths(); const { config, environment } = snapshot();
-  const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", "process.exit(1)"]), 5); services.push(service);
+it("warns after the last retry, and only then names the worker as failed (OS-3361)", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const desired = serviceSnapshot(config, environment);
+  let launches = 0;
+  const failedAt: number[] = [];
+  const service = await runService(p, desired, () => { launches++; return spawn(process.execPath, ["-e", `
+    console.log(JSON.stringify({v:1,event:'status',status:'failed',reason:${launches} < 4 ? 'sandbox-failed' : 'secret-token'})); process.exit(1);`]); }, 5, undefined,
+  { snapshot: () => desired, workerFailed: () => failedAt.push(launches) }); services.push(service);
+  await until(async () => failedAt.length > 0);
+  // Not after an attempt it retries, and an unknown reason, like an earlier attempt's, is left out.
+  expect(failedAt).toEqual([4]);
+  expect(service.failed()).toEqual([{ entry: desired[0], reason: undefined }]);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "failed");
   expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].warning).toMatch(/^Connection failed after retries\./);
   await serviceRequest(p.socket, { op: "stop" });
@@ -838,6 +850,22 @@ it("restarts a failed registration explicitly without restarting healthy sibling
   expect(launches).toBe(2);
 });
 
+// Closest: the test above. It restarts by reload; a web Retry adds the project again (OS-3361).
+it("adding a project again starts its failed worker, and leaves a live one running (OS-3361)", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const a = serviceSnapshot(config, environment)[0];
+  let launches = 0;
+  const service = await runService(p, [a], () => spawn(process.execPath, ["-e", ++launches === 1 ? "process.exit(2)"
+    : "console.log(JSON.stringify({v:1,event:'status',status:'online'}));process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]), 1000, 35000,
+  { snapshot: () => [a], register: () => {} }); services.push(service);
+  const status = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status;
+  await until(async () => await status() === "failed");
+  const registration = { key: "a", profile: config.profiles.a };
+  await serviceRequest(p.socket, { op: "project.add", registration });
+  await until(async () => await status() === "online");
+  await serviceRequest(p.socket, { op: "project.add", registration });
+  expect(launches).toBe(2);
+});
+
 it("pauses one project for private runtime login without polling restarting it", async () => {
   const p = paths(); const { config, environment } = snapshot(); const a = serviceSnapshot(config, environment)[0];
   let launches = 0;
@@ -951,6 +979,7 @@ it("reports launch failures without blaming credentials or disclosing raw except
  const service=await runService(p,serviceSnapshot(config,environment),()=>{throw new Error("private-launch-detail");},100,100);
  services.push(service);
  expect((await serviceRequest(p.socket,{op:"status"})).profiles![0].status).toBe("failed");
+ expect(service.failed()).toHaveLength(1);
  const output=JSON.stringify(await serviceRequest(p.socket,{op:"logs",after:0}));
  expect(output).toContain("Project launch failed");
  expect(output).not.toContain("credential revisions");

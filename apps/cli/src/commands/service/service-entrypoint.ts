@@ -54,6 +54,7 @@ async function main() {
     snapshot = shared();
     management = { mode: "shared", snapshot: shared,
       enrollments: () => monitor.status(),
+      workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
@@ -76,6 +77,7 @@ async function main() {
         return isolated(await inspectProjectEnvironmentAsync(), isWithheld);
       },
       enrollments: () => monitor.status(),
+      workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => Boolean(readConfig().profiles[entry.key]?.project_isolation?.environment_key_id) && monitor.revoked(entry.config.convexUrl),
       renew: (entry) => renewWorkerKey(entry, url => monitor.current(url)),
       credentials: async (request, accounted) => mutateCredentials(request, await inspectProjectEnvironmentAsync(), undefined, accounted),
@@ -83,6 +85,7 @@ async function main() {
     };
   }
   const service = await runService(paths, snapshot, undefined, undefined, undefined, management);
+  setups.failedWorkers = service.failed;
   const sampler = new LoadSampler({ folder, shared: () => registered, workers: () => accounts ?? service.running().map(({ entry: { config }, pid }) => ({ url: config.convexUrl, projectId: config.projectId, pid })) });
   monitor.sampleLoad = () => sampler.sample();
   monitor.start();

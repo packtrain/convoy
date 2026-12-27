@@ -129,6 +129,9 @@ live connections report pending and remain running until explicit interruption.
 Use service reload --profile <key> --interrupt to replace that connection or apply
 its removal. The same command retries a kicked registration explicitly. A failed
 one has nothing to interrupt, so `--profile` alone retries it (CLI 0.266.0).
+Adding the project again also starts its failed worker (CLI 0.278.0), which is
+how Retry on the web does it ([a worker that can't
+start](cli-user-environments.md#a-worker-that-cant-start)).
 Unchanged siblings continue. Exited connections and additions reconcile without
 interruption; obsolete retries are cancelled. Retained live identities count
 against the 128-worker limit, so replacement additions may wait for removal.

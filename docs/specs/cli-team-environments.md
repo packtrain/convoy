@@ -480,8 +480,12 @@ pending request whose `workerKeyId` is this key and whose profile key matches;
 it also needs `CLI_THREAD` and a connected project. Any other key is refused
 a profile on a team environment, and a team worker key a profile on another
 machine: "This profile key belongs to a workspace on another environment. Use
-another profile key." Cancel, Discard and a reported failure delete the
-request's worker key, so a late worker can't register on it.
+another profile key." Cancel, Discard and a setup that failed before it
+registered on the machine delete the request's worker key, so a late worker
+can't register on it. A setup whose worker [can't
+start](cli-user-environments.md#a-worker-that-cant-start) fails too, but keeps
+its key until Retry replaces it: a worker that comes up late registers and the
+Space is ready.
 
 ### The worker key
 
@@ -1126,8 +1130,6 @@ Guide submit checks the turn before its GitHub read and not again when it
 writes; a project run's checks again at the write. The
 worker key is in the worker's memory under the Space's UID; a host that lets
 a process read a parent's memory (no Yama `ptrace_scope`) exposes it.
-A worker that fails after `project add` and before it registers leaves the
-request pending, as on a user environment; Cancel and Use again start over.
 A machine on an older CLI reads a project request as naming no member and
 fails it with "This request names no workspace member"; the project's Space
 needs CLI 0.262.3 on the machine.
