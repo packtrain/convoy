@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { downloadFile } from "@/lib/tasks/files";
 import { ImageAnnotator } from "./image-annotator";
 
@@ -84,6 +84,9 @@ test("the viewer opens with its tools ready; tool keys never reach the page's ow
   onClose.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onClose).toHaveBeenCalledOnce();
+  onClose.mockClear();
+  history.back();
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
 });
 
 // Its own test: the X test above has no marks and no pointer stubs to edit one.
@@ -112,6 +115,13 @@ test("Save stays dimmed until the marks change; closing with unsaved marks asks 
   expect(await screen.findByText("Discard changes?")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
   expect(screen.queryByText("Discard changes?")).toBeNull();
+  expect(onClose).not.toHaveBeenCalled();
+
+  history.back();
+  expect(await screen.findByText("Discard changes?")).toBeTruthy();
+  expect(onClose).not.toHaveBeenCalled();
+  history.back();
+  await waitFor(() => expect(screen.queryByText("Discard changes?")).toBeNull());
   expect(onClose).not.toHaveBeenCalled();
 
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });

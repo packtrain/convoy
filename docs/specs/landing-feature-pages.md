@@ -1124,7 +1124,7 @@ page and the homepage preview still draw the older card.
    above NS-142's task checks (1 failed, 3 passed, 1 not run) with Fix. The
    first caption is the practice: put the ref in the branch.
 3. **Pull request list** (`wide` split): "See every pull request in the
-   project". A 520px frame: the reader's left pane (`pull-request-browser.tsx`)
+   project". A 540px frame: the reader's left pane (`pull-request-browser.tsx`)
    in its card layout, Open with five rows (Stack badges, a conflict mark),
    Drafts and Closed folded, beside the top of #128's Overview down to its Pull
    request checks card. The filter menu stays closed: open under its button, as
@@ -1221,7 +1221,7 @@ their Board columns, the docs and neighbour links, and no sideways scroll at
 390px. `project-organization-preview.test.mjs` checks
 section grouping and the Board columns per grouping.
 
-For Agent threads it checks one `h1`, fourteen decorative mocks, the eight
+For Agent threads it checks one `h1`, seventeen decorative mocks, the nine
 section titles in order, no tab list, the CLI logo wall under the Runtimes body
 (static, decorative, filling the copy column at 1440 with even rows, and
 compact above the picker at 390),

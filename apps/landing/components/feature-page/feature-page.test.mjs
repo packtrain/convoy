@@ -136,7 +136,7 @@ test('Plans and artifacts page: artifacts, then adding them, commenting, sending
   } finally { await browser.close(); }
 });
 
-test('Agent threads page: overview, the CLIs, three steps, steering, usage limits, fork and handoff, sharing and the CLI', async () => {
+test('Agent threads page: overview, the CLIs, three steps, steering, annotations, usage limits, fork and handoff, sharing and the CLI', async () => {
   const browser = await launchChromium();
   const errors = [];
   try {
@@ -146,10 +146,10 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
     await page.goto('https://convoy.localhost/features/agent-threads');
     assert.equal(await page.getByRole('heading', { level: 1 }).innerText(), 'Run Claude Code, Codex and others from your browser');
     assert.equal(await page.locator('main img').count(), 0, 'mocks are drawn in code');
-    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 14, 'the hero phone, three stages and ten caption cells');
+    assert.equal(await page.locator('main [aria-hidden="true"][inert]').count(), 17, 'the hero phone, four stages and twelve caption cells');
     const sections = page.locator('main section:not(section section)');
     const titles = await sections.evaluateAll(all => all.map(section => section.querySelector('h2').innerText.replace(/\s+/g, ' ')));
-    assert.deepEqual(titles.slice(0, 8), ['See every command and every diff', 'Pick the right agent for each job', 'Start a thread in three steps', 'Steer the agent while it works', 'Keep threads moving while you\'re away', 'Try another approach without starting over', 'Let your team watch the run live', 'Start threads from any shell']);
+    assert.deepEqual(titles.slice(0, 9), ['See every command and every diff', 'Pick the right agent for each job', 'Start a thread in three steps', 'Steer the agent while it works', 'Mark up the agent\'s screenshot', 'Keep threads moving while you\'re away', 'Try another approach without starting over', 'Let your team watch the run live', 'Start threads from any shell']);
 
     assert.equal(await page.getByRole('tablist').count(), 0, 'one picker, no runtime tabs');
     const runtimes = sections.nth(1);
@@ -194,13 +194,13 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
     const gap = await steer.locator('[data-fit]').evaluate(mock => { const frame = mock.parentElement; return frame.parentElement.getBoundingClientRect().bottom - frame.getBoundingClientRect().bottom; });
     assert.ok(gap <= 64, `the steering stage ends under its composer (${gap}px)`);
 
-    const away = sections.nth(4);
+    const away = sections.nth(5);
     for (const text of ['Usage limit', 'Continue where you stopped.']) assert.equal(await away.getByText(text, { exact: true }).count(), 1, `the queue shows ${text}`);
     assert.equal(await away.getByText('Send now', { exact: true }).count(), 2, 'a usage-limit row and an agent-scheduled row');
     const awayGap = await away.locator('xpath=./div/div[2]').evaluate(column => column.getBoundingClientRect().right - column.firstElementChild.getBoundingClientRect().right);
     assert.ok(awayGap <= 32, `the queue mock fills its column (${awayGap}px to spare)`);
 
-    const fork = sections.nth(5);
+    const fork = sections.nth(6);
     assert.deepEqual(await fork.locator('[data-focused]').allInnerTexts(), ['Handoff from here', 'In a new thread'], 'the left cell opens the Handoff submenu');
     assert.equal(await fork.getByText('Forked from Implement retries', { exact: true }).count(), 1, 'the right cell is the forked thread, under its divider');
     assert.deepEqual(await fork.locator('h3').allInnerTexts(), ['Plan in Claude Code, build in Codex', 'Fork with the memory intact', 'Put the other attempt away'], 'each caption sits under its mock');
@@ -214,12 +214,12 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
     assert.deepEqual(await overflow(), [], 'each mock and caption stays in its column');
     assert.equal(await fork.getByRole('link', { name: 'Multi-agent work' }).getAttribute('href'), '/features/multi-agent-work');
 
-    const share = sections.nth(6);
+    const share = sections.nth(7);
     assert.equal(await share.getByText('Read-only', { exact: true }).count(), 1, 'the teammate reads Read-only');
     assert.equal(await share.getByText('Share with project team', { exact: true }).count(), 1, 'the owner shares from the thread menu');
     for (const tab of await share.locator('[data-group-tab]').all()) assert.ok((await tab.boundingBox()).height <= 56, 'a group tab is one line');
 
-    for (const command of ['create', 'send', 'messages', 'attach-task', 'unschedule', 'unwatch-pr']) assert.equal(await sections.nth(7).getByText(command, { exact: true }).count(), 1, `the CLI lists ${command}`);
+    for (const command of ['create', 'send', 'messages', 'attach-task', 'unschedule', 'unwatch-pr']) assert.equal(await sections.nth(8).getByText(command, { exact: true }).count(), 1, `the CLI lists ${command}`);
     assert.equal(await page.getByText('Run command').count(), 0, 'a shell call is titled by its command');
     assert.ok(await sections.nth(0).getByText('pnpm typecheck', { exact: true }).count() > 0, 'the stage shows the commands the reply ran');
     assert.ok(await sections.nth(0).getByText('retry-backoff', { exact: true }).count() > 0, 'the thread runs in the worktree step 2 created');
@@ -244,7 +244,7 @@ test('Agent threads page: overview, the CLIs, three steps, steering, usage limit
       const box = await item.boundingBox();
       assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `the phone picker keeps ${name} in frame`);
     }
-    assert.equal(await sections.nth(7).getByText('Delete a scheduled message before it is sent').isVisible(), false, 'a phone lists command names only');
+    assert.equal(await sections.nth(8).getByText('Delete a scheduled message before it is sent').isVisible(), false, 'a phone lists command names only');
     assert.ok(await doneInFrame(), 'a phone keeps the Done menu in frame');
     assert.deepEqual(errors, []);
   } finally { await browser.close(); }

@@ -639,8 +639,14 @@ Environments are a section of the user settings dialog, between CLI profiles
 and API keys. Environments belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
-Each row shows name, mode, online or last seen, its [load](cli-environment-load.md),
-how many projects are set up,
+Each row shows the last five characters of its environment ID beside the name,
+matching the working-directory picker. Expand it for the full ID and local
+registration time. Delete repeats the full ID and includes `--id` in the
+unenroll command so the CLI refuses a different enrollment at the same URL.
+This uses the existing CLI flag and needs no new command.
+
+Each row also shows mode, online or last seen, its
+[load](cli-environment-load.md), how many projects are set up,
 and how many setups failed, in red. The hostname shows only when it differs from
 the name. The mode badge explains the mode on hover. Rename, Worktree cleanup and Delete are in the row menu. Worktree cleanup is off on a user's own environment until they turn it on ([automatic cleanup](cli-worktrees.md#automatic-cleanup)); a row whose worktrees were too large to clean up says how many and how large. Add environment, above the
 list or in the empty state, opens a dialog with

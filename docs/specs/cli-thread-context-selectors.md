@@ -192,9 +192,8 @@ new-thread composer, no agent selector on follow-ups).
 
 ## Base-Ref Selection
 
-- Wide composers: the split environment + branch selectors in the context
-  bar. Compact composers: the combined single-dropdown selector inline in
-  the selector row. Both edit the same `BaseRefSelection` value; the
+- Every composer: the split environment + branch selectors in the context
+  bar. Both edit the same `BaseRefSelection` value; the
   `baseRef`/`onBaseRefChange` props travel through `selectorsProps`.
 - Shown only in new-thread composers (surfaces that pass `onBaseRefChange`)
   and only when the selected path has a `gitRemoteUrl`.

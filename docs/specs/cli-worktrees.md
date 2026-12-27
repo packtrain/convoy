@@ -777,10 +777,6 @@ context bar **above** the input, right after the working-directory selector.
     selection in place, and "＋ Create new branch…" opening the named-branch
     dialog (which preserves the picked `baseRef`). Trigger label: the
     explicit branch name, else `From <base>`, else "Default branch".
-The former **compact combined single-dropdown selector** (`BaseRefSelector`,
-icon-only trigger, two in-place pages) was retired with the single composer
-layout on 2026-07-24 — no composer renders it anymore (the component and its
-tests still exist pending removal).
 
 When the selected path has no detected `gitRemoteUrl`, the composer shows a
 static "Work locally" summary in the context bar instead of the selectors. The

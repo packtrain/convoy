@@ -3,7 +3,7 @@
 import { isWorktreeParent } from "@/convex/lib/contracts/validators";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Check, ChevronDown, ChevronLeft, Cloud, FolderGit2, GitBranch, Home, Laptop, Plus, Trash2 } from "lucide-react";
+import { Check, ChevronDown, Cloud, FolderGit2, GitBranch, Laptop, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -46,7 +46,7 @@ import {
 import type { BaseRefPathEntry, BaseRefSelection } from "@/lib/threads/base-ref-selection";
 import { getErrorMessage } from "@/lib/errors";
 
-interface BaseRefSelectorProps {
+export interface WorkspaceSelectorsProps {
   profileId: string;
   pathId: string;
   paths: BaseRefPathEntry[];
@@ -54,9 +54,8 @@ interface BaseRefSelectorProps {
   value: BaseRefSelection | undefined;
   onChange: (value: BaseRefSelection | undefined) => void;
   disabled?: boolean;
-  compact?: boolean;
-  /** Icon-only trigger (compact composers render it inside the selector row). */
-  iconOnly?: boolean;
+  /** A team Space: every thread starts in a new worktree from origin, so there is no "Work locally" (cli-team-environments.md). */
+  worktreeOnly?: boolean;
 }
 
 /**
@@ -150,7 +149,7 @@ function useBaseRefScan({
   return { refs, refsLoading, currentBranch };
 }
 
-/** Two-step-confirm worktree removal rows (shared by both selector layouts). */
+/** Two-step-confirm worktree removal rows. */
 function useWorktreeRemoval({
   profileId,
   value,
@@ -259,261 +258,6 @@ function WorktreeRemoveButton({
   );
 }
 
-/**
- * Where the thread runs, relative to the selected working directory: the
- * local checkout as-is (whatever branch is checked out), an existing
- * worktree, or a new worktree created from a base branch. Only rendered for
- * git repository paths. The "New worktree…" row swaps the dropdown content
- * to an in-place create page (no nested overlay).
- */
-export function BaseRefSelector({
-  profileId,
-  pathId,
-  paths,
-  isProfileOnline,
-  value,
-  onChange,
-  disabled = false,
-  compact = false,
-  iconOnly = false,
-}: BaseRefSelectorProps) {
-  const [open, setOpen] = useState(false);
-  const [page, setPage] = useState<"root" | "create">("root");
-  const [branchDialogOpen, setBranchDialogOpen] = useState(false);
-  const [startFromOrigin, setStartFromOrigin] = useState(value?.type === "branch" ? value.startFromOrigin : false);
-
-  const parentEntry = paths.find((path) => path.id === pathId && isWorktreeParent(paths, path));
-  const worktrees = useMemo(() => paths.filter((path) => path.kind === "worktree" && path.parentPathId === pathId), [paths, pathId]);
-
-  const { refs, refsLoading, currentBranch } = useBaseRefScan({
-    profileId,
-    pathId,
-    enabled: isProfileOnline && Boolean(parentEntry) && !disabled,
-    open,
-  });
-  const { confirmRemovePathId, setConfirmRemovePathId, handleRemoveClick } = useWorktreeRemoval({ profileId, value, onChange });
-
-  const closeWith = useCallback(
-    (selection: BaseRefSelection | undefined) => {
-      onChange(selection);
-      setOpen(false);
-      setPage("root");
-    },
-    [onChange]
-  );
-
-  const openCreatePage = useCallback(() => {
-    setStartFromOrigin(value?.type === "branch" ? value.startFromOrigin : false);
-    setPage("create");
-  }, [value]);
-
-  // Picking a base commits immediately; the branch name is auto-derived from
-  // the message. Named branches go through the dialog instead.
-  const confirmCreate = useCallback(
-    (baseRef: string) => {
-      closeWith({ type: "branch", baseRef, startFromOrigin, branch: undefined });
-    },
-    [closeWith, startFromOrigin]
-  );
-
-  const openBranchDialog = useCallback(() => {
-    setOpen(false);
-    setPage("root");
-    setBranchDialogOpen(true);
-  }, []);
-
-  const handleDialogCreate = useCallback(
-    (branch: string) => {
-      onChange({ type: "branch", baseRef: undefined, startFromOrigin, branch });
-    },
-    [onChange, startFromOrigin]
-  );
-
-  // Only meaningful for git repository paths.
-  if (!parentEntry?.gitRemoteUrl) {
-    return null;
-  }
-
-  const selectedWorktree = value?.type === "worktree" ? worktrees.find((wt) => wt.id === value.pathId) : undefined;
-  // The default selection keeps a static label — no flicker as refs load.
-  const branchSelectionLabel =
-    value?.type === "branch"
-      ? (value.branch?.trim() ?? "").length > 0
-        ? (value.branch as string)
-        : value.baseRef
-          ? `From ${value.baseRef}`
-          : "New worktree"
-      : null;
-  const triggerLabel = branchSelectionLabel ?? (selectedWorktree ? (selectedWorktree.branch ?? selectedWorktree.label) : "Work locally");
-
-  return (
-    <>
-      <ModelSelectorDropdown
-        modal={false}
-        open={open}
-        onOpenChange={(nextOpen) => {
-          if (disabled) return;
-          setOpen(nextOpen);
-          if (!nextOpen) {
-            setConfirmRemovePathId(null);
-            setPage("root");
-          }
-        }}
-      >
-        <ModelSelectorDropdownTrigger asChild>
-          <Button
-            variant="ghost"
-            size={iconOnly ? "icon-sm" : "sm"}
-            className={cn(
-              "min-w-0 gap-1.5",
-              !iconOnly && compact && "max-w-40 px-2",
-              !disabled && "cursor-pointer",
-              disabled && "cursor-default text-muted-foreground/80"
-            )}
-            aria-disabled={disabled}
-            aria-label={`Workspace: ${triggerLabel}`}
-            title={`Workspace: ${triggerLabel}`}
-          >
-            <GitBranch
-              className={cn(
-                "size-3.5 shrink-0",
-                // Non-default selection cue for the icon-only trigger.
-                iconOnly && (value?.type === "branch" || value?.type === "worktree") ? "text-info" : "opacity-70"
-              )}
-            />
-            {!iconOnly && (
-              <>
-                <MiddleTruncate text={triggerLabel} />
-                <ChevronDown className="size-3 opacity-50" />
-              </>
-            )}
-          </Button>
-        </ModelSelectorDropdownTrigger>
-        {/* Command keyed per page so cmdk search state resets between pages. */}
-        <ModelSelectorDropdownContent commandKey={page} sheetTitle="Workspace">
-          {page === "root" ? (
-            <>
-              <ModelSelectorDropdownInput placeholder="Search..." />
-              <ModelSelectorDropdownList>
-                <ModelSelectorDropdownEmpty>Nothing found.</ModelSelectorDropdownEmpty>
-                <ModelSelectorDropdownGroup>
-                  <ModelSelectorDropdownItem
-                    value={`work locally ${currentBranch ?? ""}`}
-                    onSelect={() => closeWith(undefined)}
-                    data-checked={!value || value.type === "current" ? true : undefined}
-                  >
-                    <Home className="size-3.5 shrink-0 opacity-70" />
-                    <ModelSelectorDropdownName>Work locally</ModelSelectorDropdownName>
-                    <RowEnd checked={!value || value.type === "current"}>{currentBranch && <RefBadge>{currentBranch}</RefBadge>}</RowEnd>
-                  </ModelSelectorDropdownItem>
-                </ModelSelectorDropdownGroup>
-                {worktrees.length > 0 && (
-                  <ModelSelectorDropdownGroup heading="Worktrees">
-                    {worktrees.map((worktree) => (
-                      <ModelSelectorDropdownItem
-                        key={worktree.id}
-                        value={`worktree ${worktree.branch ?? worktree.label} ${worktree.path}`}
-                        onSelect={() => closeWith({ type: "worktree", pathId: worktree.id })}
-                        data-checked={value?.type === "worktree" && value.pathId === worktree.id ? true : undefined}
-                      >
-                        <GitBranch className="size-3.5 shrink-0 opacity-70" />
-                        <ModelSelectorDropdownName>{worktree.branch ?? worktree.label}</ModelSelectorDropdownName>
-                        <RowEnd checked={value?.type === "worktree" && value.pathId === worktree.id}>
-                          <WorktreeRemoveButton
-                            worktree={worktree}
-                            confirming={confirmRemovePathId === worktree.id}
-                            onRemove={handleRemoveClick}
-                          />
-                        </RowEnd>
-                      </ModelSelectorDropdownItem>
-                    ))}
-                  </ModelSelectorDropdownGroup>
-                )}
-                <ModelSelectorDropdownSeparator />
-                <ModelSelectorDropdownGroup className="pt-2">
-                  <ModelSelectorDropdownItem
-                    value="new worktree create"
-                    onSelect={openCreatePage}
-                    data-checked={value?.type === "branch" ? true : undefined}
-                  >
-                    <Plus className="size-3.5 shrink-0 opacity-70" />
-                    <ModelSelectorDropdownName>New worktree…</ModelSelectorDropdownName>
-                    <RowEnd checked={value?.type === "branch"}>
-                      {branchSelectionLabel && <RefBadge>{branchSelectionLabel}</RefBadge>}
-                    </RowEnd>
-                  </ModelSelectorDropdownItem>
-                </ModelSelectorDropdownGroup>
-              </ModelSelectorDropdownList>
-              {!isProfileOnline && (
-                <div className="border-t border-border px-2 pb-1.5 pt-2 text-xs text-muted-foreground">
-                  CLI offline. Worktree creation is unavailable.
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="border-b border-border p-1">
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-xs font-medium hover:bg-muted cursor-pointer"
-                  onClick={() => setPage("root")}
-                >
-                  <ChevronLeft className="size-3.5 text-muted-foreground" />
-                  New worktree
-                </button>
-              </div>
-              <p className="px-3 pt-2 pb-0.5 text-[10px] text-muted-foreground">Base branch</p>
-              <ModelSelectorDropdownInput placeholder="Search branches..." />
-              <ModelSelectorDropdownList>
-                <ModelSelectorDropdownEmpty>{refsLoading ? "Loading branches…" : "No branches found."}</ModelSelectorDropdownEmpty>
-                <ModelSelectorDropdownGroup>
-                  {refs.map((ref) => (
-                    <ModelSelectorDropdownItem
-                      key={ref.name}
-                      value={`base ${ref.name}`}
-                      onSelect={() => confirmCreate(ref.name)}
-                      data-checked={value?.type === "branch" && value.baseRef === ref.name ? true : undefined}
-                    >
-                      <ModelSelectorDropdownName>{ref.name}</ModelSelectorDropdownName>
-                      <RowEnd checked={value?.type === "branch" && value.baseRef === ref.name}>
-                        {ref.isCurrent && <RefBadge>current</RefBadge>}
-                        {ref.remoteOnly && <RefBadge>origin</RefBadge>}
-                      </RowEnd>
-                    </ModelSelectorDropdownItem>
-                  ))}
-                </ModelSelectorDropdownGroup>
-              </ModelSelectorDropdownList>
-              <div className="border-t border-border px-2 py-1.5 pt-2.5 text-xs text-muted-foreground">
-                {!isProfileOnline && <p className="pb-1">CLI offline. Branch list is unavailable.</p>}
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <span>Start from origin</span>
-                  <Switch checked={startFromOrigin} onCheckedChange={setStartFromOrigin} />
-                </label>
-              </div>
-              <div className="p-1">
-                <button
-                  type="button"
-                  className="flex w-full items-center gap-1.5 rounded-sm px-1.5 py-1.5 text-xs hover:bg-muted cursor-pointer"
-                  onClick={openBranchDialog}
-                >
-                  <Plus className="size-3.5 text-muted-foreground" />
-                  Create new branch…
-                </button>
-              </div>
-            </>
-          )}
-        </ModelSelectorDropdownContent>
-      </ModelSelectorDropdown>
-      <CreateWorktreeBranchDialog
-        key={String(branchDialogOpen)}
-        open={branchDialogOpen}
-        onOpenChange={setBranchDialogOpen}
-        onCreate={handleDialogCreate}
-      />
-    </>
-  );
-}
-
 type BranchSelection = Extract<BaseRefSelection, { type: "branch" }>;
 
 /** Asks before a new worktree copies local commits that aren't on origin (OS-2992). */
@@ -550,11 +294,6 @@ function UnpushedBaseDialog({
   );
 }
 
-export type WorkspaceSelectorsProps = Omit<BaseRefSelectorProps, "compact" | "iconOnly"> & {
-  /** A team Space: every thread starts in a new worktree from origin, so there is no "Work locally" (cli-team-environments.md). */
-  worktreeOnly?: boolean;
-};
-
 /** A worktree row's cmdk value; the menu's `defaultHighlight` must match it. */
 const worktreeRowValue = (worktree: BaseRefPathEntry) => `worktree ${worktree.branch ?? worktree.label} ${worktree.path}`;
 
@@ -562,7 +301,7 @@ const worktreeRowValue = (worktree: BaseRefPathEntry) => `worktree ${worktree.br
  * Split environment + branch selectors for the composer top bar (OS-1218): "Start in"
  * picks where the thread runs (local checkout, existing worktree, new worktree; Cloud is
  * a disabled preview) and the branch control shows — or, for a new worktree, picks — the
- * git ref. Both are views over the same `BaseRefSelection` the compact selector edits.
+ * git ref. Both are views over the same `BaseRefSelection`.
  */
 export function WorkspaceSelectors({
   profileId,
