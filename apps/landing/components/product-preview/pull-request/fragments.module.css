@@ -211,7 +211,7 @@
 .settingsButtons { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:12px; }
 
 /* pull-request-browser.tsx: the reader's left pane, cards layout, with its filter menu open; the reader beside it. */
-.browserFrame { position:relative; display:flex; height:520px; overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--background); container-type:inline-size; }
+.browserFrame { position:relative; display:flex; height:540px; overflow:hidden; border:1px solid var(--border); border-radius:10px; background:var(--background); container-type:inline-size; }
 .browser { position:relative; display:flex; flex-direction:column; flex:0 0 340px; min-width:0; border-right:1px solid var(--border); }
 .browser > header { display:flex; align-items:center; gap:8px; height:56px; flex-shrink:0; padding:0 12px; border-bottom:1px solid var(--border); }
 .browser > header b { flex:1; font-size:14px; font-weight:500; }
