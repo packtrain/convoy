@@ -9,7 +9,7 @@ import { enrollmentLabel, homePath, palette, plain, scrollWindow, terminalJson, 
 import { confirmationLines } from "./formatters.js";
 import { Clickable, Dialog, editText } from "../dialog/index.js";
 import { parseConcurrency } from "../../project/validators.js";
-import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
+import { DEFAULT_CONCURRENCY_LABEL } from "../../project/formatters.js";
 
 const labels: Record<Action, string> = { update: "Update CLI", status: "Service status", logs: "Service logs", start: "Start service", stop: "Stop service", pause: "Pause project", reload: "Reload project", shell: "Project shell", "login-codex": "Log in to Codex", "login-claude-code": "Log in to Claude Code", "login-antigravity": "Log in to Antigravity", check: "Check project", concurrency: "Set concurrency", remove: "Remove project from environment", cancel: "Cancel selected run", enroll: "Register with Convoy", unenroll: "Remove from Convoy" };
 /** Only a project known to be isolated has a private shell; a shared one runs as this account, with its logins. */
@@ -40,7 +40,7 @@ function ConcurrencyDialog({ state, browser, width, height }: { state: BrowseSta
   const close = () => browser.dismissAction();
   const save = (interrupt: boolean) => {
     const concurrency = value ? parseConcurrency(value) : null;
-    if (concurrency === undefined) { setError(`Enter a whole number from 1 to 50, or leave it empty for the default (${DEFAULT_MAX_CONCURRENT_CHATS}).`); return; }
+    if (concurrency === undefined) { setError(`Enter a whole number from 1 to 50, or leave it empty for the ${DEFAULT_CONCURRENCY_LABEL}.`); return; }
     browser.confirmAction({ concurrency, interrupt });
   };
   return <Dialog width={width} height={height} error={error} onCancel={close} onSubmit={() => save(false)}

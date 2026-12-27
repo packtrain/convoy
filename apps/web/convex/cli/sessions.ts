@@ -27,6 +27,7 @@ import { join } from "../lib/shared/join";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
+import { withoutPathCredentials } from "./lib/normalize";
 import { forgetDefaultKeyUsageLimits, reloggedRuntimes } from "./lib/keyUsageLimits";
 import {
   getSessionById,
@@ -432,7 +433,7 @@ export const listByProject = query({
         profileKey: profile.profileKey,
         userName: sessionUser?.name ?? "Unknown",
         userAvatarUrl: sessionUser?.avatarUrl,
-        paths: profile.paths,
+        paths: withoutPathCredentials(profile.paths),
         availableClis: session.availableClis,
         appVersion: session.appVersion,
         supportsPartialStreaming: session.supportsPartialStreaming ?? false,

@@ -49,6 +49,11 @@ export function withoutRemoteCredentials(gitRemoteUrl: string): string | undefin
     .replace(/[?#].*$/, "");
 }
 
+/** Path entries for a reader or a merge: a row stored before remotes were cleaned can still hold a token. */
+export function withoutPathCredentials<T extends { gitRemoteUrl?: string }>(paths: T[]): T[] {
+  return paths.map((path) => (path.gitRemoteUrl ? { ...path, gitRemoteUrl: withoutRemoteCredentials(path.gitRemoteUrl) } : path));
+}
+
 /** An HTTPS clone URL's host (with any port, lowercased) and `owner/name`, or null for anything deeper or shallower. */
 export function toCloneRepository(cloneUrl: string): { host: string; owner: string; name: string } | null {
   let url: URL;

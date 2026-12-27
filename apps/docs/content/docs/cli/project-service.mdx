@@ -80,7 +80,8 @@ convoy service logs --follow
 
 `service start` confirms that the service and local control socket are ready. Projects
 may still be connecting. `service status` reports each profile as connecting,
-online, retrying, blocked, failed or stopped. Use `--json` for machine-readable
+online, retrying, blocked, failed or stopped. A project set up by Convoy Desktop also
+shows as sleeping without work, or queued while another one runs. Use `--json` for machine-readable
 status. A project that cannot connect is listed under `Warnings:` with the fix, for
 example `a: failed · Project is in use by a private project shell. Stop it, then run service reload --profile a.`
 Warnings name a held project lease, a sandbox that did not start, a rejected API
@@ -343,7 +344,9 @@ active-run count. Even zero observed runs requires interruption permission becau
 new work can arrive. A and B continue. An independently opened project shell or
 foreground connection must be stopped in its own terminal.
 
-To change how many runs C handles at once (1 to 50; `default` restores five):
+To change how many runs C handles at once (1 to 50; `default` restores 10, or 1 when
+the service starts the project on demand, as it does with most projects set up by
+Convoy Desktop):
 
 ```bash
 convoy project set c --concurrency 8

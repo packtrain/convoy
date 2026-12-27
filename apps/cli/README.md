@@ -636,7 +636,9 @@ service start` stops on Ctrl+C. Registration changes reconcile automatically. Lo
 operational events, not agent transcripts. See the [service walkthrough](https://docs.convoy.build/docs/cli/project-service).
 
 A project set up by Convoy Desktop shows as `sleeping` when it has no work. The
-service starts it when a thread arrives and stops it after 15 idle minutes.
+service starts it when a thread arrives and stops it after 15 idle minutes. These
+projects run one at a time: with work waiting for another one, a project shows as
+`queued` and starts when the running project finished its current run.
 
 Managed OpenAI keys for isolated Codex projects are available through `convoy keys`
 in CLI 0.71.1. See the [provider-key guide](https://docs.convoy.build/docs/cli/provider-keys)

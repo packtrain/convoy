@@ -3,6 +3,7 @@
  */
 
 import type { Doc } from "../../_generated/dataModel";
+import { withoutRemoteCredentials } from "./normalize";
 import { threadExecutionBranch } from "./watchStatus";
 
 /**
@@ -30,7 +31,7 @@ export function resolvePathInfo(
     return {
       pathLabel: pathEntry.label,
       pathString: pathEntry.path,
-      gitRemoteUrl: pathEntry.gitRemoteUrl,
+      gitRemoteUrl: pathEntry.gitRemoteUrl && withoutRemoteCredentials(pathEntry.gitRemoteUrl),
       branch: threadExecutionBranch(chat, pathEntry.branch),
     };
   }

@@ -45,14 +45,14 @@ it("publishes a Desktop registration instead of leaving it always on, and has wo
   expect(call.publish).toHaveBeenCalledWith(a, "svc", detection.availableClis, undefined);
   // Two projects on the same logins share one detection.
   expect(call.detect).toHaveBeenCalledTimes(1);
-  expect([projects.state(a), projects.hasWork(a), projects.detected(a)]).toEqual(["ready", false, detection]);
+  expect([projects.state(a), projects.queuedAt(a), projects.detected(a)]).toEqual(["ready", undefined, detection]);
 
   const changed = vi.fn(); projects.onChange = changed;
   projects.setWork("sk_env", [{ profileId: "profile-a", queuedAt: 1 }]);
   expect(changed).toHaveBeenCalledTimes(1);
-  expect([projects.hasWork(a), projects.hasWork(b)]).toEqual([true, false]);
+  expect([projects.queuedAt(a), projects.queuedAt(b)]).toEqual([1, undefined]);
   projects.setWork("sk_env", []);
-  expect(projects.hasWork(a)).toBe(false);
+  expect(projects.queuedAt(a)).toBeUndefined();
 });
 
 it("leaves a hand-made, manual-key or team registration always on, even on the environment key", async () => {
@@ -248,8 +248,8 @@ it("says once that the work feed broke and stops counting its last answer (CR ro
   await sync(a);
   projects.setWork("sk_env", [{ profileId: "profile-a", queuedAt: 1 }]);
   projects.workFailed("sk_env", new Error("boom")); projects.workFailed("sk_env", new Error("boom"));
-  expect(projects.hasWork(a)).toBe(false);
+  expect(projects.queuedAt(a)).toBeUndefined();
   expect(log).toHaveBeenCalledTimes(1);
   projects.setWork("sk_env", [{ profileId: "profile-a", queuedAt: 1 }]);
-  expect(projects.hasWork(a)).toBe(true);
+  expect(projects.queuedAt(a)).toBe(1);
 });

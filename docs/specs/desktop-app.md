@@ -100,7 +100,9 @@ profile keys Desktop runs.
 - **Resume** starts the remembered profiles. To have Desktop run another one,
   quit it and add the key to `connections`.
 - New enrollments use the CLI service. The menu reads the enrolled Mac's
-  status and its first project's active run count over the service socket.
+  status and the active runs of all its projects over the service socket, also
+  when the running project is not the one chosen during setup. A service older
+  than CLI 0.279.0 reports only the first project's.
   Pause and Quit apply to Desktop's own connections. The service keeps running.
 - Profiles registered with the [CLI service](cli-service.md) (`project_mode` or
   `project_isolation`) stay out of the legacy profile list.

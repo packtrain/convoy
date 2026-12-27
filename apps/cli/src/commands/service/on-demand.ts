@@ -73,7 +73,7 @@ type Project = {
  */
 export class OnDemandProjects {
   private projects = new Map<string, Project>();
-  private waiting = new Map<string, Set<string>>();
+  private waiting = new Map<string, Map<string, number>>();
   /** Keys whose work feed is broken, logged once until it answers. */
   private broken = new Set<string>();
   private detections = new Map<string, { at: number; result: Promise<Detection | undefined> }>();
@@ -92,9 +92,10 @@ export class OnDemandProjects {
     return state === "unsupported" ? undefined : state;
   }
 
-  hasWork(entry: ServiceProfile): boolean {
+  /** When its oldest waiting item was queued; undefined without work. */
+  queuedAt(entry: ServiceProfile): number | undefined {
     const project = this.projects.get(entry.identity);
-    return project?.profileId !== undefined && Boolean(this.waiting.get(project.entry.config.apiKey)?.has(project.profileId));
+    return project?.profileId === undefined ? undefined : this.waiting.get(project.entry.config.apiKey)?.get(project.profileId);
   }
 
   /** The runtimes and logins a sleeping project shows; a new object after each detection. */
@@ -103,7 +104,7 @@ export class OnDemandProjects {
   /** The whole current feed of one enrollment. */
   setWork(apiKey: string, work: Work) {
     this.broken.delete(apiKey);
-    this.waiting.set(apiKey, new Set(work.map(row => row.profileId)));
+    this.waiting.set(apiKey, new Map(work.map(row => [row.profileId, row.queuedAt])));
     this.onChange?.();
   }
 

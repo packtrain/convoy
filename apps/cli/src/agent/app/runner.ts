@@ -552,7 +552,8 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const handler = messageHandler;
-    const drain = () => { void Promise.all([handler.drain(), prechecks.drain(), worktreeOps.drain()]).then(options.onDrained); };
+    // The last run may take long, and the web app reads its checkout meanwhile.
+    const drain = () => { void Promise.all([handler.drain(), prechecks.drain()]).then(() => worktreeOps.drain()).then(options.onDrained); };
     if (options.drainSignal?.aborted) drain();
     else options.drainSignal?.addEventListener("abort", drain, { once: true });
     const unsubscribe = subscribeToPendingChats();

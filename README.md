@@ -75,7 +75,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Agent templates | Start with a code reviewer, bug triage agent, test writer or docs writer in organization settings. Customize the prompt and copy the agent into your projects. | Available |
 | Task assignment to agents | Start work automatically when a task is assigned to a project agent. | Available |
 | Workflow editor | Define agent stages, checks and human approval gates. | Available |
-| [Convoy Desktop for Mac](docs/specs/desktop-onboarding.md) | Approve your Mac in the browser, choose an agent and connect a working folder. Start a thread in another project to set it up there with one confirmation. Requires Convoy CLI 0.277.0 or later. | Source build |
+| [Convoy Desktop for Mac](docs/specs/desktop-onboarding.md) | Approve your Mac in the browser, choose an agent and connect a working folder. Start a thread in another project to set it up there with one confirmation. Your Mac runs one project at a time, and work for the others waits its turn. Requires Convoy CLI 0.277.0 or later. | Source build |
 | Shared and isolated environments | Run every project under your own account and logins, or opt in to a Linux account and sandbox per project. | Available |
 | Git worktree isolation | Give agent threads separate working copies and branches, optionally set up by a per-repo setup script. | Available |
 | Thread concurrency limits | Cap simultaneous agent threads per profile. | Available |

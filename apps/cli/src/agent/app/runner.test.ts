@@ -180,6 +180,30 @@ describe("agent-runner shutdown lifecycle", () => {
     expect(subscribeMock).not.toHaveBeenCalled();
   });
 
+  // Closest is the one above, which drains before anything runs.
+  it("still answers the web app's worktree requests while its last run finishes (OS-3357)", async () => {
+    const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+    const order: string[] = [];
+    let finishRun!: () => void;
+    const drainOps = vi.fn(async () => { order.push("worktree requests"); });
+    vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync: vi.fn().mockResolvedValue(true), syncRepos: vi.fn().mockResolvedValue([]), drain: drainOps });
+    createMessageHandlerMock.mockReturnValueOnce({ ...createMessageHandlerMock(), drain: () => new Promise<void>(resolve => { finishRun = () => { order.push("run"); resolve(); }; }) });
+    const drain = new AbortController(), drained = vi.fn();
+    const runner = await createAgentRunner({
+      convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"], drainSignal: drain.signal, onDrained: drained,
+    });
+    void runner.run();
+    await vi.waitFor(() => expect(subscribeMock).toHaveBeenCalled());
+    drain.abort();
+    await vi.waitFor(() => expect(finishRun).toBeDefined());
+    await new Promise(resolve => setImmediate(resolve));
+    expect(drainOps).not.toHaveBeenCalled();
+    finishRun();
+    await vi.waitFor(() => expect(drained).toHaveBeenCalled());
+    expect(order).toEqual(["run", "worktree requests"]);
+    await runner.stop();
+  });
+
   it("prints the claude provider slug for anthropic while registering", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const runner = await createAgentRunner({

@@ -295,7 +295,10 @@ nothing polls a provider, disables a key, or switches keys.
   model.
 - **Reconnect clears all of them.** Keys are snapshotted at connect, so a
   replaced credential always arrives with a reconnect. Convoy can't tell that
-  from a plain restart, so both forget (decided 2026-12-14). A shared
+  from a plain restart, so both forget (decided 2026-12-14). An
+  [on-demand project](cli-user-environments.md#on-demand-projects) is the
+  exception: its service reports a changed key itself, so a worker that starts
+  keeps them. A shared
   worker's login change (`updateRuntimeLoginByKey`) forgets that runtime's
   Default entries too. Any other sign-in switched while connected is not
   detected. The next successful run on Default clears its entry.

@@ -69,6 +69,8 @@ export const workerStateSchema = z.object({
   pending: z.boolean().optional(), paused: z.boolean().optional(),
   /** With `stopped`: an on-demand project whose worker starts when work arrives. */
   sleeping: z.boolean().optional(),
+  /** With `sleeping`: its work waits for another project's turn to end. */
+  queued: z.boolean().optional(),
   /** Runtimes the launcher detected at the last worker start; kept while paused. Unknown names are dropped; a TUI before CLI 0.158.0 rejects them. */
   runtimes: z.array(z.string().max(80)).max(16)
     .transform(names => names.filter((name): name is LoginRuntime => loginRuntimeSchema.safeParse(name).success)).optional(),
@@ -81,7 +83,7 @@ export type WorkerState = z.infer<typeof workerStateSchema>;
 /** Convoy can run the project: its worker is connected, or sleeps until work arrives. */
 export const isAvailable = (worker: Pick<WorkerState, "status" | "sleeping"> | undefined) => worker?.status === "online" || worker?.sleeping === true;
 /** The status as people read it. */
-export const statusLabel = (worker: Pick<WorkerState, "status" | "sleeping">) => worker.sleeping ? "sleeping" : worker.status;
+export const statusLabel = (worker: Pick<WorkerState, "status" | "sleeping" | "queued">) => worker.queued ? "queued" : worker.sleeping ? "sleeping" : worker.status;
 export const serviceInspectionSchema = z.object({
   nodeVersion: z.string(), mode: environmentModeSchema.optional(),
   profiles: z.array(z.object({
@@ -102,6 +104,8 @@ export function toServiceInspection(entries: ServiceProfile[], mode?: Environmen
 export const enrollmentStatusSchema = z.object({
   url: z.string().max(512), environmentId: z.string().max(100), name: z.string().max(100).optional(),
   state: z.enum(["connecting", "online", "conflict", "deleted"]), hostname: z.string().max(100).optional(),
+  /** Runs of every project this service has on the server. */
+  activeRuns: z.number().int().nonnegative().optional(),
 });
 export type EnrollmentStatus = z.infer<typeof enrollmentStatusSchema>;
 export const responseSchema = z.object({
@@ -155,7 +159,7 @@ export interface ServiceManagement {
   /** This service process, which its shared workers name when they register. */
   instanceId?: string;
   /** Which registrations sleep until work arrives; without it every worker is always on. */
-  onDemand?: Pick<OnDemandProjects, "state" | "hasWork" | "detected" | "sync" | "onChange">;
+  onDemand?: Pick<OnDemandProjects, "state" | "queuedAt" | "detected" | "sync" | "onChange">;
   /** Convoy rejected this worker's key: mint a new one when re-enrolling replaced its source. Resolves to a log line, or undefined. */
   renew?(entry: ServiceProfile): Promise<string | undefined>;
 }

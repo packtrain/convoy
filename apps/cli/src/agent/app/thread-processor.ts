@@ -507,6 +507,8 @@ export function createMessageHandler(
         if (projectFolder && !executionWorktree && !(await workingDirectoryExists(workingDirectory))) {
           await options.syncRepos?.(projectFolder, { published: true }).catch(() => []);
         }
+        // Preparing can take long; a run that starts now would hold up the project that waits.
+        if (draining || shuttingDown) break;
         let started: FunctionReturnType<typeof api.cli.messages.startRunResponse> | undefined;
         try {
           started = await client.mutation(api.cli.messages.startRunResponse, {
@@ -1249,12 +1251,16 @@ export function createMessageHandler(
         }
       }
     } finally {
-      await client.mutation(api.cli.threads.runControl.releaseClaim, {
-        threadId: chat._id,
-        sessionId: typedSessionId,
-      });
-      console.log(chalk.dim(`[Released] chat ${shortId}`));
-      emitConnectEvent({ event: "thread", phase: "released", threadId: chat._id as string });
+      try {
+        await client.mutation(api.cli.threads.runControl.releaseClaim, {
+          threadId: chat._id,
+          sessionId: typedSessionId,
+        });
+        console.log(chalk.dim(`[Released] chat ${shortId}`));
+      } finally {
+        // Also when the call failed: this worker is done with the thread, and its supervisor counts it until then.
+        emitConnectEvent({ event: "thread", phase: "released", threadId: chat._id as string });
+      }
     }
   }
 

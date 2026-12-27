@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { AGENT_COLOR_PALETTE } from "@/lib/colors/palette";
+import { withoutRemoteCredentials } from "./normalize";
 import {
   cliThreadWorktreeValidator,
   cliMessageSentByValidator,
@@ -106,6 +107,7 @@ export function toExecutionWorkspace(
     if (folder) return { pathId: folder.id, path: folder.path, previousPath: thread.path, repoRemoved: true };
   }
   const parent = profile.paths.find((path) => path.id === worktree?.parentPathId && isWorktreeParent(profile.paths, path));
+  const parentRemote = worktree?.parentGitRemoteUrl ?? parent?.gitRemoteUrl;
   const folder = configuredPathOf(profile.paths, thread.pathId);
   const projectFolder = folder && folder !== entry && folderRepos(profile.paths, folder.id).length > 0 ? folder.path : undefined;
   return {
@@ -114,7 +116,7 @@ export function toExecutionWorkspace(
     worktree: worktree ? {
       ...worktree,
       parentPath: worktree.parentPath ?? parent?.path,
-      parentGitRemoteUrl: worktree.parentGitRemoteUrl ?? parent?.gitRemoteUrl,
+      parentGitRemoteUrl: parentRemote && withoutRemoteCredentials(parentRemote),
     } : undefined,
     previousPath: thread.git?.previousWorkingDirectory,
     movedByAgent: thread.git?.movedByAgent,

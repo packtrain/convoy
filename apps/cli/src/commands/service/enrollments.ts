@@ -223,7 +223,8 @@ export function subscribeEnrollment(work?: { instanceId: string; onUpdate: (apiK
   connect: (options: { url: string; apiKey: string; quiet: boolean }) => Pick<ConvoyClient, "subscribe" | "close"> = createConvexClient): SetupSubscribe {
   return (url, apiKey, onUpdate, onError) => {
     const client = connect({ url: normalizeConvexUrl(url), apiKey, quiet: true });
-    const stopSetups = client.subscribe(api.cli.setupRequests.listPendingByKey, {}, { onUpdate, onError });
+    // Its owner closes the connection then, and the work list would stay as it was.
+    const stopSetups = client.subscribe(api.cli.setupRequests.listPendingByKey, {}, { onUpdate, onError: error => { onError(error); work?.onError(apiKey, error); } });
     let unsubscribe: (() => void) | undefined, retry: ReturnType<typeof setTimeout> | undefined;
     // Once each: the client throws on a second unsubscribe.
     const stopWork = () => { clearTimeout(retry); const stop = unsubscribe; unsubscribe = undefined; stop?.(); };

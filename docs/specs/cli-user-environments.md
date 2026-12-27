@@ -568,7 +568,9 @@ ID. The backend accepts it from the service whose heartbeat it last accepted,
 for a `managedSetup` environment whose owner has `CLI_THREAD` in the project. It
 writes the profile a worker's registration would write, completes the setup
 request, and stamps `cliProfiles.onDemand { instanceId, appVersion }`. No
-session is created.
+session is created. A Git remote is stored without its user, password or token.
+Rows from before that rule are cleaned whenever someone reads them, and in the
+profile at its next report.
 
 The call is also how the two sides agree on the feature. An older service never
 calls it, so neither side reports a capability for this. The project's worker is
@@ -599,7 +601,8 @@ sleeping project shows these runtimes, versions, logins and the sign-in warning
 in `service status` and `convoy tui`, or what its worker last reported if that is
 newer. The service watches the logins itself, because a sleeping worker can't. A
 login change forgets the known usage limits of that sign-in only, as it does for
-a running worker; a key change forgets them all. When a later detection fails, a project that
+a running worker; a key change forgets them all. A worker that merely starts
+keeps them. When a later detection fails, a project that
 already sleeps keeps its last known runtimes. A runtime installed while the
 project sleeps shows after its next wake, login change or setup.
 
@@ -629,7 +632,8 @@ thread has none. Each publish, and a `repairWorkByKey` call every hour, compares
 the rows with the queues, adds what is missing and drops what is stale. The
 hourly call writes work rows only, because the worker may have reported newer
 runtimes and usage limits. It reads at most 256 items of each queue; with more
-waiting it only adds, and a later call finishes. Threads are read newest first,
+waiting it only adds. A later call finishes as the queue gets shorter, so a
+runnable thread behind 256 newer held ones waits until some of those are gone. Threads are read newest first,
 because held ones pile up at the old end and would hide one that can run. When a
 session goes offline, the sweep releases the threads it had claimed and not
 started, and they get their rows back.
@@ -641,7 +645,8 @@ the new service when it publishes the project.
 
 The service subscribes to `onDemand.listWorkByKey`, on the connection that
 already carries the set-up requests. It returns each project with work once,
-with no content. A project in the list with no worker gets one, in the folder it
+with the time its oldest item was queued and no content. A project in the list
+with no worker gets one [in its turn](#one-project-at-a-time), in the folder it
 was registered with. The worker then claims threads as any worker does: claims,
 leases and the watchdog are unchanged, so telling the service twice still gives
 one run. The list is empty while the environment is offline. When this
@@ -654,16 +659,18 @@ its run and exits, because it listens to that name's profile and not to the
 Desktop project's.
 
 **Going back to sleep.** After 15 minutes online with no run and no work row,
-the service sends the worker the drain byte. It takes nothing new, finishes its
+or [sooner when another project waits](#one-project-at-a-time), the service sends the worker the drain byte. It takes nothing new, finishes its
 runs, prechecks and worktree operations, and exits. Work that arrives meanwhile
 stays queued and starts the worker again once it has exited. A crashed
-worker restarts with the usual backoff. When all attempts fail and work still
-waits, the service tries again every minute. A project that is paused or was
+worker restarts with the usual backoff if its work still waits. When all
+attempts fail and work still waits, the service tries again every minute. A project that is paused or was
 taken over by another connection starts only after the user resumes or reloads
 it.
 
 `convoy service status`, `project list` and `convoy tui` show such a project as
-`sleeping`; `status --json` has `status: "stopped"` with `sleeping: true`.
+`sleeping`, or as `queued` while its work waits for another project.
+`status --json` has `status: "stopped"` with `sleeping: true`, and
+`queued: true` for the second.
 There is no command to wake or retire one: sending work wakes it, and `service
 pause` and `service reload` work as for any project.
 
@@ -676,6 +683,92 @@ Known limits:
 - A profile deleted in the web app comes back at the next service start or
   setup, but not after a login or key change: those name the profile they
   refresh. OS-3358 makes the deletion durable.
+
+### One project at a time
+
+OS-3357, CLI 0.279.0. The on-demand projects of one service share one slot. The
+service starts a project's worker only when no other on-demand worker is alive,
+also one that is finishing. So a computer runs one Desktop project at a time and
+keeps at most one of their workers warm. The service decides this in one place
+(`schedule` in `service/workflow.ts`), in the queue that also handles reloads,
+retries and exits, so two pieces of news can't start two workers.
+
+| When | What happens |
+|---|---|
+| B gets work while A runs | B stays `queued`. A gets the drain byte, finishes its current run and exits. Then B starts. |
+| B gets work while A is idle | A exits at once, then B starts. |
+| Follow-ups for A, nobody waits | The same worker takes them, one after another. |
+| Follow-ups for A, B waits | They wait. A may run again after B had its turn. |
+| Several projects wait | The one whose worker started longest ago goes first, then the one with the oldest item. |
+| A crashes while B waits | B goes. A tries again in its turn, if its work still waits. |
+| A was removed from `config.toml` by hand while its worker runs | It finishes its run. When B waits, it then leaves like an idle one. |
+
+A run ends the turn, not a thread: with three messages waiting in A, B goes
+after the first. Each turn costs a worker start of a few seconds.
+
+**One run per project.** A worker in the slot runs one thread at a time, not
+ten. A `concurrency` that the user set for the project is honored, and its runs
+then share the turn.
+
+**A worker that starts nothing.** Its work may be a precheck, something it can't
+claim, or its server may not answer. It makes way after a second without work.
+When its work still waits, it is not online yet, or it claimed a thread but
+hasn't started the run (its first or a later one), it makes way after a minute.
+Under critical memory pressure an online worker keeps the slot, because the next
+project would be held back too.
+
+A project whose last start ran nothing (the launch failed, the worker crashed
+before its first run, or it made way after that minute) may interrupt another
+project after 1 minute, then 2, 4 and so on up to 32. It still gets a free slot
+within a minute, and a run that starts ends the longer waits. So one broken
+project doesn't restart the healthy one every minute.
+
+**After the drain byte** a worker starts no run, also when it was already
+preparing one. The message goes back to the queue. A worker that is still there
+a minute later is ended like at a service stop (stdin closes, then TERM, then
+KILL), when another project waits and the worker is offline or holds a claimed
+thread. This never happens to a run that started, nor to an online worker that
+finishes a worktree operation. An online worker that hangs with no thread claimed
+keeps the slot; restart the service then. So does a worker that survives even
+the KILL: the slot is free only once the process closed.
+
+The service hears of a run when its start is confirmed. When the connection
+breaks at that moment, the server may have started a run that the worker never
+heard of. If the worker is then ended, that run fails as after any lost
+connection, and the person can retry.
+
+**Always-on workers** ([which](#on-demand-projects)) don't use the slot and
+don't wait for it. When such a project becomes on demand, its old worker
+finishes first. All of a service's projects together stay within its limit of
+128, so its live workers do too.
+
+**Who may run.** A worker belongs to the service that started it. After a
+takeover its session is gone, so it can neither claim a thread nor start the run
+of one it had claimed. A thread claimed but not started goes back to the queue.
+The backend enforces this for a takeover only. When the same service restarts,
+it stops its workers first.
+
+**What people see.** The thread says "Queued on MACHINE" until its project's
+worker is online, also for the seconds an unhindered start takes. The service's
+status counts the runs of all its projects on an enrollment's server
+(`activeRuns`, also projects added by hand), and the Desktop menu shows that
+number.
+
+**Prechecks.** A check that nobody claimed fails after 15 minutes. For an
+on-demand project of an online computer that deadline moves on by 15 minutes, to
+a day at most, because another project's run may take longer than that.
+
+Known limits:
+
+- A run that waits for the user's answer or approval keeps the slot.
+- Opening another project's changes or files in the web app waits for the running
+  project too. Such a request expires after 10 minutes, a checkout scan after an
+  hour, because nobody looks at the answer any more. The web app then offers to
+  refresh.
+- While A finishes its last run, a message in another thread of A still says
+  "Waiting for Claude Code...", because A's worker is online.
+- When the service is killed, its workers stop because their input closes. A new
+  service that starts at once can overlap with a run that is still stopping.
 
 ## Deleting
 
@@ -784,7 +877,10 @@ predates this spec. After a re-enroll, each isolated project with a rejected wor
 For [on-demand projects](#on-demand-projects): a sleeping project has no
 session, so it sends no heartbeat and holds no subscription. `listWorkByKey`
 reads the key, the environment, one `onDemandWork` row per project with work and
-one access check for each, and with no work it reads one empty index range. It re-runs
+one access check for each, and with no work it reads one empty index range.
+Switching projects adds no query and no subscription; the service orders the
+list it already has. A precheck that waits for its turn costs one mutation every
+15 minutes. The list re-runs
 when a work row of this environment is added or removed, and when the key's
 `lastUsedAt` is stamped. Queueing or claiming work reads one work row, and
 queueing also reads the profile; only an on-demand profile gets a write.

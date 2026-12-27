@@ -30,6 +30,7 @@ import {
   markProfileReposReported,
   setProfilePathsIfChanged,
 } from "./lib/cliProfilesRepo";
+import { withoutPathCredentials } from "./lib/normalize";
 import {
   getOnlineSessionForProfile,
   getOnlineSessionsByProfiles,
@@ -264,7 +265,7 @@ export const get = query({
       name: profile.name,
       profileKey: profile.profileKey,
       hostname: profile.hostname,
-      paths: profile.paths,
+      paths: withoutPathCredentials(profile.paths),
       createdAt: profile.createdAt,
       lastConnectedAt: profile.lastConnectedAt,
       ...toAvailability(profile, session, environments),
@@ -314,7 +315,7 @@ export const listByProject = query({
         name: profile.name,
         profileKey: profile.profileKey,
         hostname: profile.hostname,
-        paths: profile.paths,
+        paths: withoutPathCredentials(profile.paths),
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
         ...toAvailability(profile, session, environments),
@@ -390,7 +391,7 @@ export const listForUser = query({
         name: profile.name,
         profileKey: profile.profileKey,
         hostname: profile.hostname,
-        paths: profile.paths,
+        paths: withoutPathCredentials(profile.paths),
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
         ...toAvailability(profile, session, environments),

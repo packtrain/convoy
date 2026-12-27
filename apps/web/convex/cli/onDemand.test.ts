@@ -35,7 +35,7 @@ async function setup({ managed = true, mode = "shared" as "shared" | "isolated" 
   };
   const repair = (profileId: Id<"cliProfiles">) => t.mutation(api.cli.onDemand.repairWorkByKey, { apiKey, instanceId: "svc-1", profileId });
   /** What the project's worker sends. */
-  const register = async (instanceId: string, overrides: { serviceInstanceId?: string; paths?: { path: string; gitRemoteUrl?: string }[] } = {}) => {
+  const register = async (instanceId: string, overrides: { serviceInstanceId?: string; paths?: { path: string; gitRemoteUrl?: string }[]; availableClis?: Doc<"cliProfiles">["lastKnownClis"] } = {}) => {
     const apiKeyId = (await t.run(({ db }) => db.get("environments", environmentId)))!.apiKeyId!;
     return (await t.mutation(internal.cli.sessions.register, { instanceId, userId: user._id, apiKeyId, projectId: project._id, profileKey: "desktop-1", paths: [{ path: "/home/me/os" }], ...overrides })).sessionId;
   };
@@ -47,6 +47,20 @@ async function setup({ managed = true, mode = "shared" as "shared" | "isolated" 
     return asUser.mutation(api.cli.threads.core.create, { profileId, pathId, cliType: "claude-code", content: "Hi" });
   };
   return { ...base, ctx, user, apiKey, environmentId, heartbeat, publish, published, repair, register, withdraw, work, profile, send };
+}
+
+/** A recurring task's check, waiting for the project's worker. */
+async function queuePrecheck(s: Awaited<ReturnType<typeof setup>>, profileId: Id<"cliProfiles">) {
+  const pathId = (await s.profile()).paths[0].id;
+  const task = await s.ctx.task(s.project._id, s.user._id);
+  await s.t.run(async (runCtx) => {
+    const id = await runCtx.db.insert("taskRecurrences", {
+      taskId: task._id, projectId: s.project._id, actingUserId: s.user._id, paused: false,
+      rule: { every: 1, unit: "day", weekdays: [], dayOfMonth: 1, month: 0, time: "09:00" },
+      timezone: "UTC", firstSlotAt: Date.now(), skippedSinceSpawn: 0, occurrenceIds: [], createdAt: Date.now(), updatedAt: Date.now(),
+    });
+    await enqueuePrecheck(runCtx, { pathId, script: "exit 1", env: {}, profileId, source: { kind: "recurrence", id, requestId: "slot" } });
+  });
 }
 
 describe("cli/onDemand publishing", () => {
@@ -149,6 +163,54 @@ describe("cli/onDemand publishing", () => {
     await s.register("w1", { paths });
     expect(await remotes()).toEqual(["https://github.com/acme/os.git", "https://github.com/acme/os.git", "ssh://git@github.com:22/acme/os.git", "git@github.com:acme/os.git", "https::https://example.org/acme/os.git", undefined]);
   });
+
+  // Closest is the test above, which stores nothing it would have to hide.
+  test("a token stored before remotes were cleaned reaches no one, and the next report drops it (OS-3357 round 1 #2)", async () => {
+    const s = await setup();
+    const profileId = await s.published();
+    const gitRemoteUrl = "https://ghp_secret@github.com/acme/os.git";
+    const threadId = await s.send(profileId);
+    const teammate = await s.ctx.user();
+    await s.ctx.orgMember(s.project.organizationId, teammate._id, "member");
+    await s.ctx.projectMember(s.project._id, teammate._id, "member");
+    const stored = () => s.t.run(async ({ db }) => JSON.stringify((await db.get("cliProfiles", profileId))!.paths));
+    await s.t.run(async ({ db }) => {
+      const [folder] = (await db.get("cliProfiles", profileId))!.paths;
+      const worktree = { id: "wt", path: "/home/me/wt", label: "wt", kind: "worktree" as const, parentPathId: folder.id, branch: "wt", gitRemoteUrl };
+      await db.patch("cliProfiles", profileId, { paths: [{ ...folder, gitRemoteUrl }, worktree] });
+      await db.patch("cliThreads", threadId, { sharedAt: Date.now(), pathId: "wt", git: { worktree: { parentPathId: folder.id, parentGitRemoteUrl: gitRemoteUrl, branch: "wt", status: "created" } } });
+    });
+    const seen = [
+      await s.ctx.asUser(teammate).query(api.cli.profiles.get, { profileId }),
+      await s.ctx.asUser(teammate).query(api.cli.threads.core.get, { threadId }),
+      await s.profile(),
+      await s.asUser.query(api.cli.profiles.listForUser, {}),
+    ];
+    for (const value of seen) expect(JSON.stringify(value)).toContain("https://github.com/acme/os.git");
+    expect(JSON.stringify(seen)).not.toContain("ghp_secret");
+    // The worker's own answers, which take the remote from the thread or else from the folder (round 2 #2).
+    const sessionId = await s.register("w1", { paths: [{ path: "/home/me/os", gitRemoteUrl }] });
+    await s.t.run(async ({ db }) => {
+      const paths = (await db.get("cliProfiles", profileId))!.paths;
+      await db.patch("cliProfiles", profileId, { paths: paths.map((path) => ({ ...path, gitRemoteUrl })) });
+    });
+    const forWorker = async () => JSON.stringify([
+      await s.t.query(api.cli.worktrees.getExecutionWorkspace, { threadId, sessionId, apiKey: s.apiKey }),
+      await s.t.query(api.cli.threads.lists.listPendingThreads, { profileId, apiKey: s.apiKey }),
+    ]);
+    expect(await s.t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId, leaseMs: 60_000, apiKey: s.apiKey })).toBe(true);
+    expect(await forWorker()).toContain("https://github.com/acme/os.git");
+    expect(await forWorker()).not.toContain("ghp_secret");
+    await s.t.run(async ({ db }) => {
+      const worktree = (await db.get("cliThreads", threadId))!.git!.worktree!;
+      await db.patch("cliThreads", threadId, { git: { worktree: { ...worktree, parentGitRemoteUrl: undefined } } });
+    });
+    expect(await forWorker()).toContain("https://github.com/acme/os.git");
+    expect(await forWorker()).not.toContain("ghp_secret");
+    await s.register("w1");
+    expect(await stored()).not.toContain("ghp_secret");
+    expect(await stored()).toContain('"id":"wt"');
+  });
 });
 
 describe("cli/onDemand work", () => {
@@ -228,6 +290,7 @@ describe("cli/onDemand work", () => {
     vi.advanceTimersByTime(61_000);
     await s.t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
     const threadId = await s.send(profileId);
+    const claim = (sessionId: Id<"cliSessions">, id = threadId) => s.t.mutation(api.cli.threads.runControl.claimThread, { threadId: id, sessionId, leaseMs: 120_000, apiKey: s.apiKey });
     // No service is there to wake.
     expect(await s.work()).toEqual([]);
 
@@ -240,15 +303,23 @@ describe("cli/onDemand work", () => {
     expect(await s.work("svc-2")).toEqual([]);
     await s.published({ instanceId: "svc-2" });
     expect(await s.work("svc-2")).toEqual([profileId]);
-    const claim = (sessionId: Id<"cliSessions">) => s.t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId, leaseMs: 120_000, apiKey: s.apiKey });
     await expect(claim(old)).rejects.toThrow(/Session not found/);
     await expect(s.register("w1", { serviceInstanceId: "svc-1" })).rejects.toThrow(/SESSION_CONFLICT/);
     // A CLI that sends no service, or a `convoy connect` in a terminal, registers as before.
-    expect(await claim(await s.register("w2", { serviceInstanceId: "svc-2" }))).toBe(true);
+    const late = await s.register("w2", { serviceInstanceId: "svc-2" });
+    expect(await claim(late)).toBe(true);
     // Its own service starting again leaves a run that still finishes alone.
     await s.heartbeat("svc-3", "svc-2");
     await s.published({ instanceId: "svc-3" });
     expect((await s.t.run(({ db }) => db.get("cliThreads", threadId)))!.claimedBySessionId).toBeDefined();
+
+    // A takeover between the claim and the start of the run: the start is refused too (OS-3357).
+    const next = await s.send(profileId);
+    expect(await claim(late, next)).toBe(true);
+    vi.advanceTimersByTime(61_000);
+    await s.heartbeat("svc-4");
+    const message = (await s.t.run(({ db }) => db.query("cliMessages").collect())).find((item) => item.threadId === next)!;
+    await expect(s.t.mutation(api.cli.messages.startRunResponse, { threadId: next, sessionId: late, userMessageIds: [message._id], apiKey: s.apiKey })).rejects.toThrow(/Session not found/);
   });
 
   // Closest is "work queued before the first publish", where rows are only missing.
@@ -304,13 +375,21 @@ describe("cli/onDemand work", () => {
   // Closest is the repair above, which writes no profile at all.
   test("a login change forgets only that sign-in's usage limits; a credential change forgets all (CR round 3 #6)", async () => {
     const s = await setup();
-    const CODEX = { type: "codex" as const, version: "0.179.0", models: [] };
+    const CODEX = { type: "codex" as const, version: "0.179.0" };
     const profileId = await s.published({ availableClis: [RUNTIME, CODEX] });
     const keyUsageLimits = [{ cliType: "codex" as const, key: "work", recordedAt: 1 }, { cliType: "codex" as const, recordedAt: 2 }, { cliType: "claude-code" as const, recordedAt: 3 }];
     await s.t.run(({ db }) => db.patch("cliProfiles", profileId, { keyUsageLimits }));
     const limits = async () => (await s.t.run(({ db }) => db.get("cliProfiles", profileId)))!.keyUsageLimits;
     await s.published({ availableClis: [{ ...RUNTIME, login: "signed-out" }, CODEX], refreshes: profileId });
     expect(await limits()).toEqual(keyUsageLimits.slice(0, 2));
+    // Its worker starts at every turn; the publish above already dropped what a login change makes stale (OS-3357 round 1 #10).
+    await s.register("w1");
+    expect(await limits()).toEqual(keyUsageLimits.slice(0, 2));
+    // The worker may notice a login change before the service does (round 2 #3).
+    await s.register("w1", { availableClis: [{ ...RUNTIME, login: "signed-out" as const }, { ...CODEX, login: "signed-out" as const }] });
+    expect(await limits()).toEqual(keyUsageLimits.slice(0, 1));
+    await s.published({ availableClis: [{ ...RUNTIME, login: "signed-out" }, { ...CODEX, login: "signed-out" }], refreshes: profileId });
+    expect(await limits()).toEqual(keyUsageLimits.slice(0, 1));
     await s.published({ availableClis: [RUNTIME, CODEX], refreshes: profileId, configChanged: true });
     expect(await limits()).toBeUndefined();
   });
@@ -345,15 +424,7 @@ describe("cli/onDemand work", () => {
     await s.t.mutation(api.cli.worktreeOps.complete, { opId, sessionId: session._id, resultJson: "{}", apiKey: s.apiKey });
     expect(await s.work()).toEqual([]);
 
-    const task = await s.ctx.task(s.project._id, s.user._id);
-    await s.t.run(async (runCtx) => {
-      const id = await runCtx.db.insert("taskRecurrences", {
-        taskId: task._id, projectId: s.project._id, actingUserId: s.user._id, paused: false,
-        rule: { every: 1, unit: "day", weekdays: [], dayOfMonth: 1, month: 0, time: "09:00" },
-        timezone: "UTC", firstSlotAt: Date.now(), skippedSinceSpawn: 0, occurrenceIds: [], createdAt: Date.now(), updatedAt: Date.now(),
-      });
-      await enqueuePrecheck(runCtx, { pathId, script: "exit 1", env: {}, profileId, source: { kind: "recurrence", id, requestId: "slot" } });
-    });
+    await queuePrecheck(s, profileId);
     expect(await s.work()).toEqual([profileId]);
     await s.t.run(async (runCtx) => {
       const op = (await runCtx.db.query("cliPrechecks").first())!;
@@ -371,6 +442,37 @@ describe("cli/onDemand work", () => {
     expect(await s.profile()).toBeUndefined();
     await s.published();
     expect(await s.profile()).toMatchObject({ isSleeping: true });
+  });
+
+  // Closest is the test above, which takes the check at once.
+  test("a check waits for its project's turn while the computer is online, for a day at most (OS-3357)", async () => {
+    const s = await setup();
+    const profileId = await s.published();
+    const checks = () => s.t.run(({ db }) => db.query("cliPrechecks").collect());
+    const quarterHour = async (online: boolean) => {
+      vi.advanceTimersByTime(14.5 * 60_000);
+      if (online) await s.heartbeat();
+      else await s.t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
+      vi.advanceTimersByTime(35_000);
+      await s.t.finishInProgressScheduledFunctions();
+    };
+    await queuePrecheck(s, profileId);
+    for (let n = 0; n < 3; n++) await quarterHour(true);
+    expect(await s.work()).toEqual([profileId]);
+    await quarterHour(false);
+    expect(await checks()).toEqual([]);
+
+    await s.heartbeat();
+    await queuePrecheck(s, profileId);
+    await quarterHour(true);
+    const [check] = await checks();
+    const day = 24 * 60 * 60_000;
+    // The last wait ends with the day, not 15 minutes later (round 1 #12).
+    await s.t.run(({ db }) => db.patch("cliPrechecks", check._id, { createdAt: Date.now() - day + 20 * 60_000 }));
+    await quarterHour(true);
+    expect((await checks())[0].expiresAt).toBe((await checks())[0].createdAt + day);
+    await quarterHour(true);
+    expect(await checks()).toEqual([]);
   });
 
   test("a sleeping profile's thread reads as reachable, and /usage may wake it", async () => {

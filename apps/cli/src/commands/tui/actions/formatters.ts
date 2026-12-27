@@ -3,7 +3,7 @@ import { plain, wrapLines } from "../formatters.js";
 import type { BrowseState } from "../validators.js";
 import { loginRuntimeLabels } from "../../project/validators.js";
 import { loginRuntime } from "./validators.js";
-import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../../agent/app/runtime-config.js";
+import { DEFAULT_CONCURRENCY_LABEL } from "../../project/formatters.js";
 
 export function confirmationLines(state: BrowseState, target: string, width?: number): string[] {
   const action = state.action;
@@ -25,8 +25,8 @@ export function confirmationLines(state: BrowseState, target: string, width?: nu
     case "concurrency": {
       // Inspection reports the applied value; no entry means the service never reported it.
       const config = state.observations[state.scope.connection].inspection?.profiles.find(p => p.profile === action.profile);
-      const now = config ? ` Now ${config.concurrency ?? `the default (${DEFAULT_MAX_CONCURRENT_CHATS})`}.` : "";
-      question = `Set how many runs this project handles at once, 1 to 50; leave it empty for the default (${DEFAULT_MAX_CONCURRENT_CHATS}).${now} Save keeps active runs on the old limit until the next reload. Save and reload restarts this project connection now and stops its active work. ${impact}`; break;
+      const now = config ? ` Now ${config.concurrency ?? `the ${DEFAULT_CONCURRENCY_LABEL}`}.` : "";
+      question = `Set how many runs this project handles at once, 1 to 50; leave it empty for the ${DEFAULT_CONCURRENCY_LABEL}.${now} Save keeps active runs on the old limit until the next reload. Save and reload restarts this project connection now and stops its active work. ${impact}`; break;
     }
     case "remove": question = `Remove this local registration and stop its connection and active work? ${impact} Private files are retained. The remote project is not deleted. Pending registration changes may also reconcile.`; break;
     case "cancel": question = `Cancel run ${action.row?.run?.runId} in thread ${action.row?.thread.threadId}? All clients observe this cancellation.`; break;

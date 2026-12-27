@@ -203,6 +203,10 @@ it("carries set-up requests and on-demand work over one connection per enrollmen
   expect(opened).toHaveLength(3);
   opened[2].options.onUpdate([]);
   expect(onWork).toHaveBeenLastCalledWith("key-a", []);
+  // The watcher closes the connection when set-up requests fail, and the work feed goes with it (OS-3357 round 1 #17).
+  opened[0].options.onError!(new Error("setup"));
+  expect(onError).toHaveBeenCalledTimes(1);
+  expect(onWorkError).toHaveBeenCalledTimes(2);
   opened[2].options.onError!(new Error("boom"));
   stop();
   vi.advanceTimersByTime(60_000);

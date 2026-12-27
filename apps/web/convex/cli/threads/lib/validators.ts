@@ -21,6 +21,7 @@ import {
 } from "../../../lib/contracts/validators";
 import { slashCommandComposerDocumentValidator } from "../../../lib/contracts/slashCommands";
 import { agentThreadWorkSourceValidator } from "../../../lib/contracts/agentThreadWork";
+import { withoutRemoteCredentials } from "../../lib/normalize";
 import { cliThreadAgentValidator, type CliThreadAgent } from "../../lib/validators";
 
 /**
@@ -224,6 +225,7 @@ export function toThreadItem(
     workflow?: CliThreadWorkflow;
   }
 ) {
+  const worktree = chat.git?.worktree;
   return {
     _id: chat._id,
     userId: chat.userId,
@@ -262,7 +264,8 @@ export function toThreadItem(
     workflowRunId: chat.workflowRunId,
     childCount: chat.childCount,
     aggregateStatus: chat.aggregateStatus,
-    worktree: chat.git?.worktree,
+    // Stored when the thread was created, maybe before remotes were cleaned.
+    worktree: worktree?.parentGitRemoteUrl ? { ...worktree, parentGitRemoteUrl: withoutRemoteCredentials(worktree.parentGitRemoteUrl) } : worktree,
     forkedFrom: chat.forkedFrom,
     profileName: extra.profileName,
     gitRemoteUrl: extra.gitRemoteUrl,

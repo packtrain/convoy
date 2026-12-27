@@ -174,11 +174,18 @@ impl Computer {
         Row {
             name: self.name.clone(),
             state,
-            runs: worker
-                .and_then(|item| item["activeRuns"].as_u64())
-                .unwrap_or(0) as usize,
+            runs: active_runs(enrollment, worker),
         }
     }
+}
+
+/// The enrollment counts every project's runs. A service before CLI 0.279.0 reports only each worker's.
+fn active_runs(enrollment: Option<&Value>, worker: Option<&Value>) -> usize {
+    [enrollment, worker]
+        .into_iter()
+        .flatten()
+        .find_map(|item| item["activeRuns"].as_u64())
+        .unwrap_or(0) as usize
 }
 
 // The same newline-delimited hello and status as convoy service status. No child process per tick.
@@ -222,6 +229,15 @@ mod tests {
         forget_approval(&path).unwrap();
         assert!(read_approval(&path).is_none());
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    // The tray summary test starts from finished rows, not from the service's status.
+    #[test]
+    fn counts_runs_of_every_project_not_only_the_first() {
+        let worker = json!({"activeRuns": 0});
+        assert_eq!(active_runs(Some(&json!({"activeRuns": 1})), Some(&worker)), 1);
+        assert_eq!(active_runs(Some(&json!({"state": "online"})), Some(&json!({"activeRuns": 2}))), 2);
+        assert_eq!(active_runs(None, None), 0);
     }
 
     // Selection tests do not execute the checkout CLI. This check needs pnpm dependencies.

@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { confirm } from "@inquirer/prompts";
 import { serviceEndpoint, serviceRequest } from "../service/client.js";
-import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { leasePath, lockHolder, servicePaths, verifyPrivateRecord } from "../service/paths.js";
 import { REGISTRATION_CHANGED, ServiceUnavailableError } from "../service/errors.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js";
@@ -23,7 +22,7 @@ import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOpt
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
 import { checkLauncher, inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
 import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, executionIdentityOf, savedExecutionIdentity, type ExecutionIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
-import { projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
+import { DEFAULT_CONCURRENCY_LABEL, projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
 import { discoverRepositories, type DiscoveredRepo } from "../../lib/git/index.js";
 import { authDescriptor } from "../../lib/config/credentials/resolution.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
@@ -419,7 +418,7 @@ export async function setProjectConcurrency(key: string, concurrency: number | n
     configureProject(key, concurrency);
     return undefined;
   });
-  const saved = `Saved concurrency ${concurrency ?? `default (${DEFAULT_MAX_CONCURRENT_CHATS})`} for ${key}.`;
+  const saved = `Saved concurrency ${concurrency ?? DEFAULT_CONCURRENCY_LABEL} for ${key}.`;
   if (!response) return `${saved} It applies when the project next connects.`;
   if (!response.applied) return `${saved} Active runs keep the old limit until convoy service reload --profile ${key} --interrupt.`;
   return interrupt ? `${saved} The project reloaded with it.` : saved;

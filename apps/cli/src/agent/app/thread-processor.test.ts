@@ -28,6 +28,7 @@ import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
 import { hasScriptShell, isRunning } from "../../__tests__/test-helpers.js";
+import { disableConnectEvents, enableConnectEvents } from "../../lib/connect-events.js";
 
 // Setup scripts run in Git Bash on Windows, which MinGit lacks; tests that run one skip there (OS-2985).
 const itBash = it.skipIf(!(await hasScriptShell()));
@@ -1683,6 +1684,22 @@ describe("message-handler", () => {
     }
   });
 
+  // Closest is the one below, whose release succeeds.
+  it("reports a thread as released when the release call fails, so its supervisor stops counting it (OS-3357)", async () => {
+    const lines: string[] = [];
+    enableConnectEvents((line) => { lines.push(line); });
+    try {
+      mockMutation.mockImplementation(async (fn: never) => {
+        if (getFunctionName(fn) === getFunctionName(api.cli.threads.runControl.releaseClaim)) throw new Error("server error");
+        return true;
+      });
+      setQueryResponses({ pendingRuns: [[]] });
+      createMessageHandler(() => mockRunner, mockClient, sessionId).enqueueChat(makePendingChat());
+      await waitFor(() => expect(lines.join("")).toContain('"claimed"'));
+      await waitFor(() => expect(lines.join("")).toContain('"released"'));
+    } finally { disableConnectEvents(); }
+  });
+
   it("fails an undetected project runtime and releases its claim without breaking dispatch", async () => {
     const { createRunnerForCliType } = await import("../runtimes/registry.js");
     vi.stubEnv("CONVOY_PROJECT_IDENTITY", "a".repeat(64));
@@ -2674,6 +2691,28 @@ describe("message-handler", () => {
     gate.resolve();
     await drained;
     expect(mockMutation).toHaveBeenCalledTimes(1);
+    await handler.shutdown();
+  });
+
+  // Closest is the one above: there the drain comes before the claim, here while the run is prepared (OS-3357 round 1 #5).
+  it("a drain during a run's preparation starts no run and releases the claim", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const answer = mockQuery.getMockImplementation()!;
+    const gate = createDeferred();
+    let preparing = false;
+    mockQuery.mockImplementation(async (fn, args) => {
+      if (getFunctionName(fn) === getFunctionName(api.cli.messages.getResumeHandleForThread)) { preparing = true; await gate.promise; }
+      return answer(fn, args);
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(preparing).toBe(true));
+    const drained = handler.drain();
+    gate.resolve();
+    await drained;
+    const called = mockMutation.mock.calls.map(([fn]) => getFunctionName(fn));
+    expect(called).not.toContain(getFunctionName(api.cli.messages.startRunResponse));
+    expect(called).toContain(getFunctionName(api.cli.threads.runControl.releaseClaim));
     await handler.shutdown();
   });
 

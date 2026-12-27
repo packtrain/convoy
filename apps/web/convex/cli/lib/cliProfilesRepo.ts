@@ -3,7 +3,8 @@ import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { deleteOnDemandWorkByProfile } from "./onDemandWorkRepo";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
-import { toRepoKey, withoutRemoteCredentials } from "./normalize";
+import { forgetDefaultKeyUsageLimits, reloggedRuntimes } from "./keyUsageLimits";
+import { toRepoKey, withoutPathCredentials, withoutRemoteCredentials } from "./normalize";
 import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit, type OversizedWorktree } from "../../lib/contracts/validators";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -324,7 +325,7 @@ export function mergeProfilePaths(existingPaths: ProfilePathEntry[], incomingPat
   }
   const keptChildren = existingPaths.filter(survives);
 
-  return [...mergedRegular, ...keptChildren];
+  return [...mergedRegular, ...withoutPathCredentials(keptChildren)];
 }
 
 export type IncomingRepo = { path: string; relativePath: string; gitRemoteUrl?: string; branch?: string };
@@ -410,7 +411,10 @@ export async function findOrCreateProfile(
       availableClis: args.availableClis,
       environmentId: args.environmentId,
       onDemand: args.onDemand,
-      keyUsageLimits: args.keyUsageLimits,
+      // An on-demand worker starts at every turn, so only a changed login makes a limit stale. Its service's publish reports a new key.
+      keyUsageLimits: !args.onDemand && existing.onDemand && existing.environmentId === args.environmentId
+        ? forgetDefaultKeyUsageLimits(existing.keyUsageLimits, reloggedRuntimes(existing.lastKnownClis, args.availableClis ?? []))
+        : args.keyUsageLimits,
     });
     return existing._id;
   }
