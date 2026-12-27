@@ -40,7 +40,7 @@ export function ApprovalPage() {
   const { organizationSlug, projectAlias, approvalId } = useRouteParams<{ organizationSlug: string; projectAlias: string; approvalId: string }>();
   const { loaded, reload } = useApproval(organizationSlug, projectAlias, approvalId);
   return (
-    // The page scrolls, not the window or the card: the card's warning sticks to it.
+    // The page scrolls, not the window or the card: the card brings its warning into view in the nearest scroller.
     <main className="h-svh overflow-y-auto pt-3">
       <div className="mx-auto max-w-2xl px-4 pb-24 md:pb-10">
         <h1 className="mt-3 mb-4 text-lg font-semibold tracking-tight">Change request</h1>

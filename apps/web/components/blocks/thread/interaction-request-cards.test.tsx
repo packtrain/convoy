@@ -7,6 +7,12 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { InteractionRequestCards } from "./interaction-request-cards";
 
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+// jsdom has no layout: the word that was measured last shows.
+let measured: Element | null = null;
+const elementFromPoint = vi.fn<(x: number, y: number) => Element | null>(() => measured);
+Object.defineProperty(document, "elementFromPoint", { configurable: true, value: elementFromPoint });
+const wordBox = vi.fn<(range: Range) => DOMRect>(() => new DOMRect());
+Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value() { measured = this.startContainer.parentElement; return wordBox(this); } });
 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
@@ -138,11 +144,11 @@ describe("a change an agent asked for", () => {
     const sent = { at: at(14, 2), outcome: "uncertain" };
     const worked = { at: at(14, 2), outcome: "success" };
     for (const [entries, label] of [
-      [[{ at: at(14, 30), outcome: "provider" }, worked], "The same change may have gone through 2 times, the last one today at 2:30 PM. Make this change again"],
-      [[{ at: at(14, 40), outcome: "declined" }, worked], "The same change went through today at 2:02 PM. Make this change again"],
-      [[declined], "The same change was declined today at 9:05 AM. Make this change anyway"],
-      [[sent, declined], "The same change was sent today at 2:02 PM, and may have gone through. Make this change again"],
-      [[{ at: at(14, 30) - 86_400_000, outcome: "provider" }], "The same change failed yesterday at 2:30 PM, and part of it may have happened. Make this change again"],
+      [[{ at: at(14, 30), outcome: "provider" }, worked], "The same change may have gone through 2 times, the last one on 27 Dec at 2:30 PM. Make this change again"],
+      [[{ at: at(14, 40), outcome: "declined" }, worked], "The same change went through on 27 Dec at 2:02 PM. Make this change again"],
+      [[declined], "The same change was declined on 27 Dec at 9:05 AM. Make this change anyway"],
+      [[sent, declined], "The same change was sent on 27 Dec at 2:02 PM, and may have gone through. Make this change again"],
+      [[{ at: at(14, 30) - 86_400_000, outcome: "provider" }], "The same change failed on 26 Dec at 2:30 PM, and part of it may have happened. Make this change again"],
     ] as const) {
       // A press on the box that was there can't finish on this one, and neither can a click right after it appeared.
       const before = box();
@@ -162,7 +168,14 @@ describe("a change an agent asked for", () => {
     }
     fireEvent.click(box());
     expect(button().disabled).toBe(true);
+    expect(screen.getByText("Tick the box at the top first.")).toBeTruthy();
     fireEvent.click(box());
+    // What was ticked still says the same after midnight.
+    const accepted = screen.getByRole("alert").textContent;
+    act(() => void vi.advanceTimersByTime(12 * 3_600_000));
+    show([{ at: at(14, 30) - 86_400_000, outcome: "provider" }], { status: "pending" });
+    expect(screen.getByRole("alert").textContent).toBe(accepted);
+    expect(state()).toEqual(["true", false]);
     // A tick doesn't come back with the history it was for.
     for (const entries of [[declined], [sent, declined], [declined]]) {
       show(entries);
@@ -177,6 +190,80 @@ describe("a change an agent asked for", () => {
     fireEvent.click(box());
     fireEvent.click(button());
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: JSON.stringify([declined]) });
+  });
+
+  // Closest: the test above. It has no layout, and here the card's height decides what a press does.
+  test("the box is ticked only with its whole label on screen, and a press brings the rest there", () => {
+    vi.useFakeTimers();
+    const entries = [{ at: 5, outcome: "uncertain" }];
+    const line = 20;
+    let height = 200;
+    let covered = 0;
+    const card = () => screen.getByRole("alert").closest<HTMLElement>(".overflow-y-auto")!;
+    // Three words on a line, and the label starts 100 px down the card.
+    const words = "The same change was sent on 27 Dec at 2:02 PM, and may have gone through. Make this change again".split(" ").length;
+    const top = (word: number) => 100 + Math.floor(word / 3) * line - card().scrollTop;
+    wordBox.mockImplementation((range) => new DOMRect(0, top(range.startContainer.textContent!.slice(0, range.startOffset).split(" ").length - 1), 90, line));
+    elementFromPoint.mockImplementation((_, y) => (y >= 0 && y < height - covered ? measured : null));
+    const settle = () => act(() => void vi.advanceTimersByTime(1000));
+    const box = () => screen.getByRole<HTMLButtonElement>("checkbox");
+    const press = () => { fireEvent.click(box()); return box().getAttribute("aria-checked") === "true"; };
+    const open = (size: number) => {
+      cleanup();
+      height = size;
+      pendingApprovals = [approval({ history: { revision: "a", entries }, input: "{}" })];
+      render(<InteractionRequestCards threadId={threadId} />);
+      card().style.overflowY = "auto";
+      document.querySelector("label")!.getBoundingClientRect = () => new DOMRect(0, top(0), 300, 0);
+      settle();
+    };
+    try {
+      open(400);
+      const size = Math.ceil(words / 3) * line;
+      expect(size).toBeGreaterThan(100);
+      expect(press()).toBe(true);
+      // The end of the label is below the edge. The press shows it, and a double click doesn't tick what just came up.
+      open(size + 10);
+      expect(press()).toBe(false);
+      expect(card().scrollTop).toBeGreaterThan(80);
+      expect(screen.getByRole("status").textContent).toContain("Read all of this first");
+      // It never turns off, so the keyboard stays on it.
+      expect(box().disabled).toBe(false);
+      expect(press()).toBe(false);
+      settle();
+      // Seen once isn't enough when all of it fits.
+      card().scrollTop = 0;
+      expect(press()).toBe(false);
+      settle();
+      expect(press()).toBe(true);
+      expect(screen.queryByRole("status")).toBeNull();
+      // It can be taken back from anywhere.
+      card().scrollTop = 0;
+      expect(press()).toBe(false);
+      expect(card().scrollTop).toBe(0);
+      // Something lies over the end of the card, like the navigation of a phone.
+      open(size + 110);
+      covered = 30;
+      expect(press()).toBe(false);
+      settle();
+      expect(press()).toBe(true);
+      covered = 0;
+      // A label taller than the card: each press shows the next part, and the last one ticks.
+      open(50);
+      let presses = 1;
+      const shown = new Set<number>();
+      while (!press() && presses < 20) {
+        for (let word = 0; word < words; word++) if (top(word) >= 0 && top(word) + line <= height) shown.add(word);
+        presses++;
+        settle();
+      }
+      expect(shown.size).toBe(words);
+      expect(presses).toBeGreaterThan(size / 50);
+      expect(presses).toBeLessThan(20);
+    } finally {
+      wordBox.mockImplementation(() => new DOMRect());
+      elementFromPoint.mockImplementation(() => measured);
+    }
   });
 
   test("a second click never lands on the next request", async () => {

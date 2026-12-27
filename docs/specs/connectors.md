@@ -568,9 +568,14 @@ The card shows:
   named. Defaults inside an object aren't listed, because the object's own schema decides
   if they apply
 - a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
-  through today at 2:02 PM. Make this change again". With several runs it says how many may have gone through and when the last one was sent, and a
+  through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
   list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
-  ticks it. The label stays in view while the rest scrolls, on the card and on the page, so nobody ticks it without seeing what it says
+  ticks it, and a line next to it says so
+- a press on that checkbox ticks it only when every word of its label is on screen with nothing over it, such as the navigation bar of a phone.
+  Otherwise the press scrolls the label into view, asks the person to read it, and the next press works after a second. The checkbox is never
+  turned off for this, so it works the same with a mouse, a finger, the keyboard and a screen reader. With large text or a high zoom the
+  label can be taller than the card. Each press then shows the next part, and it ticks once every part was on screen. The label doesn't stick
+  to the top, because one that tall would cover both buttons
 - when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
   A press on the old one ends with it, and the new one works after a second. **Decline** always works
 

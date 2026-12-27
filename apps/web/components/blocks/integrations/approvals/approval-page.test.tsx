@@ -13,6 +13,9 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ organizationSlug: "acme", projectAlias: "OS", approvalId: "appr_1" }),
 }));
 afterEach(cleanup);
+// jsdom has no layout: the whole label shows.
+Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => document.querySelector("label") });
+Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() });
 
 const approval = (over: object = {}) => ({
   approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, outdated: false, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',

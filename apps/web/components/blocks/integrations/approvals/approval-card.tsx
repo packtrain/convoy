@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
-import { formatRelative } from "date-fns";
+import { format } from "date-fns";
 import { Check, ShieldQuestion, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { ApprovalCard as Approval } from "@/convex/integrations/lib/validators";
+import { findScroller } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -96,34 +97,71 @@ export function usePassed(at: number, then?: () => void) {
 type Entry = Approval["history"]["entries"][number];
 
 const happened: Record<Entry["outcome"], (when: string) => string> = {
-  success: (when) => `went through ${when}`,
-  uncertain: (when) => `was sent ${when}, and may have gone through`,
-  provider: (when) => `failed ${when}, and part of it may have happened`,
-  declined: (when) => `was declined ${when}`,
+  success: (when) => `went through on ${when}`,
+  uncertain: (when) => `was sent on ${when}, and may have gone through`,
+  provider: (when) => `failed on ${when}, and part of it may have happened`,
+  declined: (when) => `was declined on ${when}`,
 };
-const tell = ({ at, outcome }: Entry) => happened[outcome](formatRelative(at, new Date()));
+/** Never "today": a card can stay open past midnight, and what a person ticked has to stay the same. */
+const day = (at: number) => format(at, "d MMM 'at' h:mm a");
+const tell = ({ at, outcome }: Entry) => happened[outcome](day(at));
+
+/** Where each word of an element's text is, and whether it's on screen with nothing over it. */
+function wordsOf(element: HTMLElement) {
+  const text = element.firstChild!;
+  return [...text.textContent!.matchAll(/\S+/g)].map(({ index, 0: word }) => {
+    const range = document.createRange();
+    range.setStart(text, index);
+    range.setEnd(text, index + word.length);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    const shows = [top + 2, bottom - 2].every((y) => element.parentElement!.contains(document.elementFromPoint((left + right) / 2, y)));
+    return { index, top, shows };
+  });
+}
 
 /**
- * What already happened to the same change, in the label of the box that accepts it. The label stays in view while the rest
- * scrolls, so nobody accepts what they can't see. A change in the history needs a new one of these (a `key`): a press on the old box ends with it.
+ * What already happened to the same change, in the label of the box that accepts it. A press counts only with the whole label on
+ * screen, and brings it there otherwise. A change in the history needs a new one of these (a `key`): a press on the old box ends with it.
  */
 function History({ entries, service, checked, disabled, check }: { entries: Entry[]; service: string; checked: boolean; disabled: boolean; check: (checked: boolean) => void }) {
-  const settled = useSettled("shown");
+  const statement = useRef<HTMLSpanElement>(null);
+  // The words that were on screen, by where they start, for a label that never fits at once.
+  const read = useRef<number[]>([]);
+  const [refusals, setRefusals] = useState(0);
+  const settled = useSettled(String(refusals));
   const runs = entries.filter((entry) => entry.outcome !== "declined");
   const [last] = runs.length > 0 ? runs : entries;
+  const happenedBefore = `The same change ${runs.length > 1 ? `may have gone through ${runs.length} times, the last one on ${day(last.at)}` : tell(last)}. Make this change ${runs.length > 0 ? "again" : "anyway"}`;
+  function press(on: boolean) {
+    if (!on) return check(false);
+    if (!settled) return;
+    const label = statement.current!;
+    const seen = new Set(read.current);
+    const look = () => {
+      const words = wordsOf(label);
+      for (const word of words) if (word.shows) seen.add(word.index);
+      return words;
+    };
+    const words = look();
+    if (seen.size === words.length) return check(true);
+    // From the start, box included, then on to the part that wasn't on screen yet.
+    const next = read.current.length === 0 ? label.parentElement!.getBoundingClientRect() : words.find((word) => !seen.has(word.index))!;
+    const scroller = findScroller(label) ?? document.documentElement;
+    scroller.scrollTop += next.top - Math.max(0, scroller.getBoundingClientRect().top);
+    // When it fits, it has to be there as a whole at the next press.
+    read.current = look().every((word) => word.shows) ? [] : [...seen];
+    setRefusals(refusals + 1);
+  }
   return (
     <>
-      {/* Up to the edge: a sticky box stops at its scroller's padding, which is as wide on the page. */}
-      <div role="alert" className="sticky -top-3 mb-2 shrink-0 rounded-md bg-card">
-        <div className="rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
-          <label className="flex items-start gap-2 font-medium">
-            <Checkbox checked={checked} disabled={disabled || !settled} onCheckedChange={(next) => check(next === true)} className="border-current" />
-            <span>
-              The same change {runs.length > 1 ? `may have gone through ${runs.length} times, the last one ${formatRelative(last.at, new Date())}` : tell(last)}. Make this change {runs.length > 0 ? "again" : "anyway"}
-            </span>
-          </label>
-          {runs.length > 0 && <p className="mt-1 pl-6">Check in {service} first, or it may happen twice.</p>}
-        </div>
+      <div role="alert" className="mb-2 shrink-0 rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
+        <label className="flex items-start gap-2 font-medium">
+          {/* It stays on after a refused press, or the keyboard would lose it. */}
+          <Checkbox checked={checked} disabled={disabled || (!settled && refusals === 0)} onCheckedChange={(on) => press(on === true)} className="border-current" />
+          <span ref={statement}>{happenedBefore}</span>
+        </label>
+        {refusals > 0 && !checked && <p role="status" className="mt-1 pl-6">Read all of this first, then tick the box.</p>}
+        {runs.length > 0 && <p className="mt-1 pl-6">Check in {service} first, or it may happen twice.</p>}
       </div>
       {entries.length > 1 && (
         <ul aria-label="What happened before" className="mb-2 shrink-0 list-disc pl-4 text-muted-foreground">
@@ -236,7 +274,7 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
         <Button size="sm" variant="outline" disabled={locked} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>
-        <span className="text-muted-foreground">{over ? "The time to decide is over." : "Runs once, within an hour, exactly as shown."}</span>
+        <span className="text-muted-foreground">{over ? "The time to decide is over." : !known ? "Tick the box at the top first." : "Runs once, within an hour, exactly as shown."}</span>
       </div>
     </div>
   );
