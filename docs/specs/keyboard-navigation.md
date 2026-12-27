@@ -46,7 +46,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Cmd/Ctrl + B              | Global (when no editable field is focused)                        | Toggle app sidebar                                                |
 | Cmd/Ctrl + K              | Global (when no editable field is focused)                        | Find task                                                         |
 | C                         | Global (no input focused)                                         | Open local draft row at top                                       |
-| Cmd/Ctrl + Shift + A      | Global on task list (no editable field focused)                   | Open archive completed tasks dialog                               |
+| Cmd/Ctrl + Shift + A      | Task list or Kanban board (no editable field focused)             | Open archive completed tasks dialog                               |
 | Cmd/Ctrl + Shift + B      | Global on active unfiltered task list (no editable field focused) | Move visible top-level closed tasks to bottom                     |
 | N                         | Task list (no input focused)                                      | Open new task dialog                                              |
 | N                         | Threads (no input focused)                                        | Navigate to new thread page                                       |
@@ -774,11 +774,11 @@ D
 
 ### Cmd/Ctrl + Shift + A (Archive Completed Tasks)
 
-**Context:** Global on the project task list, except while focus is inside an editable field
+**Context:** The active project task list or Kanban board. This keyboard shortcut uses the existing archive action and needs no new CLI command.
 
 **Behavior:**
 
-- Opens the existing archive-completed confirmation dialog from the task list page
+- Opens the existing archive-completed confirmation dialog in either view for users with task update permission
 - Uses the current filtered active task list as the source of eligible tasks
 - Only targets top-level tasks with status `Done` or `Canceled`
 - Does nothing in archived view
@@ -789,8 +789,8 @@ D
 **Expected Result:**
 | Initial State | Key | Final State |
 |---------------|-----|-------------|
-| Active task list, completed top-level tasks available, no editable field focused | Cmd/Ctrl+Shift+A | Archive completed tasks dialog opens |
-| Active task list, no eligible top-level completed tasks | Cmd/Ctrl+Shift+A | No action |
+| Active task list or Kanban board, completed top-level tasks available, no editable field focused | Cmd/Ctrl+Shift+A | Archive completed tasks dialog opens |
+| Active task list or Kanban board, no eligible top-level completed tasks | Cmd/Ctrl+Shift+A | No action |
 | Archived view | Cmd/Ctrl+Shift+A | No action |
 | Editable field focused | Cmd/Ctrl+Shift+A | No action |
 

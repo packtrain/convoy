@@ -150,7 +150,7 @@ project role with update but no create access would also lose them.
 | Top and bottom "Add task..." rows, task list page and thread tasks panel | Hidden. Both pass `allowAddTask: canCreateTask && !archived` to the controller |
 | Inline draft row (header +, `C`, Enter in a name input) | Never starts. `beginInlineTaskDraft` returns early when `allowAddTask` is false |
 | `C` and `N` on the task list page | Not registered (`enabled` is false) |
-| `Mod+Shift+A` and `Mod+Shift+B` on the task list page | Not registered (they need `TASK_UPDATE`) |
+| `Mod+Shift+A` on the task list and Kanban board, `Mod+Shift+B` on the task list | Not registered (they need `TASK_UPDATE`) |
 | Section group add rows | Already gated on `TASK_CREATE` in `use-task-grouping.tsx` |
 | Create task dialog and mobile create drawer | The project picker lists only projects with `TASK_CREATE`. A view-only active project is not preselected |
 | Sidebar Add task (desktop sidebar and mobile menu) | Hidden without `TASK_CREATE` in the sidebar's project, and while it loads. The same goes for the `+` on a List row |
