@@ -1,5 +1,5 @@
 import { useState, type ComponentType, type ReactNode } from "react";
-import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Github, Globe, Plus, Search } from "lucide-react";
+import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Github, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
@@ -20,18 +20,6 @@ export type Brand = { name: string; icon: ComponentType<{ className?: string }>;
 export type Service = Brand & {
   resourceLabel: string;
   summary: (count: number) => string;
-  native?: string;
-  agent?: string;
-};
-
-export const reference: Service = {
-  name: "Reference",
-  icon: Globe,
-  tint: "text-info",
-  resourceLabel: "Sites",
-  summary: (count: number) => `${count} ${count === 1 ? "site" : "sites"}`,
-  native: "Show test counts for the selected sites on this page.",
-  agent: "Allow project agents to read selected site counts through Convoy CLI and MCP.",
 };
 
 export const github: Service = {
@@ -45,7 +33,7 @@ export const github: Service = {
 function LinearIcon({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
-      <path d="M3 5.7A11 11 0 0 1 18.3 21Z M2 7l15 15-2.5.8L1.2 9.5Z M1 11.5 12.5 23A11 11 0 0 1 1 11.5" />
+      <path d="M2.886 4.18A11.982 11.982 0 0 1 11.99 0C18.624 0 24 5.376 24 12.009c0 3.64-1.62 6.903-4.18 9.105L2.887 4.18ZM1.817 5.626l16.556 16.556c-.524.33-1.075.62-1.65.866L.951 7.277c.247-.575.537-1.126.866-1.65ZM.322 9.163l14.515 14.515c-.71.172-1.443.282-2.195.322L0 11.358a12 12 0 0 1 .322-2.195Zm-.17 4.862 9.823 9.824a12.02 12.02 0 0 1-9.824-9.824Z" />
     </svg>
   );
 }
@@ -112,11 +100,13 @@ export function gatewayBrand(id: string | null): GatewayBrand | undefined {
 export const composio: Brand = { name: "Composio", icon: Boxes, tint: "text-violet-600 dark:text-violet-400" };
 
 /** One directory row, of any provider. */
-export type Entry = Pick<ManagedConnection, "name" | "resources" | "native" | "agent"> & {
+export type Entry = Pick<ManagedConnection, "name" | "resources" | "agent"> & {
   connectionId: string;
   service: Service;
   identity: string;
   health: string;
+  /** What the only granted resource is called. Absent with several, or when its name is unknown. */
+  resourceName?: string;
   /** Why reads are stopped, and what brings them back. */
   problem?: string;
   /** Extra search terms beyond `resources`. */
@@ -125,14 +115,15 @@ export type Entry = Pick<ManagedConnection, "name" | "resources" | "native" | "a
   via?: string;
 };
 
-export type Account = Omit<ManagedConnection, "health" | "identity"> & Entry & { health: "Connected" | "Unavailable" | "Expired" | "Blocked" };
+export type Account = Omit<ManagedConnection, "health" | "identity"> &
+  Entry & { service: GatewayBrand; health: "Connected" | "Expired" | "Blocked" };
 export const healthLabels = {
   connected: "Connected",
   expired: "Expired",
   blocked: "Blocked",
   disconnected: "Blocked",
   off: "Blocked",
-  // GitHub and the reference connector.
+  // GitHub.
   importing: "Importing",
   failed: "Sync failed",
   unavailable: "Unavailable",
@@ -147,31 +138,23 @@ const problems: Record<GatewayHealth, (account: string) => string | undefined> =
   off: () => "Gateway calls are off on this deployment, so reads are blocked.",
 };
 
-export function present(item: ManagedConnection, configured: boolean): Account[] {
+/** Null for the reference connector's test connections, which the app doesn't show. */
+export function present(item: ManagedConnection): Account | null {
   const service = gatewayBrand(item.provider);
-  if (service) {
-    const via = `${composio.name} · ${item.route?.name ?? ""}`;
-    return [
-      {
-        ...item,
-        service,
-        via,
-        identity: item.identity ?? "",
-        health: healthLabels[item.health],
-        problem: problems[item.health](item.route?.name ?? "the gateway account"),
-        keywords: [...item.resourceNames, via],
-      },
-    ];
-  }
-  if (!["reference", "reference-native", "reference-tools"].includes(item.provider)) return [];
-  return [
-    {
-      ...item,
-      service: reference,
-      identity: item.kind === "oauth" ? "Simulated OAuth" : "Test API key",
-      health: configured ? "Connected" : "Unavailable",
-    },
-  ];
+  if (!service) return null;
+  const via = `${composio.name} · ${item.route?.name ?? ""}`;
+  const [name] = item.resourceNames;
+  return {
+    ...item,
+    service,
+    via,
+    identity: item.identity ?? "",
+    health: healthLabels[item.health],
+    // The server sends the ID in place of a name it doesn't have.
+    resourceName: item.resources.length === 1 && name !== item.resources[0] ? name : undefined,
+    problem: problems[item.health](item.route?.name ?? "the gateway account"),
+    keywords: [...item.resourceNames, via],
+  };
 }
 
 export function Mark({ large = false, provider }: { large?: boolean; provider: Pick<Brand, "icon" | "tint"> }) {

@@ -73,7 +73,7 @@ test("an organization admin manages accounts; nobody else sees or changes one", 
   const { context, asUser, org, project, user, gatewayAccountId, t } = await fixture();
   const organizationId = org._id;
   const listed = await asUser.query(gateways.list, { organizationId });
-  expect(listed).toMatchObject({ available: true, accounts: [{ name: "Production", identity: "acme", keyHint: "1234", health: "connected" }] });
+  expect(listed).toMatchObject({ available: true, accounts: [{ name: "Production", identity: "pr_acme", keyHint: "1234", health: "connected" }] });
   expect(listed.accounts[0].projects.map((item) => item.enabled)).toEqual([false, false]);
   const stored = await t.run((ctx) => ctx.db.query("gatewayAccounts").collect());
   expect(JSON.stringify([listed, stored])).not.toContain("demo_acme");
@@ -83,6 +83,9 @@ test("an organization admin manages accounts; nobody else sees or changes one", 
   await expect(asUser.action(gateways.add, { ...add, gatewayKey: "demo_acme_9" })).rejects.toThrow(errors.gatewayTwice);
   await expect(asUser.action(gateways.add, { ...add, gatewayKey: "ck_consumer" })).rejects.toThrow("ck_");
   await expect(asUser.action(gateways.add, { ...add, gatewayKey: "wrong" })).rejects.toThrow(errors.gatewayKey);
+  upstream(() => Response.json({ key: "another/layout.txt" }));
+  await expect(asUser.action(gateways.add, add)).rejects.toThrow(errors.gatewayProject);
+  vi.stubGlobal("fetch", composioFixture);
   await asUser.action(gateways.add, add);
 
   const member = await context.user();
@@ -250,7 +253,7 @@ test("revoking a project blocks only its connections, and access can come back",
   // Access can shrink while blocked, never grow.
   const access = { projectId: project._id, connectionId: alpha.connectionId, capability: "agent" as const };
   await asUser.mutation(connectors.setAccess, { ...access, enabled: false });
-  const turnOn = { ...access, operation: "linear.get_issue", enabled: true };
+  const turnOn = { ...access, operations: ["linear.get_issue"], enabled: true };
   await expect(asUser.mutation(connectors.setAccess, turnOn)).rejects.toThrow(errors.blocked);
   // Access is checked again on the sign-in's return and on save.
   await expect(asUser.action(setups.complete, late)).rejects.toThrow(errors.gatewayUnavailable);
@@ -432,6 +435,92 @@ test("an uncertain read stays uncertain, and access lost during a read withholds
   expect(await asUser.action(connectors.execute, alpha)).toHaveProperty("issue");
 });
 
+// Closest: the uncertain read above, which follows the same three steps but stores nothing it read.
+test("refreshing a connection's list keeps its grant, and saves nothing when the call fails or access ends", async () => {
+  const { context, asUser, org, project, enable, disable, connect, gatewayAccountId, t } = await fixture();
+  const projectId = project._id;
+  await enable(projectId);
+  const { connectionId } = await connect(projectId, "Alpha");
+  const target = { projectId, connectionId };
+  const refresh = () => asUser.action(connectors.refresh, target);
+  const stored = () => t.run((ctx) => ctx.db.get("connectorConnections", connectionId));
+  const answer = (teams: { id: string; name: string }[], organization = { id: "org_acme", name: "acme workspace" }) => () =>
+    Response.json({ successful: true, data: { data: { organization, teams: { nodes: teams } } } });
+  const granted = { name: "Alpha", resources: ["team_eng"], operations: ["linear.get_issue"] };
+
+  // A new team, a renamed one and a renamed workspace, in one call.
+  const teams = [{ id: "team_eng", name: "Platform" }, { id: "team_new", name: "Growth" }];
+  const renamed = { id: "org_acme", name: "Acme Inc" };
+  const request = upstream(answer(teams, renamed));
+  expect(await refresh()).toEqual({ identity: renamed, options: teams, missing: [] });
+  expect(request).toHaveBeenCalledTimes(1);
+  expect((await asUser.query(connectors.settings, { projectId })).accounts[0]).toMatchObject({ ...granted, identity: "Acme Inc", resourceNames: ["Platform"], options: teams });
+
+  // The chosen team is gone: the grant stays, nothing else is picked, and it can be replaced.
+  upstream(answer([teams[1]]));
+  expect(await refresh()).toMatchObject({ options: [teams[1]], missing: ["team_eng"] });
+  expect(await stored()).toMatchObject({ ...granted, options: [teams[1]] });
+  // A full list proves nothing about a team that isn't in it, so the chosen one stays listed.
+  upstream(answer(teams));
+  await refresh();
+  const full = Array.from({ length: 100 }, (_, index) => ({ id: `team_${index}`, name: `Team ${index}` }));
+  upstream(answer(full));
+  expect(await refresh()).toMatchObject({ options: [...full, teams[0]], missing: [] });
+
+  // Refused or failed: one call, an error, and the same row.
+  const before = await stored();
+  for (const [respond, error] of [
+    [answer(teams, { id: "org_other", name: "Other" }), errors.otherAccount],
+    [() => new Response("{}", { status: 503 }), errors.gatewayUnreachable],
+    [() => new Response("{}", { status: 400 }), errors.refused],
+    [async () => (await disable(projectId), answer(teams)()), errors.changed],
+  ] as const) {
+    const failing = upstream(respond);
+    await expect(refresh()).rejects.toThrow(error);
+    expect(failing).toHaveBeenCalledTimes(1);
+    expect(await stored()).toEqual(before);
+  }
+  const idle = upstream(answer(teams));
+  await expect(refresh()).rejects.toThrow(errors.blocked);
+  await enable(projectId);
+  const member = await context.user();
+  await context.orgMember(org._id, member._id, "member");
+  const membership = await context.projectMember(projectId, member._id, "member");
+  await expect(context.asUser(member).action(connectors.refresh, target)).rejects.toThrow();
+  const outsider = await context.setupProject();
+  await expect(outsider.asUser.action(connectors.refresh, { ...target, projectId: outsider.project._id })).rejects.toThrow(errors.unavailable);
+  expect(idle).not.toHaveBeenCalled();
+
+  // An admin who stops being one during the call, a replaced key and a disconnected connection save nothing either.
+  await t.run((ctx) => ctx.db.patch("projectMembers", membership._id, { role: "project-admin" }));
+  upstream(async () => {
+    await t.run((ctx) => ctx.db.patch("projectMembers", membership._id, { role: "member" }));
+    return answer(teams)();
+  });
+  await expect(context.asUser(member).action(connectors.refresh, target)).rejects.toThrow(errors.changed);
+  upstream(async () => {
+    vi.stubGlobal("fetch", composioFixture);
+    await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_2" });
+    return answer(teams)();
+  });
+  await expect(refresh()).rejects.toThrow(errors.changed);
+  upstream(() => new Response("{}", { status: 401 }));
+  await expect(refresh()).rejects.toThrow(errors.expired);
+  expect((await asUser.query(connectors.settings, { projectId })).accounts[0].health).toBe("expired");
+  expect(await stored()).toEqual(before);
+  vi.stubGlobal("fetch", composioFixture);
+  await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_3" });
+  upstream(async () => {
+    await asUser.mutation(connectors.disconnect, target);
+    return answer(teams)();
+  });
+  await expect(refresh()).rejects.toThrow(errors.changed);
+  const audit = (await t.run((ctx) => ctx.db.query("connectorAudit").collect())).filter((row) => row.operation === "refresh:resources");
+  expect(audit.map((row) => row.outcome)).toEqual(["success", "success", "success", "success", "denied", "uncertain", "provider", "denied", "denied", "denied", "credential", "denied"]);
+  // Neither names nor the new list are in it.
+  expect(JSON.stringify(audit)).not.toMatch(/Growth|Platform|Acme|team_/);
+});
+
 test("a deleted project takes its connections and their authorizations with it", async () => {
   const { asUser, project, other, enable, connect, gatewayAccountId, t } = await fixture();
   await enable(project._id, other._id);
@@ -464,19 +553,28 @@ test("agents run only the reads an admin turned on, for each service", async () 
     const access = { projectId, connectionId: read.connectionId, capability: "agent" as const };
     // "On" has to say which read, so nobody grants one they weren't shown.
     await expect(asUser.mutation(connectors.setAccess, { ...access, enabled: true })).rejects.toThrow(errors.operation);
-    await expect(asUser.mutation(connectors.setAccess, { ...access, operation: `${service}.create_issue`, enabled: true })).rejects.toThrow(
+    await expect(asUser.mutation(connectors.setAccess, { ...access, operations: [], enabled: true })).rejects.toThrow(errors.operation);
+    // One unknown name refuses the whole change.
+    await expect(asUser.mutation(connectors.setAccess, { ...access, operations: [list.operation, `${service}.create_issue`], enabled: true })).rejects.toThrow(
       `This connection has: ${service}.get_issue, ${service}.list_issues`
     );
-    await asUser.mutation(connectors.setAccess, { ...access, operation: list.operation, enabled: true });
+    expect(await listed()).toMatchObject({ operations: [read.operation] });
+    await asUser.mutation(connectors.setAccess, { ...access, operations: [list.operation], enabled: true });
     expect(await listed()).toMatchObject({ operations: [read.operation, list.operation], usage: expect.stringContaining("No input") });
     expect(await context.mcpCall(key, "run_connector", list)).toMatchObject({ issues: [{ id: first }, {}] });
     expect(await asUser.action(connectors.execute, { ...list, input: { team: "all" } })).toEqual({ error: "This operation takes no input" });
-    await asUser.mutation(connectors.setAccess, { ...access, operation: read.operation, enabled: false });
+    await asUser.mutation(connectors.setAccess, { ...access, operations: [read.operation], enabled: false });
     expect(await asUser.action(connectors.execute, read)).toEqual({ error: errors.readOff });
     expect(await asUser.action(connectors.execute, list)).toHaveProperty("issues");
     await asUser.mutation(connectors.setAccess, { ...access, enabled: false });
     expect(await listed()).toBeUndefined();
-    await asUser.mutation(connectors.setAccess, { ...access, operation: read.operation, enabled: true });
+    // Several at once, by name. One that is already on isn't stored twice.
+    await asUser.mutation(connectors.setAccess, { ...access, operations: [list.operation], enabled: true });
+    await asUser.mutation(connectors.setAccess, { ...access, operations: [read.operation, list.operation], enabled: true });
+    expect((await listed())?.operations.toSorted()).toEqual([read.operation, list.operation]);
+    await asUser.mutation(connectors.setAccess, { ...access, operations: [read.operation, list.operation], enabled: false });
+    expect(await listed()).toBeUndefined();
+    await asUser.mutation(connectors.setAccess, { ...access, operations: [read.operation], enabled: true });
   }
   // One service's connection never answers another's read, and a read turned off mid-call withholds the result.
   const [linear, sentry] = (await asUser.query(connectors.settings, { projectId })).accounts;

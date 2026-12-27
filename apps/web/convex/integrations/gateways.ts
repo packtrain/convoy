@@ -115,7 +115,7 @@ export const impact = query({
   },
 });
 
-/** Asks Composio whose key this is, before anything is stored. */
+/** Asks Composio which project the key opens, before anything is stored. */
 async function identify(value: string) {
   const key = value.trim();
   ensure(key.length > 0 && key.length <= 500 && !key.startsWith("ck_")).isTrue(errors.gatewayKeyKind);
@@ -127,7 +127,7 @@ async function identify(value: string) {
       if (!(error instanceof GatewayError)) throw error;
       throw new ConvexError(error.reason === "uncertain" ? errors.gatewayUnreachable : errors.gatewayKey);
     });
-  return { key, mode, identity, keyHint: key.slice(-4) };
+  return { key, mode, identity: await ensure(identity).notNull(errors.gatewayProject), keyHint: key.slice(-4) };
 }
 
 export const checkAdd = internalQuery({

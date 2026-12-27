@@ -38,6 +38,11 @@ export function gatewayOperation(service: GatewayService<GatewayResult>, id: str
   return Object.hasOwn(service.operations, id) ? service.operations[id] : null;
 }
 
+/** Composio lists scopes in any order. Anything but exactly the reviewed ones is a different grant. */
+function exactScopes({ scopes }: GatewayService, found: unknown): boolean {
+  return Array.isArray(found) && found.length === scopes.length && scopes.every((scope) => found.includes(scope));
+}
+
 export function composio(key: string, request: typeof fetch = fetch) {
   async function call(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<Fields> {
     let response: Response;
@@ -61,8 +66,8 @@ export function composio(key: string, request: typeof fetch = fetch) {
     throw new GatewayError("rejected", `The gateway refused the request (${response.status})`);
   }
 
-  async function readOnlyConfig({ toolkit, scopes }: GatewayService): Promise<string> {
-    const wanted = scopes.join(",");
+  async function readOnlyConfig(service: GatewayService): Promise<string> {
+    const { toolkit, scopes } = service;
     const query = new URLSearchParams({ toolkit_slug: toolkit, search: AUTH_CONFIG });
     const existing = list((await call("GET", `/auth_configs?${query}`)).items).find(
       (item) =>
@@ -71,12 +76,12 @@ export function composio(key: string, request: typeof fetch = fetch) {
         fields(item.toolkit).slug === toolkit &&
         // Someone may have edited it at Composio, so reuse only what Convoy would create.
         item.is_composio_managed === true &&
-        fields(item.credentials ?? {}).scopes === wanted
+        exactScopes(service, fields(item.credentials ?? {}).scopes)
     );
     if (existing) return text(existing.id);
     const created = await call("POST", "/auth_configs", {
       toolkit: { slug: toolkit },
-      auth_config: { type: "use_composio_managed_auth", name: AUTH_CONFIG, credentials: { scopes: wanted } },
+      auth_config: { type: "use_composio_managed_auth", name: AUTH_CONFIG, credentials: { scopes: scopes.join(",") } },
     });
     return text(fields(created.auth_config).id);
   }
@@ -94,10 +99,20 @@ export function composio(key: string, request: typeof fetch = fetch) {
   }
 
   return {
-    /** Which Composio project the key opens. The response also carries secrets, so only these two leave. */
-    async identify(): Promise<Resource> {
-      const project = fields((await call("GET", "/auth/session/info")).project);
-      return { id: text(project.id), name: text(project.name) };
+    /**
+     * The Composio project the key opens, or null if Composio stops saying. A project key can't ask for it, so this reads
+     * the storage path of an upload that never happens. See docs/specs/connectors.md#gateway-accounts.
+     */
+    async identify(): Promise<Resource | null> {
+      const { key: path } = await call("POST", "/files/upload/request", {
+        toolkit_slug: linear.toolkit,
+        tool_slug: "LINEAR_RUN_QUERY_OR_MUTATION",
+        filename: "convoy-key-check.txt",
+        mimetype: "text/plain",
+        md5: "d41d8cd98f00b204e9800998ecf8427e",
+      });
+      const found = text(path).split("/").filter((part) => /^pr_[\w-]+$/.test(part));
+      return found.length === 1 ? { id: found[0], name: found[0] } : null;
     },
 
     async connect(service: GatewayService, userId: string, callbackUrl: string) {
@@ -113,8 +128,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     async signIn(service: GatewayService, accountId: string): Promise<"ready" | "unfinished" | "mismatch"> {
       const { status, toolkit, requested_scopes: scopes } = await call("GET", `/connected_accounts/${encodeURIComponent(accountId)}`);
       if (status !== "ACTIVE" || fields(toolkit).slug !== service.toolkit) return "unfinished";
-      const exact = Array.isArray(scopes) && scopes.length === service.scopes.length && service.scopes.every((scope) => scopes.includes(scope));
-      return exact ? "ready" : "mismatch";
+      return exactScopes(service, scopes) ? "ready" : "mismatch";
     },
 
     /** Also asks Composio to revoke the service's token. */

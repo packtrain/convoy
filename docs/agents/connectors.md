@@ -21,18 +21,19 @@ separate from the database backup. Use nonnumeric IDs and never reuse one.
 To rotate, prepend `v2` and keep `v1`. Successful reads reseal older rows.
 Check the stored `sealed.keyId` values before retiring `v1`. Restore the
 original key under its original ID after a backup restore. If lost, rotate
-the fixture credential in Settings. Disconnect works without the old key.
+the fixture credential with `connectors.rotate`. Disconnect works without the old key.
 
-Enable User settings → Developer → Connections preview in your browser.
-Add a hybrid OAuth account for North and an API key account for South in Project
-Settings → Connections → Add connection → Reference. Turn on Native viewing and click View North. Expect 12.
+The app doesn't show this connector, so there is no form to add an account. The tests
+create theirs with `connectors.add` (`apps/web/convex/integrations/connectors.test.ts`).
+On a running deployment, call that mutation as a project admin: a hybrid OAuth account
+for North and an API key account for South.
 Use `convoy connectors permissions --project PROJECT` as a project admin to find
 the ID even when the agent cannot see the account. A null permission means
 unsupported. Both new and legacy permissions default to off.
 
 Run `convoy connectors access --project PROJECT --connection ID --capability agent --state on`
 for each account you want agents to read. Use `off` to revoke. The saved read
-must fail, while View North still works. Use `--capability native` to change
+must fail, while native viewing (`connectors.view`) still works. Use `--capability native` to change
 viewing separately. Native-only fixtures omit agent controls. Tools-only fixtures
 omit viewing. Never infer an event subscription from either setting.
 
@@ -52,8 +53,9 @@ on the same deployment. No Composio, Linear or Sentry account is needed.
 
 1. In Organization settings → Gateway accounts, add an account with the key
    `demo_acme_1234`, then turn on your project and save.
-2. In the project's Connections, pick Linear and click Connect Linear. The
-   fixture signs in at once. Choose Engineering and turn on Read an issue.
+2. Enable User settings → Developer → Connections preview in your browser. In the
+   project's Connections, pick Linear and click Connect Linear. The
+   fixture signs in at once. Choose Engineering and turn on Read an issue, or All tools for every read.
 3. Take the IDs from `convoy connectors list --project PROJECT` and run
    `convoy connectors run --project PROJECT --connection CONNECTION_ID --resource team_eng
    --operation linear.get_issue --input '{"issue":"ENG-12"}'`. Expect the issue.
@@ -65,6 +67,9 @@ on the same deployment. No Composio, Linear or Sentry account is needed.
    Read `--resource 101 --operation sentry.get_issue --input '{"issue":"WEB-4V"}'`.
    `sentry.list_issues` must fail until you turn it on with `convoy connectors access
    --project PROJECT --connection ID --capability agent --operation sentry.list_issues --state on`.
+
+**Refresh** beside the team list, or `convoy connectors refresh --project PROJECT
+--connection ID`, reads the list again. The fixture always answers with the same one.
 
 A key with another middle part (`demo_beta_1234`) is another account. With both on for the project, the panel
 asks which to use. Connecting the same workspace twice asks for a confirmation. For live
@@ -91,13 +96,13 @@ Follow OS-3164 V3 in `apps/web/app/playground/connector-directory` and
 `connectors/pickers.tsx` on main. Ignore V1/V2 sharing. Use the shared UI in
 `apps/web/components/blocks/integrations/connectors/`, never a separate settings
 layout. Register the service in `pickers.tsx`, map safe identity, mark and
-resource summary in `presentation.tsx`, and supply the provider panel to
-`ConnectionDetail` in `connectors-section.tsx`. Map each backend provider ID in
+resource summary in `presentation.tsx`. `ConnectionDetail` serves gateway services
+only, so give another provider its own detail page, like `GithubDetail`. Map each backend provider ID in
 `present` to a stable `Service` object and safe account metadata. Only show
 Expired when the provider requires reauthorization, never for routine refresh.
 Keep setup short. Put repository
-sync, pipelines or ticket previews on the page, like `ReferenceSites` in
-`reference.tsx`. Use `Permission` for supported grants only. GitHub needs no
+sync, pipelines or ticket previews on the page. Show switches for supported grants
+only. GitHub needs no
 synthetic tools. Its rows come from existing repository links in `github.tsx`,
 with its own `GithubDetail`, not from connector accounts. Native display, Convoy agent tools and event subscriptions
 each need their own checks. Never put Convoy UI or policy in the portable package.

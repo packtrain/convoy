@@ -264,7 +264,7 @@ export const appRoute = {
   projectConnections: (
     organizationSlug: string,
     projectAlias: string,
-    params: { connection?: string; tab?: string; q?: string; filter?: string; setup?: string; state?: string; service?: string; gateway?: string } = {}
+    params: { connection?: string; tab?: string; q?: string; setup?: string; state?: string; service?: string; gateway?: string } = {}
   ) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations`, params),
   /** The GitHub page under Integrations; `setupId` reopens an in-progress connection (docs/specs/github-integration.md). */

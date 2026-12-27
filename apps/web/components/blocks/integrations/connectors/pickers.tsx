@@ -3,19 +3,17 @@ import { ChevronRight, Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { usePicker } from "@/hooks/ui/use-picker";
-import { gatewayBrands, Mark, reference as referenceService, type GatewayBrand, type Service } from "./presentation";
+import { gatewayBrands, Mark, type GatewayBrand, type Service } from "./presentation";
 
 /** The catalog: one entry per service, and only those this deployment can connect right now. */
 export function availableServices({
   count,
   githubCount,
-  reference,
   github,
   gateway,
 }: {
   count: (service: Service) => number;
   githubCount: number;
-  reference?: () => void;
   github: () => void;
   gateway?: (service: GatewayBrand) => void;
 }) {
@@ -40,14 +38,6 @@ export function availableServices({
       icon: <Mark provider={service} />,
       count: count(service),
     })),
-    {
-      name: referenceService.name,
-      category: "Testing",
-      description: "Read test counts from selected sites",
-      open: reference,
-      icon: <Mark provider={referenceService} />,
-      count: count(referenceService),
-    },
   ].filter((item) => item.open);
 }
 

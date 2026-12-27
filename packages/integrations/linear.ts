@@ -27,9 +27,15 @@ export type LinearIssueSummary = {
 };
 export type LinearIssue = LinearIssueSummary & { description: string | null };
 
+/** Composio flattens Linear's error to "Message: … | Code: … | Path: issue | …". Two in one text stay unread. */
+function flattened(error: string): Fields {
+  const [message, ...details] = error.split("Message: ").length > 2 ? [] : error.replace(/^Message: /, "").split(" | ");
+  return { message, path: details.find((detail) => detail.startsWith("Path: "))?.slice("Path: ".length) };
+}
+
 /** Whether the error is Linear's answer for an issue that doesn't exist, as text or as a GraphQL error on `issue` itself. "Issue Label" is something else. */
 function missingIssue(error: unknown): boolean {
-  const { message, path } = typeof error === "string" ? { message: error, path: undefined } : fields(error ?? {});
+  const { message, path } = typeof error === "string" ? flattened(error) : fields(error ?? {});
   return typeof message === "string" && /^entity not found: issue\b(?!\s+\w)/i.test(message) && (path === undefined || String(path) === "issue");
 }
 

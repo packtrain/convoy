@@ -49,83 +49,62 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test("the submitted grant stays fixed until save finishes", async () => {
-  settings.mockReturnValue({ accounts: [], sites: { oauth: [{ id: "south", name: "South" }], apiKey: [] } });
-  const pending = Promise.withResolvers<string>();
-  save.mockReturnValue(pending.promise);
+const linearRow = (over = {}) => ({
+  connectionId: "eng",
+  provider: "linear",
+  name: "Engineering issues",
+  kind: "oauth",
+  resources: ["team_eng"],
+  resourceNames: ["Engineering"],
+  identity: "acme",
+  native: null,
+  agent: true,
+  operations: ["linear.get_issue"],
+  identityId: "w_acme",
+  health: "connected",
+  options: [{ id: "team_eng", name: "Engineering" }],
+  route: { gatewayAccountId: "prod", name: "Production" },
+  ...over,
+});
+
+test("the reference connector's test service and rows are never shown", async () => {
+  const sites = [{ id: "north", name: "North" }];
+  const fixture = { provider: "reference", name: "Team", kind: "oauth", resources: ["north"], native: true, agent: true, health: "connected", route: null };
+  settings.mockReturnValue({ accounts: [{ ...fixture, connectionId: "id" }], sites: { oauth: sites, apiKey: sites }, gateways: [] });
   const { rerender } = render(<ConnectorsSection projectId={null} organizationSlug="acme" projectAlias="OS" />);
   expect(screen.getByRole("status", { name: "Loading connections" })).toBeTruthy();
   expect(settings).toHaveBeenLastCalledWith(expect.anything(), "skip");
   rerender(section());
   const empty = within(screen.getByRole("region", { name: "No project connections yet" }));
   expect(empty.getByRole("button", { name: /GitHub/ })).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: /Reference/ }));
-  expect(screen.getByRole("dialog", { name: "Connect Reference" })).toBeTruthy();
-  fireEvent.click(screen.getByText("Cancel"));
+  expect(empty.getByRole("button", { name: /Linear/ })).toBeTruthy();
   fireEvent.click(screen.getByText("Add connection"));
-  fireEvent.click(screen.getByText("Testing"));
-  expect(within(screen.getByRole("dialog")).queryByText("GitHub")).toBeNull();
-  fireEvent.change(screen.getByPlaceholderText("Search services…"), { target: { value: "Reference" } });
-  fireEvent.click(within(screen.getByRole("dialog")).getByText("Reference"));
-  fireEvent.click(screen.getByLabelText("Back to services"));
-  fireEvent.click(within(screen.getByRole("dialog")).getByText("Reference"));
-  fireEvent.change(screen.getByRole("textbox"), { target: { value: "Team" } });
-  fireEvent.click(screen.getByRole("checkbox"));
-  fireEvent.click(screen.getByText("Save connection"));
-  expect(save).toHaveBeenCalledOnce();
-  for (const role of ["textbox", "radio", "checkbox"]) {
-    for (const control of screen.getAllByRole(role)) expect.soft(control.matches(":disabled")).toBe(true);
-  }
-  await act(async () => pending.resolve("new-id"));
-  expect(location.search).toBe("?connection=new-id");
-  const unavailable = within(screen.getByRole("region", { name: "Connection unavailable" }));
-  expect(unavailable.getByRole("button", { name: /Reference/ })).toBeTruthy();
-  settings.mockReturnValue({ accounts: [], sites: null });
-  rerender(section());
-  expect(screen.queryByRole("button", { name: /Reference/ })).toBeNull();
-  expect(screen.getByRole("button", { name: /GitHub/ })).toBeTruthy();
-  expect(screen.queryByRole("textbox")).toBeNull();
-  fireEvent.click(screen.getByText("Add connection"));
-  expect(screen.getByPlaceholderText("Search services…")).toBeTruthy();
+  const catalog = within(screen.getByRole("dialog"));
+  expect(catalog.getAllByRole("option").map((item) => item.getAttribute("data-value"))).toEqual(["GitHub", "Linear", "Sentry"]);
+  expect(catalog.queryByText("Testing")).toBeNull();
+  cleanup();
+  window.history.replaceState(null, "", "?connection=id");
+  render(section());
+  expect(screen.getByRole("region", { name: "Connection unavailable" })).toBeTruthy();
 });
 
-test("only supported permissions appear and a native result disappears on revocation", async () => {
-  const account = { connectionId: "id", provider: "reference", name: "Team", kind: "oauth", resources: ["north"] };
-  const show = (native: boolean | null, agent: boolean | null) =>
-    settings.mockReturnValue({ accounts: [{ ...account, native, agent }], sites: { oauth: [{ id: "north", name: "North" }], apiKey: [] } });
-  show(true, null);
+test("opening, switching and searching connections keeps the search, the tab and a free phone screen", async () => {
+  settings.mockReturnValue({ accounts: [linearRow({ connectionId: "id", name: "Team" })], sites: null, gateways: [] });
+  // An address from when the list had a filter: it hid this row.
+  window.history.replaceState(null, "", "?filter=Native+viewing+on");
   const { rerender } = render(section());
+  expect(screen.getByText("Team")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /viewing on|All connections/ })).toBeNull();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Team" } });
   fireEvent.click(screen.getByText("Team"));
   expect(location.search).toBe("?connection=id&q=Team");
-  expect(screen.queryByText("Agent tools")).toBeNull();
   expect(screen.queryByLabelText(/Switch connection/)).toBeNull();
-  expect(screen.queryByText("Agent reads")).toBeNull();
-  save.mockResolvedValue({ count: 12 });
-  fireEvent.click(screen.getByText("View North"));
-  await screen.findByText("North: 12");
-  show(false, null);
-  rerender(section());
-  expect(screen.queryByText("North: 12")).toBeNull();
-  show(true, false);
-  rerender(section());
-  expect(screen.queryByText(/Automation/)).toBeNull();
-  fireEvent.mouseDown(screen.getByText("Agent tools"), { button: 0 });
-  fireEvent.click(screen.getByText("Agent reads"));
-  expect(save).toHaveBeenLastCalledWith({ projectId: "project", connectionId: "id", capability: "agent", enabled: true });
-  show(null, true);
-  rerender(section());
-  fireEvent.mouseDown(screen.getByText("Sites"), { button: 0 });
-  expect(screen.queryByText("Native viewing")).toBeNull();
-  expect(screen.queryByText("North: 12")).toBeNull();
   fireEvent.click(screen.getByText("Connections"));
   expect(screen.getByDisplayValue("Team")).toBeTruthy();
   settings.mockReturnValue({
-    accounts: [
-      { ...account, native: true, agent: true },
-      { ...account, connectionId: "second", name: "Other", native: false, agent: false },
-    ],
-    sites: { oauth: [], apiKey: [] },
+    accounts: [linearRow({ connectionId: "id", name: "Team" }), linearRow({ connectionId: "second", name: "Other" })],
+    sites: null,
+    gateways: [],
   });
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
@@ -146,23 +125,19 @@ test("only supported permissions appear and a native result disappears on revoca
   fireEvent.click(screen.getByText("Other"));
   expect(location.search).toBe("?connection=second&tab=agent&q=Team");
   expect(screen.getByText("Floating navigation")).toBeTruthy();
-  fireEvent.mouseDown(screen.getByText("Sites"), { button: 0 });
-  fireEvent.click(screen.getByText("Choose sites"));
-  expect(screen.getByRole("dialog").getAttribute("data-vaul-drawer-direction")).toBe("bottom");
-  fireEvent.click(screen.getByText("Cancel"));
   fireEvent.click(screen.getByText("Connections"));
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "missing" } });
   const noMatches = within(screen.getByRole("region", { name: "No matching connections" }));
-  expect(noMatches.getByText("Clear filters")).toBeTruthy();
-  fireEvent.click(noMatches.getByRole("button", { name: /Reference/ }));
-  expect(screen.getByRole("dialog", { name: "Connect Reference" })).toBeTruthy();
-  fireEvent.click(screen.getByText("Cancel"));
-  expect(screen.getByDisplayValue("missing")).toBeTruthy();
+  fireEvent.click(noMatches.getByText("Clear search"));
+  expect(screen.getByText("Other")).toBeTruthy();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "missing" } });
   fireEvent.click(screen.getByText("Add connection"));
   expect(screen.getByRole("dialog").getAttribute("data-vaul-drawer-direction")).toBe("bottom");
   expect(screen.queryByText("Floating navigation")).toBeNull();
-  fireEvent.click(within(screen.getByRole("dialog")).getByText("Reference"));
-  expect(screen.getByRole("dialog", { name: "Connect Reference" }).getAttribute("data-vaul-drawer-direction")).toBe("bottom");
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Linear"));
+  expect(screen.getByRole("dialog", { name: "Connect Linear" }).getAttribute("data-vaul-drawer-direction")).toBe("bottom");
+  fireEvent.click(screen.getByText("Close"));
+  expect(screen.getByDisplayValue("missing")).toBeTruthy();
 });
 
 const link = (id: number, installationId: number, owner: string, name: string, status = "active", sync = {}) => ({
@@ -190,7 +165,10 @@ test("each GitHub installation is its own row and detail, isolated from the othe
   const { rerender } = render(section());
   expect(screen.queryByRole("region", { name: "No project connections yet" })).toBeNull();
   expect(screen.queryByText("Manage GitHub repositories")).toBeNull();
-  expect(screen.getByText("2 repositories")).toBeTruthy();
+  const cell = (row: string) => screen.getByRole("link", { name: new RegExp(row) }).textContent;
+  expect(cell("acme")).toContain("2 repositories");
+  expect(cell("convoy-labs")).toContain("convoy-labs/cli");
+  expect(cell("gone")).toContain("0 repositories");
   expect(screen.getByText("Disconnected")).toBeTruthy();
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "gone/old" } });
   expect(screen.getByText("gone")).toBeTruthy();
@@ -221,12 +199,19 @@ test("each GitHub installation is its own row and detail, isolated from the othe
 
 test("a mixed project lists both services, and a returned GitHub setup opens the picker over the directory", async () => {
   settings.mockReturnValue({
-    accounts: [{ connectionId: "id", provider: "reference", name: "Team", kind: "oauth", resources: ["north"], native: false, agent: null }],
-    sites: { oauth: [], apiKey: [] },
+    accounts: [
+      linearRow({ name: "Team" }),
+      // The server sends the ID when it has no name for it.
+      linearRow({ connectionId: "unnamed", name: "Unnamed", resources: ["team_old"], resourceNames: ["team_old"] }),
+    ],
+    sites: null,
   });
   github.mockReturnValue(githubStatus({ setupId: "setup_1", status: "authorized", expiresAt: 3 }));
   window.history.replaceState(null, "", "?setup=setup_1&q=a");
   render(section());
+  expect(screen.getByText("Engineering")).toBeTruthy();
+  expect(screen.getByText("1 team")).toBeTruthy();
+  expect(screen.queryByText("team_old")).toBeNull();
   expect(github).toHaveBeenLastCalledWith({ projectId: "project", setupId: "setup_1" });
   expect(screen.getByText("Team")).toBeTruthy();
   expect(screen.getByText("acme")).toBeTruthy();
@@ -295,24 +280,6 @@ test("the sync line counts only importing repositories, and a failed first impor
   window.history.replaceState(null, "", "?connection=github-88");
   rerender(section());
   expect(screen.getByText("Sync failed before the first import finished")).toBeTruthy();
-});
-
-const linearRow = (over = {}) => ({
-  connectionId: "eng",
-  provider: "linear",
-  name: "Engineering issues",
-  kind: "oauth",
-  resources: ["team_eng"],
-  resourceNames: ["Engineering"],
-  identity: "acme",
-  native: null,
-  agent: true,
-  operations: ["linear.get_issue"],
-  identityId: "w_acme",
-  health: "connected",
-  options: [{ id: "team_eng", name: "Engineering" }],
-  route: { gatewayAccountId: "prod", name: "Production" },
-  ...over,
 });
 
 // Closest: the returned GitHub setup test. Linear's panel has its own URL state and never picks an installation.
@@ -387,7 +354,7 @@ test("Sentry asks which of several accounts to use, and takes the only one witho
 });
 
 // Closest: the test above, whose sign-in ends in a workspace choice instead of a taken name.
-test("only Linear and reference connections take a name", async () => {
+test("a new connection takes a name no other has, and starts with the reads the admin turned on", async () => {
   const gateway = { gatewayAccountId: "prod", name: "Production" };
   settings.mockReturnValue({ accounts: [linearRow({ name: "Other" })], sites: null, gateways: [gateway] });
   github.mockReturnValue(githubStatus());
@@ -405,12 +372,28 @@ test("only Linear and reference connections take a name", async () => {
   fireEvent.keyDown(panel.getByRole("combobox"), { key: "ArrowDown" });
   fireEvent.click(await screen.findByRole("option", { name: "Engineering" }));
   for (const read of panel.getAllByRole("switch")) expect(read.getAttribute("aria-checked")).toBe("false");
-  fireEvent.click(panel.getByRole("switch", { name: /List open issues/ }));
-  save.mockReset().mockReturnValue(new Promise(() => undefined));
+  // The shortcut follows the single switches: on only while every read is.
+  const read = (name: RegExp) => panel.getByRole("switch", { name });
+  const on = () => panel.getAllByRole("switch").map((item) => item.getAttribute("aria-checked") === "true");
+  fireEvent.click(read(/All tools/));
+  expect(on()).toEqual([true, true, true]);
+  fireEvent.click(read(/Read an issue/));
+  expect(on()).toEqual([false, false, true]);
+  fireEvent.click(read(/All tools/));
+  fireEvent.click(read(/All tools/));
+  expect(on()).toEqual([false, false, false]);
+  fireEvent.click(read(/List open issues/));
+  const pending = Promise.withResolvers<string>();
+  save.mockReset().mockReturnValue(pending.promise);
   fireEvent.click(panel.getByRole("button", { name: "Create connection" }));
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(save).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resourceId: "team_eng", operations: ["linear.list_issues"] }));
   expect(screen.getByRole("dialog", { name: "Review access" })).toBeTruthy();
+  for (const role of ["textbox", "switch", "combobox"]) {
+    for (const control of panel.getAllByRole(role)) expect.soft(control.matches(":disabled")).toBe(true);
+  }
+  await act(async () => pending.resolve("new-id"));
+  expect(location.search).toBe("?connection=new-id");
 });
 
 // Closest: the test above, whose existing connection reaches another workspace.
@@ -461,7 +444,7 @@ test("an incomplete return offers another sign-in, and Cancel goes back to the p
   expect(screen.getByText(/came back incomplete/)).toBeTruthy();
   expect(screen.getByRole<HTMLButtonElement>("button", { name: /Connect Linear/ }).disabled).toBe(false);
   unmount();
-  window.history.replaceState(null, "", "?connection=eng&tab=route&q=eng&filter=Agent+reads+on");
+  window.history.replaceState(null, "", "?connection=eng&tab=route&q=eng");
   const from = new URLSearchParams(location.search);
   render(section());
   fireEvent.click(screen.getByLabelText("Switch connection: Engineering issues"));
@@ -470,7 +453,7 @@ test("an incomplete return offers another sign-in, and Cancel goes back to the p
   expect(Object.fromEntries(new URLSearchParams(location.search))).toEqual(Object.fromEntries(from));
 });
 
-// Closest: the reference permissions test, whose connections have no route that can go away.
+// Closest: the switching test near the top, whose connections all work.
 test("a blocked Linear connection stays visible, names its account and only allows less access", async () => {
   settings.mockReturnValue({ accounts: [linearRow({ health: "blocked" })], sites: null, gateways: [] });
   window.history.replaceState(null, "", "?connection=eng&tab=agent");
@@ -479,15 +462,22 @@ test("a blocked Linear connection stays visible, names its account and only allo
   // The read that is on can go off; the one that is off can't come on.
   const read = (name: RegExp) => screen.getByRole<HTMLButtonElement>("switch", { name });
   expect(read(/List open issues/).disabled).toBe(true);
+  expect(read(/All tools/).disabled).toBe(true);
   save.mockReset().mockResolvedValue(null);
   await act(async () => fireEvent.click(read(/Read an issue/)));
   expect(save).toHaveBeenCalledExactlyOnceWith({
     projectId: "project",
     connectionId: "eng",
     capability: "agent",
-    operation: "linear.get_issue",
+    operations: ["linear.get_issue"],
     enabled: false,
   });
+  const both = ["linear.get_issue", "linear.list_issues"];
+  settings.mockReturnValue({ accounts: [linearRow({ health: "blocked", operations: both })], sites: null, gateways: [] });
+  rerender(section());
+  save.mockClear();
+  await act(async () => fireEvent.click(read(/All tools/)));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "eng", capability: "agent", operations: both, enabled: false });
   settings.mockReturnValue({ accounts: [linearRow({ health: "blocked", agent: false, operations: [] })], sites: null, gateways: [] });
   rerender(section());
   expect(read(/Read an issue/).disabled).toBe(true);
@@ -502,7 +492,62 @@ test("a blocked Linear connection stays visible, names its account and only allo
   expect(screen.getByText(/remove the sign-in in Composio/)).toBeTruthy();
 });
 
-// Closest: the reference test that switches connections on its Agent tools tab, which every service has.
+// Closest: the blocked connection above, which can't turn anything on.
+test("All tools turns on every listed read in one save, and is on only when all are", async () => {
+  settings.mockReturnValue({ accounts: [linearRow()], sites: null, gateways: [] });
+  window.history.replaceState(null, "", "?connection=eng&tab=agent");
+  const { rerender } = render(section());
+  const all = () => screen.getByRole<HTMLButtonElement>("switch", { name: /All tools/ });
+  expect(all().getAttribute("aria-checked")).toBe("false");
+  save.mockReset().mockResolvedValue(null);
+  await act(async () => fireEvent.click(all()));
+  const both = ["linear.get_issue", "linear.list_issues"];
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "eng", capability: "agent", operations: both, enabled: true });
+  settings.mockReturnValue({ accounts: [linearRow({ operations: both })], sites: null, gateways: [] });
+  rerender(section());
+  expect(all().getAttribute("aria-checked")).toBe("true");
+});
+
+// Closest: the All tools test above, on the other tab. This one also has a state where the grant left the list.
+test("Refresh reads the teams again, and says when the allowed one is gone", async () => {
+  settings.mockReturnValue({ accounts: [linearRow()], sites: null, gateways: [] });
+  window.history.replaceState(null, "", "?connection=eng");
+  const { rerender } = render(section());
+  const refresh = () => screen.getByRole<HTMLButtonElement>("button", { name: "Refresh" });
+  let finish = () => {};
+  save.mockReset().mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
+  fireEvent.click(refresh());
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "eng" });
+  expect(refresh().disabled).toBe(true);
+  await act(async () => finish());
+  expect(refresh().disabled).toBe(false);
+  expect(screen.queryByRole("alert")).toBeNull();
+  // A failure keeps the list and waits for the admin.
+  save.mockReset().mockRejectedValue(new Error("down"));
+  await act(async () => fireEvent.click(refresh()));
+  expect(save).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("radio", { name: "Engineering" })).toBeTruthy();
+  expect(refresh().disabled).toBe(false);
+
+  const show = (over: object) => {
+    settings.mockReturnValue({ accounts: [linearRow(over)], sites: null, gateways: [] });
+    rerender(section());
+  };
+  show({ options: [{ id: "team_des", name: "Design" }], resourceNames: ["team_eng"] });
+  expect(screen.getByRole("alert").textContent).toMatch(/allowed team is no longer in the list/);
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Design" }).checked).toBe(false);
+  show({ options: [], resourceNames: ["team_eng"] });
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.queryByRole("radiogroup")).toBeNull();
+  const full = Array.from({ length: 100 }, (_, index) => ({ id: `team_${index}`, name: `Team ${index}` }));
+  show({ options: [...full, { id: "team_eng", name: "Engineering" }] });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByText(/Only the first 100 teams/)).toBeTruthy();
+  show({ health: "blocked" });
+  expect(refresh().disabled).toBe(true);
+});
+
+// Closest: the switching test near the top, which stays on the Agent tools tab.
 test("switching between Linear connections stays on the Connection tab", async () => {
   settings.mockReturnValue({ accounts: [linearRow(), linearRow({ connectionId: "des", name: "Design issues" })], sites: null, gateways: [] });
   window.history.replaceState(null, "", "?connection=eng&tab=route");

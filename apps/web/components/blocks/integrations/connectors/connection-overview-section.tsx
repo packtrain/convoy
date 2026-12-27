@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useConvex, useQuery } from "convex/react";
-import { CircleAlert, Folder, Plug, Search } from "lucide-react";
+import { CircleAlert, Folder, Globe, Plug, Search } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ConnectionOverview } from "@/convex/integrations/lib/validators";
@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/custom/empty-state";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { getMutationErrorMessage } from "@/lib/errors";
 import { cn, getInitials } from "@/lib/utils";
-import { composio, gatewayBrand, github, group, Health, healthLabels, Mark, reference, row, SearchBox } from "./presentation";
+import { composio, gatewayBrand, github, group, Health, healthLabels, Mark, row, SearchBox } from "./presentation";
 
 // By the container's width, not the screen's: beside the sidebar, a tablet leaves no room for the columns.
 const grid = "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_9rem_12rem_6.5rem] @3xl:gap-3";
@@ -177,7 +177,7 @@ export function ConnectionOverviewSection({ organizationId }: { organizationId: 
 function present(item: ConnectionOverview) {
   return {
     ...item,
-    service: item.provider === "github" ? github : (gatewayBrand(item.provider) ?? { ...reference, name: item.provider.startsWith("reference") ? reference.name : item.provider }),
+    service: item.provider === "github" ? github : (gatewayBrand(item.provider) ?? { name: item.provider, icon: Globe, tint: "text-info" }),
     health: healthLabels[item.health],
     via: item.route ? `${composio.name} · ${item.route.name}` : "Direct",
   };
@@ -210,7 +210,8 @@ function useOverview(organizationId: Id<"organizations"> | null) {
     const settle = (result: Omit<Loaded, "organizationId">) => !cancelled && setLoaded({ organizationId, ...result });
     convex
       .query(api.integrations.connectors.overview, { organizationId })
-      .then((rows) => settle({ rows }))
+      // The reference connector's test connections stay out of the app; the CLI lists them.
+      .then((rows) => settle({ rows: rows.filter((row) => !row.provider.startsWith("reference")) }))
       .catch((error: unknown) => settle({ rows: null, error: getMutationErrorMessage(error, "Check your connection, then try again.") }));
     return () => {
       cancelled = true;

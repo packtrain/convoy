@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation } from "convex/react";
-import { ArrowUpRight, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, RefreshCw, ShieldCheck } from "lucide-react";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { GatewayAccountOption } from "@/convex/integrations/lib/validators";
@@ -19,6 +20,18 @@ import { composio, group, Mark, Notice, row, type Account, type GatewayBrand } f
 
 type Resource = { id: string; name: string };
 type Workspace = { identity: Resource; resources: Resource[] };
+
+/** One line, as the Connect via field shows it. */
+function AccountLabel({ gateway }: { gateway: GatewayAccountOption }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <composio.icon className={cn("size-4 shrink-0", composio.tint)} />
+      <span className="truncate">
+        {composio.name} · {gateway.name}
+      </span>
+    </span>
+  );
+}
 
 function RouteLabel({ gateway, detail }: { gateway: GatewayAccountOption; detail: string }) {
   return (
@@ -153,7 +166,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
             <Skeleton className="h-5 w-48" />
             <Skeleton className="h-15 w-full" />
             <Skeleton className="h-15 w-full" />
-            <Skeleton className="h-30 w-full rounded-xl" />
+            <Skeleton className="h-45 w-full rounded-xl" />
             <Skeleton className="ml-auto h-9 w-52" />
           </div>
         ) : verified && setupId ? (
@@ -186,9 +199,12 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
           <>
             <div className="space-y-2">
               {gateways.length === 1 && selected ? (
-                <div className={cn(group, row)}>
-                  <RouteLabel gateway={selected} detail={`${project} → Composio → ${name}`} />
-                </div>
+                <>
+                  <p className="font-medium">Connect via</p>
+                  <div className="flex h-8 items-center rounded-lg border px-2.5 text-sm">
+                    <AccountLabel gateway={selected} />
+                  </div>
+                </>
               ) : (
                 <>
                   <label htmlFor="connect-via" className="block font-medium">
@@ -202,18 +218,17 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                     }}
                     disabled={busy}
                   >
-                    <SelectTrigger id="connect-via" className="w-full rounded-xl px-3 data-[size=default]:h-16">
+                    <SelectTrigger id="connect-via" className="w-full">
                       <SelectValue placeholder="Choose an account" />
                     </SelectTrigger>
-                    <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width) rounded-xl">
+                    <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
                       {gateways.map((gateway) => (
                         <SelectItem
                           key={gateway.gatewayAccountId}
                           value={gateway.gatewayAccountId}
                           textValue={gateway.name}
-                          className="rounded-lg py-2 pr-9 pl-2"
                         >
-                          <RouteLabel gateway={gateway} detail={`${project} → Composio → ${name}`} />
+                          <AccountLabel gateway={gateway} />
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -242,7 +257,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
   );
 }
 
-/** Reviewed reads, one switch each. A read added to a later version starts off. */
+/** Reviewed reads, one switch each, and one for all of those listed. A read added to a later version starts off. */
 function Reads({
   service,
   on,
@@ -252,10 +267,19 @@ function Reads({
   service: GatewayBrand;
   on: string[];
   disabled: (enabled: boolean) => boolean;
-  change: (operation: string, enabled: boolean) => void;
+  change: (operations: string[], enabled: boolean) => void;
 }) {
+  const ids = Object.keys(service.operations);
+  const all = ids.every((id) => on.includes(id));
   return (
     <div className={group} role="group" aria-label="Agent reads">
+      <label className={cn(row, "cursor-pointer bg-muted/30")}>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">All tools</span>
+          <span className="block text-xs text-muted-foreground">Everything listed here. A tool added later starts off.</span>
+        </span>
+        <Switch checked={all} disabled={disabled(all)} onCheckedChange={(next) => change(ids, next)} />
+      </label>
       {Object.entries(service.operations).map(([id, { label, description }]) => {
         const enabled = on.includes(id);
         return (
@@ -264,7 +288,7 @@ function Reads({
               <span className="block font-medium">{label}</span>
               <span className="block text-xs text-muted-foreground">{description}</span>
             </span>
-            <Switch checked={enabled} disabled={disabled(enabled)} onCheckedChange={(next) => change(id, next)} />
+            <Switch checked={enabled} disabled={disabled(enabled)} onCheckedChange={(next) => change([id], next)} />
           </label>
         );
       })}
@@ -387,7 +411,12 @@ function Review({
           service={service}
           on={operations}
           disabled={() => busy}
-          change={(id, enabled) => setOperations((current) => (enabled ? [...current, id] : current.filter((other) => other !== id)))}
+          change={(ids, enabled) =>
+            setOperations((current) => {
+              const others = current.filter((id) => !ids.includes(id));
+              return enabled ? [...others, ...ids] : others;
+            })
+          }
         />
         <p className="text-xs text-muted-foreground">
           Project agents run these through Convoy CLI and MCP, on this {service.resourceLabel} only. No write access.
@@ -405,11 +434,26 @@ function Review({
 
 type DetailProps = { projectId: Id<"projects">; service: GatewayBrand; account: Account };
 
-/** One resource per connection, from the list read at sign-in. */
+/** One resource per connection, from the list read at sign-in or at the last refresh. */
 export function GatewayResources({ projectId, service, account }: DetailProps) {
   const edit = useMutation(api.integrations.connectors.edit);
+  const refresh = useAction(api.integrations.connectors.refresh);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const title = `Allowed ${service.resourceLabel}`;
+  const disabled = busy || refreshing || account.health !== "Connected";
+  const gone = !account.options.some(({ id }) => account.resources.includes(id));
+  async function reload() {
+    setRefreshing(true);
+    try {
+      await refresh({ projectId, connectionId: account.connectionId });
+      toast.success("List refreshed");
+    } catch (error) {
+      showConvexErrorToast(error, "Could not refresh the list");
+    } finally {
+      setRefreshing(false);
+    }
+  }
   async function pick(id: string) {
     setBusy(true);
     try {
@@ -422,24 +466,41 @@ export function GatewayResources({ projectId, service, account }: DetailProps) {
   }
   return (
     <section className="mt-5">
-      <h2 className="mb-3 font-medium">{title}</h2>
-      <div className={group} role="radiogroup" aria-label={title}>
-        {account.options.map((resource) => (
-          <label key={resource.id} className={cn(row, "cursor-pointer")}>
-            <input
-              type="radio"
-              name="resource"
-              className="size-4"
-              checked={account.resources.includes(resource.id)}
-              disabled={busy || account.health !== "Connected"}
-              onChange={() => void pick(resource.id)}
-            />
-            <span className="min-w-0 truncate">{resource.name}</span>
-          </label>
-        ))}
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <h2 className="font-medium">{title}</h2>
+        <Button variant="outline" size="sm" disabled={disabled} onClick={() => void reload()}>
+          <RefreshCw className={cn(refreshing && "animate-spin")} />
+          Refresh
+        </Button>
       </div>
+      {gone && (
+        <div className="mb-3">
+          <Notice>
+            The allowed {service.resource} is no longer in the list. It may have been deleted, or this sign-in can’t see it anymore. The
+            permission stays until you choose another {service.resource}.
+          </Notice>
+        </div>
+      )}
+      {account.options.length > 0 && (
+        <div className={group} role="radiogroup" aria-label={title}>
+          {account.options.map((resource) => (
+            <label key={resource.id} className={cn(row, "cursor-pointer")}>
+              <input
+                type="radio"
+                name="resource"
+                className="size-4"
+                checked={account.resources.includes(resource.id)}
+                disabled={disabled}
+                onChange={() => void pick(resource.id)}
+              />
+              <span className="min-w-0 truncate">{resource.name}</span>
+            </label>
+          ))}
+        </div>
+      )}
       <p className="mt-2 text-xs text-muted-foreground">
-        The list is from the sign-in. For a newer {service.resourceLabel}, add another connection.
+        Refresh to see new or renamed {service.resource}s. It doesn’t change which one is allowed.
+        {account.options.length >= 100 && ` Only the first 100 ${service.resource}s and the allowed one are listed.`}
       </p>
     </section>
   );
@@ -449,10 +510,10 @@ export function GatewayResources({ projectId, service, account }: DetailProps) {
 export function GatewayReads({ projectId, service, account }: DetailProps) {
   const access = useMutation(api.integrations.connectors.setAccess);
   const [busy, setBusy] = useState(false);
-  async function change(operation: string, enabled: boolean) {
+  async function change(operations: string[], enabled: boolean) {
     setBusy(true);
     try {
-      await access({ projectId, connectionId: account.connectionId, capability: "agent", operation, enabled });
+      await access({ projectId, connectionId: account.connectionId, capability: "agent", operations, enabled });
     } catch (error) {
       showConvexErrorToast(error, "Could not update connection");
     } finally {
@@ -466,7 +527,7 @@ export function GatewayReads({ projectId, service, account }: DetailProps) {
         service={service}
         on={account.operations}
         disabled={(enabled) => busy || (account.health !== "Connected" && !enabled)}
-        change={(operation, enabled) => void change(operation, enabled)}
+        change={(operations, enabled) => void change(operations, enabled)}
       />
       <p className="mt-2 text-xs text-muted-foreground">
         Project agents run these through Convoy CLI and MCP, on the allowed {service.resourceLabel} only. No write access.

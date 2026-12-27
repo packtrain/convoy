@@ -22,6 +22,7 @@ export const errors = {
   gatewayOff: "Gateway calls are off on this deployment",
   gatewayKeyKind: "Enter a Composio project API key. Keys that start with ck_ are for Composio's consumer product.",
   gatewayKey: "Composio didn't accept this API key",
+  gatewayProject: "Composio accepted this key but didn't say which project it opens, so Convoy can't use it. Update Convoy, or report this if it's up to date.",
   gatewayOther: "This key belongs to another Composio project. Add it as a new account instead.",
   gatewayTwice: "This Composio project is already connected",
   gatewayUnreachable: "Composio didn't answer. Try again.",
@@ -35,5 +36,7 @@ export const errors = {
   gatewayRotate: "The gateway holds this connection's credential. Replace the gateway account's key instead.",
   setup: "This sign-in expired. Connect again.",
   scope: "This sign-in doesn't have exactly the read access Convoy asked for, so nothing was connected.",
-  operation: "Name the read to turn on. This connection has several.",
+  otherAccount: "This sign-in now opens another account, so nothing was changed. Add that account as a new connection.",
+  changed: "Access or the gateway key changed while Convoy was reading, so nothing was saved.",
+  operation: "Name the reads to turn on. This connection has several.",
 } as const;

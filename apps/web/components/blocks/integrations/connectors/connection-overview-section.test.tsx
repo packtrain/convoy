@@ -82,6 +82,18 @@ test("filters add up with the search, and clear together", async () => {
   expect(names()).toHaveLength(1);
 });
 
+// Closest: "keeps accounts of one service" above, whose rows all belong to services people can connect.
+test("leaves out the reference connector's test connections", async () => {
+  const fixture = (provider: string) => connection(provider, { provider, name: "Fixture", route: null });
+  query.mockResolvedValue([connection("a"), fixture("reference")]);
+  const { unmount } = open();
+  expect(await screen.findAllByRole("listitem")).toHaveLength(1);
+  unmount();
+  query.mockResolvedValue([fixture("reference"), fixture("reference-native"), fixture("reference-tools")]);
+  open();
+  expect(await screen.findByText("No project connections yet")).toBeDefined();
+});
+
 test("asks for nothing without the role, and can retry a failed read", async () => {
   role.mockReturnValue("member");
   const { unmount } = open();

@@ -303,14 +303,28 @@ convoy connectors access --project PROJECT --connection ID --capability agent --
 convoy connectors access --project PROJECT --connection ID --capability agent --state off
 ```
 
-Linear and Sentry connections have a switch for each read. Name the one to turn
+Linear and Sentry connections have a switch for each read. Name one or more to turn
 on with `--operation`. Turning agent reads off without it turns off all of them:
 
 ```bash
 convoy connectors access --project PROJECT --connection ID --capability agent --operation sentry.get_issue --state on
+convoy connectors access --project PROJECT --connection ID --capability agent --operation sentry.get_issue sentry.list_issues --state on
 ```
 
 Turning agent reads off leaves native viewing on. Neither permission subscribes to events.
+
+### `convoy connectors refresh`
+
+Project admins can read the teams or projects that a Linear or Sentry connection can
+be granted again, for example after someone adds a team:
+
+```bash
+convoy connectors refresh --project PROJECT --connection ID
+```
+
+It prints the workspace, the new list in `options`, and in `missing` the ID of an
+allowed team or project that isn't in the list anymore. The allowed team or project
+and the read switches don't change. If the call fails, the old list stays.
 
 ### `convoy connectors list` and `convoy connectors run`
 

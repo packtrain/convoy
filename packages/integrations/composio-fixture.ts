@@ -9,6 +9,8 @@ const projects = [
   { id: "102", name: "API", slug: "api" },
 ];
 
+const scopes: Record<string, string[]> = { linear: ["read"], sentry: ["org:read", "event:read"] };
+
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refused = (status: number) => json({ error: { message: "Refused" } }, status);
@@ -22,9 +24,15 @@ export const composioFixture: typeof fetch = async (input, init) => {
   const body = init?.body ? JSON.parse(String(init.body)) : {};
   const mine = (id: string) => id.startsWith(`ca_${project}_`);
 
-  if (path === "/auth/session/info") return json({ project: { id: `pr_${project}`, name: project } });
-  if (path === "/auth_configs")
-    return init?.method === "POST" ? json({ auth_config: { id: `ac_${project}_${body.toolkit.slug}` } }, 201) : json({ items: [] });
+  // Composio answers this one only for a person's key.
+  if (path === "/auth/session/info") return refused(403);
+  if (path === "/files/upload/request") return json({ key: `project_scope/ok_fixture/pr_${project}/files/${crypto.randomUUID()}.txt` });
+  if (path === "/auth_configs") {
+    if (init?.method === "POST") return json({ auth_config: { id: `ac_${project}_new_${body.toolkit.slug}` } }, 201);
+    const slug = url.searchParams.get("toolkit_slug")!;
+    const config = { name: "Convoy read-only", status: "ENABLED", is_composio_managed: true, credentials: { scopes: scopes[slug] } };
+    return json({ items: [{ id: `ac_${project}_${slug}`, toolkit: { slug }, ...config }] });
+  }
   if (path === "/connected_accounts/link") {
     const toolkit = String(body.auth_config_id).split("_").at(-1);
     return json({ connected_account_id: `ca_${project}_${toolkit}_${crypto.randomUUID()}`, redirect_url: body.callback_url }, 201);
@@ -33,7 +41,7 @@ export const composioFixture: typeof fetch = async (input, init) => {
     const id = path.slice("/connected_accounts/".length);
     if (!mine(id)) return refused(404);
     const slug = id.split("_")[2];
-    return json({ id, status: "ACTIVE", toolkit: { slug }, requested_scopes: slug === "sentry" ? ["org:read", "event:read"] : ["read"] });
+    return json({ id, status: "ACTIVE", toolkit: { slug }, requested_scopes: scopes[slug] });
   }
   const slug = path.replace("/tools/execute/", "");
   // An authorization works only with its own service's tools.
@@ -41,14 +49,20 @@ export const composioFixture: typeof fetch = async (input, init) => {
   return slug === "LINEAR_RUN_QUERY_OR_MUTATION" ? linear(project, body.arguments.variables) : sentry(project, slug, body.arguments);
 };
 
+/** Composio repeats Linear's error in `data`, flattened to one line. */
+const missing =
+  "Message: Entity not found: Issue | Code: INPUT_ERROR | Path: issue | Locations: line 1 col 24 | Details: Could not find referenced Issue. | EXPLANATION: The provided issue ID parameter does not correspond to an existing issue.";
+const linearAnswer = (data: unknown) =>
+  json({ successful: true, error: null, data: { composio_execution_message: null, data, errors: null, extensions: null } });
+
 function linear(project: string, { id }: { id?: string }) {
   if (!id) {
     const organization = { id: `org_${project}`, name: `${project} workspace` };
-    return json({ successful: true, data: { data: { organization, teams: { nodes: teams } } } });
+    return linearAnswer({ organization, teams: { nodes: teams } });
   }
   const listed = teams.find((item) => item.id === id);
   const team = listed ?? teams.find((item) => id.toUpperCase().startsWith(`${item.key}-`));
-  if (!team) return json({ successful: false, error: "Entity not found: Issue", data: {} });
+  if (!team) return json({ successful: false, error: missing, data: { message: missing, status_code: 200 } });
   const issue = (identifier: string) => ({
     identifier,
     team: { id: team.id },
@@ -63,7 +77,7 @@ function linear(project: string, { id }: { id?: string }) {
   const data = listed
     ? { team: { id, issues: { nodes: [issue(`${team.key}-1`), issue(`${team.key}-2`)] } } }
     : { issue: issue(id.toUpperCase()) };
-  return json({ successful: true, data: { data } });
+  return linearAnswer(data);
 }
 
 function sentry(organization: string, slug: string, input: { project?: number[]; issue_id?: string }) {

@@ -33,14 +33,15 @@ export function presentGithub(status: IntegrationStatus | null): GithubAccount[]
   }
   return [...installations].map(([installationId, connections]) => {
     const active = connections.filter((connection) => connection.status === "active");
+    const resources = active.map(({ repository }) => `${repository.owner}/${repository.name}`);
     return {
       connectionId: `${PREFIX}${installationId}`,
       name: connections[0].accountLogin,
       service: github,
       identity: "App installation",
-      resources: active.map(({ repository }) => `${repository.owner}/${repository.name}`),
+      resources,
+      resourceName: resources.length === 1 ? resources[0] : undefined,
       keywords: connections.map(({ repository }) => `${repository.owner}/${repository.name}`),
-      native: active.length > 0,
       agent: null,
       health: healthLabels[toInstallationHealth(active.map(({ repository }) => repository.syncStatus), configured)],
       connections,
@@ -54,7 +55,7 @@ type Props = {
   account: GithubAccount;
   accounts: Entry[];
   back: RouteTarget;
-  /** This page with the directory's search and filter, for the OAuth round trips to return to. */
+  /** This page with the directory's search, for the OAuth round trips to return to. */
   self: RouteTarget;
   choose: (account: Entry) => void;
   start: (returnTo: RouteTarget) => void;

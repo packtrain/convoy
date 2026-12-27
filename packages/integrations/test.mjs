@@ -106,11 +106,143 @@ test("verify the original bytes before normalizing a fixture", async () => {
   assert.equal(await event.verifyAndNormalize(body + " ", signature, key), null);
 });
 
+// Composio's own answers, recorded 26 December 2026. IDs are replaced; secrets and unread fields are left out.
+const live = {
+  sessionInfo: {
+    error: {
+      message: "Project API key is not allowed for this endpoint",
+      code: 908,
+      slug: "Auth_ProjectAPIKeyNotAllowed",
+      status: 403,
+      suggested_fix: "Please use a user API key instead.",
+    },
+  },
+  uploadRequest: { id: "00000000-0000-4000-8000-000000000001", key: "project_scope/ok_Org1/pr_Project1/files/abc123.txt", type: "new", metadata: { storage_backend: "s3" } },
+  authConfigs: {
+    items: [
+      ["ac_Sentry1", "sentry", ["org:read", "event:read"]],
+      ["ac_Linear1", "linear", ["read"]],
+    ].map(([id, slug, scopes]) => ({
+      id,
+      name: "Convoy read-only",
+      auth_scheme: "OAUTH2",
+      is_composio_managed: true,
+      credentials: { scopes },
+      status: "ENABLED",
+      toolkit: { slug },
+      type: "default",
+    })),
+    current_page: 1,
+    total_pages: 1,
+    total_items: 2,
+    next_cursor: null,
+  },
+  link: { connected_account_id: "ca_Linear1", redirect_url: "https://connect.composio.dev/link/lk_1" },
+  pendingAccount: {
+    id: "ca_Linear1",
+    toolkit: { slug: "linear" },
+    auth_config: { id: "ac_Linear1", auth_scheme: "OAUTH2", is_composio_managed: true, is_disabled: false },
+    status: "INITIALIZING",
+    status_reason: null,
+    is_disabled: false,
+    requested_scopes: ["read"],
+    requested_user_scopes: [],
+  },
+  linear: (data) => ({
+    data: { composio_execution_message: null, data, errors: null, extensions: null },
+    successful: true,
+    error: null,
+    log_id: "log_1",
+  }),
+  linearIssue: {
+    assignee: { name: "Sam Example" },
+    identifier: "ENG-1",
+    priorityLabel: "Medium",
+    state: { name: "Backlog" },
+    team: { id: "team_eng" },
+    title: "Made-up issue",
+    updatedAt: "2026-12-26T00:00:00.000Z",
+    url: "https://linear.app/example/issue/ENG-1/made-up-issue",
+  },
+  // The same for an unknown number, an unknown team key and an unknown UUID. The explanation is shortened.
+  linearMissing:
+    "Message: Entity not found: Issue | Code: INPUT_ERROR | Path: issue | Locations: line 1 col 24 | Details: Could not find referenced Issue. | EXPLANATION: The provided issue ID parameter (such as id, issueId, or parentId) does not correspond to an existing issue.",
+};
+
+// New: the fixture-backed test below can't show that the fixture answers like Composio. This replays what Composio said.
+test("composio's recorded answers identify a project key and start one sign-in", async () => {
+  const sent = [];
+  const gateway = composio("ak_1", async (url, { method, body }) => {
+    const path = new URL(url).pathname.replace("/api/v3.1", "");
+    sent.push(`${method} ${path}`);
+    if (path === "/files/upload/request") return Response.json(live.uploadRequest);
+    if (path === "/auth_configs" && method === "GET") return Response.json(live.authConfigs);
+    if (path === "/connected_accounts/link") {
+      assert.equal(JSON.parse(body).auth_config_id, "ac_Linear1");
+      return Response.json(live.link, { status: 201 });
+    }
+    if (path === "/connected_accounts/ca_Linear1") return Response.json(live.pendingAccount);
+    return Response.json(live.sessionInfo, { status: 403 });
+  });
+  assert.deepEqual(await gateway.identify(), { id: "pr_Project1", name: "pr_Project1" });
+  assert.deepEqual(await gateway.connect(gatewayServices.linear, "convoy:1", "https://app.test/back"), {
+    accountId: "ca_Linear1",
+    url: "https://connect.composio.dev/link/lk_1",
+  });
+  assert.equal(await gateway.signIn(gatewayServices.linear, "ca_Linear1"), "unfinished");
+  assert.equal(sent.includes("POST /auth_configs"), false);
+  // Composio documents this shorter path. A path without exactly one project identifies nobody.
+  for (const [key, id] of [
+    ["projects/pr_1a2b/requests/slack/file.txt", "pr_1a2b"],
+    ["project_scope/ok_Org1/files/abc123.txt", null],
+    ["project_scope/pr_a/pr_b/files/abc123.txt", null],
+    ["project_scope/ok_Org1/files/pr_abc.txt", null],
+  ])
+    assert.equal((await composio("ak_1", async () => Response.json({ key })).identify())?.id ?? null, id);
+  await assert.rejects(composio("ak_1", async () => Response.json({})).identify(), (error) => error.reason === "rejected");
+});
+
 const read = (gateway, id, binding, grant, input) => {
   const service = gatewayService(id.split(".")[0]);
   return gateway.read(service, gatewayOperation(service, id), binding, grant, input);
 };
 const team = { identityId: "org_acme", resourceId: "team_eng" };
+
+// New: the recorded sign-in test above runs no tool. This replays what the Linear reads got from a connected account.
+test("composio's recorded Linear answers give the workspace, the reads and a missing issue", async () => {
+  const binding = { accountId: "ca_Linear1", userId: "convoy:1" };
+  const answered = (body) => composio("ak_1", async () => Response.json(body));
+  const { linear } = gatewayServices;
+  assert.equal(await answered({ ...live.pendingAccount, status: "ACTIVE" }).signIn(linear, "ca_Linear1"), "ready");
+  const named = { organization: { id: "org_acme", name: "Example" }, teams: { nodes: [{ id: "team_eng", name: "Engineering" }] } };
+  assert.deepEqual(await answered(live.linear(named)).workspace(linear, binding), {
+    identity: { id: "org_acme", name: "Example" },
+    resources: [{ id: "team_eng", name: "Engineering" }],
+  });
+  const summary = {
+    id: "ENG-1",
+    title: "Made-up issue",
+    state: "Backlog",
+    assignee: "Sam Example",
+    priority: "Medium",
+    url: live.linearIssue.url,
+    updatedAt: live.linearIssue.updatedAt,
+  };
+  const listed = live.linear({ team: { id: "team_eng", issues: { nodes: [live.linearIssue] } } });
+  assert.deepEqual(await read(answered(listed), "linear.list_issues", binding, team, {}), { issues: [summary] });
+  const get = (body) => read(answered(body), "linear.get_issue", binding, team, { issue: "ENG-1" });
+  assert.deepEqual(await get(live.linear({ issue: { ...live.linearIssue, description: "" } })), { issue: { ...summary, description: "" } });
+  const refused = (error) => get({ data: { message: error, status_code: 200 }, successful: false, error, log_id: "log_1" });
+  assert.equal(await refused(live.linearMissing), null);
+  // Something else is missing, or something else failed too.
+  for (const error of [
+    live.linearMissing.replace("Path: issue |", "Path: issue.assignee |"),
+    live.linearMissing.replace("not found: Issue", "not found: Issue Label"),
+    `${live.linearMissing} Message: Forbidden | Code: FORBIDDEN | Path: issue`,
+    `Message: Forbidden | Code: FORBIDDEN | Path: issue | Details: ${live.linearMissing}`,
+  ])
+    await assert.rejects(refused(error), (thrown) => thrown.reason === "rejected");
+});
 
 // New: the closest test, the in-memory host, never leaves the process and has no uncertain outcome.
 test("composio tells a refused request from an uncertain one and never repeats it", async () => {
@@ -169,10 +301,10 @@ test("each service signs in with its read scopes only and reads only the granted
     const service = gatewayService(id);
     const sent = [];
     const gateway = composio("demo_acme_1", (url, init) => (sent.push([url, init]), composioFixture(url, init)));
-    assert.deepEqual(await gateway.identify(), { id: "pr_acme", name: "acme" });
+    assert.deepEqual(await gateway.identify(), { id: "pr_acme", name: "pr_acme" });
     const { accountId } = await gateway.connect(service, "convoy:1", "https://app.test/back");
-    const config = sent.map(([, init]) => init.body && JSON.parse(init.body)).find((body) => body?.auth_config);
-    assert.deepEqual([config.toolkit.slug, config.auth_config.credentials.scopes], [id, scopes]);
+    // It reuses the config an earlier sign-in left.
+    assert.equal(sent.some(([url, { method }]) => method === "POST" && url.endsWith("/auth_configs")), false);
     assert.equal(await gateway.signIn(service, accountId), "ready");
     const binding = { accountId, userId: "convoy:1" };
     const { identity, resources: found } = await gateway.workspace(service, binding);
@@ -199,20 +331,28 @@ test("each service signs in with its read scopes only and reads only the granted
       [{ toolkit: { slug: "gmail" }, requested_scopes: wanted }, "unfinished"],
     ])
       assert.equal(await answer({ status: "ACTIVE", toolkit: { slug: id }, ...change }).signIn(service, "ca_1"), expected);
-    const reviewed = { id: "ac_old", name: "Convoy read-only", status: "ENABLED", toolkit: { slug: id }, is_composio_managed: true };
-    for (const [change, expected] of [
-      [{ credentials: { scopes } }, "ac_old"],
-      [{ credentials: { scopes: `${scopes},write` } }, `ac_acme_${id}`],
-      [{ credentials: { scopes }, is_composio_managed: false }, `ac_acme_${id}`],
-      [{}, `ac_acme_${id}`],
+    const [recorded] = live.authConfigs.items.filter((item) => item.toolkit.slug === id);
+    for (const [items, expected] of [
+      [[recorded], recorded.id],
+      [[{ ...recorded, credentials: { scopes: [...wanted].reverse() } }], recorded.id],
+      [[{ ...recorded, credentials: { scopes: [...wanted, "write"] } }]],
+      [[{ ...recorded, credentials: { scopes: wanted.slice(1) } }]],
+      [[{ ...recorded, is_composio_managed: false }]],
+      [[{ ...recorded, status: "DISABLED" }]],
+      [[{ ...recorded, name: "Convoy read-only (mine)" }]],
+      [[{ ...recorded, credentials: undefined }]],
+      [[]],
     ]) {
-      let used;
+      let used, created;
       await composio("demo_acme_1", (url, init) => {
-        if (init.method === "GET") return Response.json({ items: [{ ...reviewed, ...change }] });
-        used = JSON.parse(init.body).auth_config_id ?? used;
+        if (init.method === "GET") return Response.json({ ...live.authConfigs, items });
+        const body = JSON.parse(init.body);
+        used = body.auth_config_id ?? used;
+        created = body.auth_config ?? created;
         return composioFixture(url, init);
       }).connect(service, "convoy:1", "https://app.test/back");
-      assert.equal(used, expected);
+      assert.equal(used, expected ?? `ac_acme_new_${id}`);
+      assert.equal(created?.credentials.scopes, expected ? undefined : scopes);
     }
     assert.throws(() => gatewayOperation(service, `${id}.list_issues`).parse({ team: "all" }), /no input/);
     for (const input of [undefined, {}, { issue: "mutation { x }" }, { issue: `${granted}\n` }, { issue: "../projects" }])

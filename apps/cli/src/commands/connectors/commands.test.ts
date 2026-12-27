@@ -28,8 +28,14 @@ it("passes the discovered IDs to a read without resolving a display name", async
       expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, { projectId, connectionId, capability: "agent", enabled: state === "on" });
     }
     query.mockResolvedValueOnce(projects);
-    await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--operation", "sentry.get_issue", "--state", "on"], { from: "user" });
-    expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, expect.objectContaining({ connectionId, operation: "sentry.get_issue", enabled: true }));
+    await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--operation", "sentry.get_issue", "sentry.list_issues", "--state", "on"], { from: "user" });
+    expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, expect.objectContaining({ connectionId, operations: ["sentry.get_issue", "sentry.list_issues"], enabled: true }));
+    const refreshed = { options: [{ id: "north", name: "North" }], missing: [] };
+    query.mockResolvedValueOnce(projects);
+    action.mockResolvedValueOnce(refreshed);
+    await connectorsCommand.parseAsync(["refresh", "--project", "WEB", "--connection", connectionId], { from: "user" });
+    expect(action).toHaveBeenLastCalledWith(api.integrations.connectors.refresh, { projectId, connectionId });
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual({ connectionId, ...refreshed });
     query.mockResolvedValueOnce(projects).mockResolvedValueOnce([{ connectionId }]).mockResolvedValueOnce(projects);
     await connectorsCommand.parseAsync(["list", "--project", "WEB"], { from: "user" });
     expect(query).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId });

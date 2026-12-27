@@ -34,7 +34,7 @@ import { removeConnection } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
 import { authorize, authorizeOverview } from "./lib/permissions";
 import { allowedReads, gatewayHealth, resolveRoute, reviewedRead } from "./lib/resolution";
-import { connectionRoute, credentialKind, sealedCredential } from "../lib/contracts/integrations";
+import { connectionRoute, credentialKind, namedResource, sealedCredential, serviceWorkspace } from "../lib/contracts/integrations";
 import {
   connectionInfo,
   connectionOverview,
@@ -273,13 +273,13 @@ export const add = mutation({
   },
 });
 
-/** One permission. A gateway-backed connection turns on one `operation` at a time, and off one or all. */
+/** One permission. On a gateway-backed connection, the named reads change together; without names, off means all of them. */
 export const setAccess = mutation({
   args: {
     ...agent,
     connectionId,
     capability: v.union(v.literal("native"), v.literal("agent")),
-    operation: v.optional(v.string()),
+    operations: v.optional(v.array(v.string())),
     enabled: v.boolean(),
   },
   returns: v.null(),
@@ -289,32 +289,32 @@ export const setAccess = mutation({
     if (args.enabled) await requireConnected(ctx, row, project);
     if (row.route) {
       ensure(args.capability).eq("agent", errors.unsupported);
-      await updateConnection(ctx, row._id, { operations: changeReads(row, args.enabled, args.operation) });
+      await updateConnection(ctx, row._id, { operations: changeReads(row, args.enabled, args.operations) });
     } else {
-      ensure(args.operation === undefined).isTrue(errors.unsupported);
+      ensure(args.operations === undefined).isTrue(errors.unsupported);
       ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
       await updateConnection(ctx, row._id, { [args.capability]: args.enabled });
     }
-    await audit(ctx, {
-      userId,
-      projectId: args.projectId,
-      connectionId: row._id,
-      operation: `${args.enabled ? "enable" : "disable"}:${args.operation ?? args.capability}`,
-    });
+    for (const name of new Set(args.operations ?? [args.capability])) {
+      await audit(ctx, {
+        userId,
+        projectId: args.projectId,
+        connectionId: row._id,
+        operation: `${args.enabled ? "enable" : "disable"}:${name}`,
+      });
+    }
     return null;
   },
 });
 
-/** An omitted operation can only turn reads off: turning on "all of them" would grant ones the admin never saw. */
-function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operation?: string) {
-  if (operation === undefined) {
-    ensure(enabled).isFalse(errors.operation);
-    return [];
-  }
+/** Without names, reads can only go off: turning on "all of them" would grant ones the admin never saw. */
+function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operations?: string[]) {
+  if (enabled) ensure(!!operations?.length).isTrue(errors.operation);
+  if (!operations) return [];
   const known = Object.keys(gatewayService(row.provider)?.operations ?? {}).join(", ");
-  ensure(reviewedRead(row.provider, operation)).notNull(`${errors.unknown}. This connection has: ${known}`);
-  const others = (row.operations ?? []).filter((id) => id !== operation);
-  return enabled ? [...others, operation] : others;
+  ensure(operations.every((id) => reviewedRead(row.provider, id))).isTrue(`${errors.unknown}. This connection has: ${known}`);
+  const others = (row.operations ?? []).filter((id) => !operations.includes(id));
+  return enabled ? [...others, ...new Set(operations)] : others;
 }
 
 /** What the connection's account can grant: a gateway's list is the one read at sign-in. */
@@ -468,9 +468,7 @@ export const execute = action({
       if (found) outcome = "success";
       else error = service.missing;
     } catch (cause) {
-      const reason = cause instanceof GatewayError ? cause.reason : "uncertain";
-      outcome = reason === "rejected" ? "provider" : reason;
-      error = { credential: errors.expired, rejected: errors.refused, uncertain: errors.uncertain }[reason];
+      ({ outcome, error } = callFailure(cause));
     }
     const { apiKey, projectId } = args;
     const allowed = await ctx.runMutation(internal.integrations.connectors.finish, {
@@ -480,6 +478,12 @@ export const execute = action({
     return found ? { ...target, ...found } : { error };
   },
 });
+
+function callFailure(cause: unknown): { outcome: Infer<typeof callOutcome>; error: string } {
+  const reason = cause instanceof GatewayError ? cause.reason : "uncertain";
+  const error = { credential: errors.expired, rejected: errors.refused, uncertain: errors.uncertain }[reason];
+  return { outcome: reason === "rejected" ? "provider" : reason, error };
+}
 
 const callOutcome = v.union(v.literal("success"), v.literal("provider"), v.literal("credential"), v.literal("uncertain"));
 const started = v.object({
@@ -573,6 +577,106 @@ export const finish = internalMutation({
     if (await getAudit(ctx, args.auditId))
       await setAuditOutcome(ctx, args.auditId, allowed || args.outcome === "uncertain" ? args.outcome : "denied");
     return allowed;
+  },
+});
+
+const refreshed = v.object({
+  identity: namedResource,
+  options: v.array(namedResource),
+  /** Granted resources that aren't in the list anymore. The grant stays. */
+  missing: v.array(v.string()),
+});
+/** Both services list at most this many, so a full list may leave some out. */
+const listed = 100;
+
+/** Reads what a gateway-backed connection may be granted again, through its own sign-in (docs/specs/connectors.md#refreshing-the-list). */
+export const refresh = action({
+  args: { ...agent, connectionId },
+  returns: refreshed,
+  handler: async (ctx, args): Promise<Infer<typeof refreshed>> => {
+    const { service: id, route, sealed, binding, ...call } = await ctx.runMutation(internal.integrations.connectors.startRefresh, args);
+    const service = await ensure(gatewayService(id)).notNull(errors.unsupported);
+    let workspace: Infer<typeof serviceWorkspace> | null = null;
+    let outcome: Infer<typeof callOutcome> = "success";
+    let error: string = errors.changed;
+    try {
+      workspace = await (await openComposio(sealed, binding)).workspace(service, route);
+    } catch (cause) {
+      ({ outcome, error } = callFailure(cause));
+      if (outcome === "uncertain") error = errors.gatewayUnreachable;
+    }
+    const result = await ctx.runMutation(internal.integrations.connectors.finishRefresh, { ...args, ...call, workspace, outcome });
+    if (!result) throw new ConvexError(error);
+    if ("error" in result) throw new ConvexError(result.error);
+    return result;
+  },
+});
+
+export const startRefresh = internalMutation({
+  args: { ...agent, connectionId },
+  returns: v.object({
+    auditId: v.id("connectorAudit"),
+    service: v.string(),
+    route: connectionRoute,
+    sealed: sealedCredential,
+    binding: v.string(),
+    keyVersion: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const { userId, project } = await authorize(ctx, args, true);
+    const row = await resolve(ctx, args);
+    const route = await ensure(row.route ?? null).notNull(errors.unsupported);
+    await requireConnected(ctx, row, project);
+    const account = await ensure(getGatewayAccount(ctx, route.gatewayAccountId)).notNull(errors.blocked);
+    const sealed = await ensure(account.sealed ?? null).notNull(errors.blocked);
+    // Uncertain until `finishRefresh` says otherwise, as for a read.
+    const auditId = await audit(ctx, { projectId: args.projectId, connectionId: row._id, userId, operation: "refresh:resources", outcome: "uncertain" });
+    return { auditId, service: row.provider, route, sealed, binding: gatewayBinding(account), keyVersion: account.keyVersion };
+  },
+});
+
+/** Saves the list if everything `startRefresh` checked still holds. Null saves nothing. Never touches the grant, the reads or the name. */
+export const finishRefresh = internalMutation({
+  args: {
+    ...agent,
+    connectionId,
+    auditId: v.id("connectorAudit"),
+    keyVersion: v.number(),
+    workspace: v.union(serviceWorkspace, v.null()),
+    outcome: callOutcome,
+  },
+  returns: v.union(refreshed, failure, v.null()),
+  handler: async (ctx, args): Promise<Infer<typeof refreshed> | Infer<typeof failure> | null> => {
+    const { workspace } = args;
+    const row = await getConnection(ctx, args.connectionId);
+    const account = row?.route ? await getGatewayAccount(ctx, row.route.gatewayAccountId) : null;
+    if (args.outcome === "credential") await rejectGatewayKey(ctx, account, args.keyVersion);
+    const settle = async (outcome: Infer<typeof callOutcome> | "denied") => {
+      // The project, and its audit with it, may be gone by now.
+      if (await getAudit(ctx, args.auditId)) await setAuditOutcome(ctx, args.auditId, outcome);
+    };
+    if (!workspace) {
+      await settle(args.outcome);
+      return null;
+    }
+    const access = await authorize(ctx, args, true).catch(() => null);
+    const valid = access && gatewayHealth(account, access.project) === "connected" && account?.keyVersion === args.keyVersion;
+    if (!row || !granted(row, args.projectId) || !valid) {
+      await settle("denied");
+      return null;
+    }
+    const { identity, resources } = workspace;
+    if (row.identity?.id !== identity.id) {
+      await settle("denied");
+      return { error: errors.otherAccount };
+    }
+    const unlisted = row.resources.filter((id) => !resources.some((option) => option.id === id));
+    // A full list doesn't prove that a granted one is gone, so it stays with its last known name.
+    const kept = resources.length >= listed ? (row.options ?? []).filter(({ id }) => unlisted.includes(id)) : [];
+    const options = [...resources, ...kept];
+    await updateConnection(ctx, row._id, { identity, options });
+    await settle("success");
+    return { identity, options, missing: unlisted.filter((id) => !kept.some((option) => option.id === id)) };
   },
 });
 
