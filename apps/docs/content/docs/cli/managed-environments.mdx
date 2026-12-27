@@ -55,6 +55,11 @@ convoy run --env dev --mount ~/code --no-attach      # shared, with ~/code mount
 convoy run --env locked --mode isolated --no-attach  # isolated
 ```
 
+An isolated environment can also be a
+[team environment](/docs/cli/team-environments#use-docker-instead) for your whole
+organization. Create it with `--deployment` or `--domains`, because enrolling
+doesn't open the firewall for your backend.
+
 The mode is fixed when the environment is created. To change it, delete the
 environment and create a new one. In `convoy tui`, Add environment shows the
 same choice as Project separation, with a Mount folders field below it.

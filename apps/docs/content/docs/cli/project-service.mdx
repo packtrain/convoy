@@ -12,7 +12,9 @@ closes. An environment runs its projects in one of two modes:
   [Shared environments](#shared-environments).
 - **Isolated** (opt-in): each project gets its own Linux account, sandbox and
   private HOME. Needs the administrator setup from
-  [Isolated projects on Linux](/docs/cli/isolated-projects).
+  [Isolated projects on Linux](/docs/cli/isolated-projects). A machine your whole
+  organization shares, a [team environment](/docs/cli/team-environments), is
+  always isolated.
 
 A machine with the isolated launcher installed is isolated; any other machine is
 shared. On Linux, the first `project add` or `service start` asks which mode to
@@ -343,7 +345,7 @@ active-run count. Even zero observed runs requires interruption permission becau
 new work can arrive. A and B continue. An independently opened project shell or
 foreground connection must be stopped in its own terminal.
 
-To change how many runs C handles at once (1 to 50; `default` restores five):
+To change how many runs C handles at once (1 to 50; `default` restores 10):
 
 ```bash
 convoy project set c --concurrency 8

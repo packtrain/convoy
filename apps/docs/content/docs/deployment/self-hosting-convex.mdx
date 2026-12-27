@@ -64,7 +64,14 @@ Then it does the rest: writes `.env`, generates the instance secret and admin
 key, starts the backend and dashboard, builds the web image, deploys Convoy's
 functions from inside Docker (no Node.js needed on the host), starts pending
 [data migrations](/docs/operations/migrations), starts the web app, and waits
-for the migrations to finish.
+for the migrations to finish. It also creates `THREAD_CONTEXT_SECRET` in `.env`
+and sets it on the backend, which [team environments](/docs/cli/team-environments)
+need.
+
+The script doesn't set the [GitHub App variables](/docs/deployment/github-integration#set-the-variables),
+including the optional `GITHUB_APP_BOT_USER_ID` that names your App's bot as the
+author of agents' commits. Set those by hand, as in step 3 below.
+
 To upgrade, run `git pull && ./self-hosted/start.sh`. When you skipped an
 upgrade stop, it backs up the backend and deploys each stop on the way (see
 [`Upgrade stops`](/docs/operations/upgrading#upgrade-stops)).
@@ -120,7 +127,8 @@ npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://convex.invalid"
 # npx convex env set RESEND_API_KEY "re_..."
 # npx convex env set EMAIL_FROM "Convoy <noreply@yourdomain>"
 # npx convex env set SUPPORT_EMAIL "help@yourdomain"
-# Credits an agent's writes to its thread; set once, unset turns it off:
+# Team environments need it: without it their agents can't use git with GitHub
+# or call Convoy. Also credits an agent's writes to the agent. Set it once:
 npx convex env set THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
 pnpm convex:deploy   # convex deploy, then starts pending data migrations
 ```

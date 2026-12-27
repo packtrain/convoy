@@ -26,6 +26,11 @@ expires unless the session renews it.
 **Lease** is the expiring part of a claim, renewed by heartbeats and released
 when the queue drains or the session exits.
 
+**Environment** is a machine or container enrolled in Convoy, where threads run.
+A personal environment belongs to one person. A **team environment** belongs to
+the organization, and members of connected projects share it. See
+[Team environments](/docs/cli/team-environments).
+
 **List** is a project container for tasks and their order. Inbox is the
 initial default List; Backlog holds deferred work. Lists are independent of
 statuses and views. See [Lists and views](/docs/using#lists-and-views).
@@ -78,6 +83,14 @@ hierarchy. See [Lists and views](/docs/using#lists-and-views).
 a task. It belongs to its creator and executes through their profile. See
 [AI threads](/docs/using/ai-threads).
 
+**Team key** is the model provider key that agents on a team environment run on
+by default. It is stored on the machine. See
+[Set the team key](/docs/cli/team-environments#set-the-team-key).
+
 **Workflow** is a saved sequence of stages, lanes, and steps. Starting it
 creates a workflow run on a chosen connection and path. See
 [Workflows](/docs/using/workflows).
+
+**Workspace** is a member's private place on a team environment, one for each
+project they use there. It has its own Linux user, home folder and files. See
+[What each member gets](/docs/cli/team-environments#what-each-member-gets).

@@ -1,0 +1,581 @@
+---
+title: Team environments
+description: Set up one Linux machine where every member of a project can run agents, each in a private workspace.
+---
+
+A team environment is one Linux machine your organization shares for running
+agents. An admin sets it up once. After that, any member who can start threads
+picks it in Convoy and starts working, with nothing to install on their own
+computer.
+
+This guide takes you from an empty Linux machine to a working thread.
+
+## Team or personal environment
+
+| | Personal environment | Team environment |
+| --- | --- | --- |
+| Who adds it | Each person, for their own machine | An organization owner or admin |
+| Who runs threads on it | Only that person | Every project admin and member of a connected project |
+| Which model account it uses | That person's sign-in or keys | Your organization's API keys |
+| How it pushes to GitHub | With that person's own git login | As your GitHub App's bot |
+| Where it runs | macOS, Linux or Windows | Linux, or a Docker environment Convoy manages |
+
+Choose a team environment when several people need agents and you don't want
+each of them to set up a machine, or when agents should keep running after
+people close their laptops. Choose a
+[personal environment](/docs/cli/project-service) when one person needs their
+own files, tools and logins.
+
+### What each member gets
+
+Each member gets a separate workspace for every project they use on the
+machine. A workspace has its own Linux user, home folder, project folder and
+Convoy key. Members can't read each other's files or control each other's
+threads. Convoy creates the workspace the first time a member picks the machine
+in a project.
+
+A project can also have a workspace of its own, for automations set to **Run as
+Project**. It appears as **Project automations** in the list of workspaces.
+
+## What you need
+
+- **A Linux machine you administer.** You need an ordinary account with `sudo`.
+  Convoy refuses to run its service as root. A virtual machine is fine. On a
+  Mac, use the [Docker route](#use-docker-instead) below.
+- **Enough memory for the runs you expect at once.** Every run starts its own
+  agent process, and a team environment has no fixed limit on how many run
+  together.
+- **Outgoing HTTPS** from the machine to your Convoy backend, GitHub, npm and
+  your model provider.
+- **Convoy CLI 0.263.0 or later** on the machine. The steps below install the
+  latest version.
+- **An API key from a model provider**, such as Anthropic or AWS Bedrock.
+- **The server settings** in the next section, if your team hosts Convoy
+  itself.
+- **A GitHub App and a connected repository**, if agents should work on code in
+  GitHub. See [GitHub integration](/docs/deployment/github-integration).
+
+Different steps need different roles:
+
+| Step | Who can do it |
+| --- | --- |
+| Set the server settings | Whoever runs the Convoy server |
+| Add, enroll, rename or deregister the environment, and choose which projects may use it | Organization owner or admin |
+| Install software and set keys on the machine | Someone with the machine's `sudo` account |
+| Connect the environment to a project | Project admin |
+| Start threads on it | Project admin or member. Viewers can't. |
+
+An organization role alone doesn't give access to a project. To connect a
+project yourself, you must also be an admin of that project.
+
+## Server settings
+
+Whoever runs the Convoy server sets these once, on the Convex backend. If you
+use Convoy's hosted service, skip this section: you can't set them yourself and
+don't need to.
+
+- `THREAD_CONTEXT_SECRET`, required for team environments. It lets Convoy
+  recognize an agent while it works. Without it, agents on a team environment
+  can't use git with GitHub or call Convoy. Threads still start, and cloning
+  during setup still works.
+- `GITHUB_APP_BOT_USER_ID`, optional. It names your GitHub App's bot as the
+  author of agents' commits. Without it, commits keep the author configured in
+  the workspace, and pushing still works.
+
+### On Convex Cloud
+
+Run these from `apps/web` in your Convoy checkout. Replace `<name>` with your
+deployment's name, or use `--prod` instead of `--deployment <name>`:
+
+```bash
+npx convex env set --deployment <name> THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
+```
+
+Set the secret once and leave it alone. Changing it cuts off agents that are
+running at that moment.
+
+For the commit author, look up the ID of **your own** App's bot. Replace
+`convoy-acme` with your App's slug, the last part of its
+`https://github.com/apps/<slug>` address, and keep `%5Bbot%5D`:
+
+```bash
+curl -s "https://api.github.com/users/convoy-acme%5Bbot%5D" | grep '"id"'
+npx convex env set --deployment <name> GITHUB_APP_BOT_USER_ID 123456789
+```
+
+The value is the number from the first command. It isn't the App ID, and another
+deployment's bot ID credits the wrong account.
+
+### On Docker
+
+[`self-hosted/start.sh`](/docs/deployment/self-hosting-convex) creates
+`THREAD_CONTEXT_SECRET`, saves it in `self-hosted/.env` and sets it on the
+backend. If your install is older than this setting, run the script again.
+
+The script doesn't set `GITHUB_APP_BOT_USER_ID` or the other GitHub App
+settings. Set those by hand from `apps/web`, after loading `.env` as in step 3
+of the [manual walkthrough](/docs/deployment/self-hosting-convex#manual-walkthrough),
+and leave out `--deployment`:
+
+```bash
+npx convex env set GITHUB_APP_BOT_USER_ID 123456789
+```
+
+### Check the settings
+
+This prints the names only, so the secret stays off your screen:
+
+```bash
+npx convex env list --deployment <name> | cut -d= -f1 | grep -E 'THREAD_CONTEXT_SECRET|GITHUB_APP_BOT_USER_ID'
+```
+
+On Docker, leave out `--deployment <name>`. You should see each setting you
+made. Convex reads them right away, so nothing needs a deploy or a restart. An
+agent that was already running needs a new message.
+
+## Prepare the machine
+
+Run these on the Linux machine, as your ordinary account. The commands are for
+Debian and Ubuntu.
+
+### 1. Install the system packages
+
+```bash
+sudo apt-get update
+sudo apt-get install -y python3 bubblewrap sudo git util-linux ca-certificates
+```
+
+Also install Node.js 22 with npm for the whole system, for example under `/usr`
+or `/usr/local`. Workspaces can't see a Node installed under a home folder or
+by nvm.
+
+### 2. Install the Convoy CLI
+
+```bash
+sudo npm install --prefix /opt/convoy @useconvoy/cli
+export PATH="/opt/convoy/node_modules/.bin:$PATH"
+convoy --version
+```
+
+Add the `export` line to your shell's startup file too, so `convoy` works in
+new terminals.
+
+### 3. Install the isolation launcher
+
+The launcher is what keeps workspaces apart. Team environments require it.
+
+```bash
+sudo install -d -m 0755 -o "$(id -u)" -g "$(id -g)" /srv/convoy-workspaces
+
+sudo python3 -I \
+  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
+  --control-user "$(id -un)" \
+  --workspace /srv/convoy-workspaces \
+  --package-root /opt/convoy/node_modules/@useconvoy/cli \
+  --node "$(readlink -f "$(command -v node)")"
+```
+
+Look for these lines:
+
+```text
+Project launcher installed.
+Sandbox check passed.
+```
+
+If the sandbox check fails, the installer prints the cause and the fix. On
+Ubuntu 23.10 and later it is usually
+[AppArmor](/docs/cli/isolated-projects#ubuntu-apparmor-prerequisite). Workspaces
+don't start until the check passes.
+
+The installer also prints the [memory cap](#memory) and the agents it found.
+
+### 4. Install an agent
+
+Install at least one agent for the whole system. For Claude Code:
+
+```bash
+sudo sh -c 'umask 022 && npm install -g --prefix /usr/local @anthropic-ai/claude-code'
+/usr/local/bin/claude --version
+```
+
+| Agent | How to install it |
+| --- | --- |
+| Codex | The same command with `@openai/codex` |
+| OpenCode | [Install OpenCode](/docs/cli/isolated-projects#install-opencode) |
+| Cursor | [Install Cursor](/docs/cli/isolated-projects#install-cursor) |
+| Antigravity | [Install Antigravity](/docs/cli/isolated-projects#install-antigravity) |
+
+GitHub Copilot doesn't run on team environments.
+
+### Use Docker instead
+
+On a Mac, or a Linux host where you would rather not install the launcher,
+create an isolated Docker environment with the CLI on the host:
+
+```bash
+convoy run --env team --mode isolated --deployment <name> --no-attach
+```
+
+The container has a firewall, and enrolling doesn't open it for your backend.
+`<name>` is the part before `.convex.cloud` in your Convex URL. On a self-hosted
+backend, use `--domains` with its hostnames instead, separated by commas, such
+as `--domains convex.example.com,convex-site.example.com`. You can only set
+these when you create the environment.
+
+Claude Code and Codex are already installed. In the rest of this guide, run each
+`convoy` command on the host and add `--env team`. Three things differ:
+
+- Docker environments have no shared memory cap.
+- They refuse keys that use an AWS instance role.
+- You update them with
+  `convoy environment update --env team --version <version> --interrupt`.
+
+See [Managed environments](/docs/cli/managed-environments) for the rest.
+
+## Add the environment
+
+1. Open **Organization settings → Environments** and choose **Add
+   environment**.
+2. Enter a name your team will recognize. Members see it when they pick a
+   machine.
+3. Under **Project access**, turn on the projects that may use the machine, or
+   turn on **All projects** to include new projects too. This only allows a
+   project. A project admin still [connects it](#connect-a-project).
+4. Read the risks listed under **Before you enroll a machine**, then add it.
+
+A dialog titled **Enroll** and the environment's name shows a command. Behind
+the dialog, the environment is in the list as **Waiting for the machine**.
+
+## Enroll the machine
+
+Run the command from the dialog on the machine, within an hour. It works once.
+Replace `npx @useconvoy/cli` at the start with `convoy`, so the service runs the
+copy you installed in `/opt/convoy`:
+
+```bash
+convoy environment enroll --url https://<name>.convex.cloud --token <token>
+```
+
+For Docker, run it on the host and add `--env team`.
+
+On success it prints:
+
+```text
+Environment <name> enrolled. The service is running; find it in Organization settings → Environments.
+```
+
+The row in **Organization settings → Environments** changes to **Online** and
+shows the machine's hostname.
+
+If the command expired, open the environment's menu and choose **New command**.
+That works until the machine has connected once.
+
+On Linux, make the service start again after a reboot:
+
+```bash
+convoy service enable
+sudo loginctl enable-linger $USER
+```
+
+## Set the team key
+
+Agents on a team environment never use a member's own sign-in. They run on a key
+you store on the machine. Until you set one, every message fails.
+
+Add a key, then make it the team's default. The first command asks for the key
+and hides what you type:
+
+```bash
+convoy keys add team-anthropic --provider anthropic --auth api-key
+convoy keys use team-anthropic --team
+```
+
+On success the second command prints a line that starts with `Managed credential
+change saved`. If it goes on to ask for a reload, reload the workspaces it
+names. In **Organization settings → Environments**, the row changes from **No
+team key** to **1 team key**. Choose it to see which agent the key is for.
+
+`--team` sets the key for Claude Code. Set one for each other agent you
+installed:
+
+| Agent | Add the key | Make it the default |
+| --- | --- | --- |
+| Codex | `convoy keys add team-openai --provider openai --auth api-key` | `convoy keys use team-openai --team --runtime codex` |
+| Cursor | `convoy keys add team-cursor --provider cursor --auth api-key` | `convoy keys use team-cursor --team --runtime cursor` |
+| Antigravity | `convoy keys add team-gemini --provider gemini --auth api-key` | `convoy keys use team-gemini --team --runtime antigravity` |
+
+Claude Code and Codex also accept
+[Bedrock and Mantle keys](/docs/cli/provider-keys#aws-bedrock-and-mantle-keys).
+
+OpenCode has no team default. Give each workspace its key after the member has
+set it up. `convoy project list` shows the workspace's profile name:
+
+```bash
+convoy keys use team-anthropic --runtime opencode --profile <profile>
+```
+
+You can give one workspace a different key for any agent in the same way. That
+key wins over the team default. A key added this way needs a reload:
+`convoy service reload --profile <profile> --interrupt`.
+
+## Connect a project
+
+A project admin does this in each project:
+
+1. If agents need code from GitHub, open **Project settings → Integrations →
+   GitHub** and connect the repositories first. A workspace clones only the
+   repositories connected at the moment it is set up.
+2. Open **Project settings → Environments**. The machine is listed as **Not
+   connected**.
+3. Choose **Connect**.
+
+On success you see the machine's name followed by "connected", and the row says
+**Connected**. If the list is empty, an organization admin hasn't allowed this
+project yet. They do that with **Edit projects** in **Organization settings →
+Environments**.
+
+## Start the first thread
+
+1. In the project, start a new thread and open the working-directory menu in the
+   composer. The machine is listed with a **Team** badge.
+2. Choose it. Convoy starts setting up your workspace straight away and asks no
+   questions. Choose the row again to follow it: the dialog says **Preparing
+   your workspace…**
+3. When it is ready, Convoy selects it for you. If the project has several
+   repositories, pick the one you want.
+4. Choose an agent that has a key, and send a small request, such as "List the
+   top-level folders in this repository."
+
+The setup worked when the agent's answer appears in the thread. Each thread with
+a repository runs in a new git worktree based on the latest code from GitHub. A
+project without a repository runs in the workspace's plain folder.
+
+Now check GitHub and Convoy access. Send "Create a branch, add a line to the
+README, push it and open a draft pull request." The next section says what to
+expect.
+
+## GitHub
+
+Pushing and opening a pull request use two different identities.
+
+| Action | Who GitHub sees | What it needs |
+| --- | --- | --- |
+| Clone, fetch and push | Your GitHub App's bot | The repository is connected to the project, and `THREAD_CONTEXT_SECRET` is set |
+| Open a pull request | The member who started the thread | That member's linked GitHub account, with write access to the repository |
+
+Each member links their account once in **Profile settings → Connected accounts →
+Connect**. Two rules surprise people:
+
+- **The linked account needs write access.** Without it, the push works but the
+  pull request fails with "GitHub refused to open the pull request. Your GitHub
+  account may not have access to the repository."
+- **One GitHub account can be linked to only one member of an organization.** A
+  second member who tries gets "This GitHub account is already linked to another
+  member of this organization".
+
+The member is the pull request's author, so GitHub doesn't let them approve it.
+Someone else has to.
+
+Agents can't change files in `.github/workflows`, because the App doesn't ask for
+that permission. Agents reach only repositories on GitHub.com that are connected
+to the project. For the runs that can read but not push, see
+[Pushes from a team environment](/docs/deployment/github-integration#pushes-from-a-team-environment).
+
+## Run it day to day
+
+### Check how busy it is
+
+**Organization settings → Environments** shows the number of running threads
+next to each machine, and **Busy** or **Overloaded** when it is short of CPU,
+memory or disk. Choose it for the details. Members see the state in the
+composer, and a warning before they send to an overloaded machine. Convoy never
+blocks the run.
+
+From a terminal:
+
+```bash
+convoy environment list --project <alias>   # load, running and queued threads
+convoy service status                       # on the machine: each workspace's connection
+convoy service logs --follow                # on the machine: live service log
+convoy project check <profile>              # on the machine: what is wrong with one workspace
+```
+
+One workspace runs up to 10 threads at once. Change that with
+`convoy project set <profile> --concurrency <number>`. The limit is per
+workspace, so many members together can still fill a machine.
+
+### Memory
+
+On a Linux machine with systemd and cgroup v2, all workspaces share one memory
+cap: the machine's memory minus 4 GB, or 75% of it if that is more. The rest
+keeps SSH and the Convoy service alive. When agents reach the cap, Linux ends a
+run and the thread shows "Out of memory". Because the cap is shared, someone
+else's run may have caused it. Run fewer threads at once, or add memory and
+restart the service.
+
+### Disk
+
+Worktree cleanup is on by default. Convoy removes a worktree 24 hours after its
+threads are done, or after 7 days without use. It acts sooner when less than 15%
+of the disk is free or a project has more than 30 worktrees. The branch stays, and the worktree comes back when someone sends
+another message. Files git ignores, such as `.env`, are lost. Change the days
+or turn it off with **Worktree cleanup** in the environment's menu.
+
+### Update the machine
+
+Do this when nobody is working, because it stops active runs. On Linux:
+
+```bash
+convoy service stop
+sudo npm install --prefix /opt/convoy @useconvoy/cli@latest
+# Run install.py again, with the same arguments as in step 3
+convoy service start -b
+```
+
+Don't skip `install.py`. Updating the CLI doesn't update the launcher. After you
+install or update an agent, restart the service so workspaces find it.
+
+### Remove a member's workspace
+
+You don't need to do this when someone leaves. Removing a member from the
+project or the organization removes their workspaces.
+
+To remove one yourself, open the environment's menu, choose **Workspaces**, then
+**Remove workspace** and **Confirm removal**. Their running threads fail with
+"Workspace removed by an admin". If they still have access and pick the machine
+again, they get the same folder back.
+
+The files stay on the machine, and the workspace still counts toward the
+machine's limit of 128. To free its place, also run this on the machine:
+
+```bash
+convoy project remove <profile> --yes --interrupt
+```
+
+That keeps the files too. Delete them by hand if you need the disk space.
+
+### Disconnect a project
+
+A project admin chooses **Disconnect** in **Project settings → Environments**.
+An organization admin can do the same by turning the project off in **Edit
+projects**. Every workspace of that project is removed and its running threads
+fail with "Environment deleted". Other projects keep working, and files stay on
+the machine. After you connect the project again, each member picks the machine
+once to set their workspace up again.
+
+### Deregister the machine
+
+In **Organization settings → Environments**, open the environment's menu, choose
+**Deregister** and type `deregister`. Active runs stop and members can no longer
+pick the machine. The dialog also shows an `environment unenroll` command. Run it
+on the machine to clear the enrollment stored there and stop the service if
+nothing else uses it.
+
+Files stay on the machine. To move a team environment to another machine,
+deregister it and add a new one.
+
+## Security
+
+Give access to a team environment as carefully as you would give access to the
+code in it.
+
+**Who can make an agent push.** Any project admin or member who can start
+threads can have an agent push to any repository connected to the project. They
+don't need write access on GitHub, because the push goes out as the App's bot.
+Protect important branches with GitHub's branch protection, and don't add the App
+to a bypass list.
+
+**What is separated.** Each workspace has its own Linux user, home folder and
+files. A member's agents can't read another member's files. Threads are private
+until their owner [shares them](/docs/using/ai-threads#sharing-with-teammates).
+An agent acts for the member who started the thread, only in that project and
+only while the run lasts. A project admin's agent gets a member's rights.
+
+**What is not separated:**
+
+- Anyone with root on the machine can read every workspace.
+- Workspaces share the machine's network. An agent can reach any service there
+  that needs no login, including a cloud provider's metadata address. Don't run
+  other sensitive services on the machine or its private network.
+- An agent can read the model key it runs on. Use a key made for this machine,
+  and give it a spending limit if your provider offers one.
+- Files an agent changes in a workspace, including hooks and agent settings,
+  stay there and can affect that member's later runs.
+- [Worktree setup scripts](/docs/cli/security#thread-ownership-and-project-access)
+  run without each member approving them. A project admin writes them.
+
+## Limits
+
+- One machine holds 128 workspaces. A member who uses two projects has two.
+- An organization can have 100 team environments. Each one can allow up to 100
+  chosen projects, or all of them.
+- A repository connected after a member's workspace was set up isn't cloned into
+  it.
+- Cloning at setup stops after 5 minutes for one repository and 50 minutes in
+  total.
+- An agent on a team environment can work with tasks, comments, artifacts, pull
+  request Guides and pull request watches. It can't start other threads, schedule
+  messages, make a task repeat, attach files to its replies or turn on
+  auto-merge.
+
+## Troubleshooting
+
+Find the message you see. `<name>` and similar stand for your own values.
+
+### Enrolling the machine
+
+| Message | What to do |
+| --- | --- |
+| "Team environments need an isolated machine. …" | Install the [isolation launcher](#3-install-the-isolation-launcher), or use [Docker](#use-docker-instead) with `--env <name>` |
+| "This enrollment command expired. …" or "This enrollment command expired, was already used, or no longer works: …" | Choose **New command** in the environment's menu, and run the new one within an hour |
+| "That is not an enrollment token. …" | Copy the whole command again |
+| "This machine is already a user environment. Remove it first: convoy environment unenroll" | Run `convoy environment unenroll`, then enroll again |
+| "This machine is already enrolled as team environment `<name>`." | One machine can be only one team environment on the same Convoy server. To replace it, run `convoy environment unenroll`, which also deletes that environment from Convoy, then enroll again |
+| "The running Convoy service (CLI `<version>`) can't read team environments. …" | Run `convoy service stop`, then run the command again |
+| "This environment's machine has already connected. To move it to another machine, delete it and add it again." | Choose **Deregister**, then add a new environment |
+| "Sandbox check failed: …" | Follow the fix it prints. See [isolated mode prerequisites](/docs/cli/troubleshooting#isolated-mode-prerequisites) |
+| The row still says **Waiting for the machine** | Run `convoy service status` on the machine. In Docker, check that you created the environment with `--deployment` or `--domains` |
+
+### Setting up a workspace
+
+| Message | What to do |
+| --- | --- |
+| "This environment runs at most 128 workspaces, and it is full. …" | [Remove a workspace](#remove-a-members-workspace) in Convoy and on the machine, then retry |
+| "The workspace couldn't start. … Retry, or ask an organization admin to run convoy project check `<profile>` on the machine." | Run that command, fix what it lists, then choose **Retry** |
+| "This environment's project launcher predates clones from the web. …" | [Update the machine](#update-the-machine), `install.py` included |
+| "GitHub refused Convoy access to `<owner>/<repo>`. …" | Check the repository in **Project settings → Integrations**, and that the GitHub App is still installed for it |
+| "git clone failed for `<url>`. …" | Read the reason after it, check the machine's connection to GitHub, then choose **Retry** |
+| "The folder `<name>` already exists on this environment. …" | Move or delete that folder in the machine's workspace folder, then choose **Retry** |
+
+### Running a thread
+
+| Message | What to do |
+| --- | --- |
+| "Team environments run on an organization key. Assign one with convoy keys use." | [Set the team key](#set-the-team-key) for the agent you chose |
+| "`<agent>` isn't available on this team environment. Pick an agent it offers: …" | Pick another agent, or [install it](#4-install-an-agent) and restart the service |
+| "A team environment runs each thread in a worktree of one of its repositories. Pick a repository, not the folder that holds them." | Pick a repository in the working-directory menu |
+| "This team workspace's run has no Convoy context, so convoy can't act for it" | Set `THREAD_CONTEXT_SECRET`. See [Server settings](#server-settings). Then send a new message |
+| "`<file>` (…) holds a Convoy API key. …" | Remove that Convoy entry from the file. The agent already has its own access |
+| "Out of memory" | See [Memory](#memory) |
+| "Workspace removed by an admin" | Pick the machine again to set the workspace up, or ask the admin |
+| "Environment deleted" | The project was disconnected or the machine deregistered. Ask an admin |
+
+### Git and pull requests
+
+| Message | What to do |
+| --- | --- |
+| "convoy git-credential works only inside a team workspace's thread run." | Set `THREAD_CONTEXT_SECRET`. See [Server settings](#server-settings). Then send a new message |
+| "Convoy has no GitHub access to `<owner>/<repo>` for this run: …" | Connect the repository in **Project settings → Integrations**, then send a new message |
+| "Opening a pull request acts as your Linked GitHub account. Connect GitHub in Convoy first, then run the command again." | Link your account in **Profile settings → Connected accounts** |
+| "GitHub refused to open the pull request. Your GitHub account may not have access to the repository." | Get write access to the repository on GitHub, or link the account that has it |
+| "This GitHub account is already linked to another member of this organization" | Link a different account, or have the other member choose **Disconnect** first |
+| "This run can't push: its worktree setup ran on a Convoy CLI older than 0.263.0. …" | [Update the machine](#update-the-machine), then send another message |
+
+## See also
+
+- [GitHub integration](/docs/deployment/github-integration): register the App and
+  connect repositories.
+- [Model provider keys](/docs/cli/provider-keys): change, replace and remove keys.
+- [Isolated projects on Linux](/docs/cli/isolated-projects): how the separation
+  works and how to test it.
+- [Security model](/docs/cli/security): what a connected machine can do.

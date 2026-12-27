@@ -288,6 +288,24 @@ list as an ordinary profile. Codex and Claude Code keep separate assignments.
 `convoy keys unassign --runtime claude-code` turns Claude Code off for the
 project; add `--native-login` to use the project's own Claude sign-in again.
 
+### One key for a team environment
+
+On a [team environment](/docs/cli/team-environments), set a default that every
+workspace uses, in every project:
+
+```bash
+convoy keys use team-anthropic --team
+convoy keys use team-openai --team --runtime codex
+convoy keys unassign --team --runtime codex
+```
+
+Without `--runtime`, the default is for Claude Code. It also works for `codex`,
+`cursor` and `antigravity`, not for OpenCode. A key assigned to one workspace
+with `--profile` wins over the default. A workspace with neither refuses to run,
+because a team environment never uses a member's sign-in. `keys status` doesn't
+list the default; **Organization settings → Environments** shows which agents
+have one. See [Set the team key](/docs/cli/team-environments#set-the-team-key).
+
 ### Instance-role entries on EC2
 
 CLI 0.205.0 adds a Mantle or Bedrock entry that stores no key. On an EC2 VM,

@@ -173,7 +173,7 @@ Start the long-running agent connection.
 |---|---|---|
 | `--repo <path>` | current directory | Path to the repository the agent runs in |
 | `--name <name>` | folder name | Display name for this session |
-| `-c, --concurrency <n>` | profile value, otherwise `5` (max `50`) | Max simultaneous chat subprocesses |
+| `-c, --concurrency <n>` | profile value, otherwise `10` (max `50`) | Max simultaneous chat subprocesses |
 | `--buffered` | off (streaming on) | Send whole agent events only, instead of streaming partial (delta) events for live token streaming in the web app |
 | `--codex-exec` | off (app-server on) | Serve Codex threads over non-interactive `codex exec --json` instead of the app-server protocol (loses mid-run approvals, plan mode, steering, deltas, context-window meter) |
 | `--provider-key <name>` | profile assignment | Use a stored provider key for this run without changing the profile |
@@ -193,7 +193,7 @@ current execution environment. A manually configured VM uses the latter route.
 | Command | Options and behavior |
 | --- | --- |
 | `run` | Create/reuse a container, start its service and attach; `--env <name>` defaults to `default` |
-| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step |
+| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step. See [Team environments](/docs/cli/team-environments#enroll-the-machine) |
 | `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host; `--id <environmentId>` refuses unless the enrollment is that environment |
 | `environment list` | List the environments you can use in a project, with their load, running and queued threads, CPU and memory. Takes `--project`, `--org` and `--output <text\|json>`, and no `--env` |
 | `environment status` | Inspect container/service state and versions |

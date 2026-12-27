@@ -205,7 +205,7 @@ available. An unreachable npm registry does not prevent connection.
 ## Connection options
 
 Streaming is on by default. `--buffered` sends complete events instead of
-partial text deltas. Concurrency defaults to five threads and can be set
+partial text deltas. Concurrency defaults to 10 threads and can be set
 with `--concurrency` or the profile configuration. For a project the
 service runs, `convoy project set <profile> --concurrency <n>` saves it.
 
@@ -231,3 +231,6 @@ Use [Browser automation](/docs/cli/browser-automation) to run Chromium in a devc
 
 Run registered Linux projects after closing your terminal with the
 [persistent project service](/docs/cli/project-service).
+
+To share one Linux machine with your whole team, see
+[Team environments](/docs/cli/team-environments).

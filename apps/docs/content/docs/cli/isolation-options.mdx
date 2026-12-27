@@ -37,6 +37,10 @@ Shared mode answers question 1 when the environment itself sits behind a
 boundary, such as the [dev container](/docs/cli/dev-container/use-in-your-project)
 or a VM. Isolated mode answers question 2. The mode is fixed per environment.
 
+A [team environment](/docs/cli/team-environments) uses isolated mode to keep
+people apart as well: each member gets a separate workspace for each project.
+They still share the machine's network and whatever root on it can read.
+
 The practical rule: draw the isolation boundary where your trust
 boundary is, not mechanically per repo. Projects at the same trust
 level can share an environment; different clients, different secrets,

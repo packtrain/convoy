@@ -35,7 +35,8 @@ In the Convex dashboard, select your deployment and go to **Settings → Environ
 | `EMAIL_FROM` | No | Verified sender address (e.g. `Convoy <noreply@convoy.build>`) |
 | `RESEND_API_KEY` | No | Resend API key for transactional email |
 | `SUPPORT_EMAIL` | No | Help address named at the bottom of every email. Unset leaves that line out |
-| `THREAD_CONTEXT_SECRET` | No | Random string, set once (`openssl rand -hex 32`). With it, a comment an agent writes from a thread shows the agent. Unset, it shows the member |
+| `THREAD_CONTEXT_SECRET` | For [team environments](/docs/cli/team-environments#server-settings) | Random string, set once (`openssl rand -hex 32`). Without it, agents on a team environment can't use git with GitHub or call Convoy. It also makes a comment an agent writes from any thread show the agent. Unset, the comment shows the member |
+| `GITHUB_APP_BOT_USER_ID` | No | ID of your own GitHub App's bot, which names the bot as author of commits made on a [team environment](/docs/cli/team-environments#server-settings). Set it with the other [GitHub App variables](/docs/deployment/github-integration#set-the-variables) |
 | `NEXT_PUBLIC_APP_URL` | Convex Auth | App URL with scheme, for invitation, sign-up and reset links. Defaults to `https://app.convoy.build` |
 
 "Convex Auth" in the Required column means required in that mode. See

@@ -1,9 +1,9 @@
 ---
 title: GitHub Integration
-description: Register a GitHub App so projects can connect a repository and browse its pull requests.
+description: Register a GitHub App so projects can connect repositories and browse their pull requests.
 ---
 
-Projects connect one GitHub.com repository under **Project settings → Integrations**. Every project member, viewers included, can then read its open pull requests and their diffs on the project's **Pull Requests** page. Convoy reads with the App's installation credentials, so reading needs no GitHub account; commenting and other changes use each member's own, linked under [Link your GitHub account](#link-your-github-account).
+Projects connect one or more GitHub.com repositories under **Project settings → Integrations**. Every project member, viewers included, can then read their open pull requests and diffs on the project's **Pull Requests** page. Convoy reads with the App's installation credentials, so reading needs no GitHub account; commenting and other changes use each member's own, linked under [Link your GitHub account](#link-your-github-account).
 
 Without the variables below, the GitHub integration page says GitHub isn't set up and the rest of Convoy works as usual.
 
@@ -89,7 +89,7 @@ The six required variables must be listed. `NEXT_PUBLIC_APP_URL` must match the 
 1. As a project admin with admin access to the repository on GitHub, open **Project settings → Integrations → GitHub** and click **Connect GitHub**.
 2. Authorize on GitHub. You return to the GitHub page with a repository picker.
 3. If the repository isn't listed, click **Add repository**. GitHub's install page opens in a new tab: install the App, or add the repository to an existing installation. GitHub then returns to Convoy's Setup URL, which closes the tab when the browser allows it. Switch back to Convoy and the list reloads.
-4. Pick the repository and confirm that every project member can read it.
+4. Pick the repositories and confirm that every project member can read them. To add more later, choose **Manage repositories**.
 
 Convoy imports the open pull requests in the background, and webhooks keep them current. Disconnecting hides them right away; Convoy keeps their metadata for 30 days so a reconnect brings them back, then deletes it.
 
@@ -107,11 +107,11 @@ Use a separate App per deployment (dev, preview, production), each with its own 
 
 ## Link your GitHub account
 
-To comment on or change pull requests, each member links their own GitHub account once per Convoy organization: **Profile settings → Connected accounts → Connect**, the **Your GitHub account** row on the project's GitHub page, or **Connect GitHub to comment...** on a pull request. GitHub asks them to authorize the App, then returns them to where they started. Comments, reviews, inline comments, reviewer requests, closing, reopening, drafts, archiving, assignees, merging, and Update branch then run as that account, with whatever access GitHub gives it on the repository: read access to comment and review, triage access to close, reopen, archive, assign, and request reviewers, write access to convert to draft, mark ready for review, merge, update the branch, and delete a merged branch. **Disconnect** unlinks it and revokes Convoy's token. Leaving the organization unlinks it too.
+To comment on or change pull requests, each member links their own GitHub account once per Convoy organization: **Profile settings → Connected accounts → Connect**, the **Your GitHub account** row on the project's GitHub page, or **Connect GitHub to comment...** on a pull request. GitHub asks them to authorize the App, then returns them to where they started. Comments, reviews, inline comments, reviewer requests, closing, reopening, drafts, archiving, assignees, merging, and Update branch then run as that account, with whatever access GitHub gives it on the repository: read access to comment and review, triage access to close, reopen, archive, assign, and request reviewers, write access to convert to draft, mark ready for review, merge, update the branch, and delete a merged branch. One GitHub account can be linked to only one member of an organization. **Disconnect** unlinks it and revokes Convoy's token. Leaving the organization unlinks it too.
 
 ## Pushes from a team environment
 
-An agent in a member's workspace on a team environment can push to any repository connected to the project, as your App's bot. Git in a workspace needs `THREAD_CONTEXT_SECRET` set on the backend ([environment variables](/docs/reference/environment-variables)). No GitHub account needs linking, and it doesn't matter how the thread started: from the composer, a task assigned to an agent, an automation, or a workflow. Every git command gets a new token for one repository, valid an hour, and Convoy checks each time that the run is still going and the member is still in the project.
+An agent in a member's workspace on a [team environment](/docs/cli/team-environments) can push to any repository connected to the project, as your App's bot. Git in a workspace needs `THREAD_CONTEXT_SECRET` set on the backend ([server settings](/docs/cli/team-environments#server-settings)). No GitHub account needs linking, and it doesn't matter how the thread started: from the composer, a task assigned to an agent, an automation, or a workflow. Every git command gets a new token for one repository, valid an hour, and Convoy checks each time that the run is still going and the member is still in the project.
 
 These runs can only read. With Convoy CLI 0.263.0 or later git prints why when they try to push; with an older one, only GitHub's refusal shows.
 
@@ -123,3 +123,5 @@ These runs can only read. With Convoy CLI 0.263.0 or later git prints why when t
 Any project member who can start threads can have an agent push, including members with no write access on GitHub. Choose project members with that in mind. GitHub still applies branch protection and rulesets to the App: don't add the App to a bypass list.
 
 Commits name the App's bot as author and committer when `GITHUB_APP_BOT_USER_ID` is set. Convoy's thread records which member asked for the work. The App doesn't ask for the Workflows permission, so GitHub refuses a push that changes files in `.github/workflows`. The commit author needs Convoy CLI 0.263.0 or later on the machine; with an older one, commits keep the workspace's own author.
+
+A pull request is different: it opens as the member who started the thread, through their [linked GitHub account](#link-your-github-account). That account needs write access to the repository. Without it, the push works and the pull request fails with "GitHub refused to open the pull request. Your GitHub account may not have access to the repository." The member is the author, so someone else has to approve it.
