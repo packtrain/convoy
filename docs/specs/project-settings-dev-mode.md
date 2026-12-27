@@ -17,7 +17,9 @@ This document defines which project settings areas are available by default and 
   - `Recurring tasks`
   - `Automations`
   - `Import & export`
-- Outside that toggle, gated sections are hidden, or shown disabled under
+- Gated by `Team environments`: `Environments`
+  ([why](cli-team-environments.md#organization-settings--environments)).
+- With its toggle off, a gated section is hidden, or shown disabled under
   [`Show unfinished items`](user-settings-developer-section.md#unfinished-items).
 
 ## Customization Tab Availability
@@ -30,7 +32,7 @@ This document defines which project settings areas are available by default and 
 
 ## Fallback Rules
 
-- If a gated section route is opened while `Extra Project settings` is off, the page must fall back to rendering `General`.
+- If a gated section route is opened while its toggle is off, the page must fall back to rendering `General`.
 - If the active Customization tab becomes gated while `Extra Project settings` is off, it must fall back to `Statuses`.
 - The pages must not render gated section/tab content while `Extra Project settings` is off, even transiently.
 

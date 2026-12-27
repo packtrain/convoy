@@ -127,6 +127,18 @@ describe("createOpencodeServerManager", () => {
     expect(await manager.getServer()).toBe(await first);
   });
 
+  // A dead server's sockets close before its exit is reported.
+  it.each([["answers", async (kill: () => void): Promise<number> => { kill(); return 401; }],
+    ["fails", async (kill: () => void): Promise<number> => { setImmediate(kill); throw new Error("ECONNRESET"); }],
+  ] as const)("names the exit of a server that dies while its health probe %s", async (_, answer) => {
+    const { manager, children, probe } = createManager();
+    probe.mockImplementationOnce(() => answer(() => children[0].exitAs(null, "SIGKILL")));
+    const expectation = expect(manager.getServer()).rejects.toThrow("opencode serve exited before becoming ready (signal SIGKILL).");
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await expectation;
+  });
+
   it("shares one start across concurrent callers", async () => {
     const { manager, children, spawnImpl } = createManager();
 
@@ -141,15 +153,17 @@ describe("createOpencodeServerManager", () => {
     expect(spawnImpl).toHaveBeenCalledTimes(1);
   });
 
-  it("restarts the server after it dies", async () => {
+  it.each([[1, null, "exit code 1"], [null, "SIGKILL", "signal SIGKILL"]] as const)("restarts the server after it dies (%s, %s), and tells the runs still using it how", async (code, signal, exited) => {
     const { manager, children } = createManager();
 
     const first = manager.getServer();
     await vi.waitFor(() => expect(children).toHaveLength(1));
     children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
-    await first;
+    const handle = await first;
+    expect(handle.exited).toBeUndefined();
 
-    children[0].exitAs(1, null);
+    children[0].exitAs(code, signal);
+    expect(handle.exited).toBe(exited);
 
     const second = manager.getServer();
     await vi.waitFor(() => expect(children).toHaveLength(2));

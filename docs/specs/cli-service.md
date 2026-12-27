@@ -63,8 +63,10 @@ Readiness acknowledges the owner and control socket, not backend connectivity;
 inspect profile status for connection failures.
 
 Workers retain exit semantics: 0 stops, 3 means kicked and stops, 1 retries three
-times with 1/2/4 second backoff, then remains failed. Other exits fail without
-retry. Attempts reset on explicit targeted reload, relevant configuration changes or service restart. Explicit stop and foreground
+times with 1/2/4 second backoff, then remains failed. A worker
+killed for memory (`out-of-memory`) retries the same way. Other exits fail without
+retry. Attempts reset after five minutes online without a break (CLI 0.266.0), on explicit targeted
+reload, relevant configuration changes or service restart. Explicit stop and foreground
 Ctrl+C close all launcher pipes, allowing their existing 30-second drain/kill.
 Supervisor death also closes those pipes; the launcher retains parent-death cleanup
 for its sandbox. Background startup terminal loss and closing a log viewer detach
@@ -125,7 +127,11 @@ The service tracks workers by project identity. Repeated identical registration
 and alias changes preserve the existing worker. Changed or externally removed
 live connections report pending and remain running until explicit interruption.
 Use service reload --profile <key> --interrupt to replace that connection or apply
-its removal. The same command retries a failed/kicked registration explicitly.
+its removal. The same command retries a kicked registration explicitly. A failed
+one has nothing to interrupt, so `--profile` alone retries it (CLI 0.266.0).
+Adding the project again also starts its failed worker (CLI 0.278.0), which is
+how Retry on the web does it ([a worker that can't
+start](cli-user-environments.md#a-worker-that-cant-start)).
 Unchanged siblings continue. Exited connections and additions reconcile without
 interruption; obsolete retries are cancelled. Retained live identities count
 against the 128-worker limit, so replacement additions may wait for removal.
@@ -297,6 +303,9 @@ cause and the fix:
   private shell, runtime login, registration) and to stop it.
 - `sandbox-failed`: the sandbox did not start; run `project check <profile>` for
   the cause.
+- `out-of-memory`: the worker was killed for memory. It restarts by itself like
+  an exit with code 1, under the same retry limit, and says to reload only if it
+  stays stopped.
 - `auth-rejected`: the project key was rejected and may be revoked or expired;
   renew it with `project add <folder> --profile-key <key>`.
 - `backend-unreachable`: check the host's network, DNS and proxy.
@@ -343,3 +352,48 @@ fragments, without normalized preview substitution. Version 0.96.1 preserves
 exact JSON tokens when compacting stored data. The existing one-shot command
 format remains unchanged. See [raw run detail and export](cli-tui.md#raw-run-detail-and-export-os-2060)
 for the protocol limits, historical fidelity caveats and database costs.
+
+## Manual acceptance
+
+Moved from the public docs (OS-3375).
+
+### Service and live registration
+
+Before relying on a new VM or rebuilt image, test the workflow in the public
+[project service guide](https://docs.convoy.build/docs/cli/project-service) with
+real agents. Confirm A and B can each edit their own files, cannot read each
+other's private state, and stop after `service stop`. Check that a direct
+connection cannot run concurrently with the service for the same project.
+Process-fixture tests verify service mechanics; they do not certify a particular
+VM's runtime or filesystem isolation.
+
+For live-registration acceptance, keep real tasks running in A/B while adding C.
+Confirm C appears, becomes online after its runtime setup, and can complete a task.
+Verify removal without --interrupt refuses, then remove C with --interrupt and
+check A/B stayed connected and C's files remain. Repeat an identical add, repair an
+invalid config, test targeted reload and verify offline registration after stopping
+the service. Run these checks on the VM and the rebuilt distributed image.
+
+### Two terminals
+
+After updating the backend and installing the candidate CLI on your VM:
+
+1. Start the service and confirm A/B are online. Open two control-account terminals
+   and attach one to A and the other to B.
+2. Send a real task to each project from the web app. In another terminal, run
+   `service runs list` for each profile. Inspect a thread and paginate its history.
+3. Follow A's selected message in one terminal and B's in the other. Confirm each
+   prints the correct run's text/tool events. Press Ctrl+C in A's viewer. B and both
+   workers must continue. Resume A with the last JSON `order`.
+4. Cancel one active run using its history `runId`. B must continue. Reusing the
+   old run ID after another run starts must not stop the newer run.
+5. Keep an attach viewer open while pausing/reloading a profile from another
+   terminal. Both viewers should observe the changed health. Stop/restart the
+   service and confirm attach resnapshots; agents stop on service shutdown.
+6. From `convoy project shell a`, try connecting to the control account's socket
+   path with a Unix-socket client. Access must fail. The socket remains mode 0600
+   under the control account's private directory, and has no TCP equivalent.
+
+Run the same exercise in the rebuilt multi-project devcontainer. Automated tests
+use real CLI subprocesses and a test backend. They do not replace this real-agent
+VM/container acceptance.

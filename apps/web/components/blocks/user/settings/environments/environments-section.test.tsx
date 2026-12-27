@@ -1,25 +1,27 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { EnvironmentsSection } from "./index";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const mutationMock = vi.hoisted(() => vi.fn(async () => null));
-vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => mutationMock }));
+const readLoad = vi.hoisted(() => vi.fn<(query: string, args: unknown) => Promise<unknown>>(async () => ({ level: "busy", running: 3, queued: 1, projects: [] })));
+const convex = vi.hoisted(() => ({ query: readLoad }));
+vi.mock("convex/react", () => ({ useConvex: () => convex, useQuery: useQueryMock, useMutation: () => mutationMock }));
 vi.mock("@/convex/_generated/api", () => ({
-  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove", setWorktreeCleanup: "setWorktreeCleanup" }, setupRequests: { listProjects: "listProjects" } } },
+  api: { cli: { environmentLoad: { get: "getLoad" }, environments: { listMine: "listMine", rename: "rename", remove: "remove", setWorktreeCleanup: "setWorktreeCleanup" }, setupRequests: { listProjects: "listProjects" } } },
 }));
 
 afterEach(() => {
   cleanup();
 });
 
-test("presence comes from the stored isOnline, not a client clock (OS-2549)", () => {
+test("presence comes from the stored isOnline, not a client clock (OS-2549); an online row has its load, read once and again on open (OS-2672)", async () => {
   const now = Date.now();
   useQueryMock.mockReturnValue([
-    { _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, lastSeenAt: now - 10 * 60_000, projectCount: 2, failedCount: 0, createdAt: now },
+    { _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, loadLevel: "busy", lastSeenAt: now - 10 * 60_000, projectCount: 2, failedCount: 0, createdAt: now },
     { _id: "e2", name: "Old", hostname: "old", mode: "shared", isOnline: false, lastSeenAt: now - 10 * 60_000, projectCount: 0, failedCount: 0, createdAt: now },
     { _id: "e3", name: "New", hostname: "new", mode: "shared", isOnline: false, projectCount: 0, failedCount: 0, createdAt: now },
   ]);
@@ -27,14 +29,25 @@ test("presence comes from the stored isOnline, not a client clock (OS-2549)", ()
   expect(screen.getByText(/box · Online · 2 projects set up/)).toBeTruthy();
   expect(screen.getByText(/old · Last seen 10 minutes ago/)).toBeTruthy();
   expect(screen.getByText(/new · Never connected/)).toBeTruthy();
+  expect(screen.getByText("online, busy")).toBeTruthy();
+  expect(await screen.findByText("Busy · 3 running")).toBeTruthy();
+  expect(readLoad.mock.calls).toEqual([["getLoad", { environmentId: "e1", projectId: undefined }]]);
+  fireEvent.click(screen.getByRole("button", { name: "Load of Box: Busy, 3 running" }));
+  await waitFor(() => expect(readLoad).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("3 running, 1 queued")).toBeTruthy();
 });
 
-test("the row skips a hostname equal to the name, counts failed setups, and explains the mode on its badge (OS-2298)", () => {
-  useQueryMock.mockReturnValue([
-    { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 },
-  ]);
-  render(<EnvironmentsSection />);
+test("the row skips a hostname equal to the name, counts failed setups, and explains the mode on its badge (OS-2298)", async () => {
+  const machine = { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 };
+  useQueryMock.mockReturnValue([machine]);
+  const view = render(<EnvironmentsSection />);
   expect(screen.getByText("Online · 1 project set up ·").textContent).toBe("Online · 1 project set up · 2 failed");
+  // No level and no numbers: not the same as calm (UXR slices 6–9.5 round 1).
+  expect(await screen.findByText("Not measured · 3 running")).toBeTruthy();
+  // The first sample changes the level, not the count read earlier (CR UX fixes round 1 #2).
+  useQueryMock.mockReturnValue([{ ...machine, loadLevel: "calm" }]);
+  view.rerender(<EnvironmentsSection />);
+  expect(screen.getByText("3 running")).toBeTruthy();
   expect(screen.getByText("2 failed").className).toContain("text-destructive");
   expect(screen.getByText("shared").getAttribute("title")).toBe("Projects run as this machine's account, with its logins and files.");
 });

@@ -227,7 +227,7 @@ The text is cut to what the run can call:
 | The bridge supplies the MCP server (Claude Code, Codex app-server, Antigravity, Copilot) | names the MCP tools |
 | Cursor, opencode, Codex exec | names the `convoy` commands. An MCP entry from `convoy init` may exist, but the bridge can't tell, and the commands work either way |
 | No signed thread context | no `subscribe`, which would fail; asks for one direct reply and says failures may go unreported |
-| Team Space | only artifacts and PR watches ([what its agent may call](cli-team-environments.md#agent-access-to-convoy)) |
+| Team Space | only artifacts and PRs ([what its agent may call](cli-team-environments.md#agent-access-to-convoy)), plus how to [open a PR](cli-team-environments.md#opening-a-pull-request-from-a-space), since `gh` has no login there |
 | Team Space without a context, a project run, or a workflow step | none, only the identity line: these runs can't act in Convoy, may only submit their Guide, or are refused most of what the guide offers |
 
 - The guide says the runtime's own wakeup and cron tools don't outlive the turn.

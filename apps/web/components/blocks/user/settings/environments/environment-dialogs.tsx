@@ -26,7 +26,7 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { WORKTREE_CLEANUP_DEFAULT_IDLE_DAYS, WORKTREE_CLEANUP_DISK_FREE_PERCENT, WORKTREE_CLEANUP_MAX_IDLE_DAYS, WORKTREE_CLEANUP_PROJECT_CAP } from "@/convex/cli/lib/constants";
 
-/** `team`: unenroll is offered only once its machine connected, and names the environment so it removes no other. */
+/** `team`: unenroll is offered only once its machine connected. */
 type EnvironmentRef = { _id: Id<"environments">; name: string; hostname?: string; team?: { connected: boolean } };
 
 /** An `environment` subcommand with this backend's URL filled in. */

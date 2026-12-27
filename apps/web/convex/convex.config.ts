@@ -22,6 +22,8 @@ const app = defineApp({
     GITHUB_APP_CLIENT_ID: v.optional(v.string()),
     GITHUB_APP_CLIENT_SECRET: v.optional(v.string()),
     GITHUB_APP_WEBHOOK_SECRET: v.optional(v.string()),
+    // The App bot's GitHub user id, for commit authorship in team Spaces. Unset leaves the author to git.
+    GITHUB_APP_BOT_USER_ID: v.optional(v.string()),
     // Backend auth mode (docs/specs/auth-adapters.md#opt-in). Unset means Clerk.
     AUTH_MODE: v.optional(v.union(v.literal("clerk"), v.literal("convex"))),
     // Convex Auth sign-up (docs/specs/auth-adapters.md#email-verification). Unset means "required".

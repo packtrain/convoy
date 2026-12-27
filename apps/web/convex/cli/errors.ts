@@ -22,7 +22,9 @@ export const errors = {
   ENVIRONMENTS_MANAGE_REQUIRED: "Only organization owners and admins can manage environments.",
   TEAM_ENVIRONMENT_NEEDS_ISOLATED:
     "Team environments need an isolated machine. On Linux, run the isolation installer (install.py); on a Mac, use a managed Docker environment (--env <name>).",
-  TEAM_ENVIRONMENT_PROJECT_INVALID: "Pick a project in this organization.",
+  TEAM_ENVIRONMENT_PROJECT_INVALID: "Pick active projects in this organization.",
+  TEAM_ENVIRONMENT_PROJECTS_LIMIT: "Pick at most 100 projects, or allow all projects.",
+  TEAM_ENVIRONMENT_CONNECTIONS_CHANGED: "A project you left out was connected meanwhile. Check the list, then save again.",
   TEAM_ENVIRONMENT_ENROLLED: "This environment's machine has already connected. To move it to another machine, delete it and add it again.",
   TEAM_ENVIRONMENTS_LIMIT: "An organization can have at most 100 team environments. Delete one first.",
   SPACES_MANAGE_REQUIRED: "Only organization admins, and project admins in their project, can manage members' workspaces.",
@@ -30,6 +32,7 @@ export const errors = {
   TEAM_ENVIRONMENT_NOT_ALLOWED: "This environment isn't allowed in this project. An organization admin allows projects in Organization settings → Environments.",
   TEAM_ENVIRONMENT_NOT_CONNECTED: "This environment isn't connected to this project.",
   TEAM_THREAD_NEEDS_WORKTREE: "A team environment runs each thread in a worktree of one of its repositories. Pick a repository, not the folder that holds them.",
+  teamAgentUnavailable: (agent: string, offered: string[]) => `${agent} isn't available on this team environment. Pick an agent it offers: ${offered.join(", ")}.`,
   PROFILE_OF_OTHER_ENVIRONMENT: "This profile key belongs to a workspace on another environment. Use another profile key.",
   ENVIRONMENT_NAME_REQUIRED: "Enter a name.",
   ENVIRONMENT_NAME_TOO_LONG: "Environment name is too long: at most 100 characters.",

@@ -16,13 +16,17 @@ The sidebar has eight flat sections, in this order:
 1. Getting started: introduction, how Convoy works, connect your first
    machine, FAQ.
 2. Using Convoy: working with projects and tasks, AI threads, project agents,
-   Skills in Convoy, Prompts / Slash commands, workflows, keyboard shortcuts.
+   Skills in Convoy, Prompts / Slash commands, workflows, checks, keyboard
+   shortcuts.
 3. CLI: install and connect, profiles/paths/status, API keys for scripts and
    headless machines, model provider keys, security, isolation, dev container,
-   running the CLI long-term, troubleshooting.
+   project service, managed environments, isolated projects, team environments,
+   remote targets, running the CLI long-term, browser automation,
+   troubleshooting.
 4. Integrations: overview, MCP, Skills for AI clients, one-shot scripting.
-5. Deploy Convoy: choose a path, Clerk, Convex, web app, email, production
-   checklist, Docker. The landing links directly to the Docker alternative.
+5. Deploy Convoy: choose a path, Clerk, Convex, web app, email, GitHub
+   integration, production checklist, Docker. The landing links directly to
+   the Docker alternative.
 6. Operations: overview, upgrading, migrations, monitoring, backups, scaling,
    debugging.
 7. Reference: overview, CLI commands, config, environment variables, MCP

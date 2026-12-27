@@ -118,6 +118,13 @@ For **text, cliType, mode, cliModel, cliEffort**:
 2. For `cliModel` and `cliEffort`, remembered global selection for the active `cliType`, but only when the selected profile exposes that CLI in `availableClis`
 3. Runtime defaults (default cli type/mode/model/effort). When the selected profile reported its CLIs and the default type isn't one, the first selectable one it has
 
+A persisted `cliType` counts as valid only when the selected profile offers it
+(OS-3362). Otherwise the composer resolves as if the draft had no `cliType`,
+`mode`, `cliModel` or `cliEffort`. A profile that has reported no CLIs may have
+any of them, so there the draft's pick stands. The stored draft isn't changed,
+so choosing a profile that offers the agent brings the pick back. Picking a
+mode, model or effort meanwhile saves it with the agent shown.
+
 The UI must backfill missing persisted fields (including `attachments`) so a prefilled state is retained after navigation.
 `cliType`, `cliModel` and `cliEffort` are the exception: an untouched draft
 leaves them unset, so the composer follows the remembered selection as it

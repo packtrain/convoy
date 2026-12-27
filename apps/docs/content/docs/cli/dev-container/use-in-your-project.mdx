@@ -36,18 +36,24 @@ For a manually managed Linux VM, follow
 [Isolated projects on Linux](/docs/cli/isolated-projects), including Ubuntu
 AppArmor setup, project registration, private Codex login and concurrent runs.
 
-The experimental `convoy devcontainer <parent-folder> --projects` template uses
-a shared parent workspace with separate project identities and private runtime
-state. Inside the configured Linux environment, use `convoy project add`,
-`convoy project list`, `convoy project remove` and `convoy connect --profile`.
-`convoy project shell <profile>` opens the private shell for runtime login.
+To let Convoy create and run the container for you, use a
+[managed environment](/docs/cli/managed-environments) in isolated mode.
 
-Each registration needs an API key restricted to that one project. Host runtime
-authentication is not mounted into these projects. Runtime execution starts
-disabled until the environment passes its isolation checks. Real runtime,
-Docker mount and Linux VM acceptance are pending. Follow the generated
-`.devcontainer/README.md` for setup, storage requirements and the acceptance
-procedure. The default single-repository template is unchanged.
+To open the container in your editor instead, use the `convoy devcontainer
+<parent-folder> --projects` template. It has a shared parent workspace with
+separate project identities and private runtime state. Inside the configured
+Linux environment, use `convoy project add`, `convoy project list`, `convoy
+project remove` and `convoy connect --profile`. `convoy project shell <profile>`
+opens the private shell for runtime login.
+
+Each project gets its own Convoy API key, and your host's agent sign-ins aren't
+mounted. Projects don't start until the sandbox check passes. The check needs
+Linux file ownership and unprivileged user namespaces, which some Docker setups
+don't provide. We haven't tested this template as fully as isolated mode on a
+Linux machine, so
+[check the project boundary](/docs/cli/isolated-projects#check-the-project-boundary)
+before you use it for sensitive work. The generated `.devcontainer/README.md`
+covers setup and storage.
 
 ## Install manually
 

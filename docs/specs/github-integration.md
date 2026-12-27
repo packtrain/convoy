@@ -363,9 +363,11 @@ single Attached pull request (OS-2738):
 
 ## GitHub accounts and permissions
 
-Every change Convoy makes on GitHub runs as the acting member's own Linked
-GitHub account, through a GitHub App user-to-server token, never a bot
+Every change a member makes on GitHub through Convoy runs as their own
+Linked GitHub account, through a GitHub App user-to-server token, never a bot
 ([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md)).
+The App writes as itself in three places only: Pull request checks, Issue
+back-links, and an agent's pushes from a team environment.
 A Linked GitHub account belongs to one member in one Convoy organization;
 the same person may link different GitHub accounts in different
 organizations.
@@ -435,7 +437,65 @@ Delivered in the slice order below:
 - Merge when ready: GitHub's auto-merge, turned on and canceled from
   Convoy ([Merge when ready](#merge-when-ready)).
 - Merge queue and revert (`revertPullRequest`).
-- Creating a PR from Convoy.
+- Creating a PR from Convoy ([below](#creating-a-pr-from-convoy)).
+
+### Creating a PR from Convoy
+
+OS-2689. An agent opens a PR with `convoy threads create-pr <threadId>
+--title <text> [--body <text> | --body-file <path>] [--base <branch>]
+[--draft]` instead of `gh pr create`. The head is the checkout's current
+branch, under the same name on GitHub, never the branch it tracks: a Space's
+worktree branch tracks its base. The command warns when `origin/<branch>`
+lacks local commits. The repository is the one
+`origin` names on github.com, over HTTPS or SSH. When origin's push URL names
+another repository, the command stops: `git push` sent the branch there, not
+to the PR's repository. The base defaults to the
+repository's default branch, read from GitHub. A head with an owner
+(`fork:branch`) is refused: only the linked repository's branches.
+
+`integrations/github/pullRequestCreation.create` opens the PR with the Linked
+GitHub account of the member the call acts for: the key's owner on a personal
+machine, the thread's owner from a team environment's Space, whose agent
+credential acts for that member. GitHub then shows the member as the PR's
+author, so its rule that an author can't approve their own PR still applies,
+even when the App's bot pushed the commits ([pushing from a
+Space](cli-team-environments.md#pushing-from-a-space)). The thread must be the
+caller's own, not a thread group, in a project where they have `CLI_THREAD`,
+and the repository must be one the project links. A project run (Run as
+Project) is refused: it has no member's account, even when a person triggered
+or approved it. A Space's run must hold a context that may push
+([pushing from a Space](cli-team-environments.md#pushing-from-a-space)), so a
+worktree setup script never opens a PR as the member.
+
+After GitHub opens it, Convoy attaches the PR to the thread when the thread
+has none, and schedules the repository sync for that number, so the list
+shows it at once and the You filters match the member. A thread that already
+has a PR attached keeps it; the command says so. With the PR attached, it
+prints `convoy threads watch-pr <threadId>`, since the watch reads a GitHub
+URL or `owner/repo#N`, not the Convoy link. It prints none for a workflow lane
+or a Done thread, which refuse a watch. The body is sent as written, untrimmed,
+so Markdown indentation survives. Once GitHub has the PR, a
+failure to attach or schedule is logged and the command still succeeds. The command prints the PR's
+Convoy link for messages; JSON output is `{ "pullRequest", "number", "url",
+"githubUrl", "base", "draft", "attached", "watchable" }`.
+
+When GitHub answers 422, Convoy asks it why, since GitHub explains only in
+prose. An open PR for the same head and base is attached to the thread when
+it has none, as for one the member opened by hand, and gets "A pull request is
+already open for this branch and base: <Convoy link>", plus "It's attached to
+this thread." when it is; its sync is scheduled as for a new one. A head GitHub doesn't have gets "GitHub has no
+branch <branch>. Push it first: git push -u origin HEAD"; a missing base gets
+"GitHub has no base branch <base>. Pass an existing branch to --base." Any
+other 422 passes GitHub's reason on, such as "No commits between main and
+topic", or `field code` for an entry with no message. With
+no Linked GitHub account: "Opening a pull request acts as your Linked GitHub
+account. Connect GitHub in Convoy first, then run the command again."
+
+Cost: one action per command. GitHub calls: the default-branch read when no
+`--base` is given, the create, and on a 422 one PR list and at most two
+branch reads. Then one PR sync, as after any write. There is no MCP tool: the
+agent that opens a PR has a shell and a checkout, and every tool adds to each
+agent's context.
 
 ## Guides
 
@@ -477,8 +537,9 @@ guide in the corner menu.
   draft (profile, Working path, worktree, runtime, model, effort, Project
   agent) and a fresh prompt, without showing the popup. The popup opens
   instead when that draft's profile is offline, gone, or no longer has the
-  path or the existing worktree picked, or when the draft is gone (drafts
-  expire after 30 days). A choice that fails to save says so in a toast. Retry always
+  path or the existing worktree picked, when that profile doesn't offer the
+  draft's runtime (OS-3362), or when the draft is gone (drafts expire after 30
+  days). A choice that fails to save says so in a toast. Retry always
   opens the popup, since the failed run's choices are often what failed.
   User settings → Agents shows a "Generate PR guide" dropdown per project
   (Ask each time / Start automatically).
@@ -950,9 +1011,11 @@ owner re-approve, and an organization whose owner never approves quietly
 stops working. The install screen explains that writes act as the member's
 own account, except check runs: only an App can create them, so Convoy
 publishes Pull request checks as itself for any member who can run the
-checks, with no Linked GitHub account. Issue back-links are the other
+checks, with no Linked GitHub account. Issue back-links are the second
 exception: Convoy posts them as itself
-([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)). Otherwise installation credentials
+([ADR 0018](../adr/0018-issue-back-links-post-as-the-app.md)). An agent's
+pushes from a team environment are the third
+([ADR 0012](../adr/0012-pr-writes-act-as-the-users-own-github-account.md#addition-an-agents-pushes-on-a-team-environment-os-2688)). Otherwise installation credentials
 read and synchronize, and user-to-server tokens from each member's Linked
 GitHub account write.
 Each installation token is minted for one repository with read access to
@@ -963,9 +1026,13 @@ issue back-link one with Issues: write and metadata read only. An
 isolated environment's web setup clone mints one with contents and metadata
 read only, for a member with `CLI_THREAD` on the project
 ([user environments](cli-user-environments.md#cloning-in-an-isolated-environment)).
-A team Space mints the same read-only token for each linked repository at
-setup, and again on every git command a run makes
-([team environments](cli-team-environments.md#git-in-a-space)). The
+A team Space mints the same read-only token for each linked repository when
+it clones at setup. After that, every git command a run makes mints a token
+for one repository
+([team environments](cli-team-environments.md#git-in-a-space)): Contents
+write and metadata read for a member's run, whatever the member's own GitHub
+role, and read only for a project run or a worktree setup script
+([pushing from a Space](cli-team-environments.md#pushing-from-a-space)). The
 connecting admin's personal credentials only prove setup authority.
 
 ## Proposed module boundaries

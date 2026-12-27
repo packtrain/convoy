@@ -7,6 +7,7 @@ import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, managedTarget, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
 import { desktopProfileKey, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 import { projectIdentity } from "../project/validators.js";
+import type { FailedWorker } from "./validators.js";
 
 const homes: string[] = [];
 afterEach(() => { for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true }); });
@@ -59,6 +60,36 @@ it("withholds a backend's key until its first heartbeat is accepted, then maps k
     { url: URL_A, environmentId: "env-a", state: "online", name: "Laptop" },
     { url: URL_B, environmentId: "env-b", state: "online", name: "Box" },
   ]);
+});
+
+// Closest is the per-backend key test above; it answers once, and load depends on the previous answer (OS-2672).
+it("sends load only to a backend that takes it, each its own projects, and never fails a heartbeat over it", async () => {
+  const home = enrolledHome();
+  const sent: Array<[string, unknown]> = [];
+  let failing = false;
+  const send: HeartbeatSend = async (url, apiKey, args) => {
+    sent.push([apiKey, args.load]);
+    if (failing) throw new Error("ArgumentValidationError");
+    return { status: "ok" as const, environmentId: "env", name: "Box", apiKeyId: `id-${apiKey}`, ...(url === URL_A ? { acceptsLoad: true } : {}) };
+  };
+  const monitor = new EnrollmentMonitor(home, send, instancesFile(home));
+  const report = (projectId: string) => ({ environment: {}, hostKind: "machine" as const, projects: [{ projectId, memoryBytes: 1 }] });
+  const sampleLoad = vi.fn<NonNullable<EnrollmentMonitor["sampleLoad"]>>(async () => url => report(url));
+  monitor.sampleLoad = sampleLoad;
+  const round = async () => { sent.length = 0; await monitor.beat(); return Object.fromEntries(sent); };
+
+  expect(await round()).toEqual({ "key-a": undefined, "key-b": undefined });
+  // The first round measures too, so the second has CPU; the older backend never sees the argument.
+  expect(sampleLoad).toHaveBeenCalledTimes(1);
+  expect(await round()).toEqual({ "key-a": report(URL_A), "key-b": undefined });
+  sampleLoad.mockResolvedValueOnce(undefined);
+  expect(await round()).toEqual({ "key-a": undefined, "key-b": undefined });
+
+  // Rolled back under the running service: one lost heartbeat, then none.
+  failing = true; await round();
+  failing = false;
+  expect(await round()).toEqual({ "key-a": undefined, "key-b": undefined });
+  expect(await round()).toEqual({ "key-a": report(URL_A), "key-b": undefined });
 });
 
 // OS-2782 CR1 #5: an unsafe record must not read as "not enrolled", which would move registrations to their own keys.
@@ -394,6 +425,56 @@ it("a setup whose failure could not be reported runs again at the next sync (CR 
   expect(run).toHaveBeenCalledTimes(2);
 });
 
+// Closest: the test above. Its run fails by itself; here the run registers and the worker gives up later (OS-3361).
+it("a registered setup whose worker gave up is reported, and Retry runs it again (OS-3361)", async () => {
+  const { listeners, subscribe } = fakeSubscriptions();
+  const alice = { kind: "member" as const, userId: "alice" }, bob = { kind: "member" as const, userId: "bob" };
+  const worker = (executionIdentity: typeof alice | undefined, convexUrl = URL_A) => ({
+    entry: { key: "os-1", identity: "i", config: { convexUrl, apiKey: "k", projectId: "p1", executionIdentity } }, reason: "sandbox-failed" }) as unknown as FailedWorker;
+  const team = (id: string) => ({ _id: id, projectId: "p1", profileKey: "os-1", source: "clone", executionIdentity: alice }) as unknown as PendingSetup;
+  const run = vi.fn(async () => true);
+  const report = vi.fn(async (..._args: unknown[]) => {});
+  const watcher = new SetupRequestWatcher(run, subscribe, () => {}, report);
+  let failed: FailedWorker[] = [];
+  watcher.failedWorkers = () => failed;
+  const enrollments = [{ url: URL_A, apiKey: "key-t", scope: "team" as const }];
+  watcher.sync(enrollments);
+  const update = (requests: PendingSetup[]) => { listeners.get("key-t")!.onUpdate(requests); return watcher.idle(); };
+  await update([team("r1")]);
+
+  // Another member's, another backend's and a personal worker are not this workspace's.
+  failed = [worker(bob), worker(alice, URL_B), worker(undefined)];
+  await watcher.reportFailed();
+  expect(report).not.toHaveBeenCalled();
+
+  // A report that fails is sent again at the next heartbeat round, without setting the workspace up again.
+  failed = [worker(alice)];
+  report.mockRejectedValueOnce(new Error("offline"));
+  await watcher.reportFailed();
+  watcher.sync(enrollments);
+  await vi.waitFor(() => expect(report).toHaveBeenCalledTimes(2));
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r1",
+    "The workspace couldn't start. The Linux sandbox did not start. Retry, or ask an organization admin to run convoy project check os-1 on the machine.", true);
+  expect(run).toHaveBeenCalledTimes(1);
+
+  await update([]);
+  failed = [];
+  await update([team("r1")]);
+  expect(run).toHaveBeenCalledTimes(2);
+  await watcher.reportFailed();
+  expect(report).toHaveBeenCalledTimes(2);
+
+  // Ready or canceled: its request is gone, so a later crash reports nothing.
+  await update([]);
+  failed = [worker(alice)];
+  await watcher.reportFailed();
+  expect(report).toHaveBeenCalledTimes(2);
+
+  // A worker that could not even launch gave up before the setup finished.
+  await update([team("r2")]);
+  await vi.waitFor(() => expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", "r2", expect.stringContaining("couldn't start"), true));
+});
+
 it("a failed setup is reported with its message; a source this CLI does not know fails without touching the disk (CR #8)", async () => {
   const report = vi.fn(async () => {});
   const add = vi.fn(async () => { throw new Error("Profile already exists."); });
@@ -459,6 +540,60 @@ it.skipIf(process.platform === "win32")("offers no current key to mint from on a
   updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-u", apiKey: "key-u" }));
   await monitor.beat();
   expect(monitor.released()(URL_A, "id-t", true)).toBe(false);
+});
+
+// Closest is the team enrollment test above; it checks which keys run, not what the heartbeat answers.
+it("reports the machine's team default keys to a team environment's backend only when its copy differs, never to an older backend (OS-2690)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "cv-enrollments-")); homes.push(home);
+  updateEnrollment(home, "isolated", URL_A, () => ({ url: URL_A, environmentId: "env-t", apiKey: "key-t", scope: "team" }));
+  let backend: { teamKeyRuntimes?: string[] | null } = { teamKeyRuntimes: null };
+  let local: ("claude-code" | "codex")[] | undefined = ["claude-code"];
+  const report = vi.fn(async (_url: string, _key: string, runtimes: string[]) => { backend = { teamKeyRuntimes: runtimes }; });
+  const monitor = new EnrollmentMonitor(home, async () => ({ status: "ok" as const, environmentId: "env-t", name: "Box", apiKeyId: "id-t", ...backend }),
+    instancesFile(home), { runtimes: () => local, report });
+  await monitor.beat();
+  expect(report).toHaveBeenCalledWith(URL_A, "key-t", ["claude-code"]);
+  await monitor.beat();
+  expect(report).toHaveBeenCalledTimes(1);
+  local = ["claude-code", "codex"];
+  await monitor.beat();
+  expect(report).toHaveBeenLastCalledWith(URL_A, "key-t", ["claude-code", "codex"]);
+  // An unreadable store reports nothing; a failed report retries at the next heartbeat.
+  local = undefined;
+  await monitor.beat();
+  local = [];
+  report.mockRejectedValueOnce(new Error("offline"));
+  await monitor.beat();
+  await monitor.beat();
+  expect(report.mock.calls.map((call) => call[2])).toEqual([["claude-code"], ["claude-code", "codex"], [], []]);
+  // A refusal logs once per backend whatever its request ID; another reason logs, and a success resets it (CR round 2 #3).
+  const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    report.mockClear();
+    local = ["codex"];
+    for (const id of ["a1", "b2"]) report.mockRejectedValueOnce(new Error(`[Request ID: ${id}] Server Error ArgumentValidationError: bad runtime`));
+    await monitor.beat();
+    await monitor.beat();
+    report.mockRejectedValueOnce(new Error("offline"));
+    await monitor.beat();
+    await monitor.beat();
+    local = ["claude-code"];
+    report.mockRejectedValueOnce(new Error("offline"));
+    await monitor.beat();
+    expect(logged.mock.calls.map((call) => String(call[0]))).toEqual([
+      expect.stringContaining("[Request ID: a1] Server Error ArgumentValidationError: bad runtime"),
+      expect.stringContaining("offline"),
+      expect.stringContaining("offline"),
+    ]);
+  } finally {
+    logged.mockRestore();
+  }
+  report.mockClear();
+  // A backend that predates the report sends no field and is never asked.
+  backend = {};
+  local = ["codex"];
+  await monitor.beat();
+  expect(report).not.toHaveBeenCalled();
 });
 
 // The user-environment setups above take the environment key to project add; a team one mints the member's own first.

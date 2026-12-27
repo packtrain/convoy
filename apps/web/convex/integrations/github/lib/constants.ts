@@ -55,6 +55,8 @@ export type GithubAppConfig = {
   clientId: string;
   clientSecret: string;
   webhookSecret: string;
+  /** The App bot's GitHub user id (`GITHUB_APP_BOT_USER_ID`), for commit authorship; optional. */
+  botUserId?: string;
 };
 
 /** The deployment's GitHub App, or null when any credential is missing. */
@@ -72,7 +74,9 @@ export function readGithubAppConfig(): GithubAppConfig | null {
     console.warn("GITHUB_APP_PRIVATE_KEY must be PKCS#8 (BEGIN PRIVATE KEY); see the GitHub integration deployment guide");
     return null;
   }
-  return { appId, slug, privateKey, clientId, clientSecret, webhookSecret };
+  const botUserId = env.GITHUB_APP_BOT_USER_ID?.trim() || undefined;
+  if (botUserId && !/^\d+$/.test(botUserId)) console.warn("GITHUB_APP_BOT_USER_ID must be the bot's numeric GitHub user id; see the GitHub integration deployment guide");
+  return { appId, slug, privateKey, clientId, clientSecret, webhookSecret, ...(botUserId && /^\d+$/.test(botUserId) && { botUserId }) };
 }
 
 export function githubCallbackUrl(): string {

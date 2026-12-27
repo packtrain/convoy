@@ -10,7 +10,7 @@ import { installedVersion } from "../../lib/version.js";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
-import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
+import { isolatedSnapshot, serviceSnapshot, sharedRegistrations, sharedServiceSnapshot } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
 import { ServiceStartupError } from "./errors.js";
 import { isRunning } from "../../__tests__/test-helpers.js";
@@ -68,6 +68,11 @@ describe("shared startup snapshot", () => {
     const { project_mode: _mode, project_organization: _org, ...ordinary } = sharedProfile();
     expect(sharedServiceSnapshot({ profiles: { a: ordinary, b: sharedProfile(resolve("/Users/me/code/b")) } }).map(entry => entry.key)).toEqual(["b"]);
   });
+  // Closest is the ordinary-profile test above; the snapshot leaves out registrations that wait for their key (OS-2672).
+  it("lists every shared registration for the load, waiting ones too", () => {
+    const { project_mode: _mode, project_organization: _org, ...ordinary } = sharedProfile();
+    expect(sharedRegistrations({ profiles: { a: ordinary, b: sharedProfile() } })).toEqual([{ url: "https://example.convex.cloud", projectId: "project", folder: resolve("/Users/me/code/a") }]);
+  });
   it("refuses isolated registrations, and the isolated snapshot refuses shared ones", () => {
     const { config, environment } = snapshot();
     expect(() => sharedServiceSnapshot({ profiles: { a: config.profiles.a, b: sharedProfile() } })).toThrow("isolated registrations");
@@ -100,6 +105,15 @@ describe("startup snapshot", () => {
     const { config, environment } = snapshot();
     expect(() => serviceSnapshot({ profiles: { ["a".repeat(65536)]: config.profiles.a } }, environment))
       .toThrow("Invalid service registration");
+  });
+  // Closest is the alias test below; the snapshot leaves out workers that wait, and their accounts still use the machine (OS-2672).
+  it("measures every registered account, whether or not its worker runs", () => {
+    const { config, environment } = snapshot();
+    const account = { url: "https://example.convex.cloud", projectId: "project", uid: 20000 };
+    const waiting = { profiles: { a: { ...config.profiles.a, project_isolation: { ...config.profiles.a.project_isolation, environment_key_id: "key" } } } };
+    expect(isolatedSnapshot(waiting, environment, undefined, () => true)).toEqual({ profiles: [], accounts: [account] });
+    // An edit the service refuses moves no account to another project.
+    expect(() => isolatedSnapshot({ profiles: { a: { ...config.profiles.a, project_id: "other" } } }, environment)).toThrow("Invalid service registration");
   });
   it("accepts empty configuration and collapses aliases without mixing credentials", () => {
     expect(serviceSnapshot({ profiles: {} }, { workspace: "/srv/work", registrations: [] })).toEqual([]);
@@ -277,18 +291,70 @@ it.each([
   const state = (await serviceRequest(p.socket, { op: "status" })).profiles?.[0];
   expect(state?.warning).toMatch(warning);
   expect(state?.warning).not.toContain("secret-token");
+  // The status fails on the worker's own report; the service gives up once it exits.
+  await until(async () => service.failed().length > 0);
+  expect(service.failed()[0].reason).toBe(event.reason);
   await serviceRequest(p.socket, { op: "stop" });
 });
 
-it("keeps a runtime notice while the project is online", async () => {
+it("restarts a worker the kernel ended for memory, though its exit code is not a retryable one", async () => {
   const p = paths(); const { config, environment } = snapshot();
-  const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", `
+  let starts = 0;
+  const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", starts++ ? `
+    console.log(JSON.stringify({v:1,event:'status',status:'online'}));
+    process.stdin.resume(); process.stdin.on('end',()=>process.exit(0));` : `
+    console.log(JSON.stringify({v:1,event:'status',status:'failed',reason:'out-of-memory'})); process.exit(137);`]), 10); services.push(service);
+  await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
+  expect(starts).toBe(2);
+  expect(service.failed()).toEqual([]);
+  expect(JSON.stringify(await serviceRequest(p.socket, { op: "logs" }))).toContain("This project's worker ran out of memory. All projects on this machine share one memory limit for agents. If it stays stopped, run service reload --profile a.");
+  await serviceRequest(p.socket, { op: "stop" });
+});
+
+// Each run dies of memory after `online` seconds connected and 270 seconds reconnecting.
+it.each([[35, 4], [301, 6]])("counts only time online towards a fresh retry budget (%i s online)", async (online, expected) => {
+  const p = paths(); const { config, environment } = snapshot(); const desired = serviceSnapshot(config, environment);
+  let starts = 0;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    const service = await runService(p, desired, () => {
+      const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: () => true });
+      child.stdin.on("finish", () => child.emit("close", 0));
+      const say = (status: string, reason?: string) => { child.stdout.emit("data", Buffer.from(JSON.stringify({ v: 1, event: "status", status, reason }) + "\n")); };
+      if (++starts <= expected) setImmediate(() => {
+        say("online"); vi.setSystemTime(Date.now() + online * 1000);
+        say("retrying"); vi.setSystemTime(Date.now() + 270_000);
+        say("failed", "out-of-memory"); child.emit("close", 137);
+      });
+      return child as unknown as ChildProcessWithoutNullStreams;
+    }, 1, undefined, { snapshot: () => desired }); services.push(service);
+    if (online < 300) {
+      await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "failed");
+      expect(starts).toBe(expected);
+      // The warning's own advice: a plain targeted reload starts the failed worker again.
+      await serviceRequest(p.socket, { op: "reconcile", profile: "a" });
+    }
+    await until(async () => starts === expected + 1);
+    await serviceRequest(p.socket, { op: "stop" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+// A team workspace runs on the machine's team keys and never uses a sign-in (cli-team-environments.md#model-credential).
+it.each([
+  ["a project", undefined, "Codex is not logged in for this project. Run project login a --runtime codex."],
+  ["a team workspace, without login advice", { kind: "member", userId: "alice" }, undefined],
+] as const)("keeps a runtime notice while online: %s", async (_name, executionIdentity, warning) => {
+  const p = paths(); const { config, environment } = snapshot();
+  const desired = serviceSnapshot(config, environment).map((entry) => ({ ...entry, config: { ...entry.config, ...(executionIdentity && { executionIdentity }) } }));
+  const service = await runService(p, desired, () => spawn(process.execPath, ["-e", `
     console.log(JSON.stringify({v:1,event:'status',status:'connecting',runtimes:['codex'],untrusted:[],loggedOut:['codex']}));
     console.log(JSON.stringify({v:1,event:'status',status:'online'}));
     process.stdin.resume(); process.stdin.on('end',()=>process.exit(0));
   `])); services.push(service);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "online");
-  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].warning).toBe("Codex is not logged in for this project. Run project login a --runtime codex.");
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].warning).toBe(warning);
   await serviceRequest(p.socket, { op: "stop" });
 });
 
@@ -331,9 +397,17 @@ it.skipIf(process.platform === "win32")("names the runtime's own login for a sha
   await serviceRequest(p.socket, { op: "stop" });
 });
 
-it("warns after the last retry", async () => {
-  const p = paths(); const { config, environment } = snapshot();
-  const service = await runService(p, serviceSnapshot(config, environment), () => spawn(process.execPath, ["-e", "process.exit(1)"]), 5); services.push(service);
+it("warns after the last retry, and only then names the worker as failed (OS-3361)", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const desired = serviceSnapshot(config, environment);
+  let launches = 0;
+  const failedAt: number[] = [];
+  const service = await runService(p, desired, () => { launches++; return spawn(process.execPath, ["-e", `
+    console.log(JSON.stringify({v:1,event:'status',status:'failed',reason:${launches} < 4 ? 'sandbox-failed' : 'secret-token'})); process.exit(1);`]); }, 5, undefined,
+  { snapshot: () => desired, workerFailed: () => failedAt.push(launches) }); services.push(service);
+  await until(async () => failedAt.length > 0);
+  // Not after an attempt it retries, and an unknown reason, like an earlier attempt's, is left out.
+  expect(failedAt).toEqual([4]);
+  expect(service.failed()).toEqual([{ entry: desired[0], reason: undefined }]);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "failed");
   expect((await serviceRequest(p.socket, { op: "status" })).profiles?.[0].warning).toMatch(/^Connection failed after retries\./);
   await serviceRequest(p.socket, { op: "stop" });
@@ -693,6 +767,24 @@ it("saves a project's concurrency and applies it to a running worker only on int
   expect(saved).toHaveLength(3);
 });
 
+it("retries only the failed worker when a live one still holds the same profile key", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const live = serviceSnapshot(config, environment)[0];
+  const replacement = { ...live, identity: "b".repeat(64) };
+  let desired = [live]; const launches: string[] = [];
+  const service = await runService(p, desired, (entry) => {
+    launches.push(entry.identity);
+    return spawn(process.execPath, ["-e", entry.identity === live.identity ? "process.stdin.resume();process.stdin.on('end',()=>process.exit(0))" : "process.exit(1)"]);
+  }, 1, 35000, { snapshot: () => desired }); services.push(service);
+  desired = [replacement];
+  const failed = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.some(({ identity, status }) => identity === replacement.identity && status === "failed") ?? false;
+  await serviceRequest(p.socket, { op: "reconcile" });
+  await until(failed);
+  await serviceRequest(p.socket, { op: "reconcile", profile: "a" });
+  await until(failed);
+  expect(launches).toHaveLength(9);
+  expect((await serviceRequest(p.socket, { op: "status" })).profiles?.find(({ identity }) => identity === live.identity)).toMatchObject({ pending: true, attempts: 1 });
+});
+
 it("keeps status responsive while a registration snapshot is waiting", async () => {
   const p = paths(); let release!: (entries: ReturnType<typeof serviceSnapshot>) => void;
   const pending = new Promise<ReturnType<typeof serviceSnapshot>>((resolve) => { release = resolve; });
@@ -755,6 +847,22 @@ it("restarts a failed registration explicitly without restarting healthy sibling
   services.push(service);
   await until(async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status === "blocked");
   await serviceRequest(p.socket, { op: "reconcile", profile: "a", interrupt: true });
+  expect(launches).toBe(2);
+});
+
+// Closest: the test above. It restarts by reload; a web Retry adds the project again (OS-3361).
+it("adding a project again starts its failed worker, and leaves a live one running (OS-3361)", async () => {
+  const p = paths(); const { config, environment } = snapshot(); const a = serviceSnapshot(config, environment)[0];
+  let launches = 0;
+  const service = await runService(p, [a], () => spawn(process.execPath, ["-e", ++launches === 1 ? "process.exit(2)"
+    : "console.log(JSON.stringify({v:1,event:'status',status:'online'}));process.stdin.resume();process.stdin.on('end',()=>process.exit(0))"]), 1000, 35000,
+  { snapshot: () => [a], register: () => {} }); services.push(service);
+  const status = async () => (await serviceRequest(p.socket, { op: "status" })).profiles?.[0].status;
+  await until(async () => await status() === "failed");
+  const registration = { key: "a", profile: config.profiles.a };
+  await serviceRequest(p.socket, { op: "project.add", registration });
+  await until(async () => await status() === "online");
+  await serviceRequest(p.socket, { op: "project.add", registration });
   expect(launches).toBe(2);
 });
 
@@ -871,6 +979,7 @@ it("reports launch failures without blaming credentials or disclosing raw except
  const service=await runService(p,serviceSnapshot(config,environment),()=>{throw new Error("private-launch-detail");},100,100);
  services.push(service);
  expect((await serviceRequest(p.socket,{op:"status"})).profiles![0].status).toBe("failed");
+ expect(service.failed()).toHaveLength(1);
  const output=JSON.stringify(await serviceRequest(p.socket,{op:"logs",after:0}));
  expect(output).toContain("Project launch failed");
  expect(output).not.toContain("credential revisions");

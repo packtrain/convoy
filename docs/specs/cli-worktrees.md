@@ -75,6 +75,8 @@ run, the CLI:
    (see [Worktree setup scripts](#worktree-setup-scripts)). On a team
    environment's Space the script counts as approved: approval guards a
    member's own machine ([team environments](cli-team-environments.md#threads-run-in-worktrees)).
+   The script gets a thread context of its own, whose git token only reads
+   ([pushing from a Space](cli-team-environments.md#pushing-from-a-space)).
 2. Appends an `convoy_notice` chunk ("Creating worktree …") to the
    assistant message (bridge-level chunk type, normalized runtime-agnostically
    to a `runtime-notice` event).
@@ -392,7 +394,7 @@ threads have no run and nothing queued, and one of these holds:
 |---|---|
 | Done | Every thread in it was marked done at least 24 hours ago. For an [Inline fork](cli-thread-fork.md#inline-forks) its last activity counts instead |
 | Idle | No thread in it had activity for the environment's idle days (default 7, 1 to 30) |
-| Project cap | The project has more than 30 worktrees across its profiles on the environment (3 × the default 10 parallel runs, until OS-2692 makes that a setting) |
+| Project cap | The project has more than 30 worktrees across its profiles on the environment |
 | Disk pressure | Under 15% free disk: the profile's worktrees go oldest first, until free space is over 25% |
 
 Cap and disk pressure never take a worktree used in the last hour.

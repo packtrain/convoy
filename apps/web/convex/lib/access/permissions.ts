@@ -24,7 +24,7 @@ import { findRepositoryLinkForProjectAndRepository } from "../../integrations/gi
 import { getRepositoryById } from "../../integrations/github/lib/integrationRepositoriesRepo";
 import { GUIDE_REPOSITORY_READ, GUIDE_SUBMIT } from "../contracts/automations";
 import { ensure } from "../shared/ensure";
-import type { Attribution } from "../contracts/attribution";
+import type { Attribution, GitAccess } from "../contracts/attribution";
 
 export type ProjectAccessTarget = Id<"projects"> | Doc<"projects">;
 
@@ -53,7 +53,7 @@ export type AuthenticatedAccess = {
 export type TeamWorker = { apiKeyId: Id<"apiKeys">; sourceKeyId: Id<"apiKeys">; run?: AgentRun };
 
 /** The active turn a Space's agent proved with its thread context. */
-export type AgentRun = { threadId: Id<"cliThreads">; messageId: Id<"cliMessages">; attribution: Attribution };
+export type AgentRun = { threadId: Id<"cliThreads">; messageId: Id<"cliMessages">; attribution: Attribution; git?: GitAccess };
 
 export type ProjectAccessPrincipal = Id<"users"> | AuthenticatedAccess;
 

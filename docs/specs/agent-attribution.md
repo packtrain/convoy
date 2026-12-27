@@ -164,6 +164,10 @@ Verifying a write:
 5. A team Space's context names its worker key (`workerKeyId`) and is that
    Space's agent's credential during its turn. Paired with any key, it fails
    ([team environments](cli-team-environments.md#agent-access-to-convoy)).
+6. A team Space's context carries `git`, what its git token may do:
+   `write` for a member's turn, `setup` for its worktree setup script's
+   context, so that token never pushes
+   ([pushing from a Space](cli-team-environments.md#pushing-from-a-space)).
 
 The backend secret is the Convex environment variable
 `THREAD_CONTEXT_SECRET`. When it is not set, no context is minted and every

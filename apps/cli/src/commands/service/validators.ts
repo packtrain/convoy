@@ -2,6 +2,7 @@ import { executionIdentitySchema, loginRuntimeSchema, profileKeySchema, type Log
 import { ProfileSchema } from "../../lib/config/types.js";
 import { authResultSchema, authDescriptorSchema, credentialMutationSchema, type AuthDescriptor, type CredentialMutation } from "../../lib/config/credentials/validators.js";
 import { environmentModeSchema, type EnvironmentMode } from "../environment/validators.js";
+import type { ConnectFailureReason } from "../../lib/connect-events.js";
 import { z } from "zod";
 
 /** A team Space's minted worker key (`createWorkerKeyByKey`), checked before the service uses it. */
@@ -129,6 +130,9 @@ export interface ServiceProfile {
   auth?: AuthDescriptor;
 }
 
+/** A worker the service gave up on, and the known reason its last attempt named. */
+export interface FailedWorker { entry: ServiceProfile; reason?: ConnectFailureReason }
+
 export type ProjectRegistration = NonNullable<ServiceRequest["registration"]>;
 export interface ServiceManagement {
   /** Reported by status, subscribe and inspect. */
@@ -147,4 +151,6 @@ export interface ServiceManagement {
   revoked?(entry: ServiceProfile): boolean;
   /** Convoy rejected this worker's key: mint a new one when re-enrolling replaced its source. Resolves to a log line, or undefined. */
   renew?(entry: ServiceProfile): Promise<string | undefined>;
+  /** The service gave up on a worker; `failed()` lists it. */
+  workerFailed?(): void;
 }

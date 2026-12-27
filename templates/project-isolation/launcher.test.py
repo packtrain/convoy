@@ -23,7 +23,114 @@ class LauncherPolicyTests(unittest.TestCase):
         self.root = Path(self.temp.name)
         self.identity = "a" * 64
         self.config = {"workspace": str(self.root), "state": str(self.root),
-                       "package_root": "/opt/convoy/node_modules/@useconvoy/cli", "installation_root": "/opt/convoy"}
+                       "package_root": "/opt/convoy/node_modules/@useconvoy/cli", "installation_root": "/opt/convoy", "control_uid": 1000}
+        # The machine running these tests may have systemd; a test that wants a scope says so.
+        systemd = patch.object(launcher, "SYSTEMD", self.root / "no-systemd")
+        systemd.start()
+        self.addCleanup(systemd.stop)
+
+    def cgroup_host(self, controllers="cpu memory pids"):
+        """A systemd host's files under the test folder; returns the slice's folder."""
+        (self.root / "systemd").mkdir()
+        (self.root / "cgroup").mkdir()
+        if controllers is not None:
+            (self.root / "cgroup" / "cgroup.controllers").write_text(controllers + "\n")
+        (self.root / "meminfo").write_text(f"MemTotal: {16 << 20} kB\nMemFree: 1 kB\n")
+        for name, path in {"SYSTEMD": "systemd", "CGROUPS": "cgroup", "MEMINFO": "meminfo"}.items():
+            patched = patch.object(launcher, name, self.root / path)
+            patched.start()
+            self.addCleanup(patched.stop)
+        return self.root / "cgroup" / "convoy.slice" / "convoy-projects.slice"
+
+    def test_the_memory_cap_leaves_room_for_the_host(self):
+        self.cgroup_host()
+        gib = launcher.GIB
+        for total, expected in [(2, 1.5), (4, 3), (8, 6), (16, 12), (64, 60)]:
+            launcher.MEMINFO.write_text(f"MemTotal:       {total << 20} kB\nMemFree: 1 kB\nHugePages_Total: 0\n")
+            self.assertEqual(launcher.memory_cap(), expected * gib)
+
+    def test_no_cap_without_systemd_or_cgroup_v2_or_when_it_is_refused(self):
+        with patch.object(launcher.subprocess, "run") as run:
+            self.assertIsNone(launcher.cap_memory())
+            self.cgroup_host(controllers=None)
+            self.assertIsNone(launcher.cap_memory())
+            (launcher.CGROUPS / "cgroup.controllers").write_text("cpu pids\n")
+            self.assertIsNone(launcher.cap_memory())
+            run.assert_not_called()
+            (launcher.CGROUPS / "cgroup.controllers").write_text("cpu memory pids\n")
+            self.assertEqual(launcher.cap_memory(), 12 * launcher.GIB)
+            run.side_effect = subprocess.CalledProcessError(1, "systemctl")
+            self.assertIsNone(launcher.cap_memory())
+
+    def test_a_scope_refuses_a_uid_that_is_also_an_account_name(self):
+        # setpriv reads --reuid=20001 as a name first, so a match would run the sandbox as another account.
+        for module, lookup in [(launcher.pwd, "getpwnam"), (launcher.grp, "getgrnam")]:
+            with patch.object(module, lookup, side_effect=lambda name: SimpleNamespace(name=name)) as found:
+                with self.assertRaisesRegex(ValueError, "administrator intervention"):
+                    launcher.project_scope(self.config, 20001)
+                found.assert_called_once_with("20001")
+
+    def test_a_project_check_probes_a_scope_without_touching_the_shared_cap(self):
+        config, entry = self.config | {"control_uid": os.getuid()}, {"identity": self.identity, "uid": 20001}
+        with patch.object(launcher, "write_identity_files"), patch.object(launcher, "sandbox_args", return_value=["bwrap"]), patch.object(launcher, "lease_holder"), \
+                patch.object(launcher.os, "chown"), patch.object(launcher.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+            self.assertIsNone(launcher.check(config, entry)["sandbox"])
+            self.assertEqual(run.call_args.args[0][0], "bwrap")
+            self.cgroup_host()
+            run.reset_mock()
+            self.assertIsNone(launcher.check(config, entry)["sandbox"])
+            args = run.call_args.args[0]
+            self.assertEqual(args[0], "/usr/bin/systemd-run")
+            self.assertIn("--reuid=65000", args[:args.index("bwrap")])
+            self.assertFalse([call for call in run.call_args_list if "set-property" in call.args[0]])
+            # The probe runs as 65000, so the project's own UID is looked up too.
+            with patch.object(launcher.pwd, "getpwnam", side_effect=lambda name: {"20001": SimpleNamespace(pw_uid=5)}[name]):
+                self.assertIn("named 20001", launcher.check(config, entry)["sandbox"])
+
+    def test_a_worker_runs_in_a_capped_scope_and_its_out_of_memory_kill_is_reported(self):
+        entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a")}
+        config = self.config | {"node": "/usr/bin/node", "cli": "/cli.js"}
+        unit = self.cgroup_host() / f"convoy-project-20001-{os.getpid()}.scope"
+        unit.mkdir(parents=True)
+        for kills, code, stopped, later, expected in [
+                (1, 137, False, 0, ["out-of-memory"]), (1, -9, False, 0, ["out-of-memory"]), (0, 137, False, 0, []), (1, 1, False, 0, []), (1, 137, True, 0, []),
+                # A tool killed long before the worker ended says nothing about the worker.
+                (1, 137, False, 3600, [])]:
+            (unit / "memory.events").unlink(missing_ok=True)
+            output, polls = io.StringIO(), iter([None])
+            stdin, clock = SimpleNamespace(fileno=lambda: 0), iter([100.0])
+
+            def spawn(args, **kwargs):
+                os.write(kwargs["pass_fds"][0], b"1")
+                child = unittest.mock.MagicMock(returncode=code)
+                child.poll.side_effect = lambda: next(polls, code)
+                return child
+
+            def select(readers, _writers, changed, _timeout):
+                # The scope comes up only now, and the worker is gone by the next poll.
+                (unit / "memory.events").write_text(f"low 0\noom 0\noom_kill {kills}\noom_group_kill 7\n")
+                return [item for item in readers if item is not stdin or stopped], [], changed
+            with patch.object(launcher, "private_directory"), patch.object(launcher, "write_identity_files"), \
+                    patch.object(launcher, "runtime_homes"), patch.object(launcher, "sandbox_args", return_value=["bwrap"]), \
+                    patch.object(launcher.pwd, "getpwall", return_value=[]), patch.object(launcher.grp, "getgrall", return_value=[]), \
+                    patch.object(launcher.signal, "signal"), patch.object(launcher.subprocess, "run") as run, \
+                    patch.object(launcher.select, "select", side_effect=select), \
+                    patch.object(launcher.time, "monotonic", side_effect=lambda: next(clock, 100.0 + later)), \
+                    patch.object(launcher.os, "read", side_effect=lambda fd, size, read=os.read: read(fd, size) if fd else b""), patch.object(launcher.sys, "stdin", stdin), \
+                    patch.object(launcher.subprocess, "Popen", side_effect=spawn) as popen, patch.object(launcher.sys, "stdout", output):
+                launcher.supervise(config, entry, {"config": {}, "holder": "service"})
+            events = [json.loads(line) for line in output.getvalue().splitlines()]
+            self.assertEqual(events[0]["event"], "drain-ready")
+            self.assertEqual([event["reason"] for event in events[1:]], expected)
+        self.assertEqual(run.call_args.args[0], ["/usr/bin/systemctl", "set-property", "--runtime", "convoy-projects.slice", f"MemoryMax={12 << 30}"])
+        args = popen.call_args.args[0]
+        self.assertEqual(args[0], "/usr/bin/systemd-run")
+        for option in ["--scope", "--collect", "--slice=convoy-projects.slice", "--property=Delegate=yes", "--property=Before=user@1000.service"]:
+            self.assertIn(option, args)
+        # systemd-run runs as root, so the UID drop must sit between it and bubblewrap.
+        self.assertEqual(args[args.index("--") + 1:args.index("bwrap")], ["/usr/bin/setpriv", "--reuid=20001", "--regid=20001", "--clear-groups", "--inh-caps=-all", "--no-new-privs"])
+        mount = args.index("--ro-bind-try")
+        self.assertEqual(args[mount + 1:mount + 3], [str(unit / "memory.events"), "/run/convoy-memory.events"])
 
     def test_managed_credentials_are_bounded_and_cannot_inject_environment(self):
         launcher.validate_credentials({"config": {"codexAuth": {"mode": "managed", "secret": "sentinel"}}})
@@ -177,12 +284,14 @@ class LauncherPolicyTests(unittest.TestCase):
             child.stderr.close()
             os.close(lock)
 
-    def test_browser_system_fonts_are_read_only_and_no_display_socket_is_shared(self):
+    def test_fonts_and_alternatives_are_read_only_and_no_display_socket_is_shared(self):
         entry = {"identity": self.identity, "uid": 20001, "path": str(self.root / "a")}
         with patch.object(launcher.Path, "exists", return_value=True):
             args = launcher.sandbox_args(self.config, entry)
-        index = args.index("/etc/fonts")
-        self.assertEqual(args[index - 1:index + 2], ["--ro-bind", "/etc/fonts", "/etc/fonts"])
+        # Debian's awk, which and vi are links through /etc/alternatives.
+        for item in ["/etc/fonts", "/etc/alternatives"]:
+            index = args.index(item)
+            self.assertEqual(args[index - 1:index + 2], ["--ro-bind", item, item])
         self.assertNotIn("/tmp/.X11-unix", args)
 
     def test_failed_reuse_is_audited_again_without_flag(self):
@@ -400,11 +509,12 @@ class LauncherPolicyTests(unittest.TestCase):
                 patch.object(launcher, "runtime_homes"), \
                 patch.object(launcher.pwd, "getpwall", return_value=[]), patch.object(launcher.grp, "getgrall", return_value=[]), \
                 patch.object(launcher.signal, "signal"), patch.object(launcher.os, "read", return_value=b""), \
-                patch.object(launcher.selectors, "DefaultSelector") as selector, \
+                patch.object(launcher.select, "select", side_effect=lambda read, *_: (read, [], [])), \
                 patch.object(launcher.subprocess, "Popen") as spawn:
             child = spawn.return_value
             child.stdin = pipe
-            launcher.os.read.side_effect = [b"D", b""]
+            commands = iter([b"D", b""])
+            launcher.os.read.side_effect = lambda fd, _: next(commands) if fd == launcher.sys.stdin.fileno() else b"1"
             statuses = iter([None, None, 0, 0])
             def poll():
                 if len(observed) == 1:
@@ -413,7 +523,6 @@ class LauncherPolicyTests(unittest.TestCase):
                 return next(statuses)
             child.poll.side_effect = poll
             child.returncode = 0
-            selector.return_value.select.return_value = [True]
             launcher.supervise(config, entry, {"config": {}})
             self.assertGreaterEqual(len(observed), 3)
             self.assertFalse(observed[0])
@@ -541,7 +650,7 @@ class LauncherPolicyTests(unittest.TestCase):
             with patch.object(launcher, "private_directory"), patch.object(launcher, "write_identity_files"), \
                     patch.object(launcher, "runtime_homes"), patch.object(launcher, "sandbox_args", return_value=[]), \
                     patch.object(launcher.pwd, "getpwall", return_value=[]), patch.object(launcher.grp, "getgrall", return_value=[]), \
-                    patch.object(launcher.signal, "signal"), patch.object(launcher.selectors, "DefaultSelector"), \
+                    patch.object(launcher.signal, "signal"), \
                     patch.object(launcher.subprocess, "Popen", side_effect=spawn), patch.object(launcher.sys, "stdout", output):
                 self.assertEqual(launcher.supervise(config, entry, {"config": {}, "holder": "service"}), 1)
             events = [json.loads(line) for line in output.getvalue().splitlines()]

@@ -2,19 +2,8 @@ import { useState } from "react";
 import { ChevronRight, Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
-import { useMobileNavBarHidden } from "@/components/blocks/mobile/mobile-nav-context";
-import { isDesktopViewport } from "@/hooks/browser/use-mobile";
+import { usePicker } from "@/hooks/ui/use-picker";
 import { Mark, reference as referenceService } from "./presentation";
-
-export function usePicker() {
-  const [mobile] = useState(() => !isDesktopViewport());
-  useMobileNavBarHidden(mobile);
-  return mobile
-    ? { mobile, Root: Drawer, Content: DrawerContent, Title: DrawerTitle, Description: DrawerDescription }
-    : { mobile, Root: Dialog, Content: DialogContent, Title: DialogTitle, Description: DialogDescription };
-}
 
 export function availableServices({
   count,

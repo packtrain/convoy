@@ -60,6 +60,7 @@ import type * as checks_lib_constants from "../checks/lib/constants.js";
 import type * as checks_lib_naming from "../checks/lib/naming.js";
 import type * as checks_lib_resolution from "../checks/lib/resolution.js";
 import type * as checks_results from "../checks/results.js";
+import type * as cli_environmentLoad from "../cli/environmentLoad.js";
 import type * as cli_environments from "../cli/environments.js";
 import type * as cli_errors from "../cli/errors.js";
 import type * as cli_facts from "../cli/facts.js";
@@ -246,6 +247,7 @@ import type * as integrations_github_lib_permissions from "../integrations/githu
 import type * as integrations_github_lib_validators from "../integrations/github/lib/validators.js";
 import type * as integrations_github_mergeStatuses from "../integrations/github/mergeStatuses.js";
 import type * as integrations_github_merges from "../integrations/github/merges.js";
+import type * as integrations_github_pullRequestCreation from "../integrations/github/pullRequestCreation.js";
 import type * as integrations_github_pullRequestWatches from "../integrations/github/pullRequestWatches.js";
 import type * as integrations_github_pullRequests from "../integrations/github/pullRequests.js";
 import type * as integrations_github_reviews from "../integrations/github/reviews.js";
@@ -535,6 +537,7 @@ declare const fullApi: ApiFromModules<{
   "checks/lib/naming": typeof checks_lib_naming;
   "checks/lib/resolution": typeof checks_lib_resolution;
   "checks/results": typeof checks_results;
+  "cli/environmentLoad": typeof cli_environmentLoad;
   "cli/environments": typeof cli_environments;
   "cli/errors": typeof cli_errors;
   "cli/facts": typeof cli_facts;
@@ -721,6 +724,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/lib/validators": typeof integrations_github_lib_validators;
   "integrations/github/mergeStatuses": typeof integrations_github_mergeStatuses;
   "integrations/github/merges": typeof integrations_github_merges;
+  "integrations/github/pullRequestCreation": typeof integrations_github_pullRequestCreation;
   "integrations/github/pullRequestWatches": typeof integrations_github_pullRequestWatches;
   "integrations/github/pullRequests": typeof integrations_github_pullRequests;
   "integrations/github/reviews": typeof integrations_github_reviews;

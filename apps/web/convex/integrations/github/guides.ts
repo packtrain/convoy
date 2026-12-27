@@ -424,6 +424,7 @@ export const readReviewThreadsForAutomation = internalAction({
     attempt: v.optional(v.number()),
     // Who the event was accepted to run as, handed back to the run (docs/specs/automations.md#run-as-project).
     runAs: v.optional(automationRunAsValidator),
+    queuedAt: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, { attempt = 1, ...run }) => {

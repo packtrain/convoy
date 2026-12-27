@@ -27,6 +27,8 @@ This document defines the `Developer` section inside the user settings dialog.
   - `Extra Project settings`
   - `Task list: Show rank`
   - `Show unfinished items`
+  - `Team environments` (off by default): shows Environments in Organization
+    and Project settings ([spec](cli-team-environments.md#organization-settings--environments))
   - `Threads: Tool call debug`
 
 ## Tool Call Debug
@@ -55,7 +57,7 @@ This document defines the `Developer` section inside the user settings dialog.
   - Organization settings nav: `Workflows`, `Task Templates`,
     `Project Templates`.
   - Project settings nav and Customization tabs: sections and tabs gated by
-    `Extra Project settings` while that toggle is off.
+    `Extra Project settings` or `Team environments` while that toggle is off.
 - Placeholder buttons inside settings pages (e.g. Danger Zone `Archive`) are
   not menu items and stay visible.
 

@@ -73,6 +73,21 @@ retryable.
   [`Production checklist`](/docs/deployment/production-checklist): sign-in,
   task CRUD, one streamed thread.
 
+### 4. Check team environments
+
+Organization admins can add [team environments](/docs/cli/team-environments) as
+soon as you deploy a version that has them. Each admin first
+[turns on the settings](/docs/cli/team-environments#turn-on-the-settings) in
+their own browser. If your deployment is older than `THREAD_CONTEXT_SECRET`, set
+it once, or agents there can't use git with GitHub or call Convoy. The commands
+are in
+[Server settings](/docs/cli/team-environments#server-settings).
+`self-hosted/start.sh` sets it for you.
+
+If you already have team environments,
+[update each machine](/docs/cli/team-environments#update-the-machine) too. That
+includes its launcher, which a CLI update alone doesn't replace.
+
 ## Upgrade stops
 
 Some upgrades remove an old data shape from the schema. Convex refuses to

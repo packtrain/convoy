@@ -35,7 +35,7 @@ const LOOKUP_LIMIT = 20;
 // Provider detection (host matching mirrors t3code's sourceControl.ts)
 // ---------------------------------------------------------------------------
 
-function parseRemoteHostname(remoteUrl: string): string | null {
+export function parseRemoteHostname(remoteUrl: string): string | null {
   const trimmed = remoteUrl.trim();
   if (!trimmed) {
     return null;
@@ -50,6 +50,16 @@ function parseRemoteHostname(remoteUrl: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** `owner/name` from a github.com remote in any form git takes: HTTPS or SSH, with a user or port; null for anything else. */
+export function githubRepositoryOf(remoteUrl: string): { owner: string; name: string } | null {
+  const trimmed = remoteUrl.trim();
+  const host = parseRemoteHostname(trimmed);
+  if (host !== "github.com" && host !== "ssh.github.com") return null;
+  const path = trimmed.includes("://") ? new URL(trimmed).pathname : trimmed.slice(trimmed.indexOf(":") + 1);
+  const match = /^\/?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(path);
+  return match ? { owner: match[1], name: match[2] } : null;
 }
 
 /** Provider whose CLI we can query, or null for unrecognized hosts and Bitbucket. */

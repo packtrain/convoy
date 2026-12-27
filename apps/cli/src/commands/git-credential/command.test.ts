@@ -16,6 +16,9 @@ describe("convoy git-credential (OS-2687)", () => {
       stdout: "username=x-access-token\npassword=ghs_tok\npassword_expiry_utc=1800000000\n", exitCode: 0,
     });
     expect(mint).toHaveBeenCalledWith(config.convexUrl, "sk_agent_ctx", { owner: "acme", name: "app" });
+    // A read-only token says why on git's error output, so a refused push tells the member what to do (OS-2688).
+    const readOnly = await runGitCredential("get", ask("acme/app.git"), { config, mint: async () => ({ token: "ghs_tok", readOnlyReason: "A worktree setup script can't push." }) });
+    expect(readOnly).toEqual({ stdout: "username=x-access-token\npassword=ghs_tok\n", stderr: "warning: Convoy's token for acme/app is read only. A worktree setup script can't push.\n", exitCode: 0 });
     for (const operation of ["store", "erase"]) {
       expect(await runGitCredential(operation, ask("acme/app.git"), { config, mint })).toEqual({ stdout: "", exitCode: 0 });
     }

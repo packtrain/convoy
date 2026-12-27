@@ -179,4 +179,12 @@ describe("AgentAutomationAutoSubmit", () => {
     await waitFor(() => expect(createThreadMock).toHaveBeenCalledTimes(1));
     expect(createThreadMock).toHaveBeenCalledWith(expect.objectContaining({ cliType: "github-copilot" }));
   });
+
+  // New case: both tests above run on a machine that offers the runtime.
+  test("opens the composer when the machine doesn't offer the agent's saved runtime (OS-3362)", async () => {
+    const onFallback = vi.fn();
+    renderAutoSubmit({ onFallback, agent: { ...agent, automation: { ...agent.automation!, cliType: "github-copilot", cliModel: undefined } } });
+    await waitFor(() => expect(onFallback).toHaveBeenCalledTimes(1));
+    expect(createThreadMock).not.toHaveBeenCalled();
+  });
 });

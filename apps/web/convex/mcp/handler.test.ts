@@ -6800,6 +6800,7 @@ describe("handleMcpRequest list_cli_profiles", () => {
       { type: "opencode" as const, version: "1.17.13" },
     ],
     appVersion: "0.42.0",
+    environment: { name: "Laptop", mode: "shared" as const, scope: "user" as const, loadLevel: "busy" as const },
   };
 
   const CATALOG_ROWS = [
@@ -6879,6 +6880,7 @@ describe("handleMcpRequest list_cli_profiles", () => {
         name: "Laptop",
         hostname: "laptop.local",
         isOnline: true,
+        load: "busy",
         lastConnectedAt: 2,
         appVersion: "0.42.0",
         availableClis: [

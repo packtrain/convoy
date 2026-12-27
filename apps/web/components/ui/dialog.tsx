@@ -157,7 +157,7 @@ const TITLED_DIALOG_SIZE_CLASSES = {
 
 interface TitledDialogProps extends Omit<React.ComponentProps<typeof DialogPrimitive.Root>, "onOpenChange"> {
   title?: string;
-  description?: string;
+  description?: React.ReactNode;
   screenReaderTitle?: string;
   onOpen?(): void;
   onClose?(): void;
@@ -167,6 +167,7 @@ interface TitledDialogProps extends Omit<React.ComponentProps<typeof DialogPrimi
   dismissible?: boolean;
   showCloseButton?: boolean;
   size?: keyof typeof TITLED_DIALOG_SIZE_CLASSES;
+  onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
 }
 
 /** A dialog with a title and description header, driven by `open` and `onClose`. */
@@ -183,6 +184,7 @@ function TitledDialog({
   size = "xl",
   dismissible = true,
   showCloseButton = dismissible,
+  onCloseAutoFocus,
   ...props
 }: TitledDialogProps) {
   function handleOpenChange(isOpen: boolean) {
@@ -212,6 +214,7 @@ function TitledDialog({
         // Radix's opt-out for a dialog with no description.
         {...(description ? {} : { "aria-describedby": undefined })}
         showCloseButton={showCloseButton}
+        onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
       >
         {!title && screenReaderTitle ? <DialogTitle className="sr-only">{screenReaderTitle}</DialogTitle> : null}

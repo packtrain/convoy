@@ -162,7 +162,35 @@ test("a computer without the fallback runtime starts on one it has (OS-3155)", (
     }).cliType;
   expect(resolve([{ type: "codex", version: "0.179.0" }])).toBe("codex");
   expect(resolve([{ type: "codex", version: "0.179.0" }, { type: "claude-code", version: "2.1.0" }])).toBe("claude-code");
-  // Offline before it reported anything, or picked by the user: unchanged.
+  // Offline before it reported anything: unchanged. A draft's pick it doesn't have is no different (OS-3362).
   expect(resolve(undefined)).toBe("claude-code");
-  expect(resolve([{ type: "codex", version: "0.179.0" }], "claude-code")).toBe("claude-code");
+  expect(resolve([{ type: "codex", version: "0.179.0" }], "claude-code")).toBe("codex");
+});
+
+// New case: the runtime tests above never read the model, effort and mode saved with a runtime the computer lacks.
+describe("a draft's runtime the machine doesn't offer (OS-3362)", () => {
+  const resolve = (availableClis: { type: "codex" | "claude-code" | "github-copilot"; version: string }[] | undefined, rememberedCliType?: "codex") =>
+    resolveNewThreadDraftState({
+      profiles: [{ _id: "profile-1", isOnline: true, availableClis, paths: [{ id: "path-1" }] }],
+      draft: { text: "", updatedAt: 0, cliType: "github-copilot", cliModel: "gpt-6-sol", cliEffort: "high" },
+      preselection: null,
+      fallbackCliType: "claude-code",
+      fallbackProfileId: "profile-1",
+      fallbackPathId: "path-1",
+      rememberedCliModels: { codex: "gpt-6-luna" },
+      rememberedCliType,
+    });
+  const team = [{ type: "claude-code" as const, version: "2.1.0" }, { type: "codex" as const, version: "0.179.0" }];
+
+  test("starts as an untouched draft would, without its model and effort", () => {
+    expect(resolve(team)).toMatchObject({ cliType: "claude-code", cliModel: "default", cliEffort: "default" });
+    // Codex has a model of the same name, which this draft never picked.
+    expect(resolve(team, "codex")).toMatchObject({ cliType: "codex", cliModel: "gpt-6-luna", cliEffort: "default" });
+  });
+
+  test("keeps it where it is offered, or while the machine has reported none", () => {
+    for (const clis of [[...team, { type: "github-copilot" as const, version: "1.0.129" }], [], undefined]) {
+      expect(resolve(clis)).toMatchObject({ cliType: "github-copilot", cliModel: "gpt-6-sol" });
+    }
+  });
 });

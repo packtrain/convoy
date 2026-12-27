@@ -338,4 +338,4 @@ An install that doesn't run, or whose files or receipt can't be read, still wins
 ## Not yet supported
 
 - Registry agents other than Copilot, and registry entries that ship a platform archive or a `uvx` package ([Installing from the registry](#installing-from-the-registry)).
-- Steering, isolated projects (the run fails as unsandboxable) and team environments (no organization key exists for Copilot, so team runs are refused).
+- Steering, isolated projects (the project launcher doesn't support Copilot) and team environments (also, no organization key exists for it). Neither offers it, and a run that gets there fails with a message naming the agents that do run ([cli-project-isolation.md](cli-project-isolation.md#runtime-detection-and-login-cli-01100-os-2166-os-2160)).

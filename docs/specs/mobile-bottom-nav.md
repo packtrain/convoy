@@ -107,6 +107,12 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
   does (`isNewThreadComposerTarget`), so task-page "start a thread" links
   land in the composer instead of the list.
   Desktop keeps the sidebar + new-thread index and ignores `?new=1`.
+- **Profile settings** opens from the [profile menu](app-sidebar.md#profile-menu)
+  as a bottom drawer, on the section picked there. Back lists the sections, the
+  same as in the desktop sidebar, and a tap opens one at full width. Closing
+  either level dismisses the menu and returns to the app. Onboarding and
+  Getting started open it the same way. This only changes navigation in the
+  web app, so there is no CLI command.
 - **Settings (org + project)**: no dedicated Back slot — the Tasks tab is the
   exit. Section switching is a mobile-only header dropdown
   (`components/blocks/mobile/mobile-settings-section-header.tsx`): the

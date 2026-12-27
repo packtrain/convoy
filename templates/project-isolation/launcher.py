@@ -213,6 +213,75 @@ def drop_privileges(uid):
     os.umask(0o077)
 
 
+# Every project's sandbox runs below this slice, which caps them together. Spec: docs/specs/cli-project-isolation.md#memory-cap-cli-02660-os-2679
+SLICE = "convoy-projects.slice"
+CGROUPS = Path("/sys/fs/cgroup")
+SYSTEMD = Path("/run/systemd/system")
+MEMINFO = Path("/proc/meminfo")
+# Where a worker reads its own scope's memory events; the sandbox has no other view of its cgroup.
+MEMORY_EVENTS = "/run/convoy-memory.events"
+GIB = 1 << 30
+
+
+def memory_cap():
+    """MemoryMax in bytes for all projects together. No MemoryHigh: it stalls every project instead of reaching the kill."""
+    total = int(re.search(r"^MemTotal:\s+(\d+) kB$", MEMINFO.read_text(), re.MULTILINE).group(1)) * 1024
+    return max(total - 4 * GIB, total * 3 // 4)
+
+
+def has_scopes():
+    """A scope needs systemd as PID 1 and cgroup v2; managed Docker and cgroup v1 hosts run without one."""
+    try:
+        return SYSTEMD.is_dir() and "memory" in (CGROUPS / "cgroup.controllers").read_text().split()
+    except OSError:
+        return False
+
+
+def cap_memory():
+    """Cap all projects together and return the cap; None where the host can't."""
+    if not has_scopes():
+        return None
+    try:
+        cap = memory_cap()
+        # Set on every start, so a resized VM gets a new cap. Runtime only: a reboot starts clean.
+        subprocess.run(["/usr/bin/systemctl", "set-property", "--runtime", SLICE, f"MemoryMax={cap}"],
+                       env=SAFE_ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=True)
+        return cap
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def project_scope(config, uid):
+    """The command prefix that runs a sandbox as `uid` in its own scope, and that scope's memory.events."""
+    for lookup in (pwd.getpwnam, grp.getgrnam):
+        try:
+            lookup(str(uid))
+        except KeyError:
+            continue
+        # setpriv reads its IDs as names first, so this account's own UID would run the sandbox.
+        raise ValueError(f"An account or group is named {uid}, a project's UID; administrator intervention required")
+    unit = f"convoy-project-{uid}-{os.getpid()}.scope"
+    # Delegate keeps the sandbox running after an OOM kill inside it (systemd 252 stops the scope otherwise; 249 has no OOMPolicy).
+    # Before: a shutdown ends the control account's service first, so workers stop through it and not by a SIGTERM to every process.
+    return (["/usr/bin/systemd-run", "--quiet", "--scope", "--collect", f"--slice={SLICE}", f"--unit={unit}", f"--description=Convoy project {uid}",
+             "--property=Delegate=yes", "--property=MemoryAccounting=yes", f"--property=Before=user@{config['control_uid']}.service", "--",
+             "/usr/bin/setpriv", f"--reuid={uid}", f"--regid={uid}", "--clear-groups", "--inh-caps=-all", "--no-new-privs"],
+            CGROUPS / "convoy.slice" / SLICE / unit / "memory.events")
+
+
+def enter(prefix, uid):
+    """The preexec step. systemd-run needs root to make the scope, so with a prefix setpriv drops to the UID instead."""
+    return (lambda: os.umask(0o077)) if prefix else lambda: drop_privileges(uid)
+
+
+def oom_kills(events):
+    """Processes the kernel killed for memory in this scope; None once the scope is gone."""
+    try:
+        return int(re.search(r"^oom_kill (\d+)$", os.pread(events, 4096, 0).decode(), re.MULTILINE).group(1))
+    except (OSError, AttributeError):
+        return None
+
+
 def open_folder(fd, folder, uid=None):
     """Open a folder below `fd` one part at a time without following links; with `uid`, create missing parts."""
     current = os.dup(fd)
@@ -313,7 +382,7 @@ def sandbox_args(config, entry):
     for item in ["/usr", "/bin", "/sbin", "/lib", "/lib64"]:
         if Path(item).exists():
             args += ["--ro-bind", item, item]
-    for item in ["/etc/ssl", "/etc/fonts", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/localtime"]:
+    for item in ["/etc/ssl", "/etc/fonts", "/etc/alternatives", "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf", "/etc/localtime"]:
         if Path(item).exists():
             args += ["--ro-bind", item, item]
     for suffix in ["passwd", "group"]:
@@ -401,8 +470,8 @@ pathlib.Path('probe.txt').write_text('private')
 """
 
 
-def check_boundary(config):
-    """Run the boundary probes under a throwaway UID. Raises ValueError naming the cause."""
+def check_boundary(config, scoped=False):
+    """Run the boundary probes under a throwaway UID, in a scope as a worker's if `scoped`. Raises ValueError naming the cause."""
     uid = 65000  # Outside the project UID range and never registered.
     made = []
 
@@ -419,8 +488,9 @@ def check_boundary(config):
             path.chmod(0o700)
         write_identity_files(config, entry)
         hidden = [str(other), pwd.getpwuid(config["control_uid"]).pw_dir, "/var/run/docker.sock"]
-        result = subprocess.run(sandbox_args(config, entry) + ["--setenv", "HIDDEN", ":".join(hidden), "python3", "-I", "-c", PROBE],
-                                env=SAFE_ENV, preexec_fn=lambda: drop_privileges(uid), stdin=subprocess.DEVNULL,
+        prefix = project_scope(config, uid)[0] if scoped else []
+        result = subprocess.run(prefix + sandbox_args(config, entry) + ["--setenv", "HIDDEN", ":".join(hidden), "python3", "-I", "-c", PROBE],
+                                env=SAFE_ENV, preexec_fn=enter(prefix, uid), stdin=subprocess.DEVNULL,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=60, close_fds=True)
     finally:
         for path in made:
@@ -438,7 +508,10 @@ def check_boundary(config):
 def check(config, entry):
     """Read-only preconditions for project check; the probes use a throwaway UID."""
     try:
-        check_boundary(config)
+        scoped = has_scopes()  # Setting the cap is left to worker starts: a check changes nothing.
+        if scoped:
+            project_scope(config, entry["uid"])  # Refuses a UID the probe's own can't stand for.
+        check_boundary(config, scoped)
         sandbox = None
     except ValueError as error:
         sandbox = str(error)
@@ -642,9 +715,11 @@ def supervise(config, entry, request, shell=False):
     command = ["/usr/bin/script", "--quiet", "--return", "--command",
                RUNTIMES[login][2] if login else "/bin/bash --noprofile --norc", "/dev/null"] if shell else \
         ["/bin/sh", "-c", f'printf 1 >&{ready} && exec {ready}>&- "$0" "$@"', config["node"], config["cli"]]
+    prefix, events_file = project_scope(config, entry["uid"]) if cap_memory() else ([], None)
+    arguments = prefix + sandbox_args(config, entry) + (["--ro-bind-try", str(events_file), MEMORY_EVENTS] if events_file else [])
     try:
-        child = subprocess.Popen(sandbox_args(config, entry) + command, env=SAFE_ENV,
-                                 preexec_fn=lambda: drop_privileges(entry["uid"]),
+        child = subprocess.Popen(arguments + command, env=SAFE_ENV,
+                                 preexec_fn=enter(prefix, entry["uid"]),
                                  stdin=None if shell else subprocess.PIPE, close_fds=True,
                                  pass_fds=() if shell else (ready,), start_new_session=not shell)
     finally:
@@ -663,30 +738,50 @@ def supervise(config, entry, request, shell=False):
             else:
                 child.stdin.close()
 
+    def count_kills():
+        nonlocal events, kills, killed_at
+        if events is None and events_file and not shell:
+            try:
+                events = os.open(events_file, os.O_RDONLY)
+            except OSError:
+                pass  # The scope isn't up yet.
+        if events is None:
+            return
+        count = oom_kills(events) or kills
+        if count > kills:
+            kills, killed_at = count, time.monotonic()
+
     for signum in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
         signal.signal(signum, stop)
-    selector = selectors.DefaultSelector()
+    events, kills, killed_at = None, 0, 0
+    up, starting = False, [] if shell else [started]
     try:
         if not shell:
             payload = {**request["config"], "paths": [entry["path"]], "projectIdentity": entry["identity"]}
             child.stdin.write((json.dumps(payload) + "\n").encode())
             child.stdin.flush()
-            selector.register(sys.stdin, selectors.EVENT_READ)
             if request.get("holder") == "service":
                 print('{"v":1,"event":"drain-ready"}', flush=True)
         while child.poll() is None:
-            if not shell and selector.select(0.1):
+            # Wakes when the sandbox is up and on each kill, so the count is read before a killed worker's scope disappears.
+            readable, _, _ = select.select(([] if shell or stopping else [sys.stdin]) + starting, [], [] if events is None else [events], 0.1)
+            count_kills()
+            if started in readable:
+                up, starting = bool(os.read(started, 1)), []
+            if sys.stdin in readable:
                 command = os.read(sys.stdin.fileno(), 1024)
                 if not command:
                     stop()
                 elif command == b"D" and not stopping:
                     child.stdin.write(b"D")
                     child.stdin.flush()
-            else:
-                time.sleep(0.1)
             if deadline and time.monotonic() >= deadline:
                 child.kill()
-        if not stopping and child.returncode and request.get("holder") == "service":
+        count_kills()
+        # Only a kill just before the exit can be the worker's; an earlier one took a tool.
+        if not stopping and kills and time.monotonic() - killed_at < 5 and child.returncode in (128 + signal.SIGKILL, -signal.SIGKILL) and request.get("holder") == "service":
+            emit_failure("out-of-memory")
+        elif not stopping and not up and child.returncode and request.get("holder") == "service":
             os.set_blocking(started, False)
             try:
                 if not os.read(started, 1):
@@ -695,9 +790,9 @@ def supervise(config, entry, request, shell=False):
                 pass
         return 0 if stopping else child.returncode
     finally:
-        if started is not None:
-            os.close(started)
-        selector.close()
+        for fd in (started, events):
+            if fd is not None:
+                os.close(fd)
         if child.poll() is None:
             child.kill()
         child.wait()

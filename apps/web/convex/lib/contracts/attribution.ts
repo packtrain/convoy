@@ -37,6 +37,10 @@ export const automationAttributionValidator = v.object({
 
 export const attributionValidator = v.union(threadAttributionValidator, mcpClientAttributionValidator, automationAttributionValidator);
 
+/** What a team Space context's git token may do; a context without it predates pushing and reads only. */
+export const gitAccessValidator = v.union(v.literal("write"), v.literal("setup"), v.literal("outdatedCli"));
+export type GitAccess = Infer<typeof gitAccessValidator>;
+
 /** The signed CLI thread context: the thread attribution plus whose run it is and when it was issued. */
 export const threadContextPayloadValidator = v.object({
   ...threadAttributionValidator.fields,
@@ -44,6 +48,9 @@ export const threadContextPayloadValidator = v.object({
   issuedAt: v.number(),
   // A team Space's run: only this worker key may present it (cli-team-environments.md#agent-access-to-convoy).
   workerKeyId: v.optional(v.id("apiKeys")),
+  // A team Space's git access: `write`, or why not, a setup script's context or a turn whose older CLI hands setup the
+  // turn's (cli-team-environments.md#pushing-from-a-space).
+  git: v.optional(gitAccessValidator),
 });
 
 /** What the MCP endpoint signs for a request with no CLI thread context. */

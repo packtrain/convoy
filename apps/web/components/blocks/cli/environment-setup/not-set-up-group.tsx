@@ -1,16 +1,11 @@
 "use client";
 
-import { useRef, useState, type ReactNode, type SyntheticEvent } from "react";
-import { Button } from "@/components/ui/button";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { useRef, type ReactNode, type SyntheticEvent } from "react";
 import { ModelSelectorDropdownGroup, ModelSelectorDropdownItem } from "@/components/ai-elements/model-selector-dropdown";
-import { CircleAlert, Clock, Info, Loader2 } from "lucide-react";
-import { useIsMobile } from "@/hooks/browser/use-mobile";
+import { CircleAlert, Clock, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { EnvironmentDot, type RunningLabel } from "@/components/blocks/cli/environment-load";
 import { rowLabels, setupStatus, type EnvironmentSetup, type OfferedEnvironment } from "./use-environment-setup";
-
-// `setupStatus`'s text for a failure with no report, as the service stores a blank one.
-const SETUP_FAILED = "Setup failed";
 
 // The row's first action; on the highlighted row it keeps its shape against the highlight.
 const CHIP = "bg-secondary text-secondary-foreground in-data-[selected=true]:bg-background";
@@ -40,7 +35,7 @@ function RowAction({ label, onClick, children }: { label: string; onClick: () =>
   );
 }
 
-type RowProps = { showId: boolean; environment: OfferedEnvironment; onSetUp: () => void; onDiscard: () => void };
+type RowProps = { showId: boolean; environment: OfferedEnvironment; running: string | null; onSetUp: () => void; onDiscard: () => void };
 
 function EnvironmentName({ environment, showId }: Pick<RowProps, "environment" | "showId">) {
   return (
@@ -51,68 +46,29 @@ function EnvironmentName({ environment, showId }: Pick<RowProps, "environment" |
   );
 }
 
-function TeamRow({ environment, showId, onSetUp, onDiscard }: RowProps) {
-  const [open, setOpen] = useState(false);
-  const search = useRef<HTMLInputElement | null>(null);
-  const isMobile = useIsMobile();
+function TeamRow({ environment, showId, running, onSetUp }: RowProps) {
   const status = setupStatus(environment);
   const labels = rowLabels(environment);
-  const Icon = status?.failed ? CircleAlert : !status ? Info : environment.isOnline ? Loader2 : Clock;
-  const run = (action: () => void) => {
-    setOpen(false);
-    action();
-  };
+  const Icon = environment.isOnline ? Loader2 : Clock;
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverAnchor asChild>
-        <ModelSelectorDropdownItem
-          value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
-          onSelect={() => {
-            search.current = document.activeElement instanceof HTMLInputElement ? document.activeElement : null;
-            setOpen(true);
-          }}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          showCheckIcon={false}
-        >
-          <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
-          <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
-          <EnvironmentName environment={environment} showId={showId} />
-          <Icon aria-hidden className={cn("size-3.5 shrink-0", status?.failed ? "text-destructive" : "text-muted-foreground", status && !status.failed && environment.isOnline && "animate-spin")} />
-          <span className="sr-only">{status?.failed ? "Workspace setup failed" : status ? "Setup pending" : "Set up workspace"}</span>
-          <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
-        </ModelSelectorDropdownItem>
-      </PopoverAnchor>
-      <PopoverContent
-        data-team-setup
-        aria-label={`Workspace on ${environment.name}`}
-        side={isMobile ? "top" : "right"}
-        align="start"
-        collisionPadding={12}
-        className="max-w-[calc(100vw-1.5rem)] gap-3 p-3 [overflow-wrap:anywhere]"
-        onEscapeKeyDown={() => search.current?.focus()}
-        onKeyDown={(event) => event.stopPropagation()}
-      >
-        <div className="font-medium">{environment.name}</div>
-        {status?.failed ? (
-          <div className="space-y-1 text-xs">
-            <p className="font-medium text-destructive">Setup failed</p>
-            {status.text !== SETUP_FAILED && <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-muted-foreground">{status.text}</p>}
-          </div>
-        ) : (
-          <p className="text-xs text-muted-foreground">{status?.text ?? (environment.isOnline ? "Set up a private workspace on this machine." : "Setup starts when this machine comes online.")}</p>
-        )}
-        <div className="flex justify-end gap-2">
-          {status && <Button size="sm" variant="outline" onClick={() => run(onDiscard)}>{status.failed ? "Discard" : "Cancel"}</Button>}
-          {(!status || status.failed) && <Button size="sm" onClick={() => run(onSetUp)}>{status ? "Retry" : labels.action}</Button>}
-        </div>
-      </PopoverContent>
-    </Popover>
+    <ModelSelectorDropdownItem
+      value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
+      onSelect={onSetUp}
+      aria-haspopup={status ? "dialog" : undefined}
+      showCheckIcon={false}
+    >
+      <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
+      <EnvironmentName environment={environment} showId={showId} />
+      {status && !status.failed && <Icon aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground", environment.isOnline && "animate-spin")} />}
+      {status?.failed ? <span className="shrink-0 text-[10px] text-destructive">Setup failed</span> : <span className="sr-only">{status ? "Setup pending" : "Set up workspace"}</span>}
+      <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+      {running && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running}</span>}
+    </ModelSelectorDropdownItem>
   );
 }
 
 function EnvironmentRow(props: RowProps) {
-  const { environment, showId, onSetUp, onDiscard } = props;
+  const { environment, showId, running, onSetUp, onDiscard } = props;
   const pointer = useRef(false);
   if (environment.scope === "team") return <TeamRow {...props} />;
   const status = setupStatus(environment);
@@ -122,7 +78,7 @@ function EnvironmentRow(props: RowProps) {
   // A click on a pending row's name must not cancel it; the Cancel button is the pointer's way.
   return (
     <ModelSelectorDropdownItem
-      value={`${environment._id} ${environment.name} ${labels.badge} not set up`}
+      value={`${environment._id} ${environment.name} not set up`}
       onPointerDown={() => { pointer.current = true; }}
       onPointerLeave={() => { pointer.current = false; }}
       // Enter runs the row's action: Set up, the Retry popup, or Cancel.
@@ -137,10 +93,9 @@ function EnvironmentRow(props: RowProps) {
       className={cn(pending && "cursor-default")}
     >
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
-        <span className={cn("size-2 shrink-0 rounded-full", environment.isOnline ? "bg-success" : "bg-muted-foreground/40")} />
-        <span className="sr-only">{environment.isOnline ? "online" : "offline"}</span>
+        <EnvironmentDot isOnline={environment.isOnline} level={environment.loadLevel} />
         <EnvironmentName environment={environment} showId={showId} />
-        <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] capitalize text-muted-foreground in-data-[selected=true]:bg-background">{labels.badge}</span>
+        {running && <span className="shrink-0 text-[10px] text-muted-foreground tabular-nums">{running}</span>}
       </span>
       <span className="ml-2 flex shrink-0 items-center gap-1.5">
         {status && <StatusIcon status={status} online={environment.isOnline} />}
@@ -162,7 +117,7 @@ function StatusIcon({ status, online }: { status: { text: string; failed: boolea
 }
 
 /** The dropdown's group of environments not set up in this project, below the profile groups. It has no heading. */
-export function NotSetUpGroup({ setup, profileNames = [], onSetUp }: { profileNames?: string[]; setup: EnvironmentSetup; onSetUp: (environment: OfferedEnvironment) => void }) {
+export function NotSetUpGroup({ setup, running, profileNames = [], onSetUp }: { profileNames?: string[]; setup: EnvironmentSetup; running: RunningLabel; onSetUp: (environment: OfferedEnvironment) => void }) {
   if (setup.environments.length === 0) return null;
   const seen = new Set(profileNames);
   const repeated = new Set<string>();
@@ -177,6 +132,7 @@ export function NotSetUpGroup({ setup, profileNames = [], onSetUp }: { profileNa
           key={environment._id}
           environment={environment}
           showId={repeated.has(environment.name)}
+          running={running(environment._id, environment)}
           onSetUp={() => onSetUp(environment)}
           onDiscard={() => setup.discard(environment)}
         />

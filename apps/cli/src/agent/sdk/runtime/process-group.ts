@@ -1,7 +1,7 @@
 import { promisify } from "util";
 import { execFile, execFileSync, spawn } from "child_process";
 import { randomUUID } from "crypto";
-import { writeFileSync } from "fs";
+import { readFileSync, writeFileSync } from "fs";
 import { readdir, readFile } from "fs/promises";
 import path from "path";
 
@@ -391,6 +391,15 @@ export function parseDarwinPsEnvs(argv: string, withEnv: string): Map<number, st
     if (command !== undefined && line.startsWith(`${command} `)) envs.set(pid, line.slice(command.length + 1).split(" ").filter(Boolean));
   }
   return envs;
+}
+
+/** Processes the kernel killed for memory in this worker's sandbox; 0 where the launcher mounts no counter. Spec: docs/specs/cli-project-isolation.md#memory-cap-cli-02660-os-2679 */
+export function oomKills(events = "/run/convoy-memory.events"): number {
+  try {
+    return Number(/^oom_kill (\d+)$/m.exec(readFileSync(events, "utf8"))?.[1] ?? 0);
+  } catch {
+    return 0;
+  }
 }
 
 /** Worker start: tags the environment every runtime and tool inherits, drops a parent run's thread context, and on Linux makes the OOM killer pick them before the service or sshd. */

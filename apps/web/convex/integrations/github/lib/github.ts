@@ -52,9 +52,22 @@ function readRateLimit(response: Response, body: string): { rateLimited: boolean
   return { rateLimited: response.status === 429 || primary || secondary, retryAfterMs };
 }
 
+/** One entry of a 422's `errors`: its message, else `field code`; null for a shape GitHub doesn't document. */
+function validationReason(entry: unknown): string | null {
+  if (typeof entry === "string") return entry || null;
+  if (typeof entry !== "object" || entry === null) return null;
+  const { message, field, code } = entry as Record<string, unknown>;
+  if (typeof message === "string" && message) return message;
+  const parts = [field, code].filter((part) => typeof part === "string" && part);
+  return parts.length ? parts.join(" ") : null;
+}
+
 function githubMessage(body: string): string | null {
   try {
-    const message = record(JSON.parse(body)).message;
+    const { message, errors } = record(JSON.parse(body));
+    // A 422's "Validation Failed" says why only in `errors`: "No commits between main and topic", or `base invalid`.
+    const reasons = message === "Validation Failed" && Array.isArray(errors) ? errors.map(validationReason).filter((text) => text !== null) : [];
+    if (reasons.length) return reasons.join("; ");
     return typeof message === "string" && message ? message : null;
   } catch {
     return null;
@@ -159,9 +172,14 @@ export async function mintRepositoryToken(config: GithubAppConfig, installationI
   return mintToken(config, installationId, providerRepositoryIds, READ_PERMISSIONS);
 }
 
-/** A token that can only read one repository's code, for an isolated clone (OS-2675) and a Space's git (OS-2687), with its expiry. */
-export async function mintCloneToken(config: GithubAppConfig, installationId: number, providerRepositoryId: number): Promise<{ token: string; expiresAt?: number }> {
-  const response = await mintTokenResponse(config, installationId, [providerRepositoryId], { contents: "read", metadata: "read" });
+/**
+ * A token for one repository's code, with its expiry: read only for an isolated clone (OS-2675) and a Space's git
+ * (OS-2687); with `write`, it can push too (OS-2688).
+ */
+export async function mintCloneToken(
+  config: GithubAppConfig, installationId: number, providerRepositoryId: number, { write = false }: { write?: boolean } = {}
+): Promise<{ token: string; expiresAt?: number }> {
+  const response = await mintTokenResponse(config, installationId, [providerRepositoryId], { contents: write ? "write" : "read", metadata: "read" });
   const expiresAt = typeof response.expires_at === "string" ? Date.parse(response.expires_at) : NaN;
   return { token: str(response.token), ...(Number.isFinite(expiresAt) && { expiresAt }) };
 }

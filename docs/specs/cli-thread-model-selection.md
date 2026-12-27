@@ -216,7 +216,9 @@ machine ([cli-provider-keys.md](cli-provider-keys.md#choosing-the-codex-key-per-
   lists) — composers never issue per-selector reloads. A favorite whose
   model the runtime registry no longer supports is NOT hidden: it renders
   disabled (raw model/effort values, muted) with a tooltip explaining the
-  model is no longer available, and keeps its star so it can be unpinned;
+  model is no longer available, and keeps its star so it can be unpinned.
+  A favorite whose runtime the selected machine doesn't offer looks the same,
+  with the tooltip "Copilot isn't available on the selected machine." (OS-3362);
   unsupported efforts on supported models fall back to default like recents.
   Locked existing threads only show favorites for the runtime they are
   locked to; favorites for non-selectable runtimes are hidden.

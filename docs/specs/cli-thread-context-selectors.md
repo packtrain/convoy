@@ -77,7 +77,8 @@ selected the first row is highlighted. Hover and arrow keys move it from there.
   profiles, machines, paths, and runtime metadata are not returned by the
   project profile query and never appear in composer selectors.
 - Paths are grouped by profile.
-- Keep the status dot, name, key, environment badge and actions on one line.
+- Keep the status dot, name, key, **Team** badge and actions on one line. A
+  team workspace shows no key, since its folder below repeats it.
   Truncate the name first. Reserve space for the options or setup button.
   Show keys up to eight characters in full and longer keys by their last five
   characters. The details card shows the full key. When a setup row shares
@@ -211,7 +212,7 @@ new-thread composer, no agent selector on follow-ups).
 - When runtime model metadata is missing, the submenu falls back to generic slot labels.
 - The `Default` Claude submenu item shows an adjacent info affordance with tooltip copy explaining that it uses the user's Claude Code CLI default.
 - Cursor rules match the shared trigger interaction requirements.
-- A runtime the selected machine does not advertise in `availableClis` is disabled. A CLI build that doesn't know a runtime leaves its thread pending with no error, so this matters most for a new runtime such as Antigravity. An empty list means the runtimes are unknown, and every runtime stays enabled.
+- A runtime the selected machine does not advertise in `availableClis` is disabled. A CLI build that doesn't know a runtime leaves its thread pending with no error, so this matters most for a new runtime such as Antigravity. Its favorites are disabled too (OS-3362). An empty list means the runtimes are unknown, and every runtime stays enabled.
 - In locked thread-detail contexts, the CLI selector remains interactive so model/effort options stay reachable.
 - In locked thread-detail contexts, the selector does not list CLI types at all: started threads cannot switch CLI, so opening the selector shows the active runtime's model/effort options directly as the top-level menu.
 - If the locked runtime exposes no model or effort options, the selector does not open.

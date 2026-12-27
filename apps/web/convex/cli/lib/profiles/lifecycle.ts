@@ -1,52 +1,66 @@
 import type { MutationCtx } from "../../../_generated/server";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { internal } from "../../../_generated/api";
-import { deleteMemberWorkerKeys } from "../../../apiKeys/lib/apiKeysRepo";
+import { deleteMemberWorkerKeys, deleteProjectWorkerKeys } from "../../../apiKeys/lib/apiKeysRepo";
 import { deleteRuntimeCatalogsByProfile } from "../cliRuntimeCatalogsRepo";
 import { listOnlineSessionsByProfile } from "../cliSessionsRepo";
 import { disconnectSession } from "../disconnectSession";
-import { getEnvironmentById, listActiveProfilesByEnvironment } from "../environmentsRepo";
+import { getEnvironmentById, patchEnvironment, type TeamEnvironment } from "../environmentsRepo";
 import { listActiveProfilesByUserAndProject, softDeleteCliProfile } from "../cliProfilesRepo";
-import { deleteSetupRequest, findSetupRequest, listSetupRequestsByUserAndProject } from "../setupRequestsRepo";
-import { listPendingThreadsByProfile } from "../../threads/lib/cliThreadsRepo";
-import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
+import { deleteSetupRequest, findSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByUserAndProject } from "../setupRequestsRepo";
 import { getProjectById } from "../../../projects/lib/projectsRepo";
 import { getUserById } from "../../../users/lib/usersRepo";
-import { STREAM_SPACE_REMOVED_REASON } from "../constants";
+import { STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SPACE_REMOVED_REASON } from "../constants";
 
 /**
  * Delete a profile: its live sessions end (streaming turns fail with `reason`), a Space's worker keys go with it,
  * and older sessions are cleaned up in the background. Files on the machine stay.
  */
 export async function deleteProfile(ctx: MutationCtx, profile: Doc<"cliProfiles">, deletedBy: Id<"users">, reason: string): Promise<void> {
-  for (const session of await listOnlineSessionsByProfile(ctx, profile._id)) await disconnectSession(ctx, session._id, reason);
   // A Space's worker key goes with it, so Delete → Use leaves one (CR OS-2685 round 2 #4).
   const environment = profile.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
   if (environment?.scope === "team" && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, profile.userId, profile.projectId);
+  for (const session of await listOnlineSessionsByProfile(ctx, profile._id)) await disconnectSession(ctx, session._id, reason);
+  await endProfile(ctx, profile, deletedBy, reason);
+}
+
+/** Ends the profile now; jobs of its own then end its sessions, whose turns fail with `reason`, and a project's own Space's Guides. */
+export async function endProfile(ctx: MutationCtx, profile: Doc<"cliProfiles">, deletedBy: Id<"users">, reason: string): Promise<void> {
   await deleteRuntimeCatalogsByProfile(ctx, profile._id);
   await softDeleteCliProfile(ctx, profile._id, deletedBy);
   await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: profile._id, reason });
+  if ((await getUserById(ctx, profile.userId))?.serviceProjectId !== profile.projectId) return;
+  await ctx.scheduler.runAfter(0, internal.cli.profiles.settleDeletedProfileGuides, { profileId: profile._id, reason });
 }
 
-type TeamEnvironment = Extract<Doc<"environments">, { scope: "team" }>;
+/**
+ * End every Space of these projects on the environment, or of all. The caller revokes the keys in the same transaction,
+ * so access ends now. Profiles can be large and their turns many, so a job ends them: past a transaction's limits, it
+ * would all be undone. Without `deletedBy`, each owner is recorded.
+ */
+export async function endSpaces(ctx: MutationCtx, environment: Doc<"environments">, projectIds: ReadonlySet<Id<"projects">> | "all", reason: string, deletedBy?: Id<"users">): Promise<void> {
+  for (const request of await listSetupRequestsByEnvironment(ctx, environment._id)) {
+    if (projectIds === "all" || projectIds.has(request.projectId)) await deleteSetupRequest(ctx, request._id);
+  }
+  const connected = environment.scope === "team" ? environment.connectedProjectIds ?? [] : [];
+  for (const projectId of projectIds === "all" ? connected : projectIds) await skipQueuedForRemovedSpace(ctx, projectId, environment._id);
+  // Only what is there now: a Space set up after a reconnect stays. The second covers clock skew, and no setup is that fast.
+  const target = { environmentId: environment._id, before: Date.now() + 1_000, ...(projectIds !== "all" && { projectIds: [...projectIds] }) };
+  await ctx.scheduler.runAfter(0, internal.cli.profiles.endEnvironmentProfiles, { ...target, reason, deletedBy });
+}
 
 /**
  * Remove one member's Space: its worker key, profile and setup request go, its running turns fail, and its worker
  * stops at its next call. Files stay on the machine. Spec: docs/specs/cli-team-environments.md#inspecting-and-removing-spaces
  */
 export async function removeSpace(ctx: MutationCtx, environment: TeamEnvironment, projectId: Id<"projects">, userId: Id<"users">, removedBy: Id<"users">): Promise<void> {
-  const profiles = (await listActiveProfilesByEnvironment(ctx, environment._id)).filter((profile) => profile.userId === userId && profile.projectId === projectId);
-  const projectSpace = (await getUserById(ctx, userId))?.serviceProjectId === projectId;
-  // deleteProfile revokes the Space's worker keys.
-  for (const profile of profiles) {
-    await deleteProfile(ctx, profile, removedBy, STREAM_SPACE_REMOVED_REASON);
-    if (projectSpace) await settleRemovedProjectSpace(ctx, profile, STREAM_SPACE_REMOVED_REASON);
-  }
+  // Also a key minted for a setup that never registered.
+  if (environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, userId, projectId);
+  const profiles = (await listActiveProfilesByUserAndProject(ctx, userId, projectId)).filter((profile) => profile.environmentId === environment._id);
+  for (const profile of profiles) await endProfile(ctx, profile, removedBy, STREAM_SPACE_REMOVED_REASON);
   const request = await findSetupRequest(ctx, environment._id, projectId, userId);
   if (request) await deleteSetupRequest(ctx, request._id);
-  if (request && projectSpace) await skipQueuedForRemovedSpace(ctx, projectId, environment._id);
-  // A key minted for a setup that never registered.
-  if (profiles.length === 0 && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, userId, projectId);
+  if ((profiles.length > 0 || request) && (await getUserById(ctx, userId))?.serviceProjectId === projectId) await skipQueuedForRemovedSpace(ctx, projectId, environment._id);
 }
 
 /** A member removed from the project loses each of their Spaces in it, as by an admin's Remove. */
@@ -62,16 +76,21 @@ export async function removeMemberSpaces(ctx: MutationCtx, userId: Id<"users">, 
 }
 
 /**
+ * Disconnect projects from a team environment: every Space of theirs goes as by Remove, the project's own included, and
+ * no new one starts until a project admin connects again. Spec: docs/specs/cli-team-environments.md#disconnecting-a-project
+ */
+export async function disconnectProjects(ctx: MutationCtx, environment: TeamEnvironment, projectIds: ReadonlySet<Id<"projects">>, disconnectedBy: Id<"users">): Promise<void> {
+  await patchEnvironment(ctx, environment._id, { connectedProjectIds: (environment.connectedProjectIds ?? []).filter((id) => !projectIds.has(id)) });
+  // One scan for every Space, unfinished setups' keys too.
+  if (environment.apiKeyId) await deleteProjectWorkerKeys(ctx, environment.apiKeyId, projectIds);
+  await endSpaces(ctx, environment, projectIds, STREAM_ENVIRONMENT_DELETED_REASON, disconnectedBy);
+}
+
+/**
  * The project's Space on `environmentId` went: the events that waited for it are skipped, unless the project runs on
  * another environment now (docs/specs/automations.md#run-as-project).
  */
-export async function skipQueuedForRemovedSpace(ctx: MutationCtx, projectId: Id<"projects">, environmentId: Id<"environments">) {
+async function skipQueuedForRemovedSpace(ctx: MutationCtx, projectId: Id<"projects">, environmentId: Id<"environments">) {
   if ((await getProjectById(ctx, projectId))?.serviceEnvironmentId !== environmentId) return;
   await ctx.scheduler.runAfter(0, internal.automations.runs.skipQueued, { projectId, before: Date.now() });
-}
-
-/** A project Space's profile went: its queue is skipped and its unclaimed Guides fail, as no worker claims them now. */
-export async function settleRemovedProjectSpace(ctx: MutationCtx, profile: Doc<"cliProfiles">, reason: string) {
-  if (profile.environmentId) await skipQueuedForRemovedSpace(ctx, profile.projectId, profile.environmentId);
-  for (const thread of await listPendingThreadsByProfile(ctx, profile._id)) await settleGuideRun(ctx, thread, reason);
 }

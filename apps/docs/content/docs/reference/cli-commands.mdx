@@ -123,7 +123,7 @@ a separate private store. They are not legacy `config.toml` tokens:
 | `keys unassign --runtime codex\|claude-code\|cursor\|antigravity\|opencode --profile <key>` | Disable managed use for that runtime (for OpenCode, both keys); add `--native-login` to explicitly restore private native login |
 | `keys use <name> --extra --profile <key>` | Offer one more managed key for Claude Code per message, beside the project's own; at most 16 |
 | `keys unassign <name> --extra --profile <key>` | Withdraw that extra key |
-| `keys use <name> --team [--runtime <runtime>]` | On a team environment's machine, the key every member's workspace runs on (default Claude Code). A workspace without one refuses runs |
+| `keys use <name> --team [--runtime <runtime>]` | On a team environment's machine, the default key member workspaces run on, in every project (default Claude Code). A workspace's own `--profile` assignment takes precedence, and a workspace without any key refuses runs. Organization settings → Environments shows which runtimes have a default |
 | `keys unassign --team [--runtime <runtime>]` | Remove that default from the machine and its member workspaces |
 | `keys status` | Desired/applied revisions and observed request results; `--json` for structured output |
 | `keys rotate <name>` | Replace and enable the key; masked prompt or `--from-env` / `--stdin` |
@@ -173,7 +173,7 @@ Start the long-running agent connection.
 |---|---|---|
 | `--repo <path>` | current directory | Path to the repository the agent runs in |
 | `--name <name>` | folder name | Display name for this session |
-| `-c, --concurrency <n>` | profile value, otherwise `5` (max `50`) | Max simultaneous chat subprocesses |
+| `-c, --concurrency <n>` | profile value, otherwise `10` (max `50`) | Max simultaneous chat subprocesses |
 | `--buffered` | off (streaming on) | Send whole agent events only, instead of streaming partial (delta) events for live token streaming in the web app |
 | `--codex-exec` | off (app-server on) | Serve Codex threads over non-interactive `codex exec --json` instead of the app-server protocol (loses mid-run approvals, plan mode, steering, deltas, context-window meter) |
 | `--provider-key <name>` | profile assignment | Use a stored provider key for this run without changing the profile |
@@ -193,15 +193,16 @@ current execution environment. A manually configured VM uses the latter route.
 | Command | Options and behavior |
 | --- | --- |
 | `run` | Create/reuse a container, start its service and attach; `--env <name>` defaults to `default` |
-| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step |
+| `environment enroll` | Enroll this machine as an environment through the browser, then start its service. `--env <name>` enrolls a managed environment from the host; `--url <url>` picks the backend. Shared and isolated modes. `--token <token>` enrolls an isolated machine as a team environment with the one-time command from Organization settings → Environments, with no browser step. See [Team environments](/docs/cli/team-environments#enroll-the-machine) |
 | `environment unenroll` | Delete this machine's environment from the backend and drop its enrollment; stops the service when nothing else is registered. `--url <url>` picks the backend when enrolled on more than one; `--env <name>` unenrolls a managed environment from the host; `--id <environmentId>` refuses unless the enrollment is that environment |
+| `environment list` | List the environments you can use in a project, with their load, running and queued threads, CPU and memory. Takes `--project`, `--org` and `--output <text\|json>`, and no `--env` |
 | `environment status` | Inspect container/service state and versions |
 | `environment stop` | Stop the service and container, retaining data volumes |
 | `environment restart` | Restart the service; `--interrupt` permits stopping active connections/work |
 | `environment update --version <version>` | Stage an exact published inner CLI version; `--interrupt` permits stopping active work |
 | `environment rebuild` | Rebuild the container image, retain volumes; accepts `--interrupt`, `--package <tgz>`, repeatable `--mount <folder>` to replace the mounted host folders and `--no-mounts` to clear them |
 
-Every `environment` subcommand except `enroll` requires `--env <name>` and accepts `--json`.
+Every `environment` subcommand except `enroll`, `unenroll` and `list` requires `--env <name>` and accepts `--json`.
 `run` accepts `--no-attach` to return after readiness, `--json` for NDJSON
 attachment, `--deployment <name>` and `--domains <comma-separated-domains>` for
 initial network setup, `--mode shared|isolated` (default `shared` for a new
@@ -352,8 +353,8 @@ both steps.
 |---|---|
 | `orgs list` | List accessible organizations |
 | `projects list` | List active projects. `--archived` lists archived ones instead |
-| `projects archive <project>` | Hide a project from the sidebar and project pickers |
-| `projects unarchive <project>` | Show an archived project again. Its Recurring tasks stay paused |
+| `projects archive <project>` | Hide a project from the sidebar and project pickers. Disconnects its team environments, which fails threads running there |
+| `projects unarchive <project>` | Show an archived project again. Its Recurring tasks stay paused and its team environments stay disconnected |
 | `projects auto-archive <project>` | Show how long closed tasks wait before they are archived. `--after <days>` or `--after never` changes it |
 | `task-types list` | List task types available in a project |
 | `project-agents list` | List Project agents |
@@ -1490,6 +1491,27 @@ account, so GitHub merges the PR once its required checks and reviews are in.
 fails, and starts no watch, when the repository doesn't allow auto-merge or
 the PR can be merged now. While auto-merge is on, the watch tells the thread
 if it turns off.
+
+### `convoy threads create-pr <threadId>`
+
+```bash
+convoy threads create-pr "$CONVOY_THREAD_ID" --title "Fix invoice rounding" --body-file pr.md
+```
+
+Opens a GitHub pull request from the current branch, as your Linked GitHub
+account, so GitHub shows you as its author. Push the branch first, under the same
+name (`git push -u origin HEAD`); the command warns about commits you haven't
+pushed. The repository is the one `origin` names, and it must be
+connected to the project.
+`--base` picks the branch to merge into (default: the repository's default
+branch), `--body` or `--body-file` the description, and `--draft` opens a
+draft. The PR is attached to the thread when the thread has none, and the
+command prints its Convoy link. When a PR is already open for the branch and
+base, the command fails with that PR's link and attaches it to the thread if
+the thread has none. To watch the attached PR, run the
+`convoy threads watch-pr <threadId>` command it prints, without a URL. On a team environment, where `gh` has no
+login, this is how an agent opens a PR. JSON output is
+`{ "pullRequest", "number", "url", "githubUrl", "base", "draft", "attached", "watchable" }`.
 
 ### `convoy threads unwatch-pr <threadId>`
 

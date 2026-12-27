@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useState } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -13,6 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { EmptyState } from "@/components/custom/empty-state";
 import { cn } from "@/lib/utils";
+import { EnvironmentDot, EnvironmentLoad } from "@/components/blocks/cli/environment-load";
 import { formatFileSize } from "@/lib/tasks/files";
 import { WORKTREE_SAVED_CHANGES_MAX_BYTES } from "@/convex/cli/lib/constants";
 
@@ -90,28 +92,26 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
 }
 
 function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { environment: Environment; onRename: () => void; onCleanup: () => void; onDelete: () => void }) {
+  const isMobile = useIsMobile();
   const { online, label } = presence(environment);
   const [open, setOpen] = useState(false);
   const projects = environment.projectCount === 1 ? "1 project set up" : `${environment.projectCount} projects set up`;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border border-border bg-background">
-      <div className="flex min-w-0 items-center gap-3 px-3 py-2.5">
+      <div className="flex min-w-0 items-center gap-3 px-3 py-2.5 max-sm:flex-wrap max-sm:gap-y-1">
         <CollapsibleTrigger asChild>
           <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`${open ? "Hide" : "Show"} projects for ${environment.name}`}>
             <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
           </Button>
         </CollapsibleTrigger>
         <div className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-center gap-2">
-            <span
-              className={cn("size-2 shrink-0 rounded-full", online ? "bg-success" : "bg-muted-foreground/40")}
-              aria-label={online ? "Online" : "Offline"}
-            />
-            <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
+          <span className="flex min-w-0 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
+            <EnvironmentDot isOnline={online} level={environment.loadLevel} />
+            <span className="truncate text-sm font-medium text-foreground max-sm:break-words max-sm:whitespace-normal">{environment.name}</span>
             <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={environment._id}>{environment._id.slice(-5)}</span>
             <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize" title={MODE_MEANING[environment.mode]}>{environment.mode}</Badge>
           </span>
-          <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+          <span className="mt-0.5 block truncate text-xs text-muted-foreground max-sm:break-words max-sm:whitespace-normal">
             {environment.hostname && environment.hostname !== environment.name && `${environment.hostname} · `}
             {label} · {projects}
             {environment.failedCount > 0 && <> · <span className="text-destructive">{environment.failedCount} failed</span></>}
@@ -124,7 +124,8 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
             </span>
           )}
         </div>
-        <DropdownMenu>
+        {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
+        <DropdownMenu modal={!isMobile}>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>
               <MoreHorizontal />
@@ -149,12 +150,13 @@ function EnvironmentsLoading() {
   return (
     <div className="space-y-2" aria-label="Loading environments">
       {[0, 1].map((value) => (
-        <div key={value} className="flex items-center gap-3 rounded-lg border border-border px-3 py-2.5">
+        <div key={value} className="flex min-w-0 items-center gap-3 rounded-lg border border-border px-3 py-2.5 max-sm:flex-wrap max-sm:gap-y-1">
           <Skeleton className="size-7 rounded-md" />
-          <div className="flex-1 space-y-1.5">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-64" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <Skeleton className="h-4 w-40 max-w-full" />
+            <Skeleton className="h-3 w-64 max-w-full" />
           </div>
+          <Skeleton className="h-7 w-24 max-sm:order-last max-sm:basis-full" />
           <Skeleton className="size-7 rounded-md" />
         </div>
       ))}

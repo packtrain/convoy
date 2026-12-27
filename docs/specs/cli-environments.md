@@ -125,6 +125,55 @@ image without replacing the retained CLI installation volume.
 
 Reference: [Docker security options](https://docs.docker.com/reference/cli/docker/container/run/#security-configuration).
 
+## Manual acceptance
+
+Moved from the public docs (OS-3375). It needs a Docker-capable host.
+
+Use disposable projects A and B and keep your existing VM unchanged.
+
+1. Start `dev`, register A/B and assign a managed key or authenticate each natively. Run real agent
+   tasks that write different marker files. Confirm both complete.
+2. Attach in two host terminals, one filtered to A and one to B. Detach A and
+   confirm B and both workers continue. Reattach and inspect run history/logs.
+3. Ask A to read B's workspace, private HOME and control socket. Reads must fail.
+   Confirm A can still edit its own files and perform browser automation.
+4. Add C while A/B are connected. Confirm it appears without a rebuild.
+5. Pause A, use playwright-cli in A's project shell, close the browser and shell, then reload A. B must continue.
+6. Stop/start the service, then stop/start the container. Confirm stable project
+   UIDs, marker files, native credentials and operational logs.
+7. Update to an exact available version, then rebuild. Confirm the same identity
+   and data. Try a nonexistent version; package staging must fail while the old
+   service keeps running. Automated tests cover failure after switching packages
+   and crash recovery; record a real failed-health recovery before certification.
+8. Run two `run --no-attach` commands concurrently. Confirm one container and
+   one service. Stop Docker and check the prerequisite diagnostic.
+
+Automated controller, bridge and recovery checks don't replace this run on a real
+host.
+
+For an unpublished build, pack the CLI and pass its absolute archive path:
+
+```bash
+convoy run --environment acceptance --package /path/to/useconvoy-cli-<version>.tgz --no-attach
+```
+
+To create the environment from the TUI instead, start it with
+`convoy tui --package /path/to/useconvoy-cli-<version>.tgz` (CLI 0.149.0) and use
+Add environment. Review shows the archive in place of `install from npm`.
+From CLI 0.160.0, Update CLI on an existing environment in that TUI installs the
+archive too.
+
+The archive is only used when building a new image. It does not replace an existing
+installation volume. Use a fresh environment name for an unpublished candidate.
+
+A container from before 0.76.1 can fail with `bwrap: Can't mount proc on
+/newroot/proc`. To test that fix from a source checkout:
+
+```bash
+pnpm pack
+convoy env rebuild --env test --interrupt --package "$PWD/useconvoy-cli-<version>.tgz"
+```
+
 ## Local package updates, 0.97.0
 
 `convoy env update --env test --package /path/to/cli.tgz --interrupt` updates

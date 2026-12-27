@@ -205,6 +205,8 @@ When the delegating user's preference for the project is auto
 
 - Zero CLI profiles, unresolvable profile/path, or a failed create → fall
   back to opening the composer dialog (create failures also toast).
+- The machine doesn't offer the agent's saved runtime → open the composer
+  dialog, which shows the runtime it would use instead (OS-3362).
 - Profiles exist but none online → create anyway; the thread queues as
   `pending`, consistent with manual sends.
 - Task already has unresolved agent work → the confirmation dialog still

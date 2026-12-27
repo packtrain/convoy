@@ -13,7 +13,8 @@ import { canonicalPath } from "../../lib/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
-import { memberKeySchema, type EnrollmentStatus } from "./validators.js";
+import { memberKeySchema, type EnrollmentStatus, type FailedWorker } from "./validators.js";
+import { startFailure } from "../project/formatters.js";
 import { addProject } from "../project/workflow.js";
 import type { ProjectAddResult } from "../project/validators.js";
 import { environmentMode, managedMounts } from "../environment/resolution.js";
@@ -21,16 +22,29 @@ import type { EnvironmentMode } from "../environment/validators.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { inspectProjectEnvironmentAsync } from "../project/launcher.js";
 import { executionIdentityOf, executionIdentitySchema, projectIdentity, sameExecutionIdentity } from "../project/validators.js";
-import { applyTeamBindings, dropTeamBindings } from "../../lib/config/credentials/resolution.js";
+import { applyTeamBindings, dropTeamBindings, teamDefaultRuntimes } from "../../lib/config/credentials/resolution.js";
+import { CredentialStore } from "../../lib/config/credentials/store.js";
+import type { ManagedRuntime } from "../../lib/config/credentials/validators.js";
 import { toUserFacingError } from "../../lib/convex-error.js";
+import type { Load, LoadReport } from "./load/index.js";
 
 const HEARTBEAT_MS = 30_000;
 type HeartbeatResult = FunctionReturnType<typeof api.cli.environments.heartbeatByKey>;
-export type HeartbeatSend = (url: string, apiKey: string, args: { instanceId: string; previousInstanceId?: string }) => Promise<HeartbeatResult>;
+export type HeartbeatSend = (url: string, apiKey: string, args: { instanceId: string; previousInstanceId?: string; load?: LoadReport }) => Promise<HeartbeatResult>;
 
 /** One mutation call per heartbeat (OS-2551); the HTTP client times out after 15 s. */
 const sendHeartbeat: HeartbeatSend = (url, apiKey, args) =>
   createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.heartbeatByKey, args);
+
+/** The machine's team default keys (`convoy keys use --team`), reported to a team environment's backend when they differ (OS-2690). */
+export type TeamKeys = { runtimes: () => ManagedRuntime[] | undefined; report: (url: string, apiKey: string, runtimes: ManagedRuntime[]) => Promise<unknown> };
+const machineTeamKeys: TeamKeys = {
+  // Undefined when the store can't be read: nothing is reported, rather than "no key".
+  runtimes: () => {
+    try { return teamDefaultRuntimes(new CredentialStore().read()); } catch { return undefined; }
+  },
+  report: (url, apiKey, runtimes) => createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.reportTeamKeysByKey, { runtimes }),
+};
 
 /** Backend URL → the service instance it last accepted; only the service writes it. */
 function readInstances(file: string): Record<string, string> {
@@ -51,9 +65,13 @@ export class EnrollmentMonitor {
   private timer?: ReturnType<typeof setInterval>;
   /** Called after each heartbeat round. */
   onBeat?: () => void;
+  /** Samples the machine once per round (docs/specs/cli-environment-load.md). */
+  sampleLoad?: () => Promise<Load | undefined>;
+  /** By key: backends that said they take load. An older one refuses the argument, and with it the heartbeat. */
+  private takesLoad = new Set<string>();
 
   constructor(private home = homedir(), private send: HeartbeatSend = sendHeartbeat,
-    private instancesFile = join(home, ".convoy", "service", "environment-instances.json")) {}
+    private instancesFile = join(home, ".convoy", "service", "environment-instances.json"), private teamKeys: TeamKeys = machineTeamKeys) {}
 
   /** Why the last read failed; heartbeats then send nothing. */
   private unreadable?: Error;
@@ -121,27 +139,53 @@ export class EnrollmentMonitor {
   }
 
   beat(): Promise<void> {
-    this.beating ??= Promise.all(this.read().filter(item => this.states.get(item.apiKey)?.state !== "deleted").map(item => this.beatOne(item)))
+    if (this.beating) return this.beating;
+    const enrollments = this.read().filter(item => this.states.get(item.apiKey)?.state !== "deleted");
+    // Sampled before any backend takes it too: CPU needs an earlier sample to compare with.
+    const load = enrollments.length ? this.sampleLoad?.() : undefined;
+    this.beating = Promise.all(enrollments.map(item => this.beatOne(item, load)))
       .then(() => {}).finally(() => { this.beating = undefined; this.onBeat?.(); });
     return this.beating;
   }
 
-  private async beatOne(enrollment: Enrollment) {
+  private async beatOne(enrollment: Enrollment, sampled?: Promise<Load | undefined>) {
     const previousInstanceId = readInstances(this.instancesFile)[enrollment.url];
+    const load = this.takesLoad.has(enrollment.apiKey) ? (await sampled)?.(enrollment.url) : undefined;
     let result;
     try {
-      result = await this.send(normalizeConvexUrl(enrollment.url), enrollment.apiKey, { instanceId: this.instanceId, ...(previousInstanceId ? { previousInstanceId } : {}) });
-    } catch { return; }
+      result = await this.send(normalizeConvexUrl(enrollment.url), enrollment.apiKey, { instanceId: this.instanceId, ...(previousInstanceId ? { previousInstanceId } : {}), ...(load ? { load } : {}) });
+    } catch { this.takesLoad.delete(enrollment.apiKey); return; }
     const name = enrollment.name;
     if (result.status === "ok") {
       this.states.set(enrollment.apiKey, { state: "online", name: result.name.slice(0, 100) });
       if (result.apiKeyId) this.keyIds.set(enrollment.apiKey, result.apiKeyId);
+      if (result.acceptsLoad) this.takesLoad.add(enrollment.apiKey);
       if (previousInstanceId !== this.instanceId) this.saveInstance(enrollment.url);
+      // An older backend sends no `teamKeyRuntimes`, and is never asked.
+      if (enrollment.scope === "team" && result.teamKeyRuntimes !== undefined) await this.reportKeys(enrollment, result.teamKeyRuntimes);
     } else if (result.status === "unauthorized") {
       this.states.set(enrollment.apiKey, { state: "deleted", name });
     } else if (result.status === "conflict") {
       const hostname = result.hostname?.slice(0, 100);
       this.states.set(enrollment.apiKey, { state: "conflict", name, ...(hostname ? { hostname } : {}) });
+    }
+  }
+
+  /** By backend: the last report failure logged, without its request ID, so a backend that keeps refusing logs once. */
+  private reportErrors = new Map<string, string>();
+
+  /** Sends the team default keys when the backend's copy differs; a failure retries at the next heartbeat. */
+  private async reportKeys(enrollment: Enrollment, reported: string[] | null) {
+    const runtimes = this.teamKeys.runtimes();
+    if (!runtimes || JSON.stringify(runtimes) === JSON.stringify(reported)) return;
+    const url = normalizeConvexUrl(enrollment.url);
+    try {
+      await this.teamKeys.report(url, enrollment.apiKey, runtimes);
+      this.reportErrors.delete(url);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const reason = message.replace(/\[Request ID: [^\]]*\]\s*/g, "");
+      if (this.reportErrors.get(url) !== reason) { this.reportErrors.set(url, reason); console.error(`Team keys not reported to ${url}: ${message}`); }
     }
   }
 
@@ -210,7 +254,8 @@ export type PendingSetup = FunctionReturnType<typeof api.cli.setupRequests.listP
 /** True once registered (the profile's register then deletes the request); false after a failure. */
 export type SetupRun = (url: string, apiKey: string, request: PendingSetup, scope: "user" | "team") => Promise<boolean>;
 export type SetupSubscribe = (url: string, apiKey: string, onUpdate: (requests: PendingSetup[]) => void, onError: (error: Error) => void) => () => void;
-type SetupReport = (url: string, apiKey: string, requestId: PendingSetup["_id"], error: string) => Promise<void>;
+/** `registered`: a team workspace that couldn't start keeps its worker key, so it is ready if it starts late. */
+type SetupReport = (url: string, apiKey: string, requestId: PendingSetup["_id"], error: string, registered?: boolean) => Promise<void>;
 
 const subscribePending: SetupSubscribe = (url, apiKey, onUpdate, onError) => {
   const client = createConvexClient({ url: normalizeConvexUrl(url), apiKey, quiet: true });
@@ -218,8 +263,8 @@ const subscribePending: SetupSubscribe = (url, apiKey, onUpdate, onError) => {
   return () => { unsubscribe(); void client.close(); };
 };
 
-const reportFailure: SetupReport = async (url, apiKey, requestId, error) => {
-  await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey }).mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error });
+const reportFailure: SetupReport = async (url, apiKey, requestId, error, registered) => {
+  await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey }).mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error, ...(registered && { registered }) });
 };
 
 type CloneToken = (url: string, apiKey: string, requestId: PendingSetup["_id"]) => Promise<string | null>;
@@ -399,11 +444,15 @@ type Subscription = { url: string; scope: "user" | "team"; latest: PendingSetup[
 export class SetupRequestWatcher {
   private subscriptions = new Map<string, Subscription>();
   private started = new Set<string>();
+  /** Set up here, but its worker has not registered with Convoy yet. */
+  private registered = new Map<PendingSetup["_id"], { apiKey: string; request: PendingSetup }>();
+  /** The service's workers that can't stay up. */
+  failedWorkers: () => FailedWorker[] = () => [];
   private warned = new Set<string>();
   private queue = Promise.resolve();
 
   constructor(private run: SetupRun = (url, apiKey, request, scope) => runSetupRequest(url, apiKey, request, { scope }), private subscribe: SetupSubscribe = subscribePending,
-    private log: (message: string) => void = message => console.error(message)) {}
+    private log: (message: string) => void = message => console.error(message), private report: SetupReport = reportFailure) {}
 
   /** Called after each heartbeat round: opens and closes subscriptions, and retries failures it could not report. */
   sync(enrollments: Pick<Enrollment, "url" | "apiKey" | "scope">[]) {
@@ -415,6 +464,27 @@ export class SetupRequestWatcher {
       const subscription = this.subscriptions.get(apiKey);
       if (subscription) this.enqueue(apiKey, subscription); else this.open(url, apiKey, scope ?? "user");
     }
+    void this.reportFailed();
+  }
+
+  /**
+   * Fails each set-up workspace whose worker gave up before it registered, so the web offers Retry. One it could not
+   * report is reported at the next sync. Spec: docs/specs/cli-user-environments.md#a-worker-that-cant-start
+   */
+  async reportFailed() {
+    const failed = this.failedWorkers();
+    await Promise.all([...this.registered].map(async ([id, setup]) => {
+      const { apiKey, request } = setup;
+      const subscription = this.subscriptions.get(apiKey);
+      const worker = failed.find(({ entry: { config } }) => config.projectId === request.projectId && subscription !== undefined &&
+        normalizeConvexUrl(config.convexUrl) === normalizeConvexUrl(subscription.url) && sameExecutionIdentity(config.executionIdentity, request.executionIdentity));
+      if (!worker || !subscription?.latest.some(item => item._id === id)) return;
+      this.registered.delete(id);
+      const team = subscription.scope === "team";
+      const error = startFailure(worker.reason, team ? "team" : request.source === "managed" ? "managed" : "user", worker.entry.key);
+      try { await this.report(subscription.url, apiKey, id, error, team); this.started.delete(id); }
+      catch { this.registered.set(id, setup); }
+    }));
   }
 
   private open(url: string, apiKey: string, scope: "user" | "team") {
@@ -422,6 +492,10 @@ export class SetupRequestWatcher {
     this.subscriptions.set(apiKey, subscription);
     subscription.close = this.subscribe(url, apiKey, requests => {
       subscription.latest = requests;
+      // Ready, canceled or failed: a Retry brings it back as a new run.
+      for (const [id, setup] of this.registered) {
+        if (setup.apiKey === apiKey && !requests.some(item => item._id === id)) { this.registered.delete(id); this.started.delete(id); }
+      }
       this.enqueue(apiKey, subscription);
     }, error => {
       // An older backend has no setup requests; try again at the next sync.
@@ -437,7 +511,11 @@ export class SetupRequestWatcher {
       this.queue = this.queue.then(() => {
         const current = this.subscriptions.get(apiKey) === subscription && subscription.latest.some(item => item._id === request._id);
         return current ? this.run(subscription.url, apiKey, request, subscription.scope) : false;
-      }).then(registered => { if (!registered) this.started.delete(request._id); }, () => { this.started.delete(request._id); });
+      }).then(registered => {
+        if (!registered || !subscription.latest.some(item => item._id === request._id)) { this.started.delete(request._id); return; }
+        this.registered.set(request._id, { apiKey, request });
+        void this.reportFailed();
+      }, () => { this.started.delete(request._id); });
     }
   }
 

@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import MagicMock
 
 spec = importlib.util.spec_from_file_location("install", Path(__file__).with_name("install.py"))
 install = importlib.util.module_from_spec(spec)
@@ -12,13 +13,25 @@ spec.loader.exec_module(install)
 
 class DiagnoseTests(unittest.TestCase):
     def test_failed_boundary_check_is_reported_without_failing_installation(self):
-        def denied(config):
+        def denied(config, scoped):
             raise ValueError("Sandbox check failed: bwrap: setting up uid map: Permission denied.")
         output = io.StringIO()
         with redirect_stdout(output):
-            install.diagnose(SimpleNamespace(check_boundary=denied, detect_runtimes=lambda config: ["codex"]), {})
+            install.diagnose(SimpleNamespace(check_boundary=denied, detect_runtimes=lambda config: ["codex"], cap_memory=lambda: None), {})
         self.assertIn("uid map: Permission denied. Projects will not start until this passes", output.getvalue())
         self.assertIn("Detected runtimes: codex.", output.getvalue())
+        self.assertIn("No agent memory cap: it needs systemd and cgroup v2, and systemctl to accept it.", output.getvalue())
+
+    def test_the_cap_is_set_once_and_the_probe_matches_what_is_printed(self):
+        for cap, line in [(12 << 30, "Agent memory cap: 12.0 GiB for all projects together."), (None, "No agent memory cap")]:
+            launcher, output = MagicMock(GIB=1 << 30), io.StringIO()
+            launcher.cap_memory.return_value = cap
+            launcher.detect_runtimes.return_value = ["codex"]
+            with redirect_stdout(output):
+                install.diagnose(launcher, {})
+            self.assertIn(line, output.getvalue())
+            launcher.cap_memory.assert_called_once_with()
+            launcher.check_boundary.assert_called_once_with({}, bool(cap))
 
 
 class NodeTests(unittest.TestCase):

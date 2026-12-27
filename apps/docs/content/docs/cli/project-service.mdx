@@ -1,5 +1,6 @@
 ---
 title: Persistent project service
+sidebarTitle: Project service
 description: Run registered projects in the background and inspect their status and operational logs.
 ---
 
@@ -12,7 +13,9 @@ closes. An environment runs its projects in one of two modes:
   [Shared environments](#shared-environments).
 - **Isolated** (opt-in): each project gets its own Linux account, sandbox and
   private HOME. Needs the administrator setup from
-  [Isolated projects on Linux](/docs/cli/isolated-projects).
+  [Isolated projects on Linux](/docs/cli/isolated-projects). A machine your whole
+  organization shares, a [team environment](/docs/cli/team-environments), is
+  always isolated.
 
 A machine with the isolated launcher installed is isolated; any other machine is
 shared. On Linux, the first `project add` or `service start` asks which mode to
@@ -20,10 +23,10 @@ use (Shared is the default; `--mode` answers without a prompt). macOS is always
 shared. Exit any `convoy project shell` sessions and stop foreground `convoy
 connect` processes first. Each project permits one execution owner.
 
-The rest of this page shows an isolated Linux VM, run as the control account used
-during installation (for the test VM, `ubuntu`). You need CLI 0.74.1 and matching
-backend code. To create and control a container from your Mac, use
-[Managed local environments](/docs/cli/managed-environments).
+The rest of this page shows an isolated Linux VM, run as the control account
+used during installation. You need CLI 0.74.1 or later. To create and control a
+container from your Mac, use [Managed local
+environments](/docs/cli/managed-environments).
 
 ## Shared environments
 
@@ -343,7 +346,7 @@ active-run count. Even zero observed runs requires interruption permission becau
 new work can arrive. A and B continue. An independently opened project shell or
 foreground connection must be stopped in its own terminal.
 
-To change how many runs C handles at once (1 to 50; `default` restores five):
+To change how many runs C handles at once (1 to 50; `default` restores 10):
 
 ```bash
 convoy project set c --concurrency 8
@@ -375,20 +378,18 @@ and `service status` before retrying; the operation may already have completed.
 
 ## Upgrade the service
 
-Stop before updating the installed CLI. On the existing test VM, install the
-new package into the same root-owned prefix used during setup:
+On a Linux VM in isolated mode, stop the service and install the new CLI in the
+same root-owned folder you used during setup:
 
 ```bash
 convoy service stop
-sudo npm install --prefix /opt/convoy ./useconvoy-cli-0.74.1.tgz
+sudo npm install --prefix /opt/convoy @useconvoy/cli@latest
 convoy --version
 ```
 
-Use the candidate archive when testing an unpublished change. If upgrading from
-a launcher older than 0.67.2, refresh it using your saved installation paths below.
-For an existing 0.73.3 installation, this phase needs no launcher refresh.
-For older installations, use the installer below to keep the launcher current.
-Then start the service:
+Then update the launcher, which a CLI update doesn't replace, and start the
+service. This runs the installer again with the settings you saved the first
+time:
 
 ```bash
 sudo python3 -I - <<'PYTHON'
@@ -410,17 +411,16 @@ PYTHON
 convoy service start -b
 ```
 
-The installer preserves the existing runtime acceptance settings when these paths
-are unchanged. No browser download is required. Rebuilt project images include
-the updated launcher.
+A rebuilt container image already includes the updated launcher.
 
 ## Failures and recovery
 
 - **Already running:** use `convoy service status`. Duplicate starts are rejected.
 - **Failed profile:** check `convoy project list`, stop the service, then run
-  `convoy connect --profile a` for the connection diagnostic. Check that runtime
-  acceptance is enabled and the project-scoped API key remains valid. An open
-  project shell or direct connection also holds the project's execution lease.
+  `convoy connect --profile a` for the connection diagnostic. Check that an
+  agent is installed for the whole system and that the project's API key is
+  still valid; `convoy project check a` tests both. An open project shell or
+  direct connection also holds the project's execution lease.
 - **Kicked connection:** the service reports blocked after exit code 3 and does
   not automatically take the connection back from another owner.
 - **Crash:** exit code 1 retries three times after 1, 2 and 4 seconds, then stays
@@ -442,21 +442,10 @@ identities and profile keys of at most 80 characters.
 
 ## Verify the environment
 
-Before relying on a new VM or rebuilt image, test the full workflow above with
-real agents. Confirm A and B can each edit their own files, cannot read each
-other's private state, and stop after `service stop`. Check that a direct
-connection cannot run concurrently with the service for the same project.
-Process-fixture tests verify service mechanics; they do not certify a particular
-VM's runtime or filesystem isolation.
-
-
-For live-registration acceptance, keep real tasks running in A/B while adding C.
-Confirm C appears, becomes online after its runtime setup, and can complete a task.
-Verify removal without --interrupt refuses, then remove C with --interrupt and
-check A/B stayed connected and C's files remain. Repeat an identical add, repair an
-invalid config, test targeted reload and verify offline registration after stopping
-the service. Run these checks on the VM and the rebuilt distributed image.
-
+Before you rely on a new VM or a rebuilt image, run a real task in A and B. Each
+agent must be able to edit its own files and must not be able to read the other
+project's. [Check the project boundary](/docs/cli/isolated-projects#check-the-project-boundary)
+has the steps.
 
 ## Attach from multiple terminals
 
@@ -536,30 +525,6 @@ Docker and SSH clients ([remote targets](/docs/cli/remote-targets)). Stdout
 carries bounded versioned NDJSON only. It requires the same control-account access as other management commands; no TCP control port
 or agent MCP management tool is exposed.
 
-## Two-terminal A/B acceptance
-
-After updating the backend and installing the candidate CLI on your VM:
-
-1. Start the service and confirm A/B are online. Open two control-account terminals
-   and attach one to A and the other to B.
-2. Send a real task to each project from the web app. In another terminal, run
-   `service runs list` for each profile. Inspect a thread and paginate its history.
-3. Follow A's selected message in one terminal and B's in the other. Confirm each
-   prints the correct run's text/tool events. Press Ctrl+C in A's viewer. B and both
-   workers must continue. Resume A with the last JSON `order`.
-4. Cancel one active run using its history `runId`. B must continue. Reusing the
-   old run ID after another run starts must not stop the newer run.
-5. Keep an attach viewer open while pausing/reloading a profile from another
-   terminal. Both viewers should observe the changed health. Stop/restart the
-   service and confirm attach resnapshots; agents stop on service shutdown.
-6. From `convoy project shell a`, try connecting to the control account's socket
-   path with a Unix-socket client. Access must fail. The socket remains mode 0600
-   under the control account's private directory, and has no TCP equivalent.
-
-Run the same exercise in the rebuilt multi-project devcontainer. Automated tests
-use real CLI subprocesses and a test backend. They do not replace this real-agent
-VM/container acceptance.
-
 ### Viewer failures and polling
 
 Plain output shows tables, run details and text/tool events. Use `--json` for
@@ -583,8 +548,7 @@ blindly repeat a mutation after a lost reply; inspect state and its outcome firs
 
 The [managed environment workflow](/docs/cli/managed-environments) provisions a
 local container with `convoy run --environment dev`. Add `--environment dev` to
-attachment, project and service commands to target it. Existing direct VM commands
-keep their current behavior.
+attachment, project and service commands to target it.
 
 ## Interactive service browser
 

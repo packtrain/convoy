@@ -222,7 +222,7 @@ in support logs.
 
 CLI 0.71.1 adds centrally managed OpenAI API keys for the
 [Linux project environment](/docs/cli/isolated-projects). Run these commands as
-its control user, such as `ubuntu` on your VM, outside project shells.
+the account that installed the launcher, outside project shells.
 These keys use OpenAI API billing. They do not share a ChatGPT subscription.
 
 Store a key once with a masked prompt, then assign it to registered projects:
@@ -238,8 +238,9 @@ For automation, replace the prompt with `--from-env OPENAI_API_KEY` or `--stdin`
 The variable name is your choice. Do not pass the secret as a command argument.
 New managed entries require an unused name; use `rotate` to replace a key.
 
-If A/B already run under the service, the assignments remain pending until you
-apply them. Each reload can interrupt all active runtimes in that project:
+If the projects already run under the service, the assignments remain pending
+until you apply them. Each reload can interrupt all active runtimes in that
+project:
 
 ```bash
 convoy service reload --profile a --interrupt
@@ -287,6 +288,24 @@ Claude Code then runs on that provider's Claude models, with the same model
 list as an ordinary profile. Codex and Claude Code keep separate assignments.
 `convoy keys unassign --runtime claude-code` turns Claude Code off for the
 project; add `--native-login` to use the project's own Claude sign-in again.
+
+### One key for a team environment
+
+On a [team environment](/docs/cli/team-environments), set a default that every
+workspace uses, in every project:
+
+```bash
+convoy keys use team-anthropic --team
+convoy keys use team-openai --team --runtime codex
+convoy keys unassign --team --runtime codex
+```
+
+Without `--runtime`, the default is for Claude Code. It also works for `codex`,
+`cursor` and `antigravity`, not for OpenCode. A key assigned to one workspace
+with `--profile` wins over the default. A workspace with neither refuses to run,
+because a team environment never uses a member's sign-in. `keys status` doesn't
+list the default; **Organization settings → Environments** shows which agents
+have one. See [Set the team key](/docs/cli/team-environments#set-the-team-key).
 
 ### Instance-role entries on EC2
 
@@ -546,71 +565,14 @@ Legacy Claude entries remain in `config.toml`. There is no automatic migration.
 Older CLI/service versions cannot enforce managed bindings. Stop the service and upgrade the CLI **and privileged
 launcher** before opting in. Do not mix old execution binaries with new bindings.
 
-For the existing Ubuntu VM, install the candidate archive and refresh the launcher
-as follows. The archive must first be copied into the VM; do not run these inside
-a project shell.
+On a Linux VM, follow
+[Upgrade the service](/docs/cli/project-service#upgrade-the-service), which also
+updates the launcher. In a managed Docker environment, run
+`convoy environment update --env <name> --version <version> --interrupt`.
 
-```bash
-convoy service stop
-sudo npm install --prefix /opt/convoy ~/useconvoy-cli-0.71.1.tgz
-sudo npm install -g @openai/codex@0.156.1
-sudo python3 -I \
-  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
-  --control-user ubuntu \
-  --workspace /srv/convoy-workspaces \
-  --package-root /opt/convoy/node_modules/@useconvoy/cli \
-  --node "$(command -v node)"
-convoy --version
-codex --version
-convoy service start --background
-```
-
-Use your actual control account/workspace if different. Rebuild the distributed
-project devcontainer to get the new launcher and pinned Codex. Preserve its control
-and project-state volumes. A template pin can fetch 0.71.1 only after publication;
-for candidate testing in an existing project-isolation container, install the archive
-and update the template copies too. Otherwise its old post-start installer could
-restore the old launcher on the next restart:
-
-```bash
-convoy service stop
-sudo npm install --prefix /opt/convoy /path/to/useconvoy-cli-0.71.1.tgz
-sudo npm install -g @openai/codex@0.156.1
-sudo install -m 0644 \
-  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
-  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/launcher.py \
-  /usr/local/share/convoy-projects/
-sudo python3 -I /usr/local/share/convoy-projects/install.py \
-  --control-user node --workspace /workspace \
-  --package-root /opt/convoy/node_modules/@useconvoy/cli \
-  --node "$(command -v node)"
-convoy service start --background
-```
-
-Use the existing configured workspace and administrator-owned Node path if they
-differ. This applies to a configured project-isolation container, not an ordinary
-unconfigured development container.
-
-### Acceptance on your A/B VM
-
-1. Assign a shared test key to A/B and complete a small Codex task in each through
-   Convoy. API billing applies to these tasks.
-2. Assign a separate A-only key. Confirm B cannot read the central store or A's
-   private files. Sharing the same key in both projects cannot prove that check.
-3. Rotate during work. Confirm status shows pending, reload A, and confirm B's
-   connection continues. Apply B afterward and test an explicit rollback.
-4. Test a rejected key, disable/unassign and explicit native restoration. Confirm
-   there is no silent switch to subscription billing after failure.
-5. Restart the service and repeat in the devcontainer. Check histories/worktrees
-   and existing private native auth files remain intact.
-
-Local protocol/fixture tests do not certify these real-provider or OS-boundary
-checks. Never paste keys or credential-store contents into task comments.
-
-
-Managed Codex runs display completed messages rather than partial text deltas,
-so a key split across streamed fragments cannot enter logs or uploaded chunks.
-Custom OpenAI proxy endpoints are not supported for managed keys.
+Convoy removes a managed key from Codex's streamed text and logs, even when the
+key is split across two pieces of text. Custom OpenAI proxy endpoints are not
+supported for managed keys.
 
 Rollback does not re-enable a disabled entry. Rotate to a replacement key to
 enable it again. Native-login restoration permits normal Codex runner selection,

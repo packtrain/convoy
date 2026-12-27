@@ -23,12 +23,12 @@ import { getDebugLevel } from "../runtimes/debug.js";
 import { getChunkStreamPolicy, isInlineImageAttachment, normalizeCliRuntimeModel, prepareRunExecution, signalsVcsStateChange } from "../runtimes/registry.js";
 import { createChunkFlushBuffer, type ChunkFlushBuffer } from "./chunk-flush-buffer.js";
 import { createThreadAttachmentCache } from "./thread-attachment-cache.js";
-import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths, getCurrentBranch, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
+import { captureRunBaseline, captureRunChanges, commitAuthorEnv, createWorktree, gitIdentityEnv, setGitIdentityEnv, folderRepoPaths, getCurrentBranch, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
 import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
 import { emitConnectEvent, memoryMessage, type MemoryPressure } from "../../lib/connect-events.js";
-import { killThreadProcesses } from "../sdk/runtime/process-group.js";
+import { killThreadProcesses, oomKills } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
 import { ENV_THREAD_CONTEXT } from "../../lib/constants.js";
@@ -44,6 +44,7 @@ class ClaimLeaseLostError extends Error {
 const CLAIM_HEARTBEAT_MS = 30_000;
 const ATTACHMENT_CACHE_GC_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const CLI_SHUTDOWN_REASON = "CLI stopped during response generation";
+const OUT_OF_MEMORY = "Out of memory. This machine had no memory left for agents, so the system ended this run. Retry it, or run fewer tasks at once.";
 
 /** A single pending chat from the listPendingThreads query */
 export type PendingChat = FunctionReturnType<typeof api.cli.threads.lists.listPendingThreads>[number];
@@ -237,6 +238,8 @@ export function createMessageHandler(
       ? configuredMaxConcurrentChats
       : DEFAULT_MAX_CONCURRENT_CHATS;
   const newScriptRunner = options.createScriptRunner ?? createScriptRunner;
+  // A team worker's own git identity, back in force when the deployment names no bot (cli-team-environments.md#commits-in-a-space).
+  const workerGitIdentity = options.team ? gitIdentityEnv() : undefined;
   const memoryPressureLevel = options.memoryPressureLevel ?? macMemoryPressureLevel;
   let pressureRetry: NodeJS.Timeout | undefined;
   let pressure: MemoryPressure = null;
@@ -538,6 +541,8 @@ export function createMessageHandler(
         }
 
         emitConnectEvent({ event: "thread", phase: "streaming", threadId: chat._id as string, runId: started.runId });
+        // One bot per deployment: every run of this team worker, and its own commits, author as it.
+        if (workerGitIdentity) setGitIdentityEnv(started.commitAuthor ? commitAuthorEnv(started.commitAuthor) : workerGitIdentity);
         let runExecution = isPlainRun && !options.team
           ? withRunAttachmentInstructions(runtimeExecution, {
               threadId: chat._id as string,
@@ -559,6 +564,7 @@ export function createMessageHandler(
         let claimHeartbeatTimer: NodeJS.Timeout | null = null;
         let unsubscribeClaim: (() => void) | null = null;
         let flushBuffer: ChunkFlushBuffer | null = null;
+        const oomKillsBefore = oomKills();
         // A stopped run's last upload, which teardown does not wait for (OS-3224).
         let stoppedUpload: Promise<void> | undefined;
         let unsubscribeSteer: (() => void) | null = null;
@@ -715,7 +721,8 @@ export function createMessageHandler(
               setup: setup?.status === "approved" ? setup : undefined,
               signal: runAbort.signal,
               threadId: chat._id as string,
-              threadContext: started.threadContext,
+              // The script's own context, whose git only reads; an older backend's tokens never push anyway (OS-2688).
+              threadContext: setup?.status === "approved" ? (setup.threadContext ?? started.threadContext) : started.threadContext,
               cliType: chat.cliType,
               runner: setupRunner,
               emit: (chunk) => {
@@ -1159,12 +1166,15 @@ export function createMessageHandler(
           await flushBuffer?.drain().catch(() => undefined);
           flushBuffer?.stop();
           const providerMessage = error instanceof Error ? error.message : String(error);
+          // Every runner names the signal that ended its runtime in its first clause, before any stderr. Spec: docs/specs/cli-project-isolation.md#memory-cap-cli-02660-os-2679
+          const outOfMemory = /^[^.:]*signal SIGKILL/.test(providerMessage) && oomKills() > oomKillsBefore;
+          const reason = outOfMemory ? OUT_OF_MEMORY : providerMessage;
+          const diagnostics = (error instanceof RunnerExecutionError ? error.diagnostics : undefined) ?? (outOfMemory ? providerMessage : undefined);
           const uploadFailure = flushBuffer?.failure;
           const errorMessage = uploadFailure && uploadFailure !== error
-            ? `${providerMessage} (the reply's last output was not saved: ${uploadFailure.message})`
-            : providerMessage;
+            ? `${reason} (the reply's last output was not saved: ${uploadFailure.message})`
+            : reason;
 
-          const diagnostics = error instanceof RunnerExecutionError ? error.diagnostics : undefined;
           console.error(chalk.red(`[Failed] chat ${shortId}: ${errorMessage}${diagnostics ? ` (${diagnostics})` : ""}`));
           emitConnectEvent({ event: "thread", phase: "failed", threadId: chat._id as string, error: errorMessage });
           abortRun();

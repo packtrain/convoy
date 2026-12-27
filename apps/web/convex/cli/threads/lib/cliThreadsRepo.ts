@@ -299,6 +299,11 @@ export async function listThreadsByAttachedArtifact(
     .take(TASK_THREADS_MAX);
 }
 
+/** Every thread of a profile, a page at a time. */
+export async function paginateThreadsByProfile(ctx: Ctx, profileId: Id<"cliProfiles">, opts: { cursor: string | null; numItems: number }): Promise<PaginationResult<Doc<"cliThreads">>> {
+  return ctx.db.query("cliThreads").withIndex("by_profileId_and_pathId_and_isDeleted", (q) => q.eq("profileId", profileId)).paginate(opts);
+}
+
 /**
  * The CLI worker's claim queue: threads with pending user messages, oldest
  * first. Held threads wait for the user's next send (OS-1374); containers must

@@ -36,7 +36,7 @@ describe("getOrganizationSettingsNavItems", () => {
     }
   });
 
-  test("shows Environments only with the Team environments setting", () => {
+  test("shows Environments only with the Team environments setting (OS-3382)", () => {
     const hidden = getOrganizationSettingsNavItems("acme", "general", DEV_SETTINGS_ALL_DISABLED);
     expect(hidden.map((item) => item.id)).not.toContain("environments");
 

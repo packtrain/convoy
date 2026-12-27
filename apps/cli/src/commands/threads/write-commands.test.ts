@@ -4,7 +4,10 @@ import chalk from "chalk";
 import type { Command } from "commander";
 import { getFunctionName, type FunctionReference } from "convex/server";
 
-const { inspectWorktreeMoveTargetMock, oraMock, readFileMock, runOneShotCommandMock, statMock } = vi.hoisted(() => ({
+const { getCurrentBranchMock, getGitRemoteUrlMock, countUnpushedCommitsMock, inspectWorktreeMoveTargetMock, oraMock, readFileMock, runOneShotCommandMock, statMock } = vi.hoisted(() => ({
+  getCurrentBranchMock: vi.fn(),
+  getGitRemoteUrlMock: vi.fn(),
+  countUnpushedCommitsMock: vi.fn(),
   inspectWorktreeMoveTargetMock: vi.fn(),
   oraMock: vi.fn(),
   readFileMock: vi.fn(),
@@ -20,6 +23,13 @@ vi.mock("node:fs/promises", () => ({
 vi.mock("ora", () => ({ default: oraMock }));
 
 vi.mock("../../lib/git/worktrees.js", () => ({ inspectWorktreeMoveTarget: inspectWorktreeMoveTargetMock }));
+
+vi.mock("../../lib/git/index.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../lib/git/index.js")>()),
+  getCurrentBranch: getCurrentBranchMock,
+  getGitRemoteUrl: getGitRemoteUrlMock,
+  countUnpushedCommits: countUnpushedCommitsMock,
+}));
 
 vi.mock("../../lib/one-shot-command.js", () => ({
   runOneShotCommand: runOneShotCommandMock,
@@ -48,6 +58,7 @@ import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
 import { unsubscribeThreadCommand } from "./unsubscribe.js";
 import { rerunChecksCommand } from "./rerun-checks.js";
+import { createPullRequestCommand } from "./create-pr.js";
 import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
 import { listThreadChecksCommand } from "./checks.js";
 import { submitGuideCommand } from "./submit-guide.js";
@@ -978,6 +989,92 @@ describe("threads write commands", () => {
       action.mockResolvedValueOnce({ ...result, rerun: [], capped: [], notRerun: [], watched: false });
       await invoke(rerunChecksCommand, ["thr_1"]);
       expect(console.log).toHaveBeenCalledWith("No GitHub Actions run failed on contoso/convoy#482 (1a2b3c4). Checks from other CI systems can't be re-run from Convoy.");
+    });
+  });
+
+  describe("threads create-pr (OS-2689)", () => {
+    const result = {
+      pullRequest: "contoso/convoy#483",
+      number: 483,
+      url: "https://app.convoy.build/o/contoso/WEB/pull-requests?repo=r&pr=483",
+      githubUrl: "https://github.com/contoso/convoy/pull/483",
+      base: "main",
+      draft: false,
+      attached: true,
+      watchable: true,
+    };
+    const createPr = (options: Record<string, string | boolean>) => {
+      resetCommandOptions(createPullRequestCommand);
+      for (const [name, value] of Object.entries(options)) createPullRequestCommand.setOptionValue(name, value);
+      return invoke(createPullRequestCommand, ["thr_1"]);
+    };
+
+    it("reads the branch and origin, warns about unpushed commits, opens the PR with the description file, and prints its Convoy link", async () => {
+      getCurrentBranchMock.mockResolvedValueOnce("fix/billing");
+      // Fetching over SSH and pushing over HTTPS to the same repository is fine (CR round 3 #1).
+      getGitRemoteUrlMock.mockResolvedValueOnce("git@github.com:contoso/convoy.git").mockResolvedValueOnce("https://github.com/Contoso/convoy");
+      // Two commits still local (CR round 1 #13); the head stays the branch's own name, whatever it tracks (round 2 #1).
+      countUnpushedCommitsMock.mockResolvedValueOnce(2);
+      readFileMock.mockResolvedValueOnce("Closes #12");
+      action.mockResolvedValueOnce(result);
+      const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await createPr({ title: "Fix billing", bodyFile: "body.md", base: "release" });
+      expect(readFileMock).toHaveBeenCalledWith("body.md", "utf8");
+      expect(action).toHaveBeenCalledWith(api.integrations.github.pullRequestCreation.create, {
+        threadId: "thr_1", owner: "contoso", name: "convoy", head: "fix/billing", title: "Fix billing", body: "Closes #12", base: "release",
+      });
+      expect(error).toHaveBeenCalledWith(chalk.yellow("Warning: 2 local commits aren't pushed, so the pull request won't have them until you push."));
+      expect(countUnpushedCommitsMock).toHaveBeenCalledWith(process.cwd(), "fix/billing");
+      expect(getGitRemoteUrlMock).toHaveBeenCalledWith(process.cwd(), { push: true });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Opened contoso/convoy#483: fix/billing into main");
+      expect(console.log).toHaveBeenCalledWith(`  Link it in messages as [Fix billing](${result.url} "state=open")`);
+      // The watch takes the attached PR without the Convoy link, which it can't read (CR round 2 #3).
+      expect(console.log).toHaveBeenCalledWith("  Watch it with: convoy threads watch-pr thr_1");
+    });
+
+    it("says when the PR isn't attached, and offers no watch the thread would refuse", async () => {
+      const opened = async (outcome: { attached: boolean; watchable: boolean }) => {
+        getCurrentBranchMock.mockResolvedValueOnce("topic");
+        getGitRemoteUrlMock.mockResolvedValueOnce("https://github.com/contoso/convoy").mockResolvedValueOnce(null);
+        countUnpushedCommitsMock.mockResolvedValueOnce(null);
+        action.mockResolvedValueOnce({ ...result, ...outcome });
+        vi.mocked(console.log).mockClear();
+        await createPr({ title: "x" });
+      };
+      // No push URL of its own: origin pushes where it fetches.
+      await opened({ attached: false, watchable: false });
+      expect(console.log).toHaveBeenCalledWith(`  It isn't attached to the thread: the thread has another pull request, or the attach failed. ${chalk.dim(result.githubUrl)}`);
+      // A workflow lane or a Done thread (CR round 3 #4).
+      await opened({ attached: true, watchable: false });
+      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).not.toMatch(/watch-pr|isn't attached/);
+    });
+
+    it("refuses a detached HEAD and an origin off github.com before calling Convoy, naming only the host", async () => {
+      getCurrentBranchMock.mockResolvedValueOnce(null);
+      await expect(createPr({ title: "x" })).rejects.toThrow("Check out the branch");
+      getCurrentBranchMock.mockResolvedValueOnce("topic");
+      // The remote's token never reaches the transcript (CR round 1 #5).
+      getGitRemoteUrlMock.mockResolvedValueOnce("https://me:s3cret@gitlab.com/contoso/convoy.git?private_token=abc").mockResolvedValueOnce(null);
+      const refused = createPr({ title: "x" });
+      await expect(refused).rejects.toThrow("origin must be a github.com repository; this checkout's is on gitlab.com.");
+      await expect(refused).rejects.not.toThrow(/s3cret|abc/);
+      // `git push` would send the branch elsewhere than the PR's repository (CR round 3 #1).
+      for (const pushUrl of ["git@github.com:maya/convoy.git", "https://me:s3cret@gitlab.com/contoso/convoy.git"]) {
+        getCurrentBranchMock.mockResolvedValueOnce("topic");
+        getGitRemoteUrlMock.mockResolvedValueOnce("https://github.com/contoso/convoy").mockResolvedValueOnce(pushUrl);
+        const elsewhere = createPr({ title: "x" });
+        await expect(elsewhere).rejects.toThrow("origin pushes to another repository than contoso/convoy, where the pull request opens. Point its push URL there: git remote set-url --push origin <url>");
+        await expect(elsewhere).rejects.not.toThrow(/s3cret|maya/);
+      }
+      expect(action).not.toHaveBeenCalled();
+    });
+
+    it("refuses --body with --body-file", async () => {
+      resetCommandOptions(createPullRequestCommand);
+      createPullRequestCommand.exitOverride();
+      vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+      await expect(createPullRequestCommand.parseAsync(["thr_1", "--title", "x", "--body", "a", "--body-file", "b"], { from: "user" })).rejects.toThrow(/cannot be used with option '--body/);
+      expect(action).not.toHaveBeenCalled();
     });
   });
 

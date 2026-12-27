@@ -11,6 +11,7 @@ import {
   isCliType,
   isSupportedCliEffort,
   isSupportedCliModel,
+  offersCli,
 } from "@/lib/cli-runtime-ui/registry";
 import {
   DEFAULT_FALLBACK_CLI_TYPE,
@@ -233,8 +234,11 @@ export function resolveNewThreadDraftState({
   const pathId = hasPreselection ? preselection.pathId : hasDraftSelection ? draftPathId : fallbackPathId;
   const selectedProfile = profiles.find((profile) => profile._id === profileId);
 
+  // A runtime the machine doesn't offer goes with its model, effort and mode; the stored draft keeps them for one that does.
+  const selection = draft?.cliType && !offersCli(selectedProfile?.availableClis, draft.cliType) ? undefined : draft;
+
   const cliType = resolveCliType({
-    draftCliType: draft?.cliType,
+    draftCliType: selection?.cliType,
     rememberedCliType,
     canUseRememberedCliType:
       rememberedCliType !== undefined &&
@@ -247,11 +251,11 @@ export function resolveNewThreadDraftState({
   const rememberedCliEffort = rememberedCliEfforts[cliType];
   const canUseRememberedCliModel = selectedProfile !== undefined && getAvailableCli(selectedProfile.availableClis, cliType) !== undefined;
 
-  const mode = hasModeForCli(cliType, draft?.mode) ? draft?.mode : getDefaultMode(cliType);
+  const mode = hasModeForCli(cliType, selection?.mode) ? selection?.mode : getDefaultMode(cliType);
   const cliModel = resolveCliModel({
     cliType,
     availableClis: selectedProfile?.availableClis,
-    draftCliModel: draft?.cliModel,
+    draftCliModel: selection?.cliModel,
     rememberedCliModel,
     canUseRememberedCliModel,
   });
@@ -259,7 +263,7 @@ export function resolveNewThreadDraftState({
     cliType,
     cliModel,
     availableClis: selectedProfile?.availableClis,
-    draftCliEffort: draft?.cliEffort,
+    draftCliEffort: selection?.cliEffort,
     rememberedCliEffort,
     canUseRememberedCliEffort: canUseRememberedCliModel,
   });

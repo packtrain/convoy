@@ -1,5 +1,6 @@
 ---
 title: Managed local environments
+sidebarTitle: Managed environments
 description: Start a shared or isolated project environment and manage its service from your host terminal.
 ---
 
@@ -7,9 +8,8 @@ Run these commands on your Mac or Linux host with Docker Desktop or a Linux
 Docker Engine running. Install Convoy on the host. You do not need to enter a
 container or install the CLI there yourself.
 
-This workflow creates a new managed environment. It does not adopt your existing
-Multipass VM or an existing VS Code devcontainer. Those keep their current direct
-CLI workflow. To reach a service on another machine, see
+This creates a new environment. It doesn't take over a VM or a VS Code dev
+container you already have. To reach a service on another machine, see
 [remote targets](/docs/cli/remote-targets).
 
 Use `convoy env` as a shortcut for `convoy environment`, and `--env` anywhere
@@ -48,12 +48,19 @@ that flag. Existing environments keep their mode.
   git and each runtime once. Projects can read each other's files. A shared
   environment can mount host folders.
 - **Isolated**: a separate Linux account, sandbox and home per project. Log in
-  per project. Use it when projects must not see each other.
+  per project. Use it when projects must not see each other. We haven't tested
+  isolated mode in Docker as fully as on a Linux machine, so
+  [check that projects are separate](#check-that-projects-are-separate) first.
 
 ```bash
 convoy run --env dev --mount ~/code --no-attach      # shared, with ~/code mounted
 convoy run --env locked --mode isolated --no-attach  # isolated
 ```
+
+An isolated environment can also be a
+[team environment](/docs/cli/team-environments#use-docker-instead) for your whole
+organization. Create it with `--deployment` or `--domains`, because enrolling
+doesn't open the firewall for your backend.
 
 The mode is fixed when the environment is created. To change it, delete the
 environment and create a new one. In `convoy tui`, Add environment shows the
@@ -271,7 +278,7 @@ convoy environment stop --environment dev
 convoy run --environment dev
 
 # Update only the inner CLI to an exact published version.
-convoy environment update --environment dev --version 0.76.1 --interrupt
+convoy environment update --environment dev --version <version> --interrupt
 
 # Rebuild the image while retaining projects, identities, auth and selected CLI.
 convoy environment rebuild --environment dev --interrupt
@@ -343,64 +350,27 @@ before removing the lock directory. Retrying an uncertain registration must star
 with `project list` and checking Convoy for any newly created remote project.
 Never blindly repeat `--create` after losing its result.
 
-## Manual acceptance
+## Check that projects are separate
 
-Use disposable projects A and B and keep your existing VM unchanged.
-
-1. Start `dev`, register A/B and assign a managed key or authenticate each natively. Run real agent
-   tasks that write different marker files. Confirm both complete.
-2. Attach in two host terminals, one filtered to A and one to B. Detach A and
-   confirm B and both workers continue. Reattach and inspect run history/logs.
-3. Ask A to read B's workspace, private HOME and control socket. Reads must fail.
-   Confirm A can still edit its own files and perform browser automation.
-4. Add C while A/B are connected. Confirm it appears without a rebuild.
-5. Pause A, use playwright-cli in A's project shell, close the browser and shell, then reload A. B must continue.
-6. Stop/start the service, then stop/start the container. Confirm stable project
-   UIDs, marker files, native credentials and operational logs.
-7. Update to an exact available version, then rebuild. Confirm the same identity
-   and data. Try a nonexistent version; package staging must fail while the old
-   service keeps running. Automated tests cover failure after switching packages
-   and crash recovery; record a real failed-health recovery before certification.
-8. Run two `run --no-attach` commands concurrently. Confirm one container and
-   one service. Stop Docker and check the prerequisite diagnostic.
-
-This workspace has no Docker daemon. Automated controller, bridge and recovery
-checks are separate from this real-host acceptance.
-
-For an unpublished build, pack the CLI and pass its absolute archive path:
-
-```bash
-convoy run --environment acceptance --package /path/to/useconvoy-cli-0.76.1.tgz --no-attach
-```
-
-To create the environment from the TUI instead, start it with
-`convoy tui --package /path/to/useconvoy-cli-0.76.1.tgz` (CLI 0.149.0) and use
-Add environment. Review shows the archive in place of `install from npm`.
-From CLI 0.160.0, Update CLI on an existing environment in that TUI installs the
-archive too.
-
-The archive is only used when building a new image. It does not replace an existing
-installation volume. Use a fresh environment name for an unpublished candidate.
+Do this in an isolated environment before you put sensitive work in it. With
+projects A and B registered, send A's agent a message that asks it to create a
+file. Then ask B's agent to read that file by its full path under `/workspace`.
+That must fail, while A can still edit the file. Projects do share the
+container's network, so this check doesn't cover services that listen on it.
 
 ## Recover from a nested proc mount failure
 
 If the sandbox check reports `bwrap: Can't mount proc on /newroot/proc: Operation not
 permitted`, a container created before CLI 0.76.1 may still have Docker's default
-system-path restrictions. Update the host CLI/source checkout and rebuild the
-managed container. A service restart does not change these Docker settings.
-
-For an unpublished source checkout, run from `apps/cli` on your host, using the
-source-backed `convoy` function:
+system-path restrictions. Update the CLI on your host, then rebuild the container.
+Restarting the service doesn't change these Docker settings.
 
 ```bash
-pnpm pack
-convoy env rebuild --env test --interrupt --package "$PWD/useconvoy-cli-0.76.1.tgz"
+convoy environment rebuild --environment dev --interrupt
 ```
 
-The rebuild retains project and authentication volumes and the installed inner
-CLI version. This fix is in the host's container-creation options, so the inner
-CLI does not need an update. A published installation can omit `--package`.
-If the sandbox check still fails, projects stay stopped; report the output.
+The rebuild keeps projects, sign-ins and the CLI version inside the container. If
+the sandbox check still fails, projects stay stopped.
 
 ## Command reference
 

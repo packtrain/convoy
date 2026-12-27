@@ -8,6 +8,7 @@ export const externalRoutes = {
   feedback: "https://github.com/packtrain/convoy/issues/new/choose",
   changelog: "https://convoy.build/changelog",
   docsCliSetupAndConnect: `${DOCS_BASE_URL}/docs/cli/setup-and-connect`,
+  docsTeamEnvironmentsServerSettings: `${DOCS_BASE_URL}/docs/cli/team-environments#server-settings`,
   docsChecks: `${DOCS_BASE_URL}/docs/using/checks`,
 } as const;
 

@@ -16,7 +16,7 @@ import {
   type OpencodePermissionRule,
 } from "./client.js";
 import { getRecord, getString, safeJsonParse } from "./json.js";
-import { getOpencodeServer, type OpencodeServerHandle } from "./server.js";
+import { getOpencodeServer, serverExit, type OpencodeServerHandle } from "./server.js";
 import type { OpencodeAuth } from "../../../lib/config/credentials/validators.js";
 import { OPENCODE_METADATA_THREAD_CONTEXT } from "../../../lib/constants.js";
 
@@ -319,6 +319,11 @@ export interface OpencodeRunnerDeps {
   connect?: (args: { baseUrl: string; directory: string; password: string }) => OpencodeClientLike;
 }
 
+async function endedMessage(server: OpencodeServerHandle): Promise<string | undefined> {
+  const exited = await serverExit(server);
+  return exited && `OpenCode server ended before the turn completed (${exited}).`;
+}
+
 /** Request headers outrank the inline apiKey, so any on an assigned provider could bill another account (OS-2018). */
 async function managedHeaderOverride(client: OpencodeClientLike, auth: OpencodeAuth): Promise<string | undefined> {
   const config = await client.getProviderConfig();
@@ -372,7 +377,7 @@ export function createOpencodeRunner(
       };
       const server = await getServer(opencodeAuth).catch(failRun);
       const client = connect({ baseUrl: server.url, directory: workingDirectory, password: server.password });
-      const override = opencodeAuth && await managedHeaderOverride(client, opencodeAuth).catch(failRun);
+      const override = opencodeAuth && await managedHeaderOverride(client, opencodeAuth).catch(async (error: unknown) => failRun(await endedMessage(server) ?? error));
       if (override) failRun(new Error(override));
       activeClient = client;
 
@@ -408,11 +413,18 @@ export function createOpencodeRunner(
       let promptSentAt = Number.MAX_SAFE_INTEGER;
       let completed = false;
       let failureMessage: string | null = null;
+      // OpenCode's own reason for ending the turn, which a later server exit must not replace.
+      let sessionError: string | undefined;
       let idleTimedOut = false;
       let lastEventAt = Date.now();
       let contextUsage: ReturnType<typeof readContextUsage> = null;
 
       const idleWatchdog = setInterval(() => {
+        // The SDK reconnects to a dead server forever, so its stream never ends the run.
+        if (server.exited && !completed) {
+          streamAbort.abort();
+          return;
+        }
         // A run parked on a web approval/question emits nothing while the
         // user thinks; that is not idleness (OS-1463, matching OS-1458 for
         // Claude). Re-arm instead of killing the very run the user is
@@ -752,7 +764,7 @@ export function createOpencodeRunner(
               yield rawChunk(parsed);
               break;
             case "session.error":
-              failureMessage = errorMessageFromSessionError(parsed.properties);
+              failureMessage = sessionError = errorMessageFromSessionError(parsed.properties);
               yield rawChunk(parsed);
               break;
             case "session.status": {
@@ -793,10 +805,7 @@ export function createOpencodeRunner(
       } catch (error) {
         // Stream aborts surface as errors; flags decide the real outcome.
         if (!aborted && !idleTimedOut && failureMessage === null && !completed) {
-          const message = error instanceof Error ? error.message : String(error);
-          throw new RunnerExecutionError(`OpenCode run failed: ${message}`, {
-            continuationId: sessionId ?? undefined,
-          });
+          failureMessage = `OpenCode run failed: ${error instanceof Error ? error.message : String(error)}`;
         }
       } finally {
         clearInterval(idleWatchdog);
@@ -825,14 +834,9 @@ export function createOpencodeRunner(
           { continuationId: sessionId ?? undefined },
         );
       }
-      if (failureMessage !== null) {
-        throw new RunnerExecutionError(failureMessage, {
-          continuationId: sessionId ?? undefined,
-        });
-      }
-      if (!completed) {
+      if (failureMessage !== null || !completed) {
         throw new RunnerExecutionError(
-          "OpenCode event stream ended before the session went idle.",
+          sessionError ?? await endedMessage(server) ?? failureMessage ?? "OpenCode event stream ended before the session went idle.",
           { continuationId: sessionId ?? undefined },
         );
       }

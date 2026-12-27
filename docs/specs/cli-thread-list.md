@@ -507,7 +507,8 @@ freshness** below for the rule that guarantees it.
   offline rows, each showing Offline and how long ago it last connected
   (`3h`, `29d`; the full date is in the hover title). Its "..." menu copies
   its `connect --profile` command or
-  deletes the profile. A project with no profiles and nothing online gets
+  deletes the profile. A team workspace's row only deletes, since it connects
+  from the organization's machine. A project with no profiles and nothing online gets
   one setup row instead (see
   [cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md)). These rows
   take the online rows' shape: `rounded-lg` inside `px-2` in the regular

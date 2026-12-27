@@ -75,6 +75,7 @@ Commands covered:
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
 - `convoy threads attach-task <threadId> <task>`
 - `convoy threads attach-pr <threadId> <pullRequest>`
+- `convoy threads create-pr <threadId> --title <text> [--body <text> | --body-file <path>] [--base <branch>] [--draft]`
 - `convoy threads watch-pr <threadId> [<pullRequest>]`
 - `convoy threads unwatch-pr <threadId>`
 - `convoy threads unsubscribe <threadId>`
@@ -84,6 +85,7 @@ Commands covered:
 - `convoy threads move-worktree <threadId> <path>`
 - `convoy profiles list`
 - `convoy profiles rename <profileId> <name>`
+- `convoy environment list`
 
 This feature intentionally does **not** add `convoy mcp ...` command surface.
 
@@ -1039,6 +1041,15 @@ caller must own the profile and the key's scope must cover its project. An empty
 name is refused; only the web resets a name to the hostname. There is no MCP
 tool: an agent has no reason to rename its user's machine. OS-3158, CLI 0.264.0.
 
+### `environment list`
+
+- Calls `api.cli.environmentLoad.listByProject`: the caller's user environments
+  and the team environments connected to the project, with level, running and
+  queued threads, CPU and memory. See [environment load](cli-environment-load.md).
+- The only `convoy environment` subcommand that reads the server instead of a
+  managed container, so it takes no `--env` and runs on Windows too.
+- JSON adds the raw totals and `sampledAt`.
+
 ## Error Semantics
 
 - Missing credentials/configuration: non-zero exit with setup hint.
@@ -1068,6 +1079,18 @@ JSON output is `{ threadId }`; text output confirms success. It requires no
 project lookup. Running targets or containers with running children are rejected
 before any writes. Errors return a nonzero exit without a success message.
 See `cli-thread-read-state.md` for ownership, scope, cascade and activity rules.
+
+### `threads create-pr`
+
+`convoy threads create-pr <threadId> --title <text> [--body <text> |
+--body-file <path>] [--base <branch>] [--draft] [--json]` reads the current
+branch and `origin` in the working directory, then calls `api.integrations.github.pullRequestCreation.create`.
+It refuses before any call on a detached HEAD, an `origin` off github.com
+(naming only its host, since a remote URL can hold a token), a push URL for
+another repository than the fetch URL, or both body options, and warns on stderr when `origin/<branch>` lacks local commits.
+Prints `✓ Opened owner/repo#N: <head> into <base>` and the PR's Convoy link.
+Rules: [github-integration.md → Creating a PR from
+Convoy](github-integration.md#creating-a-pr-from-convoy).
 
 ### `threads unsubscribe`
 

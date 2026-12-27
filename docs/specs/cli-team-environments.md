@@ -46,7 +46,8 @@ back to the admin, the machine, or the service account.
 ```
 environments   scope: "user"  userId, availability          (unchanged)
                scope: "team"  organizationId, projectIds, createdBy,
-                              connectedProjectIds (optional; OS-2685)
+                              connectedProjectIds (optional; OS-2685),
+                              teamKeyRuntimes (optional; OS-2690)
                both: name, hostname, mode, apiKeyId (team: absent until enrolled),
                      isOnline, lastSeenAt, serviceInstanceId, createdAt, soft delete
                index by_organizationId_and_isDeleted
@@ -60,10 +61,19 @@ setupRequests  index by_environmentId_and_projectId gains userId: one request
                repositories (OS-2687)
 ```
 
-`projectIds` lists the projects allowed to use the environment. The form picks
-exactly one until slice 7 (OS-2690) allows several, and slice 8 (OS-2691)
-changes them after creation. Allowing a project makes the environment
-connectable there, and nothing else.
+`projectIds` lists the projects allowed to use the environment. Empty allows
+every project of the organization, including ones added later: the same
+convention as an API key's project scope (OS-2690). Edit projects
+([below](#edit-projects)) changes them after creation. Nothing empties a
+selection by removing its last project, since that would allow all: an empty
+pick is refused, and a deleted project's id stays in the list. Allowing a project makes the environment
+connectable there, and nothing else. `allowsProject` compares the project's
+organization itself, so an empty list never reaches another organization's
+project.
+
+`teamKeyRuntimes` lists the runtimes the machine has a team default key for
+([model credential](#model-credential)). It is absent until the machine
+reports.
 
 A team environment's `mode` is always `isolated`. An organization has at most
 100 live team environments; Add refuses the 101st with "An organization can
@@ -72,7 +82,18 @@ have at most 100 team environments. Delete one first."
 ## Organization settings → Environments
 
 A section of Organization settings, shown only with the **Team environments**
-developer setting on. The route works without it.
+developer setting on (Profile settings → Developer, off by default). The
+setting stays until the launch review (OS-2930). OS-2689 removed it and OS-3382
+put it back.
+
+The setting hides this section and
+[Project settings → Environments](#connecting-a-project) in one browser. It is
+not access control: the role checks below apply either way, and this section's
+address opens without it. The project section's address shows General instead.
+Members don't need the setting. A connected environment is in their composer
+and runs their threads with it off, and Profile settings → Environments
+doesn't change. Messages that name these pages keep their text, because the
+server can't know what a browser hides.
 
 Owners and admins manage environments (`OrgPermission.ENVIRONMENTS_MANAGE`).
 Any other member sees "Only organization owners and admins can manage
@@ -87,7 +108,13 @@ the search field. With no environments, the Connections-style **No environments*
 panel replaces the toolbar and list and offers Add to the same roles.
 
 Each row shows the name, the hostname when it differs, Online or "Last seen
-…", the allowed project, and who added it. A row whose machine has not
+…", and who added it. The row counts project connections separately
+from member setups. A fixed selection reads "1 of 2 projects connected".
+An open list reads "All projects · 5 connected" because the row only loads
+connected projects in that case. **Edit projects** shows the full list.
+Once the machine reports its team keys, a short key button opens the runtime
+list or the command to set a default. A workspace's own `--profile`
+assignment can differ. A row whose machine has not
 connected yet (no heartbeat accepted) reads "Waiting for the machine" and
 offers **New command** in its menu. Rename and **Deregister** are in the menu for every
 row and reuse the user environment dialogs. The title and button say Deregister.
@@ -103,18 +130,52 @@ Deregistering works the same way: the key goes, sessions end, running turns fail
 with "Environment deleted", unused enrollment tokens stop working, and the
 machine's next heartbeat reports the environment deleted. Files stay.
 
+### Missing server setting
+
+OS-3376. While the backend has no `THREAD_CONTEXT_SECRET`, agents on a team
+environment can't use git with GitHub or call Convoy. The section then shows a
+warning above the list, or above **No environments**:
+
+> Agents on team environments can't use GitHub or Convoy yet. Whoever runs this
+> Convoy server needs to set `THREAD_CONTEXT_SECRET`. Setup guide
+
+**Setup guide** opens `/docs/cli/team-environments#server-settings` on the docs
+site. The warning can't be dismissed and goes away once the setting is there.
+
+`cli/environments.hasThreadContextSecret` answers yes or no, never the value,
+and refuses anyone without `OrgPermission.ENVIRONMENTS_MANAGE`. It is a query of
+its own because `listTeam` returns a plain array: an empty one can't carry the
+answer, and a new shape would break tabs left open during a deploy.
+
+`GITHUB_APP_BOT_USER_ID` gets no warning. It is optional and only changes who a
+commit names as its author. There is no CLI command either, because this is a
+hint on an admin page.
+
 ### Add environment
 
 **Add environment** opens a form:
 
 - Name, required, up to 100 characters.
-- Project: one active (not archived) project of the organization.
+- **Project access** offers **All projects** including future ones, or up to
+  100 active projects. If there is only one active project, it starts enabled.
+  Opening the form from Project settings enables that project by default.
+  The admin can turn either default off. All projects works even with no active projects.
+  Past 100 picks the form disables Add and says "Pick at most 100 projects,
+  or allow all projects." The dialog scrolls on short screens.
+  `createTeam` takes `projects: "all" | Id[]` and refuses an empty
+  selection, a project of another organization, an archived or deleted one
+  ("Pick active projects in this organization."), and more than 100 ("Pick at
+  most 100 projects, or allow all projects."). Duplicates count once. Each
+  project's admin connects it on their own; nothing runs on the machine until
+  a member uses it.
 - What the admin should know before enrolling a machine:
   - Root on the machine can read every workspace on its disk.
   - The network is not isolated: runs can reach services on the machine's
     network that need no login, and a cloud provider's metadata endpoint.
   - Hooks and config an agent writes stay in that workspace and can affect
     later runs there.
+  - On a Linux host with systemd and cgroup v2, all workspaces share one
+    [memory cap](cli-project-isolation.md#memory-cap-cli-02660-os-2679).
 
 Submitting creates the environment, then shows the command:
 
@@ -139,12 +200,59 @@ Team tokens do not count against the 500-request cap on browser logins
 (`/api/cli/login/start`), so one organization's tokens never block another
 tenant's `convoy login`.
 
+### Edit projects
+
+OS-2691. **Edit projects**, in the row's menu, opens the Add form's project
+picker for an environment that exists. `cli/environments.setProjects` takes the
+same `projects: "all" | Id[]` and the same people as Rename: organization
+owners and admins. It refuses what Add refuses, with one exception: an archived
+project that is already listed or connected shows as "Archived" and may stay.
+Under all projects none is listed, so only a connected one may.
+
+The machine name wraps below the Edit projects title. Save stays disabled
+until the admin changes the access mode or the set of projects and the
+selection is valid. Turning off a connected project replaces its status,
+including "Archived", with "Disconnects on save" beside the switch. Screen
+readers announce the warning as the switch's description.
+
+Both forms show the enabled count beside **Project access**. Its info button
+explains who connects a project and when the machine runs. A separate **All
+projects** switch turns every project switch on and disables it. Turning it
+off restores the draft picks. Each row shows a folder, the name, any
+"Archived" or "Connected" state and a switch. Only projects that share a
+name show their aliases. Rows stay on one line at every width. Long names
+end in an ellipsis, leaving the status and switch in place. Hover or tap a
+shortened name to read it in full. The switch keeps the full project name.
+
+With eight or more available projects, search matches names and aliases
+regardless of case. Filtering leaves the selection and count intact. Tab
+reaches each enabled switch. Arrow keys move between search and the available
+switches. Search never submits the form. This local filter needs no CLI command.
+
+- Adding a project gives its admin permission to connect it. The Connected
+  label appears once the admin does so.
+- A connected project left out is
+  [disconnected](#disconnecting-a-project). The dialog asks first, naming the
+  projects and how many running threads will fail. Canceling returns focus to
+  Save. It saves the pick it asked
+  about, and sends those projects as `disconnect`. When the save would drop
+  another connection, made since the form loaded, the server refuses it and
+  the admin checks the list again. The prompt closes when a project it names is
+  disconnected meanwhile, so a reconnected one is counted and asked about again.
+- Switching to all projects disconnects nothing. Switching back to a selection
+  restores the draft. If the environment already allowed all projects when
+  the form opened, the draft starts with the connected projects enabled.
+
+Two admins editing at once: the last save wins, except that it never drops a
+connection its admin wasn't asked about.
+
 ### Creating has no CLI command
 
 Rule 19 asks for a `convoy` command for every action. Creating a team
 environment is web first by the plan's decision: the admin needs the project
 list and the risks above in front of them, and the command that comes out has
-to run on a different machine anyway. Rename and Deregister are web actions as for
+to run on a different machine anyway. Edit projects needs the same list, and a
+confirmation of the threads it fails. Rename and Deregister are web actions as for
 user environments; `convoy environment unenroll` deletes from the machine.
 
 ## Enrolling the machine
@@ -247,9 +355,11 @@ with no enrollment.
 ## Connecting a project
 
 OS-2685. Project settings → Environments lists the organization's team
-environments that allow this project, shown with the **Team environments**
-developer setting on. Each row shows the name, Online or "Last seen …" or
-"Waiting for the machine", and Connect or Connected. Only a role with
+environments that allow this project, by name or as all projects. It is shown
+only with the **Team environments** developer setting on
+([above](#organization-settings--environments)). Each row shows the name,
+Online or "Last seen …" or "Waiting for the machine", and Connect or
+Connected. Only a role with
 `ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
 `listForProject` and `connectProject` refuse anyone else with "Only project
 admins can connect environments." **Add environment** opens the same form as
@@ -262,16 +372,68 @@ request, folder, profile or worker exists until a member's first use. It
 refuses an environment of another organization (not found) and one that does
 not allow the project: "This environment isn't allowed in this project. An
 organization admin allows projects in Organization settings → Environments."
-Connecting twice changes nothing. An environment whose machine has not
-enrolled can be connected; members see it once it has a key. Disconnecting is
-slice 8 (OS-2691), and only org admins rename or delete the environment.
+Connecting twice changes nothing. Below the list, a line says each project on
+a machine gets its own workspaces but network access isn't isolated. An environment whose machine has not
+enrolled can be connected; members see it once it has a key. Only org admins
+rename or delete the environment.
+
+### Disconnecting a project
+
+OS-2691. A connected row's menu has **Disconnect**, for the people who may
+connect it. It always asks for confirmation, because it removes every member's
+workspace. How many running threads will fail comes first, on its own line,
+when there are any. The
+count (`countRunningThreads`) is read once, when the admin asks. It includes a
+turn whose worker went offline and leaves out one that waits for its user's
+answer, since that one ends without failing. The prompt closes with the
+connection it is about, and focus returns to the row's control: Connect after a
+disconnect, the row menu after a cancel or a connect.
+
+Organization settings and Project settings share the prompt, `DisconnectDialog`,
+so the organization folder's `index.ts` has four exports, one over rule 15.
+
+`disconnectProjects` in `cli/lib/profiles/lifecycle.ts` ends access in one
+transaction: the connection, the keys and the setup requests. It reads no
+profile, thread or Guide, since a busy machine's would pass a transaction's
+limits, and the rollback would leave the keys working. Jobs do the rest moments
+later. `endEnvironmentProfiles` ends the profiles five at a time, only those
+from before the disconnect, and each one's running turns and unfinished Guides
+fail in jobs of its own. Someone who connects again and picks the environment
+before those jobs finish gets the old profile, which then goes, and picks it
+again. Deregister works the same way through `endSpaces`. Remove ends its one
+profile at once and leaves the turns to the same jobs. It is [Remove](#inspecting-and-removing-spaces) for every Space of
+the project on that environment, plus the connection:
+
+- The project leaves `connectedProjectIds`, so members are no longer offered
+  the environment and no setup, claim or registration passes for it.
+- Every worker key for the project goes, including one minted for a setup that
+  never finished, with the profiles and setup requests.
+- The workers' next call is refused, and they stop. Running threads fail with
+  "Environment deleted", the text Deregister uses.
+- The project's own Space goes too: events queued for it are skipped with
+  `workspace`, one already on its way to a run included, and Guides still being
+  written fail, also one no worker had started or one waiting for an answer. Run as Project
+  Automations skip until a save or **Retry** finds a connected environment.
+- Other projects on the machine keep working.
+
+Four things disconnect a project: Disconnect, Edit projects leaving it out,
+archiving it, and deleting it. Archive and delete schedule one
+`disconnectGoneProject` per connected environment, so a failure on one leaves
+the others disconnected. Unarchiving reconnects nothing, even right away, as it
+resumes no Automation. A project admin may connect an archived project again.
+
+The machine keeps what it keeps after Remove: each member's files, registration
+and launcher identity, so disconnecting frees no slot on a full machine.
+Connecting again sets nothing up. Each member's next first use checks their
+access, then gets the profile key their Space had, so only they get that folder
+back. Threads queued on a removed Space stay queued, as after Remove.
 
 ## Spaces
 
 A member with `CLI_THREAD` in a connected project sees the environment once,
 in the composer's group of environments not set up here
-(`cli/setupRequests.listOffered`), with a status icon after the name and a
-**Team** badge. Click the row or press Enter to open its popover. Every
+(`cli/setupRequests.listOffered`), with a **Team** badge. A status icon
+appears after the name while setup runs, and "Setup failed" if it fails. Every
 starter built on the working-directory selector gets it: the composer, quick
 thread, a task's composer, workflow runs, and the Generate guide and Run checks
 dialogs. Those two buttons open while no profile is online if an online team
@@ -281,21 +443,35 @@ after the member's first use; it is an ordinary profile from then on. Starting
 a Space from those two is OS-3033. A
 viewer, a stranger and a member of another project never see it.
 
-**Use** sends `cli/setupRequests.createTeam` with the environment and project.
-There is no folder form. The backend picks the profile key:
+On first use, click the row or press Enter to start setup immediately.
+The picker closes without asking for confirmation or a folder. The composer
+sends `cli/setupRequests.createTeam` with the environment and project.
+The backend picks the profile key:
 the project alias lowercased and eight hex characters of the SHA-256 of the
 member's id, like `os-1a2b3c4d`. It is the same on every setup of that member
 and project, so a setup after the environment is deleted and added again on
 the same machine reuses that member's old folder and registration, and it is
 never another member's. A key already taken on the environment falls back to
-the org slug in front, then a number. Concurrent first uses by one member, and Retry, land
+the org slug in front, then a number. Taken includes any removed Space of
+another member or project on the environment, however old, since the machine
+keeps its registration: a project that takes another's old alias gets a
+fallback key, and the removed Space's own member and project get the key back
+(OS-2690). Each candidate key is checked by index
+(`by_environment_profileKey_isDeleted_project_and_user`), so the removal
+history is never read whole. Concurrent first uses by one member, and Retry, land
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
-stays on one line. The popover offers **Use** before setup. During setup it
-shows "Preparing your workspace…" or "Waiting for {environment}" and **Cancel**.
-On failure it shows **Setup failed**, the error if available, **Retry** and
-**Discard**. Opening the popover alone never starts or cancels setup. Escape
-returns keyboard focus to search. On phones the popover opens above or below the row.
+stays on one line. A failed one says "Setup failed" there instead of an icon,
+which is easy to miss beside the running count. With a repository picked, the
+composer's button leaves out the Space's folder ("GPU trainer / ml-models"): it
+repeats the environment's name. The tooltip keeps the whole path.
+
+If a request exists, selecting the row closes the picker and opens a dialog
+or a bottom drawer on phones. It shows “Preparing your workspace…” or
+“Waiting for {environment}” and **Cancel**. On failure it shows **Setup failed**,
+the error if available, **Retry** and **Discard**. Escape returns focus to the
+folder button without changing the request. The dialog follows the request
+and closes when it disappears.
 When the profile registers, the composer selects it, as for a user environment.
 
 The machine's service sees the request through `listPendingByKey`, which on a
@@ -339,8 +515,12 @@ pending request whose `workerKeyId` is this key and whose profile key matches;
 it also needs `CLI_THREAD` and a connected project. Any other key is refused
 a profile on a team environment, and a team worker key a profile on another
 machine: "This profile key belongs to a workspace on another environment. Use
-another profile key." Cancel, Discard and a reported failure delete the
-request's worker key, so a late worker can't register on it.
+another profile key." Cancel, Discard and a setup that failed before it
+registered on the machine delete the request's worker key, so a late worker
+can't register on it. A setup whose worker [can't
+start](cli-user-environments.md#a-worker-that-cant-start) fails too, but keeps
+its key until Retry replaces it: a worker that comes up late registers and the
+Space is ready.
 
 ### The worker key
 
@@ -385,9 +565,10 @@ not found".
 
 The dialog goes straight from its title to one bordered list with dividers.
 Each row shows the member's name above their email and, in Organization
-settings, the project. The state and Remove sit beside them. Confirming expands
-the full name and email if either was cut short. Remove and its confirm name
-the email and, in Organization settings, the project. A member with no account
+settings, the project with its alias, since names can repeat ("Web (WEB)"). The status and trash button sit beside them. Confirming
+expands the full name and email if either was cut short. Screen readers announce
+the email and, in Organization settings, the project for both the row and the
+confirmation button. A member with no account
 left reads "Former member" and the end of their id. The states are Online,
 "Last connected …", Offline (never connected),
 "Setting up", "Waiting for the machine" (pending while it is offline) or
@@ -403,12 +584,14 @@ access read per row. The project's own Space, which its Run as Project
 automations use (`isProjectAccount`), reads "Project automations". An open
 dialog follows the live row, and closes when the environment goes.
 
-**Remove** asks once under the row. One sentence explains that runs stop
+The trash button has the tooltip and accessible name **Remove workspace**.
+It stays in place, disabled, while the row shows **Cancel** and a red trash
+button with the tooltip **Confirm removal**. One sentence explains that runs stop
 or pending setup is canceled and files stay on the machine. For the project's
 Space it explains that runs stop and automations skip until the workspace is
-set up again. Cancel or Escape backs out of it and returns focus to the row's
-Remove; a removal shows a toast naming the member. Closing the dialog opened
-from the environment's menu focuses that menu button. Then it:
+set up again. Cancel or Escape returns focus to the row's trash button.
+Closing the dialog returns focus to the environment's menu button.
+After removal, a toast names the member. To remove a workspace, Convoy:
 
 - deletes the member's worker keys for that project on the machine, their
   profile on it and their setup request, so a key minted for an unfinished
@@ -431,7 +614,7 @@ in the web doesn't free a slot on a full machine; an admin removes the
 registration on the machine for that.
 
 A member who may still run threads gets the environment back in the
-composer's not-set-up group, and **Use** sets the Space up again with the
+composer's not-set-up group. Selecting it sets the Space up again with the
 profile key their removed Space had on that machine, fallback included, so the
 machine reuses the folder and registration. Until then no other team machine
 still enrolled takes that key for the member, so a first use elsewhere gets the
@@ -466,8 +649,8 @@ claims it. `claimThread`, and every claimed-session call through
 require the team environment to be live, allowed and connected in the project
 ("This environment isn't connected to this project."). That is one point read
 of the environment, for an environment's session only. `complete`, `fail` and
-`releaseClaim` skip it, so a turn still finishes after the project is
-disconnected. They still need `CLI_THREAD`, as on any environment: a member
+`releaseClaim` skip it, but disconnecting ends the session and fails the turn
+first, so nothing is left to finish. They still need `CLI_THREAD`, as on any environment: a member
 who loses it mid-turn loses that turn's result. Claim renewal doesn't check
 it, so the worker runs the turn to its end on the organization's key, as a
 personal environment does; only the result is refused. Only the starter stops a run or answers its questions and
@@ -482,6 +665,32 @@ organization admin frees one, then retry." Requests of members who lost access
 stay until they cancel or the environment is deleted. Deleting the environment fails a
 running turn with "Environment deleted", soft-deletes every Space's profile and
 deletes the machine key and every member's worker key.
+
+No setting limits how many threads a project runs at once. Each Space's worker
+runs at most 10 by default and knows only its own, so ten members can start 100.
+On a Linux host with systemd and cgroup v2, the [memory
+cap](cli-project-isolation.md#memory-cap-cli-02660-os-2679) is the one limit
+they share. Members see how busy the machine is ([environment
+load](cli-environment-load.md)). The plan is to queue on that instead of a fixed
+number (OS-3290); the number is v2 (OS-3318).
+
+### Agents a Space offers
+
+A Space's worker runs only the agents the launcher found installed as root, and
+only the ones the launcher supports. Copilot isn't one: no organization key
+exists for it. The worker reports that list when it connects, and it can't
+change until the worker restarts. Three places use it (OS-3362):
+
+- The composer. It greys out other agents and their favorites, and a draft
+  naming one resolves to an agent the Space offers
+  ([drafts](cli-thread-drafts.md#new-thread-resolution-rules)).
+- Creating a thread, from anywhere. While the Space is online and has reported
+  its list, another agent is refused: "Copilot isn't available on this team
+  environment. Pick an agent it offers: Claude Code, Codex." An offline Space, or
+  one with no list, accepts the thread, which waits for it to connect. Personal
+  machines aren't checked, since an agent installed after connecting runs there.
+- The worker, for a thread that waited. The run fails and lists the agents this
+  Space runs ([messages](cli-project-isolation.md#runtime-detection-and-login-cli-01100-os-2166-os-2160)).
 
 ### Cloning the project's repositories
 
@@ -546,9 +755,9 @@ breaks git in that Codex run.
 
 This guards against config files only. The helper's path is a shim in the
 worker's temporary folder, which the Space's own user can write to while the
-worker runs, as it can its HOME. A run that rewrites it gains nothing today:
-the token is read only, and the agent can ask for it anyway. Slice 5's push
-token must not rely on it.
+worker runs, as it can its HOME. A run that rewrites it gains nothing: the
+backend decides what a token may do from the run's credential and thread, and
+the agent can ask for the same token anyway.
 
 `convoy git-credential get` (hidden) reads git's request. For
 `https://github.com/<owner>/<name>` it calls
@@ -556,17 +765,19 @@ token must not rely on it.
 (`sk_agent_` and the run's context) and prints `username=x-access-token`, the
 token and `password_expiry_utc`. The backend answers only while that turn
 runs, for a member with `CLI_THREAD` and a repository the thread's project
-links, with a token for that repository alone, read only, valid one hour. The
+links, with a token for that repository alone, valid one hour. It can push
+only as [pushing from a Space](#pushing-from-a-space) says; otherwise it is
+read only. The
 worker key, personal keys and an ended turn get nothing, and the helper prints
 why on stderr as an `error:` line; git then fails without prompting, and the
 worker reports that line, not git's prompt failure, when its own fetch fails. `store` and `erase` do
 nothing: the token is never written to disk. Git asks again on every command,
-so a long run can fetch and pull for as long as it runs. A push is refused by
-GitHub: the token is read only (pushing is slice 5).
+so a long run can fetch and pull for as long as it runs.
 
 The worker's own `git fetch` when it creates a worktree uses the same helper,
-with the run's context, which exists by then; so do workflow Bash steps and
-worktree setup scripts, which get `CONVOY_THREAD_CONTEXT` like a runtime. Every
+with the run's context, which exists by then; so do workflow Bash steps. A
+worktree setup script gets `CONVOY_THREAD_CONTEXT` like a runtime, but its own,
+read only ([pushing from a Space](#pushing-from-a-space)). Every
 fetch from a worker sets `GIT_TERMINAL_PROMPT=0`. A failed fetch fails the
 thread start, as before; there is no fallback to the local copy. GitHub
 refusing the app (suspended, uninstalled) prints "GitHub refused Convoy access
@@ -582,6 +793,104 @@ needs stored state, a follow-up.
 No transcript scrub looks for the token. Git reads it from the helper's
 output, and nothing prints it. An agent that runs the helper itself can print
 the token in any encoding, so a pattern scrub would catch only the plain one.
+
+### Pushing from a Space
+
+OS-2688. Every member's run in a Space can push to any repository its
+project links, however the thread started: from the composer, a task
+assignment, an Automation (Run as Me), a workflow or another agent. Nobody's
+GitHub role decides it, and no Linked GitHub account is needed: the App's
+installation token pushes, as the App's bot. Per-thread or per-Automation
+access is v2 (OS-3231).
+
+On every `mintForRun` the backend checks that the turn is live, the member
+still has `CLI_THREAD`, and the repository is one the project links. What
+the token may do comes from the run's signed context: `startRunResponse`
+signs `git: "write"` into every team Space context. Then the token is for
+that one repository, valid one hour, with Contents write and metadata read.
+Any other run gets the read-only token and `readOnlyReason`, which the
+helper prints on git's error output as `warning: Convoy's token for
+<owner>/<name> is read only. <reason>` on every `get`, since git doesn't say
+whether it will push:
+
+| Run | Reason |
+| --- | --- |
+| The project's service account (a Run as Project Guide) | A project run can't push: its GitHub token is read only. |
+| A worktree setup script (`git: "setup"`) | A worktree setup script can't push. |
+| A turn that runs setup on a CLI before 0.263.0 (`git: "outdatedCli"`) | This run can't push: its worktree setup ran on a Convoy CLI older than 0.263.0. Update the CLI on the team environment's machine, then send another message. |
+| A context with no `git`, signed before this change and still live after a deploy | This run started before Convoy could push from team environments. Send another message, then push. |
+
+A project run stays under its Automation's grant, which reads one
+repository; widening grants is slice 12 (OS-2923). The last row keeps a
+setup script that started before the deploy from getting a write token
+mid-run: its context is the turn's, and carries no `git`.
+
+The setup script runs with a context of its own: `startRunResponse` signs the
+turn's payload a second time with `git: "setup"` and returns it as
+`worktreeSetup.threadContext`, and the worker hands that to the script
+instead of the turn's. The context is otherwise the turn's, so it ends with
+the turn. A CLI before 0.263.0 ignores the field and gives the script the
+turn's context, so when that CLI's turn runs setup (an approved script on a
+pending worktree; `session.appVersion`, and a missing version counts as old)
+the turn's own context carries `git: "outdatedCli"`. A turn with no setup
+pending pushes, so a member's next message after a successful setup does. A
+failed setup leaves the worktree pending, so its retry reads only too. Setup
+scripts are trusted configuration: only `PROJECT_UPDATE` (project admins)
+can save one. What a script leaves in the worktree (a hook, a binary on the
+path) runs later with the turn's context.
+
+Who can cause a push: anyone with `CLI_THREAD` in the project, a project
+member or admin, never a viewer, including members with no write access on
+GitHub. Only a thread's owner sends to it or steers it; sharing is read only.
+GitHub applies branch protection and rulesets to the App as to anyone; never
+put the App on a bypass list. The App doesn't declare the Workflows
+permission, so GitHub refuses a push that changes `.github/workflows`.
+
+Cost: none beyond slice 4's, one action and one GitHub call per `get`. The
+setup context is one more HMAC per run start that has an approved setup
+script.
+
+The helper's warning, the setup's own context and the commit identity below
+need CLI 0.263.0 on the machine. With an older CLI, git shows only GitHub's
+refusal, a member's run pushes once no setup is pending, and commits keep
+the Space's own author. Git in a Space needs `THREAD_CONTEXT_SECRET` on the
+backend: without it no run gets a context, and the helper has nothing to
+present.
+
+### Commits in a Space
+
+A team environment's commits name the GitHub App's bot as author and
+committer. `startRunResponse` returns `commitAuthor` for any run on a team
+environment: `<slug>[bot]` and `<id>+<slug>[bot]@users.noreply.github.com`,
+from `GITHUB_APP_SLUG` and `GITHUB_APP_BOT_USER_ID`, read from the
+deployment's environment, no database read. Without the bot id it is absent
+and git keeps whatever author the Space has; an id that isn't a number is
+ignored with a warning in the logs. The worker sets `GIT_AUTHOR_*` and
+`GIT_COMMITTER_*` in its own environment, which every runtime, script and
+the worker's own git inherit. The bot is one per deployment and every run on
+a team worker is a team run, so the values never differ between runs and
+nothing is written to the Space's git config. A run can still set the
+variables itself, or pass `--author`, which changes the author only; GitHub
+then shows that name, while the push is still the App's.
+
+Convoy records who asked for the work: the thread's owner and the run's
+signed context, as for any run. Commits carry no human co-author.
+
+### Opening a pull request from a Space
+
+OS-2689. A Space has no `gh` login, so its agent opens a PR with `convoy
+threads create-pr`, which opens it as the member's Linked GitHub account
+([creating a PR from
+Convoy](github-integration.md#creating-a-pr-from-convoy)). The bot pushes the
+branch and the member is the PR's author, so the member can't approve it on
+GitHub. The agent credential acts for the thread's owner, the member whose
+Space it is, and only from a context that may push: a worktree setup script,
+an outdated CLI's turn and a context signed before pushing existed get
+"This run can't open a pull request." with the push refusal's reason. A
+project run is refused, even when a person triggered or approved it. A member
+with no Linked GitHub account is told to connect one. No other call reaches
+the member's account from a Space: `getCallerAccount` takes the agent
+credential only when its caller asks, and only `create` does.
 
 ### Threads run in worktrees
 
@@ -615,7 +924,8 @@ worktree path, as a fork uses, passes. A Space with no repository runs in its
 folder, even when a workflow or Project agent seeded a worktree. A
 repository's [worktree setup script](cli-worktrees.md) runs in a Space
 without a member's approval: approval guards a member's own machine, and a
-team environment is the organization's. The folder that holds several repositories is refused: "A team
+team environment is the organization's. Its git only reads
+([pushing from a Space](#pushing-from-a-space)). The folder that holds several repositories is refused: "A team
 environment runs each thread in a worktree of one of its repositories. Pick a
 repository, not the folder that holds them." This is one point read of the
 environment for a profile on an environment.
@@ -653,7 +963,8 @@ The worker of a Space gets `executionIdentity` in its frame. Before any runtime
 starts, a run whose runtime has no managed key fails with "Team environments
 run on an organization key. Assign one with convoy keys use." A sign-in in
 the Space's HOME is never used: the worker offers no `claude-subscription`
-key, and a runtime left on native login is refused. A Codex key on Bedrock or
+key, and a runtime left on native login is refused. The service doesn't suggest
+`project login` for it either. A Codex key on Bedrock or
 Mantle counts.
 
 The store lists, per runtime, the Spaces whose binding is a copy of the
@@ -667,6 +978,18 @@ refuses `--profile`, `--extra`, an empty name and a shared environment.
 `convoy connect` refuses a team registration that names no machine key, as the
 service does. OpenCode has no team default: its keys are per provider
 slot. `keys status` doesn't list the default yet.
+
+The default is machine-wide, so it covers every project's Spaces on the
+machine. Organization settings shows which runtimes have one (OS-2690): a team
+environment's heartbeat answer carries `teamKeyRuntimes`, what the machine last
+reported or null, and when the machine's own list differs the service sends it
+with `cli/environments.reportTeamKeysByKey`. A runtime counts only while the
+key its default names is enabled, so `keys disable` reports it gone and a
+rotate brings it back. Only runtime names leave the
+machine, never key names or secrets. The backend stores them sorted and writes
+only on a change. A failed report retries at the next heartbeat; the service logs a refusal
+once per backend, ignoring its request ID, and again after a success; an unreadable credential store reports nothing. A backend from before OS-2690 answers no
+field and is never asked, so a newer CLI keeps heartbeating against it.
 
 One machine runs at most 128 workspaces, one per member and project, which is
 the service's identity limit. The 129th setup fails with "This environment
@@ -738,13 +1061,16 @@ reads and writes `convoy tasks` and the task MCP tools use (`tasks.core`,
 artifacts and artifact comments), the reads they resolve with (task types,
 lists, labels, checklists, projects, organizations), Guide read and submit,
 and PR watch and unwatch, plus `move_tasks_to_list`, a recurrence's read,
-`convoy tasks artifacts upload-image` and the git credential helper's token
-([Git in a Space](#git-in-a-space)). MCP `tools/list` shows only the matching
+`convoy tasks artifacts upload-image`, the git credential helper's token
+([Git in a Space](#git-in-a-space)) and `convoy threads create-pr`
+([opening a pull request](#opening-a-pull-request-from-a-space)). MCP `tools/list` shows only the matching
 tools (`TEAM_AGENT_TOOLS`) without their `recurrence` argument, other tools
 answer "Unknown tool", and a call that passes `recurrence` is refused before
 anything is written: "A team workspace's agent can't set a repeat." So is
-`watch_pull_request` with `autoMerge`, which needs the member's Linked GitHub
-account: "A team workspace's agent can't turn on auto-merge." Neither argument
+`watch_pull_request` with `autoMerge`: "A team workspace's agent can't turn on
+auto-merge." Only `create-pr` asks for the member's Linked GitHub account
+(`withUserToken`'s `agent` option), so `convoy threads watch-pr --auto-merge`
+from a Space is refused too, as "Not authenticated". Neither argument
 is in a team agent's schemas. Artifact tools are offered under both their
 names. `move_task` and `convoy tasks move` take the credential, sections
 included: `tasks.sections.list` reads them for it. The tool
@@ -828,7 +1154,8 @@ differences:
   Me, stops queued work: the claim holds the thread's queue and fails its
   Guide with "This automation's permissions were revoked", and the worker
   moves on.
-- A pushed branch fails: the token is read only.
+- A pushed branch fails: the token is read only, whoever triggered the run
+  ([pushing from a Space](#pushing-from-a-space)).
 - A run sees its own repository only as far as Convoy hands it out: it starts
   in a worktree of its pull request's repository, gets no project folder and
   no line listing the Space's other repositories, and its token reads that
@@ -840,8 +1167,8 @@ differences:
 
 ### No CLI commands
 
-Rule 19 asks for a `convoy` command for every action. Connect is a one-time
-admin step next to the project's other settings, as allowing a project is in
+Rule 19 asks for a `convoy` command for every action. Connect and Disconnect are
+admin steps next to the project's other settings, as allowing a project is in
 Organization settings. A Space starts from the web's thread starters, the
 first time a member picks the environment, and the machine's side runs in the
 service with no one at its keyboard. Once a Space exists, `convoy threads`
@@ -856,8 +1183,6 @@ Guide submit checks the turn before its GitHub read and not again when it
 writes; a project run's checks again at the write. The
 worker key is in the worker's memory under the Space's UID; a host that lets
 a process read a parent's memory (no Yama `ptrace_scope`) exposes it.
-A worker that fails after `project add` and before it registers leaves the
-request pending, as on a user environment; Cancel and Use again start over.
 A machine on an older CLI reads a project request as naming no member and
 fails it with "This request names no workspace member"; the project's Space
 needs CLI 0.262.3 on the machine.
@@ -870,7 +1195,6 @@ setup with "This member's workspace for this project is already on this
 machine as <key>"; an admin removes it on the machine first. The worker checks
 its key's project scope at start, not its member: the service writes both
 from one checked mint, and anyone who can swap them can already read the key.
-Disconnecting is OS-2691.
 A repository linked after a member's setup isn't cloned into their Space.
 `convoy project add <folder>` in a Space, to register a folder cloned with a
 login made there, is OS-3047. Until then, with two or more linked repositories
@@ -953,6 +1277,25 @@ project's connected environments once. The Automation page subscribes to
 reads, re-run on a setup or register. A Space's register schedules one pass
 over the project's queued runs (by index).
 
+Slice 7: Add reads each selected project once (at most 100). A Space's first
+setup also makes four indexed point lookups per candidate key it considers
+(usually one or two keys) for another member's or project's removed profile. Settings →
+Environments reads the connected projects of an all-projects environment as
+well as the allowed ones, one point read per distinct project. A Workspaces
+check by a project admin reads the project once. A heartbeat reads nothing new;
+the machine's key report writes the environment row only when its runtimes
+change, which re-runs Settings → Environments.
+
+Slice 8: no new subscription. A disconnect reads the environment's setup
+requests and the machine's worker keys (at most 128 each) once. Its job reads
+the machine's active profiles once, five at a time, and the user of each it
+ends. Each ended Space's job then reads its sessions and the threads they hold,
+and the project's own Space's job reads its threads, 100 at a time, with each
+Guide. Edit projects reads each picked project once. The running count reads the
+environment's sessions (at most 512) and the threads the project's hold,
+once per confirmation. Archiving or deleting a project reads the organization's
+team environments once.
+
 ## Delivery
 
 Slice 1 (OS-2684): create, enroll, rename and delete. Slice 2 (OS-2685):
@@ -964,5 +1307,10 @@ fetch. Slice 4.1 (OS-2832): idle worktrees are removed, their branch kept and
 their uncommitted changes saved in git on the machine, then restored on the
 thread's next message. Slice 4.5 (OS-2921, OS-2922): automatic Guides run as
 the project's service account in its own Space, under per-Automation grants.
-The rest follows the list in the
+Slice 5 (OS-2688): a member's run pushes as the App's bot. Slice 6 (OS-2689):
+the agent opens a PR as the member. Slice 7 (OS-2690): one machine serves
+several projects, or all of them, each connected on its own, and Settings shows each project's
+connection and the machine's organization keys. Slice 8 (OS-2691): an org admin
+edits the allowed projects, and a project is disconnected by its admin, by
+leaving the list, by archive or by delete. The rest follows the list in the
 OS-2648 plan.

@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import * as React from "react";
 import { Bell, ChevronDown, Info, Mail, Monitor, PictureInPicture2, Smartphone } from "lucide-react";
 import type { NotificationChannel } from "@/convex/lib/contracts/notifications";
@@ -92,12 +93,13 @@ function ChannelsDropdown({
   disabled: boolean;
   onChange: (channel: NotificationChannel, next: boolean) => void;
 }) {
+  const isMobile = useIsMobile();
   const mixed = ACTIVE_CHANNELS.some((channel) => state[channel.key] === "indeterminate");
   const active = ACTIVE_CHANNELS.filter((channel) => state[channel.key] === true);
   const summary = mixed ? "Mixed" : active.length === 0 ? "Off" : active.map((channel) => channel.label).join(", ");
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={!isMobile}>
       <DropdownMenuTrigger asChild>
         <button
           type="button"

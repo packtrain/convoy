@@ -5,7 +5,7 @@ import { resolveConfigFromProfile } from "../../lib/config/profile.js";
 import { AGENT_CREDENTIAL_PREFIX } from "../../lib/constants.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 
-type Mint = (url: string, apiKey: string, repository: { owner: string; name: string }) => Promise<{ token: string; expiresAt?: number } | null>;
+type Mint = (url: string, apiKey: string, repository: { owner: string; name: string }) => Promise<{ token: string; expiresAt?: number; readOnlyReason?: string } | null>;
 
 const mintForRun: Mint = (url, apiKey, repository) =>
   createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey, timeoutMs: 30_000 }).action(api.integrations.github.credentials.mintForRun, { apiKey, ...repository });
@@ -17,8 +17,8 @@ function repositoryOf(path: string): { owner: string; name: string } | null {
 }
 
 /**
- * Git's credential helper in a team Space: a fresh read-only token for one linked repository on every `get`, printed
- * to git and never stored. Spec: docs/specs/cli-team-environments.md#git-in-a-space
+ * Git's credential helper in a team Space: a fresh token for one linked repository on every `get`, printed to git and
+ * never stored. Whether it can push is the backend's decision for this run. Spec: docs/specs/cli-team-environments.md#pushing-from-a-space
  */
 export async function runGitCredential(operation: string, input: string,
   { config = resolveConfigFromProfile(), mint = mintForRun }: { config?: { convexUrl?: string; apiKey?: string }; mint?: Mint } = {}):
@@ -45,7 +45,9 @@ export async function runGitCredential(operation: string, input: string,
   // A newline would add a field to git's input.
   if (!/^[\x21-\x7e]+$/.test(issued.token)) throw new Error(`Convoy got an unexpected token for ${repository.owner}/${repository.name}.`);
   const expiry = issued.expiresAt ? `password_expiry_utc=${Math.floor(issued.expiresAt / 1000)}\n` : "";
-  return { stdout: `username=x-access-token\npassword=${issued.token}\n${expiry}`, exitCode: 0 };
+  // Git can't say whether it will push, so a read-only token says why on every command (OS-2688).
+  const warning = issued.readOnlyReason ? { stderr: `warning: Convoy's token for ${repository.owner}/${repository.name} is read only. ${issued.readOnlyReason.replace(/\s+/g, " ")}\n` } : {};
+  return { stdout: `username=x-access-token\npassword=${issued.token}\n${expiry}`, ...warning, exitCode: 0 };
 }
 
 async function readStdin(): Promise<string> {
