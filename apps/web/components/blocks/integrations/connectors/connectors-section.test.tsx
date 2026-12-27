@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConnectorsSection } from "./connectors-section";
 import { MobileNavBarProvider, useMobileNavBarState } from "@/components/blocks/mobile/mobile-nav-context";
 
@@ -62,13 +62,41 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** The control above a connection's tools: what it names, and what can be picked. */
-function presets() {
-  const buttons = within(screen.getByRole("group", { name: "Tools for agents" })).getAllByRole<HTMLButtonElement>("button");
-  expect(buttons.map((item) => item.textContent)).toEqual(["None", "Read-only", "All", "Custom"]);
-  const names = (own: HTMLButtonElement[]) => own.map((item) => item.textContent);
-  return { pressed: names(buttons.filter((item) => item.getAttribute("aria-pressed") === "true")), usable: names(buttons.filter((item) => !item.disabled)) };
+const control = () => screen.getByRole("combobox", { name: "Tools agents can use" });
+/** Opens the control above a connection's tools with the keyboard, and gives its options by name. */
+function openPresets() {
+  fireEvent.keyDown(control(), { key: "ArrowDown" });
+  const options = screen.getAllByRole("option");
+  const names = options.map((item) => /^(None|Read-only|All)?/.exec(item.textContent!)![0]);
+  expect(names).toEqual(["None", "Read-only", "All"]);
+  return new Map(names.map((name, index) => [name, options[index]!]));
 }
+/** What the control shows, the line that explains it, what can be picked, and what the All option says. */
+function presets() {
+  const says = document.getElementById(control().getAttribute("aria-describedby")!)!.textContent;
+  const shown = { shows: control().textContent, says };
+  if (control().getAttribute("aria-disabled") === "true") {
+    fireEvent.keyDown(control(), { key: "ArrowDown" });
+    expect(screen.queryByRole("listbox")).toBeNull();
+    return { ...shown, usable: [], all: null };
+  }
+  const options = openPresets();
+  const usable = [...options].filter(([, item]) => item.getAttribute("aria-disabled") !== "true").map(([name]) => name);
+  const all = options.get("All")!.textContent!.slice("All".length);
+  fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+  return { ...shown, usable, all };
+}
+async function pick(name: string) {
+  const option = openPresets().get(name)!;
+  await act(async () => fireEvent.keyDown(option, { key: "Enter" }));
+}
+const means = {
+  None: "Agents can’t use any tool.",
+  "Read-only": "Every tool that only reads, and none that change data.",
+  All: "Every tool. Each change still needs an approval.",
+  Custom: "Your own mix, from the switches below.",
+  Unknown: "The list of tools isn’t there, so you can only turn all of them off.",
+};
 
 const linearRow = (over = {}) => ({
   connectionId: "eng",
@@ -725,7 +753,7 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getAllByRole<HTMLButtonElement>("switch").map((item) => [item.getAttribute("aria-label"), item.disabled])).toEqual([["NOTION_GET_PAGE", false], ["NOTION_OLD", false]]);
   // Nobody knows if these are all that read, so no preset is named.
-  expect(presets()).toEqual({ pressed: [], usable: ["None"] });
+  expect(presets()).toEqual({ shows: "Unknown", says: means.Unknown, usable: ["None"], all: means.All });
   fireEvent.click(retry);
   await screen.findByRole("switch", { name: "list_0" });
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -733,27 +761,36 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   expect(names().slice(0, 2)).toEqual(["get_page", "old"]);
   expect(names()).toHaveLength(50);
   // Nothing here changes data, so All would be the same as Read-only.
-  expect(presets()).toEqual({ pressed: ["Custom"], usable: ["None", "Read-only"] });
-  expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-describedby")).toBe(screen.getByText("No tool here changes data.").id);
+  expect(presets()).toEqual({ shows: "Custom", says: means.Custom, usable: ["None", "Read-only"], all: "No tool here changes data." });
+  remote.preset.mockReset();
+  save.mockReset();
+  // A letter on the closed control would save at once, and focus is back there after each pick.
+  for (const key of ["n", "r"]) fireEvent.keyDown(control(), { key });
+  // The browser's own shortcuts still work there.
+  expect(fireEvent.keyDown(control(), { key: "r", ctrlKey: true })).toBe(true);
   expect(screen.getByText(/newest version of these tools doesn’t have this one/)).toBeTruthy();
   // A preset covers every tool, not only what a search left. One save, and everything is locked and shows where it's going until it's done.
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "list_5" } });
   expect(names()).toHaveLength(11);
   let saved = () => {};
+  expect(remote.preset).not.toHaveBeenCalled();
+  expect(save).not.toHaveBeenCalled();
   remote.preset.mockReset().mockReturnValue(new Promise<void>((resolve) => (saved = resolve)));
   save.mockReset().mockResolvedValue(null);
-  fireEvent.click(screen.getByRole("button", { name: "Read-only" }));
+  await pick("Read-only");
   expect(remote.preset).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", preset: "readOnly", review: "v1.seen" });
-  expect(presets()).toEqual({ pressed: ["Read-only"], usable: [] });
+  expect(presets()).toEqual({ shows: "Read-only", says: means["Read-only"], usable: [], all: null });
   expect(screen.getAllByRole<HTMLButtonElement>("switch").every((item) => item.disabled && item.getAttribute("aria-checked") === "true")).toBe(true);
+  // Someone on the keyboard stays where they were.
+  await waitFor(() => expect(document.activeElement).toBe(control()));
   // The answer can come before the page hears of the change. What was on before never shows in between.
   await act(async () => saved());
-  expect(presets()).toEqual({ pressed: ["Read-only"], usable: [] });
+  expect(presets()).toEqual({ shows: "Read-only", says: means["Read-only"], usable: [], all: null });
   settings.mockReturnValue({ accounts: [notionRow({ operations: loaded.tools.map((item) => item.operation) })], sites: null, gateways: [] });
   rerender(section());
-  expect(presets()).toEqual({ pressed: ["Read-only"], usable: ["None", "Read-only"] });
+  expect(presets()).toEqual({ shows: "Read-only", says: means["Read-only"], usable: ["None", "Read-only"], all: "No tool here changes data." });
   // None needs no list and also covers one that can't run right now: its mark could come back.
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "None" })));
+  await pick("None");
   expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", capability: "agent", enabled: false });
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
   settings.mockReturnValue({ accounts: [notionRow({ operations: ["NOTION_GET_PAGE", "NOTION_OLD"] })], sites: null, gateways: [] });
@@ -811,7 +848,7 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   blocked(1);
   page.rerender(section());
   expect(screen.queryByRole("searchbox")).toBeNull();
-  expect(presets()).toEqual({ pressed: [], usable: ["None"] });
+  expect(presets()).toEqual({ shows: "Unknown", says: means.Unknown, usable: ["None"], all: means.All });
 });
 
 // Closest: the test above, whose tools only read. These can only be asked for, and need a sign-in that allows it.
@@ -844,7 +881,7 @@ test("the control above the tools says what is on, and a read-only sign-in offer
 
   // Worked out from what is on. LOST was turned on as a read, so with All it still has to go on as a change.
   const all = ["GET", "LIST", "CREATE", "TRASH", "LOST", "SEARCH"];
-  for (const [operations, writes, pressed] of [
+  for (const [operations, writes, shows] of [
     [[], [], "None"],
     [["GET", "LIST"], [], "Custom"],
     [["GET", "LIST", "SEARCH"], [], "Read-only"],
@@ -855,7 +892,7 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   ] as const) {
     show({ operations, writes });
     rerender(section());
-    expect([operations, presets()]).toEqual([operations, { pressed: [pressed], usable: ["None", "Read-only", "All"] }]);
+    expect([operations, presets()]).toEqual([operations, { shows, says: means[shows], usable: ["None", "Read-only", "All"], all: means.All }]);
   }
   // SEARCH only reads by now. Read-only keeps it on, with its approval, and its row says so.
   show({ operations: ["GET", "SEARCH", "TRASH"], writes: ["SEARCH", "TRASH"] });
@@ -863,18 +900,18 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   expect(changes.getByText(/Only reads now.*still needs approval/).closest("label")?.textContent).toContain("search");
   let refused: (error: Error) => void = () => {};
   remote.preset.mockReset().mockReturnValue(new Promise((_, reject) => (refused = reject)));
-  fireEvent.click(screen.getByRole("button", { name: "Read-only" }));
+  await pick("Read-only");
   const on = () => screen.getAllByRole("switch", { checked: true }).map((item) => item.getAttribute("aria-label")).sort();
   expect(on()).toEqual(["get", "list", "search"]);
   // The list was old, so nothing was saved. It's read again, or the next try would fail too.
   remote.tools.mockClear();
   await act(async () => refused(new Error("changed")));
   expect(on()).toEqual(["get", "search", "trash"]);
-  expect(presets().pressed).toEqual(["Custom"]);
+  expect(presets().shows).toBe("Custom");
   expect(remote.tools).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("status", { name: "Loading tools" })).toBeNull();
   remote.preset.mockReset().mockResolvedValue(null);
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "All" })));
+  await pick("All");
   expect(remote.preset).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", preset: "all", review: "v1.seen" });
   show({ operations: ["GET", "SEARCH"], writes: ["SEARCH"] });
   rerender(section());
@@ -890,8 +927,7 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   save.mockReset().mockReturnValue(new Promise(() => {}));
   render(<ConnectorsSection projectId={"wider" as never} organizationSlug="acme" projectAlias="OS" />);
   expect(await screen.findByText("4 more tools change data")).toBeTruthy();
-  expect(presets()).toEqual({ pressed: ["None"], usable: ["None", "Read-only"] });
-  expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-describedby")).toBe(screen.getByText("This sign-in can only read.").id);
+  expect(presets()).toEqual({ shows: "None", says: means.None, usable: ["None", "Read-only"], all: "This sign-in can only read." });
   fireEvent.click(screen.getByRole("button", { name: "Connect with write access" }));
   expect(location.search).toBe("?connection=notes&service=notion&access=write");
   const panel = within(await screen.findByRole("dialog", { name: "Connect Notion" }));

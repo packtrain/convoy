@@ -16,6 +16,8 @@ import { logoTint, ServiceLogo, useLogoLook } from "./service-logo";
 
 export const group = "divide-y overflow-hidden rounded-xl border";
 export const row = "flex items-center gap-3 px-4 py-3";
+/** A group of one row, without a line between its parts. */
+export const card = "flex items-center gap-3 rounded-xl border px-4 py-3";
 export const notice = "rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground";
 type IconBrand = { name: string; icon: ComponentType<{ className?: string }>; tint: string; logo?: undefined; graphic?: string };
 /** An icon made by hand, with the slug of its header graphic, or the slug of a service whose logo gives both the icon and the color. */

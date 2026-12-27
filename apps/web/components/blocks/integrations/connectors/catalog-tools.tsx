@@ -7,13 +7,13 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { ToolInfo, ToolProblem } from "@/convex/integrations/lib/validators";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ButtonGroup } from "@/components/ui/button-group";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
-import { group, Notice, row, SearchBox, signsIn, type Account } from "./presentation";
+import { card, group, Notice, row, SearchBox, signsIn, type Account } from "./presentation";
 
 type Listed = FunctionReturnType<typeof api.integrations.tools.list>;
 type Tool = Listed["tools"][number];
@@ -28,8 +28,14 @@ const problems: Record<ToolProblem, string> = {
 };
 const readsOnly = "Composio doesn’t mark this tool as read-only anymore, so it doesn’t run. To let agents ask for it, connect again with write access.";
 const asked = "Only reads now, but it still needs approval, because it was turned on as a change. To let agents run it on their own, turn it off, then on again.";
-/** `custom` names any other mix of tools, so nobody can pick it. */
-const presets = { none: "None", readOnly: "Read-only", all: "All", custom: "Custom" };
+const presets = {
+  none: { name: "None", means: "Agents can’t use any tool." },
+  readOnly: { name: "Read-only", means: "Every tool that only reads, and none that change data." },
+  all: { name: "All", means: "Every tool. Each change still needs an approval." },
+};
+/** Any other mix, so nobody can pick it. */
+const custom = { name: "Custom", means: "Your own mix, from the switches below." };
+const unknown = { name: "Unknown", means: "The list of tools isn’t there, so you can only turn all of them off." };
 type Preset = keyof typeof presets;
 /** How many rows one page adds. */
 const page = 50;
@@ -138,7 +144,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
     );
   };
   /** The server works out which tools these are, from the list that `review` stands for. */
-  const pick = (preset: Exclude<Preset, "custom">) => {
+  const pick = (preset: Preset) => {
     const covered = tools.filter((tool) => preset !== "none" && (tool.offered || isOn(tool.operation)) && (preset === "all" || tool.effect === "read"));
     return save({ on: covered.map((tool) => tool.operation), preset }, () =>
       preset === "none" ? access({ ...target, capability: "agent", enabled: false }) : choose({ ...target, preset, review: listed!.review })
@@ -153,7 +159,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
 
   const [readers, changers] = [tools.filter((tool) => tool.effect === "read"), tools.filter((tool) => tool.effect !== "read")];
   const complete = (own: Tool[]) => own.every((tool) => !tool.offered || (isOn(tool.operation) && !problemOf(tool)));
-  function current(): Preset | null {
+  function current(): Preset | "custom" | null {
     if (saving?.preset) return saving.preset;
     if (on.size === 0) return "none";
     if (!listed) return null;
@@ -166,14 +172,12 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   return (
     <section className="mt-5">
       {listed && listed.latest !== listed.version && <Update target={target} listed={listed} />}
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row">
-        {(tools.length > 8 || query !== "") && (
-          <div className="min-w-0 sm:flex-1">
-            <SearchBox label="Search tools" value={query} change={search} />
-          </div>
-        )}
-        <Presets current={current()} noChanges={noChanges} locked={locked} pick={(preset) => void pick(preset)} />
-      </div>
+      <Presets current={current()} noChanges={noChanges} locked={locked} pick={(preset) => void pick(preset)} />
+      {(tools.length > 8 || query !== "") && (
+        <div className="mb-5">
+          <SearchBox label="Search tools" value={query} change={search} />
+        </div>
+      )}
       {matches.length === 0 && (
         <p className="rounded-xl border px-4 py-6 text-center text-muted-foreground">
           {tools.length === 0 ? "No tool is on for agents." : "No matching tools. Try another search."}
@@ -190,7 +194,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
         </ToolGroup>
       )}
       {!!listed?.locked && !query && (
-        <div className={cn(group, row, "mb-6")}>
+        <div className={cn(card, "mb-6")}>
           <span className="min-w-0 flex-1">
             <span className="block font-medium">
               {listed.locked === 1 ? "1 more tool changes data" : `${listed.locked} more tools change data`}
@@ -215,38 +219,57 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
 }
 
 type PresetsProps = {
-  current: Preset | null;
+  /** Null when nobody can tell without the list. */
+  current: Preset | "custom" | null;
   /** Why All would do nothing that Read-only doesn't. */
   noChanges: string | null;
   locked: (enabled: boolean) => boolean;
-  pick: (preset: Exclude<Preset, "custom">) => void;
+  pick: (preset: Preset) => void;
 };
 
 /** Says which tools are on, and changes all of them at once, also those that a search hides. */
 function Presets({ current, noChanges, locked, pick }: PresetsProps) {
-  const reason = useId();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const saving = locked(true);
+  const { name, means } = current === null ? unknown : current === "custom" ? custom : presets[current];
   return (
-    <div className="shrink-0">
-      <ButtonGroup aria-label="Tools for agents" className="w-full sm:w-fit">
-        {(Object.keys(presets) as Preset[]).map((preset) => (
-          <Button
-            key={preset}
-            variant="outline"
-            aria-pressed={preset === current}
-            aria-describedby={preset === "all" && noChanges ? reason : undefined}
-            disabled={preset === "custom" || locked(preset === "none") || (preset === "all" && !!noChanges)}
-            className="flex-1 text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:opacity-100 dark:aria-pressed:bg-input"
-            onClick={() => preset !== current && preset !== "custom" && pick(preset)}
-          >
-            {presets[preset]}
-          </Button>
-        ))}
-      </ButtonGroup>
-      {noChanges && (
-        <p id={reason} className="mt-1.5 text-xs text-muted-foreground">
-          {noChanges}
-        </p>
-      )}
+    <div className={cn(card, "mb-5")}>
+      <div className="min-w-0 flex-1">
+        <p id={id} className="font-medium">Tools agents can use</p>
+        <p id={`${id}-means`} className="text-xs text-muted-foreground">{means}</p>
+      </div>
+      <Select value={current ?? ""} open={open} onOpenChange={(next) => setOpen(next && !saving)} onValueChange={(preset) => pick(preset as Preset)}>
+        <SelectTrigger
+          aria-labelledby={id}
+          aria-describedby={`${id}-means`}
+          // Not `disabled`, which would take the keyboard focus away on every save.
+          aria-disabled={saving}
+          className="w-28 shrink-0 cursor-pointer aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          // Typing a letter on a closed select picks an option, which would save at once.
+          onKeyDown={(event) => {
+            const shortcut = event.ctrlKey || event.metaKey || event.altKey;
+            if (event.key.length === 1 && event.key !== " " && !shortcut) event.preventDefault();
+          }}
+        >
+          <SelectValue placeholder={name}>{name}</SelectValue>
+        </SelectTrigger>
+        <SelectContent position="popper" align="end" className="max-w-[calc(100vw-2rem)]">
+          {(Object.keys(presets) as Preset[]).map((preset) => (
+            <SelectItem
+              key={preset}
+              value={preset}
+              disabled={locked(preset === "none") || (preset === "all" && !!noChanges)}
+              className="data-[disabled]:text-muted-foreground data-[disabled]:opacity-100"
+            >
+              <span className="block p-1">
+                <span className="block">{presets[preset].name}</span>
+                <span className="block text-xs text-muted-foreground">{(preset === "all" && noChanges) || presets[preset].means}</span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   );
 }
@@ -325,7 +348,7 @@ function Update({ target, listed }: { target: Target; listed: Listed }) {
     }
   }
   return (
-    <div className={cn(group, row, "mb-3")}>
+    <div className={cn(card, "mb-3")}>
       <div className="min-w-0 flex-1">
         <p className="font-medium">A newer version of these tools is available</p>
         <p className="text-xs text-muted-foreground">
@@ -382,10 +405,14 @@ function ToolNames({ title, tools }: { title: string; tools: ToolInfo[] }) {
 function Loading() {
   return (
     <div role="status" aria-label="Loading tools" className="mt-5">
-      <div className="mb-5 flex flex-col gap-2 sm:flex-row">
-        <Skeleton className="h-8 sm:flex-1" />
-        <Skeleton className="h-8 rounded-lg sm:w-64" />
+      <div className={cn(card, "mb-5")}>
+        <div className="flex-1 space-y-1.5">
+          <Skeleton className="h-4 w-36" />
+          <Skeleton className="h-3 w-3/5" />
+        </div>
+        <Skeleton className="h-8 w-28 rounded-lg" />
       </div>
+      <Skeleton className="mb-5 h-8" />
       <Skeleton className="mb-1.5 h-4 w-36" />
       <Skeleton className="mb-3 h-3 w-48" />
       <div className={group}>

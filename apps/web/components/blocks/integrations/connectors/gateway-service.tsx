@@ -19,7 +19,7 @@ import { cn } from "@/lib/utils";
 import { useLeavingForSignIn } from "../github/linked-github-account";
 import { usePicker } from "@/hooks/ui/use-picker";
 import type { Target } from "./pickers";
-import { composio, gatewayBrand, group, Mark, Notice, row, signsIn, type Account, type GatewayBrand } from "./presentation";
+import { card, composio, gatewayBrand, group, Mark, Notice, row, signsIn, type Account, type GatewayBrand } from "./presentation";
 
 type Resource = { id: string; name: string };
 type Workspace = { identity: Resource; resources: Resource[] };
@@ -217,7 +217,7 @@ export function GatewayRoute({ account, route }: { account: Account; route: Gate
   const reviewed = gatewayBrand(account.provider);
   return (
     <section className="mt-5">
-      <div className={cn(group, row)}>
+      <div className={card}>
         <RouteLabel gateway={route} detail={`This project → Composio → ${service.name}`} />
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
@@ -632,7 +632,7 @@ function Review({
       )}
       {whole && reviewed && <WholeAccountWarning name={service.name} />}
       {whole ? (
-        <div className={cn(group, row)}>
+        <div className={card}>
           <span className="min-w-0 flex-1">
             <span className="block font-medium">Agent tools</span>
             <span className="block text-xs text-muted-foreground">

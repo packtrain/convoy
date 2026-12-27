@@ -440,7 +440,7 @@ A connection to a whole account can use Composio's own tools for that service.
   current version, and each name in that version and in the newest one. The page also sends which group it
   showed the tools in, and a tool that changed sides since has to be reviewed again. Turning off a name
   that isn't on fails and changes nothing, so a typing error doesn't look like a revocation.
-- **Presets.** A control above the list [changes all tools at once](#tool-presets).
+- **Presets.** A dropdown above the list [changes all tools at once](#tool-presets).
 - **Running.** Before each run Convoy reads the tool twice, at the connection's version
   and in the newest one. If a tool that was turned on as a read isn't marked read-only in
   either, the tool now costs money, or the newest version doesn't have it, Convoy refuses
@@ -483,7 +483,8 @@ The tool ID is Composio's own name for it. The audit records it, never the input
 
 ### Tool presets
 
-The Agent tools tab has a control with **None**, **Read-only**, **All** and **Custom**. It covers
+A card at the top of the Agent tools tab, above the search box, has a dropdown with **None**,
+**Read-only** and **All**. The line in the card says what the current choice means. It covers
 every tool of the connection, also those that a search or the page size hides.
 
 | Preset | Picking it | It shows when |
@@ -491,7 +492,7 @@ every tool of the connection, also those that a search or the page size hides.
 | None | Turns every tool off, also one that can't run right now, because its mark could come back | No tool is on |
 | Read-only | Turns on every tool on offer that only reads, and turns off every tool that changes data | All of the first kind are on, and none of the second |
 | All | Turns on every tool on offer in both groups. Each change still needs its approval | All of them are on |
-| Custom | Nobody can pick it | Any other mix is on |
+| Custom | Not in the list, so nobody can pick it | Any other mix is on |
 
 - **Never stored.** The page works it out from the tools that are on. A tool that
   Composio adds later starts off, so the control then shows Custom.
@@ -507,10 +508,13 @@ every tool of the connection, also those that a search or the page size hides.
 - **A tool that was turned on as a read and changes data now.** It doesn't run, so it doesn't count as
   on for All. Picking All turns it on as a change, and Read-only turns it off.
 - **When All is disabled.** On a connection that can only read, and for a service without tools
-  that change data. The page says which.
-- **Without the list** only None works. If tools are on, the control names no preset,
+  that change data. It stays in the list, with that reason under it.
+- **Without the list** only None works. If tools are on, the dropdown shows "Unknown",
   because nobody knows if those are all that read.
-- **While it saves** the control and all switches are locked and show what will be on.
+- **While it saves** the dropdown and all switches are locked and show what will be on. The
+  dropdown keeps the keyboard focus.
+- **Keyboard.** A letter typed on the closed dropdown does nothing. Radix would pick the option
+  that starts with it, which saves at once.
 
 `convoy connectors access` has the same presets. `--review` is the value that `tools --all` printed,
 and None is `--state off` without `--operation`:
