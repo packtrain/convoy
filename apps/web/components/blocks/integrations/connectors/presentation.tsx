@@ -376,15 +376,52 @@ export const headerGraphics = new Set([
   "outlook", "salesforce", "sentry", "slack", "stripe", "trello", "zendesk", "zoom",
 ]);
 
-/** A CSS background, so only the shown theme's file loads, and none on phones. It follows the app's theme, not the system's. */
-function HeaderGraphic({ slug }: { slug: string }) {
+function Stripes() {
+  return (
+    <svg
+      className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
+      width="300"
+      height="180"
+      viewBox="0 0 300 180"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    >
+      {Array.from({ length: 18 }, (_, index) => (
+        <path key={index} d={`M${index * 15 - 80} 0l170 180`} />
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * The drawing, or the stripes where the text would touch it. A clipped row holds an invisible copy of the text and a box
+ * as wide as the drawing's visible part. Without room for both, the box wraps below, and the stripes above it move into view.
+ */
+function HeaderGraphic({ slug, title, subtitle }: { slug: string; title: string; subtitle: string }) {
+  // A CSS background, so only the file of the app's theme loads, and none on phones.
   const file = (theme: string) => `url(/connection-headers/${slug}-${theme}.svg)`;
   return (
-    <div
-      data-testid="header-graphic"
-      style={{ "--light": file("light"), "--dark": file("dark") } as CSSProperties}
-      className="absolute top-1/2 right-0 hidden aspect-334/138 w-[334px] max-w-1/2 -translate-y-1/2 bg-(image:--light) bg-contain bg-no-repeat sm:block dark:bg-(image:--dark)"
-    />
+    <div className="@container absolute inset-0 hidden overflow-hidden sm:block">
+      <div className="flex h-full flex-wrap content-start [--drawing:min(334px,50cqw)]">
+        {/* Starts where the title does, in the same type as the title and the subtitle. */}
+        <div
+          data-title={title}
+          data-subtitle={subtitle}
+          className="invisible h-full max-w-full pr-3 pl-32 text-sm whitespace-nowrap before:block before:text-2xl before:font-semibold before:tracking-tight before:content-[attr(data-title)] after:block after:content-[attr(data-subtitle)]"
+        />
+        {/* The left of a drawing is a faint grid that text may cover. GitHub's has less of it. */}
+        <div className={cn("relative h-full grow", slug === "github" ? "basis-[calc(var(--drawing)*0.77)]" : "basis-[calc(var(--drawing)*0.7)]")}>
+          <div
+            data-testid="header-graphic"
+            style={{ "--light": file("light"), "--dark": file("dark") } as CSSProperties}
+            className="absolute inset-0 bg-(image:--light) bg-size-[var(--drawing)] bg-right bg-no-repeat dark:bg-(image:--dark)"
+          />
+          <div className="absolute inset-x-0 bottom-full h-full overflow-hidden">
+            <Stripes />
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -411,22 +448,7 @@ export function Hero({
           style={tint.style}
           className={cn("pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10", tint.className)}
         >
-          {graphic && headerGraphics.has(graphic) ? (
-            <HeaderGraphic slug={graphic} />
-          ) : (
-            <svg
-              className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"
-              width="300"
-              height="180"
-              viewBox="0 0 300 180"
-              stroke="currentColor"
-              strokeWidth="1.5"
-            >
-              {Array.from({ length: 18 }, (_, index) => (
-                <path key={index} d={`M${index * 15 - 80} 0l170 180`} />
-              ))}
-            </svg>
-          )}
+          {graphic && headerGraphics.has(graphic) ? <HeaderGraphic slug={graphic} title={title} subtitle={subtitle} /> : <Stripes />}
         </div>
         <Mark large provider={brand} />
         <div className="min-w-0 flex-1">

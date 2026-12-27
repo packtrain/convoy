@@ -9,11 +9,13 @@ afterEach(cleanup);
 
 /** The slug of the drawing in a header, or "stripes". */
 function decoration(brand: Brand) {
-  const { container } = render(<Hero brand={brand} title="Main" subtitle="" />);
+  const { container } = render(<Hero brand={brand} title="Main" subtitle="acme" />);
   const drawing = screen.queryByTestId("header-graphic");
   const stripes = container.querySelector('svg[viewBox="0 0 300 180"]');
-  expect((drawing ?? stripes)?.closest("[aria-hidden]")).toBeTruthy();
-  expect(drawing && stripes).toBeNull();
+  // Always there: the stripes replace a drawing the text would touch. jsdom has no layout, so only a browser shows which one is visible.
+  expect(stripes?.closest("[aria-hidden]")).toBeTruthy();
+  const layer = drawing?.closest("[aria-hidden]");
+  if (drawing) expect(layer?.querySelector('[data-title="Main"][data-subtitle="acme"]')).toBeTruthy();
   const slug = drawing?.style.getPropertyValue("--dark").match(/connection-headers\/(.+)-dark\.svg/)?.[1];
   cleanup();
   return slug ?? "stripes";
