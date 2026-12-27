@@ -129,32 +129,26 @@ describe("resolveNewThreadDraftState detected repos (OS-2647)", () => {
   });
 });
 
-// New case: no resolver test covers a runtime behind a Developer setting.
-describe("resolveNewThreadDraftState Developer-setting runtimes (OS-3213)", () => {
-  const resolve = (from: { draft?: "github-copilot"; remembered?: "github-copilot"; fallback?: "github-copilot" }, githubCopilot: boolean) =>
+describe("resolveNewThreadDraftState runtime (OS-3244)", () => {
+  const resolve = (from: { draft?: "github-copilot"; remembered?: "github-copilot" }) =>
     resolveNewThreadDraftState({
       profiles: [{ _id: "profile-1", isOnline: true, availableClis: [{ type: "claude-code", version: "2.0.0" }, { type: "github-copilot", version: "1.0.129" }],
         paths: [{ id: "path-1" }] }],
       draft: { text: "", updatedAt: 0, cliType: from.draft, profileId: "profile-1", pathId: "path-1" },
       preselection: null,
-      fallbackCliType: from.fallback ?? "claude-code",
+      fallbackCliType: "claude-code",
       fallbackProfileId: "profile-1",
       fallbackPathId: "path-1",
       rememberedCliModels: {},
       rememberedCliType: from.remembered,
-      devSettings: { githubCopilot },
     }).cliType;
 
-  test.each([{ draft: "github-copilot" }, { remembered: "github-copilot" }, { fallback: "github-copilot" }] as const)(
-    "picks Copilot from %o only while its setting is on",
-    (from) => {
-      expect(resolve(from, false)).toBe("claude-code");
-      expect(resolve(from, true)).toBe("github-copilot");
-    }
-  );
+  test.each([{ draft: "github-copilot" }, { remembered: "github-copilot" }] as const)("picks Copilot from %o over the fallback", (from) => {
+    expect(resolve(from)).toBe("github-copilot");
+  });
 });
 
-// New case: the closest, the Developer-setting runtimes above, have the fallback runtime installed.
+// New case: the closest, the runtime tests above, have the fallback runtime installed.
 test("a computer without the fallback runtime starts on one it has (OS-3155)", () => {
   const resolve = (availableClis: { type: "codex" | "claude-code"; version: string }[] | undefined, cliType?: "claude-code") =>
     resolveNewThreadDraftState({

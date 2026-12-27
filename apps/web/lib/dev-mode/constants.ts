@@ -26,11 +26,6 @@ export const DEV_SETTINGS = {
       "Show disabled placeholder menu items, tabs and settings sections for features that are not built yet.",
     storageKey: "convoy.dev-setting.show-unfinished-items",
   },
-  githubCopilot: {
-    label: "Agents: GitHub Copilot",
-    description: "Offer GitHub Copilot CLI in the agent picker and in setup, while its support is still being built.",
-    storageKey: "convoy.dev-setting.github-copilot",
-  },
   toolCallDebug: {
     label: "Threads: Tool call debug",
     description: "Show a button on tool call rows that copies the raw tool call JSON.",

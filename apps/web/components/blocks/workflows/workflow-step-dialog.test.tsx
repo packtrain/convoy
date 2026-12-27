@@ -341,7 +341,7 @@ describe("WorkflowStepDialog", () => {
     expect(lastAction(onSubmit).overrides).toMatchObject({ cliType: "codex", cliModel: "gpt-5.5", cliEffort: "high" });
   });
 
-  test("a new parallel-lane prompt skips a remembered Copilot while its Developer setting is off (OS-3213)", async () => {
+  test("a new parallel-lane prompt seeds a remembered Copilot (OS-3244)", async () => {
     rememberNewThreadCliModel("github-copilot", undefined, undefined);
     const onSubmit = vi.fn();
     render(
@@ -358,7 +358,7 @@ describe("WorkflowStepDialog", () => {
     fireEvent.change(await screen.findByLabelText("Prompt text"), { target: { value: "review" } });
     fireEvent.click(screen.getByRole("button", { name: "Add step" }));
 
-    expect(lastAction(onSubmit).overrides?.cliType).not.toBe("github-copilot");
+    expect(lastAction(onSubmit).overrides?.cliType).toBe("github-copilot");
   });
 
   test("a new parallel-lane prompt seeds from the lane's last Prompt before the remembered selection", async () => {

@@ -218,9 +218,7 @@ convoy update
 Install a coding agent from the [ACP registry](https://agentclientprotocol.com)
 at the exact version the registry lists, and update or remove it. Threads run
 this install ahead of the one on `PATH`. GitHub Copilot (`github-copilot`) is
-the only agent so far. Restart `convoy connect` after a change. The web app
-offers Copilot only while **Agents: GitHub Copilot** is on in the Developer
-settings.
+the only agent so far. Restart `convoy connect` after a change.
 
 ```bash
 convoy acp install github-copilot

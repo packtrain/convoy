@@ -1,12 +1,11 @@
 ---
 title: Claude Code, Codex, OpenCode, Cursor and Antigravity support
 sidebarTitle: Runtime support
-description: "What Convoy supports for each coding agent: Claude Code, Codex, OpenCode, Cursor, Antigravity and the opt-in GitHub Copilot compared on approvals, plan mode, steering and images."
+description: "What Convoy supports for each coding agent: Claude Code, Codex, OpenCode, Cursor, Antigravity and GitHub Copilot compared on approvals, plan mode, steering and images."
 ---
 
-Convoy runs five coding agents: Claude Code, Codex, OpenCode, Cursor and
-Antigravity. A sixth, GitHub Copilot, is off until you turn on **Agents: GitHub
-Copilot** in the Developer settings. This page compares what each supports in a
+Convoy runs six coding agents: Claude Code, Codex, OpenCode, Cursor,
+Antigravity and GitHub Copilot. This page compares what each supports in a
 thread.
 
 A runtime appearing in configuration does not guarantee that it can execute
@@ -22,7 +21,7 @@ Convoy. Your machine also needs the runtime installed and authenticated.
 | OpenCode | Supported through `opencode serve` and its SDK | Interactive approvals, questions, and plan mode | Not supported | Files referenced by local path | Rejected |
 | Cursor | Supported through `cursor-agent` print mode | Non-interactive Act and Guarded modes; no approval prompts or plan mode | Not supported | Files referenced by local path | Rejected |
 | Antigravity | Supported through `agy acp` (Agent Client Protocol) | Act and Ask to approve with approval prompts and questions; no plan mode | Supported | JPEG, PNG, WebP, BMP | Rejected |
-| GitHub Copilot | Supported through `copilot --acp` (Agent Client Protocol); off by default | Act and Ask to approve with approval prompts; no plan mode | Not supported | JPEG, PNG, GIF, WebP | Rejected |
+| GitHub Copilot | Supported through `copilot --acp` (Agent Client Protocol) | Act and Ask to approve with approval prompts; no plan mode | Not supported | JPEG, PNG, GIF, WebP | Rejected |
 | Amp, Droid, Gemini CLI, CodeRabbit, Other | No registered CLI runner | Unavailable | Unavailable | Unavailable | Unavailable |
 
 Steering sends a queued message into an active turn. Without steering,
@@ -76,6 +75,17 @@ separate product with no runner.
 Antigravity also runs in [isolated projects](/docs/cli/isolated-projects)
 and can use a
 [managed Gemini API key](/docs/cli/provider-keys#gemini-api-keys-for-antigravity).
+
+### GitHub Copilot
+
+Copilot requires Convoy CLI 0.267.0 or later and was tested with GitHub Copilot
+CLI 1.0.129. Install it yourself or with
+[`convoy acp install github-copilot`](/docs/reference/cli-commands#convoy-acp),
+then sign in with `convoy acp login github-copilot`. Each turn runs a new
+`copilot --acp` process that loads the saved session. The composer lists the
+models your account offers, with reasoning levels where a model has them, and
+Copilot's own slash commands. Copilot does not run in isolated projects or team
+environments. We haven't tested it on Windows.
 
 See [Adding a runtime](/docs/contributing/adding-a-runtime) for the steps
 needed to add a runner. These capabilities were checked against the CLI

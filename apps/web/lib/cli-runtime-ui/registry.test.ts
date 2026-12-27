@@ -48,12 +48,9 @@ describe("cli runtime ui registry", () => {
     expect(CLI_TYPE_MAP.gemini).toBe("Gemini CLI");
   });
 
-  test("offers Copilot behind its Developer setting, with Act and Ask to approve and the machine's models (OS-3213, OS-3217)", () => {
+  test("offers Copilot with Act and Ask to approve and the machine's models (OS-3213, OS-3217)", () => {
     expect(CLI_TYPE_SELECTOR_ORDER).toContain("github-copilot");
-    expect(isCliSelectable("github-copilot")).toBe(false);
-    expect(isCliSelectable("github-copilot", { githubCopilot: false })).toBe(false);
-    expect(isCliSelectable("github-copilot", { githubCopilot: true })).toBe(true);
-    expect(isCliSelectable("antigravity")).toBe(true);
+    expect(isCliSelectable("github-copilot")).toBe(true);
     expect(getCliModes("github-copilot").map((mode) => mode.label)).toEqual(["Act", "Ask to approve"]);
     // As every agent's Act: the risk, not how it answers.
     expect(getCliModes("github-copilot")[0]!.description).toMatch(/^Full access/);

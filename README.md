@@ -2,7 +2,7 @@
 
 **Open-source project management for teams working with AI coding agents.**
 
-Assign tasks to Claude Code, Codex, OpenCode, Cursor or Antigravity running on
+Assign tasks to Claude Code, Codex, OpenCode, Cursor, Antigravity or GitHub Copilot running on
 your machines, then follow their conversations, tool calls and diffs in the browser.
 
 [Self-host](#run-it) · [Docs](https://docs.convoy.build) · [Features](#features-and-roadmap)
@@ -69,7 +69,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | GitHub integration for PRs | Connect GitHub repositories and read their pull requests in Convoy: commits, checks, merge status, stacks, referenced tasks, and diffs with Reviewed marks. PR links in tasks and threads open the reader. Comments with attached files, reviews with inline comments, reviewer requests, state changes, and merging run as each member's GitHub account. A thread can watch its pull request, and Convoy wakes the agent when checks fail or pass, the branch conflicts, or someone else comments or reviews. A gray eye marks a watched thread and turns blue while checks run. Merge when ready turns on GitHub's auto-merge from the reader or with the watch, and the watch tells the agent if it turns off. The agent can re-run failed GitHub Actions jobs when a failure isn't the code's fault, and open a pull request as the member with `convoy threads create-pr`, attached to its thread. | Available |
 | PR guided reviews | Review pull requests with a guided review flow. | Available |
 | Kanban and task lists | Track tasks with custom statuses, labels, priorities and sections. Getting started → Organize shows how to create sections, switch board views and schedule recurring tasks. A project can archive Done and Canceled tasks on its own after a set number of days. | Available |
-| Claude Code, Codex, OpenCode, Cursor and Antigravity | Run agents against your repos, follow their output and answer questions at the end of the conversation, with Claude's option previews (mockups, code) shown under the choices. The transcript marks model and runtime changes between replies. | Available |
+| Claude Code, Codex, OpenCode, Cursor, Antigravity and GitHub Copilot | Run agents against your repos, follow their output and answer questions at the end of the conversation, with Claude's option previews (mockups, code) shown under the choices. The transcript marks model and runtime changes between replies. | Available |
 | Diff review | Inspect code changes and leave inline comments. | Available |
 | Usage and cost tracking | See reported usage and estimated costs per thread. | Available |
 | Agent templates | Start with a code reviewer, bug triage agent, test writer or docs writer in organization settings. Customize the prompt and copy the agent into your projects. | Available |

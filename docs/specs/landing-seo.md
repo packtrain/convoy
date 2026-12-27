@@ -64,7 +64,8 @@ the year. "AI project management" is falling and draws unrelated intent.
 - The title carries the category term "AI coding agents" beside "open-source
   workspace". "Software factory" moved to the hero copy: teams build one with
   Convoy, it doesn't ship as one.
-- The description names Claude Code, Codex, OpenCode, Cursor and Antigravity
+- The description names Claude Code, Codex, OpenCode, Cursor, Antigravity and
+  GitHub Copilot
   and stays within 160 characters.
 - The body uses the words of the exact-fit queries: "web UI" in the coding-agent
   introduction, "remotely" in the phone card, "Self-host" in "Run Convoy

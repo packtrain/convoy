@@ -22,9 +22,9 @@ Web UI <-> Convex backend <-> Convoy CLI <-> local runtime (e.g. Claude Code)
   query. Codex uses its app-server protocol by default, with an optional
   `codex exec --json` transport. OpenCode uses a long-lived
   `opencode serve` process driven through its SDK. Cursor uses a fresh
-  `cursor-agent` print-mode process for each turn. Antigravity uses a fresh
-  `agy acp` process for each turn and speaks the Agent Client Protocol
-  (ACP), JSON-RPC over stdio.
+  `cursor-agent` print-mode process for each turn. Antigravity and GitHub
+  Copilot use a fresh `agy acp` or `copilot --acp` process for each turn and
+  speak the Agent Client Protocol (ACP), JSON-RPC over stdio.
 
 <Mermaid
   chart={`sequenceDiagram
@@ -267,7 +267,7 @@ scatter `cliType === "claude-code"` checks across top-level Convex modules.
 ## Current runtime status
 
 The CLI registers executable runners for Claude Code, Codex, OpenCode,
-Cursor, and Antigravity. Codex uses the app-server protocol by default; `convoy connect
+Cursor, Antigravity, and GitHub Copilot. Codex uses the app-server protocol by default; `convoy connect
 --codex-exec` selects its exec transport. Other runtime slugs have no
 registered CLI runner and fail when selected for execution.
 
