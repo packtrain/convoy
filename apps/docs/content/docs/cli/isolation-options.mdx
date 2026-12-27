@@ -21,9 +21,10 @@ Two different questions lead to different setups:
 2. **"An agent working on project A shouldn't see project B"** — a
    shared environment alone does not separate projects. Use one isolated
    environment per project or trust domain, or configure separate identities
-   and filesystem views within it. Convoy's experimental
-   [isolated projects on Linux](/docs/cli/isolated-projects) workflow provides
-   the latter; full runtime acceptance is still pending.
+   and filesystem views within it. Convoy's
+   [isolated projects on Linux](/docs/cli/isolated-projects) do the latter. We
+   tested them fully on Debian 12 with Claude Code; check the boundary yourself
+   with other agents, distributions or Docker.
 
 Convoy's [project service](/docs/cli/project-service) offers both answers per
 environment:

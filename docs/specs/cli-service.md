@@ -352,3 +352,48 @@ fragments, without normalized preview substitution. Version 0.96.1 preserves
 exact JSON tokens when compacting stored data. The existing one-shot command
 format remains unchanged. See [raw run detail and export](cli-tui.md#raw-run-detail-and-export-os-2060)
 for the protocol limits, historical fidelity caveats and database costs.
+
+## Manual acceptance
+
+Moved from the public docs (OS-3375).
+
+### Service and live registration
+
+Before relying on a new VM or rebuilt image, test the workflow in the public
+[project service guide](https://docs.convoy.build/docs/cli/project-service) with
+real agents. Confirm A and B can each edit their own files, cannot read each
+other's private state, and stop after `service stop`. Check that a direct
+connection cannot run concurrently with the service for the same project.
+Process-fixture tests verify service mechanics; they do not certify a particular
+VM's runtime or filesystem isolation.
+
+For live-registration acceptance, keep real tasks running in A/B while adding C.
+Confirm C appears, becomes online after its runtime setup, and can complete a task.
+Verify removal without --interrupt refuses, then remove C with --interrupt and
+check A/B stayed connected and C's files remain. Repeat an identical add, repair an
+invalid config, test targeted reload and verify offline registration after stopping
+the service. Run these checks on the VM and the rebuilt distributed image.
+
+### Two terminals
+
+After updating the backend and installing the candidate CLI on your VM:
+
+1. Start the service and confirm A/B are online. Open two control-account terminals
+   and attach one to A and the other to B.
+2. Send a real task to each project from the web app. In another terminal, run
+   `service runs list` for each profile. Inspect a thread and paginate its history.
+3. Follow A's selected message in one terminal and B's in the other. Confirm each
+   prints the correct run's text/tool events. Press Ctrl+C in A's viewer. B and both
+   workers must continue. Resume A with the last JSON `order`.
+4. Cancel one active run using its history `runId`. B must continue. Reusing the
+   old run ID after another run starts must not stop the newer run.
+5. Keep an attach viewer open while pausing/reloading a profile from another
+   terminal. Both viewers should observe the changed health. Stop/restart the
+   service and confirm attach resnapshots; agents stop on service shutdown.
+6. From `convoy project shell a`, try connecting to the control account's socket
+   path with a Unix-socket client. Access must fail. The socket remains mode 0600
+   under the control account's private directory, and has no TCP equivalent.
+
+Run the same exercise in the rebuilt multi-project devcontainer. Automated tests
+use real CLI subprocesses and a test backend. They do not replace this real-agent
+VM/container acceptance.

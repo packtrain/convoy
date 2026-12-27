@@ -37,23 +37,23 @@ longer mounted and goes away with `environment delete`.
 
 ## Isolation and networking
 
-Session state belongs to the invoking project's private HOME. To verify A/B
-separation: in A, open a session, log in or set a cookie, save a screenshot and
-record `id`. From B, confirm you cannot read A's physical HOME under
-`/var/lib/convoy-projects/<a-identity>`, its workspace marker or its browser
-files. Check the marker exists from A before treating a denial as evidence. Open
-a session in B and confirm A's cookie is absent. Test both projects through real
-agent connections as well as their shells.
+Session state belongs to the invoking project's private HOME. To check that two
+projects, A and B, are separate: in A, open a session, log in or set a cookie,
+save a screenshot and record `id`. From B, confirm you cannot read A's physical
+HOME under `/var/lib/convoy-projects/<a-identity>`, its workspace marker or its
+browser files. Check the marker exists from A before treating a denial as
+evidence. Open a session in B and confirm A's cookie is absent. Test both
+projects through real agent connections as well as their shells.
 
 Browser control uses pipes, not an open debugging port. The **application's**
 localhost port is still shared across projects. Authenticate services containing
 private data; file isolation does not protect credentials served over TCP.
 
-In strict container mode, allow the application's outbound hosts and all required
-asset, auth and redirect domains with `DEVCONTAINER_EXTRA_ALLOWED_DOMAINS`. Do
-not disable the firewall to make a login work. A denied page can also mean DNS,
-TLS or server failure. Verify the target from outside the firewall and inspect
-its deny counters before claiming network enforcement.
+In strict container mode, allow the application's outbound hosts and all
+required asset, auth and redirect domains with
+`DEVCONTAINER_EXTRA_ALLOWED_DOMAINS`. Do not disable the firewall to make a
+login work. A denied page can also mean DNS, TLS or server failure. Check that
+the site works from outside the container before you blame the firewall.
 
 ## Host browser sessions
 
@@ -62,9 +62,6 @@ supports CDP attachment, but that endpoint gives broad browser control, and Chro
 136 and later require a non-default data directory for remote debugging. Forwarding
 port 9222 into a VM would expose it to other projects on the shared network, and
 CDP shares tabs and storage, so independent callers are not isolated by tab.
-A future bridge must grant one project access through an authenticated transport,
-handle conflicting clients and revoke access on disconnect. The recommended
-follow-up is a dedicated host automation profile behind a project-authorized broker.
 
 References: [CDP attachment](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp),
 [Chrome remote debugging changes](https://developer.chrome.com/blog/remote-debugging-port).

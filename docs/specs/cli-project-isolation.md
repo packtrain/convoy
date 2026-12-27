@@ -210,6 +210,35 @@ cancellation. Add C without rebuild, remove stopped B retaining files, recreate
 the container preserving identities. Repeat on a configured Linux VM. Unit
 tests and fake workers alone do not establish this acceptance.
 
+### Manual acceptance on a Linux VM
+
+Moved from the public docs (OS-3375). The boundary checklist is in
+[`templates/project-isolation/README.md`](../../templates/project-isolation/README.md#acceptance-procedure).
+To test an unpublished build, run `pnpm --filter @useconvoy/cli build` and
+`npm pack --ignore-scripts` in `apps/cli`, copy the archive to the VM, and
+install it with `sudo npm install --prefix /opt/convoy <archive>`.
+
+Create A and B, authenticate a runtime and complete a real agent task in each.
+Confirm distinct project UIDs with `convoy project list`, and repeat the
+[public boundary check](https://docs.convoy.build/docs/cli/isolated-projects#check-the-project-boundary)
+and a worktree run. Then add C while A/B remain connected.
+Check `convoy service status` and run a task in C. Finally:
+
+```bash
+convoy project remove c --yes --interrupt
+```
+
+C's remote project, task history, workspace and private state must remain.
+Also try a project-restricted creation key, an expired key, an inaccessible
+organization and a duplicate alias. Each must fail without adding a project.
+A failed HTTPS clone after successful creation must print the ID for recovery.
+These checks require a real Linux environment and runtime credentials; unit
+tests do not certify the runtime isolation matrix.
+
+**Tested on 2026-12-27**, on a Debian 12 VM with Claude Code: install, enrolling,
+real runs, isolation, the memory cap, a reboot, git push and pull requests.
+Isolated mode in Docker wasn't part of that run.
+
 ## Failure reasons and project check, CLI 0.111.0 (OS-2161, OS-2162)
 
 A failed project used to show "Connection failed after retries" for most causes.

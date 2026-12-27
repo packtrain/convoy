@@ -6,7 +6,7 @@ description: Steps to land execution support for a new CLI runtime.
 A real runtime is three folders and a spec: an executor in the CLI, a
 backend definition in Convex, and UI metadata in the web app. Around them
 sit a number of hand-kept lists that must name the new slug. This page lists
-both, in the order Antigravity was added (epic OS-2464).
+both, in the order Antigravity was added.
 
 Read [`CLI architecture and lifecycle`](/docs/contributing/cli-architecture-and-lifecycle)
 first. It has the system shape, event union, and file pointers this page
@@ -139,7 +139,7 @@ A runtime users can run also needs:
 - **Isolated projects**: an entry in `RUNTIMES` in
   `templates/project-isolation/launcher.py`, the root-owned install in its
   `Dockerfile`, and the binary name in `install.py`'s hint. The launcher is installed root-owned, so
-  this is a launcher release with its own acceptance run.
+  changing it needs a CLI release and a real run on an isolated Linux machine.
 - **Managed keys**: the provider and the runtime in
   `apps/cli/src/lib/config/credentials/validators.ts` and
   `apps/cli/src/lib/config/provider-keys.ts`, plus the TUI credentials
