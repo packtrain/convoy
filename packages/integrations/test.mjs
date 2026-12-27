@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   composio,
   composioFixture,
+  isReadScope,
   execute,
   gatewayOperation,
   gatewayService,
@@ -108,6 +109,8 @@ test("verify the original bytes before normalizing a fixture", async () => {
 
 // Composio's own answers, recorded 26 December 2026. IDs are replaced; secrets and unread fields are left out.
 const live = {
+  paidTool: { slug: "ZOHO_SHEET_FETCH_RECORDS", name: "Fetch records", version: "00000000_00", scopes: [], scope_requirements: null, tags: ["readOnlyHint", "premium_records", "idempotentHint"], no_auth: false, is_deprecated: false },
+  instantTool: { instant: { supported: true }, slug: "GOOGLE_MAPS_AUTOCOMPLETE", name: "Autocomplete Place Predictions", version: "20261204_00", scopes: ["https://www.googleapis.com/auth/cloud-platform"], scope_requirements: null, tags: ["important", "openWorldHint", "readOnlyHint", "Places search & details"], no_auth: false, is_deprecated: false },
   sessionInfo: {
     error: {
       message: "Project API key is not allowed for this endpoint",
@@ -189,7 +192,7 @@ test("composio's recorded answers identify a project key and start one sign-in",
     accountId: "ca_Linear1",
     url: "https://connect.composio.dev/link/lk_1",
   });
-  assert.equal(await gateway.signIn(gatewayServices.linear, "ca_Linear1"), "unfinished");
+  assert.equal((await gateway.signIn(gatewayServices.linear, "ca_Linear1")).status, "unfinished");
   assert.equal(sent.includes("POST /auth_configs"), false);
   // Composio documents this shorter path. A path without exactly one project identifies nobody.
   for (const [key, id] of [
@@ -213,7 +216,7 @@ test("composio's recorded Linear answers give the workspace, the reads and a mis
   const binding = { accountId: "ca_Linear1", userId: "convoy:1" };
   const answered = (body) => composio("ak_1", async () => Response.json(body));
   const { linear } = gatewayServices;
-  assert.equal(await answered({ ...live.pendingAccount, status: "ACTIVE" }).signIn(linear, "ca_Linear1"), "ready");
+  assert.equal((await answered({ ...live.pendingAccount, status: "ACTIVE" }).signIn(linear, "ca_Linear1")).status, "ready");
   const named = { organization: { id: "org_acme", name: "Example" }, teams: { nodes: [{ id: "team_eng", name: "Engineering" }] } };
   assert.deepEqual(await answered(live.linear(named)).workspace(linear, binding), {
     identity: { id: "org_acme", name: "Example" },
@@ -305,7 +308,7 @@ test("each service signs in with its read scopes only and reads only the granted
     const { accountId } = await gateway.connect(service, "convoy:1", "https://app.test/back");
     // It reuses the config an earlier sign-in left.
     assert.equal(sent.some(([url, { method }]) => method === "POST" && url.endsWith("/auth_configs")), false);
-    assert.equal(await gateway.signIn(service, accountId), "ready");
+    assert.deepEqual(await gateway.signIn(service, accountId), { status: "ready", scopes: scopes.split(",") });
     const binding = { accountId, userId: "convoy:1" };
     const { identity, resources: found } = await gateway.workspace(service, binding);
     assert.deepEqual([identity.name, found.map((item) => item.name)], [account, resources]);
@@ -314,7 +317,7 @@ test("each service signs in with its read scopes only and reads only the granted
     for (const issue of foreign) assert.equal(await read(gateway, `${id}.get_issue`, binding, grant, { issue }), null);
     const { issues } = await read(gateway, `${id}.list_issues`, binding, grant, {});
     assert.deepEqual(issues.map((issue) => issue.id), [granted, granted.replace("1", "2")]);
-    await assert.rejects(composio("demo_other_1", composioFixture).signIn(service, accountId), /404/);
+    await assert.rejects(composio("demo_other_1", composioFixture).signIn(service, accountId), (error) => error.reason === "rejected");
 
     const answer = (body) => composio("k", async () => Response.json(body));
     const wanted = scopes.split(",");
@@ -330,7 +333,7 @@ test("each service signs in with its read scopes only and reads only the granted
       [{ status: "INITIATED" }, "unfinished"],
       [{ toolkit: { slug: "gmail" }, requested_scopes: wanted }, "unfinished"],
     ])
-      assert.equal(await answer({ status: "ACTIVE", toolkit: { slug: id }, ...change }).signIn(service, "ca_1"), expected);
+      assert.equal((await answer({ status: "ACTIVE", toolkit: { slug: id }, ...change }).signIn(service, "ca_1")).status, expected);
     const [recorded] = live.authConfigs.items.filter((item) => item.toolkit.slug === id);
     for (const [items, expected] of [
       [[recorded], recorded.id],
@@ -398,4 +401,109 @@ test("a list never passes on another resource's issues, and only a reviewed oper
   await assert.rejects(read(forbidden, "sentry.get_issue", binding, site, { issue: "WEB-1" }), (error) => error.reason === "rejected");
   for (const id of ["constructor", "github", "__proto__"]) assert.equal(gatewayService(id), null);
   for (const id of ["linear.create_issue", "toString"]) assert.equal(gatewayOperation(gatewayServices.linear, id), null);
+});
+
+// New: the tests above cover reads written for one service, which never look at Composio's marks, versions or scopes.
+test("the catalog offers only services a project can connect and tools that only read", async () => {
+  const gateway = composio("demo_acme_1", composioFixture);
+  const row = (slug, change = {}) => ({ slug, name: slug, meta: { categories: [{ name: "crm" }] }, composio_managed_auth_schemes: ["OAUTH2"], ...change });
+  const pages = [[row("salesforce"), row("github"), row("google_maps"), row("composio", { no_auth: true })], [row("keyed", { composio_managed_auth_schemes: [] }), row("open", { composio_managed_auth_schemes: [], no_auth: true, meta: {} })]];
+  const paged = composio("k", async (url) => Response.json(new URL(url).searchParams.get("cursor") ? { items: pages[1], next_cursor: null } : { items: pages[0], next_cursor: "2" }));
+  assert.deepEqual((await paged.catalog()).map(({ slug, category, signIn }) => [slug, category, signIn]), [["salesforce", "Sales & support", true], ["open", "Other", false]]);
+
+  assert.deepEqual((await gateway.offered("notion", "20261201_00", [])).map((tool) => tool.slug), ["NOTION_SEARCH_PAGES", "NOTION_GET_PAGE"]);
+  assert.deepEqual(await gateway.offered("notion", "20200101_00", []), []);
+  // An answer for another version than the one asked for is no answer.
+  const ignoring = composio("k", async () => Response.json({ items: [{ slug: "A_B", version: "2", tags: ["readOnlyHint"] }] }));
+  await assert.rejects(ignoring.offered("a", "1", []), (error) => error.reason === "rejected");
+  // Turning a tool on compares two versions, so each list and the version itself have to be about what was asked.
+  const versions = (toolkit, newest) =>
+    composio("k", async (url) => {
+      if (url.includes("/toolkits/")) return Response.json({ slug: toolkit, meta: { version: "2" } });
+      const items = url.includes("toolkit_versions=1") ? [["1", "A_ONE"], ["1", "A_TWO"], ["1", "A_PAID"]] : newest;
+      return Response.json({ items: items.map(([version, slug]) => ({ slug, version, tags: ["readOnlyHint", ...(version === "2" && slug === "A_PAID" ? ["paid"] : [])] })) });
+    }).usable("a", "1", []);
+  const { latest, tools, refusal } = await versions("a", [["2", "A_ONE"], ["2", "A_PAID"]]);
+  assert.deepEqual([latest, tools.map((tool) => tool.slug)], ["2", ["A_ONE"]]);
+  assert.deepEqual(["A_ONE", "A_TWO", "A_PAID", "A_NEVER"].map(refusal), [null, "unmarked", "paid", "unmarked"]);
+  await assert.rejects(versions("a", [["1", "A_ONE"]]), (error) => error.reason === "rejected");
+  await assert.rejects(versions("b", [["2", "A_ONE"]]), (error) => error.reason === "rejected");
+  // A read that this sign-in has no scope for would only fail.
+  assert.deepEqual((await gateway.offered("typeform", "20261201_00", ["forms:read"])).map((tool) => tool.slug), ["TYPEFORM_GET_FORM"]);
+
+  // Composio nests what a tool needs, and some of it applies to certain inputs only.
+  const needing = async (scope_requirements, ...scopes) => {
+    const tools = { items: [{ slug: "A_B", version: "1", tags: ["readOnlyHint"], scope_requirements }] };
+    return (await composio("k", async () => Response.json(tools)).offered("a", "1", scopes)).length === 1;
+  };
+  const either = { all_of: ["base", { any_of: ["x", { all_of: ["y", "z"] }] }, { any_of: ["rare"], when: { "param.id": ["1"] } }] };
+  assert.deepEqual([await needing(either, "base", "x"), await needing(either, "base", "y", "z"), await needing(either, "base", "y"), await needing(either, "x")], [true, true, false, false]);
+
+  const version = "20261201_00";
+  for (const outside of ["github", "nowhere"]) assert.equal(await gateway.plan(outside), null);
+  assert.deepEqual(await gateway.plan("hackernews"), { name: "Hacker News", signIn: false, version, scopes: null, readOnly: true, tools: 1 });
+  assert.deepEqual(await gateway.plan("notion"), { name: "Notion", signIn: true, version, scopes: null, readOnly: false, tools: 2 });
+  assert.deepEqual(await gateway.plan("typeform"), { name: "Typeform", signIn: true, version, scopes: ["forms:read", "offline"], readOnly: true, tools: 1 });
+  // Without its managed sign-in in the answer, nothing says that this one only reads.
+  const silent = composio("k", async (url, init) => {
+    const answer = await composioFixture(url, { ...init, headers: { "x-api-key": "demo_acme_1" } });
+    return url.includes("/toolkits/") ? Response.json({ ...(await answer.json()), composio_managed_auth: undefined }) : answer;
+  });
+  assert.deepEqual(await silent.plan("typeform").then(({ signIn, readOnly, scopes }) => [signIn, readOnly, scopes]), [true, false, null]);
+  // Scopes Composio always adds count as asked for.
+  const extra = composio("k", async (url, init) => {
+    const answer = await composioFixture(url, { ...init, headers: { "x-api-key": "demo_acme_1" } });
+    if (!url.includes("/toolkits/")) return answer;
+    const fields = { auth_config_creation: { optional: [{ name: "optional_scopes", default: "forms.read automation" }] } };
+    return Response.json({ ...(await answer.json()), auth_config_details: [{ fields }] });
+  });
+  assert.deepEqual(await extra.plan("typeform"), { name: "Typeform", signIn: true, version, scopes: ["forms:read", "offline"], readOnly: false, tools: 1 });
+  for (const scope of ["read:jira-work", "https://www.googleapis.com/auth/contacts.readonly", "channels:history", "User.Read", "read_orders", "offline_access"]) assert.equal(isReadScope(scope), true, scope);
+  for (const scope of ["task:read-write", "Files.ReadWrite", "https://mail.google.com/", "repo", "admin:compliance:read", "bread"]) assert.equal(isReadScope(scope), false, scope);
+});
+
+// New: the closest test, above, only lists tools; this one is about the moment one runs.
+test("a tool runs only while Composio marks it as a free read, at the pinned version", async () => {
+  const version = "20261201_00";
+  const slug = "NOTION_GET_PAGE";
+  const tool = { slug, name: "Get page", version, tags: ["readOnlyHint"], input_parameters: {} };
+  /** Answers for the pinned version and for the newest one. */
+  const marks = (pinned, newest = pinned) =>
+    composio("k", async (url) => {
+      const answer = url.includes("version=") ? pinned : newest;
+      return typeof answer === "number" ? new Response("{}", { status: answer }) : Response.json({ ...tool, ...answer });
+    }).runnable(slug, version);
+  assert.equal((await marks({})).slug, slug);
+  for (const [pinned, newest, reason] of [
+    [{ tags: [] }, {}, "unmarked"],
+    [{}, { tags: ["updateHint"] }, "unmarked"],
+    [{}, { tags: ["readOnlyHint", "destructiveHint"] }, "unmarked"],
+    [{ tags: ["readOnlyHint", "paid"] }, {}, "paid"],
+    [{}, { instant: { supported: true } }, "paid"],
+    [404, {}, "gone"],
+    [{}, 404, "gone"],
+    [{ version: "20261220_00" }, {}, "gone"],
+    [{ slug: "NOTION_DELETE_PAGE" }, {}, "gone"],
+    [{}, { slug: "NOTION_SEARCH_PAGES" }, "gone"],
+    // Answers recorded on 27 December 2026. Composio has no single field for a price.
+    [{ ...live.paidTool, slug, version }, {}, "paid"],
+    [{}, { ...live.instantTool, slug }, "paid"],
+    [503, {}, "unchecked"],
+    [{}, 503, "unchecked"],
+    [401, {}, "credential"],
+  ])
+    await assert.rejects(marks(pinned, newest), (error) => error.reason === reason, reason);
+
+  const sent = [];
+  const gateway = composio("demo_acme_1", (url, init) => (sent.push(JSON.parse(init.body ?? "{}")), composioFixture(url, init)));
+  const { data } = await gateway.run({ slug: "HACKERNEWS_GET_USER", version }, { userId: "convoy:1" }, { query: "pg", limit: 2 });
+  assert.deepEqual(data.arguments, { query: "pg", limit: 2 });
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["arguments", "user_id", "version"]);
+  // A tool's answer has a lower limit than a list of tools: agents get 60,000 characters of it.
+  const long = composio("k", async () => Response.json({ successful: true, data: "x".repeat(2_500_000) }));
+  await assert.rejects(long.run({ slug, version }, { userId: "convoy:1" }, {}), (error) => error.reason === "large");
+  const longList = composio("k", async () => Response.json({ items: [{ slug: "A_B", version: "1", tags: ["readOnlyHint"], description: "x".repeat(2_500_000) }] }));
+  assert.equal((await longList.offered("a", "1", [])).length, 1);
+  const huge = composio("k", async () => new Response(new ReadableStream({ pull: (stream) => stream.enqueue(new Uint8Array(4_000_000)) })));
+  await assert.rejects(huge.offered("a", "1", []), (error) => error.reason === "large");
 });

@@ -6124,12 +6124,12 @@ describe("handleMcpRequest task labels", () => {
     const args = { projectId, connectionId: "conn_1", resourceId: "north", operation: "read", input: { issue: "ENG-1" } };
     runAction.mockResolvedValueOnce({ connectionId: args.connectionId, resourceId: "north", count: 12 });
     await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: { ...args, apiKey: "forged" } } });
-    expect(runAction).toHaveBeenCalledWith(api.integrations.connectors.execute, { ...args, apiKey });
+    expect(runAction).toHaveBeenCalledWith(api.integrations.connectors.execute, { ...args, input: '{"issue":"ENG-1"}', apiKey });
     runAction.mockResolvedValueOnce({ error: "Resource not granted" });
     const denied = await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: args } });
     expect(denied?.result).toMatchObject({ isError: true });
-    const invalid = await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: { ...args, input: { issue: 1 } } } });
-    expect(invalid?.error?.message).toContain("issue");
+    const invalid = await handleMcpRequest(ctx, apiKey, { ...request, params: { name: "run_connector", arguments: { ...args, input: "issue" } } });
+    expect(invalid?.error?.message).toContain("input");
     expect(runAction).toHaveBeenCalledTimes(2);
   });
 

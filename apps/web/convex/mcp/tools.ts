@@ -20,6 +20,7 @@ import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/a
 export type ToolName =
   | "list_projects"
   | "list_connectors"
+  | "search_connector_tools"
   | "run_connector"
   | "list_task_types"
   | "list_task_lists"
@@ -557,13 +558,26 @@ export function getToolDefinitions(
       inputSchema: { type: "object", properties: { projectId: projectIdProperty } },
     },
     {
+      name: "search_connector_tools",
+      description: "For a connection whose usage in list_connectors says to search: find the tools that are on, best match first and at most 20, or pass operation to get one tool's input as JSON Schema.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty, connectionId: { type: "string" },
+          query: { type: "string", description: "Words to look for in names and descriptions. Leave out to list all." },
+          operation: { type: "string", description: "One tool's exact name, to read its input." },
+        },
+        required: ["connectionId"],
+      },
+    },
+    {
       name: "run_connector",
       description: "Run a project connector read using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials.",
       inputSchema: {
         type: "object",
         properties: {
           projectId: projectIdProperty, connectionId: { type: "string" }, resourceId: { type: "string" }, operation: { type: "string" },
-          input: { type: "object", additionalProperties: { type: "string" }, description: "What the operation needs. Its `usage` in list_connectors says." },
+          input: { type: "object", description: "What the operation needs. Its `usage` in list_connectors says; for a searched tool, its input schema does." },
         },
         required: ["connectionId", "resourceId", "operation"],
       },

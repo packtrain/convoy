@@ -12,17 +12,20 @@ import { cn } from "@/lib/utils";
 import type { GatewayServiceId, GatewayServices } from "@convoy/integrations";
 import type { ConnectionOverview, GatewayHealth, ManagedConnection } from "@/convex/integrations/lib/validators";
 import { repositoryCount } from "../github/use-integration-status";
+import { logoTint, ServiceLogo, useLogoLook } from "./service-logo";
 
 export const group = "divide-y overflow-hidden rounded-xl border";
 export const row = "flex items-center gap-3 px-4 py-3";
 export const notice = "rounded-lg border border-warning/40 bg-warning-soft p-4 text-warning-foreground";
-export type Brand = { name: string; icon: ComponentType<{ className?: string }>; tint: string };
+type IconBrand = { name: string; icon: ComponentType<{ className?: string }>; tint: string; logo?: undefined };
+/** An icon made by hand, or the slug of a service whose logo gives both the icon and the color. */
+export type Brand = IconBrand | { name: string; logo: string };
 export type Service = Brand & {
   resourceLabel: string;
   summary: (count: number) => string;
 };
 
-export const github: Service = {
+export const github: Service & IconBrand = {
   name: "GitHub",
   icon: Github,
   tint: "text-[#8197b7]",
@@ -47,12 +50,14 @@ function SentryIcon({ className }: { className?: string }) {
 }
 
 /** A service connected through a gateway. The scopes and reads are typed after the reviewed ones, so neither can drift. */
-type GatewayPresentation<Id extends GatewayServiceId> = Service & {
+type GatewayPresentation<Id extends GatewayServiceId> = Service & IconBrand & {
   id: Id;
   category: string;
   description: string;
   /** What one grant covers, such as a team. */
   resource: string;
+  /** The other choice at sign-in: everything the account reaches, with the catalog's tools. */
+  whole: string;
   scopes: GatewayServices[Id]["scopes"];
   operations: Record<keyof GatewayServices[Id]["operations"], { label: string; description: string }>;
 };
@@ -63,10 +68,11 @@ export const gatewayBrands: { [Id in GatewayServiceId]: GatewayPresentation<Id> 
     id: "linear",
     name: "Linear",
     category: "Development",
-    description: "Let agents read issues from one team",
+    description: "Let agents read issues from one team or the whole workspace",
     icon: LinearIcon,
     tint: "text-indigo-600 dark:text-indigo-400",
     resource: "team",
+    whole: "Whole workspace",
     resourceLabel: "Linear team",
     summary: (count: number) => `${count} ${count === 1 ? "team" : "teams"}`,
     scopes: ["read"],
@@ -79,10 +85,11 @@ export const gatewayBrands: { [Id in GatewayServiceId]: GatewayPresentation<Id> 
     id: "sentry",
     name: "Sentry",
     category: "Development",
-    description: "Let agents read errors from one project",
+    description: "Let agents read errors from one project or the whole organization",
     icon: SentryIcon,
     tint: "text-purple-700 dark:text-purple-300",
     resource: "project",
+    whole: "Whole organization",
     resourceLabel: "Sentry project",
     summary: (count: number) => `${count} ${count === 1 ? "project" : "projects"}`,
     scopes: ["org:read", "event:read"],
@@ -97,7 +104,12 @@ export function gatewayBrand(id: string | null): GatewayBrand | undefined {
   return Object.values(gatewayBrands).find((service) => service.id === id);
 }
 
-export const composio: Brand = { name: "Composio", icon: Boxes, tint: "text-violet-600 dark:text-violet-400" };
+/** Any other service of the catalog. Its connections always cover the whole account. */
+export function catalogBrand(slug: string, name: string): Service {
+  return { name, logo: slug, resourceLabel: "Access", summary: () => "Whole account" };
+}
+
+export const composio: IconBrand = { name: "Composio", icon: Boxes, tint: "text-violet-600 dark:text-violet-400" };
 
 /** One directory row, of any provider. */
 export type Entry = Pick<ManagedConnection, "name" | "resources" | "agent"> & {
@@ -115,20 +127,23 @@ export type Entry = Pick<ManagedConnection, "name" | "resources" | "agent"> & {
   via?: string;
 };
 
-export type Account = Omit<ManagedConnection, "health" | "identity"> &
-  Entry & { service: GatewayBrand; health: "Connected" | "Expired" | "Blocked" };
+export type Account = Omit<ManagedConnection, "health" | "identity" | "service"> &
+  Entry & { health: "Connected" | "Expired" | "Blocked" };
 export const healthLabels = {
   connected: "Connected",
   expired: "Expired",
   blocked: "Blocked",
   disconnected: "Blocked",
   off: "Blocked",
+  addedInTest: "Blocked",
+  addedInLive: "Blocked",
   // GitHub.
   importing: "Importing",
   failed: "Sync failed",
   unavailable: "Unavailable",
   retained: "Disconnected",
 } as const satisfies Record<ConnectionOverview["health"], string>;
+const addAgain = "An organization admin can add the account again in Gateway accounts, then connect the service again.";
 const problems: Record<GatewayHealth, (account: string) => string | undefined> = {
   connected: () => undefined,
   expired: (account) => `Reads are stopped: ${account} needs a new API key. An organization admin can replace it in Gateway accounts.`,
@@ -136,12 +151,20 @@ const problems: Record<GatewayHealth, (account: string) => string | undefined> =
     `Reads are blocked: this project can’t use ${account} anymore. An organization admin can turn access back on in Gateway accounts.`,
   disconnected: (account) => `Reads are blocked: ${account} was disconnected for good. Add a new connection instead.`,
   off: () => "Gateway calls are off on this deployment, so reads are blocked.",
+  addedInTest: (account) => `Reads are blocked: ${account} was added in test mode. ${addAgain}`,
+  addedInLive: (account) => `Reads are blocked: ${account} was added in live mode, and this deployment is in test mode. ${addAgain}`,
 };
+
+/** A read-only sign-in always names its scopes, so one without any was never needed. */
+export function signsIn(access: NonNullable<ManagedConnection["access"]>) {
+  return !access.readOnly || access.scopes.length > 0;
+}
 
 /** Null for the reference connector's test connections, which the app doesn't show. */
 export function present(item: ManagedConnection): Account | null {
-  const service = gatewayBrand(item.provider);
+  const service = gatewayBrand(item.provider) ?? (item.access && catalogBrand(item.provider, item.access.name));
   if (!service) return null;
+  const open = item.access !== null && !signsIn(item.access);
   const via = `${composio.name} · ${item.route?.name ?? ""}`;
   const [name] = item.resourceNames;
   return {
@@ -151,22 +174,33 @@ export function present(item: ManagedConnection): Account | null {
     identity: item.identity ?? "",
     health: healthLabels[item.health],
     // The server sends the ID in place of a name it doesn't have.
-    resourceName: item.resources.length === 1 && name !== item.resources[0] ? name : undefined,
+    resourceName: open ? "No sign-in" : item.resources.length === 1 && name !== item.resources[0] ? name : undefined,
     problem: problems[item.health](item.route?.name ?? "the gateway account"),
     keywords: [...item.resourceNames, via],
   };
 }
 
-export function Mark({ large = false, provider }: { large?: boolean; provider: Pick<Brand, "icon" | "tint"> }) {
+function useTint(brand: Brand) {
+  const look = useLogoLook(brand.logo);
+  return { look, tint: brand.logo === undefined ? { className: brand.tint, style: undefined } : logoTint(brand.name, look) };
+}
+
+export function Mark({ large = false, provider }: { large?: boolean; provider: Brand }) {
+  const { look, tint } = useTint(provider);
   return (
     <span
+      style={tint.style}
       className={cn(
-        "flex shrink-0 items-center justify-center border bg-background",
-        provider.tint,
+        "flex shrink-0 items-center justify-center overflow-hidden border bg-background",
+        tint.className,
         large ? "size-14 rounded-2xl shadow-md ring-4 ring-background/50 sm:size-20 sm:rounded-[22px]" : "size-9 rounded-lg"
       )}
     >
-      <provider.icon className={large ? "size-8 sm:size-11" : "size-5"} />
+      {provider.logo === undefined ? (
+        <provider.icon className={large ? "size-8 sm:size-11" : "size-5"} />
+      ) : (
+        <ServiceLogo slug={provider.logo} name={provider.name} look={look} large={large} />
+      )}
     </span>
   );
 }
@@ -218,7 +252,7 @@ export function Switcher({
   const [open, setOpen] = useState(false);
   const isMobile = useIsMobile();
   useMobileNavBarHidden(isMobile && open);
-  if (!items.some((item) => item.service === current.service && item.connectionId !== current.connectionId))
+  if (!items.some((item) => item.service.name === current.service.name && item.connectionId !== current.connectionId))
     return (
       <span className="truncate text-foreground" aria-current="page">
         {current.name}
@@ -237,7 +271,7 @@ export function Switcher({
         <CommandList className="mt-2">
           <CommandEmpty>No matching connections</CommandEmpty>
           {items
-            .filter((item) => item.service === current.service)
+            .filter((item) => item.service.name === current.service.name)
             .map((item) => (
               <CommandItem
                 key={item.connectionId}
@@ -327,7 +361,7 @@ export function DetailHeader({
         <ChevronRight className="hidden size-3 sm:block" />
         <Switcher items={accounts} current={account} choose={choose} add={add} />
       </nav>
-      <Hero brand={provider} title={account.name} subtitle={`${provider.name} · ${account.identity}`} health={account.health} actions={actions} />
+      <Hero brand={provider} title={account.name} subtitle={[provider.name, account.identity || account.resourceName].filter(Boolean).join(" · ")} health={account.health} actions={actions} />
     </>
   );
 }
@@ -346,11 +380,13 @@ export function Hero({
   health?: string;
   actions?: ReactNode;
 }) {
+  const { tint } = useTint(brand);
   return (
       <section className="relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
         <div
           aria-hidden
-          className={`pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10 ${brand.tint}`}
+          style={tint.style}
+          className={cn("pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10", tint.className)}
         >
           <svg
             className="absolute top-1/2 right-0 hidden -translate-y-1/2 opacity-25 sm:block"

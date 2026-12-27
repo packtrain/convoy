@@ -12,8 +12,9 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { type RouteTarget } from "@/lib/navigation";
+import { CatalogTools } from "./catalog-tools";
 import { GatewayReads, GatewayResources, GatewayRoute } from "./gateway-service";
-import { DetailHeader, notice, type Account, type Entry } from "./presentation";
+import { DetailHeader, gatewayBrand, notice, signsIn, type Account, type Entry } from "./presentation";
 
 type Props = {
   projectId: Id<"projects">;
@@ -29,6 +30,8 @@ type Props = {
 
 export function ConnectionDetail({ projectId, account, accounts, back, choose, add, disconnected, tab, changeTab }: Props) {
   const provider = account.service;
+  const reviewed = account.access ? undefined : gatewayBrand(account.provider);
+  const first = reviewed ? "resources" : "agent";
   const [dialog, show] = useState<"rename" | "disconnect" | null>(null);
   const [name, setName] = useState(account.name);
   const [busy, setBusy] = useState(false);
@@ -80,21 +83,27 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         }
       />
       {account.problem && <p className={cn(notice, "mt-5")}>{account.problem}</p>}
-      <Tabs value={tab === "agent" || (account.route && tab === "route") ? tab : "resources"} onValueChange={changeTab} className="mt-5">
+      <Tabs value={tab === "agent" || (account.route && tab === "route") ? tab : first} onValueChange={changeTab} className="mt-5">
         <TabsList variant="underline">
-          <TabsTrigger value="resources">{provider.resourceLabel}</TabsTrigger>
+          {reviewed && <TabsTrigger value="resources">{provider.resourceLabel}</TabsTrigger>}
           <TabsTrigger value="agent">Agent tools</TabsTrigger>
           {account.route && <TabsTrigger value="route">Connection</TabsTrigger>}
         </TabsList>
-        <TabsContent value="resources">
-          <GatewayResources projectId={projectId} service={provider} account={account} />
-        </TabsContent>
+        {reviewed && (
+          <TabsContent value="resources">
+            <GatewayResources projectId={projectId} service={reviewed} account={account} />
+          </TabsContent>
+        )}
         <TabsContent value="agent">
-          <GatewayReads projectId={projectId} service={provider} account={account} />
+          {reviewed ? (
+            <GatewayReads projectId={projectId} service={reviewed} account={account} />
+          ) : (
+            <CatalogTools projectId={projectId} account={account} />
+          )}
         </TabsContent>
         {account.route && (
           <TabsContent value="route">
-            <GatewayRoute service={provider} route={account.route} />
+            <GatewayRoute account={account} route={account.route} />
           </TabsContent>
         )}
       </Tabs>
@@ -127,7 +136,12 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         <ConfirmDialog
           open
           title={`Disconnect ${account.name}?`}
-          text={`Convoy stops reading through this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself. ${provider.name} may keep Composio’s access until it expires, so also remove it there if it should end now. Saved reads will stop working. Other connections won’t change.`}
+          text={[
+            account.access && !signsIn(account.access)
+              ? "Convoy stops reading through this connection."
+              : `Convoy stops reading through this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself. ${provider.name} may keep Composio’s access until it expires, so also remove it there if it should end now.`,
+            "Saved reads will stop working. Other connections won’t change.",
+          ].join(" ")}
           dialogContentClassName="[overflow-wrap:anywhere]"
           busy={busy}
           disabled={busy}

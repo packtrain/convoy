@@ -7,15 +7,16 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { cn } from "@/lib/utils";
 import { ConnectionDetail } from "./connection-detail";
-import { availableServices, ServicePicker, type Services } from "./pickers";
+import { availableServices, ServicePicker, targetOf, useCatalog, type Services } from "./pickers";
 import { useGithubSetup } from "../github/github-connection";
 import { GithubDetail, installationOf, presentGithub } from "./github";
 import { GatewaySetup } from "./gateway-service";
-import { gatewayBrand, group, Health, Mark, present, row, SearchBox, type Entry } from "./presentation";
+import { group, Health, Mark, present, row, SearchBox, type Entry } from "./presentation";
 
 type Props = { projectId: Id<"projects"> | null; organizationSlug: string; projectAlias: string; projectName?: string; showIssues?: boolean };
 
@@ -45,8 +46,10 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
   // The picker closes back to the page it opened on.
   const leave = () => navigation.replace(id === null ? directory() : detail(id, tab ?? undefined));
   // A gateway service's panel lives in the URL, so a sign-in returns to it and Back reopens it on the same account.
-  const connecting = gatewayBrand(params.get("service"));
-  const githubSetup = connecting ? null : params.get("setup");
+  const wanted = params.get("service");
+  const catalog = useCatalog(projectId, settings?.gateways ?? [], !!settings?.gateways?.length && (adding || (wanted !== null && !targetOf(wanted, null))));
+  const connecting = targetOf(wanted, catalog.services);
+  const githubSetup = wanted ? null : params.get("setup");
   const { status, start, connecting: startingGithub, picker } = useGithubSetup(projectId ?? undefined, githubSetup, leave, installationOf(id));
   if (!projectId || !settings || status === undefined) return <Loading detail={id !== null} agent={tab === "agent"} />;
   const { gateways } = settings;
@@ -68,14 +71,15 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
       service,
       gateway,
     });
-  const add = current && gateways ? () => navigation.push(panel(current.service.id)) : undefined;
+  const add = current && gateways ? () => navigation.push(panel(current.provider)) : undefined;
   const services = availableServices({
-    count: (service) => managed.filter((item) => item.service === service).length,
+    count: (provider) => managed.filter((item) => item.provider === provider).length,
+    catalog: catalog.services,
     githubCount: repositories.length,
     gateway: gateways
-      ? ({ id }) => {
+      ? (service) => {
           close();
-          navigation.push(panel(id));
+          navigation.push(panel(service));
         }
       : undefined,
     // GitHub's own page explains a deployment without the App, or a member who cannot manage it.
@@ -160,7 +164,7 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{item.name}</div>
                       <div className="truncate text-xs text-muted-foreground">
-                        {item.service.name} · {item.identity}
+                        {[item.service.name, item.identity].filter(Boolean).join(" · ")}
                       </div>
                       {item.via && <div className="truncate text-xs text-muted-foreground sm:hidden">{item.via}</div>}
                     </div>
@@ -203,6 +207,9 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
         </>
       )}
       {picker}
+      {wanted !== null && !connecting && gateways && (gateways.length === 0 || catalog.services || catalog.error) && (
+        <UnknownService error={catalog.error} retry={catalog.retry} close={leave} />
+      )}
       {connecting && gateways && (
         <GatewaySetup
           key={connecting.id}
@@ -218,8 +225,22 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
           created={(connection) => navigation.replace(detail(connection))}
         />
       )}
-      {adding && <ServicePicker project={project} services={services} close={close} />}
+      {adding && <ServicePicker project={project} services={services} catalog={gateways?.length ? catalog : null} close={close} />}
     </div>
+  );
+}
+
+/** A panel's address that names nothing this project can connect. */
+function UnknownService({ error, retry, close }: { error: string | null; retry: () => void; close: () => void }) {
+  return (
+    <ConfirmDialog
+      open
+      title={error ? "Couldn’t load this service" : "This service isn’t available"}
+      text={error ?? "No gateway account of this project offers it. Choose another service in Add connection."}
+      onClose={close}
+      cancel={{ visible: error !== null }}
+      confirm={error ? { label: "Try again", autoCloseOnClick: false, onClick: retry } : { label: "Close" }}
+    />
   );
 }
 
@@ -228,7 +249,7 @@ function ConnectionEmpty({ services, ...props }: React.ComponentProps<typeof Emp
     <EmptyState variant="panel" titleAs="h2" className="mt-6" {...props}>
       <EmptySection label="Quick connect">
         {services.slice(0, 2).map((service) => (
-          <EmptyShortcut key={service.name} icon={service.icon} onClick={service.open}>
+          <EmptyShortcut key={service.id} icon={service.icon} onClick={service.open}>
             {service.name}
           </EmptyShortcut>
         ))}

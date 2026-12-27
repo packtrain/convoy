@@ -4,7 +4,9 @@ Convoy can offer broad coverage through optional gateways such as Composio
 and hosted Treg while building native integrations where demand warrants it.
 Self-hosters must be able to use native connectors with both gateways disabled.
 Customers supply their own credentials. Verify each upstream operation, its
-terms, scopes, data handling and price before offering it. Activepieces is a
+terms, scopes, data handling and price before offering it. For tools from a gateway's
+catalog, the checks under [What a connection allows](#what-a-connection-allows) replace
+that review. Activepieces is a
 design reference, not a runtime dependency.
 
 Keep the [portable TypeScript framework](0023-portable-connectors.md) in this
@@ -42,8 +44,8 @@ select only accounts enabled for their project. They authorize each service
 separately. Gateway access reveals neither the credential nor another
 project's connections, resources or grants.
 
-V1 has no budgets, so it never spends. Dispatch only a reviewed operation
-that is free on this deployment. Deny a paid one, and deny one whose price
+V1 has no budgets, so it never spends. Dispatch only an operation that is free
+on this deployment. Deny a paid one, and deny one whose price
 Convoy can't know. An operator opts in to live calls, because Convoy can't
 read an account's plan. See [the spec](../specs/connectors.md#composio).
 
@@ -79,10 +81,31 @@ tool catalog. Linear could render tickets and separately allow agent reads.
 Neither example implies a gateway supports those features.
 
 Agents call Convoy CLI or MCP. A locally installed MCP server is outside
-Convoy's control. Publish reviewed, typed operations such as `linear.get_issue`
+Convoy's control. Publish Convoy's own operations such as `linear.get_issue`
 only where input, result, scope and side effects match. Give different behavior
-a distinct contract. Never mirror a gateway catalog automatically or expose a
-raw proxy. Keep upstream secrets and payloads out of agent discovery and logs.
+a distinct contract. Never expose a raw proxy. Keep upstream secrets and payloads
+out of agent discovery and logs.
+
+A gateway's catalog can be offered without a review of each service. This replaces
+the rule "Never mirror a gateway catalog automatically" (decided 27 December 2026,
+OS-3364). Reviewing about 200 services by hand would have kept most of them out, and
+the accepted cost is that an agent can read everything the connected account can.
+These limits come with it:
+
+- The admin is told so before the sign-in, and that a separate account with limited
+  access is safer. Convoy asks for read-only scopes where the service has them and
+  says when it doesn't.
+- Only tools the gateway marks as read-only and not destructive, and doesn't charge
+  extra for. The server checks when a tool is turned on and again before each run.
+- Every tool starts off, and a project admin turns it on by name. A tool that appears
+  later is off.
+- A connection keeps the tool version it was made with until an admin accepts a newer
+  one.
+- A connection limited to one resource never gets these tools, because Convoy can't
+  hold them to it. Granting the whole account takes a new connection.
+
+The mark is the gateway's own claim. If it's wrong, a tool could change data in a
+service that has no read-only sign-in.
 
 Ask which named connection to use when several match. Save project, connection,
 resource and operation IDs, not labels. Recheck the binding and grants at execution.

@@ -27,7 +27,7 @@ it("passes the discovered IDs to a read without resolving a display name", async
       await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--state", state], { from: "user" });
       expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, { projectId, connectionId, capability: "agent", enabled: state === "on" });
     }
-    query.mockResolvedValueOnce(projects);
+    query.mockResolvedValueOnce(projects).mockResolvedValueOnce({ accounts: [{ connectionId, access: null }] });
     await connectorsCommand.parseAsync(["access", "--project", "WEB", "--connection", connectionId, "--capability", "agent", "--operation", "sentry.get_issue", "sentry.list_issues", "--state", "on"], { from: "user" });
     expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, expect.objectContaining({ connectionId, operations: ["sentry.get_issue", "sentry.list_issues"], enabled: true }));
     const refreshed = { options: [{ id: "north", name: "North" }], missing: [] };
@@ -41,15 +41,15 @@ it("passes the discovered IDs to a read without resolving a display name", async
     expect(query).toHaveBeenCalledWith(api.integrations.connectors.list, { projectId });
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual([{ connectionId }]);
     await connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read", "--input", '{"issue":"ENG-1"}'], { from: "user" });
-    expect(action).toHaveBeenCalledWith(api.integrations.connectors.execute, expect.objectContaining({ projectId, connectionId, resourceId: "north", operation: "read", input: { issue: "ENG-1" } }));
+    expect(action).toHaveBeenCalledWith(api.integrations.connectors.execute, expect.objectContaining({ projectId, connectionId, resourceId: "north", operation: "read", input: '{"issue":"ENG-1"}' }));
     expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual({ count: 12 });
     query.mockResolvedValueOnce(projects);
     action.mockResolvedValueOnce({ error: "Resource not granted" });
     await expect(connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read"], { from: "user" })).rejects.toThrow("not granted");
     const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
     const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
-    await expect(connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read", "--input", '{"issue":7}'], { from: "user" })).rejects.toThrow("exit");
-    expect(String(stderr.mock.calls)).toContain('"issue" must be a string');
+    await expect(connectorsCommand.parseAsync(["run", "--project", "WEB", "--connection", connectionId, "--resource", "north", "--operation", "read", "--input", '[7]'], { from: "user" })).rejects.toThrow("exit");
+    expect(String(stderr.mock.calls)).toContain("Pass a JSON object");
     exit.mockRestore(); stderr.mockRestore();
   } finally { log.mockRestore(); }
 });
@@ -63,4 +63,76 @@ it("prints an organization's connections", async () => {
   expect(query).toHaveBeenLastCalledWith(api.integrations.connectors.overview, { organizationId: "org_1" });
   expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual(rows);
   log.mockRestore();
+});
+
+// Closest: the first test, whose connection has reads that need no search and no check before they go on.
+it("connects a service, then finds, turns on and runs its tools", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const projectId = "proj_web_1";
+  const connectionId = "account_1";
+  const gateways = [{ gatewayAccountId: "gw_1", name: "Production" }];
+  const run = async (...args: string[]) => {
+    await connectorsCommand.parseAsync([args[0], "--project", "WEB", ...args.slice(1)], { from: "user" });
+    return JSON.parse(String(log.mock.calls.at(-1)?.[0]));
+  };
+  const project = () => query.mockReset().mockResolvedValueOnce([{ _id: projectId, alias: "WEB" }]);
+  const settings = (value: object) => project().mockResolvedValueOnce(value);
+  try {
+    project();
+    action.mockReset().mockResolvedValueOnce({ complete: true, services: [
+      { slug: "notion", name: "Notion", category: "Files & documents", keywords: "notes", description: "", signIn: true },
+      { slug: "slack", name: "Slack", category: "Communication", keywords: "", description: "", signIn: true },
+    ] });
+    expect(await run("services", "--query", "notes")).toEqual([{ service: "notion", name: "Notion", category: "Files & documents", signIn: true }]);
+
+    settings({ gateways: [...gateways, { gatewayAccountId: "gw_2", name: "Staging" }] });
+    await expect(run("connect", "--service", "notion")).rejects.toThrow("gw_1 (Production), gw_2 (Staging)");
+    settings({ gateways });
+    action.mockReset().mockResolvedValueOnce({ name: "Notion", readOnly: false }).mockResolvedValueOnce({ setupId: "s", url: "https://sign.in" });
+    mutation.mockReset();
+    const started = await run("connect", "--service", "notion");
+    expect(started).toMatchObject({ url: "https://sign.in", next: expect.stringMatching(/development deployment.*Connections preview/), warnings: [expect.stringContaining("everything this Notion account can"), expect.stringContaining("can also change data")] });
+    expect(mutation).not.toHaveBeenCalled();
+    settings({ gateways });
+    action.mockReset().mockResolvedValueOnce({ name: "Hacker News", readOnly: true }).mockResolvedValueOnce({ setupId: "s", url: null });
+    mutation.mockResolvedValueOnce(connectionId);
+    expect(await run("connect", "--service", "hackernews")).toMatchObject({ connectionId });
+    expect(mutation).toHaveBeenCalledExactlyOnceWith(api.integrations.setups.create, { projectId, setupId: "s", name: "Hacker News", resourceId: "account", operations: [] });
+
+    const access = { accounts: [{ connectionId, operations: ["HN_USER"], access: { name: "Hacker News" } }] };
+    settings(access);
+    action.mockReset().mockResolvedValueOnce({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "" }, { operation: "HN_ITEM", name: "Item", description: "" }] });
+    expect(await run("tools", "--connection", connectionId, "--all", "--query", "user")).toEqual({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "", on: true }] });
+    project();
+    action.mockResolvedValueOnce({ total: 1, tools: [{ operation: "HN_USER", description: "" }], input: '{"type":"object"}' });
+    expect(await run("tools", "--connection", connectionId, "--operation", "HN_USER")).toMatchObject({ total: 1, input: { type: "object" } });
+    settings(access);
+    const on = ["access", "--connection", connectionId, "--capability", "agent", "--operation", "HN_ITEM", "--state", "on"];
+    await expect(run(...on)).rejects.toThrow("--tools-version");
+    settings(access);
+    action.mockResolvedValueOnce(null);
+    await run(...on, "--tools-version", "1");
+    expect(action).toHaveBeenLastCalledWith(api.integrations.tools.allow, { projectId, connectionId, version: "1", operations: ["HN_ITEM"] });
+    expect(mutation).toHaveBeenCalledTimes(1);
+    // Native viewing isn't agent access, so it never goes to the tool switches.
+    settings(access);
+    const asked = action.mock.calls.length;
+    await run("access", "--connection", connectionId, "--capability", "native", "--operation", "HN_ITEM", "--state", "on");
+    expect(action).toHaveBeenCalledTimes(asked);
+    expect(mutation).toHaveBeenLastCalledWith(api.integrations.connectors.setAccess, expect.objectContaining({ capability: "native", enabled: true }));
+    project();
+    action.mockResolvedValueOnce({ latest: "2" });
+    await run("update-tools", "--connection", connectionId, "--accept", "2.abc");
+    expect(action).toHaveBeenLastCalledWith(api.integrations.tools.update, { projectId, connectionId, accept: "2.abc" });
+    project();
+    action.mockResolvedValueOnce({ result: '{"karma":1}', note: null });
+    expect(await run("run", "--connection", connectionId, "--resource", "account", "--operation", "HN_USER", "--input", '{"id":7}')).toEqual({ result: { karma: 1 }, note: null });
+    // Indenting could make it several times longer than the limit.
+    expect(log.mock.calls.at(-1)?.[0]).toBe('{"result":{"karma":1},"note":null}');
+    project();
+    action.mockResolvedValueOnce({ result: '{"kar', note: "Cut" });
+    expect(await run("run", "--connection", connectionId, "--resource", "account", "--operation", "HN_USER")).toEqual({ result: '{"kar', note: "Cut" });
+  } finally {
+    log.mockRestore();
+  }
 });

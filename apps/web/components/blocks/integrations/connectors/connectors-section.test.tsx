@@ -4,7 +4,9 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { ConnectorsSection } from "./connectors-section";
 import { MobileNavBarProvider, useMobileNavBarState } from "@/components/blocks/mobile/mobile-nav-context";
 
-const { save, settings, github, mine, list } = vi.hoisted(() => ({
+const { save, settings, github, mine, list, remote } = vi.hoisted(() => ({
+  /** The actions that ask a gateway. */
+  remote: { catalog: vi.fn(), describe: vi.fn(), tools: vi.fn(), allow: vi.fn(), update: vi.fn() },
   save: vi.fn(),
   settings: vi.fn(),
   github: vi.fn(),
@@ -29,9 +31,18 @@ vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   const { api } = await import("@/convex/_generated/api");
   const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
+  const { catalog, tools, github: { setup } } = api.integrations;
+  const actions = new Map<string, unknown>([
+    [name(setup.listSetupRepositories), list],
+    [name(catalog.list), remote.catalog],
+    [name(catalog.describe), remote.describe],
+    [name(tools.list), remote.tools],
+    [name(tools.allow), remote.allow],
+    [name(tools.update), remote.update],
+  ]);
   return {
     useMutation: () => save,
-    useAction: (fn: Parameters<typeof getFunctionName>[0]) => (name(fn) === name(api.integrations.github.setup.listSetupRepositories) ? list : save),
+    useAction: (fn: Parameters<typeof getFunctionName>[0]) => actions.get(name(fn)) ?? save,
     useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) =>
       name(fn) === name(api.integrations.github.core.get)
         ? github(args)
@@ -43,6 +54,7 @@ vi.mock("convex/react", async () => {
 beforeEach(() => {
   github.mockReturnValue(null);
   mine.mockReturnValue({ organizations: [] });
+  remote.catalog.mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();
@@ -64,6 +76,7 @@ const linearRow = (over = {}) => ({
   health: "connected",
   options: [{ id: "team_eng", name: "Engineering" }],
   route: { gatewayAccountId: "prod", name: "Production" },
+  access: null,
   ...over,
 });
 
@@ -80,7 +93,7 @@ test("the reference connector's test service and rows are never shown", async ()
   expect(empty.getByRole("button", { name: /Linear/ })).toBeTruthy();
   fireEvent.click(screen.getByText("Add connection"));
   const catalog = within(screen.getByRole("dialog"));
-  expect(catalog.getAllByRole("option").map((item) => item.getAttribute("data-value"))).toEqual(["GitHub", "Linear", "Sentry"]);
+  expect(catalog.getAllByRole("option").map((item) => item.getAttribute("data-value"))).toEqual(["GitHub github", "Linear linear", "Sentry sentry"]);
   expect(catalog.queryByText("Testing")).toBeNull();
   cleanup();
   window.history.replaceState(null, "", "?connection=id");
@@ -561,4 +574,209 @@ test("switching between Linear connections stays on the Connection tab", async (
   fireEvent.click(screen.getByLabelText("Switch connection: Design issues"));
   await screen.findByText("Engineering issues");
   expect(screen.queryByText("Add another Linear account")).toBeNull();
+});
+
+const service = (slug: string, name: string, over = {}) => ({ slug, name, description: `${name} things`, category: "Planning", keywords: "", signIn: true, ...over });
+const notionRow = (over = {}) =>
+  linearRow({
+    connectionId: "notes",
+    provider: "notion",
+    service: "Notion",
+    name: "Team wiki",
+    identity: null,
+    identityId: null,
+    resources: ["account"],
+    resourceNames: ["Whole account"],
+    options: [{ id: "account", name: "Whole account" }],
+    operations: ["NOTION_GET_PAGE"],
+    access: { name: "Notion", version: "v1", scopes: [], readOnly: false },
+    ...over,
+  });
+
+// Closest: the Sentry test, whose picker has only services made by hand.
+test("the picker finds any catalog service by name or category, and its panel warns before the sign-in", async () => {
+  const gateway = { gatewayAccountId: "prod", name: "Production" };
+  settings.mockReturnValue({ accounts: [], sites: null, gateways: [gateway] });
+  const some = { services: [service("typeform", "Typeform", { category: "Files & documents", keywords: "forms surveys" })], complete: false };
+  remote.catalog.mockReset().mockImplementationOnce(() => Promise.reject(new Error("down"))).mockResolvedValueOnce(some).mockResolvedValue({ complete: true, services: [
+    service("typeform", "Typeform", { category: "Files & documents", keywords: "forms surveys" }),
+    service("notion", "Notion", { category: "Files & documents" }),
+    service("linear", "Linear"),
+    service("hackernews", "Hacker News", { category: "Other", signIn: false }),
+  ] });
+  render(<ConnectorsSection projectId={"catalog" as never} organizationSlug="acme" projectAlias="OS" />);
+  fireEvent.click(screen.getByText("Add connection"));
+  const picker = within(screen.getByRole("dialog"));
+  const names = () => picker.getAllByRole("option").map((item) => item.querySelector(".font-medium")?.textContent);
+  expect(picker.getByRole("status", { name: "Loading services" })).toBeTruthy();
+  fireEvent.click(await picker.findByRole("button", { name: "Try again" }));
+  // One of two accounts answered: its services show, and the rest can be asked for again.
+  await picker.findByText("Typeform");
+  expect(names()).toEqual(["GitHub", "Linear", "Sentry", "Typeform"]);
+  fireEvent.click(await picker.findByRole("button", { name: "Try again" }));
+  await picker.findByText("Notion");
+  expect(picker.queryByRole("button", { name: "Try again" })).toBeNull();
+  // One entry each: the ones made by hand stay first.
+  expect(names()).toEqual(["GitHub", "Linear", "Sentry", "Hacker News", "Notion", "Typeform"]);
+  fireEvent.change(picker.getByPlaceholderText("Search services…"), { target: { value: "surveys" } });
+  expect(names()).toEqual(["Typeform"]);
+  fireEvent.change(picker.getByPlaceholderText("Search services…"), { target: { value: "" } });
+  fireEvent.click(picker.getByRole("button", { name: "Files & documents" }));
+  expect(names()).toEqual(["Notion", "Typeform"]);
+
+  const plan = Promise.withResolvers<object>();
+  remote.describe.mockReset().mockReturnValue(plan.promise);
+  fireEvent.click(picker.getByText("Notion"));
+  expect(location.search).toBe("?service=notion");
+  const connect = () => screen.getByRole<HTMLButtonElement>("button", { name: /Connect Notion/ });
+  expect(connect().disabled).toBe(true);
+  await act(async () => plan.resolve({ name: "Notion", signIn: true, readOnly: false, tools: 12 }));
+  expect(screen.getByRole("alert").textContent).toMatch(/read everything this account can.*separate Notion account/);
+  expect(screen.getByText("This sign-in can also change data")).toBeTruthy();
+  expect(screen.getByText(/12 read-only tools to choose from/)).toBeTruthy();
+  expect(connect().disabled).toBe(false);
+  // Read once for the whole session.
+  expect(remote.catalog).toHaveBeenCalledTimes(3);
+});
+
+// Closest: "a new connection takes a name no other has", which picks a team and reads before it saves.
+test("a whole account is saved with every tool off, with or without a sign-in", async () => {
+  const gateway = { gatewayAccountId: "prod", name: "Production" };
+  settings.mockReturnValue({ accounts: [notionRow({ name: "Hacker News" })], sites: null, gateways: [gateway] });
+  remote.catalog.mockResolvedValue({ complete: true, services: [service("hackernews", "Hacker News", { signIn: false })] });
+  remote.describe.mockReset().mockResolvedValue({ name: "Hacker News", signIn: false, readOnly: true, tools: 0 });
+  window.history.replaceState(null, "", "?service=hackernews");
+  const panel = <ConnectorsSection projectId={"news" as never} organizationSlug="acme" projectAlias="OS" />;
+  const { unmount } = render(panel);
+  const connect = await screen.findByRole<HTMLButtonElement>("button", { name: /Connect Hacker News/ });
+  expect((await screen.findByRole("alert")).textContent).toContain("no read-only tools");
+  expect(connect.disabled).toBe(true);
+  unmount();
+  remote.describe.mockResolvedValue({ name: "Hacker News", signIn: false, readOnly: true, tools: 3 });
+  save.mockReset().mockResolvedValueOnce({ url: null, setupId: "setup_9" }).mockResolvedValueOnce("new-id");
+  render(panel);
+  await screen.findByText("No sign-in needed");
+  // It holds nothing of the team's, so there is nothing to warn about.
+  expect(screen.queryByRole("alert")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: /Connect Hacker News/ })));
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Connection name" }).value).toBe("Hacker News 2");
+  expect(screen.queryByText(/can’t see which account/)).toBeNull();
+  expect(screen.queryByRole("switch")).toBeNull();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create connection" })));
+  expect(save).toHaveBeenLastCalledWith({ projectId: "news", setupId: "setup_9", name: "Hacker News 2", resourceId: "account", operations: [] });
+  expect(location.search).toBe("?connection=new-id");
+  cleanup();
+
+  // Convoy only knows whose account it is for its own services.
+  remote.catalog.mockResolvedValue({ complete: true, services: [service("notion", "Notion")] });
+  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "ca_1", name: "Notion" }, resources: [] } });
+  window.history.replaceState(null, "", "?service=notion&gateway=prod&setup=setup_2&state=secret");
+  render(<ConnectorsSection projectId={"unknown" as never} organizationSlug="acme" projectAlias="OS" />);
+  expect((await screen.findByText(/can’t see which account/)).textContent).toContain("Notion");
+  cleanup();
+
+  // Linear offers its teams and the whole workspace; choosing that one drops the reads.
+  window.history.replaceState(null, "", "?service=linear");
+  render(section());
+  expect((await screen.findByRole("dialog")).textContent).toMatch(/whole workspace, agents can read everything this account can.*separate account/i);
+  cleanup();
+  save.mockReset().mockResolvedValue({ gateway, workspace: { identity: { id: "w", name: "acme" }, resources: [{ id: "team_eng", name: "Engineering" }] } });
+  window.history.replaceState(null, "", "?service=linear&gateway=prod&setup=setup_1&state=secret");
+  render(section());
+  const review = within(await screen.findByRole("dialog", { name: "Review access" }));
+  fireEvent.click(review.getByRole("switch", { name: /All tools/ }));
+  fireEvent.keyDown(review.getByRole("combobox"), { key: "ArrowDown" });
+  fireEvent.click(await screen.findByRole("option", { name: /Whole workspace/ }));
+  expect(review.getByRole("alert").textContent).toContain("read everything this account can");
+  expect(review.queryByRole("switch")).toBeNull();
+  await act(async () => fireEvent.click(review.getByRole("button", { name: "Create connection" })));
+  expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ resourceId: "account", operations: [] }));
+});
+
+// Closest: "All tools turns on every listed read in one save", whose reads are fixed in code.
+test("a catalog connection's tools are searched, turned on by name and updated only after a review", async () => {
+  const tool = (operation: string, over = {}) => ({ operation, name: operation.replace("NOTION_", "").toLowerCase(), description: "", problem: null, ...over });
+  const many = Array.from({ length: 60 }, (_, index) => tool(`NOTION_LIST_${index}`));
+  settings.mockReturnValue({ accounts: [notionRow({ operations: ["NOTION_GET_PAGE", "NOTION_OLD"] })], sites: null, gateways: [] });
+  const loaded = { version: "v1", latest: "v2", tools: [...many, tool("NOTION_GET_PAGE"), tool("NOTION_OLD", { problem: "unmarked" })] };
+  remote.tools.mockReset().mockRejectedValueOnce(new Error("down")).mockResolvedValue(loaded);
+  window.history.replaceState(null, "", "?connection=notes");
+  const { unmount, rerender } = render(section());
+  expect(screen.getByText("Notion · Whole account")).toBeTruthy();
+  // Without the list, what is on can still go off, and nothing else can go on.
+  const retry = await screen.findByRole("button", { name: "Try again" });
+  expect(screen.getAllByRole<HTMLButtonElement>("switch").map((item) => [item.getAttribute("aria-label"), item.disabled])).toEqual([[null, false], ["NOTION_GET_PAGE", false], ["NOTION_OLD", false]]);
+  fireEvent.click(retry);
+  await screen.findByText("2 of 62 on");
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  await screen.findByText("2 of 62 on");
+  const names = () => screen.getAllByRole("switch").map((item) => item.getAttribute("aria-label") ?? "all");
+  expect(names().slice(0, 3)).toEqual(["all", "get_page", "old"]);
+  expect(names()).toHaveLength(51);
+  expect(screen.getByText(/doesn’t offer this tool as read-only anymore/)).toBeTruthy();
+  // The shortcut names only what is on screen, never a tool that can't run.
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "list_5" } });
+  expect(names()).toHaveLength(12);
+  remote.allow.mockReset().mockResolvedValue(null);
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name: /These 11 tools/ })));
+  expect(remote.allow).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", version: "v1", operations: expect.arrayContaining(["NOTION_LIST_5", "NOTION_LIST_59"]) });
+  expect(remote.allow.mock.calls[0][0].operations).toHaveLength(11);
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  save.mockReset().mockResolvedValue(null);
+  // Off covers every tool that is on, also one that can't run right now: its mark could come back.
+  settings.mockReturnValue({ accounts: [notionRow({ operations: [...loaded.tools.map((item) => item.operation)] })], sites: null, gateways: [] });
+  rerender(section());
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "o" } });
+  // The row counts what the click changes.
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name: /^These 50 tools/ })));
+  expect(save.mock.calls[0][0].operations).toHaveLength(50);
+  expect(save.mock.calls[0][0]).toMatchObject({ enabled: false, operations: expect.arrayContaining(["NOTION_OLD", "NOTION_GET_PAGE"]) });
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  settings.mockReturnValue({ accounts: [notionRow({ operations: ["NOTION_GET_PAGE", "NOTION_OLD"] })], sites: null, gateways: [] });
+  rerender(section());
+  save.mockClear();
+  await act(async () => fireEvent.click(screen.getByRole("switch", { name: "old" })));
+  expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", capability: "agent", operations: ["NOTION_OLD"], enabled: false });
+
+  expect(screen.getByText(/runs only tools marked read-only/)).toBeTruthy();
+  remote.update.mockReset().mockResolvedValue({ review: "v2.abc", version: "v1", latest: "v2", changed: [tool("NOTION_GET_PAGE")], removed: [tool("NOTION_OLD", { problem: "unmarked" })], added: 3 });
+  // Another version came out while the page was open.
+  const newer = { ...(await remote.update()), latest: "v3" };
+  remote.update.mockReset().mockResolvedValue(newer);
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Review update" })));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText("v1 → v3")).toBeTruthy();
+  expect(dialog.getByText(/Turned off/).nextSibling?.textContent).toMatch(/^old.*as read-only/);
+  expect(dialog.getByText(/3 new tools, off/)).toBeTruthy();
+  await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Update tools" })));
+  expect(remote.update.mock.calls.map(([args]) => args.accept)).toEqual([undefined, "v2.abc"]);
+  // Another version reloads the list, whoever moved it.
+  expect(remote.tools).toHaveBeenCalledTimes(2);
+  settings.mockReturnValue({ accounts: [notionRow({ access: { name: "Notion", version: "v2", scopes: [], readOnly: false } })], sites: null, gateways: [] });
+  remote.tools.mockRejectedValueOnce(new Error("down"));
+  settings.mockReturnValue({ accounts: [notionRow({ operations: ["NOTION_NEW"], access: { name: "Notion", version: "v2", scopes: [], readOnly: false } })], sites: null, gateways: [] });
+  await act(async () => rerender(section()));
+  expect(remote.tools).toHaveBeenCalledTimes(3);
+  // The list of the old version says nothing about the new one.
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+  expect(names()).toEqual(["NOTION_NEW"]);
+
+  // Blocked: the gateway isn't asked, and tools can only go off.
+  remote.tools.mockClear();
+  settings.mockReturnValue({ accounts: [notionRow({ health: "addedInTest" })], sites: null, gateways: [] });
+  unmount();
+  render(section());
+  expect(screen.getByText(/was added in test mode/)).toBeTruthy();
+  expect(remote.tools).not.toHaveBeenCalled();
+  expect(screen.getByRole<HTMLButtonElement>("switch").disabled).toBe(false);
+  // A search that matches nothing anymore stays in reach, also when the list got short.
+  const blocked = (count: number) => settings.mockReturnValue({ accounts: [notionRow({ health: "addedInTest", operations: many.slice(0, count).map((item) => item.operation) })], sites: null, gateways: [] });
+  cleanup();
+  blocked(9);
+  const page = render(section());
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "list_8" } });
+  blocked(8);
+  page.rerender(section());
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "" } });
+  expect(screen.getAllByRole("switch")).toHaveLength(9);
 });

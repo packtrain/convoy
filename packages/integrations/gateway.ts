@@ -2,8 +2,12 @@ import type { Resource } from "./index.ts";
 
 // What a service behind a gateway has to declare. See docs/specs/connectors.md#the-catalog.
 
-/** `rejected` means nothing ran, or it ran and failed. `uncertain` means Convoy can't tell, so never repeat it. */
-export type GatewayFailure = "credential" | "rejected" | "uncertain";
+/**
+ * `rejected` means nothing ran, or it ran and failed. `uncertain` means Convoy can't tell, so never repeat it.
+ * With the others nothing ran: the tool isn't marked read-only (`unmarked`), costs money (`paid`) or left the pinned version (`gone`),
+ * or Composio couldn't be asked about it (`unchecked`). `large` is an answer too big to read.
+ */
+export type GatewayFailure = "credential" | "rejected" | "uncertain" | "unmarked" | "paid" | "gone" | "unchecked" | "large";
 
 export class GatewayError extends Error {
   readonly reason: GatewayFailure;
@@ -13,8 +17,8 @@ export class GatewayError extends Error {
   }
 }
 
-/** The upstream authorization one connection uses, and the user it was created for. */
-export type GatewayBinding = { accountId: string; userId: string };
+/** The upstream authorization one connection uses, and the user it was created for. A service without sign-in has no account. */
+export type GatewayBinding = { accountId?: string; userId: string };
 /** Calls one gateway tool once. An error is the service's own answer. */
 export type GatewayTool = (slug: string, input: Fields) => Promise<{ data: unknown } | { error: unknown }>;
 /** The verified external account behind a sign-in, and what in it can be granted. */

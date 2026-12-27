@@ -112,7 +112,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { connectionRoute, credentialKind, gatewayMode, gatewayServiceId, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -170,6 +170,8 @@ export default defineSchema({
     // The reads an admin turned on for agents, instead of `agent`, on a gateway-backed connection.
     operations: v.optional(v.array(v.string())),
     identity: v.optional(namedResource), options: v.optional(v.array(namedResource)),
+    // Set when the grant is the whole account and its tools come from the gateway's catalog.
+    access: v.optional(serviceAccess),
     // Absent on rows created before OS-3135.
     connectedBy: v.optional(v.id("users")),
   })
@@ -197,11 +199,17 @@ export default defineSchema({
   // One admin's sign-in through a gateway, until it becomes a connection (docs/specs/connectors.md#composio).
   connectorSetups: defineTable({
     projectId: v.id("projects"), userId: v.id("users"), gatewayAccountId: v.id("gatewayAccounts"),
-    service: gatewayServiceId,
+    service: v.string(),
     stateHash: v.string(), expiresAt: v.number(),
     accountId: v.optional(v.string()),
     workspace: v.optional(serviceWorkspace),
+    access: v.optional(serviceAccess),
   }),
+  // The services each gateway account can connect (docs/specs/connectors.md#the-catalog).
+  // ponytail: one document per account, up to 1 MB. 196 services take about 100 KB; split it if the catalog grows tenfold.
+  gatewayCatalogs: defineTable({
+    gatewayAccountId: v.id("gatewayAccounts"), syncedAt: v.number(), services: v.array(catalogService),
+  }).index("by_gatewayAccountId", ["gatewayAccountId"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
     userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),

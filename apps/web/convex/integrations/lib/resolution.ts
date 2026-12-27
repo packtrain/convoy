@@ -1,14 +1,27 @@
 import { gatewayOperation, gatewayService } from "@convoy/integrations";
-import type { Doc } from "../../_generated/dataModel";
+import { ConvexError } from "convex/values";
+import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import { ensure } from "../../lib/shared/ensure";
+import { errors } from "../errors";
 import { composioMode } from "./composio";
+import { getConnection } from "./connectorConnectionsRepo";
 import { hasKey } from "./credentials";
 import { getGatewayAccount } from "./gatewayAccountsRepo";
 import type { GatewayAccountInfo, GatewayHealth } from "./validators";
 
+/** Why the account can't be called in the deployment's current mode. */
+export function modeProblem({ mode }: Pick<Doc<"gatewayAccounts">, "mode">) {
+  const current = composioMode();
+  if (!current) return "off";
+  if (mode === current) return null;
+  return mode === "live" ? "addedInLive" : "addedInTest";
+}
+
 /** Whether the account works at all, whoever may use it. */
 export function accountHealth(account: Doc<"gatewayAccounts">): GatewayAccountInfo["health"] {
-  if (account.mode !== composioMode()) return "off";
+  const problem = modeProblem(account);
+  if (problem) return problem;
   return account.rejected || !account.sealed || !hasKey(account.sealed.keyId) ? "expired" : "connected";
 }
 
@@ -31,6 +44,33 @@ export async function resolveRoute(
   return { account, health: gatewayHealth(account, project) };
 }
 
+export const routeErrors = {
+  expired: errors.expired,
+  blocked: errors.blocked,
+  disconnected: errors.blocked,
+  off: errors.gatewayOff,
+  addedInTest: errors.addedInTest,
+  addedInLive: errors.addedInLive,
+} as const satisfies Record<Exclude<GatewayHealth, "connected">, string>;
+
+/** A gateway-backed connection only gains access while it works, so nothing comes back unnoticed with the account. */
+export async function requireConnected(ctx: QueryCtx, row: Doc<"connectorConnections">, project: Doc<"projects">) {
+  if (!row.route) return;
+  const { health } = await resolveRoute(ctx, row.route, project);
+  if (health !== "connected") throw new ConvexError(routeErrors[health]);
+}
+
+export function granted(row: Doc<"connectorConnections">, project: Id<"projects">) {
+  return row.projectId === project && row.owner.kind === "project" && row.owner.projectId === project;
+}
+
+/** The project's own connection. Any other one looks missing. */
+export async function resolveConnection(ctx: QueryCtx, args: { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> }) {
+  const row = await ensure(getConnection(ctx, args.connectionId)).notNull(errors.unavailable);
+  ensure(granted(row, args.projectId)).isTrue(errors.unavailable);
+  return row;
+}
+
 /** The operation and its service, when Convoy reviewed it for that service. */
 export function reviewedRead(provider: string, id: string) {
   const service = gatewayService(provider);
@@ -38,7 +78,12 @@ export function reviewedRead(provider: string, id: string) {
   return service && operation ? { service, operation } : null;
 }
 
-/** The reads agents may run through a gateway-backed connection. One that Convoy adds later stays off until an admin turns it on. */
+/** What agents may run through a gateway-backed connection, by ID. A tool from the catalog is checked again when it runs. */
+export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provider" | "operations" | "access">) {
+  return row.access ? (row.operations ?? []) : allowedReads(row).map(({ id }) => id);
+}
+
+/** Convoy's own reads that are on. One that Convoy adds later stays off until an admin turns it on. */
 export function allowedReads(row: Pick<Doc<"connectorConnections">, "provider" | "operations">) {
   return (row.operations ?? []).flatMap((id) => {
     const read = reviewedRead(row.provider, id);

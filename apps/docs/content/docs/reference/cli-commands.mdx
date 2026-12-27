@@ -290,6 +290,51 @@ require a live service and backend access. See [Persistent project service](/doc
 
 ## Integrations
 
+### `convoy connectors services` and `convoy connectors connect`
+
+Project admins can search the services that Convoy offers through the project's
+Composio account, and connect one:
+
+```bash
+convoy connectors services --project PROJECT --query notes
+convoy connectors connect --project PROJECT --service notion
+```
+
+A service that needs no account is connected at once. For any other service the
+command prints a link. Open it in the browser where you are signed in to Convoy and
+finish there. For now this works only on development deployments, with User settings →
+Developer → Connections preview on in that browser. Agents can read everything the account you sign in with can read, so
+use a separate account with limited access. Add `--gateway ID` when the project may
+use more than one Composio account.
+
+### `convoy connectors tools` and `convoy connectors update-tools`
+
+A connection to a whole account starts with every tool off. A project admin lists the
+tools it offers with `--all` and turns them on by name. `--tools-version` is the `version`
+printed with that list:
+
+```bash
+convoy connectors tools --project PROJECT --connection ID --all
+convoy connectors access --project PROJECT --connection ID --capability agent --operation HACKERNEWS_GET_USER --state on --tools-version VERSION
+```
+
+Without `--all`, the command searches only the tools that are on. `--operation` prints
+one tool's input as JSON Schema:
+
+```bash
+convoy connectors tools --project PROJECT --connection ID --query "user profile"
+convoy connectors tools --project PROJECT --connection ID --operation HACKERNEWS_GET_USER
+```
+
+A connection keeps the version of the tools it was made with. `update-tools` shows
+what the newest version changes. Pass the `review` value from its output to `--accept` to
+move to it. Tools that the newest version doesn't offer are turned off, and new ones start off:
+
+```bash
+convoy connectors update-tools --project PROJECT --connection ID
+convoy connectors update-tools --project PROJECT --connection ID --accept REVIEW
+```
+
 ### `convoy connectors permissions` and `convoy connectors access`
 
 Project admins can inspect all connections, including those hidden from agents.
@@ -336,9 +381,11 @@ convoy connectors list --project PROJECT
 convoy connectors run --project PROJECT --connection ID --resource north --operation read
 convoy connectors run --project PROJECT --connection ID --resource TEAM_ID --operation linear.get_issue --input '{"issue":"ENG-123"}'
 convoy connectors run --project PROJECT --connection ID --resource PROJECT_ID --operation sentry.list_issues
+convoy connectors run --project PROJECT --connection ID --resource account --operation HACKERNEWS_GET_USER --input '{"username":"pg"}'
 ```
 
-`--input` takes a JSON object. `usage` in the list says what an operation needs.
+`--input` takes a JSON object. `usage` in the list or `convoy connectors tools` says what an
+operation needs. A long answer is cut at 60,000 characters, and `note` says so.
 
 The reference connector runs only on configured development and test deployments.
 North returns a count of 12 and South returns 7. If several accounts match, ask
@@ -365,6 +412,7 @@ share a GitHub installation have the same `connectionId`.
 | `blocked` | The project can't use the gateway account anymore |
 | `disconnected` | The gateway account was disconnected for good |
 | `off` | Gateway calls are off on this deployment |
+| `addedInTest`, `addedInLive` | The gateway account was added in the other mode of this deployment. Add it again |
 | `unavailable` | The deployment isn't set up for this service |
 | `importing` | GitHub repositories are importing |
 | `failed` | A GitHub repository failed to sync |

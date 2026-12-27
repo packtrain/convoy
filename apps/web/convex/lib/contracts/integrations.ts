@@ -7,8 +7,23 @@ export type SealedCredential = Infer<typeof sealedCredential>;
 /** An ID and display name another service gave us: an account, a workspace or a team. */
 export const namedResource = v.object({ id: v.string(), name: v.string() });
 
-/** A service in the catalog that a project connects through a gateway account (docs/specs/connectors.md#the-catalog). */
-export const gatewayServiceId = v.union(v.literal("linear"), v.literal("sentry"));
+/** One service a gateway can connect, as its catalog describes it (docs/specs/connectors.md#the-catalog). */
+export const catalogService = v.object({
+  slug: v.string(), name: v.string(), description: v.string(), category: v.string(), keywords: v.string(), signIn: v.boolean(),
+});
+
+/** A connection to a whole account, whose tools come from the gateway's catalog. Without it, the reads are Convoy's own. */
+export const serviceAccess = v.object({
+  name: v.string(),
+  /** The tools' version. Only an admin moves it (docs/specs/connectors.md#tool-versions). */
+  version: v.string(),
+  /** The scopes of a sign-in that was limited to reading. Empty otherwise. */
+  scopes: v.array(v.string()),
+  /** False when the sign-in could also change data. */
+  readOnly: v.boolean(),
+});
+/** What such a connection grants, in place of a team or a project. */
+export const wholeAccount = { id: "account", name: "Whole account" };
 
 /** What a sign-in turned out to reach: the external account, and what in it can be granted. */
 export const serviceWorkspace = v.object({ identity: namedResource, resources: v.array(namedResource) });
@@ -16,8 +31,8 @@ export const serviceWorkspace = v.object({ identity: namedResource, resources: v
 /** Whether gateway calls reach the service or the local fixture. */
 export const gatewayMode = v.union(v.literal("live"), v.literal("fixture"));
 
-/** The gateway account and upstream authorization a connection is bound to for life (docs/adr/0024-connection-routes.md). */
-export const connectionRoute = v.object({ gatewayAccountId: v.id("gatewayAccounts"), accountId: v.string(), userId: v.string() });
+/** The gateway account and upstream authorization a connection is bound to for life (docs/adr/0024-connection-routes.md). A service without sign-in has no `accountId`. */
+export const connectionRoute = v.object({ gatewayAccountId: v.id("gatewayAccounts"), accountId: v.optional(v.string()), userId: v.string() });
 
 // Schema-mirror validators shared by every integration provider (docs/adr/0013-one-folder-per-integration-provider.md).
 

@@ -11,7 +11,7 @@ import {
 import { internal } from "../_generated/api";
 import { ConvexError, v, type Infer } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { action, internalMutation, mutation, query, type MutationCtx } from "../_generated/server";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { ensure } from "../lib/shared/ensure";
 import { listActiveProjectsByOrganization } from "../projects/lib/projectsRepo";
@@ -27,14 +27,24 @@ import {
   updateConnection,
 } from "./lib/connectorConnectionsRepo";
 import { errors } from "./errors";
-import { composioMode, fixturesEnabled, gatewayBinding, openComposio } from "./lib/composio";
+import { composioMode, fixturesEnabled, gatewayBinding, gatewayFailures, inputProblem, openComposio, type ComposioClient } from "./lib/composio";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
 import { removeConnection } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
 import { authorize, authorizeOverview } from "./lib/permissions";
-import { allowedReads, gatewayHealth, resolveRoute, reviewedRead } from "./lib/resolution";
-import { connectionRoute, credentialKind, namedResource, sealedCredential, serviceWorkspace } from "../lib/contracts/integrations";
+import {
+  allowedOperations,
+  allowedReads,
+  gatewayHealth,
+  granted,
+  requireConnected,
+  resolveConnection,
+  resolveRoute,
+  reviewedRead,
+  routeErrors,
+} from "./lib/resolution";
+import { connectionRoute, credentialKind, namedResource, sealedCredential, serviceAccess, serviceWorkspace } from "../lib/contracts/integrations";
 import {
   connectionInfo,
   connectionOverview,
@@ -61,30 +71,6 @@ type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnection
 
 function providers() {
   return registry(fixturesEnabled() ? fixtures : []);
-}
-
-function granted(row: Doc<"connectorConnections">, project: Id<"projects">) {
-  return row.projectId === project && row.owner.kind === "project" && row.owner.projectId === project;
-}
-
-async function resolve(ctx: QueryCtx, args: Target) {
-  const row = await ensure(getConnection(ctx, args.connectionId)).notNull(errors.unavailable);
-  ensure(granted(row, args.projectId)).isTrue(errors.unavailable);
-  return row;
-}
-
-const routeErrors = {
-  expired: errors.expired,
-  blocked: errors.blocked,
-  disconnected: errors.blocked,
-  off: errors.gatewayOff,
-} as const;
-
-/** A gateway-backed connection only gains access while it works, so nothing comes back unnoticed with the account. */
-async function requireConnected(ctx: QueryCtx, row: Doc<"connectorConnections">, project: Doc<"projects">) {
-  if (!row.route) return;
-  const { health } = await resolveRoute(ctx, row.route, project);
-  if (health !== "connected") throw new ConvexError(routeErrors[health]);
 }
 
 function binding(provider: string, args: Target) {
@@ -131,7 +117,7 @@ export const settings = query({
           .map(async (row) => {
             if (row.route) {
               const { account, health } = await resolveRoute(ctx, row.route, project);
-              const reads = allowedReads(row).map(({ id }) => id);
+              const reads = allowedOperations(row);
               return {
                 ...toConnectionInfo(row, reads),
                 native: null,
@@ -141,6 +127,7 @@ export const settings = query({
                 health,
                 options: row.options ?? [],
                 route: { gatewayAccountId: row.route.gatewayAccountId, name: account?.name ?? "" },
+                access: row.access ?? null,
               };
             }
             const support = catalog.get(row.provider);
@@ -153,6 +140,7 @@ export const settings = query({
               health: "connected" as const,
               options: [],
               route: null,
+              access: null,
             };
           })
       ),
@@ -163,6 +151,10 @@ export const settings = query({
     };
   },
 });
+
+/** A service can have hundreds of tools, so the list names a few and says how to find the rest. */
+const listedOperations = 20;
+const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema.`;
 
 export const list = query({
   args: agent,
@@ -175,10 +167,10 @@ export const list = query({
     const usable = await Promise.all(
       rows.map(async (row) => {
         if (row.route) {
-          const reads = allowedReads(row);
-          if (reads.length === 0 || (await resolveRoute(ctx, row.route, project)).health !== "connected") return null;
-          const usage = reads.map(({ id, operation }) => `${id}: ${operation.description}`).join("\n");
-          return toConnectionInfo(row, reads.map(({ id }) => id), usage);
+          const operations = allowedOperations(row);
+          if (operations.length === 0 || (await resolveRoute(ctx, row.route, project)).health !== "connected") return null;
+          if (row.access) return { ...toConnectionInfo(row, operations, catalogUsage), operations: operations.slice(0, listedOperations) };
+          return toConnectionInfo(row, operations, allowedReads(row).map(({ id, operation }) => `${id}: ${operation.description}`).join("\n"));
         }
         const provider = catalog.get(row.provider);
         return row.agent && provider?.agent ? toConnectionInfo(row, Object.keys(provider.account().actions)) : null;
@@ -211,6 +203,7 @@ export const overview = query({
         projectId: project._id,
         connectionId: row._id as string,
         provider: row.provider,
+        service: row.access?.name ?? null,
         name: row.name,
         connectedBy: row.connectedBy ?? null,
         health: row.route ? gatewayHealth(account, project) : (direct as "connected" | "unavailable"),
@@ -224,6 +217,7 @@ export const overview = query({
         ...row,
         connectionId: `github-${installationId}`,
         provider: "github",
+        service: null,
         name: accountLogin,
         route: null,
       })),
@@ -273,7 +267,7 @@ export const add = mutation({
   },
 });
 
-/** One permission. On a gateway-backed connection, the named reads change together; without names, off means all of them. */
+/** One permission. On a gateway-backed connection, the named reads change together; without names, off means all of them. `tools.allow` turns on the catalog's. */
 export const setAccess = mutation({
   args: {
     ...agent,
@@ -285,7 +279,7 @@ export const setAccess = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, project } = await authorize(ctx, args, true);
-    const row = await resolve(ctx, args);
+    const row = await resolveConnection(ctx, args);
     if (args.enabled) await requireConnected(ctx, row, project);
     if (row.route) {
       ensure(args.capability).eq("agent", errors.unsupported);
@@ -309,8 +303,15 @@ export const setAccess = mutation({
 
 /** Without names, reads can only go off: turning on "all of them" would grant ones the admin never saw. */
 function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operations?: string[]) {
+  if (enabled) ensure(!row.access).isTrue(errors.allowTools);
   if (enabled) ensure(!!operations?.length).isTrue(errors.operation);
   if (!operations) return [];
+  if (row.access) {
+    const current = row.operations ?? [];
+    const unknown = operations.filter((id) => !current.includes(id));
+    ensure(unknown.length).eq(0, `${errors.notOn} ${unknown.slice(0, 5).join(", ")}`);
+    return current.filter((id) => !operations.includes(id));
+  }
   const known = Object.keys(gatewayService(row.provider)?.operations ?? {}).join(", ");
   ensure(operations.every((id) => reviewedRead(row.provider, id))).isTrue(`${errors.unknown}. This connection has: ${known}`);
   const others = (row.operations ?? []).filter((id) => !operations.includes(id));
@@ -336,7 +337,7 @@ export const edit = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId, project } = await authorize(ctx, args, true);
-    const row = await resolve(ctx, args);
+    const row = await resolveConnection(ctx, args);
     if (!row.route) await ensure(providers().get(row.provider)).notNull(errors.disabled);
     const name = args.name === undefined ? row.name : await requireConnectionName(ctx, { ...args, name: args.name });
     let resources = row.resources;
@@ -364,7 +365,7 @@ export const rotate = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId } = await authorize(ctx, args, true);
-    const row = await resolve(ctx, args);
+    const row = await resolveConnection(ctx, args);
     const sealed = await ensure(row.sealed).notNull(errors.gatewayRotate);
     const provider = await ensure(providers().get(row.provider)).notNull(errors.disabled);
     const key = binding(provider.id, args);
@@ -382,7 +383,7 @@ export const disconnect = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { userId } = await authorize(ctx, args, true);
-    const row = await resolve(ctx, args);
+    const row = await resolveConnection(ctx, args);
     const provider = providers().get(row.provider);
     if (provider && row.sealed) {
       const old = await openCredential(row.sealed, binding(provider.id, args)).catch(() => null);
@@ -447,94 +448,126 @@ export const run = mutation({
 const executeResult = v.union(
   ...readResult.members,
   v.object({ connectionId, resourceId: v.string(), issue: issueResult.one }),
-  v.object({ connectionId, resourceId: v.string(), issues: issueResult.many })
+  v.object({ connectionId, resourceId: v.string(), issues: issueResult.many }),
+  /** A catalog tool's own answer, as JSON. `note` says when it was cut. */
+  v.object({ connectionId, resourceId: v.string(), result: v.string(), note: v.union(v.string(), v.null()) })
 );
+/** `input` is a JSON object, as text: a tool's field names don't have to be ones Convex accepts. */
+const executeArgs = { ...request, input: v.optional(v.string()) };
 
 /** Runs one connector read: checks and records it, calls the service once, then checks again (docs/specs/connectors.md#the-reads). */
 export const execute = action({
-  args: { ...request, input: v.optional(v.record(v.string(), v.string())) },
+  args: executeArgs,
   returns: executeResult,
   handler: async (ctx, args): Promise<Infer<typeof executeResult>> => {
     const started = await ctx.runMutation(internal.integrations.connectors.start, args);
     if (!("call" in started)) return started;
     const { call, ...target } = started;
-    const { service, operation } = await ensure(reviewedRead(call.service, args.operation)).notNull(errors.unknown);
-    let found: GatewayResult | null = null;
-    let outcome: Infer<typeof callOutcome> = "provider";
-    let error: string = errors.provider;
+    let answer: Answer;
     try {
       const client = await openComposio(call.sealed, call.binding);
-      found = await client.read(service, operation, call.route, { identityId: call.identityId, resourceId: target.resourceId }, call.input);
-      if (found) outcome = "success";
-      else error = service.missing;
+      answer = await (call.access ? runTool : runRead)(client, call, args.operation, target.resourceId);
     } catch (cause) {
-      ({ outcome, error } = callFailure(cause));
+      answer = gatewayFailures[cause instanceof GatewayError ? cause.reason : "uncertain"];
     }
     const { apiKey, projectId } = args;
     const allowed = await ctx.runMutation(internal.integrations.connectors.finish, {
-      ...target, apiKey, projectId, outcome, operation: args.operation, auditId: call.auditId, keyVersion: call.keyVersion,
+      ...target, apiKey, projectId, outcome: answer.outcome, operation: args.operation, auditId: call.auditId, keyVersion: call.keyVersion,
     });
     if (!allowed) return { error: errors.denied };
-    return found ? { ...target, ...found } : { error };
+    return "found" in answer ? { ...target, ...answer.found } : { error: answer.error };
   },
 });
 
-function callFailure(cause: unknown): { outcome: Infer<typeof callOutcome>; error: string } {
-  const reason = cause instanceof GatewayError ? cause.reason : "uncertain";
-  const error = { credential: errors.expired, rejected: errors.refused, uncertain: errors.uncertain }[reason];
-  return { outcome: reason === "rejected" ? "provider" : reason, error };
+const callOutcome = v.union(v.literal("success"), v.literal("denied"), v.literal("provider"), v.literal("credential"), v.literal("uncertain"));
+const call = v.object({
+  auditId: v.id("connectorAudit"),
+  route: connectionRoute,
+  service: v.string(),
+  access: v.union(serviceAccess, v.null()),
+  identityId: v.string(),
+  input: v.string(),
+  sealed: sealedCredential,
+  binding: v.string(),
+  keyVersion: v.number(),
+});
+const started = v.object({ connectionId, resourceId: v.string(), call });
+type Call = Infer<typeof call>;
+type Found = GatewayResult | { result: string; note: string | null };
+type Answer = { outcome: "success"; found: Found } | { outcome: Infer<typeof callOutcome>; error: string };
+
+/** One of Convoy's own reads, held to the granted team or project. */
+async function runRead(client: ComposioClient, { service: id, route, identityId, input }: Call, name: string, resourceId: string): Promise<Answer> {
+  const { service, operation } = await ensure(reviewedRead(id, name)).notNull(errors.unknown);
+  const found = await client.read(service, operation, route, { identityId, resourceId }, JSON.parse(input));
+  return found ? { outcome: "success", found } : { outcome: "provider", error: service.missing };
 }
 
-const callOutcome = v.union(v.literal("success"), v.literal("provider"), v.literal("credential"), v.literal("uncertain"));
-const started = v.object({
-  connectionId,
-  resourceId: v.string(),
-  call: v.object({
-    auditId: v.id("connectorAudit"),
-    route: connectionRoute,
-    service: v.string(),
-    identityId: v.string(),
-    input: v.record(v.string(), v.string()),
-    sealed: sealedCredential,
-    binding: v.string(),
-    keyVersion: v.number(),
-  }),
-});
+/** The most characters of a tool's answer an agent gets. */
+const longest = 60_000;
+
+/** One tool from the catalog. Its marks are read again first, so one that lost them never runs. */
+async function runTool(client: ComposioClient, { access, route, input: text }: Call, name: string): Promise<Answer> {
+  const tool = await client.runnable(name, access!.version);
+  const input = JSON.parse(text);
+  const problem = inputProblem(tool, input);
+  if (problem) return { outcome: "denied", error: problem };
+  const answer = await client.run(tool, route, input);
+  if ("error" in answer) {
+    const { error } = answer;
+    return { outcome: "provider", error: `The service answered: ${(typeof error === "string" ? error : JSON.stringify(error ?? null)).slice(0, 500)}` };
+  }
+  const result = JSON.stringify(answer.data ?? null);
+  const note = `Cut to the first ${longest} of ${result.length} characters. Ask for less, for example with a smaller page or a narrower search.`;
+  return { outcome: "success", found: result.length > longest ? { result: result.slice(0, longest), note } : { result, note: null } };
+}
 
 function mayRead(row: Doc<"connectorConnections">, { operation, resourceId }: { operation: string; resourceId: string }) {
-  return row.resources.includes(resourceId) && allowedReads(row).some(({ id }) => id === operation);
+  return row.resources.includes(resourceId) && allowedOperations(row).includes(operation);
+}
+
+/** Null when it isn't a JSON object. */
+function toInput(text = "{}"): Record<string, unknown> | null {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value } : null;
+  } catch {
+    return null;
+  }
 }
 
 export const start = internalMutation({
-  args: { ...request, input: v.optional(v.record(v.string(), v.string())) },
+  args: executeArgs,
   returns: v.union(...readResult.members, started),
   handler: async (ctx, args): Promise<Infer<typeof readResult> | Infer<typeof started>> => {
     const { input, ...rest } = args;
     const principal = await authorize(ctx, args);
     const id = await ensure(args.connectionId ?? null).notNull(errors.missing);
-    const row = await resolve(ctx, { projectId: args.projectId, connectionId: id });
+    const row = await resolveConnection(ctx, { projectId: args.projectId, connectionId: id });
     if (!row.route) return read(ctx, rest, "agent");
     const { account, health } = await resolveRoute(ctx, row.route, principal.project);
-    const operation = reviewedRead(row.provider, args.operation)?.operation;
+    const operation = row.access ? null : reviewedRead(row.provider, args.operation)?.operation;
+    const known = row.access ? allowedOperations(row).includes(args.operation) : !!operation;
     const entry = {
       projectId: args.projectId,
       connectionId: id,
       userId: principal.userId,
       attribution: await verifyThreadContext(args.attributionToken, principal),
       // Never the caller's own text.
-      operation: operation ? args.operation : "unknown",
+      operation: known ? args.operation : "unknown",
     };
     async function fail(outcome: "unknown" | "denied" | "credential", error: string = errors[outcome]) {
       await audit(ctx, { ...entry, outcome });
       return { error };
     }
-    if (!operation) return fail("unknown");
+    if (!known) return row.access ? fail("denied", errors.toolOff) : fail("unknown");
     if (!mayRead(row, args)) return fail("denied", row.resources.includes(args.resourceId) ? errors.readOff : errors.denied);
     if (health !== "connected") return fail(health === "expired" ? "credential" : "denied", routeErrors[health]);
     if (!account?.sealed) return fail("denied", errors.blocked);
-    let parsed;
+    let parsed = toInput(input);
+    if (!parsed) return fail("denied", errors.input);
     try {
-      parsed = operation.parse(input);
+      if (operation) parsed = operation.parse(input && parsed);
     } catch (error) {
       return fail("denied", error instanceof GatewayError ? error.message : errors.provider);
     }
@@ -549,7 +582,7 @@ export const start = internalMutation({
     return {
       connectionId: id,
       resourceId: args.resourceId,
-      call: { auditId, route: row.route, service: row.provider, identityId: row.identity?.id ?? "", input: parsed, sealed, binding: key, keyVersion: account.keyVersion },
+      call: { auditId, route: row.route, service: row.provider, access: row.access ?? null, identityId: row.identity?.id ?? "", input: JSON.stringify(parsed), sealed, binding: key, keyVersion: account.keyVersion },
     };
   },
 });
@@ -602,7 +635,7 @@ export const refresh = action({
     try {
       workspace = await (await openComposio(sealed, binding)).workspace(service, route);
     } catch (cause) {
-      ({ outcome, error } = callFailure(cause));
+      ({ outcome, error } = gatewayFailures[cause instanceof GatewayError ? cause.reason : "uncertain"]);
       if (outcome === "uncertain") error = errors.gatewayUnreachable;
     }
     const result = await ctx.runMutation(internal.integrations.connectors.finishRefresh, { ...args, ...call, workspace, outcome });
@@ -624,8 +657,9 @@ export const startRefresh = internalMutation({
   }),
   handler: async (ctx, args) => {
     const { userId, project } = await authorize(ctx, args, true);
-    const row = await resolve(ctx, args);
-    const route = await ensure(row.route ?? null).notNull(errors.unsupported);
+    const row = await resolveConnection(ctx, args);
+    // A whole-account grant has no list to read again.
+    const route = await ensure(row.access ? null : (row.route ?? null)).notNull(errors.unsupported);
     await requireConnected(ctx, row, project);
     const account = await ensure(getGatewayAccount(ctx, route.gatewayAccountId)).notNull(errors.blocked);
     const sealed = await ensure(account.sealed ?? null).notNull(errors.blocked);
@@ -695,7 +729,7 @@ async function read(
   const principal = await authorize(ctx, args, capability === "native");
   const id = await ensure(args.connectionId ?? null).notNull(errors.missing);
   const identity = { projectId: args.projectId, connectionId: id };
-  const row = await resolve(ctx, identity);
+  const row = await resolveConnection(ctx, identity);
   const actor = { ...identity, userId: principal.userId, attribution: await verifyThreadContext(args.attributionToken, principal) };
   const operation = capability === "native" ? "view" : "read";
   async function fail(outcome: "unknown" | "denied" | "credential" | "provider") {

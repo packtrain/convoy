@@ -209,6 +209,7 @@ import type * as events_core from "../events/core.js";
 import type * as events_lib_constants from "../events/lib/constants.js";
 import type * as events_lib_eventsRepo from "../events/lib/eventsRepo.js";
 import type * as http from "../http.js";
+import type * as integrations_catalog from "../integrations/catalog.js";
 import type * as integrations_connectors from "../integrations/connectors.js";
 import type * as integrations_errors from "../integrations/errors.js";
 import type * as integrations_gateways from "../integrations/gateways.js";
@@ -267,6 +268,7 @@ import type * as integrations_lib_permissions from "../integrations/lib/permissi
 import type * as integrations_lib_resolution from "../integrations/lib/resolution.js";
 import type * as integrations_lib_validators from "../integrations/lib/validators.js";
 import type * as integrations_setups from "../integrations/setups.js";
+import type * as integrations_tools from "../integrations/tools.js";
 import type * as lib_access_apiKeys from "../lib/access/apiKeys.js";
 import type * as lib_access_auth from "../lib/access/auth.js";
 import type * as lib_access_mintApiKey from "../lib/access/mintApiKey.js";
@@ -695,6 +697,7 @@ declare const fullApi: ApiFromModules<{
   "events/lib/constants": typeof events_lib_constants;
   "events/lib/eventsRepo": typeof events_lib_eventsRepo;
   http: typeof http;
+  "integrations/catalog": typeof integrations_catalog;
   "integrations/connectors": typeof integrations_connectors;
   "integrations/errors": typeof integrations_errors;
   "integrations/gateways": typeof integrations_gateways;
@@ -753,6 +756,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/lib/resolution": typeof integrations_lib_resolution;
   "integrations/lib/validators": typeof integrations_lib_validators;
   "integrations/setups": typeof integrations_setups;
+  "integrations/tools": typeof integrations_tools;
   "lib/access/apiKeys": typeof lib_access_apiKeys;
   "lib/access/auth": typeof lib_access_auth;
   "lib/access/mintApiKey": typeof lib_access_mintApiKey;

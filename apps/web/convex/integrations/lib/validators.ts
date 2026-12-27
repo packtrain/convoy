@@ -3,11 +3,15 @@ import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { credentialKind, namedResource } from "../../lib/contracts/integrations";
+import { credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
+  /** The service's name, when it comes from a gateway's catalog. */
+  service: v.union(v.string(), v.null()),
   kind: credentialKind, resources: v.array(v.string()), operations: v.array(v.string()),
+  /** How many operations are on. The list for agents leaves some of a long one out. */
+  operationCount: v.number(),
   /** What the resource IDs are called, in the same order. */
   resourceNames: v.array(v.string()),
   /** The verified external account, such as a Linear workspace. */
@@ -38,8 +42,19 @@ export const issueResult = {
 export const gatewayAccountOption = v.object({ gatewayAccountId: v.id("gatewayAccounts"), name: v.string() });
 export type GatewayAccountOption = Infer<typeof gatewayAccountOption>;
 
-/** `expired`: the key needs replacing. `off`: gateway calls are off, or in another mode than the account's. */
-const accountHealth = v.union(v.literal("connected"), v.literal("expired"), v.literal("off"));
+/** An account's encrypted key and what it is bound to. It is opened in the action that calls the gateway. */
+export const gatewayKey = v.object({ gatewayAccountId: v.id("gatewayAccounts"), sealed: sealedCredential, binding: v.string(), keyVersion: v.number() });
+export type GatewayKey = Infer<typeof gatewayKey>;
+
+/** Why a tool that is on can't run anymore. `dropped`: only a newer version stops offering it. */
+const toolProblem = v.union(v.literal("unmarked"), v.literal("paid"), v.literal("dropped"));
+export type ToolProblem = Infer<typeof toolProblem>;
+/** One tool of a service in a gateway's catalog, without its input. */
+export const toolInfo = v.object({ operation: v.string(), name: v.string(), description: v.string(), problem: v.union(toolProblem, v.null()) });
+export type ToolInfo = Infer<typeof toolInfo>;
+
+/** `expired`: the key needs replacing. `off`: gateway calls are off. The last two: the account was added in the other mode. */
+const accountHealth = v.union(v.literal("connected"), v.literal("expired"), v.literal("off"), v.literal("addedInTest"), v.literal("addedInLive"));
 /** Blocked in one project: it lost access, or the account was disconnected. */
 const health = v.union(...accountHealth.members, v.literal("blocked"), v.literal("disconnected"));
 export type GatewayHealth = Infer<typeof health>;
@@ -56,6 +71,8 @@ export const managedConnection = v.object({
   options: v.array(namedResource),
   /** Admins only: the gateway account the connection runs through. */
   route: v.union(gatewayAccountOption, v.null()),
+  /** Set when the grant is the whole account and the tools come from the gateway's catalog. */
+  access: v.union(serviceAccess, v.null()),
 });
 export type ManagedConnection = Infer<typeof managedConnection>;
 
@@ -65,6 +82,7 @@ export const connectionOverview = v.object({
   connectionId: v.string(),
   project: v.object({ projectId: v.id("projects"), alias: v.string(), name: v.string() }),
   provider: v.string(),
+  service: v.union(v.string(), v.null()),
   name: v.string(),
   health: v.union(...health.members, ...installationHealthValidator.members),
   /** Null when it wasn't recorded or the user is gone. */
@@ -79,10 +97,11 @@ export function toConnectionInfo(
   operations: string[],
   usage: string | null = null
 ): ConnectionInfo {
-  const { _id, provider, name, kind, resources } = row;
+  const { _id, provider, name, kind, resources, access } = row;
   const names = new Map(row.options?.map((option) => [option.id, option.name]));
   return {
-    connectionId: _id, provider, name, kind, resources, operations, usage,
+    connectionId: _id, provider, service: access?.name ?? null, name, kind, resources, usage,
+    operations, operationCount: operations.length,
     resourceNames: resources.map((id) => names.get(id) ?? id),
     identity: row.identity?.name ?? null,
   };

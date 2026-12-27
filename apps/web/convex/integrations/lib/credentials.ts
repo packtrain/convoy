@@ -7,6 +7,12 @@ import { errors } from "../errors";
 const encoder = new TextEncoder();
 const unavailable = errors.credential;
 
+/** In hex. */
+export async function sha256(text: string) {
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function readKey(id?: string) {
   const keys: Record<string, string> = JSON.parse(env.CONNECTOR_KEYS ?? "{}");
   const current = Object.keys(keys)[0];

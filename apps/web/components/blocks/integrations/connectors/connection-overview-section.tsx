@@ -14,7 +14,7 @@ import { EmptyState } from "@/components/custom/empty-state";
 import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { getMutationErrorMessage } from "@/lib/errors";
 import { cn, getInitials } from "@/lib/utils";
-import { composio, gatewayBrand, github, group, Health, healthLabels, Mark, row, SearchBox } from "./presentation";
+import { catalogBrand, composio, gatewayBrand, github, group, Health, healthLabels, Mark, row, SearchBox } from "./presentation";
 
 // By the container's width, not the screen's: beside the sidebar, a tablet leaves no room for the columns.
 const grid = "@3xl:grid @3xl:grid-cols-[minmax(0,1fr)_9rem_12rem_6.5rem] @3xl:gap-3";
@@ -174,10 +174,14 @@ export function ConnectionOverviewSection({ organizationId }: { organizationId: 
   );
 }
 
+function unlisted({ provider, service }: ConnectionOverview) {
+  return service ? catalogBrand(provider, service) : { name: provider, icon: Globe, tint: "text-info" };
+}
+
 function present(item: ConnectionOverview) {
   return {
     ...item,
-    service: item.provider === "github" ? github : (gatewayBrand(item.provider) ?? { name: item.provider, icon: Globe, tint: "text-info" }),
+    service: item.provider === "github" ? github : (gatewayBrand(item.provider) ?? unlisted(item)),
     health: healthLabels[item.health],
     via: item.route ? `${composio.name} · ${item.route.name}` : "Direct",
   };

@@ -259,6 +259,9 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.list_connectors]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.search_connector_tools]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.run_connector]
 approval_mode = "approve"
 
@@ -409,6 +412,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 |------|-------------|-----------------|
 | `list_projects` | List accessible projects that are not archived | No |
 | `list_connectors` | List granted connections, resources and operations | Yes* |
+| `search_connector_tools` | Find [catalog tools](connectors.md#tools-from-the-catalog) that are on for one connection, or read one tool's input schema | Yes* |
 | `run_connector` | Run a [connector read](connectors.md) by connectionId, resourceId and operation, with `input` when the operation needs it | Yes* |
 | `list_task_types` | List built-in task types | No |
 | `list_task_lists` | List project Lists for discovery | Yes* |

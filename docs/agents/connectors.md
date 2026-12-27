@@ -51,10 +51,10 @@ If access fails, stop. Never substitute a different account.
 This needs the reference connector's settings above. Set `COMPOSIO_MODE=fixture`
 on the same deployment. No Composio, Linear or Sentry account is needed.
 
-1. In Organization settings → Gateway accounts, add an account with the key
+1. Enable User settings → Developer → Connections preview in your browser. In
+   Organization settings → Gateway accounts, add an account with the key
    `demo_acme_1234`, then turn on your project and save.
-2. Enable User settings → Developer → Connections preview in your browser. In the
-   project's Connections, pick Linear and click Connect Linear. The
+2. In the project's Connections, pick Linear and click Connect Linear. The
    fixture signs in at once. Choose Engineering and turn on Read an issue, or All tools for every read.
 3. Take the IDs from `convoy connectors list --project PROJECT` and run
    `convoy connectors run --project PROJECT --connection CONNECTION_ID --resource team_eng
@@ -76,7 +76,27 @@ asks which to use. Connecting the same workspace twice asks for a confirmation. 
 calls read [price and data handling](../specs/connectors.md#price-and-data-handling)
 first, then set `COMPOSIO_MODE=live` and use a project API key (`ak_`).
 
-## Add a service behind Composio
+### A service from the catalog
+
+The fixture also has Typeform with a read-only sign-in, Notion, whose sign-in isn't
+read-only, and Hacker News, which needs no account.
+
+1. Run `convoy connectors services --project PROJECT --query news`, then
+   `convoy connectors connect --project PROJECT --service hackernews`. The connection
+   exists with every tool off. In the app, pick the service in Add connection.
+2. List its tools with `convoy connectors tools --project PROJECT --connection ID --all`
+   and turn one on with `convoy connectors access --project PROJECT --connection ID
+   --capability agent --operation TOOL --state on --tools-version VERSION`, with the
+   `version` from that list.
+3. Read its input with `convoy connectors tools --project PROJECT --connection ID
+   --operation TOOL`. Run it with `--resource account`. A field that isn't in the
+   schema, or a tool that is off, must fail before anything is called.
+
+## Add Convoy's own reads for a service
+
+[The catalog](../specs/connectors.md#the-catalog) already offers every service with a
+ready-made sign-in, so most need no code. Write reads only to hold a connection to one
+resource, as for Linear and Sentry.
 
 1. Check that its scopes separate reading from writing, that the token stays inside
    one workspace, and what revokes it. If read-only can't be verified, stop.
@@ -85,10 +105,9 @@ first, then set `COMPOSIO_MODE=live` and use a project API key (`ak_`).
    tool and checks the granted resource in the answer, not only in the request.
 3. Add its fixture answers and tests, including an issue in another resource, a
    refusal that isn't a 404 and an answer in an unexpected shape.
-4. Add its ID to `gatewayServiceId` and its result to `issueResult` in Convex, and its
-   name, scopes and reads to `gatewayBrands` in `presentation.tsx`. TypeScript
+4. Add its result to `issueResult` in Convex, and its name, scopes and reads to `gatewayBrands` in `presentation.tsx`. TypeScript
    fails until the scopes and reads match.
-5. Add it to [the catalog](../specs/connectors.md#the-catalog).
+5. Add it to [the reads](../specs/connectors.md#the-reads).
 
 ## Add a provider
 

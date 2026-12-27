@@ -13,6 +13,7 @@ import { listGatewayConnections } from "./lib/connectorConnectionsRepo";
 import { hasCurrentKey, seal } from "./lib/credentials";
 import {
   auditGateway,
+  deleteGatewayCatalog,
   getGatewayAccount,
   insertGatewayAccount,
   listGatewayAccounts,
@@ -20,7 +21,7 @@ import {
 } from "./lib/gatewayAccountsRepo";
 import { requireGatewayName } from "./lib/naming";
 import { authorizeGateways } from "./lib/permissions";
-import { accountHealth } from "./lib/resolution";
+import { accountHealth, modeProblem, routeErrors } from "./lib/resolution";
 import { gatewayAccountInfo, gatewayImpact } from "./lib/validators";
 
 // Organization-owned gateway accounts: the key, and which projects may use it (docs/specs/connectors.md#gateway-accounts).
@@ -125,7 +126,9 @@ async function identify(value: string) {
     .identify()
     .catch((error: unknown) => {
       if (!(error instanceof GatewayError)) throw error;
-      throw new ConvexError(error.reason === "uncertain" ? errors.gatewayUnreachable : errors.gatewayKey);
+      // Any other refusal is about how Convoy asked, not about the key.
+      if (error.reason === "credential") throw new ConvexError(errors.gatewayKey);
+      throw new ConvexError(error.reason === "uncertain" ? errors.gatewayUnreachable : errors.gatewayProject);
     });
   return { key, mode, identity: await ensure(identity).notNull(errors.gatewayProject), keyHint: key.slice(-4) };
 }
@@ -187,7 +190,8 @@ export const checkRotate = internalQuery({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { account } = await requireAccount(ctx, args);
-    ensure(account.mode === composioMode()).isTrue(errors.gatewayOff);
+    const problem = modeProblem(account);
+    if (problem) throw new ConvexError(routeErrors[problem]);
     return null;
   },
 });
@@ -274,6 +278,7 @@ export const disconnect = mutation({
     const { account, userId } = await requireAccount(ctx, args);
     requireSeen(await listGatewayConnections(ctx, account._id), args.reviewed);
     await updateGatewayAccount(ctx, account._id, { sealed: undefined, projectIds: [] });
+    await deleteGatewayCatalog(ctx, account._id);
     await record(ctx, account, userId, "disconnect", { removed: account.projectIds });
     return null;
   },

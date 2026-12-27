@@ -32,6 +32,7 @@ const CONVOY_SERVER_PATTERN = /convoy/i;
 const CONVOY_TOOL_NAMES = {
   list_projects: true,
   list_connectors: true,
+  search_connector_tools: true,
   run_connector: true,
   list_task_types: true,
   list_task_lists: true,

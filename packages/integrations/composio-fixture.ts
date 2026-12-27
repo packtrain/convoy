@@ -9,7 +9,64 @@ const projects = [
   { id: "102", name: "API", slug: "api" },
 ];
 
-const scopes: Record<string, string[]> = { linear: ["read"], sentry: ["org:read", "event:read"] };
+const scopes: Record<string, string[]> = { linear: ["read"], sentry: ["org:read", "event:read"], typeform: ["forms:read", "offline"] };
+
+const VERSION = "20261201_00";
+type Hint = "readOnlyHint" | "createHint" | "destructiveHint";
+/** Notion has no scopes, Typeform separates reading from writing and Hacker News needs no account. */
+const toolkits: Record<string, { name: string; category: string; available?: string[]; tools: Record<string, { hints: Hint[]; scope?: string }> }> = {
+  linear: { name: "Linear", category: "Project Management", available: ["read", "write"], tools: { LINEAR_LIST_PROJECTS: { hints: ["readOnlyHint"], scope: "read" } } },
+  sentry: { name: "Sentry", category: "Developer Tools", available: ["org:read", "event:read"], tools: { SENTRY_LIST_TEAMS: { hints: ["readOnlyHint"], scope: "org:read" } } },
+  notion: {
+    name: "Notion",
+    category: "Documents",
+    available: [],
+    tools: {
+      NOTION_SEARCH_PAGES: { hints: ["readOnlyHint"] },
+      NOTION_GET_PAGE: { hints: ["readOnlyHint"] },
+      NOTION_CREATE_PAGE: { hints: ["createHint"] },
+      NOTION_EMPTY_TRASH: { hints: ["readOnlyHint", "destructiveHint"] },
+    },
+  },
+  typeform: {
+    name: "Typeform",
+    category: "Forms & Surveys",
+    available: ["forms:read", "forms:write", "offline"],
+    tools: {
+      TYPEFORM_GET_FORM: { hints: ["readOnlyHint"], scope: "forms:read" },
+      TYPEFORM_LIST_DRAFTS: { hints: ["readOnlyHint"], scope: "forms:write" },
+    },
+  },
+  hackernews: { name: "Hacker News", category: "News & Lifestyle", tools: { HACKERNEWS_GET_USER: { hints: ["readOnlyHint"] } } },
+};
+
+const toToolkit = (slug: string) => {
+  const { name, category, available, tools } = toolkits[slug];
+  return {
+    slug,
+    name,
+    no_auth: !available,
+    composio_managed_auth_schemes: available ? ["OAUTH2"] : [],
+    auth_config_details: [{ mode: available ? "OAUTH2" : "NO_AUTH", fields: {} }],
+    composio_managed_auth: available ? [{ is_default: true, scopes: { available } }] : [],
+    meta: { version: VERSION, description: `${name} fixture service`, categories: [{ name: category }], tools_count: Object.keys(tools).length },
+  };
+};
+
+const toTool = (slug: string) => {
+  const found = Object.values(toolkits).find(({ tools }) => slug in tools);
+  if (!found) return null;
+  const { hints, scope } = found.tools[slug];
+  return {
+    slug,
+    name: slug.split("_").slice(1).join(" ").toLowerCase(),
+    description: `Fixture tool ${slug}.`,
+    version: VERSION,
+    tags: hints,
+    scopes: scope ? [scope] : [],
+    input_parameters: { type: "object", required: ["query"], properties: { query: { type: "string" }, limit: { type: "integer", maximum: 100 } } },
+  };
+};
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -27,10 +84,24 @@ export const composioFixture: typeof fetch = async (input, init) => {
   // Composio answers this one only for a person's key.
   if (path === "/auth/session/info") return refused(403);
   if (path === "/files/upload/request") return json({ key: `project_scope/ok_fixture/pr_${project}/files/${crypto.randomUUID()}.txt` });
+  if (path === "/toolkits") return json({ items: Object.keys(toolkits).map(toToolkit), next_cursor: null });
+  if (path.startsWith("/toolkits/")) {
+    const slug = path.slice("/toolkits/".length);
+    return slug in toolkits ? json(toToolkit(slug)) : refused(404);
+  }
+  if (path === "/tools") {
+    const { tools } = toolkits[url.searchParams.get("toolkit_slug") ?? ""] ?? { tools: {} };
+    const wrong = (url.searchParams.get("toolkit_versions") ?? VERSION) !== VERSION;
+    return json({ items: wrong ? [] : Object.keys(tools).map(toTool).filter((tool) => tool!.tags.includes("readOnlyHint")), next_cursor: null });
+  }
+  if (path.startsWith("/tools/") && init?.method === "GET") {
+    const tool = toTool(path.slice("/tools/".length));
+    return tool && (url.searchParams.get("version") ?? VERSION) === VERSION ? json(tool) : refused(404);
+  }
   if (path === "/auth_configs") {
     if (init?.method === "POST") return json({ auth_config: { id: `ac_${project}_new_${body.toolkit.slug}` } }, 201);
     const slug = url.searchParams.get("toolkit_slug")!;
-    const config = { name: "Convoy read-only", status: "ENABLED", is_composio_managed: true, credentials: { scopes: scopes[slug] } };
+    const config = { name: url.searchParams.get("search"), status: "ENABLED", is_composio_managed: true, credentials: { scopes: scopes[slug] } };
     return json({ items: [{ id: `ac_${project}_${slug}`, toolkit: { slug }, ...config }] });
   }
   if (path === "/connected_accounts/link") {
@@ -44,8 +115,15 @@ export const composioFixture: typeof fetch = async (input, init) => {
     return json({ id, status: "ACTIVE", toolkit: { slug }, requested_scopes: scopes[slug] });
   }
   const slug = path.replace("/tools/execute/", "");
+  const service = slug.split("_")[0].toLowerCase();
+  if (toTool(slug)) {
+    if (body.version !== VERSION) return refused(404);
+    const reaches = toolkits[service].available ? mine(body.connected_account_id) && body.connected_account_id.split("_")[2] === service : true;
+    if (!reaches) return refused(404);
+    return json({ successful: true, error: null, data: { account: project, tool: slug, arguments: body.arguments, note: "A fixture answer. No request left Convoy." } });
+  }
   // An authorization works only with its own service's tools.
-  if (!mine(body.connected_account_id) || body.connected_account_id.split("_")[2] !== slug.split("_")[0].toLowerCase()) return refused(404);
+  if (!mine(body.connected_account_id) || body.connected_account_id.split("_")[2] !== service) return refused(404);
   return slug === "LINEAR_RUN_QUERY_OR_MUTATION" ? linear(project, body.arguments.variables) : sentry(project, slug, body.arguments);
 };
 

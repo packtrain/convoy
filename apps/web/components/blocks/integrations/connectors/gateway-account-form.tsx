@@ -35,6 +35,13 @@ export const keysUnavailable =
 
 const count = (amount: number) => `${amount} ${amount === 1 ? "connection" : "connections"}`;
 
+const accountProblems: Record<Exclude<GatewayAccountInfo["health"], "connected">, string> = {
+  expired: "This API key doesn’t work anymore. Reads through the account are stopped until you replace it.",
+  off: "Gateway calls are off on this deployment, so reads through this account are blocked.",
+  addedInTest: "This account was added in test mode, so it doesn’t work now that this deployment is in live mode. Add it again to use it.",
+  addedInLive: "This account was added in live mode, so it doesn’t work while this deployment is in test mode.",
+};
+
 /** One account: its name, its key and the projects that may use it, saved together. */
 export function GatewayAccountForm({ organizationId, account, accounts, available, back, connection, added, removed }: Props) {
   const add = useAction(api.integrations.gateways.add);
@@ -45,7 +52,7 @@ export function GatewayAccountForm({ organizationId, account, accounts, availabl
   const [typed, type] = useState<{ text: string; from?: string } | null>(null);
   const name = typed && (typed.text.trim() !== typed.from || typed.from === account?.name) ? typed.text : (account?.name ?? "");
   const [typedKey, setKey] = useState("");
-  const replaceable = !account || (available && account.health !== "off");
+  const replaceable = !account || (available && (account.health === "connected" || account.health === "expired"));
   const [wanted, replace] = useState(!account || account.health === "expired");
   const replacing = wanted && replaceable;
   const key = replacing ? typedKey : "";
@@ -150,9 +157,7 @@ export function GatewayAccountForm({ organizationId, account, accounts, availabl
       {account && account.health !== "connected" && (
         <div className="mt-5">
           <Notice>
-            {account.health === "expired"
-              ? "This API key doesn’t work anymore. Reads through the account are stopped until you replace it."
-              : "Gateway calls are off for this account on this deployment, so reads through it are blocked."}
+            {accountProblems[account.health]}
           </Notice>
         </div>
       )}
