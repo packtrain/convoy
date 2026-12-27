@@ -625,8 +625,9 @@ as before.
 `onDemand.instanceId` is the instance holding its online environment. The
 composer, sidebar, settings, thread summaries and `/usage` all use that rule
 (`isProfileAvailable` in `environmentsRepo.ts`). The profile queries also return
-`isSleeping`, which the web app shows as "Ready, starts when needed". Actions on
-a session (steering, stop, the session list) still need one. When another service takes over the environment, its
+`isSleeping`. The profile card and Settings show such a project as "Connected
+now", like any connected one; only a queued message names the machine it waits
+for. Actions on a session (steering, stop, the session list) still need one. When another service takes over the environment, its
 projects read as before until that service publishes them. No row is rewritten.
 
 **What wakes a worker.** `onDemandWork` has one row per queued thread,

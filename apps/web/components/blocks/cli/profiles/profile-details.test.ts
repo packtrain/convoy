@@ -2,9 +2,10 @@ import { describe, expect, it } from "vitest";
 import { formatProfileConnectionStatus, formatRuntimeDetail } from "./profile-details";
 
 describe("formatProfileConnectionStatus", () => {
-  it("tells a sleeping project from a connected one (OS-3356)", () => {
+  it("reads a sleeping project, which is online without a session, as connected (OS-3356)", () => {
     const now = Date.now();
-    expect(formatProfileConnectionStatus({ isOnline: true, isSleeping: true, lastConnectedAt: now })).toBe("Ready, starts when needed");
+    const sleeping = { isOnline: true, isSleeping: true, lastConnectedAt: now - 120_000 };
+    expect(formatProfileConnectionStatus(sleeping)).toBe("Connected now");
     expect(formatProfileConnectionStatus({ isOnline: true, sessionStartedAt: now - 120_000 })).toBe("Connected 2 minutes ago");
     expect(formatProfileConnectionStatus({ isOnline: false, lastConnectedAt: now - 120_000 })).toBe("Last seen 2 minutes ago");
   });
