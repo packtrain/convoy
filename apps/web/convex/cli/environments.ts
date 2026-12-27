@@ -16,7 +16,7 @@ import { environmentModeValidator, environmentWorktreeCleanupValidator, setupReq
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
-import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, WORKTREE_CLEANUP_MAX_IDLE_DAYS } from "./lib/constants";
+import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SESSION_REPLACED_REASON, WORKTREE_CLEANUP_MAX_IDLE_DAYS } from "./lib/constants";
 import { errors } from "./errors";
 import { deleteRuntimeCatalogsByProfile } from "./lib/cliRuntimeCatalogsRepo";
 import { deleteSetupRequest, listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
@@ -34,6 +34,7 @@ import {
   listSessionsByEnvironment,
   patchEnvironment,
   softDeleteEnvironment,
+  startsProjectsOnDemand,
   touchEnvironmentHeartbeat,
 } from "./lib/environmentsRepo";
 
@@ -487,6 +488,12 @@ export const heartbeatByKey = mutation({
     const holderLive = heartbeat !== null && heartbeat.lastHeartbeatAt > Date.now() - ONLINE_THRESHOLD_MS;
     if (!sameService && holderLive) return { status: "conflict" as const, hostname: environment.hostname };
 
+    // The earlier service's workers would claim again in their old folders once their computer wakes.
+    if (!sameService && startsProjectsOnDemand(environment)) {
+      for (const session of await listSessionsByEnvironment(ctx, environment._id)) {
+        await disconnectSession(ctx, session._id, STREAM_SESSION_REPLACED_REASON);
+      }
+    }
     await touchEnvironmentHeartbeat(ctx, environment, heartbeat, args.instanceId);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
     return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id };

@@ -207,13 +207,14 @@ describe("agent-runner shutdown lifecycle", () => {
     detectAvailableClisMock.mockResolvedValueOnce([{ type: "claude-code", version: "2.1.52" }, { type: "codex", version: "0.150.0" }]);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "api_test_123", projectId: "project_123",
-      paths: ["/tmp/repo"], signedOutClis: ["claude-code"] });
+      paths: ["/tmp/repo"], signedOutClis: ["claude-code"], serviceInstanceId: "svc" });
     try {
       const runPromise = runner.run();
       await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
       const registerCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/agent/register"));
       const body = JSON.parse(String((registerCall?.[1] as { body: string }).body));
       expect(body.availableClis).toEqual([{ type: "claude-code", version: "2.1.52", login: "signed-out" }, { type: "codex", version: "0.150.0" }]);
+      expect(body.serviceInstanceId).toBe("svc");
       await runner.stop();
       await runPromise;
     } finally {

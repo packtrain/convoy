@@ -272,8 +272,10 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
   const status = { enrollments: [{ ...enrollment, state: "online" }], capabilities: [] as string[] };
   serviceRequest.mockImplementation(async () => {
     const profile = add.mock.calls.at(-1)?.[1].profileKey;
-    return { ...status, profiles: profile ? [{ profile, status: "online" }] : [] };
+    return { ...status, profiles: profile ? [availability(profile)] : [] };
   });
+  // Before the first run its worker sleeps, and Desktop's setup is done all the same (OS-3356).
+  let availability = (profile: string): object => ({ profile, status: "stopped", sleeping: true });
   try {
     await expect(desktopRequest({ op: "connect", enrollment }, home)).resolves.toEqual({});
     expect(existsSync(join(home, "Documents"))).toBe(false);
@@ -292,6 +294,8 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     expect(result).toMatchObject({ profileKey: expect.stringMatching(/^desktop-/) });
     expect(add).toHaveBeenCalledWith(folder, expect.objectContaining({ ...result, project: "sales", mode: "shared" }), expect.anything());
     expect(urls(home)).toEqual([URL_A, URL_B, enrollment.url]);
+    availability = profile => ({ profile, status: "online" });
+    await expect(desktopRequest(request, home)).resolves.toEqual(result);
     await expect(desktopRequest({ ...request, enrollment: { ...enrollment, apiKey: "other" } }, home)).rejects.toThrow(/already using/);
   } finally {
     add.mockRestore();

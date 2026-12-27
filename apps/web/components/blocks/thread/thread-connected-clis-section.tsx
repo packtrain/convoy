@@ -24,7 +24,7 @@ import {
 import { cn } from "@/lib/utils";
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
 import { ProfileKeyBadge, toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
-import { AgentAvatar, AgentListItem } from "@/components/blocks/project/agent-list-item";
+import { AgentAvatar, AgentListItem, type AgentListItemData } from "@/components/blocks/project/agent-list-item";
 import { WorktreeList } from "@/components/blocks/worktrees";
 import { ThreadCollapsibleSection } from "./thread-list-sections";
 
@@ -53,6 +53,7 @@ export function ThreadConnectedClisSection({
   const shouldLoad = isOpen || Boolean(changesTarget);
   const sessions = useQuery(api.cli.sessions.listByProject, shouldLoad ? { projectId } : "skip");
   const { profiles, isLoading: profilesLoading } = useCliProfiles(shouldLoad ? projectId : undefined);
+  const user = useQuery(api.users.core.current, shouldLoad ? {} : "skip");
   const setupCommands = useMemo(
     () =>
       buildNoProfileSetupCommands({
@@ -68,9 +69,16 @@ export function ThreadConnectedClisSection({
     return null;
   }
 
-  const connectedClis = (sessions ?? []).filter((agent) => agent.isOnline).sort(byProfileKey);
-  const onlineProfileIds = new Set(connectedClis.map((agent) => agent.profileId));
-  const offlineProfiles = profiles.filter((profile) => !onlineProfileIds.has(profile._id)).sort(byProfileKey);
+  // One row per profile, for its newest session: a replaced worker may still have one for a moment.
+  const onlineSessions = [...new Map((sessions ?? []).filter((agent) => agent.isOnline).sort((a, b) => a.startedAt - b.startedAt)
+    .map((agent) => [agent.profileId, agent])).values()];
+  const sessionProfileIds = new Set(onlineSessions.map((agent) => agent.profileId));
+  const withoutSession = profiles.filter((profile) => !sessionProfileIds.has(profile._id));
+  // Online without a session: its worker starts when needed (docs/specs/cli-user-environments.md#on-demand-projects).
+  const sleeping = withoutSession.filter((profile) => profile.isOnline)
+    .map((profile): AgentListItemData => ({ ...profile, profileId: profile._id, userName: user?.name ?? "", userAvatarUrl: user?.avatarUrl }));
+  const connectedClis = [...onlineSessions, ...sleeping].sort(byProfileKey);
+  const offlineProfiles = withoutSession.filter((profile) => !profile.isOnline).sort(byProfileKey);
 
   return (
     <ThreadCollapsibleSection
@@ -89,7 +97,8 @@ export function ThreadConnectedClisSection({
             // The module turns the avatar and the row into the expand toggle for the checkouts list (OS-2036).
             return (
               <WorktreeList
-                key={agent.sessionId}
+                // Not the session: opening a sleeping project's checkouts gives it one, and the row must stay open.
+                key={agent.profileId}
                 profileId={agent.profileId}
                 paths={agentProfile?.paths ?? []}
                 organizationSlug={organizationSlug}
@@ -108,7 +117,7 @@ export function ThreadConnectedClisSection({
               </WorktreeList>
             );
           })}
-          {showOffline && offlineProfiles.length > 0 && <OfflineProfileRows profiles={offlineProfiles} compactLayout={compactLayout} />}
+          {showOffline && offlineProfiles.length > 0 && <OfflineProfileRows profiles={offlineProfiles} user={user} compactLayout={compactLayout} />}
           {!showOffline && offlineProfiles.length > 0 && connectedClis.length === 0 && (
             <p className={cn("py-1.5 pr-3 text-xs text-muted-foreground", compactLayout ? "pl-2" : "pl-3")}>No CLIs online</p>
           )}
@@ -163,10 +172,10 @@ const ROW_ICON_BUTTON_CLASS =
   "-my-0.5 ml-auto inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground opacity-0 transition-opacity hover:bg-muted-foreground/10 hover:text-foreground focus-visible:opacity-100 group-hover/row:opacity-100 data-[state=open]:opacity-100";
 
 type CliProfile = ReturnType<typeof useCliProfiles>["profiles"][number];
+type CurrentUser = { name?: string; avatarUrl?: string } | null | undefined;
 
 /** The caller's profiles with no online CLI, below the online ones; "..." copies `connect --profile` or deletes. */
-function OfflineProfileRows({ profiles, compactLayout }: { profiles: CliProfile[]; compactLayout: boolean }) {
-  const user = useQuery(api.users.core.current);
+function OfflineProfileRows({ profiles, user, compactLayout }: { profiles: CliProfile[]; user: CurrentUser; compactLayout: boolean }) {
   const { copy } = useCopyCommand("Connect command copied to clipboard");
   const [profileToDelete, setProfileToDelete] = useState<CliProfile | null>(null);
 

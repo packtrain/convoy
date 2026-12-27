@@ -35,6 +35,22 @@ describe("worktree op processor", () => {
     });
   });
 
+  it("drain waits for the running op and leaves a later one to the next worker (OS-3356)", async () => {
+    let answered!: () => void;
+    const mutation = vi.fn(() => new Promise<null>(resolve => { answered = () => resolve(null); }));
+    const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
+    const op = (id: string) => ({ _id: id, profileId: "profile_1", kind: "someFutureKind", pathId: "path_1", path: "/tmp/nowhere", status: "pending", createdAt: 0 }) as unknown as PendingWorktreeOp;
+    processor.enqueue([op("op_1")]);
+    let drained = false;
+    const draining = processor.drain().then(() => { drained = true; });
+    processor.enqueue([op("op_1"), op("op_2")]);
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
+    expect(drained).toBe(false);
+    answered();
+    await draining;
+    expect(mutation).toHaveBeenCalledTimes(1);
+  });
+
   describe("downloadFile (OS-2050)", () => {
     let repo: string;
     beforeEach(async () => {

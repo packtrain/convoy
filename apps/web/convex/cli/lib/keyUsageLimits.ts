@@ -111,6 +111,14 @@ export function clearKeyUsageLimits(
   return kept.length === limits.length ? undefined : kept;
 }
 
+type RuntimeLogin = { type: string; login?: unknown };
+
+/** The runtimes of `after` that are signed in differently than in `before`. */
+export function reloggedRuntimes(before: readonly RuntimeLogin[] | undefined, after: readonly RuntimeLogin[]): Set<string> {
+  const logins = new Map(before?.map((cli) => [cli.type, cli.login]));
+  return new Set(after.filter((cli) => cli.login !== logins.get(cli.type)).map((cli) => cli.type));
+}
+
 /** The limits without Default's entries for `cliTypes`, whose sign-in changed and may be another account now. */
 export function forgetDefaultKeyUsageLimits(
   limits: readonly CliKeyUsageLimit[] | undefined,

@@ -239,6 +239,9 @@ OS-2549. A heartbeat must not re-run any subscription, so it never writes a
   `by_profile_and_isOnline` / `by_user_and_isOnline` indexes, never a
   timestamp, so no query depends on `Date.now()`. `profiles.listByProject`
   reads only the caller's own profiles' sessions.
+- **Without a session.** A Desktop project whose worker sleeps is online while
+  its environment is. A queued thread, precheck or worktree operation wakes it.
+  See [On-demand projects](../specs/cli-user-environments.md#on-demand-projects).
 - **Offline sweep.** A cron runs `cli/sessions.sweepOfflineSessions` every
   30 s. It takes heartbeat rows older than `ONLINE_THRESHOLD_MS` from
   `by_lastHeartbeatAt`, sets their session `isOnline: false` with an
@@ -327,7 +330,8 @@ Remember to bump `apps/cli/package.json` for any `apps/cli` change.
 |---|---|
 | `cliSessions` | CLI connections (one per process) with stored online state |
 | `cliSessionHeartbeats` | The 30 s heartbeat, one row per online session; liveness code only |
-| `cliProfiles` | User+project identity with hostname, paths, git remote URLs |
+| `cliProfiles` | User+project identity with hostname, paths, git remote URLs (stored without tokens or passwords: teammates can read them) |
+| `onDemandWork` | One row per queued thread, precheck or worktree operation of a sleeping Desktop project; its service subscribes |
 | `cliThreads` | Chat threads with queue flags, claim identity, processing status |
 | `cliThreadClaimLeases` | A claimed thread's lease expiry, renewed every 30 s; claim gates only |
 | `cliThreadCodexUsageCursors` | A Codex thread's cumulative-usage cursor; `appendRunContent` only |

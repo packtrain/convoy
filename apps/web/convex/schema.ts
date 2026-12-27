@@ -1229,6 +1229,9 @@ export default defineSchema({
     keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).
     environmentId: v.optional(v.id("environments")),
+    // The Desktop service instance that starts this profile's worker when work arrives, and its CLI version
+    // (docs/specs/cli-user-environments.md#on-demand-projects).
+    onDemand: v.optional(v.object({ instanceId: v.string(), appVersion: v.string() })),
     // Worktrees cleanup left in place because their changes are too large to save; shown to admins as a count and size.
     oversizedWorktrees: v.optional(v.array(oversizedWorktreeValidator)),
     isDeleted: v.boolean(),
@@ -1805,6 +1808,20 @@ export default defineSchema({
   })
     .index("by_source", ["source"])
     .index("by_profile_and_session", ["profileId", "sessionId"]),
+
+  // One row per runnable thread, precheck or worktree operation of an on-demand profile, written with the
+  // queue change; the Desktop service wakes workers from it (docs/specs/cli-user-environments.md#on-demand-projects).
+  onDemandWork: defineTable({
+    environmentId: v.id("environments"),
+    /** The service that published the profile: another one reads none of its rows. */
+    instanceId: v.string(),
+    profileId: v.id("cliProfiles"),
+    projectId: v.id("projects"),
+    sourceId: v.union(v.id("cliThreads"), v.id("cliPrechecks"), v.id("cliWorktreeOps")),
+  })
+    .index("by_environmentId_and_instanceId_and_profileId", ["environmentId", "instanceId", "profileId"])
+    .index("by_profileId", ["profileId"])
+    .index("by_sourceId", ["sourceId"]),
 
   // Filesystem git-worktree operations the web asks a connected CLI to run
   // outside any thread (rescan refs/worktrees, remove a worktree). The web

@@ -23,6 +23,7 @@ import { syncAgentThreadWorkById } from "./agentThreadWork";
 import { deleteCheckResultsOwnedByThread, moveThreadCheckResultsToTask } from "../../../checks/lib/checkResultsRepo";
 import { deleteWatchForThread } from "../../../integrations/github/lib/integrationPullRequestWatchesRepo";
 import { deletePendingScheduledMessagesForThread } from "../../lib/cliScheduledMessagesRepo";
+import { addOnDemandWork, removeOnDemandWork } from "../../lib/onDemandWorkRepo";
 import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { mergeLastUsedCli, type CliMessageSelection } from "../../lib/lastUsedCli";
 import { CLI_RUNTIME_LABELS } from "../../lib/runtimes/registry";
@@ -305,14 +306,35 @@ export async function listThreadsByAttachedArtifact(
  * never reach a worker (OS-1556). Both filtered in memory — the set is small.
  */
 export async function listPendingThreadsByProfile(ctx: Ctx, profileId: Id<"cliProfiles">): Promise<Doc<"cliThreads">[]> {
-  const threads = await ctx.db
+  return (await pendingThreads(ctx, profileId).order("asc").collect()).filter(isQueuedThread);
+}
+
+/**
+ * The newest of them, held and claimed ones included, so a full page tells the caller there may be more. Held threads
+ * pile up at the old end, where they would hide a runnable one.
+ */
+export async function takePendingThreadsByProfile(ctx: Ctx, profileId: Id<"cliProfiles">, limit: number): Promise<Doc<"cliThreads">[]> {
+  return pendingThreads(ctx, profileId).order("desc").take(limit);
+}
+
+function pendingThreads(ctx: Ctx, profileId: Id<"cliProfiles">) {
+  return ctx.db
     .query("cliThreads")
     .withIndex("by_profile_pending_deleted_lastActivityAt", (q) =>
       q.eq("profileId", profileId).eq("hasPendingUserMessages", true).eq("isDeleted", false)
-    )
-    .order("asc")
-    .collect();
-  return threads.filter((thread) => thread.queueHeldAt === undefined && !isContainerThread(thread));
+    );
+}
+
+/** The thread fields that decide whether a sleeping worker is woken for it. */
+const RUNNABLE_FIELDS = ["hasPendingUserMessages", "isDeleted", "queueHeldAt", "claimedBySessionId"] as const;
+
+function isQueuedThread(thread: Doc<"cliThreads">): boolean {
+  return thread.hasPendingUserMessages && !thread.isDeleted && thread.queueHeldAt === undefined && !isContainerThread(thread);
+}
+
+/** Whether a worker could claim the thread now. */
+export function isRunnableThread(thread: Doc<"cliThreads">): boolean {
+  return isQueuedThread(thread) && thread.claimedBySessionId === undefined;
 }
 
 /**
@@ -460,9 +482,14 @@ export async function syncThreadAccess(ctx: MutationCtx, threadId: Id<"cliThread
   }
 }
 
-/** The one `cliThreads` patch: a patch naming an access field also syncs `cliThreadAccess`. */
+/** The one `cliThreads` patch: a patch naming an access field also syncs `cliThreadAccess`, one that moves runnability the on-demand work. */
 async function patchThreadRow(ctx: MutationCtx, threadId: Id<"cliThreads">, patch: Partial<Doc<"cliThreads">>): Promise<void> {
+  const before = RUNNABLE_FIELDS.some((field) => field in patch) ? await ctx.db.get("cliThreads", threadId) : null;
   await ctx.db.patch("cliThreads", threadId, patch);
+  if (before) {
+    if (!isRunnableThread({ ...before, ...patch })) await removeOnDemandWork(ctx, threadId);
+    else if (!isRunnableThread(before)) await addOnDemandWork(ctx, threadId, before.profileId);
+  }
   if (THREAD_ACCESS_FIELDS.some((field) => field in patch)) {
     await syncThreadAccess(ctx, threadId);
   }
@@ -870,6 +897,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     isDeleted: false,
   });
   if (thread.agentFilesSnapshot) await insertThreadAgentFiles(ctx, threadId, thread.agentFilesSnapshot);
+  if (!thread.awaitsFirstMessage) await addOnDemandWork(ctx, threadId, thread.profileId);
   await syncThreadAccess(ctx, threadId);
   await syncAgentThreadWorkById(ctx, threadId, { source: thread.agentWorkSource });
   await foldInsertedChildIntoContainer(ctx, thread.parentThreadId, threadId);

@@ -18,6 +18,7 @@ export type ProfileDetailsData = {
   profileKey?: string;
   hostname?: string;
   isOnline: boolean;
+  isSleeping?: boolean;
   createdAt?: number;
   lastConnectedAt?: number;
   sessionStartedAt?: number;
@@ -42,6 +43,7 @@ export function toProfileDetails(profile: {
   profileKey?: string;
   hostname?: string;
   isOnline: boolean;
+  isSleeping?: boolean;
   createdAt?: number;
   lastConnectedAt?: number;
   sessionStartedAt?: number;
@@ -55,6 +57,7 @@ export function toProfileDetails(profile: {
     profileKey: profile.profileKey,
     hostname: profile.hostname,
     isOnline: profile.isOnline,
+    isSleeping: profile.isSleeping,
     createdAt: profile.createdAt,
     lastConnectedAt: profile.lastConnectedAt,
     sessionStartedAt: profile.sessionStartedAt,
@@ -67,8 +70,9 @@ export function toProfileDetails(profile: {
 }
 
 export function formatProfileConnectionStatus(
-  profile: Pick<ProfileDetailsData, "isOnline" | "lastConnectedAt" | "sessionStartedAt">
+  profile: Pick<ProfileDetailsData, "isOnline" | "isSleeping" | "lastConnectedAt" | "sessionStartedAt">
 ) {
+  if (profile.isSleeping) return "Ready, starts when needed";
   if (profile.isOnline) {
     return profile.sessionStartedAt
       ? `Connected ${formatDistanceToNow(profile.sessionStartedAt, { addSuffix: true })}`

@@ -228,7 +228,7 @@ export function toContainerSummary(thread: Doc<"cliThreads">): CliThreadSummary 
 export function toThreadSummary(
   thread: Doc<"cliThreads">,
   profile: Doc<"cliProfiles"> | null,
-  session: Doc<"cliSessions"> | null,
+  targetOnline: boolean,
   contextWindow?: CliThreadContextWindow
 ): CliThreadSummary {
   const { pathString } = resolvePathInfo(thread, profile);
@@ -247,7 +247,7 @@ export function toThreadSummary(
     hasPendingInteraction: thread.hasPendingInteraction ?? false,
     queueHeldAt: thread.queueHeldAt,
     profileName: profile?.name ?? "Unknown",
-    targetOnline: session !== null,
+    targetOnline,
     contextWindow: toContextWindowSummary(contextWindow),
   };
 }

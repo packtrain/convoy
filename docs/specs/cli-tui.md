@@ -1289,6 +1289,7 @@ in that order. A long name truncates before them. `app.ts` checks the alignment.
 
 Each project row ends with a status dot in the same column. Online is success,
 connecting and retrying are warning, blocked and failed are danger, stopped is muted.
+A [sleeping project](cli-user-environments.md#on-demand-projects) reads `sleeping`.
 An online project with a notice shows warning. Projects in an environment that is not
 connected show a muted dot, since their status is stale. `navigation.tsx warnings`
 checks the dot's column. Both dots keep one column of padding inside the row's fill.

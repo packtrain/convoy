@@ -5,10 +5,10 @@ import * as fs from "node:fs";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { projectIdentity } from "./validators.js";
-const mocks = vi.hoisted(() => ({ query: vi.fn(), close: vi.fn(), profile: vi.fn(), connect: vi.fn() }));
+const mocks = vi.hoisted(() => ({ query: vi.fn(), close: vi.fn(), profile: vi.fn(), connect: vi.fn(), runtimes: vi.fn() }));
 vi.mock("../../lib/config/convex-client.js", () => ({ createConvexClient: () => ({ query: mocks.query, close: mocks.close }) }));
 vi.mock("../../lib/config/toml.js", () => ({ setProfile: mocks.profile }));
-vi.mock("../connect/workflow.js", () => ({ runConnect: mocks.connect }));
+vi.mock("../connect/workflow.js", () => ({ runConnect: mocks.connect, reportSharedRuntimes: mocks.runtimes }));
 import { runProjectWorker } from "./worker.js";
 const config = { convexUrl: "https://example.com", apiKey: "secret-value", projectId: "a", organizationId: "org", profileKey: "a", paths: ["/workspace/a"], projectIdentity: projectIdentity("https://example.com", "org", "a") };
 beforeEach(() => {
@@ -131,11 +131,29 @@ it("runs a shared frame without the Linux boundary or a private profile write, w
   mocks.connect.mockResolvedValue(undefined);
   const input = new PassThrough();
   const running = runProjectWorker(input);
-  input.write(JSON.stringify({ ...config, mode: "shared" }) + "\n");
+  input.write(JSON.stringify({ ...config, mode: "shared", serviceInstanceId: "svc" }) + "\n");
   await running;
   expect(mocks.profile).not.toHaveBeenCalled();
-  expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ leaseHolder: "service", paths: ["/workspace/a"], nonInteractive: true }));
+  expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ leaseHolder: "service", serviceInstanceId: "svc", paths: ["/workspace/a"], nonInteractive: true }));
   expect(mocks.connect.mock.calls[0][0]).not.toHaveProperty("mode");
+});
+
+it("only reports the runtimes on a detect-only shared frame, and refuses an isolated one (OS-3356)", async () => {
+  vi.stubEnv("CONVOY_PROJECT_IDENTITY", "");
+  const input = new PassThrough();
+  const running = runProjectWorker(input);
+  input.write(JSON.stringify({ ...config, mode: "shared", detectOnly: true }) + "\n");
+  await running;
+  expect(mocks.runtimes).toHaveBeenCalledTimes(1);
+  expect(mocks.query).not.toHaveBeenCalled();
+  expect(mocks.connect).not.toHaveBeenCalled();
+
+  vi.stubEnv("CONVOY_PROJECT_IDENTITY", config.projectIdentity);
+  const isolated = new PassThrough();
+  const refused = runProjectWorker(isolated);
+  isolated.write(JSON.stringify({ ...config, detectOnly: true }) + "\n");
+  await expect(refused).rejects.toThrow(/Only a shared worker/);
+  expect(mocks.runtimes).toHaveBeenCalledTimes(1);
 });
 
 it("still requires the Linux boundary and a one-project key for an isolated frame", async () => {

@@ -35,9 +35,13 @@ it("prints project warnings under the status table", () => {
   printServiceEvent({ v: 1, id: "s", ok: true, pid: 1, cursor: 0, profiles: [
     { profile: "a", status: "failed", attempts: 4, warning: "codex is not installed for this project." },
     { profile: "b", status: "online", attempts: 1 },
+    { profile: "c", status: "stopped", sleeping: true, attempts: 0, warning: "Codex is not logged in." },
   ] });
   const text = out.mock.calls.flat().join("\n");
+  // An on-demand project reads as sleeping, not as stopped by someone (OS-3356).
+  expect(text).toContain("c\tsleeping\t0");
   expect(text).toContain("Warnings:\n  a: failed · codex is not installed for this project.");
+  expect(text).toContain("  c: sleeping · Codex is not logged in.");
   expect(text).not.toContain("b: online");
 });
 it("prints each project's runtimes with version, login and credential (OS-2502)", () => {

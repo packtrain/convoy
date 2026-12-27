@@ -34,7 +34,7 @@ import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
 import { promptUnmatchedFolder } from "../setup/prompts.js";
-import { ConnectDiagnosticError, createAgentRunner, SessionConflictError } from "../../agent/app/runner.js";
+import { ConnectDiagnosticError, createAgentRunner, detectRegisteredClis, SessionConflictError } from "../../agent/app/runner.js";
 import { redactAuth } from "../../lib/config/convex-client.js";
 import { NATIVE_CLAUDE_KEY } from "../../lib/config/provider-keys.js";
 import {
@@ -102,6 +102,8 @@ interface RunConnectConfig {
   jsonEvents?: boolean;
   /** Who takes a shared registration's lease; the service's worker passes "service". */
   leaseHolder?: "service" | "connect";
+  /** The service that runs this worker, sent when it registers. */
+  serviceInstanceId?: string;
   /** A team environment's member workspace (cli-team-environments.md): organization keys only. */
   team?: boolean;
   /** The project's service account's Space: each run sees its own repository only. */
@@ -412,14 +414,9 @@ export async function runConnect(config: RunConnectConfig): Promise<void> {
   try {
     // The service warns about logged-out runtimes from this event. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
     const runtimes = release && config.jsonEvents ? await sharedRuntimeStates() : undefined;
-    const usable = runtimes && loginRuntimeSchema.options.filter(key => runtimes[key].installed && !runtimes[key].unusable);
     // Beside a managed binding, the account's Claude.ai sign-in is one more key (OS-2835).
     const claudeSubscription = release && config.claudeAuth && config.claudeAuth.mode !== "disabled" ? await claudeSubscriptionSignedIn() : undefined;
-    await connectAgents(config, runtimes && usable && {
-      runtimes: usable,
-      loggedOut: loginRuntimeSchema.options.filter(key => runtimes[key].login === "signed-out"),
-      logins: Object.fromEntries(usable.map(key => [key, runtimes[key].login])),
-    }, claudeSubscription);
+    await connectAgents(config, runtimes && sharedLogins(runtimes), claudeSubscription);
   } finally { release?.(); }
 }
 
@@ -453,6 +450,45 @@ function exportSelfOnPath(entry = process.argv[1]): void {
   if (!(process.env.PATH ?? "").split(path.delimiter).includes(selfBinDir)) process.env.PATH = `${selfBinDir}${path.delimiter}${process.env.PATH ?? ""}`;
 }
 
+type RuntimeAuth = Pick<RunConnectConfig, "codexAppServer" | "codexProvider" | "codexKeyProviders" | "codexAuth" | "claudeAuth" | "claudeProviderEnv" | "claudeKeyEnvs" | "cursorAuth" | "antigravityAuth" | "opencodeAuth" | "team">;
+
+/** The runtimes that run on this account's own sign-in, not a managed key. */
+function nativeLogins(config: RuntimeAuth): Record<LoginRuntime, boolean> {
+  return {
+    codex: !config.codexProvider && (!config.codexAuth || config.codexAuth.mode === "native"), "claude-code": !config.claudeAuth, cursor: !config.cursorAuth, antigravity: !config.antigravityAuth, opencode: !config.opencodeAuth,
+  };
+}
+
+/** The keys a registration offers beside the project's own. A team workspace never runs on a sign-in (OS-2685). */
+function offeredKeys(config: RuntimeAuth, claudeSignedIn: boolean) {
+  return {
+    claudeKeyEnvs: config.claudeAuth && config.claudeAuth.mode !== "disabled" && claudeSignedIn && !config.team
+      ? { [NATIVE_CLAUDE_KEY]: buildProviderKeyEnv({ provider: "anthropic" }), ...config.claudeKeyEnvs } : config.claudeKeyEnvs,
+    // Other keys need the app-server, and a managed credential pins its own (OS-2845).
+    codexKeyProviders: (config.codexAppServer ?? DEFAULT_CODEX_APP_SERVER) && !config.codexAuth ? config.codexKeyProviders : undefined,
+  };
+}
+
+/** The runtimes this account can use, and which of them are signed out, for the service's status. */
+function sharedLogins(states: Awaited<ReturnType<typeof sharedRuntimeStates>>) {
+  const usable = loginRuntimeSchema.options.filter(key => states[key].installed && !states[key].unusable);
+  return {
+    runtimes: usable,
+    loggedOut: loginRuntimeSchema.options.filter(key => states[key].login === "signed-out"),
+    logins: Object.fromEntries(usable.map(key => [key, states[key].login])),
+  };
+}
+
+/** What `runConnect` would register for this shared project, as one event and without a session. */
+export async function reportSharedRuntimes(config: RuntimeAuth): Promise<void> {
+  enableConnectEvents();
+  const native = nativeLogins(config);
+  const [states, claudeSignedIn] = await Promise.all([sharedRuntimeStates(), config.claudeAuth ? claudeSubscriptionSignedIn() : false]);
+  const { loggedOut: signedOut, logins } = sharedLogins(states);
+  const loggedOut = signedOut.filter((runtime) => native[runtime]);
+  emitConnectEvent({ event: "runtimes", availableClis: await detectRegisteredClis({ ...config, ...offeredKeys(config, claudeSignedIn) }, loggedOut), loggedOut, logins });
+}
+
 async function connectAgents(config: RunConnectConfig, shared?: { runtimes: string[]; loggedOut: LoginRuntime[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> },
   claudeSubscription?: boolean): Promise<void> {
   const paths = config.paths ?? [canonicalPath(process.cwd())];
@@ -475,17 +511,12 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   }
   // Isolated workers report the launcher's runtime state so clients can offer logins and warn.
   const launcherList = (name: string) => (process.env[name] ?? "").split(",").filter(Boolean);
-  const native: Record<LoginRuntime, boolean> = {
-    codex: !config.codexProvider && (!config.codexAuth || config.codexAuth.mode === "native"), "claude-code": !config.claudeAuth, cursor: !config.cursorAuth, antigravity: !config.antigravityAuth, opencode: !config.opencodeAuth,
-  };
+  const native = nativeLogins(config);
   const sharedLoggedOut = shared?.loggedOut.filter((runtime) => native[runtime]);
   // Beside a managed binding, the project's own Claude sign-in is one more key, when it has one (OS-2835).
   // A shared project asked Claude Code; an isolated one has the launcher's login-file check.
   const claudeSignedIn = claudeSubscription ??
     (launcherList("CONVOY_PROJECT_RUNTIMES").includes("claude-code") && !launcherList("CONVOY_PROJECT_LOGGED_OUT").includes("claude-code"));
-  // A team workspace never runs on a sign-in (OS-2685).
-  const claudeKeys = config.claudeAuth && config.claudeAuth.mode !== "disabled" && claudeSignedIn && !config.team
-    ? { [NATIVE_CLAUDE_KEY]: buildProviderKeyEnv({ provider: "anthropic" }), ...config.claudeKeyEnvs } : config.claudeKeyEnvs;
   emitConnectEvent({ event: "status", status: "connecting", ...shared && { ...shared, loggedOut: sharedLoggedOut },
     ...(process.env.CONVOY_PROJECT_RUNTIMES !== undefined ? { runtimes: launcherList("CONVOY_PROJECT_RUNTIMES"),
       untrusted: launcherList("CONVOY_PROJECT_UNTRUSTED"), loggedOut: launcherList("CONVOY_PROJECT_LOGGED_OUT").filter((runtime) => native[runtime as LoginRuntime] === true),
@@ -537,11 +568,10 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       opencodeAuth: config.opencodeAuth,
       claudeProviderToken: config.claudeProviderToken,
       claudeProviderEnv: config.claudeProviderEnv,
-      claudeKeyEnvs: claudeKeys,
       codexProvider: config.codexProvider,
-      // Other keys need the app-server, and a managed credential pins its own (OS-2845).
-      codexKeyProviders: codexAppServer && !config.codexAuth ? config.codexKeyProviders : undefined,
+      ...offeredKeys(config, claudeSignedIn),
       signedOutClis: sharedLoggedOut,
+      serviceInstanceId: config.serviceInstanceId,
       team: config.team,
       projectRun: config.projectRun,
     });

@@ -15,7 +15,6 @@ import {
   memoryPressureValidator,
   availableCliValidator,
   cliProfilePathEntryValidator,
-  splitAdvertisedCatalogs,
 } from "../lib/contracts/validators";
 import {
   OFFLINE_SWEEP_BATCH,
@@ -27,9 +26,8 @@ import {
 import { join } from "../lib/shared/join";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
-import { findOrCreateProfile, getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
-import { forgetDefaultKeyUsageLimits } from "./lib/keyUsageLimits";
-import { replaceRuntimeCatalogs } from "./lib/cliRuntimeCatalogsRepo";
+import { getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
+import { forgetDefaultKeyUsageLimits, reloggedRuntimes } from "./lib/keyUsageLimits";
 import {
   getSessionById,
   getSessionByInstanceId,
@@ -47,7 +45,10 @@ import {
   updateSessionOnReconnect,
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
-import { deleteSetupRequest, findSetupRequest } from "./lib/setupRequestsRepo";
+import { findSetupRequest } from "./lib/setupRequestsRepo";
+import { listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
+import { requeueClaimedNonStreamingChat } from "./threads/runControl";
+import { upsertRegisteredProfile } from "./lib/profiles/lifecycle";
 import { findEnvironmentByApiKeyId, findEnvironmentOfWorkerKey, getEnvironmentById, isConnectedTeamEnvironment, sweepOfflineEnvironments } from "./lib/environmentsRepo";
 import { ensure } from "../lib/shared/ensure";
 
@@ -176,6 +177,7 @@ export const register = internalMutation({
     supportsSteering: v.optional(v.boolean()), // CLI injects steer-requested messages into active runs
     steeringCliTypes: v.optional(v.array(v.string())), // Per-runtime steering capability (CLI >= 0.8.0)
     force: v.optional(v.boolean()), // Force disconnect existing sessions
+    serviceInstanceId: v.optional(v.string()), // The background service that runs this worker
   },
   returns: registerResultValidator,
   handler: async (ctx, args) => {
@@ -192,41 +194,31 @@ export const register = internalMutation({
     // Check project access
     await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_VIEW);
 
-    // Model catalogs go to their own table; the hot rows keep `{ type, version,
-    // provider }` (OS-1721).
     // An environment key, or an isolated worker key it minted, stamps its environment on the profile and session.
     const environment = await findEnvironmentByApiKeyId(ctx, apiKeyId) ?? await findEnvironmentOfWorkerKey(ctx, apiKeyId);
     const environmentId = environment?._id;
-    // The registered profile is a setup's result, so its request goes (cli-user-environments.md#first-use-in-a-project).
+    // Another service holds the environment now: this worker's computer woke up before its own service noticed.
+    if (args.serviceInstanceId && environment?.scope === "user" && environment.serviceInstanceId !== args.serviceInstanceId) {
+      throw new ConvexError({ code: "SESSION_CONFLICT", message: errors.SESSION_CONFLICT, activeSessionCount: 1 });
+    }
     const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId, userId) : null;
     await requireTeamRegistration(ctx, { principal, projectId, apiKeyId, profileKey: args.profileKey, environment, setupRequest });
-    if (setupRequest) await deleteSetupRequest(ctx, setupRequest._id);
     // Events that came in while the project's Space set up run now, on the environment the project runs on (docs/specs/automations.md#run-as-project).
     if (serviceProjectId && environmentId && (await getProjectById(ctx, projectId))?.serviceEnvironmentId === environmentId) {
       await ctx.scheduler.runAfter(0, internal.automations.runs.dispatchQueued, { projectId });
     }
 
-    const advertised = args.availableClis ?? [];
-    const { runtimes: availableClis, catalogs } = splitAdvertisedCatalogs(advertised);
-
-    // One patch, not three: identity, reported paths, and the advertised-runtime
-    // snapshot composers read while this machine is offline (OS-1721).
-    const profileId = await findOrCreateProfile(ctx, {
+    const { profileId, runtimes: availableClis } = await upsertRegisteredProfile(ctx, {
       userId,
       projectId,
       profileKey: args.profileKey,
       hostname: args.hostname,
       name: args.name,
       incomingPaths: args.paths,
-      availableClis,
+      advertised: args.availableClis ?? [],
       environmentId,
+      setupRequest,
     });
-
-    // An empty detection (fixture/stream mode) advertises nothing and must not
-    // wipe the catalogs, exactly like the runtime snapshot above.
-    if (advertised.length > 0) {
-      await replaceRuntimeCatalogs(ctx, { profileId, projectId, userId, catalogs, now });
-    }
 
     const supportsPartialStreaming = args.supportsPartialStreaming ?? false;
     const supportsInteractiveApprovals = args.supportsInteractiveApprovals ?? false;
@@ -369,9 +361,7 @@ export const updateRuntimeLoginByKey = mutation({
     const profile = await getCliProfileById(ctx, session.profileId);
     const snapshot = profile?.lastKnownClis && applyRuntimeLogins(profile.lastKnownClis, args.signedOut);
     if (profile && snapshot?.changed) {
-      const loginOf = (cli: (typeof snapshot.clis)[number]) => ("login" in cli ? cli.login : undefined);
-      const before = new Map(profile.lastKnownClis?.map((cli) => [cli.type, loginOf(cli)]));
-      const relogged = new Set(snapshot.clis.filter((cli) => loginOf(cli) !== before.get(cli.type)).map((cli) => cli.type));
+      const relogged = reloggedRuntimes(profile.lastKnownClis, snapshot.clis);
       await setProfileLastKnownClis(ctx, profile._id, snapshot.clis, forgetDefaultKeyUsageLimits(profile.keyUsageLimits, relogged));
     }
     return "ok";
@@ -486,6 +476,19 @@ export const getSessionCapabilities = query({
 });
 
 /**
+ * An on-demand worker is replaced at once, and the claims it left would block the new one until their lease ends.
+ * Streaming runs keep their own watchdog.
+ */
+async function releaseOnDemandClaims(ctx: MutationCtx, sessionId: Id<"cliSessions">, now: number): Promise<void> {
+  const session = await getSessionById(ctx, sessionId);
+  const profile = session && await getCliProfileById(ctx, session.profileId);
+  if (!profile?.onDemand) return;
+  for (const thread of await listThreadsClaimedBySession(ctx, sessionId)) {
+    if (!thread.isDeleted && thread.processingState !== "streaming") await requeueClaimedNonStreamingChat(ctx, thread, now);
+  }
+}
+
+/**
  * Cron, every 30 s (OS-2549): flip sessions with no heartbeat for ONLINE_THRESHOLD_MS offline,
  * and disconnect sessions offline longer than VISIBLE_THRESHOLD_MS. An idle run reads nothing.
  */
@@ -497,6 +500,7 @@ export const sweepOfflineSessions = internalMutation({
     // ponytail: fixed batches per tick; a backlog drains over later ticks.
     for (const heartbeat of await listStaleHeartbeats(ctx, now - ONLINE_THRESHOLD_MS, OFFLINE_SWEEP_BATCH)) {
       await markSessionOffline(ctx, heartbeat, now);
+      await releaseOnDemandClaims(ctx, heartbeat.sessionId, now);
     }
     for (const session of await listSessionsOfflineSince(ctx, now - VISIBLE_THRESHOLD_MS, OFFLINE_SWEEP_BATCH)) {
       await disconnectSession(ctx, session._id, STREAM_DISCONNECT_REASON);

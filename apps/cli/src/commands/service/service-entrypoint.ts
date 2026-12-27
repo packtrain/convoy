@@ -12,7 +12,8 @@ import { serviceRequest } from "./client.js";
 import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
 import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
-import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, runSetupRequest, subscribeEnrollment } from "./enrollments.js";
+import { OnDemandProjects } from "./on-demand.js";
 import type { ServiceManagement } from "./validators.js";
 import { ignoreWorkingDirectoryInCommandSearch } from "../../lib/paths.js";
 
@@ -37,12 +38,18 @@ async function main() {
   let snapshot, management: ServiceManagement;
   // Both modes heartbeat and run set-up requests; only shared registrations run on the environment key.
   const monitor = new EnrollmentMonitor();
-  const setups = new SetupRequestWatcher();
+  const shared = environmentMode() === "shared";
+  const onDemand = shared ? new OnDemandProjects(monitor.instanceId, () => monitor.accepted()) : undefined;
+  const setups = new SetupRequestWatcher(async (url, apiKey, request, scope) => {
+    const registered = await runSetupRequest(url, apiKey, request, { scope });
+    if (registered) onDemand?.republish(url, request.projectId);
+    return registered;
+  }, subscribeEnrollment(onDemand && { instanceId: monitor.instanceId, onUpdate: (apiKey, work) => onDemand.setWork(apiKey, work), onError: (apiKey, error) => onDemand.workFailed(apiKey, error) }));
   monitor.onBeat = () => setups.sync(monitor.accepted());
-  if (environmentMode() === "shared") {
+  if (shared) {
     snapshot = sharedServiceSnapshot(readRegistrationConfig(), new CredentialStore().read(), monitor.keys());
     management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readRegistrationConfig(), new CredentialStore().read(), monitor.keys()),
-      enrollments: () => monitor.status(),
+      enrollments: () => monitor.status(), onDemand, instanceId: monitor.instanceId,
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
@@ -71,6 +78,7 @@ async function main() {
   await service.done;
   monitor.stop();
   setups.stop();
+  onDemand?.stop();
   await service.close();
   release();
   const update = service.update();

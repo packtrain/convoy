@@ -37,6 +37,18 @@ export function toHttpsCloneUrl(gitRemoteUrl: string | undefined): string | null
   return `https://${url.protocol === "https:" ? url.host : url.hostname}${url.pathname}`;
 }
 
+/**
+ * A remote as Convoy may store it: teammates can read a profile's paths, so no token, password or query. An SSH user is
+ * no secret. Undefined for a remote helper's own address (`ext::…`), which can hold anything.
+ */
+export function withoutRemoteCredentials(gitRemoteUrl: string): string | undefined {
+  if (/^[^/:[]*::/.test(gitRemoteUrl) && !/^[^/:]*::[a-z\d+.-]+:\/\/\S*$/i.test(gitRemoteUrl)) return undefined;
+  if (!gitRemoteUrl.includes("://")) return gitRemoteUrl;
+  return gitRemoteUrl
+    .replace(/([a-z\d+.-]+:\/\/)([^/]*)@/gi, (_, scheme: string, user: string) => (/ssh/i.test(scheme) ? `${scheme}${user.split(":")[0]}@` : scheme))
+    .replace(/[?#].*$/, "");
+}
+
 /** An HTTPS clone URL's host (with any port, lowercased) and `owner/name`, or null for anything deeper or shallower. */
 export function toCloneRepository(cloneUrl: string): { host: string; owner: string; name: string } | null {
   let url: URL;

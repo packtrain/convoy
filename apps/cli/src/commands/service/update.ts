@@ -33,7 +33,7 @@ export async function verifyUpdate(paths: { directory: string; socket: string },
       break;
     }
     const missing = update.profiles.filter(name => !status.profiles?.some(p =>
-      p.profile === name && p.status === "online" && p.cliVersion === update.version));
+      p.profile === name && (p.sleeping || p.status === "online" && p.cliVersion === update.version)));
     if (!missing.length) { error = undefined; break; }
     error = "Profiles did not reconnect on " + update.version + ": " + missing.join(", ") + ". Check convoy service logs.";
   }

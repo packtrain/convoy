@@ -41,8 +41,10 @@ it. The rules come from t3code's `WorkspaceFolders.ts`:
   a time.
 - `listRepositoryPaths` finds the paths with `stat` and `readdir` only.
   `describeRepositories` then adds each repo's `origin` remote URL and
-  checked-out branch (two git calls per repo). A user and token in a URL remote
-  are dropped, so they are never printed, stored or sent.
+  checked-out branch (two git calls per repo). A user, a token and a query in a
+  URL remote are dropped, so they are never printed, stored or sent; only an SSH
+  user stays. A remote helper's own address (`ext::…`) can hold anything, so the
+  repo counts as having no remote.
 - Relative paths are `/`-separated on every platform.
 - A missing or unreadable folder, at any level, throws. A failed scan never
   reads as "no repos", so it never deletes stored repo entries.

@@ -3,7 +3,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stubPlatform, writeNodeCommand } from "../../__tests__/test-helpers.js";
-import { claudeSubscriptionSignedIn, sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
+import { claudeSubscriptionSignedIn, detectSharedRuntimes, sharedRuntimeStates, sharedShell, spawnSharedWorker, watchSharedLogins } from "./launcher.js";
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
@@ -43,6 +43,28 @@ it.skipIf(process.platform === "win32")("spawns the worker as this account with 
   expect(result.cwd).toBe("/");
   expect(result.frame).toEqual({ convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a",
     mode: "shared", paths: ["/code/a"], projectIdentity: "a".repeat(64) });
+});
+
+it("reads a detect-only worker's runtimes, however large, says it can't tell when the worker fails, and ends it on a stop (OS-3356)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cv-shared-")); dirs.push(dir);
+  const entry = { key: "a", identity: "a".repeat(64), path: "/code/a",
+    config: { convexUrl: "https://example.convex.cloud", apiKey: "k", projectId: "p", organizationId: "o", profileKey: "a", mode: "shared" as const } };
+  const run = (body: string, signal = new AbortController().signal) => {
+    const worker = join(dir, "worker.mjs");
+    writeFileSync(worker, body);
+    return detectSharedRuntimes(entry, signal, item => spawnSharedWorker(item, worker, [], true));
+  };
+  // Larger than one pipe chunk, after a line that is no event.
+  const runtimes = await run(`let input = ""; process.stdin.on("data", c => { input += c; if (!input.includes("\\n")) return;
+    if (!JSON.parse(input).detectOnly) process.exit(1);
+    console.log("a warning"); process.stdout.write(JSON.stringify({ v: 1, event: "runtimes", availableClis: [{ type: "codex", version: "1", models: Array(20000).fill("model") }], loggedOut: ["codex"], logins: { codex: "signed-out" } }) + "\\n", () => process.exit(0)); });`);
+  expect(runtimes).toMatchObject({ availableClis: [{ type: "codex", version: "1" }], loggedOut: ["codex"], logins: { codex: "signed-out" } });
+  expect((runtimes!.availableClis[0] as unknown as { models: string[] }).models).toHaveLength(20000);
+  await expect(run("process.exit(1)")).resolves.toBeUndefined();
+  const stop = new AbortController();
+  const stopped = run("setInterval(() => {}, 1000);", stop.signal);
+  stop.abort();
+  await expect(stopped).resolves.toBeUndefined();
 });
 
 // OS-2782: the second hop, service to worker; command.test.ts covers the first. Only the allowlist and the overrides pass.

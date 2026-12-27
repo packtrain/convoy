@@ -10,7 +10,7 @@ import { AGENT_CREDENTIAL_PREFIX } from "../../lib/constants.js";
 
 /** The `convoy` binary beside this worker, `.js` built or `.ts` from source: the agent's `convoy` must not re-run the worker. */
 const CLI_ENTRY = fileURLToPath(new URL(`../../../bin/convoy${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
-import { runConnect } from "../connect/workflow.js";
+import { reportSharedRuntimes, runConnect } from "../connect/workflow.js";
 import { connectAuth } from "../../lib/config/credentials/resolution.js";
 import { projectIdentity, requireProjectScope, requireVisibleProject, workerConfigSchema, type WorkerConfig } from "./validators.js";
 
@@ -59,6 +59,11 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
         projectIdentity(config.convexUrl, config.organizationId, config.projectId, config.executionIdentity) !== config.projectIdentity) {
       throw new Error("Project identity does not match the Linux boundary.");
     }
+    if (config.detectOnly) {
+      if (!shared) throw new Error("Only a shared worker detects runtimes without a session.");
+      await reportSharedRuntimes(connectAuth(config));
+      return;
+    }
     try {
       const client = createConvexClient({ url: config.convexUrl, apiKey: config.apiKey });
       const canceled = new Promise<undefined>(resolve => drain.signal.addEventListener("abort", () => resolve(undefined), { once: true }));
@@ -86,7 +91,7 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
       }
     }
     try {
-      const { mode: _mode, executionIdentity, ...rest } = config;
+      const { mode: _mode, detectOnly: _detectOnly, executionIdentity, ...rest } = config;
       await runConnect({
         ...connectAuth(rest), ...(executionIdentity && { team: true }), ...(executionIdentity?.kind === "project" && { projectRun: true }), cliEntry: CLI_ENTRY,
         drainSignal: drain.signal, onDrained: onEnd,

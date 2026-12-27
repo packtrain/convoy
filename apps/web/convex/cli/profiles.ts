@@ -40,7 +40,7 @@ import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
-import { getEnvironmentById } from "./lib/environmentsRepo";
+import { getEnvironmentById, getOnDemandEnvironments, onDemandVersion } from "./lib/environmentsRepo";
 import { deleteProfile } from "./lib/profiles/lifecycle";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
@@ -59,11 +59,13 @@ const cliProfileItemValidator = v.object({
   lastConnectedAt: v.optional(v.number()),
   isOnline: v.boolean(),
   memoryPressure: v.optional(memoryPressureValidator),
+  // Online without a session: its worker starts when needed (cli-user-environments.md#on-demand-projects).
+  isSleeping: v.optional(v.boolean()),
   sessionStartedAt: v.optional(v.number()),
   availableClis: v.array(availableCliValidator),
   /** Usage limits runs hit on the connection's keys, for the Key and Continue on menus (OS-2974). */
   keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
-  // @useconvoy/cli version reported by the online session, if any.
+  // @useconvoy/cli version reported by the online session, or by the service that starts one on demand.
   appVersion: v.optional(v.string()),
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
   // (cli-user-environments.md#first-use-in-a-project).
@@ -80,6 +82,8 @@ const userProfileItemValidator = v.object({
   createdAt: v.number(),
   lastConnectedAt: v.optional(v.number()),
   isOnline: v.boolean(),
+  // Online without a session: its worker starts when needed (cli-user-environments.md#on-demand-projects).
+  isSleeping: v.optional(v.boolean()),
   sessionStartedAt: v.optional(v.number()),
   appVersion: v.optional(v.string()),
   runtimes: v.array(cliRuntimeSummaryValidator),
@@ -109,6 +113,13 @@ const syncPathsResultValidator = v.array(
     path: v.string(),
   })
 );
+
+/** Online: a session, or a sleeping worker its service starts on demand. */
+function toAvailability(profile: Doc<"cliProfiles">, session: Doc<"cliSessions"> | null | undefined, environments: Awaited<ReturnType<typeof getOnDemandEnvironments>>): { isOnline: boolean; isSleeping?: boolean; appVersion?: string } {
+  if (session) return { isOnline: true, appVersion: session.appVersion };
+  const appVersion = onDemandVersion(profile, environments);
+  return appVersion === undefined ? { isOnline: false } : { isOnline: true, isSleeping: true, appVersion };
+}
 
 /** A profile the caller owns and that is still active, else a thrown guard. */
 async function requireOwnedActiveProfile(ctx: MutationCtx, profileId: Id<"cliProfiles">, userId: Id<"users">): Promise<Doc<"cliProfiles">> {
@@ -246,6 +257,7 @@ export const get = query({
     }
 
     const session = await getOnlineSessionForProfile(ctx, profile._id);
+    const environments = await getOnDemandEnvironments(ctx, [profile]);
 
     return {
       _id: profile._id,
@@ -255,13 +267,12 @@ export const get = query({
       paths: profile.paths,
       createdAt: profile.createdAt,
       lastConnectedAt: profile.lastConnectedAt,
-      isOnline: session !== null,
+      ...toAvailability(profile, session, environments),
       ...(session?.memoryPressure ? { memoryPressure: session.memoryPressure } : {}),
       sessionStartedAt: session?.startedAt,
       availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
       // Owner only: a teammate viewing a shared thread doesn't see the owner's limits.
       keyUsageLimits: profile.userId === user._id ? profile.keyUsageLimits : undefined,
-      appVersion: session?.appVersion,
     };
   },
 });
@@ -293,11 +304,11 @@ export const listByProject = query({
     const bestSessionByProfileId = await getOnlineSessionsByProfiles(ctx, profiles.map((profile) => profile._id));
     const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
     const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
-      .filter((environment) => environment !== null && !environment.isDeleted)
-      .map((environment) => [environment!._id, { name: environment!.name, mode: environment!.mode, scope: environment!.scope }]));
+      .flatMap((environment) => (environment && !environment.isDeleted ? [[environment._id, environment] as const] : [])));
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);
+      const environment = profile.environmentId && environments.get(profile.environmentId);
       return {
         _id: profile._id,
         name: profile.name,
@@ -306,14 +317,13 @@ export const listByProject = query({
         paths: profile.paths,
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
-        isOnline: Boolean(session),
+        ...toAvailability(profile, session, environments),
         ...(session?.memoryPressure ? { memoryPressure: session.memoryPressure } : {}),
         sessionStartedAt: session?.startedAt,
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
         keyUsageLimits: profile.keyUsageLimits,
-        appVersion: session?.appVersion,
         environmentId: profile.environmentId,
-        environment: profile.environmentId ? environments.get(profile.environmentId) : undefined,
+        environment: environment ? { name: environment.name, mode: environment.mode, scope: environment.scope } : undefined,
       };
     });
   },
@@ -359,6 +369,7 @@ export const listForUser = query({
       }
     }
 
+    const environments = await getOnDemandEnvironments(ctx, profiles);
     const uniqueProjectIds = [...new Set(profiles.map((profile) => profile.projectId))];
     const projectsById = await getAccessibleProjectsById(ctx, user._id, uniqueProjectIds, ProjectPermission.PROJECT_VIEW);
     const uniqueOrganizationIds = [...new Set([...projectsById.values()].map((project) => project.organizationId))];
@@ -382,9 +393,8 @@ export const listForUser = query({
         paths: profile.paths,
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
-        isOnline: Boolean(session),
+        ...toAvailability(profile, session, environments),
         sessionStartedAt: session?.startedAt,
-        appVersion: session?.appVersion,
         runtimes: toRuntimeSummaries(runtimes),
         project: hasLocation
           ? {

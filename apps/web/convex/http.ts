@@ -262,6 +262,7 @@ http.route({
         supportsSteering: scalars.supportsSteering,
         steeringCliTypes: scalars.steeringCliTypes,
         force: scalars.force,
+        serviceInstanceId: scalars.serviceInstanceId,
       });
 
       if (isLastUsedAtStale(auth, API_KEY_USAGE_MIN_INTERVAL_MS)) {

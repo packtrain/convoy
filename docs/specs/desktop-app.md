@@ -293,7 +293,10 @@ extended connected idle window. Repeat the same fixed-output runs, early
 cancellations and disconnect/reconnect cycles on both builds. Record counts,
 sampled peak and settled footprint by role and combined after each cycle.
 Check that children exit, settled footprint stops growing and combined idle
-usage is under the proposed 100 MB target. Zero idle workers is OS-3156.
+usage is under the proposed 100 MB target. From CLI 0.278.0 an idle Desktop
+project has no worker
+([on-demand projects](cli-user-environments.md#on-demand-projects)), so wait 15
+minutes after the last run before measuring idle.
 Linux fixture results on OS-3153 do not establish the cause of the Mac crash
 or clear this gate.
 

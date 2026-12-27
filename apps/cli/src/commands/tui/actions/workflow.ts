@@ -1,6 +1,6 @@
 import { REGISTRATION_CHANGED, ServiceRejectedError, ServiceReplyLostError } from "../../service/errors.js";
 import type { ServiceClient } from "../../service/client.js";
-import { serviceInspectionSchema, type LogEntry, type ServiceInspection, type ServiceResponse } from "../../service/validators.js";
+import { isAvailable, serviceInspectionSchema, type LogEntry, type ServiceInspection, type ServiceResponse } from "../../service/validators.js";
 import { observedMode, unreached, type Connection } from "../resolution.js";
 import type { BrowseState, Row } from "../validators.js";
 import { loginRuntime, type Action, type ActionState } from "./validators.js";
@@ -283,7 +283,7 @@ export class ActionWorkflow {
       const status = await client.request({ op: "status" });
       this.host.event(status);
       const project = status.profiles?.find(p => p.profile === profile);
-      if (project?.status === "online") return `Logged in to ${label}. ${profile} is online.`;
+      if (isAvailable(project)) return `Logged in to ${label}. ${profile} is online.`;
       if (!project || (project.warning && project.status !== "connecting") || ["failed", "blocked"].includes(project.status)) {
         return `Logged in to ${label}, but ${profile} is ${project?.status ?? "not registered"}${project?.warning ? `: ${project.warning}` : "."}`;
       }

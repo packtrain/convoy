@@ -185,8 +185,8 @@ selector's trigger, search and options menu use the same name, and so does the
 profile's row in the sidebar's Connected CLIs, online or offline. The menu's
 Rename on such a profile renames the environment, with the dialog Settings
 uses. Its dot
-is the profile's worker session, as for any profile; until OS-2302 every set-up
-project keeps a worker, so it matches the environment's state. The profile
+is the profile's availability, as for any profile: a worker session, or an
+[on-demand project](#on-demand-projects) of an online environment. The profile
 hover card gains an Environment row above Machine. The pill beside
 it that picks between working locally and a worktree stops calling itself
 "Environment" and reads "Worktree".
@@ -544,11 +544,138 @@ timeout, so one unreachable backend never delays another. Shared and isolated
 services both heartbeat and watch set-up requests; only shared registrations run
 on the environment key.
 
-Every set-up project keeps a worker today. From OS-2302 on, the service stops
-a worker after 15 minutes with no running or queued thread and starts it when a
-thread arrives, learning about it through the environment-scoped subscription.
-A set-up project is online whenever its environment is. The 128-worker limit
-counts running workers.
+A project that Desktop set up has a worker only while it has work, see
+[On-demand projects](#on-demand-projects). Every other set-up project keeps one.
+
+### On-demand projects
+
+OS-3356, CLI 0.278.0. A worker costs memory for as long as it runs, so a
+computer with many projects starts one only for a project with work. Only a
+running worker holds the project's lease, so a `convoy connect` in a terminal
+can still take a sleeping project. A worker that then wakes for work fails with
+"Project is in use" and tries again every minute.
+
+**Which projects.** A registration in a shared service whose key is the
+enrollment's environment key and whose profile key is the one derived from the
+server, environment ID and project ID. Only Desktop and
+[managed setup](#managed-setup) make those. Projects added by hand, isolated
+projects and team environments keep an always-on worker, and so does everything
+that runs through `convoy connect`.
+
+**Taking over a folder.** Instead of starting a worker, the service calls
+`onDemand.publishByKey` with the folder, the runtimes it found and its instance
+ID. The backend accepts it from the service whose heartbeat it last accepted,
+for a `managedSetup` environment whose owner has `CLI_THREAD` in the project. It
+writes the profile a worker's registration would write, completes the setup
+request, and stamps `cliProfiles.onDemand { instanceId, appVersion }`. No
+session is created.
+
+The call is also how the two sides agree on the feature. An older service never
+calls it, so neither side reports a capability for this. The project's worker is
+always on, as before, in these cases:
+
+| Case | The service asks again after |
+|---|---|
+| The backend doesn't have the call | 1 hour |
+| The backend answers `unsupported`: no managed setup, no runtime it knows, or a CLI below the minimum version | 10 minutes |
+| Three calls in a row failed | 10 minutes |
+| No runtime was found, or detection failed | 10 minutes |
+
+The service sends one call at a time per project, always for the folder and
+keys the worker would start with now. It publishes a project again after a
+setup, a login or key change, and a new folder. When that fails three times for
+a project that already sleeps, it stays asleep on what Convoy has, and the
+service tries again every 10 minutes. It calls
+`withdrawByKey` with the project ID and profile key when a registration is
+removed, paused, taken over by another connection, or back to always on. It
+does so even when the publish got no answer, because the backend may have saved
+it.
+
+**Runtimes.** The service doesn't load the runtime SDKs. It starts one
+short-lived worker with `detectOnly`, which prints the runtimes it would
+register with their logins, and exits without a session. Projects on the same
+keys share the result for 10 minutes; a failed detection is not shared. A
+sleeping project shows these runtimes, versions, logins and the sign-in warning
+in `service status` and `convoy tui`, or what its worker last reported if that is
+newer. The service watches the logins itself, because a sleeping worker can't. A
+login change forgets the known usage limits of that sign-in only, as it does for
+a running worker; a key change forgets them all. When a later detection fails, a project that
+already sleeps keeps its last known runtimes. A runtime installed while the
+project sleeps shows after its next wake, login change or setup.
+
+**One service at a time.** When another service takes over the environment, the
+heartbeat that does so removes all its sessions. A worker also sends its
+service's instance ID when it registers (`serviceInstanceId`), and the backend
+answers with a session conflict once another service holds the environment. So a
+computer that wakes up after a takeover can't run the next message in its old
+folder, not even before the new service has published the project. A service that
+restarts names its previous instance ID, which is no takeover: a run that is
+still finishing goes on. `convoy connect` and older CLIs send no ID and register
+as before.
+
+**Availability.** A profile is online when it has an online session, or when
+`onDemand.instanceId` is the instance holding its online environment. The
+composer, sidebar, settings, thread summaries and `/usage` all use that rule
+(`isProfileAvailable` in `environmentsRepo.ts`). The profile queries also return
+`isSleeping`, which the web app shows as "Ready, starts when needed". Actions on
+a session (steering, stop, the session list) still need one. When another service takes over the environment, its
+projects read as before until that service publishes them. No row is rewritten.
+
+**What wakes a worker.** `onDemandWork` has one row per queued thread,
+unclaimed precheck and pending worktree operation of an on-demand profile. The
+mutation that makes the item runnable writes the row; the one that claims, holds,
+settles or deletes it removes the row. A held, deleted, container or claimed
+thread has none. Each publish, and a `repairWorkByKey` call every hour, compares
+the rows with the queues, adds what is missing and drops what is stale. The
+hourly call writes work rows only, because the worker may have reported newer
+runtimes and usage limits. It reads at most 256 items of each queue; with more
+waiting it only adds, and a later call finishes. Threads are read newest first,
+because held ones pile up at the old end and would hide one that can run. When a
+session goes offline, the sweep releases the threads it had claimed and not
+started, and they get their rows back.
+
+A row carries the instance ID of the service that published the profile, and the
+list has only the asking service's rows. So projects an earlier service left
+behind don't take up the 128 places the list has. The rows of a project move to
+the new service when it publishes the project.
+
+The service subscribes to `onDemand.listWorkByKey`, on the connection that
+already carries the set-up requests. It returns each project with work once,
+with no content. A project in the list with no worker gets one, in the folder it
+was registered with. The worker then claims threads as any worker does: claims,
+leases and the watchdog are unchanged, so telling the service twice still gives
+one run. The list is empty while the environment is offline. When this
+subscription fails, the service logs it once and opens it again every minute;
+the set-up requests keep working.
+
+A project whose folder or key changed while its worker finishes starts with the
+new ones. A worker that registered under a project name since removed finishes
+its run and exits, because it listens to that name's profile and not to the
+Desktop project's.
+
+**Going back to sleep.** After 15 minutes online with no run and no work row,
+the service sends the worker the drain byte. It takes nothing new, finishes its
+runs, prechecks and worktree operations, and exits. Work that arrives meanwhile
+stays queued and starts the worker again once it has exited. A crashed
+worker restarts with the usual backoff. When all attempts fail and work still
+waits, the service tries again every minute. A project that is paused or was
+taken over by another connection starts only after the user resumes or reloads
+it.
+
+`convoy service status`, `project list` and `convoy tui` show such a project as
+`sleeping`; `status --json` has `status: "stopped"` with `sleeping: true`.
+There is no command to wake or retire one: sending work wakes it, and `service
+pause` and `service reload` work as for any project.
+
+Known limits:
+
+- Opening a project's checkouts or changes in the web app queues a worktree
+  operation, so it wakes the project.
+- Automatic worktree cleanup and the repository scan run only while the worker
+  is awake.
+- A profile deleted in the web app comes back at the next service start or
+  setup, but not after a login or key change: those name the profile they
+  refresh. OS-3358 makes the deletion durable.
 
 ## Deleting
 
@@ -594,7 +721,7 @@ there or the environment goes.
 When the owner loses access to a project, or the project is deleted, the
 environment stops being offered there and no new threads start. A turn already
 running finishes, and its output stays in the thread. The worker stops when it
-is idle (OS-2302), and the setup is still there if access returns. Nothing
+is idle ([on-demand projects](#on-demand-projects)), and the setup is still there if access returns. Nothing
 else is cleaned up.
 
 Finishing the turn needs a fix outside this feature: `complete`, `fail` and
@@ -629,7 +756,7 @@ The service's pending list applies the same rule on every read. Environment keys
 New: one `environments` row per machine, one `setupRequests` row per unfinished
 setup, one heartbeat mutation per environment per 30 seconds that writes only its
 `environmentHeartbeats` row, and one subscription per environment on its pending requests
-(and, from OS-2302, on new threads for its stopped projects). The dropdown's
+and one on its projects with work, on the same connection. The dropdown's
 "Not set up" group (`listOffered`, a subscription per open composer) is one
 indexed read of the owner's environments, plus the caller's profiles and
 requests in the project; it re-runs when one of those rows changes, which a
@@ -652,7 +779,25 @@ each environment's live profiles to count set-up projects, and its failed
 requests to count failures, only while the section is open; deleting reads its sessions and profiles once. The
 no-subscription line in [shared environments](cli-shared-environments.md#cost)
 predates this spec. After a re-enroll, each isolated project with a rejected worker key costs one
-`createProjectKey` mutation; the heartbeat's key id adds no read. An isolated
+`createProjectKey` mutation; the heartbeat's key id adds no read.
+
+For [on-demand projects](#on-demand-projects): a sleeping project has no
+session, so it sends no heartbeat and holds no subscription. `listWorkByKey`
+reads the key, the environment, one `onDemandWork` row per project with work and
+one access check for each, and with no work it reads one empty index range. It re-runs
+when a work row of this environment is added or removed, and when the key's
+`lastUsedAt` is stamped. Queueing or claiming work reads one work row, and
+queueing also reads the profile; only an on-demand profile gets a write.
+Profile queries add a read of each distinct environment of on-demand profiles,
+so they also re-run when it goes online or offline. `publishByKey` runs once per
+project at each service start and after a setup, login, key or folder change. It
+reads the profile, its queued work and its work rows, and writes the profile and
+its runtime catalogs as a registration does. The first publish by another
+service also reads the profile's sessions. `repairWorkByKey` runs once an hour
+per project, with the same reads, and writes only rows that were wrong. While the
+work feed fails, the service opens it once a minute.
+
+An isolated
 clone costs one `mintByKey` action: a point read of the key and request, one
 `CLI_THREAD` check, the project's active repository links (at most 100) with a
 point read per link until one matches, and one GitHub call when it does.

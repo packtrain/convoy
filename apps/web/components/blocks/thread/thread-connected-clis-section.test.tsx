@@ -72,8 +72,8 @@ function openActions(profileName: string) {
   fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${profileName}` }), { button: 0, ctrlKey: false });
 }
 
-function renderSection({ compactLayout = false, showOffline = true }: { compactLayout?: boolean; showOffline?: boolean } = {}) {
-  return render(
+function Section({ compactLayout = false, showOffline = true }: { compactLayout?: boolean; showOffline?: boolean }) {
+  return (
     <ThreadConnectedClisSection
       projectId={"project_1" as Id<"projects">}
       projectName="Project Alpha"
@@ -83,6 +83,10 @@ function renderSection({ compactLayout = false, showOffline = true }: { compactL
       showOffline={showOffline}
     />
   );
+}
+
+function renderSection(props: Parameters<typeof Section>[0] = {}) {
+  return render(<Section {...props} />);
 }
 
 describe("ThreadConnectedClisSection", () => {
@@ -103,7 +107,7 @@ describe("ThreadConnectedClisSection", () => {
 
   test("lists only online CLIs, sorted, with hover-card profile details", () => {
     useQueryMock.mockReturnValue([
-      session({ sessionId: "s_b", name: "Beta" }),
+      session({ sessionId: "s_b", profileId: "profile_b", name: "Beta" }),
       session({ sessionId: "s_off", name: "Offline", isOnline: false }),
       session({ sessionId: "s_a", name: "Alpha" }),
     ]);
@@ -114,6 +118,20 @@ describe("ThreadConnectedClisSection", () => {
     expect(screen.queryByText("Offline")).toBeNull();
     expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(rows[0].getAttribute("data-profile-details")).toBe("Online profile");
+  });
+
+  // Closest is the list above, where each session has its own profile.
+  test("two sessions of one profile show one row, the newest (CR round 2 #11)", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    useQueryMock.mockReturnValue([
+      session({ sessionId: "s_new", name: "New worker", startedAt: 2 }),
+      session({ sessionId: "s_old", name: "Old worker", startedAt: 1 }),
+    ]);
+    renderSection();
+    expect(screen.getByText("New worker")).toBeDefined();
+    expect(screen.queryByText("Old worker")).toBeNull();
+    expect(errors).not.toHaveBeenCalled();
+    errors.mockRestore();
   });
 
   test("clicking the CLI row toggles its checkouts, same as the chevron", () => {
@@ -217,6 +235,26 @@ describe("ThreadConnectedClisSection", () => {
     expect(screen.queryByRole("group", { name: "Online profile" })).toBeNull();
     // A profile on an environment reads as the environment, as in the working-directory dropdown (OS-2675).
     expect(screen.getByRole("group", { name: "iso-test" }).textContent).not.toContain("62be01fa6dc2");
+  });
+
+  test("lists a sleeping project as connected, and keeps its row open when opening it wakes the worker (OS-3356)", () => {
+    const sleeping = profile({ _id: "p_mac", name: "MacBook Pro", isOnline: true, environment: { name: "Studio" } });
+    useCliProfilesMock.mockReturnValue({ profiles: [sleeping, profile({ _id: "p_sandbox", name: "Sandbox" })] });
+    useQueryMock.mockImplementation(sessionsOr([]));
+
+    const { rerender } = renderSection();
+    expect(screen.queryByRole("group", { name: "Studio" })).toBeNull();
+    expect(screen.getAllByText("Offline")).toHaveLength(1);
+    const row = screen.getByText("MacBook Pro");
+    expect(screen.getAllByTestId("agent-avatar")[0].textContent).toBe("Gecko Zero");
+
+    fireEvent.click(row);
+    useQueryMock.mockImplementation(sessionsOr([session({ profileId: "p_mac", name: "MacBook Pro", userName: "From the session" })]));
+    rerender(<Section />);
+    expect(screen.getAllByTestId("agent-avatar")[0].textContent).toBe("From the session");
+    expect(screen.getAllByText("MacBook Pro")).toHaveLength(1);
+    expect(screen.getByText("MacBook Pro")).toBe(row);
+    expect(screen.getByRole("button", { name: "Hide checkouts" })).toBeDefined();
   });
 
   // Closest is the test above, but its rows are the ones this setting removes.

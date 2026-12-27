@@ -28,6 +28,8 @@ export type ConnectEvent =
   | { event: "status"; status: ConnectStatus; message?: string; sessionId?: string; reason?: ConnectFailureReason; holder?: string; runtimes?: string[]; untrusted?: string[]; loggedOut?: string[];
       /** `online`: each detected runtime's version. */ versions?: Record<string, string>;
       /** `connecting`: each detected runtime's native login. */ logins?: Record<string, "signed-in" | "signed-out" | "unknown"> }
+  /** A shared worker started only to detect them (docs/specs/cli-user-environments.md#on-demand-projects). */
+  | { event: "runtimes"; availableClis: import("../agent/runtimes/contracts.js").DetectedCli[]; loggedOut: string[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> }
   | { event: "thread"; phase: ThreadPhase; threadId: string; runId?: string; error?: string };
 
 /** Exit codes a supervisor can classify (see spec). */

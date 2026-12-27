@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ServiceStartupError } from "./errors.js";
 import { homedir } from "node:os";
 import { normalizeConvexUrl } from "../../lib/url.js";
-import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
+import { createConvexClient, createConvexHttpClient, type ConvoyClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
 import type { FunctionReturnType } from "convex/server";
 import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
@@ -13,6 +13,7 @@ import { canonicalPath } from "../../lib/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
+import type { Work } from "./on-demand.js";
 import { memberKeySchema, type EnrollmentStatus } from "./validators.js";
 import { addProject } from "../project/workflow.js";
 import type { ProjectAddResult } from "../project/validators.js";
@@ -160,7 +161,8 @@ export class EnrollmentMonitor {
     this.timer.unref?.();
   }
 
-  stop() { clearInterval(this.timer); }
+  /** A heartbeat still on its way must not reopen what the caller closes next. */
+  stop() { clearInterval(this.timer); this.onBeat = undefined; }
 }
 
 export type WorkerMint = (url: string, apiKey: string, projectId: string) => Promise<{ id: string; key: string; environmentKeyId?: string }>;
@@ -212,11 +214,31 @@ export type SetupRun = (url: string, apiKey: string, request: PendingSetup, scop
 export type SetupSubscribe = (url: string, apiKey: string, onUpdate: (requests: PendingSetup[]) => void, onError: (error: Error) => void) => () => void;
 type SetupReport = (url: string, apiKey: string, requestId: PendingSetup["_id"], error: string) => Promise<void>;
 
-const subscribePending: SetupSubscribe = (url, apiKey, onUpdate, onError) => {
-  const client = createConvexClient({ url: normalizeConvexUrl(url), apiKey, quiet: true });
-  const unsubscribe = client.subscribe(api.cli.setupRequests.listPendingByKey, {}, { onUpdate, onError });
-  return () => { unsubscribe(); void client.close(); };
-};
+const subscribePending: SetupSubscribe = (url, apiKey, onUpdate, onError) => subscribeEnrollment()(url, apiKey, onUpdate, onError);
+
+const WORK_RETRY_MS = 60_000;
+
+/** Set-up requests and, with `work`, the on-demand projects with queued work, over one connection per enrollment. */
+export function subscribeEnrollment(work?: { instanceId: string; onUpdate: (apiKey: string, work: Work) => void; onError: (apiKey: string, error: Error) => void },
+  connect: (options: { url: string; apiKey: string; quiet: boolean }) => Pick<ConvoyClient, "subscribe" | "close"> = createConvexClient): SetupSubscribe {
+  return (url, apiKey, onUpdate, onError) => {
+    const client = connect({ url: normalizeConvexUrl(url), apiKey, quiet: true });
+    const stopSetups = client.subscribe(api.cli.setupRequests.listPendingByKey, {}, { onUpdate, onError });
+    let unsubscribe: (() => void) | undefined, retry: ReturnType<typeof setTimeout> | undefined;
+    // Once each: the client throws on a second unsubscribe.
+    const stopWork = () => { clearTimeout(retry); const stop = unsubscribe; unsubscribe = undefined; stop?.(); };
+    // On its own, so a broken work feed never closes the set-up one.
+    const openWork = () => {
+      unsubscribe = client.subscribe(api.cli.onDemand.listWorkByKey, { instanceId: work!.instanceId }, { onUpdate: rows => work!.onUpdate(apiKey, rows), onError: error => {
+        stopWork();
+        retry = setTimeout(openWork, WORK_RETRY_MS);
+        work!.onError(apiKey, error);
+      } });
+    };
+    if (work) openWork();
+    return () => { stopSetups(); stopWork(); void client.close(); };
+  };
+}
 
 const reportFailure: SetupReport = async (url, apiKey, requestId, error) => {
   await createConvexHttpClient({ url: normalizeConvexUrl(url), apiKey }).mutation(api.cli.setupRequests.failByKey, { apiKey, requestId, error });

@@ -63,6 +63,8 @@ export interface AgentRunnerOptions {
   codexAppServer?: boolean;
   /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
   signedOutClis?: LoginRuntime[];
+  /** The background service that runs this worker: Convoy refuses it once another service holds the environment. */
+  serviceInstanceId?: string;
   /** A team environment's member workspace: organization keys only, and MCP configs checked before each run. */
   team?: boolean;
   /** The project's service account's Space (docs/specs/automations.md#run-as-project). */
@@ -144,6 +146,14 @@ function formatDetectedCli(cli: DetectedCli): string {
   return base;
 }
 
+/** The runtimes a registration advertises, with the ones found logged out marked. */
+export async function detectRegisteredClis(options: Pick<AgentRunnerOptions, "codexProvider" | "codexKeyProviders" | "claudeAuth" | "claudeProviderEnv" | "claudeKeyEnvs" | "antigravityAuth" | "opencodeAuth">,
+  signedOut: readonly LoginRuntime[]): Promise<DetectedCli[]> {
+  const detected = await detectAvailableClis({ codexProvider: options.codexProvider, codexKeyProviders: options.codexKeyProviders, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
+    claudeKeyEnvs: options.claudeKeyEnvs, antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
+  return detected.map((cli) => signedOut.includes(cli.type as LoginRuntime) ? { ...cli, login: "signed-out" as const } : cli);
+}
+
 /**
  * Create the main agent runner
  */
@@ -214,8 +224,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
    */
   async function registerAgent(takeOver = force): Promise<void> {
     httpBaseUrl = await resolveConvexSiteUrl(convexUrl);
-    const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, codexKeyProviders: options.codexKeyProviders, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
-      claudeKeyEnvs: options.claudeKeyEnvs, antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
+    const availableClis = await detectRegisteredClis(options, signedOut);
 
     if (!streamFile && availableClis.length === 0) {
       throw new ConnectDiagnosticError(process.env.CONVOY_PROJECT_IDENTITY
@@ -245,8 +254,6 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const effectiveName = connectionName ?? os.hostname();
-    const registeredClis = availableClis.map((cli) =>
-      signedOut.includes(cli.type as LoginRuntime) ? { ...cli, login: "signed-out" } : cli);
 
     const response = await postJsonWithTimeout(
       `${httpBaseUrl}/api/agent/register`,
@@ -259,7 +266,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         appVersion: getCliVersion(),
         profileKey,
         paths: pathsWithRemotes,
-        availableClis: registeredClis,
+        availableClis,
         supportsPartialStreaming: partialStreaming ?? false,
         supportsInteractiveApprovals: true,
         // Legacy boolean kept for older backends; `steeringCliTypes` is the
@@ -269,6 +276,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           ? ["claude-code", "codex", "antigravity"]
           : ["claude-code", "antigravity"],
         force: takeOver,
+        serviceInstanceId: options.serviceInstanceId,
       },
       5000
     ).catch(() => {
@@ -544,7 +552,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const handler = messageHandler;
-    const drain = () => { void Promise.all([handler.drain(), prechecks.drain()]).then(options.onDrained); };
+    const drain = () => { void Promise.all([handler.drain(), prechecks.drain(), worktreeOps.drain()]).then(options.onDrained); };
     if (options.drainSignal?.aborted) drain();
     else options.drainSignal?.addEventListener("abort", drain, { once: true });
     const unsubscribe = subscribeToPendingChats();

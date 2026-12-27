@@ -2,17 +2,40 @@ import type { MutationCtx } from "../../../_generated/server";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { internal } from "../../../_generated/api";
 import { deleteMemberWorkerKeys } from "../../../apiKeys/lib/apiKeysRepo";
-import { deleteRuntimeCatalogsByProfile } from "../cliRuntimeCatalogsRepo";
+import { splitAdvertisedCatalogs } from "../../../lib/contracts/validators";
+import { deleteRuntimeCatalogsByProfile, replaceRuntimeCatalogs } from "../cliRuntimeCatalogsRepo";
 import { listOnlineSessionsByProfile } from "../cliSessionsRepo";
 import { disconnectSession } from "../disconnectSession";
 import { getEnvironmentById, listActiveProfilesByEnvironment } from "../environmentsRepo";
-import { listActiveProfilesByUserAndProject, softDeleteCliProfile } from "../cliProfilesRepo";
+import { findOrCreateProfile, listActiveProfilesByUserAndProject, softDeleteCliProfile } from "../cliProfilesRepo";
 import { deleteSetupRequest, findSetupRequest, listSetupRequestsByUserAndProject } from "../setupRequestsRepo";
 import { listPendingThreadsByProfile } from "../../threads/lib/cliThreadsRepo";
 import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { getProjectById } from "../../../projects/lib/projectsRepo";
 import { getUserById } from "../../../users/lib/usersRepo";
 import { STREAM_SPACE_REMOVED_REASON } from "../constants";
+
+/**
+ * What a registration leaves behind, from a worker's session or a service's publish: the profile with its paths,
+ * runtimes and model catalogs. It is a setup's result, so the request goes (cli-user-environments.md#first-use-in-a-project).
+ */
+export async function upsertRegisteredProfile(
+  ctx: MutationCtx,
+  { advertised, setupRequest, ...identity }: Omit<Parameters<typeof findOrCreateProfile>[1], "availableClis"> & {
+    advertised: Parameters<typeof splitAdvertisedCatalogs>[0];
+    setupRequest: Doc<"setupRequests"> | null;
+  }
+): Promise<{ profileId: Id<"cliProfiles">; runtimes: ReturnType<typeof splitAdvertisedCatalogs>["runtimes"] }> {
+  if (setupRequest) await deleteSetupRequest(ctx, setupRequest._id);
+  // Model catalogs go to their own table; the hot rows keep `{ type, version, provider }`, in one patch (OS-1721).
+  const { runtimes, catalogs } = splitAdvertisedCatalogs(advertised);
+  const profileId = await findOrCreateProfile(ctx, { ...identity, availableClis: runtimes });
+  // An empty detection advertises nothing and must not wipe the catalogs, like the runtime snapshot.
+  if (advertised.length > 0) {
+    await replaceRuntimeCatalogs(ctx, { profileId, projectId: identity.projectId, userId: identity.userId, catalogs, now: Date.now() });
+  }
+  return { profileId, runtimes };
+}
 
 /**
  * Delete a profile: its live sessions end (streaming turns fail with `reason`), a Space's worker keys go with it,

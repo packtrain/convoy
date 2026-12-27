@@ -10,6 +10,7 @@ import { api } from "../../convex/_generated/api.js";
 import { addProject } from "../project/workflow.js";
 import { serviceRequest } from "../service/client.js";
 import { reconcileEnrollments } from "./enroll.js";
+import { isAvailable } from "../service/validators.js";
 import { servicePaths } from "../service/paths.js";
 import { convoyFolder, desktopProfileKey, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
@@ -101,7 +102,7 @@ export async function desktopRequest(input: unknown, home = homedir()) {
         await addProject(folder, { mode: "shared", url, apiKey: request.enrollment.apiKey, project: project.id, profileKey, nonInteractive: true },
           { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" });
         registered = true;
-      } else if (status.profiles?.some(p => p.profile === profileKey && p.status === "online")) return { profileKey };
+      } else if (status.profiles?.some(p => p.profile === profileKey && isAvailable(p))) return { profileKey };
     }
     await delay(500);
   }

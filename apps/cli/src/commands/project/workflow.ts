@@ -12,7 +12,7 @@ import type { EnvironmentMode } from "../environment/validators.js";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { canonicalPath } from "../../lib/paths.js";
-import type { ProjectRegistration } from "../service/validators.js";
+import { isAvailable, statusLabel, type ProjectRegistration } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { ConvexError } from "convex/values";
@@ -213,7 +213,7 @@ export async function listProjects(json: boolean): Promise<void> {
     const registration = environment.registrations.find((item) => item.identity === identity);
     const worker = live?.profiles?.find((item) => item.identity === identity || item.profile === key);
     return [{ profile: key, path: profile.paths[0], uid: registration?.uid,
-      status: worker?.status ?? (profile.project_mode ? "stopped" : registrationStatus(registration)), service: Boolean(live),
+      status: worker ? statusLabel(worker) : (profile.project_mode ? "stopped" : registrationStatus(registration)), service: Boolean(live),
       activeRuns: worker?.activeRuns, pending: worker?.pending, configurationError: live?.configurationError }];
   });
   for (const registration of environment.registrations) {
@@ -279,7 +279,7 @@ export async function loginProject(key: string, runtime: LoginRuntime, interrupt
   await serviceRequest(socket, { op: "reconcile", profile: key, interrupt: true });
   for (const deadline = Date.now() + timeout; ;) {
     const current = (await serviceRequest(socket, { op: "status" })).profiles?.find((profile) => profile.profile === key);
-    if (current?.status === "online") { console.log(`Logged in to ${label}. ${key} is online.`); return; }
+    if (isAvailable(current)) { console.log(`Logged in to ${label}. ${key} is online.`); return; }
     // A runtime notice can arrive while connecting; only a warning on a later status ends the wait.
     if (!current || (current.warning && current.status !== "connecting") || ["failed", "blocked"].includes(current.status) || Date.now() >= deadline) {
       throw new Error(`Logged in to ${label}, but ${key} is ${current?.status ?? "not registered"}${current?.warning ? `: ${current.warning}` : "."} Inspect convoy service status.`);

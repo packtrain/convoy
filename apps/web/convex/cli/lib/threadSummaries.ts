@@ -3,6 +3,7 @@ import type { Doc } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { join } from "../../lib/shared/join";
 import { getCliProfilesByIds } from "./cliProfilesRepo";
+import { getOnDemandEnvironments, isProfileAvailable } from "./environmentsRepo";
 import { getOnlineSessionsByProfiles } from "./cliSessionsRepo";
 import { getThreadStreamMetadata } from "../threads/lib/cliThreadsRepo";
 import { toContainerSummary, toThreadSummary, type CliThreadSummary } from "./validators";
@@ -39,13 +40,17 @@ export async function enrichThreadSummaries(
       : undefined,
   ]);
 
+  const profiles = await getCliProfilesByIds(ctx, [...new Set(targets.map((thread) => thread.profileId))]);
+  const profilesById = new Map(profiles.map((profile) => [profile?._id, profile]));
+  const environments = await getOnDemandEnvironments(ctx, profiles);
+
   return join(threads)
     .on((thread) => (isContainerThread(thread) ? undefined : thread.profileId))
-    .with((ids) => getCliProfilesByIds(ctx, ids))
+    .with(async (ids) => ids.map((id) => profilesById.get(id)))
     .selectAll((thread, profile) =>
       isContainerThread(thread)
         ? toContainerSummary(thread)
-        : toThreadSummary(thread, profile, sessionsByProfile.get(thread.profileId) ?? null, contextWindows?.get(thread._id))
+        : toThreadSummary(thread, profile, isProfileAvailable(profile, sessionsByProfile.has(thread.profileId), environments), contextWindows?.get(thread._id))
     );
 }
 

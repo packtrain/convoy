@@ -154,7 +154,9 @@ It stores the key in the standard private enrollment record and asks the
 existing service to reconcile. It starts a background service only when
 none is listening. A project uses shared registration with a stable profile
 key derived from the server, environment ID and project ID. Wait for the
-service to report an accepted heartbeat and, for a project, an online worker.
+service to report an accepted heartbeat and, for a project, that it can run:
+its worker is online, or sleeps until the first thread
+([on-demand projects](cli-user-environments.md#on-demand-projects)).
 No repository or terminal is required. Release builds expect Convoy CLI 0.273.0
 or later on the login shell's PATH. Bundling it belongs to installer work.
 With 0.277.0 or later, `connect` and `resume` also let the web app set up more

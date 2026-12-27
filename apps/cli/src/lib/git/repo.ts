@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { link, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path";
+import { withoutRemoteCredentials } from "../../commands/worktree-setups/normalize.js";
 import { runGit } from "./exec.js";
 
 /** An absolute path Git printed, in native form: Git for Windows prints `C:/a/b`, LF-terminated. Only the `\n` goes. */
@@ -42,11 +43,12 @@ export async function getCheckoutIdentity(cwd: string, timeoutMs?: number): Prom
 /**
  * Get the git remote "origin" URL for a directory.
  * Returns null if the directory is not a git repo or has no origin remote.
+ * Without its token or password: Convoy stores it where teammates can read it.
  */
 export async function getGitRemoteUrl(dir: string): Promise<string | null> {
   try {
     const result = await runGit(dir, ["remote", "get-url", "origin"]);
-    return result.stdout.trim() || null;
+    return withoutRemoteCredentials(result.stdout.trim()) || null;
   } catch {
     return null;
   }
@@ -238,21 +240,8 @@ export function repoRelativePath(folder: string, repo: string): string {
 }
 
 async function describeRepo(folder: string, repo: string): Promise<DiscoveredRepo> {
-  const [remote, branch] = await Promise.all([getGitRemoteUrl(repo), getCurrentBranch(repo)]);
-  const gitRemoteUrl = remote ? withoutCredentials(remote) : undefined;
+  const [gitRemoteUrl, branch] = await Promise.all([getGitRemoteUrl(repo), getCurrentBranch(repo)]);
   return { path: repo, relativePath: repoRelativePath(folder, repo), ...(gitRemoteUrl ? { gitRemoteUrl } : {}), ...(branch ? { branch } : {}) };
-}
-
-/** A URL remote's user and token never leave the machine. */
-function withoutCredentials(remote: string): string {
-  try {
-    const url = new URL(remote);
-    if (!url.username && !url.password) return remote;
-    url.username = ""; url.password = "";
-    return url.href;
-  } catch {
-    return remote; // scp-style `git@host:path` has no secret
-  }
 }
 
 /** A `.git` directory is a repo; a `.git` file is a linked worktree or submodule. Other stat errors throw. */

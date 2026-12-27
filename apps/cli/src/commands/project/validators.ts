@@ -147,8 +147,12 @@ export const workerConfigSchema = z.object({
   codexAppServer: z.boolean().optional(), jsonEvents: z.boolean().optional(),
   /** Set by the service for a shared worker it spawns itself. Spec: docs/specs/cli-shared-environments.md#execution */
   mode: z.literal("shared").optional(),
+  /** Report the runtimes this shared worker would register, then exit: no lease, no session. */
+  detectOnly: z.boolean().optional(),
+  /** The service that runs this shared worker; Convoy refuses it once another service holds the environment. */
+  serviceInstanceId: z.string().max(128).optional(),
 }).strict();
-export const workerLaunchConfigSchema = workerConfigSchema.omit({ paths: true, projectIdentity: true });
+export const workerLaunchConfigSchema = workerConfigSchema.omit({ paths: true, projectIdentity: true, detectOnly: true });
 export type WorkerConfig = z.infer<typeof workerConfigSchema>;
 export type WorkerLaunchConfig = z.infer<typeof workerLaunchConfigSchema>;
 

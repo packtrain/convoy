@@ -11,7 +11,7 @@ import { CAPABILITIES, serviceServer } from "./server.js";
 import { serviceRuns } from "./runs.js";
 import { authResultSchema, descriptorEntryNames } from "../../lib/config/credentials/validators.js";
 import { launchAuth } from "../../lib/config/credentials/resolution.js";
-import { spawnProjectLauncher, spawnSharedWorker } from "../project/launcher.js";
+import { spawnProjectLauncher, spawnSharedWorker, type Detection } from "../project/launcher.js";
 import { ServiceLogs } from "./logs.js";
 import { failureWarning, runtimeNotice } from "../project/formatters.js";
 import { loginRuntimeSchema } from "../project/validators.js";
@@ -19,20 +19,26 @@ import { memoryMessage } from "../../lib/connect-events.js";
 import { memoryPressureSchema, FRAME_LIMIT, runtimeLoginsSchema, runtimeVersionsSchema, statusSchema, toServiceInspection, type WorkerState, type ServiceProfile, type ServiceManagement, type ServiceRequest } from "./validators.js";
 
 type Snapshot = ServiceProfile[];
+const WAKE_RETRY_MS = 60_000;
 const RUNTIMES: readonly string[] = loginRuntimeSchema.options;
 
 export async function runService(
   paths: { directory: string; socket: string }, snapshot: Snapshot,
-  launch = (entry: Snapshot[number]) => entry.config.mode === "shared" ? spawnSharedWorker({ ...entry, config: { ...entry.config, ...launchAuth(entry.identity, entry.auth) } })
+  launch = (entry: Snapshot[number]) => entry.config.mode === "shared" ? spawnSharedWorker({ ...entry, config: { ...entry.config, ...launchAuth(entry.identity, entry.auth), serviceInstanceId: management?.instanceId } })
     : spawnProjectLauncher(entry.identity, { ...entry.config, ...launchAuth(entry.identity, entry.auth) }, "pipe", true),
   retryMs = 1000,
   shutdownMs = 35000,
   management?: ServiceManagement,
+  idleMs = 15 * 60_000,
 ) {
   const logs = new ServiceLogs(paths.directory);
   type Worker = { drainReady?: boolean; entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; runs: Set<string>; notice?: string;
     /** Convoy rejected its key; `renewAfter` backs off a failed renewal. */
-    rejected?: boolean; renewing?: boolean; renewAfter?: number };
+    rejected?: boolean; renewing?: boolean; renewAfter?: number;
+    /** On-demand workers: when the last work ended, whether it was told to finish and exit, and when a failed one may start again. */
+    idleSince?: number; retiring?: boolean; wakeAfter?: number; startedAs?: string;
+    /** The detection its sleeping state shows. */
+    detection?: Detection };
   const workers = new Map<string, Worker>();
   let configurationError = false;
   let queue = Promise.resolve();
@@ -73,15 +79,84 @@ export async function runService(
     }
   }
 
+  const onDemand = management?.onDemand;
+  const known = (value: unknown): string[] => Array.isArray(value) ? value.filter((name: unknown) => RUNTIMES.includes(name as string)) : [];
+
+  /** From a worker's status event, or a sleeping project's detection. Text is never retained: known reasons get service-owned guidance. */
+  function applyRuntimes(worker: Worker, event: { runtimes?: unknown; versions?: unknown; logins?: unknown; untrusted?: unknown; loggedOut?: unknown }, starting: boolean) {
+    const { state } = worker;
+    if (Array.isArray(event.runtimes)) state.runtimes = known(event.runtimes) as WorkerState["runtimes"];
+    const versions = runtimeVersionsSchema.safeParse(event.versions), logins = runtimeLoginsSchema.safeParse(event.logins);
+    if (versions.success) state.versions = versions.data;
+    if (logins.success) state.logins = logins.data;
+    if (starting && Array.isArray(event.runtimes)) {
+      worker.notice = runtimeNotice(known(event.untrusted), known(event.loggedOut), state.profile, worker.entry.config.mode === "shared")?.slice(0, 256);
+      if (worker.notice) warn(state, worker.notice);
+    }
+  }
+
+  /**
+   * The one place that decides whether a worker starts, always in the queue: at startup, reconcile, retry, exit and
+   * when work arrives. An on-demand one starts for work, or after a crash. Spec: docs/specs/cli-user-environments.md#on-demand-projects
+   */
+  function admit(worker: Worker, retry = false) {
+    const { state } = worker;
+    if (stopping || update || worker.child || worker.timer || worker.disabled || state.paused || state.status === "blocked") return;
+    // Its registration changed: the next reconcile replaces it, and that one starts.
+    if (state.pending) return;
+    const mode = onDemand?.state(worker.entry);
+    if (retry || (mode === undefined ? state.attempts === 0 || state.sleeping : mode === "ready" && onDemand!.hasWork(worker.entry) && Date.now() >= (worker.wakeAfter ?? 0))) {
+      start(worker);
+    } else if (mode === "ready" && state.status !== "failed") {
+      if (!state.sleeping) {
+        state.status = "stopped"; state.sleeping = true;
+        logs.add(state.profile, "sleeping until work arrives");
+        if (worker.notice) state.warning = worker.notice;
+      }
+      const detection = onDemand!.detected(worker.entry);
+      if (!detection || detection === worker.detection) return;
+      worker.detection = detection;
+      delete state.warning;
+      applyRuntimes(worker, { runtimes: Object.keys(detection.logins), logins: detection.logins, loggedOut: detection.loggedOut,
+        versions: Object.fromEntries(detection.availableClis.map(cli => [cli.type, cli.version])) }, true);
+    }
+  }
+
+  /**
+   * A worker that registered under a name since removed never hears of the Desktop project's work, so it leaves at once.
+   * After `idleMs` with no run and no waiting work, the worker finishes what it holds and exits.
+   */
+  function retireIdle(worker: Worker) {
+    const { child, state } = worker;
+    const mode = onDemand?.state(worker.entry);
+    if (!child || worker.retiring || update || !mode) return;
+    if (worker.startedAs !== worker.entry.config.profileKey) {
+      worker.retiring = true;
+      logs.add(state.profile, "registration changed; disconnecting");
+      child.stdin?.write("D");
+      return;
+    }
+    if (mode !== "ready") return;
+    if (state.status !== "online" || state.activeRuns || onDemand!.hasWork(worker.entry)) { worker.idleSince = undefined; return; }
+    worker.idleSince ??= Date.now();
+    if (Date.now() - worker.idleSince < idleMs) return;
+    worker.retiring = true;
+    logs.add(state.profile, "idle; disconnecting");
+    child.stdin?.write("D");
+  }
+
   function start(worker: Worker) {
     if (stopping || update || worker.disabled) return;
     const state = worker.state;
     state.attempts++;
-    delete state.exitCode; delete state.warning; delete worker.notice;
+    delete state.exitCode; delete state.warning; delete worker.notice; delete state.sleeping;
+    // What the worker reports is newer than this detection; only a later one replaces it.
+    worker.detection = onDemand?.detected(worker.entry); worker.startedAs = worker.entry.config.profileKey;
+    worker.idleSince = undefined; worker.retiring = false;
     state.status = "connecting";
     logs.add(state.profile, "connecting");
     let child: ChildProcess;
-    try { child = launch(worker.entry); } catch { state.status = "failed"; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); return; }
+    try { child = launch(worker.entry); } catch { state.status = "failed"; worker.wakeAfter = Date.now() + WAKE_RETRY_MS; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); return; }
     delete state.cliVersion;
     worker.drainReady = worker.entry.config.mode === "shared";
     worker.child = child;
@@ -105,16 +180,7 @@ export async function runService(
                 logs.add(state.profile, status.data);
                 if (status.data === "online" && !worker.notice) delete state.warning;
               }
-              const known = (value: unknown): string[] => Array.isArray(value) ? value.filter((name: unknown) => RUNTIMES.includes(name as string)) : [];
-              if (Array.isArray(event.runtimes)) state.runtimes = known(event.runtimes) as WorkerState["runtimes"];
-              const versions = runtimeVersionsSchema.safeParse(event.versions), logins = runtimeLoginsSchema.safeParse(event.logins);
-              if (versions.success) state.versions = versions.data;
-              if (logins.success) state.logins = logins.data;
-              // Worker text is never retained; known reasons get service-owned guidance.
-              if (event.status === "connecting" && Array.isArray(event.runtimes)) {
-                worker.notice = runtimeNotice(known(event.untrusted), known(event.loggedOut), state.profile, worker.entry.config.mode === "shared")?.slice(0, 256);
-                if (worker.notice) warn(state, worker.notice);
-              }
+              applyRuntimes(worker, event, event.status === "connecting");
               const failure = event.status === "failed" ? failureWarning({ reason: event.reason, holder: event.holder,
                 runtimes: known(event.runtimes), untrusted: known(event.untrusted) }, state.profile) : undefined;
               if (failure) warn(state, failure);
@@ -134,6 +200,7 @@ export async function runService(
                 if (["claimed", "streaming"].includes(event.phase)) { if (worker.runs.size < 50) worker.runs.add(event.threadId); }
                 else worker.runs.delete(event.threadId);
                 state.activeRuns = worker.runs.size;
+                worker.idleSince = undefined;
                 control.publish({ threadId: event.threadId, phase: event.phase, ...(typeof event.runId === "string" && event.runId.length <= 256 ? { runId: event.runId } : {}) }, state.profile);
               }
               logs.add(state.profile, `run ${event.phase}`);
@@ -157,6 +224,7 @@ export async function runService(
       state.exitCode = code ?? 1;
       state.status = stopping || worker.disabled || code === 0 ? "stopped" : code === 3 ? "blocked" : "failed";
       if (state.status === "stopped") delete state.warning;
+      if (worker.retiring) state.attempts = 0;
       if (code === 3) warn(state, "Session taken over by another connection. Reload the project to reconnect.", false);
       logs.add(state.profile, code === 3 ? "kicked; restart explicitly to reconnect" :
         `worker exited ${code ?? "by signal"}; ${state.status}`);
@@ -164,13 +232,17 @@ export async function runService(
         state.status = "retrying";
         const delay = retryMs * 2 ** (state.attempts - 1);
         logs.add(state.profile, `retry in ${delay}ms`);
-        const timer = setTimeout(() => { timers.delete(timer); start(worker); }, delay);
+        const timer = setTimeout(() => { timers.delete(timer); worker.timer = undefined; void serialize(async () => admit(worker, true)); }, delay);
         worker.timer = timer;
         timers.add(timer);
       } else if (!stopping && !worker.disabled && code !== 0) {
         logs.add(state.profile, "check project list, runtime acceptance and credentials; stop service then use connect --profile for diagnostics");
         if (!state.warning || state.warning === worker.notice) warn(state, `Connection failed after retries. Run project check ${state.profile}, or run connect --profile ${state.profile} with the service stopped for details.`, false);
+        // Its work still waits: a session that a crash left behind blocks a new one for up to a minute.
+        worker.wakeAfter = Date.now() + WAKE_RETRY_MS;
       }
+      // Work that came in while it was finishing starts it again.
+      void serialize(async () => admit(worker));
     };
     child.once("error", () => exited(1));
     child.once("close", exited);
@@ -258,8 +330,12 @@ export async function runService(
     }
     for (const entry of desired) {
       if (workers.has(entry.identity) || workers.size >= 128) continue;
-      const worker = createWorker(entry); workers.set(entry.identity, worker); start(worker);
+      workers.set(entry.identity, createWorker(entry));
     }
+    // A paused project, or one another connection took over, must not read as available.
+    // The worker's own registration, not a changed one that waits for it to be idle.
+    onDemand?.sync(desired.flatMap(({ identity }) => { const worker = workers.get(identity); return worker && !worker.state.paused && worker.state.status !== "blocked" ? [worker.entry] : []; }));
+    for (const worker of workers.values()) { retireIdle(worker); admit(worker); }
     return desired.every((entry) => workers.has(entry.identity)) && !states().some((state) => state.pending);
   }
 
@@ -327,7 +403,7 @@ export async function runService(
       if (!request.profile || !request.interrupt) throw new Error("Missing --profile or --interrupt for pause.");
       if (!worker) throw new Error("No isolated service connection with that profile key. Inspect service status.");
       await halt(worker);
-      worker.state.status = "stopped"; worker.state.paused = true;
+      worker.state.status = "stopped"; worker.state.paused = true; delete worker.state.sleeping;
       return { applied: true };
     }
     if (request.interrupt && !request.profile) throw new Error("Missing --profile for targeted interruption.");
@@ -398,7 +474,8 @@ export async function runService(
     }
     for (const name of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.on(name, signal);
     logs.add("service", "ready; live registration available");
-    snapshot.forEach((entry) => { const worker = createWorker(entry); workers.set(entry.identity, worker); start(worker); });
+    snapshot.forEach((entry) => { const worker = createWorker(entry); workers.set(entry.identity, worker); admit(worker); });
+    if (onDemand) onDemand.onChange = () => { void serialize(async () => { for (const worker of workers.values()) { if (onDemand.hasWork(worker.entry)) worker.idleSince = undefined; admit(worker); } }); };
     let polling = false;
     const poll = management ? setInterval(() => {
       if (stopping || polling) return;

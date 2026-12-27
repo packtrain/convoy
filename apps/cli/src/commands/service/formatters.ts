@@ -1,5 +1,6 @@
 import { stripVTControlCharacters } from "node:util";
 import { windowsCommandLine } from "../../agent/sdk/runtime/process-group.js";
+import { statusLabel } from "./validators.js";
 import type { RuntimeLogin, ServiceResponse, WorkerState } from "./validators.js";
 import { loginRuntimeLabels, loginRuntimeSchema, type LoginRuntime } from "../project/validators.js";
 import { runtimeDescriptor, type AuthDescriptor } from "../../lib/config/credentials/validators.js";
@@ -15,11 +16,11 @@ export function printServiceEvent(event: ServiceResponse, json = false, print: P
   if (event.profiles) {
     print(`Service ${event.pid}${event.stopping ? " stopping" : " running"} | cursor ${event.cursor}`);
     print("PROFILE\tSTATUS\tACTIVE\tPENDING\tPAUSED");
-    for (const p of event.profiles) print([p.profile, p.status, p.activeRuns ?? 0, Boolean(p.pending), Boolean(p.paused)].map(plain).join("\t"));
+    for (const p of event.profiles) print([p.profile, statusLabel(p), p.activeRuns ?? 0, Boolean(p.pending), Boolean(p.paused)].map(plain).join("\t"));
     const runtimes = runtimeLines(event.profiles);
     if (runtimes.length) print(runtimes.join("\n"));
     const warnings = event.profiles.filter(p => p.warning);
-    if (warnings.length) print(["Warnings:", ...warnings.map(p => `  ${plain(p.profile)}: ${plain(p.status)} · ${plain(p.warning)}`)].join("\n"));
+    if (warnings.length) print(["Warnings:", ...warnings.map(p => `  ${plain(p.profile)}: ${plain(statusLabel(p))} · ${plain(p.warning)}`)].join("\n"));
   }
   if (event.result !== undefined) {
     const result = record(event.result), execution = record(result.event);

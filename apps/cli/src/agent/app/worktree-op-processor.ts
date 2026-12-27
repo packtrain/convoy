@@ -49,6 +49,8 @@ export interface WorktreeOpRef {
 export interface WorktreeOpProcessor {
   /** Fulfill newly observed pending ops (deduped per op id). */
   enqueue(ops: PendingWorktreeOp[]): void;
+  /** Take no new op and wait for the running ones. */
+  drain(): Promise<void>;
   /** Scan the given repo paths and sync their worktrees to the profile; false when a path failed to scan. */
   scanAndSync(parentPaths: string[]): Promise<boolean>;
   /** A configured folder's repos by relative path ([] for a single-repo folder); syncs them in the background, or first with `published`. Throws when the folder can't be scanned. */
@@ -91,7 +93,8 @@ export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | nul
 export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string): WorktreeOpProcessor {
   const typedSessionId = sessionId as Id<"cliSessions">;
   const typedProfileId = profileId as Id<"cliProfiles">;
-  const inFlightOpIds = new Set<string>();
+  const inFlightOps = new Map<string, Promise<void>>();
+  let draining = false;
 
   async function scanAndSync(parentPaths: string[]): Promise<boolean> {
     const scans = await Promise.all(
@@ -355,20 +358,25 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
 
   return {
     enqueue(ops: PendingWorktreeOp[]): void {
+      // Left pending: the next worker takes them.
+      if (draining) return;
       for (const op of ops) {
         const opId = op._id as string;
-        if (inFlightOpIds.has(opId)) {
+        if (inFlightOps.has(opId)) {
           continue;
         }
-        inFlightOpIds.add(opId);
         // Release the id once the op settles: a completed op leaves
         // listPending (real dedup), while one whose completion failed gets
         // re-delivered by the subscription and retried instead of being
         // permanently skipped. Also keeps the set from growing unbounded.
-        void handleOp(op).finally(() => {
-          inFlightOpIds.delete(opId);
-        });
+        inFlightOps.set(opId, handleOp(op).finally(() => {
+          inFlightOps.delete(opId);
+        }));
       }
+    },
+    async drain(): Promise<void> {
+      draining = true;
+      await Promise.all(inFlightOps.values());
     },
     scanAndSync,
     syncRepos,
