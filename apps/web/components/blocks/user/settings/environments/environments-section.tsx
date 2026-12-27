@@ -49,6 +49,10 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
   const listed = projects?.filter((project) => project.state !== "none").sort((a, b) => STATE_ORDER[a.state] - STATE_ORDER[b.state]);
   return (
     <div className="border-t border-border px-3 py-2.5 text-xs">
+      <div className="mb-2 space-y-0.5 text-muted-foreground">
+        <p>Environment ID <span className="select-all break-all font-mono text-foreground">{environment._id}</span></p>
+        <p>Registered {new Date(environment.createdAt).toLocaleString()}</p>
+      </div>
       {listed === undefined ? (
         <div className="space-y-1.5" aria-label="Loading projects">
           {[0, 1].map((value) => <Skeleton key={value} className="h-4 w-full" />)}
@@ -104,6 +108,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
               aria-label={online ? "Online" : "Offline"}
             />
             <span className="truncate text-sm font-medium text-foreground">{environment.name}</span>
+            <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={environment._id}>{environment._id.slice(-5)}</span>
             <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize" title={MODE_MEANING[environment.mode]}>{environment.mode}</Badge>
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">

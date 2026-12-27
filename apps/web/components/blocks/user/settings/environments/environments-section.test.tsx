@@ -131,10 +131,13 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
 
 test("the expanded row says so when no project is set up yet (OS-2298)", () => {
   useQueryMock.mockImplementation((query: string) => query === "listMine"
-    ? [{ _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, projectCount: 0, failedCount: 0, createdAt: 0 }]
+    ? [{ _id: "environment-mmk4e", name: "Box", hostname: "box", mode: "shared", isOnline: true, projectCount: 0, failedCount: 0, createdAt: Date.UTC(2026, 10, 20, 12) }]
     : [{ projectId: "p4", name: "Delta", alias: "D", organizationName: "Acme", state: "none" }]);
   render(<EnvironmentsSection />);
+  expect(screen.getByText("mmk4e")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
+  expect(screen.getByText("environment-mmk4e")).toBeTruthy();
+  expect(screen.getByText(/Registered .*2026/)).toBeTruthy();
   expect(screen.getByText("No projects set up yet. Pick Box in a project's working-directory menu to set one up.")).toBeTruthy();
 });
 
@@ -151,8 +154,8 @@ test("Delete offers the machine's unenroll command, with --env filled in for a m
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     return commands;
   };
-  expect(unenrollCommands("Box")).toEqual([expect.stringMatching(/^npx @useconvoy\/cli environment unenroll --url \S+$/)]);
-  expect(unenrollCommands("Dev")).toEqual([expect.stringMatching(/environment unenroll --url \S+ --env dev-box$/)]);
+  expect(unenrollCommands("Box")).toEqual([expect.stringMatching(/^npx @useconvoy\/cli environment unenroll --url \S+ --id e1$/)]);
+  expect(unenrollCommands("Dev")).toEqual([expect.stringMatching(/environment unenroll --url \S+ --env dev-box --id e2$/)]);
 
   // The typed confirmation takes focus, and Enter confirms once it matches (UXR round 1).
   mutationMock.mockClear();

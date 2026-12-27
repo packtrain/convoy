@@ -232,6 +232,7 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
         <AlertDialogHeader>
           <AlertDialogTitle>{action} {environment?.name}?</AlertDialogTitle>
           <AlertDialogDescription>
+            {environment && <span className="mb-1 block">Environment ID <span className="select-all break-all font-mono">{environment._id}</span></span>}
             {environment?.team?.connected === false ? "Any unused enrollment command will stop working." : "Active runs stop. Files stay on the machine."}
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -248,7 +249,7 @@ export function DeleteEnvironmentDialog({ environment, onClose }: { environment:
             <p>
               Or run this on the {managed ? "host" : "machine"} to also remove the local enrollment and stop the service if unused.
             </p>
-            <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}${environment?.team ? ` --id ${environment._id}` : ""}`} />
+            <CommandBlock command={`${environmentCommand("unenroll")}${managed ? ` --env ${managed}` : ""}${environment ? ` --id ${environment._id}` : ""}`} />
           </div>
         )}
         <AlertDialogFooter>
