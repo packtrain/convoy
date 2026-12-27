@@ -133,6 +133,13 @@ On Docker, leave out `--deployment <name>`. You should see each setting you
 made. Convex reads them right away, so nothing needs a deploy or a restart. An
 agent that was already running needs a new message.
 
+While `THREAD_CONTEXT_SECRET` is missing, organization owners and admins see this
+warning in **Organization settings → Environments**: "Agents on team environments
+can't use GitHub or Convoy yet. Whoever runs this Convoy server needs to set
+`THREAD_CONTEXT_SECRET`." It disappears once the setting is there, without
+reloading the page. There is no warning for `GITHUB_APP_BOT_USER_ID`, because
+it is optional.
+
 ## Prepare the machine
 
 Run these on the Linux machine, as your ordinary account. The commands are for
@@ -417,9 +424,10 @@ restart the service.
 
 Worktree cleanup is on by default. Convoy removes a worktree 24 hours after its
 threads are done, or after 7 days without use. It acts sooner when less than 15%
-of the disk is free or a project has more than 30 worktrees. The branch stays, and the worktree comes back when someone sends
-another message. Files git ignores, such as `.env`, are lost. Change the days
-or turn it off with **Worktree cleanup** in the environment's menu.
+of the disk is free or a project has more than 30 worktrees. The branch stays,
+and the worktree comes back when someone sends another message. Files git
+ignores, such as `.env`, are lost. Change the days or turn it off with
+**Worktree cleanup** in the environment's menu.
 
 ### Update the machine
 
@@ -554,6 +562,7 @@ Find the message you see. `<name>` and similar stand for your own values.
 | "Team environments run on an organization key. Assign one with convoy keys use." | [Set the team key](#set-the-team-key) for the agent you chose |
 | "`<agent>` isn't available on this team environment. Pick an agent it offers: …" | Pick another agent, or [install it](#4-install-an-agent) and restart the service |
 | "A team environment runs each thread in a worktree of one of its repositories. Pick a repository, not the folder that holds them." | Pick a repository in the working-directory menu |
+| "Agents on team environments can't use GitHub or Convoy yet. …" in **Organization settings → Environments** | Whoever runs the Convoy server sets `THREAD_CONTEXT_SECRET`. See [Server settings](#server-settings) |
 | "This team workspace's run has no Convoy context, so convoy can't act for it" | Set `THREAD_CONTEXT_SECRET`. See [Server settings](#server-settings). Then send a new message |
 | "`<file>` (…) holds a Convoy API key. …" | Remove that Convoy entry from the file. The agent already has its own access |
 | "Out of memory" | See [Memory](#memory) |
