@@ -468,7 +468,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   function startSession(): () => Promise<void> {
     // Fulfill web-requested worktree ops (rescan/remove) and push the
     // initial worktree scan so synced entries appear in the selector.
-    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!);
+    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths);
     // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
     const canRun = () => {
       const problem = options.folderProblem?.();
@@ -522,7 +522,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       }
     ));
 
-    const prechecks = createPrecheckProcessor(client!, sessionId!, canRun);
+    const prechecks = createPrecheckProcessor(client!, sessionId!, canRun, paths);
     const unsubscribePrechecks = whenReported(() => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
       onUpdate: (ops) => { prechecks.enqueue(ops); },
       onError: () => console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")),

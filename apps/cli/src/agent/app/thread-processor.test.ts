@@ -996,17 +996,18 @@ describe("message-handler", () => {
   });
 
   // Closest is the one above, whose repo is gone and not replaced (CR OS-3358 round 3 #5).
-  it("never runs in a repo that became a link to another folder", async () => {
-    const [folder, elsewhere] = ["linked-project", "elsewhere"].map((name) => join(TEST_ROOT, name));
+  it.each([undefined, { parentPathId: "api", branch: "new-feature", status: "pending" as const }, { parentPathId: "api", branch: "old-feature", status: "created" as const }])("never runs in a repo that became a link to another folder, nor adds a worktree to it (%o)", async (worktree) => {
+    const [folder, elsewhere] = ["linked-project", "elsewhere"].map((name) => join(TEST_ROOT, `${name}-${worktree?.status}`));
     mkdirSync(folder); mkdirSync(elsewhere); symlinkSync(elsewhere, join(folder, "api"), "junction");
-    const chat = makePendingChat({ workingDirectory: join(folder, "api"), projectFolder: folder });
+    const chat = makePendingChat({ workingDirectory: join(folder, "api"), projectFolder: folder, ...(worktree && { worktree: { ...worktree, parentPath: join(folder, "api") } }) });
+    if (worktree?.status === "created") chat.workingDirectory = TEST_ROOT;
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
     // The server still has the repo, because the scan didn't reach it.
     const syncRepos = vi.fn(async () => { throw new Error("offline"); });
     const mutate = mockMutation.getMockImplementation()!;
     mockMutation.mockImplementation(async (fn, args) => {
       const result = await Reflect.apply(mutate, undefined, [fn, args]);
-      return getFunctionName(fn) === "cli/messages:startRunResponse" ? { ...result, workspace: { pathId: "api", path: chat.workingDirectory, projectFolder: folder } } : result;
+      return getFunctionName(fn) === "cli/messages:startRunResponse" ? { ...result, workspace: { pathId: "api", path: chat.workingDirectory, projectFolder: folder, worktree: chat.worktree } } : result;
     });
     const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos });
     handler.enqueueChat(chat);

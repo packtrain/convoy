@@ -56,7 +56,7 @@ it("reads a detect-only worker's runtimes, however large, says it can't tell whe
   };
   // Larger than one pipe chunk, after a line that is no event.
   const runtimes = await run(`let input = ""; process.stdin.on("data", c => { input += c; if (!input.includes("\\n")) return;
-    if (!JSON.parse(input).detectOnly) process.exit(1);
+    if (!JSON.parse(input).detectOnly || process.argv[2] !== "detect") process.exit(1);
     console.log("a warning"); process.stdout.write(JSON.stringify({ v: 1, event: "runtimes", availableClis: [{ type: "codex", version: "1", models: Array(20000).fill("model") }], loggedOut: ["codex"], logins: { codex: "signed-out" } }) + "\\n", () => process.exit(0)); });`);
   expect(runtimes).toMatchObject({ availableClis: [{ type: "codex", version: "1" }], loggedOut: ["codex"], logins: { codex: "signed-out" } });
   expect((runtimes!.availableClis[0] as unknown as { models: string[] }).models).toHaveLength(20000);

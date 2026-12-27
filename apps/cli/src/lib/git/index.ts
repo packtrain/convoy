@@ -35,5 +35,6 @@ export {
   type CreateWorktreeInput,
   type CreateWorktreeResult,
   type WorktreeInfo,
+  isProjectCheckout,
   shareRepository,
 } from "./worktrees.js";

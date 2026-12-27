@@ -285,6 +285,56 @@ it("asks why the worker of a project that can't sleep was ended, and records a d
   expect(call.disconnected).toHaveBeenCalledOnce();
 });
 
+// Closest is the one above; here a reconcile leaves the blocked project out before the answer (CR OS-3359 #14).
+it("records a disconnect from the web for a project whose ended worker left it blocked, not for a removed one", async () => {
+  for (const [registered, times] of [[true, 1], [false, 0]] as const) {
+    const answer = deferred<{ status: "disconnected" }>();
+    const { projects, call, sync } = setup(async () => ({ status: "unsupported" as const }));
+    const a = entry("a");
+    await sync(a);
+    call.publish.mockReturnValueOnce(answer.promise);
+    projects.recheck(a);
+    projects.sync([], registered ? [a] : []);
+    await vi.advanceTimersByTimeAsync(0);
+    answer.resolve({ status: "disconnected" }); await vi.advanceTimersByTimeAsync(0);
+    expect(call.disconnected).toHaveBeenCalledTimes(times);
+  }
+
+  // One that could sleep asks another way, and is withdrawn meanwhile (CR OS-3359 round 2 #6).
+  const answer = deferred<"disconnected">();
+  const { projects, call, sync } = setup();
+  const a = entry("a");
+  await sync(a);
+  call.repair.mockReturnValueOnce(answer.promise);
+  projects.recheck(a);
+  for (let round = 0; round < 3; round++) { projects.sync([], [a]); await vi.advanceTimersByTimeAsync(0); }
+  expect(call.withdraw).toHaveBeenCalledOnce();
+  answer.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
+  expect(call.disconnected).toHaveBeenCalledOnce();
+});
+
+// Closest is the one above, which asks while no other call runs (CR OS-3359 round 3 #5).
+it("asks why a worker was ended once the call that is running has its answer", async () => {
+  let status: "unsupported" | "disconnected" = "unsupported";
+  const withdrawing = deferred<null>(), { projects, call, sync } = setup(async () => ({ status }));
+  const a = entry("a");
+  call.withdraw.mockReturnValueOnce(withdrawing.promise);
+  await sync(a); await sync(a);
+  expect(call.withdraw).toHaveBeenCalledOnce();
+  status = "disconnected";
+  projects.recheck(a); projects.sync([], [a]);
+  withdrawing.resolve(null); await vi.advanceTimersByTimeAsync(0);
+  expect([call.publish.mock.calls.length, call.disconnected.mock.calls.length]).toEqual([2, 1]);
+
+  // A publish that read Convoy before the disconnect.
+  const published = deferred<{ status: "ok"; profileId: string }>(), other = setup(() => published.promise);
+  await other.sync(a);
+  other.call.repair.mockResolvedValueOnce("disconnected");
+  other.projects.recheck(a);
+  published.resolve({ status: "ok", profileId: "profile-a" }); await vi.advanceTimersByTimeAsync(0);
+  expect(other.call.disconnected).toHaveBeenCalledOnce();
+});
+
 // Closest is the one above, whose answer can change by itself; this one waits for a reconnect (OS-3358).
 it("records a disconnect from the web, unless a setup reconnected the project meanwhile", async () => {
   let answer: "ok" | "disconnected" = "disconnected";
@@ -309,6 +359,12 @@ it("records a disconnect from the web, unless a setup reconnected the project me
   projects.recheck(a);
   await sync(); await sync(); await sync(a);
   old.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
+  expect([call.disconnected.mock.calls.length, projects.state(a)]).toEqual([2, "ready"]);
+  // Also when it was gone for one reconcile only (CR OS-3359 round 3 #6).
+  const older = deferred<"disconnected">(); call.repair.mockReturnValueOnce(older.promise);
+  projects.recheck(a);
+  await sync(); await sync(a);
+  older.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
   expect([call.disconnected.mock.calls.length, projects.state(a)]).toEqual([2, "ready"]);
   const publishing = deferred<{ status: "ok"; profileId: string }>(), repairs = call.repair.mock.calls.length;
   call.publish.mockReturnValueOnce(publishing.promise);

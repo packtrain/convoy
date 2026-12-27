@@ -251,12 +251,12 @@ it("a paused or taken-over project is not offered as available, and an unsupport
   set({ state: undefined });
   await until(async () => (await status()).status === "online");
   await reconcile();
-  expect(onDemand.sync).toHaveBeenLastCalledWith([expect.objectContaining({ key: "a" })]);
+  expect(onDemand.sync).toHaveBeenLastCalledWith([expect.objectContaining({ key: "a" })], []);
   expect(await status()).toMatchObject({ status: "online" });
 
   await serviceRequest(p.socket, { op: "reconcile", profile: "a", interrupt: true, pause: true });
   set({ state: "ready", work: true }); await reconcile();
-  expect(onDemand.sync).toHaveBeenLastCalledWith([]);
+  expect(onDemand.sync).toHaveBeenLastCalledWith([], []);
   expect(await status()).toMatchObject({ status: "stopped", paused: true });
 
   launcher.shared.mockImplementation(() => spawn(process.execPath, ["-e", "process.exit(3)"], { stdio: "pipe" }));
@@ -264,7 +264,8 @@ it("a paused or taken-over project is not offered as available, and an unsupport
   await until(async () => (await status()).status === "blocked");
   const starts = launcher.shared.mock.calls.length;
   await reconcile();
-  expect(onDemand.sync).toHaveBeenLastCalledWith([]);
+  // Still registered: its worker may have ended because of a disconnect in the web app.
+  expect(onDemand.sync).toHaveBeenLastCalledWith([], [expect.objectContaining({ key: "a" })]);
   expect(launcher.shared).toHaveBeenCalledTimes(starts);
 });
 

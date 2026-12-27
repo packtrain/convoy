@@ -305,7 +305,8 @@ extended connected idle window. Repeat the same fixed-output runs, early
 cancellations and disconnect/reconnect cycles on both builds. Record counts,
 sampled peak and settled footprint by role and combined after each cycle.
 Check that children exit, settled footprint stops growing and combined idle
-usage is under the proposed 100 MB target. From CLI 0.278.0 an idle Desktop
+usage is under the proposed 100 MB target. The `managed` run below measures
+this with connected projects. From CLI 0.278.0 an idle Desktop
 project has no worker
 ([on-demand projects](cli-user-environments.md#on-demand-projects)), so wait 15
 minutes after the last run before measuring idle.
@@ -348,6 +349,73 @@ to certify the 100 MB target. Missing readings, crashes and timeouts need
 investigation. Inspect the job summary and download the memory artifact for
 phase and PID measurements. Partial results survive a failed test when the
 runner can still upload them. Never upload app logs, command lines or profiles.
+
+### Connected projects (OS-3359)
+
+`managed` measures the same work with 1 and then 50 connected projects.
+`desktop-memory-managed.mjs` starts a local Convex backend with this
+repository's functions, creates an account, and connects the projects through
+Desktop's and the web app's own requests. Desktop then starts the real service,
+which starts real workers and Claude Code. A stand-in on `127.0.0.1` answers
+Claude Code, so no account, secret or remote deployment is involved, and the
+answers are always the same. A local TLS proxy sits between the service and
+the backend: it counts the service's Convex connections and can cut them.
+
+Three cycles, each on both project counts:
+
+1. 20 messages one after the other, each to the next project.
+2. Six messages at once.
+3. Cancel a running and a waiting message.
+4. Disconnect a project whose message is waiting, then reconnect it.
+5. Cut every connection for 20 seconds, then send a message.
+6. Wait out the 15-minute idle timeout, then measure for 5 minutes.
+
+The run fails when:
+
+- a message starts twice, never, or beside another one, gets another message's
+  answer, or starts though it was canceled while it waited;
+- the service opens another connection while every project sleeps, or loses its
+  own;
+- two projects run at once in the service's own ordered log, or a project ran
+  another number of messages there than it was sent;
+- two workers are alive at once, or a worker, an assistant or anything they
+  started is alive after retirement, also when its parent died;
+- the service or Desktop exits, or the run takes about twice as long as it should;
+- a cycle has no settled measurement, or settled footprint rises every cycle by
+  more than 10 MiB in total.
+
+The comparison with 100 MB is reported, not enforced. CPU comes from the
+processes' own CPU time over the last settled window. A sample
+without the recorded service or Desktop process counts for no total, one with a
+footprint reading that failed for no footprint, and the table says how many
+there were. The short-lived process that looks for installed assistants counts
+as `cli-detection`, not as a project's worker. The
+summary also names the commit, versions, machine and workload, and is written
+when a run fails too.
+
+The deploy to the local backend gets a clean environment. Convex would prefer a
+`CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.
+
+`managed-smoke` runs one short cycle without the idle timeout, so it says
+nothing about settled memory. The combined numbers leave out the backend, the
+stand-in and the monitor. A WebKit helper that started during the run counts,
+because Desktop is the only new app on a hosted runner.
+
+To run it on your own Mac, build first, then set `CONVOY_MEMORY_LOCAL=1`. It
+works in a scratch home under `~/tmp/convoy/desktop-memory` and leaves your
+Convoy setup alone, but close other apps: swap is machine-wide, and a WebKit
+helper another app starts would count. The results are in its `results` folder;
+copy them before you clean up.
+
+```bash
+pnpm install && pnpm cli:build && pnpm desktop:build --bundles app
+CONVOY_MEMORY_LOCAL=1 MEMORY_CLAUDE=$(which claude) MEMORY_OPENCODE=$(which opencode) \
+  python3 apps/desktop/scripts/desktop-memory-ci.py managed
+rm -rf ~/tmp/convoy/desktop-memory
+```
+
+On arm64 Linux the last build step isn't needed and the same command runs without
+Desktop, to debug the scenario only.
 
 ### Linux comparison (OS-3158)
 

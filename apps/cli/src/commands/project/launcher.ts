@@ -179,7 +179,8 @@ export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execAr
   const env: Record<string, string> = windows ? { ...serviceEnv(), ...sharedRuntimeEnv() } : sharedRuntimeEnv();
   if (!windows) for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
   // Windows: the profile, not the service's private folder, where a stray entry would fail the state check.
-  const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: windows ? homedir() : "/", env, windowsHide: true });
+  // `detect` only tells the two apart in a process list.
+  const child = spawn(process.execPath, [...execArgv, worker, ...(detectOnly ? ["detect"] : [])], { stdio: ["pipe", "pipe", "pipe"], cwd: windows ? homedir() : "/", env, windowsHide: true });
   child.stdin.on("error", () => {});
   child.stdin.write(`${JSON.stringify({ ...entry.config, paths: [entry.path], projectIdentity: entry.identity, ...(detectOnly && { detectOnly }) })}\n`);
   return child;

@@ -359,6 +359,8 @@ export function createMessageHandler(
     let executionWorktree = chat.worktree;
     // A repo or repo-worktree thread's folder, as the server resolves it (cli-multi-repo-projects.md#folder-access).
     let projectFolder = chat.projectFolder;
+    /** The repository in `projectFolder` this thread works in, also through a worktree. */
+    const projectRepo = () => (executionWorktree && !pendingWorktree ? executionWorktree.parentPath : workingDirectory);
     let workspaceNotice = chat.previousWorkingDirectory
       ? { previousPath: chat.previousWorkingDirectory, path: workingDirectory }
       : undefined;
@@ -506,7 +508,8 @@ export function createMessageHandler(
           threadId: chat._id,
         });
         // A deleted repo, or one that became a link, leaves the server's list first, so the run starts in its folder (cli-multi-repo-projects.md#vanished-repo).
-        if (projectFolder && !executionWorktree && !(await isRealChild(projectFolder, workingDirectory))) {
+        const ownRepo = projectRepo();
+        if (projectFolder && ownRepo && !(await isRealChild(projectFolder, ownRepo))) {
           await options.syncRepos?.(projectFolder, { published: true }).catch(() => []);
         }
         // Preparing can take long; a run that starts now would hold up the project that waits.
@@ -634,8 +637,9 @@ export function createMessageHandler(
             executionWorktree = workspace.worktree;
             pendingWorktree = workspace.worktree?.status === "pending" ? workspace.worktree : null;
           }
-          if (projectFolder && !executionWorktree && await workingDirectoryExists(workingDirectory) && !(await isRealChild(projectFolder, workingDirectory))) {
-            throw new Error(`${workingDirectory} is a link to another folder now, so nothing ran there. Put the repository back, or start a thread in the project's folder.`);
+          const repo = projectRepo();
+          if (projectFolder && repo && await workingDirectoryExists(repo) && !(await isRealChild(projectFolder, repo))) {
+            throw new Error(`${repo} is a link to another folder now, so nothing ran there. Put the repository back, or start a thread in the project's folder.`);
           }
           let createdWorktreeThisRun = false;
 

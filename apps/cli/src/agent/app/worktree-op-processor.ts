@@ -27,7 +27,7 @@ import {
   revertWorkingFile,
   revertWorkingTree,
   searchWorkspaceFiles,
-  shareRepository,
+  isProjectCheckout,
   listRepositoryPaths,
   repoRelativePath,
   type BranchRef,
@@ -95,7 +95,7 @@ export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | nul
  * Fulfills web-enqueued worktree ops (rescan refs, remove worktree) and keeps
  * the profile's worktree path entries in sync with disk.
  */
-export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string): WorktreeOpProcessor {
+export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string, folders: readonly string[] = []): WorktreeOpProcessor {
   const typedSessionId = sessionId as Id<"cliSessions">;
   const typedProfileId = profileId as Id<"cliProfiles">;
   const inFlightOps = new Map<string, Promise<void>>();
@@ -325,9 +325,9 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
 
   async function handleOp(op: PendingWorktreeOp): Promise<void> {
     try {
-      // A worktree beside a project folder that moved or was replaced may be anyone's checkout by now. `git worktree remove` checks for itself.
-      if (op.parentPath && op.kind !== "remove" && !(await shareRepository(op.path, op.parentPath))) {
-        await completeOp(op._id, { error: "This worktree doesn't belong to the project's repository any more, so nothing was read or changed." });
+      // A repository that became a link, or a worktree beside a folder that was replaced, may be anyone's by now. `git worktree remove` checks the worktree itself.
+      if (!(await (op.kind === "remove" ? isProjectCheckout(folders, op.parentPath ?? op.path) : isProjectCheckout(folders, op.path, op.parentPath)))) {
+        await completeOp(op._id, { error: "This checkout doesn't belong to the project's repository any more, so nothing was read or changed." });
       } else if (op.kind === "rescan") {
         await handleRescan(op);
       } else if (op.kind === "readFile") {

@@ -267,7 +267,7 @@ ${START_OUTSIDE_JOB}
   return { helper, stdout: helper.stdout, pid, started };
 }
 
-const hasExited = (child: ChildProcess) => (child.exitCode ?? null) !== null || (child.signalCode ?? null) !== null;
+export const hasExited = (child: ChildProcess) => (child.exitCode ?? null) !== null || (child.signalCode ?? null) !== null;
 
 /**
  * Signals `child` and its descendants: the POSIX process group, or on Windows, where any signal terminates, the whole tree.

@@ -93,7 +93,8 @@ and retry re-attempts creation.
 ## Creation Semantics (`createWorktree`, apps/cli/src/lib/git/worktrees.ts)
 
 - A worktree already checked out on the branch is **reused** (retry path,
-  and branch-collision behavior).
+  and branch-collision behavior). When its folder was moved by hand and
+  something else is in its place, creation fails instead (OS-3359).
 - An existing local branch without a worktree gets a worktree attached
   (`baseRef` ignored).
 - Otherwise a new branch is created from `baseRef` → repo default branch
@@ -365,6 +366,12 @@ both worktree and index (`git restore --source HEAD --worktree --staged`),
 so a deleted or staged file comes back too; a file absent from `HEAD` is
 deleted and its staged entry dropped. In a folder that is no repository
 nothing says what the file was, so the op fails and the file stays (OS-3358).
+The same goes for a folder inside a larger repository, whose `HEAD` has other
+paths, and for a `HEAD` Git can't read. The op also fails, and changes nothing,
+when something else took the file's place, on disk or staged: Git would clear a
+folder there with everything in it. That covers a file that became a folder, a
+folder on its path that became a file, and a path that goes through a link. A
+submodule is one entry: only its staged commit is reset (OS-3359).
 Unlike the thread tab's checkpoint
 revert there is nothing to restore from afterwards, which is why the web
 confirms first. A CLI older than 0.78.0 fails the op with the "update
@@ -380,7 +387,8 @@ File-op TTL and the same in-use guard as `revertWorkingFile`: enqueue rejects
 while a claimed thread runs in the path, whichever thread it is. The CLI
 (`revertWorkingTree` in `working-tree.ts`) checks every path before touching
 any, refusing the whole op if one resolves outside the checkout, then reverts
-each file with the `revertWorkingFile` recipe in list order. A failure midway
+each file with the `revertWorkingFile` recipe: new files first, since one may be
+where a deleted file or its folder was. A failure midway
 leaves earlier files reverted; the error names the file it stopped on. A
 distinct kind: a CLI older than 0.125.0 fails it with the "update
 @useconvoy/cli" error, and the web hides Revert all for it.

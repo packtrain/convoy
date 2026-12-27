@@ -428,7 +428,8 @@ export async function runService(
     // A paused project, one another connection took over, or one without its folder must not read as available.
     // The worker's own registration, not a changed one that waits for it to be idle.
     examine();
-    onDemand?.sync(desired.flatMap(({ identity }) => { const worker = workers.get(identity); return worker && !worker.state.paused && worker.state.problem !== "folder" && worker.state.status !== "blocked" ? [worker.entry] : []; }));
+    const registered = desired.flatMap(({ identity }) => workers.get(identity) ?? []).filter(({ state }) => !state.paused && state.problem !== "folder");
+    onDemand?.sync(registered.filter(({ state }) => state.status !== "blocked").map(({ entry }) => entry), registered.filter(({ state }) => state.status === "blocked").map(({ entry }) => entry));
     schedule();
     return desired.every((entry) => workers.has(entry.identity)) && !states().some((state) => state.pending);
   }

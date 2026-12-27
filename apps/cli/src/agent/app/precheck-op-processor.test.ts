@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createPrecheckProcessor } from "./precheck-op-processor.js";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -46,6 +47,33 @@ describe("precheck processor (worktree ops do not claim or run Bash)", () => {
     await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), { timeout: 5000 });
     expect(mutation.mock.lastCall?.[1]).toEqual({ opId: "op", sessionId: "session", error: "stopped" });
   });
+  // Closest is the one above, whose whole project folder went away (CR OS-3359 #12).
+  it("runs no script in a checkout that stopped being the project's", async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "precheck-")));
+    const [folder, stranger] = ["folder", "stranger"].map((name) => join(root, name));
+    try {
+      for (const path of [folder, stranger]) { mkdirSync(path); execFileSync("git", ["init", "-q", path]); }
+      symlinkSync(stranger, join(folder, "api"), "junction");
+      symlinkSync(folder, join(root, "worktree"), "junction");
+      // The way there leads through a link: to the main checkout, or to a plain folder in it. And a parent that is gone (CR OS-3359 round 3 #2, #4).
+      symlinkSync(root, join(root, "beside"), "junction");
+      mkdirSync(join(folder, "sub"));
+      execFileSync("git", ["-C", folder, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"]);
+      execFileSync("git", ["-C", folder, "worktree", "add", "-q", join(root, "linked")]);
+      const script = "touch ran";
+      const claims = [{ path: stranger, parentPath: folder }, { path: join(root, "gone"), parentPath: folder }, { path: join(root, "worktree"), parentPath: folder }, { path: join(folder, "api") },
+        { path: join(root, "beside/folder"), parentPath: folder }, { path: join(folder, "sub"), parentPath: folder }, { path: folder, parentPath: join(root, "gone") }, { path: join(root, "linked"), parentPath: folder }, { path: folder }];
+      const mutation = vi.fn().mockImplementation(async (_call, args: object) => "exitCode" in args || "error" in args ? null : { ...claims.shift(), script, env: {} });
+      const processor = createPrecheckProcessor({ mutation } as never, "session", undefined, [folder]);
+      const refused = ["stranger", "gone", "linked-worktree", "link", "linked-ancestor", "subfolder", "no-parent"];
+      processor.enqueue([...refused, "worktree", "folder"].map((_id) => ({ _id })));
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(18), { timeout: 10_000 });
+      expect(mutation.mock.calls.map(([, args]) => args).filter((_, index) => index % 2)).toEqual([
+        ...refused.map((opId) => ({ opId, sessionId: "session", error: "moved" })), ...["worktree", "folder"].map((opId) => ({ opId, sessionId: "session", exitCode: 0 })),
+      ]);
+      expect([existsSync(join(stranger, "ran")), existsSync(join(folder, "ran"))]).toEqual([false, true]);
+    } finally { rmSync(root, { recursive: true, force: true, maxRetries: 20 }); }
+  }, 15_000);
   it("claims once and reports only the exit code, never output", async () => {
     const mutation = vi.fn().mockResolvedValueOnce({
       path: process.cwd(), script: 'echo private; echo private >&2; test "$CONVOY_TASK_REF" = OS-1 || exit 2; exit 1', env: { CONVOY_TASK_REF: "OS-1" },

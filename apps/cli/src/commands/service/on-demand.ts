@@ -61,11 +61,13 @@ type Project = {
   state: "publishing" | "ready" | "unsupported" | "no_access"; profileId?: string; detection?: Detection;
   /** One call at a time. */
   busy?: boolean;
+  /** Its worker was ended during that call, whose answer may be from before. */
+  recheck?: boolean;
   /** Set before a publish is sent: Convoy may hold the project from then on, until a withdraw. */
   reached?: Target; withdrawAt: number;
   /** The published profile. */
   refreshes?: string;
-  /** Setups that ran for it: an answer to a call from before the last one is outdated. */
+  /** Setups that ran for it, and times it was gone: an answer to a call from before the last one is outdated. */
   setups: number;
   /** Since that publish the keys or the folder changed, so the usage limits Convoy knows may be another key's. */
   configChanged?: boolean;
@@ -87,6 +89,8 @@ export class OnDemandProjects {
   private owners?: Owner[];
   /** The projects of the last sync: one that left meanwhile is not published any more. */
   private wanted = new Set<string>();
+  /** `wanted`, and the ones that stay registered here though nothing may start them. */
+  private registered = new Set<string>();
   private stopWatch?: () => void;
   private stopping = new AbortController();
   /** Called when a project may have to start. */
@@ -108,8 +112,7 @@ export class OnDemandProjects {
   /** Its worker could not start or was ended: ask Convoy why now, not at the hourly check. */
   recheck(entry: ServiceProfile) {
     const project = this.projects.get(entry.identity);
-    // A publish on its way brings a newer answer.
-    if (project?.busy) return;
+    if (project?.busy) { project.recheck = true; return; }
     if (project?.state === "ready" && project.profileId) void this.repair(project, project.profileId);
     // Convoy has no such answer for one it doesn't let sleep, so publish it again.
     else if (project?.state === "unsupported") void this.publish(project);
@@ -119,7 +122,9 @@ export class OnDemandProjects {
   private async repair(project: Project, profileId: string) {
     const { entry, fingerprint, setups } = project;
     const answer = await this.call.repair(entry, this.instanceId, profileId).catch(() => null);
-    if (this.stopping.signal.aborted || this.projects.get(entry.identity) !== project || project.fingerprint !== fingerprint || project.setups !== setups) return;
+    // A blocked project may have been withdrawn and dropped meanwhile. One that was removed and added again is another.
+    const current = this.projects.get(entry.identity) ?? (this.registered.has(entry.identity) ? project : undefined);
+    if (this.stopping.signal.aborted || current !== project || project.fingerprint !== fingerprint || project.setups !== setups) return;
     if (answer === "no_access" || answer === "disconnected") this.refused(project, answer);
   }
 
@@ -167,8 +172,8 @@ export class OnDemandProjects {
 
   stop() { this.stopping.abort(); this.stopWatch?.(); }
 
-  /** The registrations that may run now, at each reconcile: publishes new ones and withdraws the ones that left. */
-  sync(entries: ServiceProfile[]) {
+  /** The registrations that may run now, at each reconcile: publishes new ones and withdraws the ones that left. `blocked` ones are neither. */
+  sync(entries: ServiceProfile[], blocked: ServiceProfile[] = []) {
     const accepted = this.owners = this.accepted(), now = Date.now();
     const wanted = this.wanted = new Set<string>();
     for (const entry of entries) {
@@ -190,8 +195,10 @@ export class OnDemandProjects {
         void this.repair(project, project.profileId!);
       }
     }
+    this.registered = new Set([...wanted, ...blocked.map(entry => entry.identity)]);
     for (const [identity, project] of this.projects) {
       const leaving = !wanted.has(identity);
+      if (!this.registered.has(identity)) project.setups++;
       if (project.busy || !leaving && project.state !== "unsupported") continue;
       // An enrollment that is gone or held elsewhere needs no call; coming back, it publishes again.
       if (project.reached && accepted.some(item => item.apiKey === project.reached!.apiKey)) { if (now >= project.withdrawAt) void this.withdraw(project, project.reached); }
@@ -208,13 +215,15 @@ export class OnDemandProjects {
   private async publish(project: Project) {
     const { entry, fingerprint } = project, { convexUrl: url, apiKey, projectId, profileKey } = entry.config;
     // A result for a registration that changed meanwhile is dropped; the next sync publishes the new one.
-    const outdated = () => this.stopping.signal.aborted || !this.wanted.has(entry.identity) || project.fingerprint !== fingerprint;
+    const gone = () => this.stopping.signal.aborted || !this.registered.has(entry.identity) || project.fingerprint !== fingerprint;
+    const outdated = () => gone() || !this.wanted.has(entry.identity);
     const { setups } = project;
     project.busy = true; project.stale = project.again = false;
     try {
       // A setup waits for its answer, so the last runtimes known have to do.
       const detection = await this.detect(entry) ?? (project.refreshes ? undefined : project.detection);
-      if (outdated()) return;
+      // A blocked project still asks why its worker was ended.
+      if (gone()) return;
       if (!detection && project.state === "ready") { Object.assign(project, { stale: true, retryAt: Date.now() + UNSUPPORTED_RETRY_MS }); return; }
       project.detection = detection?.availableClis.length ? detection : undefined;
       // Its worker says what is missing, as for any always-on project.
@@ -222,7 +231,7 @@ export class OnDemandProjects {
       project.reached = { url, apiKey, projectId, profileKey };
       const result = await this.call.publish(entry, this.instanceId, project.detection.availableClis,
         project.refreshes ? { profileId: project.refreshes, configChanged: project.configChanged === true } : undefined);
-      if (outdated()) return;
+      if (result.status === "disconnected" ? gone() : outdated()) return;
       project.failures = 0;
       if (result.status === "ok") {
         Object.assign(project, { state: "ready", profileId: result.profileId, configChanged: false, retryAt: 0, repairAt: Date.now() + HOUR_MS });
@@ -246,7 +255,7 @@ export class OnDemandProjects {
       // It keeps sleeping on what Convoy has; only the change waits.
       else if (project.failures === MAX_FAILURES) this.log(`Could not update ${project.entry.key} in Convoy; retrying every 10 minutes: ${reason}`);
     } finally {
-      project.busy = false;
+      this.done(project);
       if (!this.stopping.signal.aborted) this.onChange?.();
     }
   }
@@ -262,7 +271,14 @@ export class OnDemandProjects {
     if (project.state === "ready") Object.assign(project, { state: "publishing", profileId: undefined, retryAt: 0 });
     try { await this.call.withdraw(target, this.instanceId); project.reached = undefined; }
     catch { project.withdrawAt = Date.now() + RETRY_MS; }
-    project.busy = false;
+    this.done(project);
+  }
+
+  /** The project's call ended. */
+  private done(project: Project) {
+    const { recheck } = project;
+    project.busy = project.recheck = false;
+    if (recheck && !this.stopping.signal.aborted && this.registered.has(project.entry.identity)) this.recheck(project.entry);
   }
 
   /** A sleeping worker can't report a login change, so the service publishes its projects again (one watch for all). */

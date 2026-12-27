@@ -1,10 +1,11 @@
 import { api } from "../../convex/_generated/api.js";
 import type { ConvoyClient } from "../../lib/config/convex-client.js";
+import { isProjectCheckout } from "../../lib/git/index.js";
 import { createScriptRunner } from "./script-runner.js";
 
-type Claim = { path: string; script: string; checkTimeoutSeconds?: number; env: Record<string, string> };
+type Claim = { path: string; parentPath?: string; script: string; checkTimeoutSeconds?: number; env: Record<string, string> };
 
-export function createPrecheckProcessor(client: ConvoyClient, sessionId: string, canRun: () => boolean = () => true) {
+export function createPrecheckProcessor(client: ConvoyClient, sessionId: string, canRun: () => boolean = () => true, folders: readonly string[] = []) {
   const queued = new Set<string>();
   let running: Promise<void> | undefined;
   let draining = false;
@@ -37,8 +38,10 @@ export function createPrecheckProcessor(client: ConvoyClient, sessionId: string,
       try {
         const claim: Claim | null = await client.mutation(api.cli.prechecks.claim, args);
         if (!claim) continue;
-        // The folder may have gone away while the claim was on its way.
-        const result = stopped || !canRun() ? { error: "stopped" } : await execute(opId, claim);
+        // The folder may have gone away while the claim was on its way, and a checkout in or beside it may be someone else's now.
+        // One that can't be read is not run either.
+        const ours = await isProjectCheckout(folders, claim.path, claim.parentPath).catch(() => false);
+        const result = stopped || !canRun() ? { error: "stopped" } : ours ? await execute(opId, claim) : { error: "moved" };
         await client.mutation(api.cli.prechecks.complete, { ...args, ...result });
       } catch {
         console.error("[Precheck] Could not claim or report the check. See run history for its status.");

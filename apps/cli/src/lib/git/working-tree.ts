@@ -1,5 +1,5 @@
-import { readFile, realpath, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { lstat, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
+import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { runGit } from "./exec.js";
 import {
   CAPTURE_TIMEOUT_MS,
@@ -91,38 +91,79 @@ export async function diffWorkingTree(cwd: string, base?: string): Promise<FileD
   return { patch: capped.text, truncated: capped.truncated || patch.truncated === true };
 }
 
+// A file name is no pattern: `:README.md` would otherwise name README.md.
+const literalGit = (cwd: string, ...args: string[]) => runGit(cwd, ["--literal-pathspecs", ...args], { timeoutMs: CAPTURE_TIMEOUT_MS });
+
+interface Revert { filePath: string; rel: string; inHead: boolean; submodule: boolean }
+
+/** Reads only: whether HEAD has each file, once it is sure that Git can say so. */
+async function planReverts(cwd: string, filePaths: readonly string[]): Promise<Revert[]> {
+  const files = filePaths.map((filePath) => ({ filePath, rel: insidePath(cwd, filePath, "revert").split(sep).join("/") }));
+  // Throws outside a repository, where every file would look new and be deleted. So would they inside a larger one.
+  if ((await literalGit(cwd, "rev-parse", "--show-prefix")).stdout.trim()) {
+    throw new Error("Refusing to revert: this folder is part of a larger repository, not a checkout of its own");
+  }
+  const head = await runGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"], { allowNonZeroExit: true });
+  // Without a HEAD this must be a branch before its first commit; for a broken one Git throws here.
+  if (head.exitCode !== 0) await literalGit(cwd, "symbolic-ref", "--quiet", "HEAD");
+  const reverts: Revert[] = [];
+  for (const file of files) {
+    const type = head.exitCode === 0 ? /^\d+ (\w+)/.exec((await literalGit(cwd, "ls-tree", "HEAD", "--", file.rel)).stdout)?.[1] : undefined;
+    reverts.push({ ...file, inHead: type === "blob" || type === "commit", submodule: type === "commit" });
+  }
+  return reverts;
+}
+
+/** Whether `path` is a real folder with anything but empty folders in it. */
+async function holdsFiles(path: string): Promise<boolean> {
+  if (!(await lstat(path).catch(() => null))?.isDirectory()) return false;
+  return (await readdir(path, { recursive: true, withFileTypes: true })).some((entry) => !entry.isDirectory());
+}
+
+/** Git would clear whatever is in the file's place, so anything there that isn't this file stops it first. */
+async function applyRevert(cwd: string, { filePath, rel, inHead, submodule }: Revert): Promise<void> {
+  const refuse = (why: string) => new Error(`Refusing to revert ${filePath}: ${why}`);
+  const parents: string[] = [];
+  for (let parent = posix.dirname(rel); parent !== "."; parent = posix.dirname(parent)) parents.unshift(parent);
+  for (const parent of parents) {
+    const entry = await lstat(join(cwd, parent)).catch(() => null);
+    if (entry?.isSymbolicLink()) throw refuse(`its path goes through a link, ${parent}`);
+    if (entry && !entry.isDirectory()) throw refuse(`${parent} is no folder any more`);
+  }
+  // A submodule is a folder that HEAD has as one entry; Git resets only that.
+  if (!submodule && await holdsFiles(join(cwd, rel))) throw refuse("it is a folder now");
+  if (inHead) {
+    const added = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=A", "-z", "HEAD", "--", rel, ...parents)).stdout.split("\0");
+    const conflict = added.find((name) => name.startsWith(`${rel}/`) || parents.includes(name));
+    if (conflict) throw refuse(`${conflict} is staged in its place`);
+    await literalGit(cwd, "restore", "--source", "HEAD", "--worktree", "--staged", "--", rel);
+    return;
+  }
+  // First a staged index entry for the new file, if any: when Git can't drop it, the file stays too. Only this entry, not a folder's.
+  await literalGit(cwd, "update-index", "--force-remove", "--", rel);
+  await rm(join(cwd, rel), { force: true });
+}
+
 /**
  * Discard one file's uncommitted changes (OS-2043): a file in HEAD is restored
  * from it, worktree and index; an untracked one is deleted. Not undoable.
  */
 export async function revertWorkingFile(cwd: string, filePath: string): Promise<void> {
-  const rel = insidePath(cwd, filePath, "revert");
-  // Throws outside a repository, where every file would look new and be deleted.
-  await runGit(cwd, ["rev-parse", "--git-dir"]);
-  const inHead = await runGit(cwd, ["cat-file", "-e", `HEAD:${rel}`], { allowNonZeroExit: true });
-  if (inHead.exitCode === 0) {
-    await runGit(cwd, ["restore", "--source", "HEAD", "--worktree", "--staged", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS });
-    return;
-  }
-  await rm(join(cwd, rel), { force: true });
-  // Drop a staged index entry for the new file, if any.
-  await runGit(cwd, ["reset", "--quiet", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS, allowNonZeroExit: true });
+  for (const revert of await planReverts(cwd, [filePath])) await applyRevert(cwd, revert);
 }
 
 /**
- * Discard the uncommitted changes of exactly `filePaths` (OS-2234). Every path
- * is checked before any is touched; then each goes through `revertWorkingFile`.
+ * Discard the uncommitted changes of exactly `filePaths` (OS-2234). Every path is checked before any is touched. New
+ * files go first: one may be where a deleted file was, or its folder.
  */
 export async function revertWorkingTree(cwd: string, filePaths: readonly string[]): Promise<void> {
-  for (const filePath of filePaths) {
-    insidePath(cwd, filePath, "revert");
-  }
-  for (const filePath of filePaths) {
+  const reverts = await planReverts(cwd, filePaths);
+  for (const revert of [...reverts.filter((item) => !item.inHead), ...reverts.filter((item) => item.inHead)]) {
     try {
-      await revertWorkingFile(cwd, filePath);
+      await applyRevert(cwd, revert);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Stopped at ${filePath}: ${message}`);
+      throw new Error(`Stopped at ${revert.filePath}: ${message}`);
     }
   }
 }

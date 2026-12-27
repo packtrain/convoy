@@ -888,7 +888,14 @@ project's. One that became a link is reported again, and never run in.
 - A new operation on a worktree beside the old folder runs only while that folder
   shares its Git repository with the project's. Otherwise nothing there is read or
   changed, since after Recreate another checkout may be at that path.
-- A precheck whose path changed fails, as before.
+- An operation or precheck on a repository in the project's folder runs only
+  while that repository is a real folder there, not a link (`isProjectCheckout`).
+  A thread doesn't add a worktree to one that became a link.
+- A precheck whose path changed fails, as before. One on a worktree gets its
+  repository's path with the claim, and the worker compares the two right before
+  Bash. On a mismatch the check fails with "The checkout no longer belongs to the
+  project's repository". A worker whose worktree scan failed still takes work,
+  because each kind of work checks its own checkout.
 - A thread on a repository or worktree that the new folder lacks runs in the
   project's folder, with the [vanished repo](cli-multi-repo-projects.md#vanished-repo)
   notice.

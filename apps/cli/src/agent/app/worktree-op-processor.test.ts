@@ -1,5 +1,5 @@
 import { getFunctionName } from "convex/server";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -258,7 +258,20 @@ describe("worktree op processor", () => {
         expect(await readFile(join(linked, "a.txt"), "utf8")).toBe("edited\n");
         expect(await result(op("revertWorkingFile", { ...revert, parentPath: repo }))).not.toHaveProperty("error");
         expect(await readFile(join(linked, "a.txt"), "utf8")).toBe("a\n");
+        // A repository in the project's folder that became a link is not the project's either (CR OS-3359 #13).
+        const folder = await realpath(await mkdtemp(join(tmpdir(), "folder-")));
+        await symlink(linked, join(folder, "api"), "junction");
+        await writeFile(join(linked, "a.txt"), "edited\n");
+        for (const pending of [op("revertWorkingFile", { path: join(folder, "api"), filePath: "a.txt" }), op("revertWorkingFile", { path: repo, parentPath: join(folder, "api"), filePath: "a.txt" })]) {
+          const refused = vi.fn().mockResolvedValue(null);
+          createWorktreeOpProcessor({ mutation: refused } as never, "session_1", "profile_1", [folder]).enqueue([pending]);
+          await vi.waitFor(() => expect(refused).toHaveBeenCalledTimes(1), GIT_WAIT);
+          expect(refused.mock.calls[0][1].error).toMatch(/doesn't belong/);
+        }
+        expect(await readFile(join(linked, "a.txt"), "utf8")).toBe("edited\n");
+        await runGit(linked, ["checkout", "-q", "--", "a.txt"]);
         await rm(elsewhere, { recursive: true, force: true, maxRetries: 20 });
+        await rm(folder, { recursive: true, force: true, maxRetries: 20 });
 
         const mutation = vi.fn().mockResolvedValue(null);
         createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1").enqueue([op("remove", { path: linked, parentPath: repo })]);

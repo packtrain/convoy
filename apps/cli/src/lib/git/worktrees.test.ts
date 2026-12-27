@@ -194,6 +194,14 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     expect(await createWorktree({ parentPath: repo, branch: "feat/x" })).toEqual({ path: created.path, reused: true });
   });
 
+  // Closest is the one above; here someone moved the worktree, and Git still lists its old place (CR OS-3359 round 3 #3).
+  it("reuses no other folder in a moved worktree's place", async () => {
+    const { path } = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    await rename(path, `${path}-moved`);
+    await runGit(root, ["init", path]);
+    await expect(createWorktree({ parentPath: repo, branch: "feat/x" })).rejects.toThrow("no worktree of this repository any more");
+  });
+
   it("fetches origin's branch when baseRef already names it as origin/<branch>", async () => {
     await runGit(root, ["init", "--bare", "-b", "main", join(root, "origin.git")]);
     await runGit(repo, ["remote", "add", "origin", join(root, "origin.git")]);

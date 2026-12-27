@@ -1,10 +1,10 @@
 import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { canonicalPath } from "../paths.js";
 import { GitCommandError, runGit } from "./exec.js";
 import { CAPTURE_TIMEOUT_MS, IDENT_ARGS } from "./checkpoint.js";
-import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
+import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isRealChild, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
 import { toRepoKey } from "../../commands/worktree-setups/normalize.js";
 
 export interface ExecutionWorktree {
@@ -30,6 +30,29 @@ export async function shareRepository(a: string, b: string): Promise<boolean> {
     return common.exitCode === 0 ? realpath(nativeGitPath(common.stdout)) : undefined;
   }));
   return first !== undefined && first === second;
+}
+
+/**
+ * Whether a checkout Convoy listed is still the project's: a repository in one of its `folders` is a real folder there,
+ * and a worktree shares its parent's repository. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+ */
+export async function isProjectCheckout(folders: readonly string[], path: string, parentPath?: string): Promise<boolean> {
+  const repo = parentPath ?? path;
+  const folder = folders.includes(repo) ? undefined : folders.find((item) => !relative(item, repo).startsWith("..") && !isAbsolute(relative(item, repo)));
+  if (folder !== undefined && !(await isRealChild(folder, repo))) return false;
+  if (parentPath === undefined) return true;
+  return isWorktreeOf(path, parentPath);
+}
+
+/** A link in the worktree's place, or on the way there, leads to another checkout: maybe the parent itself. */
+async function isWorktreeOf(path: string, parentPath: string): Promise<boolean> {
+  const isLink = await lstat(path).then((entry) => entry.isSymbolicLink(), () => true);
+  if (isLink || !(await shareRepository(path, parentPath))) return false;
+  const [root, parentRoot] = await Promise.all([path, parentPath].map(async (folder) => {
+    const top = await runGit(folder, ["rev-parse", "--show-toplevel"], { allowNonZeroExit: true });
+    return top.exitCode === 0 ? realpath(nativeGitPath(top.stdout)) : undefined;
+  }));
+  return root === await realpath(path) && root !== parentRoot;
 }
 
 async function repositoryIdentity(path: string): Promise<string> {
@@ -215,6 +238,10 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
   const existing = registered.filter((_, index) => present[index]);
   const match = existing.find((wt) => !wt.isMain && wt.branch === branch);
   if (match) {
+    // Moved by hand, Git still lists its old place, which may be anyone's by now.
+    if (!(await isWorktreeOf(match.path, parentPath))) {
+      throw new GitCommandError(`The folder of branch ${branch} is no worktree of this repository any more: ${match.path}`, ["worktree", "add"], null, "");
+    }
     return { path: match.path, reused: true };
   }
 

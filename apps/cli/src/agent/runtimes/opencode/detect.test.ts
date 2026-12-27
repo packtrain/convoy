@@ -1,3 +1,6 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { isOpencodeVersionSupported } from "./server.js";
 import {
@@ -29,6 +32,32 @@ describe("loadAdvertisedModels", () => {
     const getServer = vi.fn();
     await expect(loadAdvertisedModels({ getServer, auth: { mode: "disabled" } })).resolves.toEqual([]);
     expect(getServer).not.toHaveBeenCalled();
+  });
+
+  // The disabled case above starts no server. This one runs the real one against a stand-in `opencode`, which records its config.
+  it.skipIf(process.platform === "win32")("asks a server of its own without the Convoy plugin, which would wait for an npm install (OS-3359)", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "opencode-detect-"));
+    const executable = join(directory, "opencode.mjs"), seen = join(directory, "config");
+    writeFileSync(executable, `#!${process.execPath}
+import { createServer } from "node:http";
+import { writeFileSync } from "node:fs";
+writeFileSync(${JSON.stringify(seen)}, process.env.OPENCODE_CONFIG_CONTENT ?? "");
+const port = Number(process.argv.find(arg => arg.startsWith("--port=")).slice(7));
+createServer((request, response) => {
+  if (!request.headers.authorization) return response.writeHead(401).end();
+  response.setHeader("content-type", "application/json");
+  response.end(JSON.stringify({ all: [{ id: "p", name: "P", models: { m: { id: "m", name: "M" } } }], connected: ["p"], default: {} }));
+}).listen(port, "127.0.0.1", () => console.log("opencode server listening on http://127.0.0.1:" + port));
+`, { mode: 0o755 });
+    vi.stubEnv("CONVOY_OPENCODE_EXECUTABLE", executable);
+    vi.stubEnv("OPENCODE_CONFIG_CONTENT", '{"plugin":["mine"]}');
+    try {
+      await expect(loadAdvertisedModels()).resolves.toEqual([{ slug: "p/m", name: "M" }]);
+      expect(readFileSync(seen, "utf8")).toBe('{"plugin":["mine"]}');
+    } finally {
+      vi.unstubAllEnvs();
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 });
 

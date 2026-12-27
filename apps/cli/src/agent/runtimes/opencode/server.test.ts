@@ -10,6 +10,12 @@ import {
 } from "./server.js";
 import type { OpencodeAuth } from "../../../lib/config/credentials/validators.js";
 
+// The fake child's process number may be a real group's: signal the fake only.
+vi.mock("../../sdk/runtime/process-group.js", async (original) => ({
+  ...await original<typeof import("../../sdk/runtime/process-group.js")>(),
+  signalProcessTree: async (child: ChildProcess, signal: NodeJS.Signals) => { child.kill(signal); },
+}));
+
 class FakeChild extends EventEmitter {
   stdout = new PassThrough();
   stderr = new PassThrough();
@@ -125,6 +131,58 @@ describe("createOpencodeServerManager", () => {
     await expect(manager.getServer()).resolves.toEqual(server("http://127.0.0.1:45000"));
     expect(spawnImpl).toHaveBeenCalledTimes(1);
     expect(await manager.getServer()).toBe(await first);
+  });
+
+  // Closest is "starts the server lazily" above; here shutdown comes before the server answers (CR OS-3359 #9, #10).
+  it("stops a server that is still starting, and leaves no exit listener behind", async () => {
+    const listeners = process.listenerCount("exit");
+    const { manager, children, probe } = createManager({ readyTimeoutMs: 5000 });
+    const starting = expect(manager.getServer()).rejects.toThrow("exited before becoming ready");
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    await manager.shutdown();
+    expect(children[0].signalCode).toBe("SIGKILL");
+    await starting;
+    const early = expect(manager.getServer()).rejects.toThrow("stopped while it started");
+    await manager.shutdown();
+    await early;
+    expect(children).toHaveLength(1);
+    // Ready, but its health probe answers only after the shutdown (CR OS-3359 round 2 #7).
+    let answer!: (status: number) => void;
+    probe.mockReturnValueOnce(new Promise<number>((resolve) => { answer = resolve; }));
+    const probed = expect(manager.getServer()).rejects.toThrow("stopped while it started");
+    await vi.waitFor(() => expect(children).toHaveLength(2));
+    children[1].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await vi.waitFor(() => expect(probe).toHaveBeenCalled());
+    const stopped = manager.shutdown();
+    answer(401);
+    await probed; await stopped;
+    // It ends by itself during the probe, or only a while after the kill (CR OS-3359 round 3 #7).
+    for (const own of [true, false]) {
+      const calls = probe.mock.calls.length, count = children.length;
+      probe.mockReturnValueOnce(new Promise<number>((resolve) => { answer = resolve; }));
+      const failed = expect(manager.getServer()).rejects.toThrow(own ? "exited while it started" : "stopped while it started");
+      await vi.waitFor(() => expect(children).toHaveLength(count + 1));
+      const child = children[count];
+      child.stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(calls + 1));
+      if (own) child.exitAs(1, null);
+      else child.kill = () => true;
+      let ended = false;
+      const stopping = own ? undefined : manager.shutdown().then(() => { ended = true; });
+      answer(401);
+      await failed;
+      if (own) continue;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(ended).toBe(false);
+      child.exitAs(null, "SIGKILL");
+      await stopping;
+    }
+    const last = children.length, started = manager.getServer();
+    await vi.waitFor(() => expect(children).toHaveLength(last + 1));
+    children[last].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await started;
+    await manager.shutdown();
+    expect(process.listenerCount("exit")).toBe(listeners);
   });
 
   it("shares one start across concurrent callers", async () => {
