@@ -41,6 +41,7 @@ to them.
   marks; a failed download shows a toast. Thread images open here instead of
   the lightbox, so this is the reader's only way to save one. Clicking or tapping the black backdrop
   around the image, toolbar, or file name does the same.
+  Android Back and browser Back follow the same rules as the X, even after switching images. Back at the discard prompt returns to editing.
   Save stays dimmed until the marks differ from the last save. Closing with
   unsaved marks asks "Discard changes?" first: Keep editing or Discard.
 - Opening an image or switching images puts keyboard focus on the viewer.

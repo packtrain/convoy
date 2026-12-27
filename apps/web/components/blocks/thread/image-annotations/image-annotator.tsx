@@ -1,5 +1,7 @@
 "use client";
 
+import { useLightboxBack } from "@/hooks/uploads/use-lightbox-back";
+
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { ArrowUpRight, ChevronLeft, ChevronRight, Download, MapPin, Minus, MousePointer2, PenLine, Square, Trash2, Undo2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -117,6 +119,7 @@ export function ImageAnnotator({
   onClose: () => void;
 }) {
   const size = useImageSize(src);
+  useLightboxBack(!size || size === "error", onClose);
   return (
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogPortal>
@@ -199,6 +202,7 @@ function AnnotatorContent({
   const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
   const [confirmClose, setConfirmClose] = useState(false);
   const requestClose = () => (unsaved ? setConfirmClose(true) : onClose());
+  useLightboxBack(true, () => confirmClose ? setConfirmClose(false) : requestClose(), unsaved);
   const onBackdropClick = backdropClick(requestClose);
   // Shown in view mode too, so an annotated image always shows what will be sent.
   const showFrames = tall && !whole && shapes.length > 0;
