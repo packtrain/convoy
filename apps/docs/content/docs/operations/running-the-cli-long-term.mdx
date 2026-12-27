@@ -76,9 +76,8 @@ extrapolation.
 ## Fallback: process supervisors
 
 If you need the CLI running on a bare-metal machine, any standard
-process supervisor will work. These examples assume the CLI has been
-installed as `convoy` (see [CLI install](/docs/cli#install) for the
-distribution-status caveat until `@useconvoy/cli` ships).
+process supervisor will work. These examples assume the CLI is
+[installed](/docs/cli#install) as `convoy`.
 
 ### systemd (Linux)
 
@@ -201,17 +200,14 @@ docker run -d --name convoy-connect \
   selector within a few heartbeat intervals rather than lingering as
   "online but not processing".
 
-## Known open questions
+## Limitations
 
-- **Which orchestration pattern will become canonical.** Dev container
-  is the most tested path; nothing above it has been through production
-  use at scale.
-- **Multiple workers per profile.** A profile has one active session at
-  a time (enforced server-side). Today the horizontal-scaling path is
-  multiple profiles, each on its own host. See
-  [`Scaling and limits`](/docs/operations/scaling-and-limits).
-- **Credential rotation without downtime.** Rotating the API key in the
-  profile TOML currently requires restarting the service.
-
-If you deploy one of the fallback patterns above, notes on what worked
-and what didn't are valuable — open an issue or start a thread.
+- **One connection per profile.** A second `convoy connect` for the same
+  profile asks before it takes over. Without a terminal to ask in, it stops
+  unless you pass `--force`, which disconnects the first one. To run more
+  workers, use more profiles. See
+  [Scaling and limits](/docs/operations/scaling-and-limits).
+- **A new API key needs a restart.** `convoy connect` reads the key from the
+  profile once, when it starts. Create the new key, save it in the profile,
+  restart the service, then revoke the old key. If you revoke the old key
+  first, the connection stops.

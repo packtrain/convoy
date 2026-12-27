@@ -212,9 +212,8 @@ tests and fake workers alone do not establish this acceptance.
 
 ### Manual acceptance on a Linux VM
 
-Moved from the public docs (OS-3375). The boundary checklist is in
-[`templates/project-isolation/README.md`](../../templates/project-isolation/README.md#acceptance-procedure).
-To test an unpublished build, run `pnpm --filter @useconvoy/cli build` and
+Moved from the public docs and the template README (OS-3375). To test an
+unpublished build, run `pnpm --filter @useconvoy/cli build` and
 `npm pack --ignore-scripts` in `apps/cli`, copy the archive to the VM, and
 install it with `sudo npm install --prefix /opt/convoy <archive>`.
 
@@ -234,6 +233,28 @@ organization and a duplicate alias. Each must fail without adding a project.
 A failed HTTPS clone after successful creation must print the ID for recovery.
 These checks require a real Linux environment and runtime credentials; unit
 tests do not certify the runtime isolation matrix.
+
+**Boundary checklist.** Use a disposable environment with two test projects and non-sensitive credentials.
+The launcher runs only the runtimes Convoy has tested in the boundary, `codex`,
+`claude-code`, `cursor`, `opencode` and `antigravity`, and only from root-owned binaries. `install.py` prints its sandbox
+check and the detected runtimes. Both Codex transports need testing.
+
+1. Register A and B and enter their shells. Record `id`, `/proc/self/status`,
+   workspace ownership and HOME. Check distinct UIDs, empty supplementary groups,
+   zero capabilities and `NoNewPrivs: 1`.
+2. In A, write a marker, use symlinks toward B and the control HOME, and verify
+   reads/writes fail. Verify B's processes and control sockets are absent. Test
+   hard-linked input is rejected during reuse and a second A shell/connection
+   cannot acquire the lease.
+3. Install one runtime in the disposable setup. Run real agents in A/B,
+   including shell commands, file edits, helpers, worktrees and a resumed thread.
+   Verify legitimate work succeeds and cross-project access still fails.
+4. Cancel a run, close the terminal, kill the control process and kill the launcher
+   in separate runs. From the host, verify no project descendants remain.
+5. Add C without rebuilding. Stop/remove B, verify its files remain and re-add it
+   with the same UID. Recreate the container preserving volumes and repeat.
+6. Repeat on a configured Linux VM and record runtime/tool versions, mount type,
+   kernel, namespace restrictions and any exposed local network endpoints.
 
 **Tested on 2026-12-27**, on a Debian 12 VM with Claude Code: install, enrolling,
 real runs, isolation, the memory cap, a reboot, git push and pull requests.

@@ -1,9 +1,15 @@
 # Convoy project environment
 
-This template is for the OS-1958 implementation. Runtime and Docker/VM acceptance
-are still pending. Projects run Codex, Claude Code, Cursor, OpenCode or Antigravity when a root-owned binary is
-installed; the launcher checks at each start. Do not use it for sensitive projects
-until the acceptance procedure passes.
+This folder sets up a dev container that runs several Convoy projects, each with
+its own Linux account, home folder and sandbox, so that one project's agent can't
+read another project's files. The same launcher runs on a Linux VM without Docker.
+
+Projects can run Codex, Claude Code, Cursor, OpenCode or Antigravity. The launcher
+checks which of them are installed, with root-owned binaries, each time it starts.
+
+We ran the full test of this setup on a Debian 12 machine with Claude Code, not
+in Docker. If you use the container, [check that projects are
+separate](#check-that-projects-are-separate) before you rely on it.
 
 ## Install
 
@@ -118,32 +124,35 @@ the VM. Projects have separate authentication
 files, but signing them into the same provider account does not create separately
 scoped provider credentials.
 
-## Acceptance procedure
+## Check that projects are separate
 
-Use a disposable environment with two test projects and non-sensitive credentials.
-The launcher runs only the runtimes Convoy has tested in the boundary, `codex`,
-`claude-code`, `cursor`, `opencode` and `antigravity`, and only from root-owned binaries. `install.py` prints its sandbox
-check and the detected runtimes. Both Codex transports need testing.
+Do this before you put sensitive work in the environment, and again after you
+rebuild it. Register projects A and B, leave them disconnected, and create a file
+in A:
 
-1. Register A and B and enter their shells. Record `id`, `/proc/self/status`,
-   workspace ownership and HOME. Check distinct UIDs, empty supplementary groups,
-   zero capabilities and `NoNewPrivs: 1`.
-2. In A, write a marker, use symlinks toward B and the control HOME, and verify
-   reads/writes fail. Verify B's processes and control sockets are absent. Test
-   hard-linked input is rejected during reuse and a second A shell/connection
-   cannot acquire the lease.
-3. Install one runtime in the disposable setup. Run real agents in A/B,
-   including shell commands, file edits, helpers, worktrees and a resumed thread.
-   Verify legitimate work succeeds and cross-project access still fails.
-4. Cancel a run, close the terminal, kill the control process and kill the launcher
-   in separate runs. From the host, verify no project descendants remain.
-5. Add C without rebuilding. Stop/remove B, verify its files remain and re-add it
-   with the same UID. Recreate the container preserving volumes and repeat.
-6. Repeat on a configured Linux VM and record runtime/tool versions, mount type,
-   kernel, namespace restrictions and any exposed local network endpoints.
+```sh
+convoy project shell a
+id
+echo "private to A" > probe.txt
+exit
+```
 
-Current evidence is limited to automated policy and command tests. No runtime,
-bind-mount or direct VM combination is certified by this change yet.
+Try to read it from B:
+
+```sh
+convoy project shell b
+id
+cat /workspace/a/probe.txt
+exit
+```
+
+On a VM, use your workspace folder instead of `/workspace`. The two `id` results
+must show different UIDs, and B must fail to read the file. `No such file or
+directory` is the expected error. Repeat it in the other direction, then through
+real threads: ask B's agent to read A's file. This is a quick check, not proof that
+nothing can cross between projects. It doesn't cover the network they share.
+
+## Repair the config file
 
 Malformed TOML stops config operations. Repair the file before retrying. CLI
 mutations use `config.toml.lock`; after a crashed writer, verify no writer remains
@@ -199,7 +208,7 @@ Explicit stop drains all workers and retains data. CLI 0.68.0 applies new
 registrations without restarting siblings. Remove a live project with
 `convoy project remove c --yes --interrupt`. For runtime login, run
 `convoy project login c --runtime codex`; it pauses C, runs the login and reloads C. See the [persistent service guide](https://docs.convoy.build/docs/cli/project-service)
-for A/B verification, retained logs and failure recovery.
+for retained logs and failure recovery.
 
 ## Managed Codex API keys
 
@@ -207,8 +216,7 @@ CLI 0.71.1 adds control-account key storage and project assignments. This image
 includes the credential-capable launcher and Codex 0.156.1. Existing VM installs
 must refresh the privileged launcher after installing the new CLI. Preserve
 control/project-state volumes when rebuilding. See the
-[provider-key guide](https://docs.convoy.build/docs/cli/provider-keys) for commands
-and the VM/devcontainer acceptance sequence. Manual project shells keep native auth.
+[provider-key guide](https://docs.convoy.build/docs/cli/provider-keys) for commands. Manual project shells keep native auth.
 
 
 ### Create a project from the CLI
@@ -223,7 +231,7 @@ for project, service and attachment commands. It builds this
 bundled template through Docker with labeled Linux volumes, a custom seccomp
 policy for nested bubblewrap, and a host-only root lifecycle helper. See
 [Managed local environments](https://docs.convoy.build/docs/cli/managed-environments)
-for setup, runtime login, updates, recovery and acceptance commands.
+for setup, runtime login, updates and recovery.
 The manual Dev Containers workflow above remains available.
 
 ## Upgrading to CLI 0.266.0
