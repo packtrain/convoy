@@ -245,6 +245,18 @@ async function describeRepo(folder: string, repo: string): Promise<DiscoveredRep
 }
 
 /** A `.git` directory is a repo; a `.git` file is a linked worktree or submodule. Other stat errors throw. */
+/** Whether the folder itself has a `.git`. */
+export async function isRepositoryRoot(folder: string): Promise<boolean> {
+  return (await gitEntryKind(folder)) !== null;
+}
+
+/** Whether `child` is a real folder at its place in `folder`: no link leads out of it. */
+export async function isRealChild(folder: string, child: string): Promise<boolean> {
+  try {
+    return (await realpath(child)) === join(await realpath(folder), relative(folder, child));
+  } catch { return false; }
+}
+
 async function gitEntryKind(folder: string): Promise<"directory" | "file" | null> {
   try {
     return (await stat(join(folder, ".git"))).isDirectory() ? "directory" : "file";

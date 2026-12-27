@@ -12,6 +12,7 @@ import {
   diffWorkingTree,
   findBranchFork,
   getDefaultBranch,
+  isRepositoryRoot,
   listBranchRefs,
   listCommits,
   listWorktrees,
@@ -26,6 +27,7 @@ import {
   revertWorkingFile,
   revertWorkingTree,
   searchWorkspaceFiles,
+  shareRepository,
   listRepositoryPaths,
   repoRelativePath,
   type BranchRef,
@@ -46,14 +48,17 @@ export interface WorktreeOpRef {
   onOrigin?: true;
 }
 
+/** `isFolder`: the caller knows these are the project's own folders, so one without a `.git` is no repository, and has no worktrees. */
+export type ScanOptions = { isFolder?: boolean };
+
 export interface WorktreeOpProcessor {
   /** Fulfill newly observed pending ops (deduped per op id). */
   enqueue(ops: PendingWorktreeOp[]): void;
   /** Take no new op and wait for the running ones. */
   drain(): Promise<void>;
   /** Scan the given repo paths and sync their worktrees to the profile; false when a path failed to scan. */
-  scanAndSync(parentPaths: string[]): Promise<boolean>;
-  /** A configured folder's repos by relative path ([] for a single-repo folder); syncs them in the background, or first with `published`. Throws when the folder can't be scanned. */
+  scanAndSync(parentPaths: string[], options?: ScanOptions): Promise<boolean>;
+  /** A configured folder's repos by relative path ([] for a single-repo folder); syncs them in the background, or first with `published`, which throws when that fails. Throws when the folder can't be scanned. */
   syncRepos(folder: string, options?: { published?: boolean }): Promise<string[]>;
 }
 
@@ -96,12 +101,13 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
   const inFlightOps = new Map<string, Promise<void>>();
   let draining = false;
 
-  async function scanAndSync(parentPaths: string[]): Promise<boolean> {
+  async function scanAndSync(parentPaths: string[], options?: ScanOptions): Promise<boolean> {
     const scans = await Promise.all(
       parentPaths.map(async (parentPath) => {
         try {
           return { parentPath, worktrees: await listWorktrees(parentPath) };
         } catch {
+          if (options?.isFolder && !(await isRepositoryRoot(parentPath).catch(() => true))) return { parentPath, worktrees: [] };
           // Not a git repo, or a transient git failure — exclude the path
           // from the scan entirely so its synced entries are never pruned
           // on bad data.
@@ -172,10 +178,10 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
   async function syncRepos(folder: string, options?: { published?: boolean }): Promise<string[]> {
     const found = await listRepositoryPaths(folder);
     const paths = found.length === 1 && found[0] === folder ? [] : found;
-    const next = (publishes.get(folder) ?? Promise.resolve()).then(() => publishRepos(folder, paths)).catch((error: unknown) => {
+    const next = (publishes.get(folder) ?? Promise.resolve()).then(() => publishRepos(folder, paths));
+    publishes.set(folder, next.catch((error: unknown) => {
       console.error(chalk.yellow(`[Repos] Sync failed for ${folder}: ${error instanceof Error ? error.message : String(error)}`));
-    });
-    publishes.set(folder, next);
+    }));
     if (options?.published) await next;
     return paths.map((path) => repoRelativePath(folder, path));
   }
@@ -319,7 +325,10 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
 
   async function handleOp(op: PendingWorktreeOp): Promise<void> {
     try {
-      if (op.kind === "rescan") {
+      // A worktree beside a project folder that moved or was replaced may be anyone's checkout by now. `git worktree remove` checks for itself.
+      if (op.parentPath && op.kind !== "remove" && !(await shareRepository(op.path, op.parentPath))) {
+        await completeOp(op._id, { error: "This worktree doesn't belong to the project's repository any more, so nothing was read or changed." });
+      } else if (op.kind === "rescan") {
         await handleRescan(op);
       } else if (op.kind === "readFile") {
         await handleReadFile(op);

@@ -289,10 +289,18 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     await desktopRequest({ op: "connect", enrollment }, home);
     expect(mutation.mock.calls.map(call => call[1])).toEqual([{ apiKey: "secret" }, { apiKey: "secret" }]);
     const folder = desktopFolder("Sales", undefined, home);
-    const request = { op: "connect", enrollment, project: { id: "sales", folder } };
+    const { identity } = await desktopRequest({ op: "folder", name: "Sales" }, home) as { identity: string };
+    const request = { op: "connect", enrollment, project: { id: "sales", folder, identity } };
     const result = await desktopRequest(request, home);
     expect(result).toMatchObject({ profileKey: expect.stringMatching(/^desktop-/) });
-    expect(add).toHaveBeenCalledWith(folder, expect.objectContaining({ ...result, project: "sales", mode: "shared" }), expect.anything());
+    expect(add).toHaveBeenCalledWith(folder, expect.objectContaining({ ...result, project: "sales", mode: "shared", folderId: identity }), expect.anything());
+    // Choosing a project again reconnects one that was disconnected (OS-3358), but not when its registration was refused.
+    const asked = mutation.mock.calls.length;
+    add.mockRejectedValueOnce(new Error("already belongs"));
+    await expect(desktopRequest(request, home)).rejects.toThrow(/already belongs/);
+    expect(mutation.mock.calls.slice(asked).map(call => call[1]).filter(args => "projectId" in args)).toEqual([]);
+    await desktopRequest(request, home);
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "sales", ...result });
     expect(urls(home)).toEqual([URL_A, URL_B, enrollment.url]);
     availability = profile => ({ profile, status: "online" });
     await expect(desktopRequest(request, home)).resolves.toEqual(result);
@@ -301,4 +309,28 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     add.mockRestore();
     serviceRequest.mockReset();
   }
+});
+
+// Closest is the one above: these ops need no enrollment from Desktop, only the project's key (OS-3358).
+it("passes a folder repair or a disconnect on with what the user confirmed, and reconnects a disconnected project before setting it up again", async () => {
+  const home = realpathSync(enrolledHome());
+  const { desktopRequest } = await import("./desktop.js");
+  const workflow = await import("../project/workflow.js");
+  const profileKey = `desktop-${"a".repeat(32)}`;
+  const locate = vi.spyOn(workflow, "locateProject").mockResolvedValue({ folder: "/x", same: false, identity: "7:7", saved: false });
+  const recreate = vi.spyOn(workflow, "recreateProject").mockResolvedValue({ folder: "/x" });
+  const [list, disconnect, reconnect] = [vi.spyOn(workflow, "listDesktopProjects").mockResolvedValue([]), vi.spyOn(workflow, "disconnectProject").mockResolvedValue(), vi.spyOn(workflow, "reconnectProject").mockResolvedValue()];
+  try {
+    expect(await desktopRequest({ op: "projects" }, home)).toEqual({ projects: [] });
+    expect(await desktopRequest({ op: "locate", profileKey, folder: "/x" }, home)).toEqual({ folder: "/x", same: false, identity: "7:7", saved: false });
+    await desktopRequest({ op: "locate", profileKey, folder: "/x", confirmed: "7:7" }, home);
+    expect(locate.mock.calls).toEqual([[profileKey, "/x", undefined, home], [profileKey, "/x", "7:7", home]]);
+    // Desktop asks first; a request without the answer changes nothing.
+    await expect(desktopRequest({ op: "recreate", profileKey }, home)).rejects.toThrow(/Invalid/);
+    await desktopRequest({ op: "recreate", profileKey, confirmed: true }, home);
+    await desktopRequest({ op: "disconnect", profileKey, confirmed: true }, home);
+    await desktopRequest({ op: "reconnect", profileKey }, home);
+    for (const call of [recreate, disconnect, reconnect]) expect(call.mock.calls).toEqual([[profileKey, home]]);
+    expect(list).toHaveBeenCalledWith(home);
+  } finally { vi.restoreAllMocks(); }
 });

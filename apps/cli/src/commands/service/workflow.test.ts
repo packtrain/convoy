@@ -83,6 +83,14 @@ describe("shared startup snapshot", () => {
     expect(() => sharedServiceSnapshot({ profiles: { z: sharedProfile(resolve("/code/original")), a: sharedProfile(resolve("/code/different")) } })).toThrow("Invalid service registration");
     expect(sharedServiceSnapshot({ profiles: { a: sharedProfile(), b: sharedProfile() } }).map(entry => entry.key)).toEqual(["a"]);
   });
+  // Closest is the one above, whose names are all equal; Convoy Desktop's decides for the project (CR OS-3358 round 2 #4).
+  it.each(["a", "z"])("a second name %s neither replaces Convoy Desktop's registration nor runs a disconnected project", (alias) => {
+    const desktop = `desktop-${"1".repeat(32)}`, old = `desktop-${"0".repeat(32)}`, disconnected = { ...sharedProfile(), disconnected: true };
+    const keys = (profiles: Record<string, ReturnType<typeof sharedProfile>>) => sharedServiceSnapshot({ profiles }).map(entry => entry.key);
+    expect(keys({ [alias]: sharedProfile(), [desktop]: sharedProfile() })).toEqual([desktop]);
+    expect(keys({ [alias]: sharedProfile(), [desktop]: disconnected })).toEqual([]);
+    expect(keys({ [alias]: sharedProfile(), [old]: disconnected, [desktop]: sharedProfile() })).toEqual([desktop]);
+  });
   it("carries each shared registration's credential assignment (OS-2248)", () => {
     const identity = projectIdentity("https://example.convex.cloud", "org", "project");
     const credentials = { version: 1 as const, generation: 1, bindings: {}, claudeBindings: { [identity]: { mode: "managed" as const, name: "bedrock-a" } },

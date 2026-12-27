@@ -18,7 +18,7 @@ function setup(publish: OnDemandCalls["publish"] = async item => ({ status: "ok"
   const log = vi.fn();
   const call = {
     detect: vi.fn<OnDemandCalls["detect"]>(async () => detection), publish: vi.fn(publish), withdraw: vi.fn<OnDemandCalls["withdraw"]>(async () => null),
-    repair: vi.fn<OnDemandCalls["repair"]>(async () => null),
+    repair: vi.fn<OnDemandCalls["repair"]>(async () => "ok"), disconnected: vi.fn<OnDemandCalls["disconnected"]>(),
     stopWatch: vi.fn(), watchLogins: vi.fn<OnDemandCalls["watchLogins"]>(() => call.stopWatch),
   };
   let accepted = [enrollment];
@@ -252,4 +252,77 @@ it("says once that the work feed broke and stops counting its last answer (CR ro
   expect(log).toHaveBeenCalledTimes(1);
   projects.setWork("sk_env", [{ profileId: "profile-a", queuedAt: 1 }]);
   expect(projects.queuedAt(a)).toBe(1);
+});
+
+// Closest is the test of failing publishes: those keep a worker always on, and here nothing may start (OS-3358).
+it("starts nothing without thread permission, and asks again every 10 minutes", async () => {
+  let status = "no_access" as "no_access" | "ok";
+  const { projects, call, sync } = setup(async () => status === "ok" ? { status, profileId: "profile-a" } : { status });
+  const a = entry("a");
+  await sync(a);
+  expect([projects.state(a), projects.problem(a)]).toEqual(["publishing", expect.stringContaining("permission")]);
+  await sync(a);
+  expect(call.publish).toHaveBeenCalledTimes(1);
+  status = "ok";
+  vi.advanceTimersByTime(10 * MINUTE); await sync(a);
+  expect([projects.state(a), projects.problem(a)]).toEqual(["ready", undefined]);
+
+  // Lost while it was ready: a worker that failed to start asks at once, not at the hourly check.
+  call.repair.mockResolvedValueOnce("no_access");
+  projects.recheck(a); await vi.advanceTimersByTimeAsync(0);
+  expect([projects.state(a), projects.problem(a) !== undefined]).toEqual(["publishing", true]);
+});
+
+// Closest is the one above, whose project sleeps; this one's worker always runs (CR OS-3358 round 3 #11).
+it("asks why the worker of a project that can't sleep was ended, and records a disconnect from the web", async () => {
+  let status: "unsupported" | "disconnected" = "unsupported";
+  const { projects, call, sync } = setup(async () => ({ status }));
+  const a = entry("a");
+  await sync(a);
+  expect(projects.state(a)).toBeUndefined();
+  status = "disconnected";
+  projects.recheck(a); await vi.advanceTimersByTimeAsync(0);
+  expect(call.disconnected).toHaveBeenCalledOnce();
+});
+
+// Closest is the one above, whose answer can change by itself; this one waits for a reconnect (OS-3358).
+it("records a disconnect from the web, unless a setup reconnected the project meanwhile", async () => {
+  let answer: "ok" | "disconnected" = "disconnected";
+  const { projects, call, sync } = setup(async () => answer === "ok" ? { status: answer, profileId: "profile-a" } : { status: answer });
+  const a = entry("a");
+  await sync(a);
+  expect([call.disconnected.mock.calls, projects.state(a)]).toEqual([[[a]], "publishing"]);
+
+  await sync(); answer = "ok"; await sync(a);
+  const late = deferred<"disconnected">(); call.repair.mockReturnValueOnce(late.promise);
+  projects.recheck(a);
+  projects.republish(URL, "a"); await sync(a);
+  late.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
+  expect([call.disconnected.mock.calls.length, projects.state(a)]).toEqual([1, "ready"]);
+  call.repair.mockResolvedValueOnce("disconnected");
+  projects.recheck(a); await vi.advanceTimersByTimeAsync(0);
+  expect(call.disconnected).toHaveBeenCalledTimes(2);
+
+  // The hourly answer of a project that was removed and added again is about the old one; a publish on its way brings a newer one.
+  await sync(); await sync(a);
+  const old = deferred<"disconnected">(); call.repair.mockReturnValueOnce(old.promise);
+  projects.recheck(a);
+  await sync(); await sync(); await sync(a);
+  old.resolve("disconnected"); await vi.advanceTimersByTimeAsync(0);
+  expect([call.disconnected.mock.calls.length, projects.state(a)]).toEqual([2, "ready"]);
+  const publishing = deferred<{ status: "ok"; profileId: string }>(), repairs = call.repair.mock.calls.length;
+  call.publish.mockReturnValueOnce(publishing.promise);
+  projects.republish(URL, "a"); await sync(a);
+  projects.recheck(a);
+  expect(call.repair).toHaveBeenCalledTimes(repairs);
+  publishing.resolve({ status: "ok", profileId: "profile-a" });
+});
+
+// Closest is "withdraws a registration whose publish got no answer"; here none was sent yet (OS-3358).
+it("sends no first publish for a project that was disconnected while its runtimes were detected", async () => {
+  const { call, sync } = setup();
+  const found = deferred<typeof detection>(); call.detect.mockReturnValueOnce(found.promise);
+  await sync(entry("a")); await sync();
+  found.resolve(detection); await vi.advanceTimersByTimeAsync(0);
+  expect(call.publish).not.toHaveBeenCalled();
 });

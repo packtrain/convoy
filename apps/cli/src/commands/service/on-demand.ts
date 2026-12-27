@@ -9,11 +9,12 @@ import { getCliVersion } from "../../lib/version.js";
 import { desktopProfileKey } from "../environment/paths.js";
 import { detectSharedRuntimes, watchSharedLogins, type Detection } from "../project/launcher.js";
 import { loginRuntimeSchema } from "../project/validators.js";
+import { markDisconnected } from "../project/workflow.js";
 import type { ServiceProfile } from "./validators.js";
 
 /** `cli.onDemand.listWorkByKey` and `publishByKey`; the CLI's `api` is untyped. */
 export type Work = { profileId: string; queuedAt: number }[];
-type Published = { status: "ok"; profileId: string } | { status: "not_accepted" } | { status: "unsupported" };
+type Published = { status: "ok"; profileId: string } | { status: "not_accepted" | "unsupported" | "disconnected" | "no_access" };
 type Owner = Pick<Enrollment, "url" | "apiKey" | "environmentId" | "scope">;
 /** What names a published project to Convoy, even when its answer never came. */
 type Target = { url: string; apiKey: string; projectId: string; profileKey: string };
@@ -21,7 +22,9 @@ export interface OnDemandCalls {
   detect(entry: ServiceProfile, signal: AbortSignal): Promise<Detection | undefined>;
   publish(entry: ServiceProfile, instanceId: string, availableClis: Detection["availableClis"], refreshes: { profileId: string; configChanged: boolean } | undefined): Promise<Published>;
   withdraw(target: Target, instanceId: string): Promise<unknown>;
-  repair(entry: ServiceProfile, instanceId: string, profileId: string): Promise<unknown>;
+  repair(entry: ServiceProfile, instanceId: string, profileId: string): Promise<"ok" | "disconnected" | "no_access" | null>;
+  /** The user disconnected this project in the web app: its registration here becomes inactive. */
+  disconnected(entry: ServiceProfile): void;
   watchLogins: typeof watchSharedLogins;
 }
 
@@ -48,19 +51,22 @@ const calls: OnDemandCalls = {
     .mutation(api.cli.onDemand.withdrawByKey, { apiKey, instanceId, projectId: projectId as Id<"projects">, profileKey }),
   repair: ({ config }, instanceId, profileId) => createConvexHttpClient({ url: normalizeConvexUrl(config.convexUrl), apiKey: config.apiKey })
     .mutation(api.cli.onDemand.repairWorkByKey, { apiKey: config.apiKey, instanceId, profileId: profileId as Id<"cliProfiles"> }),
+  disconnected: ({ key }) => markDisconnected(key),
   watchLogins: watchSharedLogins,
 };
 
 type Project = {
   /** The newest registration; `fingerprint` is what a publish of it depends on. */
   entry: ServiceProfile; fingerprint: string;
-  state: "publishing" | "ready" | "unsupported"; profileId?: string; detection?: Detection;
+  state: "publishing" | "ready" | "unsupported" | "no_access"; profileId?: string; detection?: Detection;
   /** One call at a time. */
   busy?: boolean;
   /** Set before a publish is sent: Convoy may hold the project from then on, until a withdraw. */
   reached?: Target; withdrawAt: number;
-  /** The published profile. If the user deletes it, only a service start or a setup brings it back. */
+  /** The published profile. */
   refreshes?: string;
+  /** Setups that ran for it: an answer to a call from before the last one is outdated. */
+  setups: number;
   /** Since that publish the keys or the folder changed, so the usage limits Convoy knows may be another key's. */
   configChanged?: boolean;
   /** Ready, but to publish again: `stale` detects the runtimes first, `again` does not. */
@@ -79,6 +85,8 @@ export class OnDemandProjects {
   private detections = new Map<string, { at: number; result: Promise<Detection | undefined> }>();
   /** The accepted enrollments at the last sync. */
   private owners?: Owner[];
+  /** The projects of the last sync: one that left meanwhile is not published any more. */
+  private wanted = new Set<string>();
   private stopWatch?: () => void;
   private stopping = new AbortController();
   /** Called when a project may have to start. */
@@ -89,7 +97,40 @@ export class OnDemandProjects {
   /** `publishing`: not started yet. `ready`: starts for work. Undefined: always on, as any registration Desktop did not make. */
   state(entry: ServiceProfile): "publishing" | "ready" | undefined {
     const state = this.projects.get(entry.identity)?.state ?? (this.owner(entry) ? "publishing" : undefined);
-    return state === "unsupported" ? undefined : state;
+    return state === "unsupported" ? undefined : state === "no_access" ? "publishing" : state;
+  }
+
+  /** Why Convoy lets it start nothing now. */
+  problem(entry: ServiceProfile): string | undefined {
+    return this.projects.get(entry.identity)?.state === "no_access" ? "You no longer have permission to run threads in this project. Ask a project admin; Convoy checks again every 10 minutes." : undefined;
+  }
+
+  /** Its worker could not start or was ended: ask Convoy why now, not at the hourly check. */
+  recheck(entry: ServiceProfile) {
+    const project = this.projects.get(entry.identity);
+    // A publish on its way brings a newer answer.
+    if (project?.busy) return;
+    if (project?.state === "ready" && project.profileId) void this.repair(project, project.profileId);
+    // Convoy has no such answer for one it doesn't let sleep, so publish it again.
+    else if (project?.state === "unsupported") void this.publish(project);
+  }
+
+  /** The next hour tries again after a failure. */
+  private async repair(project: Project, profileId: string) {
+    const { entry, fingerprint, setups } = project;
+    const answer = await this.call.repair(entry, this.instanceId, profileId).catch(() => null);
+    if (this.stopping.signal.aborted || this.projects.get(entry.identity) !== project || project.fingerprint !== fingerprint || project.setups !== setups) return;
+    if (answer === "no_access" || answer === "disconnected") this.refused(project, answer);
+  }
+
+  /** Nothing starts here until Convoy allows it again, or the user reconnects the project. */
+  private refused(project: Project, status: "no_access" | "disconnected") {
+    Object.assign(project, { state: status === "no_access" ? "no_access" : "publishing", profileId: undefined, retryAt: Date.now() + UNSUPPORTED_RETRY_MS, failures: 0 });
+    if (status === "disconnected") {
+      this.log(`${project.entry.key} was disconnected in Convoy`);
+      try { this.call.disconnected(project.entry); } catch { /* config.toml is busy or broken: the next publish gets the same answer */ }
+    }
+    this.onChange?.();
   }
 
   /** When its oldest waiting item was queued; undefined without work. */
@@ -120,7 +161,7 @@ export class OnDemandProjects {
   republish(url: string, projectId: string) {
     for (const project of this.projects.values()) {
       const { config } = project.entry;
-      if (config.projectId === projectId && normalizeConvexUrl(config.convexUrl) === normalizeConvexUrl(url)) Object.assign(project, { again: true, refreshes: undefined });
+      if (config.projectId === projectId && normalizeConvexUrl(config.convexUrl) === normalizeConvexUrl(url)) Object.assign(project, { again: true, refreshes: undefined, retryAt: 0, setups: project.setups + 1 });
     }
   }
 
@@ -129,13 +170,13 @@ export class OnDemandProjects {
   /** The registrations that may run now, at each reconcile: publishes new ones and withdraws the ones that left. */
   sync(entries: ServiceProfile[]) {
     const accepted = this.owners = this.accepted(), now = Date.now();
-    const wanted = new Set<string>();
+    const wanted = this.wanted = new Set<string>();
     for (const entry of entries) {
       if (!this.owner(entry)) continue;
       wanted.add(entry.identity);
       const fingerprint = JSON.stringify([entry.config.convexUrl, entry.config.apiKey, entry.path, entry.auth]);
       let project = this.projects.get(entry.identity);
-      if (!project) this.projects.set(entry.identity, project = { entry, fingerprint, state: "publishing", withdrawAt: 0, retryAt: 0, repairAt: 0, failures: 0 });
+      if (!project) this.projects.set(entry.identity, project = { entry, fingerprint, state: "publishing", withdrawAt: 0, retryAt: 0, repairAt: 0, failures: 0, setups: 0 });
       else if (project.fingerprint !== fingerprint) {
         // Another environment key means another environment, whose profile this is not.
         const refreshes = project.entry.config.apiKey === entry.config.apiKey ? project.refreshes : undefined;
@@ -146,8 +187,7 @@ export class OnDemandProjects {
       if (project.state !== "ready" || project.stale || project.again) { if (now >= project.retryAt) void this.publish(project); }
       else if (now >= project.repairAt) {
         project.repairAt = now + HOUR_MS;
-        // The next hour tries again.
-        void this.call.repair(entry, this.instanceId, project.profileId!).catch(() => {});
+        void this.repair(project, project.profileId!);
       }
     }
     for (const [identity, project] of this.projects) {
@@ -168,7 +208,8 @@ export class OnDemandProjects {
   private async publish(project: Project) {
     const { entry, fingerprint } = project, { convexUrl: url, apiKey, projectId, profileKey } = entry.config;
     // A result for a registration that changed meanwhile is dropped; the next sync publishes the new one.
-    const outdated = () => this.stopping.signal.aborted || project.fingerprint !== fingerprint;
+    const outdated = () => this.stopping.signal.aborted || !this.wanted.has(entry.identity) || project.fingerprint !== fingerprint;
+    const { setups } = project;
     project.busy = true; project.stale = project.again = false;
     try {
       // A setup waits for its answer, so the last runtimes known have to do.
@@ -189,6 +230,7 @@ export class OnDemandProjects {
         if (!project.again) project.refreshes = result.profileId;
         this.watchLogins(project.detection);
       } else if (result.status === "unsupported") this.unsupported(project, "Convoy can't start this project on demand");
+      else if (result.status === "no_access" || result.status === "disconnected") { if (project.setups === setups) this.refused(project, result.status); }
       else Object.assign(project, { again: true, retryAt: Date.now() + RETRY_MS });
     } catch (error) {
       if (outdated()) return;

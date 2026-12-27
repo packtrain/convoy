@@ -8,8 +8,9 @@ import { listOnlineSessionsByProfile } from "../cliSessionsRepo";
 import { disconnectSession } from "../disconnectSession";
 import { getEnvironmentById, listActiveProfilesByEnvironment } from "../environmentsRepo";
 import { findOrCreateProfile, listActiveProfilesByUserAndProject, softDeleteCliProfile } from "../cliProfilesRepo";
+import { isDesktopProfile } from "../validators";
 import { deleteSetupRequest, findSetupRequest, listSetupRequestsByUserAndProject } from "../setupRequestsRepo";
-import { listPendingThreadsByProfile } from "../../threads/lib/cliThreadsRepo";
+import { listPendingThreadsByProfile, listThreadsClaimedBySession } from "../../threads/lib/cliThreadsRepo";
 import { settleGuideRun } from "../../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import { getProjectById } from "../../../projects/lib/projectsRepo";
 import { getUserById } from "../../../users/lib/usersRepo";
@@ -37,15 +38,30 @@ export async function upsertRegisteredProfile(
   return { profileId, runtimes };
 }
 
+/** A disconnected Desktop project's worker that still runs a turn: the turn finishes under its claim, then the session goes. */
+export async function finishesTurn(ctx: MutationCtx, profile: Doc<"cliProfiles">, session: Doc<"cliSessions">): Promise<boolean> {
+  if (!session.isOnline || !isDesktopProfile(profile)) return false;
+  return (await listThreadsClaimedBySession(ctx, session._id)).some((thread) => !thread.isDeleted && thread.processingState === "streaming");
+}
+
+/** A reconnect the computer has not carried out yet, or could not, ends with a disconnect. */
+export async function cancelReconnect(ctx: MutationCtx, environmentId: Id<"environments">, projectId: Id<"projects">, userId: Id<"users">): Promise<void> {
+  const request = await findSetupRequest(ctx, environmentId, projectId, userId);
+  if (request?.source === "managed") await deleteSetupRequest(ctx, request._id);
+}
+
 /**
- * Delete a profile: its live sessions end (streaming turns fail with `reason`), a Space's worker keys go with it,
- * and older sessions are cleaned up in the background. Files on the machine stay.
+ * Delete a profile: its live sessions end (streaming turns fail with `reason`, except a Desktop project's, which
+ * finish), a Space's worker keys go with it, and other sessions are cleaned up in the background. Files on the machine stay.
  */
 export async function deleteProfile(ctx: MutationCtx, profile: Doc<"cliProfiles">, deletedBy: Id<"users">, reason: string): Promise<void> {
-  for (const session of await listOnlineSessionsByProfile(ctx, profile._id)) await disconnectSession(ctx, session._id, reason);
+  for (const session of await listOnlineSessionsByProfile(ctx, profile._id)) {
+    if (!(await finishesTurn(ctx, profile, session))) await disconnectSession(ctx, session._id, reason);
+  }
   // A Space's worker key goes with it, so Delete → Use leaves one (CR OS-2685 round 2 #4).
   const environment = profile.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
   if (environment?.scope === "team" && environment.apiKeyId) await deleteMemberWorkerKeys(ctx, environment.apiKeyId, profile.userId, profile.projectId);
+  if (environment && isDesktopProfile(profile)) await cancelReconnect(ctx, environment._id, profile.projectId, profile.userId);
   await deleteRuntimeCatalogsByProfile(ctx, profile._id);
   await softDeleteCliProfile(ctx, profile._id, deletedBy);
   await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: profile._id, reason });

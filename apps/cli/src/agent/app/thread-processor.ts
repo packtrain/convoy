@@ -23,7 +23,7 @@ import { getDebugLevel } from "../runtimes/debug.js";
 import { getChunkStreamPolicy, isInlineImageAttachment, normalizeCliRuntimeModel, prepareRunExecution, signalsVcsStateChange } from "../runtimes/registry.js";
 import { createChunkFlushBuffer, type ChunkFlushBuffer } from "./chunk-flush-buffer.js";
 import { createThreadAttachmentCache } from "./thread-attachment-cache.js";
-import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths, getCurrentBranch, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
+import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths, getCurrentBranch, isRealChild, readRepoBranches, restoreSavedChanges, type RestoreWorktreeResult, type RunBaseline, type RunDiffSummary } from "../../lib/git/index.js";
 import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
@@ -75,6 +75,8 @@ export interface MessageHandlerOptions {
   attachmentCacheGcIntervalMs?: number;
   maxConcurrentChats?: number;
   interactionRouter?: InteractionRouter;
+  /** Whether this worker may start another turn now; without it the messages stay queued for the next worker. */
+  canRun?: () => boolean;
   /** The working directory's repos by relative path, [] unless it is a multi-repo folder; syncs them in the background, or before resolving with `published`. */
   syncRepos?: (folder: string, options?: { published?: boolean }) => Promise<string[]>;
   /** Rescans the parents' worktrees into the profile; called once as each run ends. Spec: docs/specs/cli-worktrees.md#run-end-rescan */
@@ -503,12 +505,12 @@ export function createMessageHandler(
         const resume: ThreadResumeHandle = await client.query(api.cli.messages.getResumeHandleForThread, {
           threadId: chat._id,
         });
-        // A deleted repo leaves the server's list first, so the run starts in its folder (cli-multi-repo-projects.md#vanished-repo).
-        if (projectFolder && !executionWorktree && !(await workingDirectoryExists(workingDirectory))) {
+        // A deleted repo, or one that became a link, leaves the server's list first, so the run starts in its folder (cli-multi-repo-projects.md#vanished-repo).
+        if (projectFolder && !executionWorktree && !(await isRealChild(projectFolder, workingDirectory))) {
           await options.syncRepos?.(projectFolder, { published: true }).catch(() => []);
         }
         // Preparing can take long; a run that starts now would hold up the project that waits.
-        if (draining || shuttingDown) break;
+        if (draining || shuttingDown || options.canRun?.() === false) break;
         let started: FunctionReturnType<typeof api.cli.messages.startRunResponse> | undefined;
         try {
           started = await client.mutation(api.cli.messages.startRunResponse, {
@@ -631,6 +633,9 @@ export function createMessageHandler(
             workingDirectory = workspace.path;
             executionWorktree = workspace.worktree;
             pendingWorktree = workspace.worktree?.status === "pending" ? workspace.worktree : null;
+          }
+          if (projectFolder && !executionWorktree && await workingDirectoryExists(workingDirectory) && !(await isRealChild(projectFolder, workingDirectory))) {
+            throw new Error(`${workingDirectory} is a link to another folder now, so nothing ran there. Put the repository back, or start a thread in the project's folder.`);
           }
           let createdWorktreeThisRun = false;
 

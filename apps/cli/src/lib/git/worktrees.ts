@@ -23,6 +23,15 @@ export async function workingDirectoryExists(path: string): Promise<boolean> {
   }
 }
 
+/** Whether both folders are checkouts of one repository on this disk. Reads only: either may be someone else's. */
+export async function shareRepository(a: string, b: string): Promise<boolean> {
+  const [first, second] = await Promise.all([a, b].map(async (path) => {
+    const common = await runGit(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"], { allowNonZeroExit: true });
+    return common.exitCode === 0 ? realpath(nativeGitPath(common.stdout)) : undefined;
+  }));
+  return first !== undefined && first === second;
+}
+
 async function repositoryIdentity(path: string): Promise<string> {
   const common = await runGit(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   return getGitDirectoryIdentity(nativeGitPath(common.stdout));

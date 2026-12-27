@@ -28,6 +28,8 @@ import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, ty
 export interface AgentRunnerOptions {
   drainSignal?: AbortSignal;
   onDrained?: () => void;
+  /** Asked before each turn: why the project can't run in its folder now. Spec: docs/specs/cli-user-environments.md#a-moved-folder */
+  folderProblem?: () => string | undefined;
   convexUrl: string;
   apiKey: string;
   projectId: string;
@@ -467,36 +469,64 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     // Fulfill web-requested worktree ops (rescan/remove) and push the
     // initial worktree scan so synced entries appear in the selector.
     const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!);
-    void worktreeOps.scanAndSync(paths).catch((error) => {
+    // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
+    const canRun = () => {
+      const problem = options.folderProblem?.();
+      if (problem) { console.error(chalk.yellow(`[Folder] ${problem}`)); drain(); }
+      return !problem;
+    };
+    const awaitsReport = options.folderProblem !== undefined;
+    if (!awaitsReport) void worktreeOps.scanAndSync(paths).catch((error) => {
       console.error(chalk.red(`[Worktree] Initial scan failed: ${error instanceof Error ? error.message : String(error)}`));
     });
     // Repos in a multi-repo folder, refreshed before each run too (cli-multi-repo-projects.md#when-it-runs).
+    // Another folder in its place has other repos, and reporting those would drop the project's.
     const syncRepos = (folder: string, syncOptions?: { published?: boolean }) =>
-      (paths.includes(folder) ? worktreeOps.syncRepos(folder, syncOptions) : Promise.resolve([]));
+      (paths.includes(folder) && !options.folderProblem?.() ? worktreeOps.syncRepos(folder, syncOptions) : Promise.resolve([]));
 
-    for (const folder of paths) {
-      void syncRepos(folder).catch((error: unknown) => {
-        console.error(chalk.yellow(`[Repos] Scan of ${folder} failed: ${error instanceof Error ? error.message : String(error)}`));
-      });
+    /**
+     * A Desktop project's folder may have moved, and until this report Convoy only assumes where its repositories and
+     * their worktrees are now. So its work waits for it. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+     */
+    let ended = false;
+    async function report(folder: string): Promise<void> {
+      while (!ended) {
+        try {
+          const repos = await syncRepos(folder, awaitsReport ? { published: true } : undefined);
+          if (awaitsReport && !options.folderProblem?.()) await worktreeOps.scanAndSync(repos.length ? repos.map((repo) => path.join(folder, repo)) : [folder], { isFolder: true });
+          return;
+        } catch (error) {
+          console.error(chalk.yellow(`[Repos] Scan of ${folder} failed: ${error instanceof Error ? error.message : String(error)}`));
+          if (!awaitsReport) return;
+          await new Promise((resolve) => setTimeout(resolve, 5000).unref());
+        }
+      }
     }
-    const unsubscribeWorktreeOps = client!.subscribe(
+    const reported = Promise.all(paths.map(report));
+    const whenReported = (subscribe: () => () => void): (() => void) => {
+      if (!awaitsReport) return subscribe();
+      let unsubscribe: (() => void) | undefined;
+      void reported.then(() => { if (!ended) unsubscribe = subscribe(); });
+      return () => unsubscribe?.();
+    };
+    const unsubscribeWorktreeOps = whenReported(() => client!.subscribe(
       api.cli.worktreeOps.listPending,
       { profileId: profileId! as Id<"cliProfiles"> },
       {
         onUpdate: (ops) => {
-          worktreeOps.enqueue(ops);
+          if (ops.length && canRun()) worktreeOps.enqueue(ops);
         },
         onError: (error) => {
           console.error(chalk.red(`[Worktree] ${error.message}`));
         },
       }
-    );
+    ));
 
-    const prechecks = createPrecheckProcessor(client!, sessionId!);
-    const unsubscribePrechecks = client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
-      onUpdate: prechecks.enqueue,
+    const prechecks = createPrecheckProcessor(client!, sessionId!, canRun);
+    const unsubscribePrechecks = whenReported(() => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
+      onUpdate: (ops) => { prechecks.enqueue(ops); },
       onError: () => console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")),
-    });
+    }));
 
     // Route answered approval requests back to parked provider callbacks.
     const interactionRouter = createInteractionRouter();
@@ -544,6 +574,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       {
         maxConcurrentChats,
         interactionRouter,
+        canRun,
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
         team: options.team,
@@ -553,10 +584,10 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
     const handler = messageHandler;
     // The last run may take long, and the web app reads its checkout meanwhile.
-    const drain = () => { void Promise.all([handler.drain(), prechecks.drain()]).then(() => worktreeOps.drain()).then(options.onDrained); };
+    function drain() { void Promise.all([handler.drain(), prechecks.drain()]).then(() => worktreeOps.drain()).then(options.onDrained); }
     if (options.drainSignal?.aborted) drain();
     else options.drainSignal?.addEventListener("abort", drain, { once: true });
-    const unsubscribe = subscribeToPendingChats();
+    const unsubscribe = whenReported(subscribeToPendingChats);
     // Idle worktree cleanup; the backend says whether this environment has it on (docs/specs/cli-worktrees.md#automatic-cleanup).
     const stopCleanup = paths[0]
       ? startWorktreeCleanup({
@@ -569,6 +600,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     let cleanup: Promise<void> | undefined;
     return () => {
       if (cleanup) return cleanup;
+      ended = true;
       options.drainSignal?.removeEventListener("abort", drain);
       cleanup = prechecks.stop();
       stopCleanup();

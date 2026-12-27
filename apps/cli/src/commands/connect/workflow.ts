@@ -32,6 +32,8 @@ import { claudeSubscriptionSignedIn, launchProject, sharedRuntimeStates, watchSh
 import { environmentMode, refuseSavedOnWindows } from "../environment/resolution.js";
 import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
+import { isDesktopProfileKey } from "../environment/paths.js";
+import { folderWatch } from "../project/workflow.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
 import { promptUnmatchedFolder } from "../setup/prompts.js";
 import { ConnectDiagnosticError, createAgentRunner, detectRegisteredClis, SessionConflictError } from "../../agent/app/runner.js";
@@ -546,8 +548,15 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   ).start();
 
   try {
+    const watch = folderWatch();
+    const { profileKey } = config;
+    const folderProblem = profileKey && isDesktopProfileKey(profileKey) ? () => watch()(profileKey, paths[0]) : undefined;
+    const problem = folderProblem?.();
+    if (problem) throw new ConnectDiagnosticError(problem);
     const runner = await createAgentRunner({
-      drainSignal: config.drainSignal, onDrained: config.onDrained,
+      drainSignal: config.drainSignal, folderProblem,
+      // Without a service to start the next worker, one that takes no more work leaves.
+      onDrained: config.onDrained ?? (() => { void shutdown(); }),
       convexUrl: config.convexUrl,
       apiKey: config.apiKey,
       projectId: config.projectId,

@@ -19,8 +19,9 @@ import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
 import { getCliProfileById, mergeWorktreeEntries, setOversizedWorktrees, setProfilePaths, setProfilePathsIfChanged, upsertWorktreePathEntry } from "./lib/cliProfilesRepo";
 import { getThreadById, listThreadsByProfilePath, listThreadsClaimedBySession, repointThreadPath } from "./threads/lib/cliThreadsRepo";
-import { requireSessionOwnership, requireThreadClaimedBySession } from "./lib/permissions";
-import { cliExecutionWorkspaceValidator, toExecutionWorkspace } from "./lib/validators";
+import { requireRunSession, requireSessionOwnership, requireThreadClaimedBySession } from "./lib/permissions";
+import { failMovedWorktreeOps } from "./lib/cliWorktreeOpsRepo";
+import { cliExecutionWorkspaceValidator, isDesktopProfile, toExecutionWorkspace } from "./lib/validators";
 import { isContainerThread, isThreadDone } from "./lib/watchStatus";
 import { assertThreadClaimedBySession, isPathInUse } from "./lib/claims";
 import { getEnvironmentById, listActiveProfilesByEnvironment } from "./lib/environmentsRepo";
@@ -44,7 +45,7 @@ export const getExecutionWorkspace = query({
   returns: cliExecutionWorkspaceValidator,
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
-    const { thread, profile } = await requireThreadClaimedBySession(ctx, principal, args.threadId, args.sessionId);
+    const { thread, profile } = await requireThreadClaimedBySession(ctx, principal, args.threadId, args.sessionId, { started: true });
     return toExecutionWorkspace(thread, profile);
   },
 });
@@ -64,7 +65,7 @@ export const resolveExecutionWorkspace = mutation({
   returns: v.null(),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
-    const { thread, profile } = await requireThreadClaimedBySession(ctx, principal, args.threadId, args.sessionId);
+    const { thread, profile } = await requireThreadClaimedBySession(ctx, principal, args.threadId, args.sessionId, { started: true });
     const workspace = toExecutionWorkspace(thread, profile);
     ensure(workspace.path).eq(args.expectedPath, errors.WORKSPACE_CHANGED);
     const worktree = await ensure(workspace.worktree).notNull(errors.WORKTREE_SPEC_MISSING);
@@ -72,7 +73,6 @@ export const resolveExecutionWorkspace = mutation({
     const parent = await ensure(
       profile.paths.find((path) => path.id === worktree.parentPathId && isWorktreeParent(profile.paths, path))
     ).notNull(errors.WORKSPACE_PARENT_MISSING);
-    ensure(worktree.parentPath).eq(parent.path, errors.WORKSPACE_REPOSITORY_CHANGED);
     if (worktree.repositoryId) {
       ensure(args.repositoryId).eq(worktree.repositoryId, errors.WORKSPACE_REPOSITORY_CHANGED);
     }
@@ -199,7 +199,8 @@ export const sync = mutation({
       scannedParentPaths: args.scannedParentPaths,
       worktrees: args.worktrees,
     });
-    await setProfilePathsIfChanged(ctx, profile, merged);
+    const changed = await setProfilePathsIfChanged(ctx, profile, merged);
+    if (changed && isDesktopProfile(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
 
     return null;
   },
@@ -222,15 +223,15 @@ export const resolveCreated = mutation({
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const thread = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
+    // The profile may be deleted by now: a reconnect brings it back, with this path.
+    const { session, profile } = await requireRunSession(ctx, principal, thread, args.sessionId);
     ensure(thread.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
     ensure(thread.userId).eq(user._id, errors.NOT_AUTHORIZED);
     // Containers have no checkout of their own to repoint (OS-1556). The
     // `worktree` ensure below would throw anyway — but on missing state, not
     // on the invariant, and only for as long as containers keep no `git`.
     ensure(isContainerThread(thread)).isFalse(errors.CLI_ON_CONTAINER);
-    await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
     // A project run reports its worktree only on its live claim, under its grants (docs/specs/automations.md#run-as-project).
     if (principal.serviceProjectId) {
       await assertThreadClaimedBySession(ctx, thread, args.sessionId);
@@ -238,8 +239,6 @@ export const resolveCreated = mutation({
     }
 
     const worktree = await ensure(thread.git?.worktree).notNull(errors.WORKTREE_SPEC_MISSING);
-
-    const profile = await ensure(getCliProfileById(ctx, thread.profileId)).notDeleted(errors.PROFILE_NOT_FOUND);
 
     // A CLI too old to run the repo's setup script must not report the worktree as ready.
     if (worktree.status === "pending" && !supportsWorktreeSetup(session.appVersion)) {

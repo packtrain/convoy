@@ -5,6 +5,7 @@ import { requireHonoredOnWindows } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
+import { isDesktopProfileKey } from "../environment/paths.js";
 import type { ServiceProfile } from "./validators.js";
 import type { Profile } from "../../lib/config/types.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, projectIdentity, profileKeySchema, type ProjectEnvironment } from "../project/validators.js";
@@ -49,8 +50,15 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
     throw new ServiceStartupError("This environment is shared, but config.toml holds isolated registrations. They need the project launcher; it never runs them unsandboxed. Remove them with convoy project remove.");
   }
   const seen = new Map<string, string>();
-  return Object.entries(config.profiles).sort(([a], [b]) => a.localeCompare(b)).flatMap(([key, profile]) => {
+  // Convoy Desktop's registration decides for every name of its project, also when it is disconnected.
+  const rank = ([key, profile]: [string, Profile]) => isDesktopProfileKey(key) ? Number(Boolean(profile.disconnected)) : 2;
+  const disconnected = new Set<string>();
+  return Object.entries(config.profiles).sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0])).flatMap(([key, profile]) => {
     if (!profile.project_mode) return [];
+    if (profile.disconnected) {
+      disconnected.add(projectIdentity(profile.url, profile.project_organization ?? "", profile.project_id));
+      return [];
+    }
     // Windows can't honor a saved sandbox, so add and reconcile never launch one. Spec: docs/specs/cli-windows.md#enrollment
     try { requireHonoredOnWindows(profile); } catch (error) { throw new ServiceStartupError((error as Error).message); }
     const organization = profile.project_organization;
@@ -62,6 +70,7 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
     const enrolled = keys.get(normalizeConvexUrl(profile.url));
     if (enrolled === null) return [];
     const identity = projectIdentity(profile.url, organization, profile.project_id);
+    if (disconnected.has(identity) && !seen.has(identity) && !isDesktopProfileKey(key)) return [];
     if (seen.has(identity)) {
       if (seen.get(identity) !== path) throw new ServiceStartupError("Invalid service registration snapshot. Aliases of one project must use the same folder; re-register the mismatched profile.");
       return [];

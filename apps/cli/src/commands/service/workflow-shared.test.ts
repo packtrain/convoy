@@ -174,7 +174,7 @@ async function onDemandService(idleMs: number, worker = "", detection?: Detectio
     ${worker}
     say({ event: "status", status: "online" });`], { stdio: "pipe" }));
   const demand = { work: false, state: "publishing" as "publishing" | "ready" | undefined, detection, path: "/code/a", keys: ["a"] };
-  const onDemand = { state: () => demand.state, queuedAt: () => demand.work ? 1 : undefined, detected: () => demand.detection, sync: vi.fn(), onChange: undefined as (() => void) | undefined };
+  const onDemand = { state: () => demand.state, queuedAt: () => demand.work ? 1 : undefined, detected: () => demand.detection, sync: vi.fn(), problem: () => undefined, recheck: vi.fn(), onChange: undefined as (() => void) | undefined };
   const snapshot = () => sharedServiceSnapshot({ profiles: Object.fromEntries(demand.keys.map(key => [key, profile(resolve(demand.path))])) });
   const service = await runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, instanceId: "svc" }, idleMs);
   cleanup.push(() => service.close());
@@ -361,7 +361,7 @@ async function turnService(keys: string[], concurrency?: Record<string, number>)
   const live = new Map<string, ReturnType<typeof worker>>();
   const always = new Set<string>();
   const onDemand = { state: (entry: { key: string }) => always.has(entry.key) ? undefined : "ready" as const, queuedAt: (entry: { key: string }) => queues.get(entry.key)![0]?.at,
-    detected: () => undefined, sync: vi.fn(), onChange: undefined as (() => void) | undefined };
+    detected: () => undefined, sync: vi.fn(), problem: (_: { key: string }) => undefined as string | undefined, recheck: vi.fn(), onChange: undefined as (() => void) | undefined };
   function worker(key: string) {
     const child = Object.assign(new EventEmitter(), { pid: 2 ** 30, stdout: new EventEmitter(), stderr: { resume() {} }, exitCode: null, kill() {}, stdin: { write: () => { if (self.deaf) return; draining = true; next(); }, end: () => exit(0) } });
     let draining = false, claimed = false, run: string | undefined, streaming = false;
@@ -402,12 +402,14 @@ async function turnService(keys: string[], concurrency?: Record<string, number>)
   const url = "https://example.convex.cloud";
   const registered = new Set(keys);
   const snapshot = () => { if (control.invalid) throw new Error("not TOML"); return sharedServiceSnapshot({ profiles: Object.fromEntries([...registered].map(key => [key, { ...profile(resolve("/code", key)), project_id: key, concurrency: concurrency?.[key] }])) }); };
-  const open = () => runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, instanceId: "svc", enrollments: () => [{ url, environmentId: "e", state: "online" }] });
+  /** Projects whose folder can't be used, and why. */
+  const folders = new Map<string, string>();
+  const open = () => runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, folders: () => key => folders.get(key), register: () => {}, instanceId: "svc", enrollments: () => [{ url, environmentId: "e", state: "online" }] });
   let service = await open();
   cleanup.push(async () => { await service.close(); expect(overlaps).toEqual([]); });
   const read = () => serviceRequest(p.socket, { op: "status" });
   return {
-    answered, interrupted, started, failed, live, always, registered, control, onDemand,
+    answered, interrupted, started, failed, live, always, registered, folders, control, onDemand,
     /** Moves the clock and lets the service see it, twice: a worker that leaves needs a moment to close. */
     async later(ms: number) { ahead += ms; for (let n = 0; n < 2; n++) { const seen = serviceRequest(p.socket, { op: "reconcile" }); await (control.invalid ? expect(seen).rejects.toThrow(/Invalid configuration/) : seen); await new Promise(resolve => setTimeout(resolve, 30)); } },
     log: async (key: string) => (await serviceRequest(p.socket, { op: "logs", profile: key })).entries!.map(line => line.message),
@@ -415,6 +417,7 @@ async function turnService(keys: string[], concurrency?: Record<string, number>)
     cancel(key: string, id: string) { queues.set(key, queues.get(key)!.filter(message => message.id !== id)); onDemand.onChange?.(); },
     running: (key: string, id: string) => until(async () => live.get(key)?.running() === id),
     reconcile: () => serviceRequest(p.socket, { op: "reconcile" }),
+    add: (key: string) => serviceRequest(p.socket, { op: "project.add", registration: { key, profile: { ...profile(resolve("/code", key)), project_id: key } } }),
     pause: (key: string) => serviceRequest(p.socket, { op: "reconcile", profile: key, interrupt: true, pause: true }),
     status: async (key: string) => (await read()).profiles!.find(item => item.profile === key)!,
     activeRuns: async () => (await read()).enrollments![0].activeRuns,
@@ -692,4 +695,50 @@ it("an always-on worker finishes before the first project that shares the slot s
   s.live.get("a")!.finish();
   await s.running("b", "b1");
   expect(s.answered).toEqual(["a1", "a2"]);
+});
+
+// Closest is "two projects take turns", where both can always start.
+it.each([["its folder moved", "folder"], ["its permission is gone", "access"]] as const)("only the project that can't run waits: %s (OS-3358)", async (_, problem) => {
+  const s = await turnService(["a", "b"]);
+  const refused = new Map<string, string>();
+  const refuse = (text?: string) => { const map = problem === "folder" ? s.folders : refused; if (text) map.set("a", text); else map.delete("a"); };
+  s.onDemand.problem = entry => refused.get(entry.key);
+  s.send("a", "a1", "a2"); await s.running("a", "a1");
+  refuse("Its folder is missing."); await s.reconcile();
+  // The turn it has ends first; the next message stays queued.
+  expect(s.interrupted).toEqual([]);
+  s.live.get("a")!.finish();
+  s.send("b", "b1"); await s.running("b", "b1"); s.live.get("b")!.finish();
+  await s.reconcile();
+  expect(await s.status("a")).toMatchObject({ status: "stopped", problem, warning: "Its folder is missing." });
+  expect((await s.status("a")).sleeping).toBeUndefined();
+  // Without its folder the web app must not offer it.
+  expect(s.onDemand.sync.mock.lastCall![0].map((entry: { key: string }) => entry.key)).toEqual(problem === "folder" ? ["b"] : ["a", "b"]);
+
+  refuse(); await s.later(20 * 60_000);
+  await s.running("a", "a2"); s.live.get("a")!.finish();
+  expect([s.answered, s.interrupted]).toEqual([["a1", "b1", "a2"], []]);
+  expect(await s.status("a")).not.toHaveProperty("problem");
+});
+
+// Closest is "a worker whose registration was removed by hand", which another project's work made leave.
+it("a disconnected project's worker ends its turn and leaves with nobody waiting; one that Convoy ended asks why (OS-3358)", async () => {
+  const s = await turnService(["a", "b"]);
+  s.send("a", "a1", "a2"); await s.running("a", "a1");
+  s.registered.delete("a"); await s.reconcile();
+  s.live.get("a")!.finish();
+  await until(async () => !s.live.size);
+  await s.reconcile();
+  expect([s.started, s.answered, s.interrupted, await s.status("a")]).toEqual([["a"], ["a1"], [], undefined]);
+
+  s.send("b", "b1"); await s.running("b", "b1");
+  s.live.get("b")!.exit(3);
+  await until(async () => (await s.status("b")).status === "blocked");
+  expect(s.onDemand.recheck).toHaveBeenCalledWith(expect.objectContaining({ key: "b" }));
+
+  // The answer never came. A setup in the web app starts the project all the same.
+  s.send("b", "b2"); await s.reconcile();
+  expect((await s.status("b")).status).toBe("blocked");
+  await s.add("b");
+  await s.running("b", "b2");
 });

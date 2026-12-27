@@ -81,7 +81,8 @@ convoy service logs --follow
 `service start` confirms that the service and local control socket are ready. Projects
 may still be connecting. `service status` reports each profile as connecting,
 online, retrying, blocked, failed or stopped. A project set up by Convoy Desktop also
-shows as sleeping without work, or queued while another one runs. Use `--json` for machine-readable
+shows as sleeping without work, queued while another one runs, no folder when its
+folder moved, or no access when you can't run threads in the project. Use `--json` for machine-readable
 status. A project that cannot connect is listed under `Warnings:` with the fix, for
 example `a: failed · Project is in use by a private project shell. Stop it, then run service reload --profile a.`
 Warnings name a held project lease, a sandbox that did not start, a rejected API
@@ -357,6 +358,33 @@ Without `--interrupt`, C's active runs keep the old limit and C shows `pending`
 until you reload it. With `--interrupt`, C restarts now with the new value. With
 no service running, the value applies when C next connects. In `convoy tui`, the
 project's Actions offer the same as [l] Set concurrency.
+
+### Repair or disconnect a project set up by Convoy Desktop
+
+If you move or delete the folder of such a project, only that project stops. Its
+messages wait in Convoy until you repair it:
+
+```bash
+convoy project locate <profile> ~/Clients/Sales
+convoy project recreate <profile>
+```
+
+`locate` tells Convoy where the folder is now and keeps the project's threads. It
+asks again when the folder isn't the one the project used, because waiting work
+would run on the files in it. `recreate` makes a new empty folder and changes no
+existing file. Without a terminal, confirm with `--yes`, or with
+`--different-folder` for a folder Convoy doesn't recognize.
+
+To stop running one project on this computer:
+
+```bash
+convoy project disconnect <profile>
+convoy project reconnect <profile>
+```
+
+A running turn finishes, new work waits, and your files stay. Only `reconnect`, or
+setting the project up again in Convoy, starts it again. Convoy Desktop has the
+same actions in Settings. Both need CLI 0.280.0.
 
 The service checks configuration every two seconds. Invalid configuration leaves
 existing workers running. Changed or externally removed live connections show

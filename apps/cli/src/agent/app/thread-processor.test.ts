@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vites
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api.js";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -993,6 +993,29 @@ describe("message-handler", () => {
     } finally {
       await handler.shutdown();
     }
+  });
+
+  // Closest is the one above, whose repo is gone and not replaced (CR OS-3358 round 3 #5).
+  it("never runs in a repo that became a link to another folder", async () => {
+    const [folder, elsewhere] = ["linked-project", "elsewhere"].map((name) => join(TEST_ROOT, name));
+    mkdirSync(folder); mkdirSync(elsewhere); symlinkSync(elsewhere, join(folder, "api"), "junction");
+    const chat = makePendingChat({ workingDirectory: join(folder, "api"), projectFolder: folder });
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    // The server still has the repo, because the scan didn't reach it.
+    const syncRepos = vi.fn(async () => { throw new Error("offline"); });
+    const mutate = mockMutation.getMockImplementation()!;
+    mockMutation.mockImplementation(async (fn, args) => {
+      const result = await Reflect.apply(mutate, undefined, [fn, args]);
+      return getFunctionName(fn) === "cli/messages:startRunResponse" ? { ...result, workspace: { pathId: "api", path: chat.workingDirectory, projectFolder: folder } } : result;
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos });
+    handler.enqueueChat(chat);
+    try {
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      expect(syncRepos).toHaveBeenCalledWith(folder, { published: true });
+      expect(mockRunner.execute).not.toHaveBeenCalled();
+      expect(mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail").map(([, args]) => args.errorMessage)).toEqual([expect.stringContaining("is a link")]);
+    } finally { await handler.shutdown(); }
   });
 
   it("reports a missing parent before attempting pending worktree creation", async () => {
@@ -2694,7 +2717,21 @@ describe("message-handler", () => {
     await handler.shutdown();
   });
 
-  // Closest is the one above: there the drain comes before the claim, here while the run is prepared (OS-3357 round 1 #5).
+  // Closest is the drain during a run's preparation below: here nobody asked, the turn itself finds its folder gone (OS-3358).
+  it("checks the folder before every turn; without it the message stays queued and the claim is released", async () => {
+    let usable = true;
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], [makeUserMessage({ _id: "msg_2" as UnprocessedUserMessage["_id"] })], []], continuationIds: [null, null] });
+    const canRun = vi.fn(() => usable);
+    vi.mocked(mockRunner.execute).mockImplementationOnce(async function* () { yield { type: "assistant", data: "one" }; usable = false; return {}; });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { canRun });
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => { expect(canRun).toHaveBeenCalledTimes(2); expect(handler.isProcessing()).toBe(false); });
+    const calls = mockMutation.mock.calls.map(([fn]) => getFunctionName(fn));
+    expect(calls.filter(name => name === getFunctionName(api.cli.messages.startRunResponse))).toHaveLength(1);
+    expect(calls.at(-1)).toBe(getFunctionName(api.cli.threads.runControl.releaseClaim));
+  });
+
+  // Closest is "drains an outstanding claim": there the drain comes before the claim, here while the run is prepared (OS-3357 round 1 #5).
   it("a drain during a run's preparation starts no run and releases the claim", async () => {
     setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
     const answer = mockQuery.getMockImplementation()!;

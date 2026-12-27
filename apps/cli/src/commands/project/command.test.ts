@@ -1,7 +1,8 @@
 import { expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ shell: vi.fn(), check: vi.fn(), setup: vi.fn(), concurrency: vi.fn() }));
+const mocks = vi.hoisted(() => ({ shell: vi.fn(), check: vi.fn(), setup: vi.fn(), concurrency: vi.fn(), locate: vi.fn(), recreate: vi.fn(), disconnect: vi.fn(), confirm: vi.fn(), broken: vi.fn(), desktop: vi.fn() }));
+vi.mock("@inquirer/prompts", () => ({ confirm: mocks.confirm }));
 vi.mock("../environment/setup-entrypoint.js", () => { mocks.setup(); return {}; });
-vi.mock("./workflow.js", () => ({ addProject: vi.fn(), listProjects: vi.fn(), removeProject: vi.fn(), checkProject: mocks.check, openProjectShell: mocks.shell, setProjectConcurrency: mocks.concurrency }));
+vi.mock("./workflow.js", () => ({ addProject: vi.fn(), listProjects: vi.fn(), removeProject: vi.fn(), checkProject: mocks.check, openProjectShell: mocks.shell, setProjectConcurrency: mocks.concurrency, locateProject: mocks.locate, recreateProject: mocks.recreate, disconnectProject: mocks.disconnect, reconnectProject: vi.fn(), requireBrokenProject: mocks.broken, requireDesktopProject: mocks.desktop }));
 vi.mock("../../cli.js", () => ({ addGlobalOptions: (value: unknown) => value }));
 vi.mock("../environment/index.js", () => ({ targetEnvironment: () => undefined, targetCommands: {} }));
 import { projectCommand } from "./command.js";
@@ -46,4 +47,43 @@ it("parses --concurrency as 1-50 or default and passes --interrupt (OS-2612)", a
     for (const value of ["0", "51", "2.5", "1e1"]) await expect(command.parseAsync(["set", "a", "--concurrency", value], { from: "user" })).rejects.toThrow("1 to 50");
     expect(mocks.concurrency).toHaveBeenCalledTimes(2);
   } finally { log.mockRestore(); }
+});
+
+// Closest is the concurrency test, whose command never asks. Not a terminal here, so only the flag confirms (OS-3358).
+it("changes a project's folder or connection only once it is confirmed, and an unrecognized folder needs its own flag", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {}), error = vi.spyOn(console, "error").mockImplementation(() => {});
+  const terminal = process.stdin.isTTY, tty = vi.fn(() => false);
+  Object.defineProperty(process.stdin, "isTTY", { configurable: true, get: tty });
+  const run = (...args: string[]) => projectCommand.exitOverride().parseAsync(args, { from: "user" });
+  const found = { folder: "/new", same: false, identity: "7:7" };
+  mocks.locate.mockImplementation(async (_key, _folder, confirmed) => ({ ...found, saved: confirmed !== undefined }));
+  mocks.recreate.mockResolvedValue({ folder: "/empty" });
+  const project = { profile: { disconnected: false } };
+  mocks.desktop.mockReturnValue(project);
+  try {
+    await run("locate", "a", "/new", "--yes"); await run("recreate", "a"); await run("disconnect", "a");
+    expect(error).toHaveBeenCalledTimes(3);
+    expect([mocks.locate.mock.calls, mocks.recreate.mock.calls, mocks.disconnect.mock.calls]).toEqual([[["a", "/new"]], [], []]);
+    await run("locate", "a", "/new", "--different-folder");
+    expect(mocks.locate).toHaveBeenLastCalledWith("a", "/new", "7:7");
+    found.same = true;
+    await run("locate", "a", "/new", "--yes"); await run("recreate", "a", "--yes"); await run("disconnect", "a", "--yes");
+    expect(mocks.locate).toHaveBeenLastCalledWith("a", "/new", "7:7");
+    expect([mocks.recreate.mock.calls, mocks.disconnect.mock.calls]).toEqual([[["a"]], [["a"]]]);
+    expect(error).toHaveBeenCalledTimes(3);
+    // A repair doesn't reconnect a project, so it promises no resumed work then.
+    expect(log.mock.calls.filter(([line]) => /resumes/.test(line))).toHaveLength(3);
+    project.profile.disconnected = true; log.mockClear();
+    await run("locate", "a", "/new", "--yes"); await run("recreate", "a", "--yes");
+    expect(log.mock.calls).toEqual([[expect.stringMatching(/until you reconnect/)], [expect.stringMatching(/until you reconnect/)]]);
+
+    // In a terminal, "no" is an answer and not an error, and nothing is asked about a project that can't change.
+    process.exitCode = 0; tty.mockReturnValue(true); mocks.confirm.mockResolvedValue(false);
+    await run("recreate", "a"); await run("disconnect", "a");
+    expect([log.mock.calls.slice(-2), process.exitCode, mocks.confirm.mock.calls.length]).toEqual([[["Nothing changed."], ["Nothing changed."]], 0, 2]);
+    mocks.broken.mockImplementation(() => { throw new Error("in place"); }); mocks.desktop.mockImplementation(() => { throw new Error("unknown"); });
+    await run("recreate", "a"); await run("disconnect", "a");
+    expect([mocks.confirm.mock.calls.length, error.mock.calls.slice(-2)]).toEqual([2, [["in place"], ["unknown"]]]);
+    expect([mocks.recreate.mock.calls.length, mocks.disconnect.mock.calls.length]).toEqual([2, 1]);
+  } finally { log.mockRestore(); error.mockRestore(); Object.defineProperty(process.stdin, "isTTY", { configurable: true, value: terminal }); process.exitCode = 0; }
 });

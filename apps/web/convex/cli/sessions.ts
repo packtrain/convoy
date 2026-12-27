@@ -26,7 +26,7 @@ import {
 import { join } from "../lib/shared/join";
 import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
-import { getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
+import { getActiveCliProfilesByIds, getActiveProfileByIdentity, getCliProfileById, getDisconnectedProfile, setProfileLastKnownClis } from "./lib/cliProfilesRepo";
 import { withoutPathCredentials } from "./lib/normalize";
 import { forgetDefaultKeyUsageLimits, reloggedRuntimes } from "./lib/keyUsageLimits";
 import {
@@ -46,7 +46,7 @@ import {
   updateSessionOnReconnect,
 } from "./lib/cliSessionsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
-import { findSetupRequest } from "./lib/setupRequestsRepo";
+import { findSetupRequest, isReconnect } from "./lib/setupRequestsRepo";
 import { listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
 import { requeueClaimedNonStreamingChat } from "./threads/runControl";
 import { upsertRegisteredProfile } from "./lib/profiles/lifecycle";
@@ -203,6 +203,10 @@ export const register = internalMutation({
       throw new ConvexError({ code: "SESSION_CONFLICT", message: errors.SESSION_CONFLICT, activeSessionCount: 1 });
     }
     const setupRequest = environmentId ? await findSetupRequest(ctx, environmentId, projectId, userId) : null;
+    // A worker that was on its way when the project was disconnected: only a set-up request brings it back.
+    if (!isReconnect(setupRequest) && await getDisconnectedProfile(ctx, { userId, projectId, profileKey: args.profileKey, environmentId })) {
+      throw new ConvexError({ code: "PROJECT_DISCONNECTED", message: errors.PROJECT_DISCONNECTED });
+    }
     await requireTeamRegistration(ctx, { principal, projectId, apiKeyId, profileKey: args.profileKey, environment, setupRequest });
     // Events that came in while the project's Space set up run now, on the environment the project runs on (docs/specs/automations.md#run-as-project).
     if (serviceProjectId && environmentId && (await getProjectById(ctx, projectId))?.serviceEnvironmentId === environmentId) {

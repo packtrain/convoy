@@ -156,6 +156,16 @@ pub fn work_folder(keys: &[String]) -> Option<String> {
     profile.paths.into_iter().next()
 }
 
+fn registered_folder(doc: &DocumentMut, key: &str) -> Option<String> {
+    let paths = doc.get("profiles")?.get(key)?.get("paths")?.as_array()?;
+    paths.get(0)?.as_str().map(str::to_owned)
+}
+
+/// Where a project that the CLI service runs has its folder now, also after a repair in a terminal.
+pub fn project_folder(key: &str) -> Option<String> {
+    registered_folder(&current_document(), key)
+}
+
 /// Replaces the profile's first folder, keeping its other folders, unknown keys and comments.
 fn replace_work_folder(doc: &mut DocumentMut, profile_key: &str, folder: &str) -> Result<(), String> {
     let paths = doc
@@ -286,6 +296,13 @@ token = "t"
         replace_work_folder(&mut doc, "work", "/b").unwrap();
         assert_eq!(config_info(&doc).profiles[0].paths, ["/b"]);
         assert!(replace_work_folder(&mut doc, "missing", "/new").is_err());
+    }
+
+    #[test]
+    fn finds_the_folder_of_a_service_project() {
+        let doc: DocumentMut = CONFIG.parse().unwrap();
+        assert_eq!(registered_folder(&doc, "service").as_deref(), Some("/s"));
+        assert_eq!(registered_folder(&doc, "missing"), None);
     }
 
     #[test]

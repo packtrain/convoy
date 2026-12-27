@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { homedir } from "node:os";
 import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { accessSync, constants, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { verifyPrivateRecord, withRecordLock } from "../service/paths.js";
 import { COMMAND_FILE_WAIT, discard, publishFile } from "../../lib/paths.js";
 import { windowsUnsupported } from "../../lib/config/toml.js";
@@ -177,6 +177,8 @@ export function desktopProfileKey(url: string, environmentId: string, projectId:
   return "desktop-" + createHash("sha256").update(JSON.stringify([url, environmentId, projectId])).digest("hex").slice(0, 32);
 }
 
+export const isDesktopProfileKey = (key: string) => /^desktop-[0-9a-f]{32}$/.test(key);
+
 /** `~/Documents/Convoy`, created when missing; undefined when a part of it is a link or a file. */
 export function convoyFolder(home: string): string | undefined {
   let folder = home;
@@ -196,6 +198,32 @@ export function isProjectFolder(folder: string, home: string): boolean {
     accessSync(folder, constants.R_OK | constants.W_OK | constants.X_OK);
     return true;
   } catch { return false; }
+}
+
+/** Which folder this is, wherever it moves on its disk: inode, birth time and disk. The birth time tells a reused inode apart. */
+export function folderIdentity(folder: string): string {
+  const { ino, birthtimeNs, dev } = statSync(folder, { bigint: true });
+  return `${ino}:${birthtimeNs}:${dev}`;
+}
+
+/**
+ * Whether `now` is the folder saved as `saved`. Its birth time may have moved back: macOS does that when an older
+ * modification time is set, such as by `tar` or `rsync`. A new folder that reuses the inode is always younger, but
+ * only on the same disk. The disk's number can change when it is mounted again, so alone it means nothing.
+ */
+export function isSameFolder(now: string, saved: string): boolean {
+  const [[inode, born, disk], [savedInode, savedBorn, savedDisk]] = [now.split(":"), saved.split(":")];
+  return inode === savedInode && (born === savedBorn || (disk === savedDisk && BigInt(born) < BigInt(savedBorn)));
+}
+
+export type FolderProblem = "missing" | "unusable" | "replaced";
+/** Why a project's saved folder can't be used now; `identity` is what `folderIdentity` was when it was saved. */
+export function folderProblem(folder: string, home: string, identity?: string): FolderProblem | undefined {
+  try {
+    if (!lstatSync(folder, { throwIfNoEntry: false })) return "missing";
+    if (!isProjectFolder(folder, home)) return "unusable";
+    return identity !== undefined && !isSameFolder(folderIdentity(folder), identity) ? "replaced" : undefined;
+  } catch { return "unusable"; }
 }
 
 /**

@@ -60,6 +60,11 @@ export async function patchSetupRequest(
   await ctx.db.patch("setupRequests", requestId, patch);
 }
 
+/** A request that brings a disconnected Desktop project back; one for another folder, or that failed, does not. */
+export function isReconnect(request: Doc<"setupRequests"> | null): boolean {
+  return request?.source === "managed" && request.status === "pending";
+}
+
 export async function deleteSetupRequest(ctx: MutationCtx, requestId: Id<"setupRequests">): Promise<void> {
   await ctx.db.delete("setupRequests", requestId);
 }

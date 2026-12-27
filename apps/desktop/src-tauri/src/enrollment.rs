@@ -17,7 +17,7 @@ pub struct Computer {
     name: String,
     profile_key: Option<String>,
     project_id: Option<String>,
-    pub folder: Option<String>,
+    folder: Option<String>,
     agent: String,
     pub destination: String,
 }
@@ -110,6 +110,8 @@ fn request(input: &Value) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Result<Value, String> {
+    // Settings lists the projects on its own whenever it gets the focus, so that must not take it.
+    let passive = input["op"] == "projects";
     let result = tauri::async_runtime::spawn_blocking(move || {
         if crate::show_onboarding() && saved().is_some() {
             return Err("This Mac already has a Desktop enrollment. Use a separate macOS account to test a new connection.".into());
@@ -138,11 +140,19 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
     })
     .await
     .map_err(|e| e.to_string())?;
-    let _ = window.set_focus();
+    if !passive {
+        let _ = window.set_focus();
+    }
     result
 }
 
 impl Computer {
+    /// Its project's folder now, else the one it was set up with.
+    pub fn work_folder(self) -> Option<String> {
+        let registered = self.profile_key.as_deref().and_then(config::project_folder);
+        registered.or(self.folder)
+    }
+
     pub fn resume(&self) {
         if let Err(error) =
             request(&json!({"op":"resume", "url":self.url, "environmentId":self.environment_id}))

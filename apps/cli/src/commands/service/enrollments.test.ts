@@ -1,11 +1,11 @@
 import { ConvexError } from "convex/values";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, managedTarget, renewWorkerKey, runSetupRequest, setupRoot, subscribeEnrollment, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
-import { desktopProfileKey, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
+import { desktopProfileKey, folderIdentity, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 import { projectIdentity } from "../project/validators.js";
 
 const homes: string[] = [];
@@ -297,7 +297,7 @@ it("a managed setup registers the folder and key this machine picked, and never 
 it("a managed folder is the project's saved one, else a new one inside Documents/Convoy that is nobody else's", () => {
   const home = realpathSync(enrolledHome()), root = join(home, "Documents", "Convoy");
   const request = (projectId: string, projectName: string) => ({ projectId, projectName }) as unknown as PendingSetup;
-  const saved = (...paths: string[]) => ({ name: "P", url: URL_A, api_key: "key-a", project_id: "p", paths });
+  const saved = (...paths: string[]) => ({ name: "P", url: URL_A, api_key: "key-a", project_id: "p", paths, project_mode: "shared" as const, project_organization: "o" });
   const first = managedTarget("key-a", request("p1", "Sales"), {}, home);
   expect(first).toEqual({ folder: join(root, "Sales"), profileKey: desktopProfileKey(URL_A, "env-a", "p1") });
   // A setup that stopped before registering finds its empty folder again.
@@ -320,11 +320,19 @@ it("a managed folder is the project's saved one, else a new one inside Documents
     expect(managedTarget("key-a", request("p5", name), {}, home).folder).toBe(join(root, folder));
   }
 
+  // Another folder at the saved path is not the project's: renaming the old one away and making a new one keeps its files apart.
+  const mapped = { [first.profileKey]: { ...saved(custom), folder_id: folderIdentity(custom) } };
+  expect(managedTarget("key-a", request("p1", "Sales"), mapped, home).folder).toBe(custom);
+  renameSync(custom, join(home, "Kept")); mkdirSync(custom);
+  expect(() => managedTarget("key-a", request("p1", "Sales"), mapped, home)).toThrow(/another folder/);
+  rmSync(custom, { recursive: true }); renameSync(join(home, "Kept"), custom);
+  expect(managedTarget("key-a", request("p1", "Sales"), mapped, home).folder).toBe(custom);
+
   // A saved folder swapped for a link, or gone, is an error to fix, never a silent new folder.
   rmSync(first.folder, { recursive: true });
-  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/Put it back/);
+  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/convoy project locate/);
   symlinkSync(custom, first.folder, "junction");
-  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/Put it back/);
+  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/convoy project locate/);
   rmSync(root, { recursive: true }); symlinkSync(custom, root, "junction");
   expect(() => managedTarget("key-a", request("p6", "New"), {}, home)).toThrow(/Documents\/Convoy .* is a link/);
   expect(() => managedTarget("gone", request("p6", "New"), {}, home)).toThrow(/no longer connected/);

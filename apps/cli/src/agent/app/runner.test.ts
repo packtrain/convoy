@@ -120,6 +120,7 @@ vi.mock("child_process", () => ({
 import { ConnectDiagnosticError, createAgentRunner, supportsCodexAppServer } from "./runner.js";
 import { disableConnectEvents, enableConnectEvents, exitAfterFlush, EXIT_FATAL, EXIT_SESSION_REPLACED } from "../../lib/connect-events.js";
 import { getFunctionName } from "convex/server";
+import { join } from "node:path";
 
 function okResponse(payload: unknown): Response {
   return {
@@ -202,6 +203,32 @@ describe("agent-runner shutdown lifecycle", () => {
     await vi.waitFor(() => expect(drained).toHaveBeenCalled());
     expect(order).toEqual(["run", "worktree requests"]);
     await runner.stop();
+  });
+
+  // Closest is the one above, whose repositories the server already knows (CR round 2 #2).
+  it("a Desktop project takes no work before Convoy has its repositories, which may have moved", async () => {
+    vi.useFakeTimers();
+    try {
+      const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+      const syncRepos = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(["api"]);
+      const scanAndSync = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(true);
+      vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync, syncRepos, drain: vi.fn() });
+      const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"], folderProblem: () => undefined });
+      void runner.run();
+      await vi.waitFor(() => expect(syncRepos).toHaveBeenCalledTimes(1));
+      const subscribed = () => subscribeMock.mock.calls.map(([fn]: unknown[]) => getFunctionName(fn as never));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(scanAndSync).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5000);
+      // The worktrees too: one beside the old folder may be anyone's now.
+      expect(scanAndSync).toHaveBeenLastCalledWith([join("/tmp/repo", "api")], { isFolder: true });
+      expect(subscribed()).not.toEqual(expect.arrayContaining([expect.stringMatching(/listPending/)]));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(syncRepos).toHaveBeenLastCalledWith("/tmp/repo", { published: true });
+      expect(subscribed().filter((name) => /listPending/.test(name))).toHaveLength(3);
+      void runner.stop();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally { vi.useRealTimers(); }
   });
 
   it("prints the claude provider slug for anthropic while registering", async () => {

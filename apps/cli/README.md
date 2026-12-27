@@ -640,6 +640,12 @@ service starts it when a thread arrives and stops it after 15 idle minutes. Thes
 projects run one at a time: with work waiting for another one, a project shows as
 `queued` and starts when the running project finished its current run.
 
+When such a project's folder moved, the project shows `no folder` and its messages
+wait. `convoy project locate <profile> <folder>` points it at the folder's new
+place, and `convoy project recreate <profile>` gives it an empty one.
+`convoy project disconnect <profile>` stops running the project on this computer
+and keeps its files; `convoy project reconnect <profile>` undoes that.
+
 Managed OpenAI keys for isolated Codex projects are available through `convoy keys`
 in CLI 0.71.1. See the [provider-key guide](https://docs.convoy.build/docs/cli/provider-keys)
 for assignment, rotation and the required launcher upgrade.

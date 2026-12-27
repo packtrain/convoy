@@ -9,6 +9,7 @@ import { claimPrecheck } from "./lib/cliPrechecksRepo";
 
 setupFakeTimers();
 
+const KEY = `desktop-${"1".repeat(32)}`, MANUAL_KEY = `desktop-${"2".repeat(32)}`;
 const RUNTIME = { type: "claude-code" as const, version: "2.0.0", models: [] };
 
 /** A Desktop computer whose service `svc-1` holds the environment. */
@@ -25,7 +26,7 @@ async function setup({ managed = true, mode = "shared" as "shared" | "isolated" 
   const heartbeat = (instanceId = "svc-1", previousInstanceId?: string) => t.mutation(api.cli.environments.heartbeatByKey, { apiKey, instanceId, previousInstanceId });
   await heartbeat();
   const publish = (overrides: { instanceId?: string; projectId?: Id<"projects">; profileKey?: string; paths?: { path: string; gitRemoteUrl?: string }[]; availableClis?: unknown[]; appVersion?: string; refreshes?: Id<"cliProfiles">; configChanged?: boolean } = {}) => t.mutation(api.cli.onDemand.publishByKey, {
-    apiKey, instanceId: "svc-1", projectId: project._id, profileKey: "desktop-1", hostname: "mac",
+    apiKey, instanceId: "svc-1", projectId: project._id, profileKey: KEY, hostname: "mac",
     paths: [{ path: "/home/me/os", gitRemoteUrl: "git@github.com:acme/os.git" }], availableClis: [RUNTIME], appVersion: "0.300.0", ...overrides,
   });
   const published = async (overrides?: Parameters<typeof publish>[0]) => {
@@ -37,21 +38,35 @@ async function setup({ managed = true, mode = "shared" as "shared" | "isolated" 
   /** What the project's worker sends. */
   const register = async (instanceId: string, overrides: { serviceInstanceId?: string; paths?: { path: string; gitRemoteUrl?: string }[]; availableClis?: Doc<"cliProfiles">["lastKnownClis"] } = {}) => {
     const apiKeyId = (await t.run(({ db }) => db.get("environments", environmentId)))!.apiKeyId!;
-    return (await t.mutation(internal.cli.sessions.register, { instanceId, userId: user._id, apiKeyId, projectId: project._id, profileKey: "desktop-1", paths: [{ path: "/home/me/os" }], ...overrides })).sessionId;
+    return (await t.mutation(internal.cli.sessions.register, { instanceId, userId: user._id, apiKeyId, projectId: project._id, profileKey: KEY, paths: [{ path: "/home/me/os" }], ...overrides })).sessionId;
   };
-  const withdraw = () => t.mutation(api.cli.onDemand.withdrawByKey, { apiKey, instanceId: "svc-1", projectId: project._id, profileKey: "desktop-1" });
+  const withdraw = () => t.mutation(api.cli.onDemand.withdrawByKey, { apiKey, instanceId: "svc-1", projectId: project._id, profileKey: KEY });
   const work = async (instanceId = "svc-1") => (await t.query(api.cli.onDemand.listWorkByKey, { apiKey, instanceId })).map((row) => row.profileId);
   const profile = async () => (await asUser.query(api.cli.profiles.listByProject, { projectId: project._id }))[0];
   const send = async (profileId: Id<"cliProfiles">) => {
     const pathId = (await t.run(({ db }) => db.get("cliProfiles", profileId)))!.paths[0].id;
     return asUser.mutation(api.cli.threads.core.create, { profileId, pathId, cliType: "claude-code", content: "Hi" });
   };
-  return { ...base, ctx, user, apiKey, environmentId, heartbeat, publish, published, repair, register, withdraw, work, profile, send };
+  /** The owner may still see the project, but run no threads in it. */
+  const loseThreadAccess = () => t.run(async ({ db }) => {
+    for (const member of await db.query("organizationMembers").collect()) await db.patch("organizationMembers", member._id, { role: "member" });
+    for (const member of await db.query("projectMembers").collect()) {
+      if (member.projectId === project._id) await db.patch("projectMembers", member._id, { role: ProjectRole.VIEWER });
+    }
+  });
+  const disconnect = () => t.mutation(api.cli.onDemand.disconnectByKey, { apiKey, projectId: project._id, profileKey: KEY });
+  const reconnect = () => t.mutation(api.cli.onDemand.reconnectByKey, { apiKey, projectId: project._id, profileKey: KEY });
+  const claim = (threadId: Id<"cliThreads">, sessionId: Id<"cliSessions">) => t.mutation(api.cli.threads.runControl.claimThread, { threadId, sessionId, leaseMs: 60_000, apiKey });
+  const start = async (threadId: Id<"cliThreads">, sessionId: Id<"cliSessions">) => {
+    const queued = await t.query(api.cli.messages.listUnprocessedUserMessages, { threadId, apiKey });
+    return (await t.mutation(api.cli.messages.startRunResponse, { threadId, sessionId, userMessageIds: queued.map((message) => message._id), apiKey }))!;
+  };
+  return { ...base, ctx, user, apiKey, environmentId, heartbeat, publish, published, repair, register, withdraw, work, profile, send, loseThreadAccess, disconnect, reconnect, claim, start };
 }
 
 /** A recurring task's check, waiting for the project's worker. */
-async function queuePrecheck(s: Awaited<ReturnType<typeof setup>>, profileId: Id<"cliProfiles">) {
-  const pathId = (await s.profile()).paths[0].id;
+async function queuePrecheck(s: Awaited<ReturnType<typeof setup>>, profileId: Id<"cliProfiles">, onPath?: string) {
+  const pathId = onPath ?? (await s.profile()).paths[0].id;
   const task = await s.ctx.task(s.project._id, s.user._id);
   await s.t.run(async (runCtx) => {
     const id = await runCtx.db.insert("taskRecurrences", {
@@ -117,12 +132,14 @@ describe("cli/onDemand publishing", () => {
     expect(await s.publish({ profileKey: "mine" })).toEqual({ status: "unsupported" });
     expect(await s.publish({ paths: [] })).toEqual({ status: "unsupported" });
     expect(await s.publish({ paths: [{ path: "/a" }, { path: "/b" }] })).toEqual({ status: "unsupported" });
-    const manual = await s.ctx.cliProfile(s.user._id, s.project._id, { profileKey: "desktop-manual" });
-    expect(await s.publish({ profileKey: "desktop-manual" })).toEqual({ status: "unsupported" });
+    const manual = await s.ctx.cliProfile(s.user._id, s.project._id, { profileKey: MANUAL_KEY });
+    expect(await s.publish({ profileKey: MANUAL_KEY })).toEqual({ status: "unsupported" });
+    // A name someone chose, not one that Desktop derived.
+    expect(await s.publish({ profileKey: "desktop-notes" })).toEqual({ status: "unsupported" });
     expect(await s.t.run(({ db }) => db.get("cliProfiles", manual._id))).not.toHaveProperty("onDemand");
 
     const other = await s.ctx.setupProject();
-    expect(await s.publish({ projectId: other.project._id })).toEqual({ status: "unsupported" });
+    expect(await s.publish({ projectId: other.project._id })).toEqual({ status: "no_access" });
 
     const profileId = await s.published();
     await s.t.run(async ({ db }) => {
@@ -404,13 +421,13 @@ describe("cli/onDemand work", () => {
     await s.send(secondProfile);
     expect((await s.work()).sort()).toEqual([first, secondProfile].sort());
 
-    await s.t.run(async ({ db }) => {
-      for (const member of await db.query("organizationMembers").collect()) await db.patch("organizationMembers", member._id, { role: "member" });
-      for (const member of await db.query("projectMembers").collect()) {
-        if (member.projectId === s.project._id) await db.patch("projectMembers", member._id, { role: ProjectRole.VIEWER });
-      }
-    });
+    await s.loseThreadAccess();
     expect(await s.work()).toEqual([secondProfile]);
+    // Its own answer: `unsupported` would keep a worker always on for a project that may start nothing (OS-3358).
+    expect(await s.publish()).toEqual({ status: "no_access" });
+    expect(await s.repair(first)).toBe("no_access");
+    expect(await s.repair(secondProfile)).toBe("ok");
+    expect(await s.reconnect()).toBe("no_access");
   });
 
   test("a queued precheck and a worktree operation are listed until a worker takes them; a deleted profile lists nothing", async () => {
@@ -437,11 +454,6 @@ describe("cli/onDemand work", () => {
     await s.asUser.mutation(api.cli.profiles.remove, { profileId });
     expect(await s.t.run(({ db }) => db.query("onDemandWork").collect())).toEqual([]);
 
-    // The hourly refresh leaves it deleted; a service start or a setup brings it back.
-    expect(await s.published({ refreshes: profileId })).toBe(profileId);
-    expect(await s.profile()).toBeUndefined();
-    await s.published();
-    expect(await s.profile()).toMatchObject({ isSleeping: true });
   });
 
   // Closest is the test above, which takes the check at once.
@@ -482,5 +494,255 @@ describe("cli/onDemand work", () => {
     expect(await s.asUser.query(api.cli.threads.summaries.getSummary, { threadId })).toMatchObject({ targetOnline: true });
     expect((await s.asUser.query(api.cli.threads.summaries.listSummaries, { projectId: s.project._id, paginationOpts: { cursor: null, numItems: 5 } })).page[0]).toMatchObject({ targetOnline: true });
     await s.asUser.mutation(api.cli.messages.send, { threadId, content: "/usage", runtimeCommand: true });
+  });
+});
+
+describe("cli/onDemand disconnecting one project (OS-3358)", () => {
+  // Closest is the deleted-profile test above, which checks the work list and not what brings the profile back.
+  test("nothing late brings a disconnected project back; an explicit reconnect restores its one profile, path and queue", async () => {
+    const s = await setup();
+    const profileId = await s.published();
+    const { paths } = await s.profile();
+    const threadId = await s.send(profileId);
+    const profiles = () => s.t.run(({ db }) => db.query("cliProfiles").collect());
+    const rounds = [
+      { disconnect: () => s.asUser.mutation(api.cli.profiles.remove, { profileId }), reconnect: () => s.asUser.mutation(api.cli.setupRequests.createManaged, { environmentId: s.environmentId, projectId: s.project._id }) },
+      { disconnect: s.disconnect, reconnect: s.reconnect },
+    ];
+    for (const { disconnect, reconnect } of rounds) {
+      await disconnect();
+      expect(await s.profile()).toBeUndefined();
+      expect(await s.work()).toEqual([]);
+      // A restarted service, a refresh, the hourly check and a worker that was already on its way.
+      expect(await s.publish()).toEqual({ status: "disconnected" });
+      expect(await s.publish({ refreshes: profileId })).toEqual({ status: "disconnected" });
+      expect(await s.repair(profileId)).toBe("disconnected");
+      await expect(s.register("late")).rejects.toThrow(/PROJECT_DISCONNECTED/);
+      expect(await s.profile()).toBeUndefined();
+      const refused = await s.t.fetch("/api/agent/register", { method: "POST", headers: { Authorization: `Bearer ${s.apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ instanceId: "late", projectId: s.project._id, profileKey: KEY, appVersion: "0.300.0", paths: [{ path: "/home/me/os" }] }) });
+      expect([refused.status, await refused.json()]).toEqual([409, expect.objectContaining({ code: "PROJECT_DISCONNECTED", error: expect.stringContaining("disconnected") })]);
+      // Neither does a set-up in another folder, which outlives a disconnect, nor a reconnect that failed.
+      const requestId = await s.t.run(({ db }) => db.insert("setupRequests", { environmentId: s.environmentId, userId: s.user._id, projectId: s.project._id, profileKey: "os", folder: "~/os", source: "empty", status: "pending" }));
+      expect(await s.publish()).toEqual({ status: "disconnected" });
+      await expect(s.register("late")).rejects.toThrow(/PROJECT_DISCONNECTED/);
+      await expect(s.reconnect()).rejects.toThrow(/folder/);
+      await s.disconnect();
+      expect(await s.t.run(({ db }) => db.get("setupRequests", requestId))).not.toBeNull();
+      await s.t.run(({ db }) => db.patch("setupRequests", requestId, { source: "managed", status: "failed" }));
+      expect(await s.publish()).toEqual({ status: "disconnected" });
+
+      // Disconnected again before the computer registered it: the reconnect no longer counts, nor would one that failed.
+      await reconnect();
+      await s.disconnect();
+      expect(await s.publish()).toEqual({ status: "disconnected" });
+      await reconnect();
+      expect(await s.t.query(api.cli.setupRequests.listPendingByKey, { apiKey: s.apiKey })).toHaveLength(1);
+      expect(await s.published()).toBe(profileId);
+      expect(await profiles()).toHaveLength(1);
+      expect((await s.profile()).paths).toEqual(paths);
+      expect(await s.work()).toEqual([profileId]);
+      expect(await s.t.query(api.cli.setupRequests.listPendingByKey, { apiKey: s.apiKey })).toEqual([]);
+      // The delete's background cleanup runs late and must not touch the restored profile.
+      const sessionId = await s.register(`w-${rounds.length}-${Math.random()}`);
+      await s.t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await s.t.run(({ db }) => db.get("cliSessions", sessionId))).not.toBeNull();
+      await s.t.mutation(internal.cli.sessions.disconnect, { sessionId, userId: s.user._id, apiKeyId: (await s.t.run(({ db }) => db.get("environments", s.environmentId)))!.apiKeyId! });
+      await s.heartbeat();
+    }
+    expect(await s.asUser.query(api.cli.threads.core.get, { threadId })).toMatchObject({ profileId });
+    // Nothing to reconnect: no second set-up request.
+    expect(await s.reconnect()).toBe("connected");
+    expect(await s.t.query(api.cli.setupRequests.listPendingByKey, { apiKey: s.apiKey })).toEqual([]);
+  });
+
+  // Closest is the relocation test below, whose new folder still holds the repository (CR round 3 #1, #3, #4).
+  test.each(["empty", "of repositories"])("once a worker reports a new folder that is %s, nothing reaches the worktree beside the old one", async (what) => {
+    const s = await setup();
+    const profileId = await s.published();
+    const [root] = (await s.profile()).paths, beside = "/home/me/os-worktrees/a";
+    await s.t.run(({ db }) => db.patch("cliProfiles", profileId, { paths: [root, { id: "wt", path: beside, label: "a", kind: "worktree", parentPathId: root.id, branch: "a" }] }));
+    const threadId = await s.asUser.mutation(api.cli.threads.core.create, { profileId, pathId: "wt", cliType: "claude-code", content: "Hi" });
+    await s.t.run(({ db }) => db.patch("cliThreads", threadId, { git: { worktree: { parentPathId: root.id, branch: "a", status: "created", parentPath: "/home/me/os" } } }));
+    await queuePrecheck(s, profileId, "wt");
+    const opId = await s.asUser.mutation(api.cli.worktreeOps.enqueue, { profileId, kind: "revertWorkingFile", pathId: "wt", filePath: "a.ts" });
+    await s.published({ paths: [{ path: "/new" }] });
+    const sessionId = await s.register("w1", { paths: [{ path: "/new" }] });
+    const args = { profileId, sessionId, apiKey: s.apiKey };
+    // The request named the old repository, which a link may still lead to.
+    expect(await s.t.query(api.cli.worktreeOps.listPending, { profileId, apiKey: s.apiKey })).toEqual([]);
+    expect(await s.t.run(({ db }) => db.get("cliWorktreeOps", opId))).toMatchObject({ status: "failed" });
+
+    await s.t.mutation(api.cli.profiles.syncRepos, { ...args, path: "/new", repos: what === "empty" ? [] : [{ path: "/new/other", relativePath: "other" }] });
+    if (what === "empty") await s.t.mutation(api.cli.worktrees.sync, { ...args, scannedParentPaths: ["/new"], worktrees: [] });
+    expect((await s.profile()).paths.map(({ path }) => path)).not.toContain(beside);
+    const [precheck] = await s.t.run(({ db }) => db.query("cliPrechecks").collect());
+    expect(await s.t.mutation(api.cli.prechecks.claim, { opId: precheck._id, sessionId, apiKey: s.apiKey })).toBeNull();
+    await s.claim(threadId, sessionId);
+    // An empty folder may still be a repository to the server; the CLI refuses it as a parent, so that thread fails.
+    expect((await s.start(threadId, sessionId)).workspace).toMatchObject(what === "empty" ? { worktree: { parentPath: "/new" } } : { path: "/new", repoRemoved: true });
+  });
+
+  // Closest is the one above, on a computer whose managed setup is on; here turning it on failed (CR round 2 #8, #9).
+  test("a computer the web can't set projects up on yet disconnects and reconnects one too, until it is deleted", async () => {
+    const s = await setup({ managed: false });
+    await s.register("w1");
+    const { _id: profileId } = await s.profile();
+    for (const disconnect of [s.disconnect, () => s.asUser.mutation(api.cli.profiles.remove, { profileId })]) {
+      expect(await s.reconnect()).toBe("connected");
+      await disconnect();
+      // The service asks this when the project's worker was ended, so it learns of a Delete in the web app.
+      expect(await s.publish()).toEqual({ status: "disconnected" });
+      await expect(s.register("late")).rejects.toThrow(/PROJECT_DISCONNECTED/);
+      expect(await s.reconnect()).toBe("requested");
+      await s.register(`w-${Math.random()}`);
+      expect((await s.profile())._id).toBe(profileId);
+    }
+    await s.asUser.mutation(api.cli.environments.remove, { environmentId: s.environmentId });
+    await expect(s.reconnect()).rejects.toThrow(/environment/i);
+  });
+
+  // Closest is the turn below, which ends by itself; this one waits for an answer nobody may give (CR round 2 #3).
+  test.each(["before", "after"])("a question asked %s its owner lost thread access gives the computer back", async (when) => {
+    const s = await setup();
+    const threadId = await s.send(await s.published());
+    const sessionId = await s.register("w1");
+    await s.claim(threadId, sessionId);
+    const run = await s.start(threadId, sessionId);
+    const args = { threadId, sessionId, apiKey: s.apiKey };
+    const beat = () => s.t.mutation(api.cli.threads.runControl.heartbeatClaim, { ...args, leaseMs: 60_000 });
+    const ask = () => s.t.mutation(api.cli.interactionRequests.create, { ...args, messageId: run.assistantMessageId, requestId: "q1", kind: "question", payloadJson: JSON.stringify({ toolName: "AskUserQuestion", questions: [] }), expiresAt: Date.now() + 60_000 });
+    if (when === "before") {
+      await ask();
+      expect(await beat()).toBe(true);
+      // A key that doesn't reach the project ends nothing.
+      const elsewhere = await s.ctx.project(s.org._id, s.user._id, { name: "Other" });
+      const { key } = await s.asUser.mutation(api.apiKeys.core.create, { name: "Other", expiresAt: Date.now() + 86_400_000, scope: { organizationId: s.org._id, projectIds: [elsewhere._id] } });
+      await s.t.mutation(api.cli.threads.runControl.heartbeatClaim, { ...args, apiKey: key, leaseMs: 60_000 }).catch(() => {});
+      expect(await s.t.run(({ db }) => db.get("cliThreads", threadId))).toMatchObject({ processingState: "streaming", hasPendingInteraction: true });
+    }
+    await s.loseThreadAccess();
+    if (when === "after") { expect(await beat()).toBe(true); await ask(); }
+    expect(await beat()).toBe(false);
+    expect(await s.t.run(({ db }) => db.get("cliThreads", threadId))).toMatchObject({ status: "waiting_input", processingState: "idle" });
+    expect(await s.t.query(api.cli.threads.runControl.isClaimActiveForSession, { ...args, messageId: run.assistantMessageId })).toBe(false);
+  });
+
+  test.each(["disconnected", "without thread access"])("a turn that runs when its project is %s finishes, and nothing starts after it", async (how) => {
+    const s = await setup();
+    const profileId = await s.published();
+    const [running, claimed, waiting] = [await s.send(profileId), await s.send(profileId), await s.send(profileId)];
+    const sessionId = await s.register("w1");
+    expect(await s.claim(running, sessionId)).toBe(true);
+    expect(await s.claim(claimed, sessionId)).toBe(true);
+    // Its worktree is still being made when the project goes (CR round 3 #10).
+    const [{ id: parentPathId }] = (await s.profile()).paths;
+    await s.t.run(({ db }) => db.patch("cliThreads", running, { git: { worktree: { parentPathId, branch: "b", status: "pending" } } }));
+    const run = await s.start(running, sessionId);
+
+    if (how === "disconnected") await s.disconnect(); else await s.loseThreadAccess();
+    await s.t.finishInProgressScheduledFunctions();
+
+    const args = { sessionId, apiKey: s.apiKey };
+    await s.t.mutation(api.cli.worktrees.resolveCreated, { ...args, threadId: running, path: "/home/me/os-worktrees/b", branch: "b" });
+    expect(await s.t.query(api.cli.worktrees.getExecutionWorkspace, { ...args, threadId: running })).toMatchObject({ path: "/home/me/os-worktrees/b", worktree: { status: "created" } });
+    await expect(s.t.mutation(api.cli.worktrees.resolveCreated, { ...args, threadId: claimed, path: "/x", branch: "b" })).rejects.toThrow();
+    // Between the claim and the start, and before the claim.
+    await expect(s.t.mutation(api.cli.messages.startRunResponse, { ...args, threadId: claimed, userMessageIds: (await s.t.run(({ db }) => db.query("cliMessages").collect())).filter((message) => message.threadId === claimed).map((message) => message._id) })).rejects.toThrow();
+    await expect(s.claim(waiting, sessionId)).rejects.toThrow();
+    expect(await s.t.mutation(api.cli.threads.runControl.releaseClaim, { ...args, threadId: claimed })).toBe(true);
+
+    expect(await s.t.query(api.cli.threads.runControl.isClaimActiveForSession, { ...args, threadId: running, messageId: run.assistantMessageId })).toBe(true);
+    await s.t.mutation(api.cli.messages.appendRunContent, { ...args, messageId: run.assistantMessageId, chunks: [{ type: "text", data: "done" }] });
+    await s.t.mutation(api.cli.interactionRequests.create, { ...args, threadId: running, messageId: run.assistantMessageId, requestId: "q1", kind: "tool-approval", payloadJson: "{}", expiresAt: Date.now() + 1000 });
+    await s.t.mutation(api.cli.interactionRequests.cancel, { ...args, threadId: running, requestId: "q1" });
+    expect(await s.t.run(async ({ db }) => (await db.query("cliInteractionRequests").collect()).map(({ status }) => status))).toEqual(["cancelled"]);
+    // The role no longer counts for this turn; what a key was limited to still does.
+    const elsewhere = await s.ctx.project(s.org._id, s.user._id, { name: "Other" });
+    const { key } = await s.asUser.mutation(api.apiKeys.core.create, { name: "Other", expiresAt: Date.now() + 86_400_000, scope: { organizationId: s.org._id, projectIds: [elsewhere._id] } });
+    const foreign = { ...args, apiKey: key };
+    for (const call of [
+      () => s.t.mutation(api.cli.messages.complete, { ...foreign, messageId: run.assistantMessageId }),
+      () => s.t.mutation(api.cli.messages.fail, { ...foreign, messageId: run.assistantMessageId, errorMessage: "x" }),
+      () => s.t.mutation(api.cli.threads.runControl.releaseClaim, { ...foreign, threadId: running }),
+      () => s.t.mutation(api.cli.threads.runControl.acknowledgeStop, { ...foreign, threadId: running, runId: run.runId, messageId: run.assistantMessageId }),
+      () => s.t.mutation(api.cli.interactionRequests.create, { ...foreign, threadId: running, messageId: run.assistantMessageId, requestId: "q2", kind: "tool-approval", payloadJson: "{}", expiresAt: Date.now() + 1000 }),
+      () => s.t.mutation(api.cli.interactionRequests.cancel, { ...foreign, threadId: running, requestId: "q1" }),
+      () => s.t.mutation(api.cli.worktrees.resolveCreated, { ...foreign, threadId: running, path: "/x", branch: "b" }),
+    ]) await expect(call()).rejects.toThrow(/authorized/i);
+    await s.t.mutation(api.cli.messages.complete, { ...args, messageId: run.assistantMessageId });
+    expect(await s.t.mutation(api.cli.threads.runControl.releaseClaim, { ...args, threadId: running })).toBe(true);
+    const message = (id: Id<"cliMessages">) => s.t.run(({ db }) => db.get("cliMessages", id));
+    expect(await message(run.assistantMessageId)).toMatchObject({ status: "completed" });
+    const queued = await s.t.run(async ({ db }) => Promise.all([claimed, waiting].map((id) => db.get("cliThreads", id))));
+    expect(queued).toEqual([expect.objectContaining({ status: "pending", hasPendingUserMessages: true }), expect.objectContaining({ status: "pending", hasPendingUserMessages: true })]);
+
+    if (how !== "disconnected") return;
+    // Its session goes once the turn ended, so the worker exits.
+    vi.advanceTimersByTime(61_000);
+    await s.t.finishInProgressScheduledFunctions();
+    expect(await s.t.run(({ db }) => db.get("cliSessions", sessionId))).toBeNull();
+  });
+
+  // Closest is the turn above; deleting the whole computer keeps its hard stop.
+  test("deleting the computer stops a turn at once, also one that finishes after its project was disconnected", async () => {
+    const s = await setup();
+    const threadId = await s.send(await s.published());
+    const sessionId = await s.register("w1");
+    await s.claim(threadId, sessionId);
+    const run = await s.start(threadId, sessionId);
+    await s.disconnect();
+    await s.asUser.mutation(api.cli.environments.remove, { environmentId: s.environmentId });
+    expect(await s.t.run(({ db }) => db.get("cliMessages", run.assistantMessageId))).toMatchObject({ status: "failed", errorMessage: "Environment deleted" });
+  });
+
+  // Closest is "acknowledges the folder", whose folder never changes.
+  test("a moved folder keeps its path id, and what was inside it moves along", async () => {
+    const s = await setup();
+    const profileId = await s.published();
+    const [root] = (await s.profile()).paths;
+    await s.t.run(({ db }) => db.patch("cliProfiles", profileId, { paths: [root,
+      { id: "repo", path: "/home/me/os/api", label: "api", kind: "repo", parentPathId: root.id },
+      { id: "wt", path: "/home/me/os-worktrees/x", label: "x", kind: "worktree", parentPathId: "repo", branch: "x" },
+      { id: "win", path: "/home/me/os\\web", label: "web", kind: "repo", parentPathId: root.id }] }));
+    const [onRepo, onWorktree] = await Promise.all(["repo", "wt"].map((pathId) => s.asUser.mutation(api.cli.threads.core.create, { profileId, pathId, cliType: "claude-code", content: "Hi" })));
+    // Confirmed for the files at the old path, where another checkout may be by now.
+    const revert = { profileId, kind: "revertWorkingFile" as const, filePath: "a.ts" };
+    // The first page holds only requests that didn't move.
+    await s.t.run(async ({ db }) => { for (let i = 0; i < 100; i++) await db.insert("cliWorktreeOps", { ...revert, requestedBy: s.user._id, pathId: "wt", path: "/home/me/os-worktrees/x", status: "pending", createdAt: Date.now(), updatedAt: Date.now() }); });
+    await s.t.run(async ({ db }) => { for (let i = 0; i < 150; i++) await db.insert("cliWorktreeOps", { ...revert, requestedBy: s.user._id, pathId: "repo", path: "/home/me/os/api", status: "pending", createdAt: Date.now(), updatedAt: Date.now() }); });
+    const ops = () => s.t.run(({ db }) => db.query("cliWorktreeOps").collect());
+    const deliverable = () => s.t.query(api.cli.worktreeOps.listPending, { profileId, apiKey: s.apiKey });
+    await s.published({ paths: [{ path: "/data/moved" }] });
+    // Failed in batches, and none is handed out meanwhile.
+    const moving = async () => (await ops()).filter((op) => op.pathId === "repo");
+    expect([(await moving()).some((op) => op.status === "pending"), (await deliverable()).filter((op) => op.pathId === "repo")]).toEqual([true, []]);
+    for (let page = 0; page < 3; page++) { vi.advanceTimersByTime(1); await s.t.finishInProgressScheduledFunctions(); }
+    expect((await moving()).filter(({ status, error }) => status !== "failed" || !error?.includes("moved"))).toEqual([]);
+    await s.t.run(async ({ db }) => { for (const op of await db.query("cliWorktreeOps").collect()) await db.delete("cliWorktreeOps", op._id); });
+    const moved = [["/data/moved", root.id], ["/data/moved/api", "repo"], ["/home/me/os-worktrees/x", "wt"], ["/data/moved\\web", "win"]];
+    expect((await s.profile()).paths.map(({ path, id }) => [path, id])).toEqual(moved);
+    expect((await s.profile()).paths[0].label).toBe("moved");
+    // The worker reports the same folder.
+    await s.register("w1", { paths: [{ path: "/data/moved" }] });
+    expect((await s.profile()).paths.map(({ path, id }) => [path, id])).toEqual(moved);
+
+    const target = async (id: Id<"cliThreads">) => {
+      const thread = (await s.t.query(api.cli.threads.lists.listPendingThreads, { profileId, apiKey: s.apiKey })).find((item) => item._id === id);
+      return { path: thread?.workingDirectory, parent: thread?.worktree?.parentPath };
+    };
+    expect(await target(onRepo)).toEqual({ path: "/data/moved/api", parent: undefined });
+    expect(await target(onWorktree)).toEqual({ path: "/home/me/os-worktrees/x", parent: "/data/moved/api" });
+    // The worktree beside it may be anyone's by now, so its request names the repository it must belong to.
+    await s.asUser.mutation(api.cli.worktreeOps.enqueue, { ...revert, pathId: "wt" });
+    expect(await deliverable()).toEqual([expect.objectContaining({ path: "/home/me/os-worktrees/x", parentPath: "/data/moved/api" })]);
+    // A repository the worker's scan doesn't find takes the requests on it along.
+    await s.t.run(async ({ db }) => { for (let i = 0; i < 101; i++) await db.insert("cliWorktreeOps", { ...revert, requestedBy: s.user._id, pathId: "win", path: "/data/moved\\web", status: "pending", createdAt: Date.now(), updatedAt: Date.now() }); });
+    await s.t.mutation(api.cli.profiles.syncRepos, { profileId, sessionId: await s.register("w1", { paths: [{ path: "/data/moved" }] }), path: "/data/moved", repos: [{ path: "/data/moved/api", relativePath: "api" }], apiKey: s.apiKey });
+    expect((await deliverable()).map((op) => op.pathId)).toEqual(["wt"]);
+    // Repos and worktrees that the new folder lacks: the old place may hold anyone's files, so their threads run in the folder.
+    await s.t.run(({ db }) => db.patch("cliThreads", onWorktree, { git: { worktree: { parentPathId: "gone", branch: "x", status: "created", parentPath: "/home/me/os/api" } } }));
+    await s.t.run(({ db }) => db.patch("cliProfiles", profileId, { paths: [{ ...root, path: "/data/moved" }] }));
+    expect([await target(onRepo), await target(onWorktree)]).toEqual([{ path: "/data/moved", parent: undefined }, { path: "/data/moved", parent: undefined }]);
   });
 });

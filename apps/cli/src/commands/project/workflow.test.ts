@@ -1,7 +1,7 @@
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   verify: vi.fn(), accounts: vi.fn(), runtimes: vi.fn(), sharedShell: vi.fn(), profilePrompt: vi.fn(), projectPrompt: vi.fn(), mutation: vi.fn(), service: vi.fn(), shell: vi.fn(), inspect: vi.fn(), prepare: vi.fn(), request: vi.fn(), check: vi.fn(), query: vi.fn(), close: vi.fn(), client: vi.fn(), httpClient: vi.fn(), probe: vi.fn(),
   syncInspects: { count: 0 },
   configPath: `${process.getBuiltinModule("node:os").tmpdir()}/cv-workflow-config-${process.pid}/convoy/config.toml`,
-  state: { locked: false, config: { profiles: {} } as ConfigFile, mode: "isolated" as "shared" | "isolated", launcher: true, managedMounts: undefined as string[] | undefined },
+  state: { locked: false, broken: false, busy: false, config: { profiles: {} } as ConfigFile, mode: "isolated" as "shared" | "isolated", launcher: true, managedMounts: undefined as string[] | undefined },
 }));
 vi.mock("../environment/resolution.js", async (original) => ({ refuseSavedOnWindows: (await original<typeof import("../environment/resolution.js")>()).refuseSavedOnWindows, environmentMode: () => mocks.state.mode, recordEnvironmentMode: () => mocks.state.mode, chooseEnvironmentMode: vi.fn(async () => mocks.state.mode), managedMounts: () => mocks.state.managedMounts }));
 vi.mock("../setup/prompts.js", () => ({
@@ -26,9 +26,10 @@ vi.mock("./launcher.js", () => ({ isProjectEnvironment: () => mocks.state.launch
   inspectProjectEnvironmentAsync: async () => mocks.inspect(), prepareProject: mocks.prepare, projectRequest: mocks.request, projectShell: mocks.shell, sharedShell: mocks.sharedShell, checkLauncher: mocks.check, projectAccounts: mocks.accounts, sharedRuntimeStates: mocks.runtimes }));
 vi.mock("../service/paths.js", async (original) => ({ ...await original<typeof import("../service/paths.js")>(), verifyPrivateRecord: mocks.verify }));
 vi.mock("../../lib/config/toml.js", async (original) => ({ requireHonoredOnWindows: (await original<typeof import("../../lib/config/toml.js")>()).requireHonoredOnWindows, windowsUnsupported: (what: string) => `${what} is unsupported on Windows.`, getConfigPath: () => mocks.configPath,
-  readConfig: () => mocks.state.config,
+  readConfig: () => { if (mocks.state.broken) throw new Error("not TOML"); return mocks.state.config; },
   readRegistrationConfig: () => { if (process.platform === "win32") mocks.verify(mocks.configPath); return mocks.state.config; },
   mutateConfig: (fn: (config: ConfigFile) => unknown) => {
+    if (mocks.state.busy) throw new Error("config.toml is locked");
     const next = structuredClone(mocks.state.config);
     mocks.state.locked = true;
     let result;
@@ -44,7 +45,8 @@ import { ServiceUnavailableError } from "../service/errors.js";
 import { acquireLock, leasePath } from "../service/paths.js";
 import { projectIdentity } from "./validators.js";
 import { chooseEnvironmentMode } from "../environment/resolution.js";
-import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setProjectConcurrency } from "./workflow.js";
+import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setProjectConcurrency, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, folderWatch, saveFolderIdentities } from "./workflow.js";
+import { desktopProfileKey, folderIdentity, updateEnrollment } from "../environment/paths.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
 
@@ -681,6 +683,168 @@ describe("shared project workflow", () => {
     expect(mocks.prepare).not.toHaveBeenCalled();
     expect(mocks.mutation).not.toHaveBeenCalled();
     expect(mocks.query.mock.calls.map(([query]) => getFunctionName(query))).not.toContain("apiKeys/core:validateWorkerSetupKey");
+  });
+  // Closest is `enrollments.test.ts` "a managed folder is the project's saved one", which stops at the error these repair (OS-3358).
+  describe("a Desktop project's folder", () => {
+    const url = "https://example.convex.cloud", key = desktopProfileKey(url, "mac", "project-a"), other = desktopProfileKey(url, "mac", "project-b");
+    let sales: string;
+    const saved = (at = key) => mocks.state.config.profiles[at];
+    beforeEach(async () => {
+      updateEnrollment(root, "shared", url, () => ({ url, environmentId: "mac", apiKey: "secret" }));
+      sales = join(root, "Sales"); mkdirSync(sales); writeFileSync(join(sales, "plan.txt"), "ours");
+      await addProject(sales, { ...options, profileKey: key });
+      mkdirSync(join(root, "Taxes"));
+      mocks.state.config.profiles[other] = { ...saved(), name: "B", project_id: "project-b", paths: [join(root, "Taxes")], folder_id: folderIdentity(join(root, "Taxes")) };
+      mocks.httpClient.mockReturnValue({ query: mocks.probe, mutation: mocks.mutation });
+    });
+    const problem = (at = key) => desktopProjectProblem(at, undefined, root)?.reason;
+
+    it("moved, it is located again after a confirmation, and another folder needs its own", async () => {
+      expect([saved().folder_id, problem(), problem(other)]).toEqual([folderIdentity(sales), undefined, undefined]);
+      await expect(locateProject(key, join(root, "Taxes"), undefined, root)).rejects.toThrow(/is in place/);
+      const moved = join(root, "Clients"); renameSync(sales, moved);
+      expect([problem(), problem(other)]).toEqual(["missing", undefined]);
+
+      const identity = folderIdentity(moved);
+      expect(await locateProject(key, moved, undefined, root)).toEqual({ folder: moved, same: true, identity, saved: false });
+      expect(saved().paths).toEqual([sales]);
+      // Only the folder that was confirmed is saved, never one that took its path meanwhile.
+      const fresh = join(root, "Fresh"); mkdirSync(fresh);
+      expect(await locateProject(key, fresh, identity, root)).toEqual({ folder: fresh, same: false, identity: folderIdentity(fresh), saved: false });
+      for (const folder of [join(root, "Taxes"), join(root, "Taxes", "2026"), root]) {
+        if (!existsSync(folder)) mkdirSync(folder);
+        await expect(locateProject(key, folder, folderIdentity(folder), root)).rejects.toThrow();
+      }
+      symlinkSync(moved, join(root, "Link"), "junction");
+      await expect(locateProject(key, join(root, "Link"), identity, root)).rejects.toThrow(/link/);
+
+      // Worktrees beside its repository are repaired on a best effort: a file with their folder's name stops nothing.
+      execFileSync("git", ["init", "-q", moved]); writeFileSync(`${moved}-worktrees`, "");
+      expect(await locateProject(key, moved, identity, root)).toMatchObject({ folder: moved, saved: true });
+      expect([saved().paths, problem(), readFileSync(join(moved, "plan.txt"), "utf8")]).toEqual([[moved], undefined, "ours"]);
+      // And again, now to a folder with other files.
+      rmSync(moved, { recursive: true });
+      await locateProject(key, fresh, folderIdentity(fresh), root);
+      expect([saved().paths, saved().folder_id, problem()]).toEqual([[fresh], folderIdentity(fresh), undefined]);
+    });
+
+    it("gone or replaced, it is created again empty, and no file is overwritten", async () => {
+      await expect(recreateProject(key, root)).rejects.toThrow(/is in place/);
+      renameSync(sales, join(root, "Kept"));
+      expect(await recreateProject(key, root)).toEqual({ folder: sales });
+      expect([readdirSync(sales), problem(), saved().folder_id]).toEqual([[], undefined, folderIdentity(sales)]);
+
+      rmSync(sales, { recursive: true }); mkdirSync(sales); writeFileSync(join(sales, "theirs.txt"), "theirs");
+      saved().folder_id = "1:1";
+      expect(problem()).toBe("replaced");
+      // Registering it again is no confirmation of the folder that is there now.
+      await addProject(sales, { ...options, profileKey: key });
+      expect(problem()).toBe("replaced");
+      // The saved path holds someone else's files now, so the new folder goes beside the other managed ones.
+      const { folder } = await recreateProject(key, root);
+      expect([folder, readdirSync(folder), saved().paths]).toEqual([join(root, "Documents", "Convoy", "A"), [], [folder]]);
+      // A folder it lay in that is a link now leads elsewhere, so nothing is made there.
+      const inside = join(root, "Work", "Sales"), target = join(root, "Target");
+      mkdirSync(target); symlinkSync(target, join(root, "Work"), "junction"); saved().paths = [inside]; rmSync(folder, { recursive: true });
+      expect([await recreateProject(key, root), readdirSync(target)]).toEqual([{ folder }, []]);
+      expect([readFileSync(join(sales, "theirs.txt"), "utf8"), readFileSync(join(root, "Kept", "plan.txt"), "utf8")]).toEqual(["theirs", "ours"]);
+    });
+
+    it("overlapping another project's, or a link, stops only its own project; a changed mapping stops the worker on the old one", () => {
+      expect(desktopProjectProblem(key, join(root, "Before"), root)?.reason).toBe("relocated");
+      saved(other).paths = [join(sales, "inner")];
+      expect(problem()).toBe("overlap");
+      saved(other).paths = [join(root, "Taxes")];
+      renameSync(sales, join(root, "Moved")); symlinkSync(join(root, "Moved"), sales, "junction");
+      expect([problem(), problem(other)]).toEqual(["unusable", undefined]);
+      // Only what Desktop or a one-click setup registered is checked: other registrations keep their own rules.
+      saved().paths = ["/nowhere"];
+      mocks.state.config.profiles.byhand = saved(); delete mocks.state.config.profiles[key];
+      expect(problem("byhand")).toBeUndefined();
+    });
+
+    it("a registration from before folder identities gets its folder's from the service, and the check itself writes nothing", () => {
+      delete saved().folder_id;
+      expect([problem(), saved().folder_id]).toEqual([undefined, undefined]);
+      expect(saveFolderIdentities(root, new Map())).toBe(true);
+      expect(saved().folder_id).toBe(folderIdentity(sales));
+      // macOS moves a folder's birth time back when an older modification time is set; a new folder is never older.
+      const [inode, born] = folderIdentity(sales).split(":");
+      const disk = folderIdentity(sales).split(":")[2];
+      saved().folder_id = `${inode}:${BigInt(born) + 1n}:${disk}`;
+      expect(problem()).toBeUndefined();
+      saved().folder_id = `${inode}:${BigInt(born) - 1n}:${disk}`;
+      expect(problem()).toBe("replaced");
+      // Another disk has folders with the same inode, and older ones. The disk's number alone changes when it is mounted again.
+      saved().folder_id = `${inode}:${BigInt(born) + 1n}:0`;
+      expect(problem()).toBe("replaced");
+      saved().folder_id = `${inode}:${born}:0`;
+      expect(problem()).toBeUndefined();
+    });
+
+    // Closest is the one above, whose first try works (CR round 2 #7).
+    it("an identity that couldn't be saved is kept, so a folder replaced before the next try is noticed", () => {
+      delete saved().folder_id; delete saved(other).folder_id;
+      const seen = new Map<string, string>(), ours = folderIdentity(sales);
+      mocks.state.busy = true;
+      try { expect(saveFolderIdentities(root, seen)).toBe(false); } finally { mocks.state.busy = false; }
+      renameSync(sales, join(root, "Ours")); mkdirSync(sales);
+      // The service goes by it already, before it is saved.
+      expect([folderWatch(root, seen)()(key, sales), folderWatch(root, seen)()(other, join(root, "Taxes"))]).toEqual([expect.stringMatching(/another folder/), undefined]);
+      expect(saveFolderIdentities(root, seen)).toBe(true);
+      expect([saved().folder_id, problem(), problem(other)]).toEqual([ours, "replaced", undefined]);
+    });
+
+    // Closest is "gone or replaced", where the project has a saved folder already (CR round 2 #10).
+    it("a folder that is swapped while the project is first set up is not taken", async () => {
+      delete mocks.state.config.profiles[key];
+      mocks.client.mockImplementationOnce((...args: unknown[]) => {
+        renameSync(sales, join(root, "Ours")); mkdirSync(sales);
+        return mocks.client.getMockImplementation()!(...args);
+      });
+      await expect(addProject(sales, { ...options, profileKey: key })).rejects.toThrow(/changed/);
+      // Desktop chose it before it created the project, which takes longer.
+      await expect(addProject(sales, { ...options, profileKey: key, folderId: folderIdentity(join(root, "Ours")) })).rejects.toThrow(/changed/);
+      expect(saved()).toBeUndefined();
+    });
+
+    it("while config.toml is broken, the last valid one still tells a replaced folder", () => {
+      const watch = folderWatch(root);
+      expect(watch()(key, sales)).toBeUndefined();
+      saved().folder_id = "1:1"; watch();
+      mocks.state.broken = true;
+      try {
+        expect(watch()(key, sales)).toMatch(/another folder/);
+        // A worker that starts meanwhile never read a valid one: the service just checked its folder.
+        expect(folderWatch(root)()(key, sales)).toBeUndefined();
+        expect(folderWatch(root)()(key, join(root, "Gone"))).toMatch(/missing/);
+      } finally { mocks.state.broken = false; }
+    });
+
+    it("disconnect keeps the files and the mapping, and reconnect uses both again", async () => {
+      mocks.mutation.mockResolvedValueOnce(null);
+      await disconnectProject(key, root);
+      expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "project-a", profileKey: key });
+      expect([saved().disconnected, saved().paths, readdirSync(sales)]).toEqual([true, [sales], ["plan.txt"]]);
+      expect(await listDesktopProjects(root)).toEqual([
+        expect.objectContaining({ profileKey: key, folder: sales, status: "disconnected" }), expect.objectContaining({ profileKey: other, status: "stopped" })]);
+
+      mocks.mutation.mockResolvedValueOnce("no_access");
+      await expect(reconnectProject(key, root)).rejects.toThrow(/permission/);
+      renameSync(sales, join(root, "Away"));
+      await expect(reconnectProject(key, root)).rejects.toThrow(/project locate/);
+      renameSync(join(root, "Away"), sales);
+      expect(saved().disconnected).toBe(true);
+      mocks.mutation.mockResolvedValueOnce("requested");
+      await reconnectProject(key, root);
+      expect([saved().disconnected, saved().paths]).toEqual([undefined, [sales]]);
+
+      // Offline nothing changes here either, so the two sides can't disagree.
+      mocks.mutation.mockRejectedValueOnce(new TypeError("fetch failed"));
+      await expect(disconnectProject(key, root)).rejects.toThrow();
+      expect(saved().disconnected).toBeUndefined();
+      await expect(disconnectProject("a", root)).rejects.toThrow(/Convoy Desktop/);
+    });
   });
   it("creates a missing folder relative to the current directory and repeats idempotently", async () => {
     const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);

@@ -74,7 +74,8 @@ Quit Convoy
   Its first read is also what makes macOS ask for access to Documents, Desktop
   or Downloads. The check has its own thread, because the read waits for the
   answer.
-- Open Work Folder opens the first folder of the default profile, or of the
+- Open Work Folder opens the folder of the project Desktop was set up with, as
+  `config.toml` has it now. Without one it opens the first folder of the default profile, or of the
   first one in `config.toml` when Desktop doesn't run the default. If there is
   none, or it can't be opened, Settings opens.
 - Menu items are updated in place, and only when the text changes. Replacing the
@@ -201,12 +202,21 @@ webview. Opening it again while it is open focuses it. Closing the last window
 does not quit. It shows setup when Desktop has no enrollment or profile to run.
 It opens automatically only when there is no Desktop enrollment and
 `config.toml` has no profiles. Settings shows the enrolled computer, agent,
-optional folder and login switch.
+projects and login switch.
 
 ### Settings
 
-One page, five settings. They cover the profiles in `connections`, not
-everything in `config.toml`:
+An enrolled computer lists its projects with folder and state (OS-3358). A
+project whose folder is missing or was replaced shows a warning with Locate, which
+opens the native folder picker, and Recreate. Each project has Disconnect, or
+Reconnect once disconnected. Everything but Reconnect asks in the row first and
+says what happens to queued work and files. The list is read when the window opens
+and gets focus. What the actions do is in
+[a moved folder](cli-user-environments.md#a-moved-folder) and
+[disconnecting one project](cli-user-environments.md#disconnecting-one-project).
+
+The other settings cover the profiles in `connections`, not everything in
+`config.toml`:
 
 - **Computer name**: see below.
 - **Work folder**: the default profile's first folder. Change replaces that

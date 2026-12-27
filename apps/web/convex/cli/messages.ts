@@ -36,6 +36,7 @@ import {
   requireThreadSender,
   requireAccessibleCliTask,
   requireMessageArtifacts,
+  requireRunOwner,
   requireSessionOfKey,
 } from "./lib/permissions";
 import { cancelStreamWatchdog } from "./lib/messages/streamWatchdog";
@@ -2192,8 +2193,8 @@ async function appendRunContentHandler(ctx: MutationCtx, args: AppendRunContentA
 
     // Intentionally skipped: appending chunks is a high-frequency in-flight operation on a
     // message already created through an authorized `startRunResponse`. Project/scope
-    // enforcement stays on the claim/start/complete/fail gates rather than re-reading
-    // permissions per streamed chunk. To re-enable, destructure `principal` above and call
+    // enforcement stays on the claim/start gates, and scope also on complete/fail, rather than
+    // re-reading permissions per streamed chunk. To re-enable, destructure `principal` above and call
     // `requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD)`.
 
     if (stopped) {
@@ -2350,13 +2351,10 @@ export const complete = mutation({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Verify message is claimed by this session
-    await requireSessionOfKey(ctx, principal, args.sessionId);
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
-    assertThreadOwnedByUser(chat, user._id);
+    await requireRunOwner(ctx, principal, chat, args.sessionId);
     await assertThreadClaimedBySession(ctx, chat, args.sessionId);
-
-    await requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
 
     const now = Date.now();
     await updateCliMessage(
@@ -2607,13 +2605,10 @@ export const fail = mutation({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Verify message is claimed by this session
-    await requireSessionOfKey(ctx, principal, args.sessionId);
     const message = await requireMessageClaimedBySession(ctx, args.messageId, args.sessionId);
     const chat = await ensure(getThreadById(ctx, message.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
-    assertThreadOwnedByUser(chat, user._id);
+    await requireRunOwner(ctx, principal, chat, args.sessionId);
     await assertThreadClaimedBySession(ctx, chat, args.sessionId);
-
-    await requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
 
     const now = Date.now();
     await updateCliMessage(

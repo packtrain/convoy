@@ -399,6 +399,8 @@ re-clone gets a new id), the thread moves to the folder:
   "repo removed") and the agent the usual workspace notice.
 - A worktree thread whose repo vanished keeps the worktree recovery rules
   ([worktrees](cli-worktrees.md)).
+- In a Convoy Desktop project both kinds move to its one folder, wherever their
+  stored path was: [a moved folder](cli-user-environments.md#a-moved-folder).
 
 The repo sync that runs before each plain run uses the folder for a repo
 thread too, so a repo removed from disk leaves the list on the next run. A

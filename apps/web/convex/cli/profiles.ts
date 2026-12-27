@@ -15,9 +15,9 @@ import {
   environmentModeValidator,
 } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
-import { STREAM_PROFILE_DELETED_REASON } from "./lib/constants";
+import { STREAM_PROFILE_DELETED_REASON, STREAM_PROJECT_DISCONNECTED_REASON } from "./lib/constants";
 import { errors } from "./errors";
-import { cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
+import { isDesktopProfile, cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
 import { listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
 import {
   findOrCreateProfile,
@@ -37,14 +37,17 @@ import {
   listOnlineSessionsByUser,
   paginateSessionsByProfile,
 } from "./lib/cliSessionsRepo";
+import { failMovedWorktreeOps } from "./lib/cliWorktreeOpsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
 import { getEnvironmentById, getOnDemandEnvironments, onDemandVersion } from "./lib/environmentsRepo";
-import { deleteProfile } from "./lib/profiles/lifecycle";
+import { deleteProfile, finishesTurn } from "./lib/profiles/lifecycle";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
+/** How often a disconnected project's session is looked at while its last turn runs. */
+const FINISHING_TURN_RECHECK_MS = 60_000;
 
 // Validator for a single path entry (shared contract includes worktree fields)
 const pathEntryValidator = cliProfilePathEntryValidator;
@@ -225,7 +228,9 @@ export const syncRepos = mutation({
     await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
 
     const merged = mergeRepoEntries(profile.paths, { parentPath: args.path, repos: args.repos.slice(0, MAX_PROFILE_REPOS) });
-    await setProfilePathsIfChanged(ctx, profile, merged);
+    const changed = await setProfilePathsIfChanged(ctx, profile, merged);
+    // After a move the repositories' places were assumed; requests on one that isn't there go with it.
+    if (changed && isDesktopProfile(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
     // A multi-repository project Space reports its clones after it registers; what queued meanwhile runs now.
     if (principal.serviceProjectId) {
       await markProfileReposReported(ctx, profile);
@@ -456,23 +461,32 @@ export const cleanupDeletedProfileSessions = internalMutation({
     cursor: v.optional(v.string()),
     // What a turn still held by an offline session fails with; the profile's own Delete by default.
     reason: v.optional(v.string()),
+    // An earlier page has a session whose turn still runs.
+    finishing: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const profile = await getCliProfileById(ctx, args.profileId);
+    // Reconnected meanwhile: its sessions are the new worker's.
+    if (profile && !profile.isDeleted) return null;
     // Delete historical sessions in small batches so profile removal stays bounded.
     const page = await paginateSessionsByProfile(ctx, args.profileId, {
       cursor: args.cursor ?? null,
       numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE,
     });
 
-    await disconnectSessions(ctx, page.page, args.reason ?? STREAM_PROFILE_DELETED_REASON);
+    const finishing = await Promise.all(page.page.map((session) => (profile ? finishesTurn(ctx, profile, session) : false)));
+    await disconnectSessions(ctx, page.page.filter((_, index) => !finishing[index]), args.reason ?? STREAM_PROFILE_DELETED_REASON);
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {
         profileId: args.profileId,
         cursor: page.continueCursor,
         reason: args.reason,
+        finishing: args.finishing || finishing.includes(true),
       });
+    } else if (args.finishing || finishing.includes(true)) {
+      await ctx.scheduler.runAfter(FINISHING_TURN_RECHECK_MS, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: args.profileId, reason: args.reason });
     }
 
     return null;
@@ -491,7 +505,7 @@ export const remove = mutation({
     const user = await getAuthenticatedUser(ctx);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
 
-    await deleteProfile(ctx, profile, user._id, STREAM_PROFILE_DELETED_REASON);
+    await deleteProfile(ctx, profile, user._id, isDesktopProfile(profile) ? STREAM_PROJECT_DISCONNECTED_REASON : STREAM_PROFILE_DELETED_REASON);
 
     return null;
   },

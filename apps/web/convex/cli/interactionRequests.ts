@@ -13,7 +13,7 @@ import {
   cliInteractionKindValidator,
   cliInteractionStatusValidator,
 } from "../lib/contracts/validators";
-import { getAccessibleThreadAccess, requireSessionOwnership } from "./lib/permissions";
+import { getAccessibleThreadAccess, requireRunOwner } from "./lib/permissions";
 import { assertThreadClaimedBySession } from "./lib/claims";
 import { getSessionById } from "./lib/cliSessionsRepo";
 import { getThreadById, getThreadClaimLeaseExpiresAt, setThreadHasPendingInteraction } from "./threads/lib/cliThreadsRepo";
@@ -148,14 +148,12 @@ export const create = mutation({
   },
   returns: v.id("cliInteractionRequests"),
   handler: async (ctx, args) => {
-    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    const session = await requireSessionOwnership(ctx, principal, args.sessionId);
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(
       errors.THREAD_NOT_FOUND
     );
-    ensure(chat.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
-    ensure(chat.userId).eq(user._id, errors.NOT_AUTHORIZED);
+    await requireRunOwner(ctx, principal, chat, args.sessionId);
     await assertThreadClaimedBySession(ctx, chat, args.sessionId);
 
     const now = Date.now();
@@ -271,7 +269,8 @@ export const cancel = mutation({
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
-    await requireSessionOwnership(ctx, principal, args.sessionId);
+    const chat = await ensure(getThreadById(ctx, args.threadId)).notNull(errors.THREAD_NOT_FOUND);
+    await requireRunOwner(ctx, principal, chat, args.sessionId);
     const request = await getInteractionRequestByRequestId(
       ctx,
       args.threadId,

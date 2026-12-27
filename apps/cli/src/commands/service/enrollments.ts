@@ -8,14 +8,13 @@ import type { FunctionReturnType } from "convex/server";
 import { lstatSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 import { z } from "zod";
-import { createManagedFolder, desktopProfileKey, isProjectFolder, readLocalEnvironment } from "../environment/paths.js";
-import { canonicalPath } from "../../lib/paths.js";
+import { desktopProfileKey, readLocalEnvironment } from "../environment/paths.js";
 import { mutateConfig, readConfig } from "../../lib/config/toml.js";
 import type { ConfigFile } from "../../lib/config/types.js";
 import type { Enrollment } from "../environment/validators.js";
 import type { Work } from "./on-demand.js";
 import { memberKeySchema, type EnrollmentStatus } from "./validators.js";
-import { addProject } from "../project/workflow.js";
+import { addProject, desktopProjectProblem, newManagedFolder } from "../project/workflow.js";
 import type { ProjectAddResult } from "../project/validators.js";
 import { environmentMode, managedMounts } from "../environment/resolution.js";
 import type { EnvironmentMode } from "../environment/validators.js";
@@ -322,11 +321,11 @@ export function managedTarget(apiKey: string, request: Pick<PendingSetup, "proje
   const profileKey = desktopProfileKey(enrollment.url, enrollment.environmentId, request.projectId);
   const saved = profiles[profileKey]?.paths[0];
   if (saved !== undefined) {
-    if (!isProjectFolder(saved, home)) throw new Error(`This project's folder on this computer, ${saved}, is missing or can't be used. Put it back, then retry.`);
+    const problem = desktopProjectProblem(profileKey, undefined, home, { profiles });
+    if (problem) throw new Error(problem.message);
     return { folder: saved, profileKey };
   }
-  const used = new Set(Object.values(profiles).flatMap(profile => profile.paths.flatMap(path => [path, `${path}-worktrees`])));
-  return { folder: createManagedFolder(request.projectName ?? "", folder => used.has(canonicalPath(folder)) || used.has(canonicalPath(`${folder}-worktrees`)), home), profileKey };
+  return { folder: newManagedFolder(request.projectName ?? "", profiles, home), profileKey };
 }
 
 /**

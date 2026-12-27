@@ -311,10 +311,9 @@ The computer picks the folder in this order:
    and so on. An empty folder left by an interrupted setup is reused.
 
 It refuses a mapping that points at the home folder, Documents,
-Documents/Convoy or a link. Setup checks this, not every run: only the owner's
-own account can change the folder later, and runs already have that account's
-access. Only the project's own folder is registered. Joining
-or opening a project creates nothing.
+Documents/Convoy or a link, and a saved folder that is gone or was replaced
+([a moved folder](#a-moved-folder)). Only the project's own folder is registered.
+Joining or opening a project creates nothing.
 
 In the web app:
 
@@ -583,6 +582,12 @@ always on, as before, in these cases:
 | Three calls in a row failed | 10 minutes |
 | No runtime was found, or detection failed | 10 minutes |
 
+Two more answers start nothing at all. `no_access` means the owner can't run
+threads in the project now ([losing access](#losing-access)); the service asks
+again every 10 minutes. `disconnected` means the user
+[disconnected the project](#disconnecting-one-project), so the service marks its
+registration inactive.
+
 The service sends one call at a time per project, always for the folder and
 keys the worker would start with now. It publishes a project again after a
 setup, a login or key change, and a new folder. When that fails three times for
@@ -680,9 +685,9 @@ Known limits:
   operation, so it wakes the project.
 - Automatic worktree cleanup and the repository scan run only while the worker
   is awake.
-- A profile deleted in the web app comes back at the next service start or
-  setup, but not after a login or key change: those name the profile they
-  refresh. OS-3358 makes the deletion durable.
+- A sleeping project deleted in the web app gets no work from then on, but the
+  service learns of it only at its next publish or hourly check. Until then
+  `service status` still says `sleeping`.
 
 ### One project at a time
 
@@ -701,7 +706,7 @@ retries and exits, so two pieces of news can't start two workers.
 | Follow-ups for A, B waits | They wait. A may run again after B had its turn. |
 | Several projects wait | The one whose worker started longest ago goes first, then the one with the oldest item. |
 | A crashes while B waits | B goes. A tries again in its turn, if its work still waits. |
-| A was removed from `config.toml` by hand while its worker runs | It finishes its run. When B waits, it then leaves like an idle one. |
+| A was disconnected, or removed from `config.toml` by hand, while its worker runs | It finishes its run and exits, also when nobody waits. |
 
 A run ends the turn, not a thread: with three messages waiting in A, B goes
 after the first. Each turn costs a worker start of a few seconds.
@@ -799,29 +804,176 @@ enrollment, and a failed call keeps it so the command can be retried. When the
 last enrollment goes and the service has no registered projects, it stops the
 service too.
 
-## Removing one project
+## A moved folder
 
-Delete on a profile with `environmentId`, in the dropdown or in settings,
-tells the service to stop the worker and drop the registration, and deletes
-the project's worker key in isolated mode. Files stay. Deleting a plain
-profile keeps today's behavior. Until then (OS-2303), an environment-minted
-worker key never expires, so one left by a failed attempt, or by
-`convoy project remove` on the machine, stays in API Keys until it is deleted
+OS-3358, CLI 0.280.0. A project that Desktop or a managed setup registered has
+one folder on the computer. Its mapping is the registration in `config.toml`,
+under a key derived from the server, environment ID and project ID. Renaming the
+project, restarting and reconnecting all keep it. Beside the path it saves
+`folder_id`, the folder's inode, birth time and disk number. The first two stay
+the same when the folder moves on its disk. An earlier birth time on the same
+inode and disk number still counts as the same folder: macOS moves it back when an
+older modification time is set. The disk number can change when a disk is mounted
+again, so it matters only then. A registration without a `folder_id` gets one when
+the service starts and finds its folder in order. While that can't be saved, the
+service goes by what it first found and tries again every minute. Registering a
+project again never replaces it. A folder swapped between the choice and the
+registration of a new project is refused, also while Desktop creates the project.
+
+A project can have a second registration under another name in the same folder.
+The Desktop one decides for both: it is the one that runs and is checked, and once
+it is disconnected neither runs.
+
+The service checks the folder before it starts a worker, and again every two
+seconds. The worker checks it before each turn, precheck and worktree operation.
+`desktopProjectProblem` in `project/workflow.ts` is the one check, and it writes
+nothing. While `config.toml` is broken, the last valid one still counts. A
+`convoy connect` in a terminal exits after its running turns when the check fails.
+
+| Reason | What it found |
+|---|---|
+| `missing` | Nothing is at the saved path |
+| `replaced` | A folder is there, but another one |
+| `unusable` | A link, a file, or a folder this account can't write in |
+| `overlap` | The folder holds another project's, or lies in it |
+| `relocated` | The registration names another folder than the worker runs in |
+
+Only that project stops. A running turn finishes, then the worker exits. Queued
+messages stay in Convoy, the project goes offline there, and `service status`
+shows `no folder` with the reason. Other projects keep running. When the folder
+is back in order, by hand or by a repair, the queue goes on by itself.
+
+**Locate** (`convoy project locate <profile> <folder>`, or Desktop's Settings)
+points the project at the folder the user picks. The same `folder_id` means it is
+the folder that moved, and one confirmation is enough. For any other folder
+Convoy says that it doesn't recognize it and asks separately
+(`--different-folder`), because queued work would run on the files in it. A
+folder copied to another disk is such a case. Links, folders that hold other
+projects and overlapping ones are refused. Locate then runs `git worktree repair`
+in the folder's repositories, because worktrees beside a moved repository still
+point at its old place.
+
+**Recreate** (`convoy project recreate <profile>`) makes a new empty folder at
+the saved path. If something is there, or its parent is gone, the new folder goes
+to Documents/Convoy like a managed setup's. The confirmation says that queued
+work resumes without the old files. No existing file is touched.
+
+Both refuse while the saved folder is in order. They change the mapping under
+the config lock, and only if it still names the folder they started from. Locate
+saves only the folder whose identity was confirmed, so one that takes its path
+during the prompt is refused.
+
+**Threads keep their folder.** A thread names a path ID. When a Desktop profile
+with one configured folder reports another one, the backend keeps that folder's
+ID and rewrites the entries inside it to the new path (`relocateRoot` in
+`cliProfilesRepo.ts`). The next worker's scan drops what isn't there any more.
+Worktrees beside the folder keep their paths, since they may not have moved, and
+their threads take the parent's current path instead of the one they saved.
+
+Until that scan the new paths are a guess: `api` in the new folder may be a link,
+or gone, and a worktree beside the old folder may be anyone's. So the worker of a
+Desktop project first reports the repositories and worktrees it finds. An empty
+folder has none, and what isn't reported leaves the project. Only then does the
+worker ask for threads, prechecks and worktree operations. A report that Convoy
+doesn't get is repeated every 5 seconds, and the work stays queued. A warm worker
+checks before each turn that the thread's repository is a real folder in the
+project's. One that became a link is reported again, and never run in.
+
+**Nothing queued runs at the old path**, where anyone's files may be by now:
+
+- Pending worktree operations, such as a revert, fail with "This folder moved or
+  is gone" when their folder, or their worktree's repository, is no longer where
+  it was (`namesCurrentFolder`). The user can ask again. The backend goes through
+  100 at a time and hands out none that still waits for it.
+- A new operation on a worktree beside the old folder runs only while that folder
+  shares its Git repository with the project's. Otherwise nothing there is read or
+  changed, since after Recreate another checkout may be at that path.
+- A precheck whose path changed fails, as before.
+- A thread on a repository or worktree that the new folder lacks runs in the
+  project's folder, with the [vanished repo](cli-multi-repo-projects.md#vanished-repo)
+  notice.
+
+Known limits:
+
+- The check is a moment before the start. A folder moved in between fails that
+  run, like any folder removed during a run.
+- On a disk without birth times only the inode counts, so a new folder that
+  reuses it passes as the old one.
+- The server sees only paths. When the user confirms an unrecognized folder at
+  the same path, an operation queued in the 10 minutes before runs there.
+- A project that has a second registration, made by hand, can still be started in
+  a terminal with `convoy connect --profile <name>` after a disconnect. That is
+  the user's own step, and registrations made by hand keep their own rules.
+- A thread on a worktree beside the project's only repository fails after
+  Recreate, because the empty folder has no repository to check it against.
+
+## Disconnecting one project
+
+OS-3358, CLI 0.280.0. `convoy project disconnect <profile>`, Desktop's Settings
+and Delete on the profile in the web app all end one project's connection to a
+Desktop computer. Its files and its mapping stay. Other projects keep running.
+
+- **On the server.** The profile is soft-deleted. That row is the record of the
+  disconnect: while it exists, `publishByKey` answers `disconnected` and
+  `register` refuses with `PROJECT_DISCONNECTED`, also with `force` and on a
+  computer without [managed setup](#managed-setup). Only a
+  pending managed setup request lifts that. One for another folder, or one that
+  failed, does not. So nothing that was on its way brings the project back. Claims and
+  starts are refused from then on.
+- **A running turn finishes** under its claim, with its output, questions and
+  approvals. A thread that was claimed but not started goes back to the queue.
+  The worker's session stays until then, and a job that looks every minute
+  removes it. Attached files and the branch and pull request shown for that last
+  turn need the profile, so Convoy refuses those.
+- **On the computer.** The registration gets `disconnected = true` and leaves
+  the service's snapshot. The command changes the server first. When that fails,
+  for example offline, nothing changes. After a Delete in the web app the service
+  sets the flag as soon as Convoy tells it: at its next publish or hourly check, or
+  when the project's worker was ended.
+
+Only an explicit step reconnects: `convoy project reconnect <profile>`,
+Reconnect in Desktop's Settings, Set up in the web app, or choosing the project
+again in Desktop's setup, once its registration was accepted. Each makes a
+set-up request. The next registration then restores the same profile row, so
+threads, path IDs and queued work are back, and there is one registration.
+Reconnect refuses while the folder needs a repair, and when the computer itself
+is no longer in Convoy. Locate and Recreate don't reconnect a disconnected
+project, and say that its queued work waits for that.
+
+Known limit: a project disconnected while its very first publish is on its way
+to Convoy has no row to record that yet. It then shows as offline, and stays
+inactive on the computer.
+
+Deleting a profile of an environment that Desktop didn't set up works as before:
+its worker stops, and the next registration makes a new profile. An
+environment-minted worker key never expires, so one left by a failed attempt, or
+by `convoy project remove` on the machine, stays in API Keys until it is deleted
 there or the environment goes.
 
 ## Losing access
 
-When the owner loses access to a project, or the project is deleted, the
-environment stops being offered there and no new threads start. A turn already
-running finishes, and its output stays in the thread. The worker stops when it
-is idle ([on-demand projects](#on-demand-projects)), and the setup is still there if access returns. Nothing
-else is cleaned up.
+When the owner loses `CLI_THREAD` in a project, or the project is deleted, no new
+thread starts there. A turn already running finishes, and its output stays in the
+thread: `complete`, `fail`, `releaseClaim`, `acknowledgeStop` and the calls that
+ask or withdraw a question check the owner, the claim and the API key's own scope
+(`requireRunOwner`), not the permission. Claiming and starting do check it, so access
+lost between the two stops the start and the message stays queued.
 
-Finishing the turn needs a fix outside this feature: `complete`, `fail` and
-`releaseClaim` require `CLI_THREAD` on the project, so today the turn's output
-is saved and the message sits in `streaming` until the watchdog fails it.
-Those three calls drop to the owner-and-claim check the other run mutations
-already use.
+A turn that waits for an answer is the exception. Nobody may answer it any more,
+and it would hold the computer's only slot. Its next `heartbeatClaim` ends it as a
+turn that needs input, whether the question came before or after access was lost.
+That check runs only while a question is open.
+
+A started turn also still makes its worktree and reads where it runs
+(`requireRunSession`), after a disconnect too.
+
+A Desktop project then shows `no access`, within an hour: at the service's hourly
+check, or sooner when its worker can't start. From then on the service asks every
+10 minutes, and the project goes on by itself when access is back. Its setup and
+files stay.
+
+Deleting the whole environment is different. It ends every session and stops
+running turns at once ([deleting](#deleting)).
 
 ## Settings
 
@@ -889,7 +1041,7 @@ so they also re-run when it goes online or offline. `publishByKey` runs once per
 project at each service start and after a setup, login, key or folder change. It
 reads the profile, its queued work and its work rows, and writes the profile and
 its runtime catalogs as a registration does. The first publish by another
-service also reads the profile's sessions. `repairWorkByKey` runs once an hour
+service also reads the profile's sessions. A publish without an active profile reads one deleted row by its key. `repairWorkByKey` runs once an hour
 per project, with the same reads, and writes only rows that were wrong. While the
 work feed fails, the service opens it once a minute.
 

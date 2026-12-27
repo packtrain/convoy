@@ -97,6 +97,8 @@ export async function diffWorkingTree(cwd: string, base?: string): Promise<FileD
  */
 export async function revertWorkingFile(cwd: string, filePath: string): Promise<void> {
   const rel = insidePath(cwd, filePath, "revert");
+  // Throws outside a repository, where every file would look new and be deleted.
+  await runGit(cwd, ["rev-parse", "--git-dir"]);
   const inHead = await runGit(cwd, ["cat-file", "-e", `HEAD:${rel}`], { allowNonZeroExit: true });
   if (inHead.exitCode === 0) {
     await runGit(cwd, ["restore", "--source", "HEAD", "--worktree", "--staged", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS });

@@ -123,6 +123,13 @@ describe("revertWorkingFile (real git)", () => {
     await expect(revertWorkingFile(repo, "../outside.txt")).rejects.toThrow("outside the checkout");
     await expect(revertWorkingFile(repo, "/etc/hosts")).rejects.toThrow("outside the checkout");
   });
+
+  // Closest is "deletes an untracked file" above, which starts from a repository: here nothing says what the file was.
+  it("keeps the files of a folder that is no repository", async () => {
+    await rm(join(repo, ".git"), { recursive: true });
+    await expect(revertWorkingFile(repo, "tracked.txt")).rejects.toThrow("not a git repository");
+    expect((await stat(join(repo, "tracked.txt"))).isFile()).toBe(true);
+  });
 });
 
 describe("revertWorkingTree (real git)", () => {

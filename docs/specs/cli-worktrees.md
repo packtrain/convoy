@@ -142,6 +142,8 @@ and retry re-attempts creation.
   from `scannedParentPaths` entirely so its entries are never pruned on bad
   data.
 - Rescan also happens after fulfilling any worktree op.
+- An op on a worktree carries its repository in `parentPath`. The CLI fails the op
+  when the two folders no longer share one Git repository.
 
 ## Worktree Ops Channel (`cliWorktreeOps`)
 
@@ -157,7 +159,7 @@ after 1h TTL; 10 min for file ops, whose results carry file contents).
   `revertWorkingTree`, `query` for searches, `cursor` for `gitLog`, and
   `scope: "branch"` for `gitLog` and `worktreeChanges` (dropped for any other kind). `readFile` needs only `filePath`:
   without `postRef` it reads the working tree (OS-2041).
-  The server resolves and snapshots `path` (and `parentPath` for removals) so
+  The server resolves and snapshots `path` (and a worktree's `parentPath`) so
   the CLI stays stateless. Rescan ops dedupe against a pending rescan of the
   same path. Remove ops require a `kind: "worktree"` entry and reject when an
   actively claimed thread points at it. File ops (`readFile`/`diffFile`) and
@@ -361,7 +363,9 @@ CLI (`revertWorkingFile` in `working-tree.ts`) refuses a path that resolves
 outside the checkout, then: a file present in `HEAD` is restored from it in
 both worktree and index (`git restore --source HEAD --worktree --staged`),
 so a deleted or staged file comes back too; a file absent from `HEAD` is
-deleted and its staged entry dropped. Unlike the thread tab's checkpoint
+deleted and its staged entry dropped. In a folder that is no repository
+nothing says what the file was, so the op fails and the file stays (OS-3358).
+Unlike the thread tab's checkpoint
 revert there is nothing to restore from afterwards, which is why the web
 confirms first. A CLI older than 0.78.0 fails the op with the "update
 @useconvoy/cli" error; the web does not hide the action for it.

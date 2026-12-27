@@ -2180,7 +2180,7 @@ describe("project permission checks on CLI worker mutations", () => {
     expect(renewed).toBe(true);
   });
 
-  test("releaseClaim rejects user without project access", async () => {
+  test("releaseClaim frees a claim whose user lost project access", async () => {
     const ctx = createTestContext();
     const { org, project } = await ctx.setupProject();
 
@@ -2203,12 +2203,12 @@ describe("project permission checks on CLI worker mutations", () => {
       claimLeaseExpiresAt: Date.now() + 60_000,
     });
 
-    await expect(
-      asUser2.mutation(api.cli.threads.runControl.releaseClaim, {
-        threadId: thread._id,
-        sessionId: session2._id,
-      })
-    ).rejects.toThrow();
+    await asUser2.mutation(api.cli.threads.runControl.releaseClaim, {
+      threadId: thread._id,
+      sessionId: session2._id,
+    });
+
+    expect((await ctx.t.run((runCtx) => runCtx.db.get("cliThreads", thread._id)))?.claimedBySessionId).toBeUndefined();
   });
 });
 

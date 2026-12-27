@@ -71,6 +71,8 @@ export const workerStateSchema = z.object({
   sleeping: z.boolean().optional(),
   /** With `sleeping`: its work waits for another project's turn to end. */
   queued: z.boolean().optional(),
+  /** With `stopped`: the project may not start until its folder is repaired, or its owner may run threads in it again. */
+  problem: z.enum(["folder", "access"]).optional(),
   /** Runtimes the launcher detected at the last worker start; kept while paused. Unknown names are dropped; a TUI before CLI 0.158.0 rejects them. */
   runtimes: z.array(z.string().max(80)).max(16)
     .transform(names => names.filter((name): name is LoginRuntime => loginRuntimeSchema.safeParse(name).success)).optional(),
@@ -83,7 +85,7 @@ export type WorkerState = z.infer<typeof workerStateSchema>;
 /** Convoy can run the project: its worker is connected, or sleeps until work arrives. */
 export const isAvailable = (worker: Pick<WorkerState, "status" | "sleeping"> | undefined) => worker?.status === "online" || worker?.sleeping === true;
 /** The status as people read it. */
-export const statusLabel = (worker: Pick<WorkerState, "status" | "sleeping" | "queued">) => worker.queued ? "queued" : worker.sleeping ? "sleeping" : worker.status;
+export const statusLabel = (worker: Pick<WorkerState, "status" | "sleeping" | "queued" | "problem">) => worker.problem ? `no ${worker.problem}` : worker.queued ? "queued" : worker.sleeping ? "sleeping" : worker.status;
 export const serviceInspectionSchema = z.object({
   nodeVersion: z.string(), mode: environmentModeSchema.optional(),
   profiles: z.array(z.object({
@@ -159,7 +161,9 @@ export interface ServiceManagement {
   /** This service process, which its shared workers name when they register. */
   instanceId?: string;
   /** Which registrations sleep until work arrives; without it every worker is always on. */
-  onDemand?: Pick<OnDemandProjects, "state" | "queuedAt" | "detected" | "sync" | "onChange">;
+  onDemand?: Pick<OnDemandProjects, "state" | "queuedAt" | "detected" | "sync" | "problem" | "recheck" | "onChange">;
+  /** Reads the registrations once, then says why a project can't run in its folder now. */
+  folders?(): (key: string, folder: string) => string | undefined;
   /** Convoy rejected this worker's key: mint a new one when re-enrolling replaced its source. Resolves to a log line, or undefined. */
   renew?(entry: ServiceProfile): Promise<string | undefined>;
 }

@@ -50,6 +50,8 @@ export async function runService(
     fruitless?: boolean; ending?: boolean;
     /** Starts in a row that ran nothing, and when it may interrupt another project again. */
     failures?: number; contendAfter?: number;
+    /** Its registration is gone or disconnected: it leaves once its run ended. */
+    removed?: boolean;
     /** The detection its sleeping state shows. */
     detection?: Detection;
     /** Its place among all starts, so the project that ran longest ago goes next. */
@@ -113,7 +115,27 @@ export async function runService(
 
   const startable = ({ child, timer, disabled, state }: Worker) =>
     // Its registration changed (`pending`): the next reconcile replaces it, and that one starts.
-    !(stopping || update || child || timer || disabled || state.paused || state.pending || state.status === "blocked");
+    !(stopping || update || child || timer || disabled || state.paused || state.pending || state.problem || state.status === "blocked");
+
+  /** Blocks only the projects whose folder or permission is gone, and releases the repaired ones. Their queue stays in Convoy. */
+  function examine() {
+    const folder = management?.folders?.();
+    for (const worker of workers.values()) {
+      const { state } = worker;
+      const moved = folder?.(worker.entry.key, worker.entry.path!), message = moved ?? onDemand?.problem(worker.entry);
+      if (message) {
+        if (!state.problem) logs.add(state.profile, message);
+        state.problem = moved ? "folder" : "access";
+        delete state.sleeping; delete state.queued;
+        if (!worker.child && state.status !== "blocked") state.status = "stopped";
+        warn(state, message, false);
+      } else if (state.problem) {
+        delete state.problem; delete state.warning;
+        state.attempts = 0; worker.wakeAfter = worker.contendAfter = worker.failures = worker.detection = undefined;
+        if (!worker.child && state.status !== "blocked") state.status = "connecting";
+      }
+    }
+  }
 
   /** The on-demand projects whose work waits for a worker, the one that ran longest ago first. */
   const waitingProjects = () => [...workers.values()].flatMap(worker => {
@@ -127,6 +149,7 @@ export async function runService(
    * Spec: docs/specs/cli-user-environments.md#one-project-at-a-time
    */
   function schedule() {
+    examine();
     // Also a worker that started as always on and finishes now that its project is on demand.
     const slotTaken = () => [...workers.values()].some(worker => worker.child && (worker.inSlot || onDemand?.state(worker.entry) !== undefined));
     const contended = waitingProjects().some(worker => Date.now() >= (worker.contendAfter ?? 0));
@@ -181,6 +204,8 @@ export async function runService(
       return;
     }
     const leave = (reason: string) => { worker.retiring = true; worker.stuckSince = undefined; logs.add(state.profile, `${reason}; disconnecting`); child.stdin?.write("D"); };
+    if (state.problem) return leave(state.problem === "folder" ? "project folder unavailable" : "no permission to run threads");
+    if (worker.removed && worker.inSlot) return leave("registration removed");
     const mode = onDemand.state(worker.entry);
     // It registered under a name since removed, so it never hears of the project's work; or it became on demand, or always on.
     if (mode ? !worker.inSlot || worker.startedAs !== worker.entry.config.profileKey : worker.inSlot) return leave("registration changed");
@@ -284,6 +309,7 @@ export async function runService(
       if (worker.retiring && code === 0) state.attempts = 0;
       if (!worker.served && (code !== 0 || worker.fruitless)) backOff(worker);
       if (worker.fruitless) worker.wakeAfter = Date.now() + WAKE_RETRY_MS;
+      if (!stopping && (code === 3 || code !== 0 && !worker.served)) onDemand?.recheck(worker.entry);
       if (code === 3) warn(state, "Session taken over by another connection. Reload the project to reconnect.", false);
       logs.add(state.profile, code === 3 ? "kicked; restart explicitly to reconnect" :
         `worker exited ${code ?? "by signal"}; ${state.status}`);
@@ -293,6 +319,7 @@ export async function runService(
         logs.add(state.profile, `retry in ${delay}ms`);
         const timer = setTimeout(() => { timers.delete(timer); worker.timer = undefined; void serialize(async () => {
           // An on-demand one starts again only while its work still waits, in its turn.
+          examine();
           if (onDemand?.state(worker.entry) === undefined && startable(worker)) start(worker);
           schedule();
         }); }, delay);
@@ -376,6 +403,7 @@ export async function runService(
     configurationError = false;
     for (const [identity, worker] of workers) {
       const next = desired.find((entry) => entry.identity === identity);
+      worker.removed = !next;
       worker.state.desiredAuth = next?.auth;
       const interrupted = interrupts?.(worker);
       // Also while its change waits: its old name may belong to another project by now.
@@ -397,9 +425,10 @@ export async function runService(
       if (workers.has(entry.identity) || workers.size >= 128) continue;
       workers.set(entry.identity, createWorker(entry));
     }
-    // A paused project, or one another connection took over, must not read as available.
+    // A paused project, one another connection took over, or one without its folder must not read as available.
     // The worker's own registration, not a changed one that waits for it to be idle.
-    onDemand?.sync(desired.flatMap(({ identity }) => { const worker = workers.get(identity); return worker && !worker.state.paused && worker.state.status !== "blocked" ? [worker.entry] : []; }));
+    examine();
+    onDemand?.sync(desired.flatMap(({ identity }) => { const worker = workers.get(identity); return worker && !worker.state.paused && worker.state.problem !== "folder" && worker.state.status !== "blocked" ? [worker.entry] : []; }));
     schedule();
     return desired.every((entry) => workers.has(entry.identity)) && !states().some((state) => state.pending);
   }
@@ -436,7 +465,9 @@ export async function runService(
     if (request.op === "project.add") {
       if (!request.registration || !management.register) throw new Error("Missing registration.");
       await management.register(request.registration);
-      try { return { registered: true, applied: await reconcile() }; }
+      // One that Convoy ended for good starts again: registering it is as explicit as a reload.
+      const { key } = request.registration;
+      try { return { registered: true, applied: await reconcile(({ state }) => state.status === "blocked" && state.profile === key) }; }
       catch { return { registered: true, applied: false }; }
     }
     if (request.op === "project.remove") {

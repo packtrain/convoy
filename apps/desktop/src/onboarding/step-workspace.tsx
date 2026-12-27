@@ -55,7 +55,7 @@ export function selectOrganization(work: Workspace, slug: string, preferredId?: 
   return { ...work, slug, id: selected?._id ?? "" };
 }
 
-export async function connect(enrollment: Enrollment, agent: string, destination: string, desktopSetup: boolean, project?: { id: string; folder: string }) {
+export async function connect(enrollment: Enrollment, agent: string, destination: string, desktopSetup: boolean, project?: { id: string; folder: string; identity?: string }) {
   await desktopRequest({ op: "connect", enrollment, agent, destination, project });
   if (desktopSetup) {
     await backendClient(enrollment.url).mutation(api.users.core.finishDesktopSetup, { apiKey: enrollment.apiKey });

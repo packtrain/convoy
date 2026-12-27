@@ -288,6 +288,7 @@ http.route({
             activeSessionCount: data.activeSessionCount,
           }, 409);
         }
+        if (data?.code === "PROJECT_DISCONNECTED") return jsonResponse({ error: data.message, code: data.code }, 409);
       }
       const message = error instanceof Error ? error.message : "Failed to register";
       return jsonError(message, 403);

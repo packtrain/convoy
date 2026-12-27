@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AgentsManager } from "@/components/agents-manager";
@@ -7,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { setWorkFolder, signOut, type ConfigInfo } from "@/lib/backend";
+import { desktopRequest, listProjects, locateProject, setWorkFolder, signOut, type ConfigInfo, type DesktopProject } from "@/lib/backend";
 import { loadComputerName, renameComputer } from "@/lib/computer-name";
 
 interface SectionProps {
@@ -25,10 +26,10 @@ export function Settings({ config, onReload }: SectionProps) {
           <section className="space-y-2 border-b border-border py-4 text-sm">
             <Label>{config.computer.name}</Label>
             <p>{config.computer.agent}</p>
-            <p className="break-all text-muted-foreground">{config.computer.folder ?? "No project connected yet"}</p>
             <p>Manage this Mac in Convoy under Settings → Environments.</p>
           </section>
         )}
+        {config.computer && <ProjectsSection />}
         {config.profiles.length > 0 && <>
           <ComputerNameRow config={config} />
           <WorkFolderRow config={config} onReload={onReload} />
@@ -46,6 +47,198 @@ export function Settings({ config, onReload }: SectionProps) {
 
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function ProjectsSection() {
+  const [projects, setProjects] = useState<DesktopProject[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const latest = useRef(0);
+
+  // An older answer never replaces a newer one.
+  const load = useCallback(async () => {
+    const request = ++latest.current;
+    const show = (listed: DesktopProject[] | null, reason: string | null) => {
+      if (request !== latest.current) return;
+      if (listed) setProjects(listed);
+      setError(reason);
+    };
+    await listProjects().then((listed) => show(listed, null), (reason: unknown) => show(null, errorText(reason)));
+  }, []);
+
+  // Someone who just moved a folder in Finder comes back to this window.
+  useEffect(() => {
+    void load();
+    const refresh = () => void load();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [load]);
+
+  return (
+    <section className="border-b border-border pt-4">
+      <Label>Projects on this Mac</Label>
+      {error && (
+        <div className="flex items-center gap-3 py-3 text-[12.5px] text-destructive">
+          <span className="min-w-0 flex-1">{error}</span>
+          <Button variant="quiet" size="sm" onClick={() => void load()}>Check again</Button>
+        </div>
+      )}
+      {projects?.map((project) => <ProjectRow key={project.profileKey} project={project} onChange={load} />)}
+      {!error && !projects?.length && (
+        <p className="py-4 text-[12.5px] text-muted-foreground">{projects ? "No project connected yet." : "Loading…"}</p>
+      )}
+    </section>
+  );
+}
+
+const PROBLEMS: Record<NonNullable<DesktopProject["problem"]>, string> = {
+  missing: "Folder missing",
+  replaced: "Another folder is in its place",
+  unusable: "Convoy can't use this folder",
+  relocated: "Folder changed",
+  overlap: "Folder overlaps another project's",
+  access: "You can't run threads in this project. Ask a project admin",
+};
+
+const STATUSES: Record<string, string> = {
+  online: "Ready",
+  sleeping: "Ready",
+  queued: "Waits for another project",
+  connecting: "Connecting…",
+  retrying: "Connecting…",
+};
+
+function statusText({ problem, status, activeRuns }: DesktopProject): string {
+  const parts = problem ? [PROBLEMS[problem]] : [];
+  if (status === "disconnected") {
+    parts.push("Disconnected");
+    if (activeRuns > 0) parts.push("Its last turn is finishing");
+    else if (!problem) parts.push("Your files are still here");
+  } else if (!problem) {
+    parts.push(activeRuns > 0 ? "Working" : (STATUSES[status] ?? "Not connected"));
+  }
+  return parts.join(". ");
+}
+
+/** What the row asks the user to confirm. */
+interface Confirmation {
+  text: string;
+  action: string;
+  pending: string;
+  run: () => Promise<unknown>;
+}
+
+function ProjectRow({ project, onChange }: { project: DesktopProject; onChange: () => Promise<void> }) {
+  const { profileKey, name, folder, problem, status } = project;
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const actions = useRef<HTMLDivElement>(null);
+  const folderBroken = problem !== undefined && problem !== "access";
+  // A repair doesn't reconnect a project.
+  const queuedWork = status === "disconnected" ? "Queued work waits until you reconnect it." : "Queued work resumes there.";
+
+  function close() {
+    setConfirmation(null);
+    requestAnimationFrame(() => actions.current?.querySelector("button")?.focus());
+  }
+
+  async function run(label: string, action: () => Promise<unknown>) {
+    if (pending) return;
+    setPending(label);
+    setError(null);
+    try {
+      await action();
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  const change = (label: string, action: () => Promise<unknown>) =>
+    run(label, async () => {
+      await action();
+      close();
+      await onChange();
+    });
+
+  async function locate() {
+    const picked = await openDialog({ directory: true, multiple: false, title: `Where is the ${name} folder?` });
+    if (typeof picked !== "string") return;
+    const found = await locateProject(profileKey, picked);
+    setConfirmation({
+      text: found.same
+        ? `Use ${found.folder}? It is this project's folder. ${queuedWork}`
+        : `Convoy doesn't recognize ${found.folder} as this project's folder. Queued work would run on the files in it.`,
+      action: found.same ? "Use folder" : "Use it anyway",
+      pending: "Saving…",
+      run: async () => {
+        if (!(await locateProject(profileKey, picked, found.identity)).saved) throw new Error("That folder changed meanwhile. Choose it again.");
+      },
+    });
+  }
+
+  const recreate: Confirmation = {
+    text: `Create a new empty folder, without the project's old files? ${queuedWork}`,
+    action: "Create folder",
+    pending: "Creating…",
+    run: () => desktopRequest({ op: "recreate", profileKey, confirmed: true }),
+  };
+  const disconnect: Confirmation = {
+    text: `Disconnect ${name} from this Mac? A running turn finishes, new work waits, and your files stay.`,
+    action: "Disconnect",
+    pending: "Disconnecting…",
+    run: () => desktopRequest({ op: "disconnect", profileKey, confirmed: true }),
+  };
+
+  return (
+    <SettingRow
+      title={name}
+      description={
+        confirmation ? (
+          <span className="break-words">{confirmation.text}</span>
+        ) : (
+          <>
+            <span className="block break-all font-mono text-foreground/80">{folder}</span>
+            <span className="flex items-center gap-1.5">
+              {problem && <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />}
+              {statusText(project)}
+            </span>
+          </>
+        )
+      }
+      error={error}
+    >
+      <div ref={actions} className="flex gap-2">
+        {confirmation ? (
+          <>
+            <Button autoFocus variant="quiet" size="sm" disabled={pending !== null} onClick={close}>Cancel</Button>
+            <Button size="sm" disabled={pending !== null} onClick={() => void change(confirmation.pending, confirmation.run)}>
+              {pending ?? confirmation.action}
+            </Button>
+          </>
+        ) : (
+          <>
+            {folderBroken && (
+              <>
+                <Button variant="link" size="sm" disabled={pending !== null} onClick={() => void run("Checking…", locate)}>
+                  {pending ?? "Locate…"}
+                </Button>
+                <Button variant="quiet" size="sm" disabled={pending !== null} onClick={() => setConfirmation(recreate)}>Recreate…</Button>
+              </>
+            )}
+            {status !== "disconnected" ? (
+              <Button variant="quiet" size="sm" disabled={pending !== null} onClick={() => setConfirmation(disconnect)}>Disconnect…</Button>
+            ) : !folderBroken ? (
+              <Button variant="quiet" size="sm" disabled={pending !== null} onClick={() => void change("Reconnecting…", () => desktopRequest({ op: "reconnect", profileKey }))}>
+                {pending ?? "Reconnect"}
+              </Button>
+            ) : null}
+          </>
+        )}
+      </div>
+    </SettingRow>
+  );
 }
 
 function ComputerNameRow({ config }: { config: ConfigInfo }) {
