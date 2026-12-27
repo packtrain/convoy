@@ -828,6 +828,8 @@ describe("shared project workflow", () => {
       expect([saved().disconnected, saved().paths, readdirSync(sales)]).toEqual([true, [sales], ["plan.txt"]]);
       expect(await listDesktopProjects(root)).toEqual([
         expect.objectContaining({ profileKey: key, folder: sales, status: "disconnected" }), expect.objectContaining({ profileKey: other, status: "stopped" })]);
+      mocks.service.mockResolvedValueOnce({ profiles: [{ profile: other, status: "stopped", paused: true }] });
+      expect((await listDesktopProjects(root))[1]).toMatchObject({ profileKey: other, status: "paused" });
 
       mocks.mutation.mockResolvedValueOnce("no_access");
       await expect(reconnectProject(key, root)).rejects.toThrow(/permission/);
@@ -843,7 +845,8 @@ describe("shared project workflow", () => {
       mocks.mutation.mockRejectedValueOnce(new TypeError("fetch failed"));
       await expect(disconnectProject(key, root)).rejects.toThrow();
       expect(saved().disconnected).toBeUndefined();
-      await expect(disconnectProject("a", root)).rejects.toThrow(/Convoy Desktop/);
+      // Desktop shows this one too, so it names no command.
+      await expect(disconnectProject("a", root)).rejects.toThrow("Convoy Desktop has no such project on this computer. It may have been removed.");
     });
   });
   it("creates a missing folder relative to the current directory and repeats idempotently", async () => {

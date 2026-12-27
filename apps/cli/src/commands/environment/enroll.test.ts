@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALREADY_ENROLLED, TEAM_NEEDS_ISOLATED, enrollLocal, enrollManaged, receiveEnrollment, renewalNotice, unenrollLocal, type RemoveSend } from "./enroll.js";
 import { ServiceUnavailableError } from "../service/errors.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
+import { ProjectAddError } from "../project/validators.js";
 
 const docker = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "[]"));
 vi.mock("./docker.js", () => ({ docker }));
@@ -332,5 +333,17 @@ it("passes a folder repair or a disconnect on with what the user confirmed, and 
     await desktopRequest({ op: "reconnect", profileKey }, home);
     for (const call of [recreate, disconnect, reconnect]) expect(call.mock.calls).toEqual([[profileKey, home]]);
     expect(list).toHaveBeenCalledWith(home);
+    // Desktop's user has no terminal, so its errors name no command.
+    locate.mockRejectedValueOnce(new ProjectAddError("workspace-overlap", "This folder overlaps /y. Remove that profile with convoy project remove y."));
+    await expect(desktopRequest({ op: "locate", profileKey, folder: "/y/a" }, home)).rejects.toThrow("This folder overlaps another project's. Choose another one.");
+    recreate.mockRejectedValueOnce(new ProjectAddError("workspace-overlap", "This folder overlaps /y. Remove that profile with convoy project remove y."));
+    await expect(desktopRequest({ op: "recreate", profileKey, confirmed: true }, home)).rejects.toThrow("A new folder would overlap another project's. Locate a folder instead.");
+    // The workflow's own check decides, so a folder that breaks after the list was read gets the same answer.
+    reconnect.mockRejectedValue(new Error("run convoy project locate"));
+    const problem = vi.spyOn(workflow, "desktopProjectProblem").mockReturnValue(undefined);
+    await expect(desktopRequest({ op: "reconnect", profileKey }, home)).rejects.toThrow("run convoy project locate");
+    problem.mockReset().mockReturnValueOnce(undefined).mockReturnValue({ reason: "missing", message: "run convoy project locate" });
+    reconnect.mockImplementation(async () => { workflow.desktopProjectProblem(profileKey); throw new Error("run convoy project locate"); });
+    await expect(desktopRequest({ op: "reconnect", profileKey }, home)).rejects.toThrow("This project's folder needs a repair first. Locate or recreate it, then reconnect.");
   } finally { vi.restoreAllMocks(); }
 });

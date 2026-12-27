@@ -390,7 +390,7 @@ export function requireDesktopProject(key: string, home = homedir()) {
   const profile = runnableProfile(key);
   const enrollment = profile?.project_mode && readLocalEnvironment(home)?.enrollments?.find(item =>
     item.scope !== "team" && key === desktopProfileKey(item.url, item.environmentId, profile.project_id));
-  if (!profile || !enrollment) throw new Error("No project of Convoy Desktop with that key on this computer. Inspect convoy project list.");
+  if (!profile || !enrollment) throw new Error("Convoy Desktop has no such project on this computer. It may have been removed.");
   return { profile, enrollment, folder: profile.paths[0] };
 }
 
@@ -509,7 +509,7 @@ export async function listDesktopProjects(home = homedir()): Promise<DesktopProj
     const worker = live?.profiles?.find(item => item.profile === profileKey);
     const problem = desktopProjectProblem(profileKey, undefined, home, config);
     return [{ profileKey, name: profile.name, folder: profile.paths[0], activeRuns: worker?.activeRuns ?? 0,
-      status: profile.disconnected ? "disconnected" : worker ? statusLabel(worker) : "stopped",
+      status: profile.disconnected ? "disconnected" : worker?.paused ? "paused" : worker ? statusLabel(worker) : "stopped",
       ...(problem ? { problem: problem.reason } : worker?.problem === "access" && { problem: "access" as const }) }];
   });
 }

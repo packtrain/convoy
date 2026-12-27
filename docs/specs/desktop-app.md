@@ -210,8 +210,15 @@ An enrolled computer lists its projects with folder and state (OS-3358). A
 project whose folder is missing or was replaced shows a warning with Locate, which
 opens the native folder picker, and Recreate. Each project has Disconnect, or
 Reconnect once disconnected. Everything but Reconnect asks in the row first and
-says what happens to queued work and files. The list is read when the window opens
-and gets focus. What the actions do is in
+says what happens to queued work and files. The project's folder stays in view
+while it asks, because two projects can have the same name. Escape cancels, focus
+returns to the button that asked or to what replaced it, and the confirm button
+ignores a pointer for the first half second, so a double-click can't confirm.
+One row asks at a time. The question closes when a refresh changes the project's
+folder, its problem or whether it is connected; other status changes keep it.
+Errors name no `convoy` command. The list is read when the window opens and gets focus, and every
+5 seconds while the window has focus and a project is working, connecting,
+waiting for its turn or failed to start. A failed read doesn't end that. What the actions do is in
 [a moved folder](cli-user-environments.md#a-moved-folder) and
 [disconnecting one project](cli-user-environments.md#disconnecting-one-project).
 

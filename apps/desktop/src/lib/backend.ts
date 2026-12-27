@@ -217,7 +217,7 @@ export async function pollBrowserLogin(
 
 // ---------- this computer's projects (apps/cli/src/commands/environment/desktop.ts) ----------
 
-export type FolderProblem = "missing" | "unusable" | "replaced" | "relocated" | "overlap";
+export type FolderProblem = "missing" | "unusable" | "replaced" | "overlap";
 export interface DesktopProject {
   profileKey: string;
   name: string;

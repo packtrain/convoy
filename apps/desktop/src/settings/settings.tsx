@@ -1,15 +1,18 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { TriangleAlert } from "lucide-react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AgentsManager } from "@/components/agents-manager";
 import { DragStrip } from "@/components/drag-strip";
+import { StatusChip, type StatusTone } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { desktopRequest, listProjects, locateProject, setWorkFolder, signOut, type ConfigInfo, type DesktopProject } from "@/lib/backend";
 import { loadComputerName, renameComputer } from "@/lib/computer-name";
+import { cn } from "@/lib/utils";
 
 interface SectionProps {
   config: ConfigInfo;
@@ -49,9 +52,18 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Statuses that end without the user doing anything here. */
+const PASSING = ["connecting", "retrying", "queued", "failed"];
+const REFRESH_MS = 5_000;
+
 function ProjectsSection() {
   const [projects, setProjects] = useState<DesktopProject[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [settled, setSettled] = useState(0);
+  // The row last used: only it asks, answers Escape and takes the focus back.
+  const [active, setActive] = useState<string | null>(null);
+  const section = useRef<HTMLElement>(null);
   const latest = useRef(0);
 
   // An older answer never replaces a newer one.
@@ -61,6 +73,7 @@ function ProjectsSection() {
       if (request !== latest.current) return;
       if (listed) setProjects(listed);
       setError(reason);
+      setSettled(request);
     };
     await listProjects().then((listed) => show(listed, null), (reason: unknown) => show(null, errorText(reason)));
   }, []);
@@ -73,104 +86,191 @@ function ProjectsSection() {
     return () => window.removeEventListener("focus", refresh);
   }, [load]);
 
+  // Each answer, a failure too, plans the next one, only while a status is about to change and someone looks.
+  useEffect(() => {
+    if (!projects?.some(({ activeRuns, status }) => activeRuns > 0 || PASSING.includes(status))) return;
+    const timer = setTimeout(() => { if (document.hasFocus()) void load(); }, REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [projects, settled, load]);
+
+  async function checkAgain() {
+    if (checking) return;
+    setChecking(true);
+    section.current?.focus();
+    await load();
+    setChecking(false);
+  }
+
   return (
-    <section className="border-b border-border pt-4">
+    <section ref={section} tabIndex={-1} aria-label="Projects on this Mac" className="border-b border-border pt-4 outline-none">
       <Label>Projects on this Mac</Label>
       {error && (
         <div className="flex items-center gap-3 py-3 text-[12.5px] text-destructive">
-          <span className="min-w-0 flex-1">{error}</span>
-          <Button variant="quiet" size="sm" onClick={() => void load()}>Check again</Button>
+          <span role="alert" className="min-w-0 flex-1">{error}</span>
+          <Button variant="quiet" size="sm" disabled={checking} className="disabled:opacity-100" onClick={() => void checkAgain()}>
+            {checking ? <Pending label="Checking…" /> : "Check again"}
+          </Button>
         </div>
       )}
-      {projects?.map((project) => <ProjectRow key={project.profileKey} project={project} onChange={load} />)}
+      {projects?.map((project) => <ProjectRow key={project.profileKey} project={project} active={active === project.profileKey} onActive={() => setActive(project.profileKey)} onChange={load} />)}
       {!error && !projects?.length && (
-        <p className="py-4 text-[12.5px] text-muted-foreground">{projects ? "No project connected yet." : "Loading…"}</p>
+        <p className="py-4 text-[12.5px] text-muted-foreground">
+          {projects ? "No project connected yet. Start a thread in a Convoy project and choose this Mac." : "Loading…"}
+        </p>
       )}
     </section>
   );
 }
 
+function Pending({ label }: { label: string }) {
+  return <><Spinner aria-hidden className="size-3.5" />{label}</>;
+}
+
 const PROBLEMS: Record<NonNullable<DesktopProject["problem"]>, string> = {
   missing: "Folder missing",
   replaced: "Another folder is in its place",
-  unusable: "Convoy can't use this folder",
-  relocated: "Folder changed",
+  unusable: "A link, a file, or a folder Convoy can't write in",
   overlap: "Folder overlaps another project's",
   access: "You can't run threads in this project. Ask a project admin",
 };
 
-const STATUSES: Record<string, string> = {
-  online: "Ready",
-  sleeping: "Ready",
-  queued: "Waits for another project",
-  connecting: "Connecting…",
-  retrying: "Connecting…",
+const STATUSES: Record<string, { label: string; tone: StatusTone }> = {
+  online: { label: "Ready", tone: "success" },
+  sleeping: { label: "Ready", tone: "success" },
+  queued: { label: "Waits for another project", tone: "muted" },
+  connecting: { label: "Connecting…", tone: "muted" },
+  retrying: { label: "Connecting…", tone: "muted" },
+  paused: { label: "Paused", tone: "muted" },
+  stopped: { label: "Not running", tone: "muted" },
+  blocked: { label: "Couldn't start", tone: "warning" },
+  failed: { label: "Couldn't start. Convoy tries again while work waits.", tone: "warning" },
 };
 
-function statusText({ problem, status, activeRuns }: DesktopProject): string {
-  const parts = problem ? [PROBLEMS[problem]] : [];
-  if (status === "disconnected") {
-    parts.push("Disconnected");
-    if (activeRuns > 0) parts.push("Its last turn is finishing");
-    else if (!problem) parts.push("Your files are still here");
-  } else if (!problem) {
-    parts.push(activeRuns > 0 ? "Working" : (STATUSES[status] ?? "Not connected"));
+function ProjectStatus({ project: { problem, status, activeRuns } }: { project: DesktopProject }) {
+  const disconnected = status !== "disconnected" ? [] : ["Disconnected", ...(activeRuns > 0 ? ["Its last turn is finishing"] : problem ? [] : ["Your files are still here"])];
+  if (problem) {
+    return (
+      <span className="flex items-start gap-1.5 text-destructive">
+        <TriangleAlert aria-hidden className="mt-[3px] size-3.5 shrink-0" />
+        {sentences(PROBLEMS[problem], ...disconnected)}
+      </span>
+    );
   }
-  return parts.join(". ");
+  if (disconnected.length) return <StatusChip tone="muted" label={sentences(...disconnected)} />;
+  const { label, tone } = activeRuns > 0 ? { label: "Working", tone: "success" as const } : (STATUSES[status] ?? { label: "Not connected", tone: "muted" as const });
+  return <StatusChip tone={tone} label={label} />;
 }
+
+/** One sentence reads as a label; more than one end with a period. */
+function sentences(...parts: string[]): string {
+  const text = parts.join(". ");
+  return text.includes(". ") ? `${text}.` : text;
+}
+
+/** Breaks after a slash before it breaks a name. */
+function FolderPath({ path }: { path: string }) {
+  return <>{path.split("/").map((part, index) => <Fragment key={index}>{index > 0 && <>/<wbr /></>}{part}</Fragment>)}</>;
+}
+
+type Action = "locate" | "recreate" | "disconnect" | "reconnect";
 
 /** What the row asks the user to confirm. */
 interface Confirmation {
-  text: string;
+  /** What the text is about; the question closes when it changes. */
+  facts: string;
+  text: ReactNode;
   action: string;
   pending: string;
   run: () => Promise<unknown>;
 }
 
-function ProjectRow({ project, onChange }: { project: DesktopProject; onChange: () => Promise<void> }) {
+/** The confirm button appears where the pointer is, so the second half of a double-click must not press it. */
+const DOUBLE_CLICK_MS = 500;
+
+interface ProjectRowProps {
+  project: DesktopProject;
+  active: boolean;
+  onActive: () => void;
+  onChange: () => Promise<void>;
+}
+
+function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
   const { profileKey, name, folder, problem, status } = project;
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ action: Action | "confirm"; label?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const actions = useRef<HTMLDivElement>(null);
+  const started = useRef<Action | null>(null);
+  const askedAt = useRef(0);
+  const pathId = useId();
+  const questionId = useId();
   const folderBroken = problem !== undefined && problem !== "access";
+  const disconnected = status === "disconnected";
+  const facts = JSON.stringify([folder, problem, disconnected]);
+  if (confirmation && !pending && (!active || confirmation.facts !== facts)) setConfirmation(null);
   // A repair doesn't reconnect a project.
-  const queuedWork = status === "disconnected" ? "Queued work waits until you reconnect it." : "Queued work resumes there.";
+  const queuedWork = disconnected ? "Queued work waits until you reconnect it." : "Queued work resumes there.";
 
-  function close() {
-    setConfirmation(null);
-    requestAnimationFrame(() => actions.current?.querySelector("button")?.focus());
+  // Focus goes to Cancel, then back to the button that asked, or to what replaced it. A disabled or removed button, or a
+  // click on the text, drops it on an ancestor. This waits for the action, and leaves focus alone when the user moved on.
+  useEffect(() => {
+    const row = actions.current;
+    if (pending || !row || !started.current) return;
+    const focused = document.activeElement;
+    const lost = active && (!focused || focused.contains(row) || row.contains(focused));
+    const target = confirmation ? "cancel" : started.current;
+    if (lost) (row.querySelector<HTMLElement>(`[data-action="${target}"]`) ?? row.querySelector("button"))?.focus();
+    if (confirmation) document.getElementById(questionId)?.scrollIntoView({ block: "nearest" });
+    else started.current = null;
+  }, [active, confirmation, pending, questionId]);
+
+  // On the window: a click on the question takes the focus out of the row.
+  useEffect(() => {
+    if (!confirmation || pending) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmation, pending]);
+
+  function ask(next: Confirmation) {
+    askedAt.current = performance.now();
+    setError(null);
+    setConfirmation(next);
   }
 
-  async function run(label: string, action: () => Promise<unknown>) {
+  function cancel() {
+    setError(null);
+    setConfirmation(null);
+  }
+
+  async function run(action: Action | "confirm", label: string | undefined, work: () => Promise<unknown>) {
     if (pending) return;
-    setPending(label);
+    if (action !== "confirm") started.current = action;
+    onActive();
+    setPending({ action, label });
     setError(null);
     try {
-      await action();
+      await work();
     } catch (reason) {
+      // The row may be out of date, which is why it failed.
+      await onChange();
       setError(errorText(reason));
     } finally {
       setPending(null);
     }
   }
 
-  const change = (label: string, action: () => Promise<unknown>) =>
-    run(label, async () => {
-      await action();
-      close();
-      await onChange();
-    });
-
   async function locate() {
     const picked = await openDialog({ directory: true, multiple: false, title: `Where is the ${name} folder?` });
     if (typeof picked !== "string") return;
+    setPending({ action: "locate", label: "Checking…" });
     const found = await locateProject(profileKey, picked);
-    setConfirmation({
+    ask({
+      facts,
       text: found.same
-        ? `Use ${found.folder}? It is this project's folder. ${queuedWork}`
-        : `Convoy doesn't recognize ${found.folder} as this project's folder. Queued work would run on the files in it.`,
-      action: found.same ? "Use folder" : "Use it anyway",
+        ? <>Use <FolderPath path={found.folder} /> from now on? It is this project's folder. {queuedWork}</>
+        : <>Convoy doesn't recognize <FolderPath path={found.folder} /> as this project's folder. {disconnected ? "Queued work waits until you reconnect it, then runs" : "Queued work would run"} on the files in it. Use it anyway?</>,
+      action: "Use this folder",
       pending: "Saving…",
       run: async () => {
         if (!(await locateProject(profileKey, picked, found.identity)).saved) throw new Error("That folder changed meanwhile. Choose it again.");
@@ -179,61 +279,87 @@ function ProjectRow({ project, onChange }: { project: DesktopProject; onChange: 
   }
 
   const recreate: Confirmation = {
-    text: `Create a new empty folder, without the project's old files? ${queuedWork}`,
+    facts,
+    text: problem === "missing"
+      ? `Create a new empty folder at its old place, or in Documents/Convoy if that isn't possible? The project's old files won't be in it. ${queuedWork}`
+      : `Create a new empty folder in Documents/Convoy? What is at the path above stays as it is. ${queuedWork}`,
     action: "Create folder",
     pending: "Creating…",
     run: () => desktopRequest({ op: "recreate", profileKey, confirmed: true }),
   };
   const disconnect: Confirmation = {
+    facts,
     text: `Disconnect ${name} from this Mac? A running turn finishes, new work waits, and your files stay.`,
     action: "Disconnect",
     pending: "Disconnecting…",
     run: () => desktopRequest({ op: "disconnect", profileKey, confirmed: true }),
   };
 
+  const confirm = ({ pending: label, run: work }: Confirmation, byPointer: boolean) => {
+    if (byPointer && performance.now() - askedAt.current < DOUBLE_CLICK_MS) {
+      actions.current?.querySelector<HTMLElement>('[data-action="cancel"]')?.focus();
+      return;
+    }
+    void run("confirm", label, async () => {
+      await work();
+      await onChange();
+      setConfirmation(null);
+    });
+  };
+
+  /** Several rows have the same buttons, and two projects can have the same name: each says its project and folder. */
+  const button = (action: Action, label: string, onClick: () => void, look?: Pick<ComponentProps<typeof Button>, "variant" | "className">) => {
+    const busy = pending?.action === action && pending.label;
+    return (
+      <Button data-action={action} aria-describedby={pathId} variant="quiet" size="sm" aria-label={busy ? undefined : label.replace(/^\w+/, (verb) => `${verb} ${name}`)}
+        disabled={pending !== null} onClick={onClick} {...look} className={cn(look?.className, busy && "disabled:opacity-100")}>
+        {busy ? <Pending label={busy} /> : label}
+      </Button>
+    );
+  };
+  const asking = (action: Action, next: Confirmation) => () => { started.current = action; onActive(); ask(next); };
+
   return (
     <SettingRow
       title={name}
       description={
-        confirmation ? (
-          <span className="break-words">{confirmation.text}</span>
-        ) : (
-          <>
-            <span className="block break-all font-mono text-foreground/80">{folder}</span>
-            <span className="flex items-center gap-1.5">
-              {problem && <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-destructive" />}
-              {statusText(project)}
-            </span>
-          </>
-        )
+        <>
+          <span id={pathId} className="block font-mono text-foreground/80 [overflow-wrap:anywhere]"><FolderPath path={folder} /></span>
+          <span role="status">{!confirmation && <ProjectStatus project={project} />}</span>
+          {confirmation && <span id={questionId} className="block scroll-mb-4 text-foreground [overflow-wrap:anywhere]">{confirmation.text}</span>}
+        </>
       }
       error={error}
     >
       <div ref={actions} className="flex gap-2">
         {confirmation ? (
           <>
-            <Button autoFocus variant="quiet" size="sm" disabled={pending !== null} onClick={close}>Cancel</Button>
-            <Button size="sm" disabled={pending !== null} onClick={() => void change(confirmation.pending, confirmation.run)}>
-              {pending ?? confirmation.action}
+            <Button data-action="cancel" aria-describedby={`${pathId} ${questionId}`} variant="quiet" size="sm" disabled={pending !== null} onClick={cancel}>Cancel</Button>
+            {/* A click from the keyboard has no click count. */}
+            <Button
+              aria-describedby={`${pathId} ${questionId}`}
+              size="sm"
+              disabled={pending !== null}
+              className="disabled:opacity-100"
+              onClick={(event) => confirm(confirmation, event.detail > 0)}
+            >
+              {pending?.label ? <Pending label={pending.label} /> : confirmation.action}
             </Button>
           </>
         ) : (
           <>
             {folderBroken && (
               <>
-                <Button variant="link" size="sm" disabled={pending !== null} onClick={() => void run("Checking…", locate)}>
-                  {pending ?? "Locate…"}
-                </Button>
-                <Button variant="quiet" size="sm" disabled={pending !== null} onClick={() => setConfirmation(recreate)}>Recreate…</Button>
+                {button("locate", "Locate…", () => void run("locate", undefined, locate), { variant: "link", className: "text-foreground" })}
+                {button("recreate", "Recreate…", asking("recreate", recreate))}
               </>
             )}
-            {status !== "disconnected" ? (
-              <Button variant="quiet" size="sm" disabled={pending !== null} onClick={() => setConfirmation(disconnect)}>Disconnect…</Button>
-            ) : !folderBroken ? (
-              <Button variant="quiet" size="sm" disabled={pending !== null} onClick={() => void change("Reconnecting…", () => desktopRequest({ op: "reconnect", profileKey }))}>
-                {pending ?? "Reconnect"}
-              </Button>
-            ) : null}
+            {!disconnected
+              ? button("disconnect", "Disconnect…", asking("disconnect", disconnect))
+              : !folderBroken && button("reconnect", "Reconnect", () => void run("reconnect", "Reconnecting…", async () => {
+                await desktopRequest({ op: "reconnect", profileKey });
+                await onChange();
+              }))}
           </>
         )}
       </div>
@@ -446,7 +572,7 @@ function SettingRow({
       <div className="min-w-0 flex-1">
         <div className="text-[13.5px] font-medium">{title}</div>
         <div className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">{description}</div>
-        {error ? <div className="mt-1 text-[12.5px] text-destructive">{error}</div> : null}
+        {error ? <div role="alert" className="mt-1 text-[12.5px] text-destructive">{error}</div> : null}
       </div>
       <div className="shrink-0">{children}</div>
     </div>

@@ -8,6 +8,7 @@ import { normalizeConvexUrl } from "../../lib/url.js";
 import { createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
 import { addProject, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, requestReconnect } from "../project/workflow.js";
+import { ProjectAddError } from "../project/validators.js";
 import { serviceRequest } from "../service/client.js";
 import { reconcileEnrollments } from "./enroll.js";
 import { isAvailable } from "../service/validators.js";
@@ -73,10 +74,17 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   if (request.op === "check") return desktopPreflight(request.url, home);
   // One project of this computer. Spec: docs/specs/cli-user-environments.md#a-moved-folder
   if (request.op === "projects") return { projects: await listDesktopProjects(home) };
-  if (request.op === "locate") return locateProject(request.profileKey, request.folder, request.confirmed, home);
-  if (request.op === "recreate") return recreateProject(request.profileKey, home);
+  // Desktop's user has no terminal, so its errors name no command.
+  const onOverlap = (text: string) => (error: unknown) => { throw error instanceof ProjectAddError && error.reason === "workspace-overlap" ? new Error(text) : error; };
+  if (request.op === "locate") return locateProject(request.profileKey, request.folder, request.confirmed, home).catch(onOverlap("This folder overlaps another project's. Choose another one."));
+  if (request.op === "recreate") return recreateProject(request.profileKey, home).catch(onOverlap("A new folder would overlap another project's. Locate a folder instead."));
   if (request.op === "disconnect") { await disconnectProject(request.profileKey, home); return {}; }
-  if (request.op === "reconnect") { await reconnectProject(request.profileKey, home); return {}; }
+  if (request.op === "reconnect") {
+    await reconnectProject(request.profileKey, home).catch((error: unknown) => {
+      throw desktopProjectProblem(request.profileKey, undefined, home) ? new Error("This project's folder needs a repair first. Locate or recreate it, then reconnect.") : error;
+    });
+    return {};
+  }
   if (request.op === "folder") {
     const folder = desktopFolder(request.name, request.picked, home);
     return { folder, identity: folderIdentity(folder) };
