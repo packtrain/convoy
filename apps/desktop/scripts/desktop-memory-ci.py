@@ -405,7 +405,9 @@ def read_samples(count, phases, required):
             sample["rss"] += int(row["rss_kib"])
             sample["footprint"] = sample["footprint"] + int(row["footprint_kib"]) if row["footprint_kib"] and sample["footprint"] is not None else None
             sample["found"].add((row["role"], row["pid"]))
-            sample["roles"][row["role"]] = sample["roles"].get(row["role"], 0) + 1
+            # Every five minutes the service asks the assistants whether they are logged in; only workers start one for a project.
+            role = "service-login-check" if row["role"] == "assistant" and ("cli-service", row["ppid"]) in required else row["role"]
+            sample["roles"][role] = sample["roles"].get(role, 0) + 1
             if row["cpu_seconds"]:
                 cpu.setdefault((phase, row["pid"]), []).append((at, float(row["cpu_seconds"])))
     for sample in samples.values():

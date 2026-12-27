@@ -389,7 +389,8 @@ processes' own CPU time over the last settled window. A sample
 without the recorded service or Desktop process counts for no total, one with a
 footprint reading that failed for no footprint, and the table says how many
 there were. The short-lived process that looks for installed assistants counts
-as `cli-detection`, not as a project's worker. The
+as `cli-detection`, not as a project's worker, and the service's own login check
+every five minutes as `service-login-check`, not as an assistant left behind. The
 summary also names the commit, versions, machine and workload, and is written
 when a run fails too.
 
@@ -397,6 +398,15 @@ The fixture follows a thread only until it ends. With every thread of a long run
 open, one change ran all their queries again, and on the hosted runner's three
 cores one took over Convex's one second. When one project count fails, the other
 is still measured, and the failed one's processes end first.
+
+**Result, 2026-12-27** (commit `9c05c1541b`, hosted M1 with 3 cores and 7 GB).
+Idle memory settled at 61 MiB with 1 project, under the 100 MB target, and at
+220 MiB with 50, which is 131 MB over it. Neither rose from cycle to cycle. With
+50 projects the service also used 5% of a core while all of them slept. Almost
+all of that is comparing every project's folder with every other one, twice
+every two seconds. Of its 208 MiB only about 22 MiB is live data; the rest is
+memory Node keeps after such work. All 192 messages ended as expected, with one
+worker at a time and one connection.
 
 The deploy to the local backend gets a clean environment. Convex would prefer a
 `CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.

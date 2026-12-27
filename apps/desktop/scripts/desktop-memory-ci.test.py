@@ -138,6 +138,14 @@ class MonitorTest(unittest.TestCase):
                 with (Path(folder) / "managed-1.csv").open("a") as samples:
                     samples.writelines(f"{number},2113,x,{other},1024,1,1024,0,,0\n" for number in (7, 8, 9))
                 self.assertIn("| Settled RSS, last cycle (MiB) | 80.0 |", monitor.managed_summary([1])[0])
+            # The service's own login check is no assistant that a project left behind, unlike one under another process.
+            for parent, left in (("50", False), ("51", True)):
+                write(Path(folder), False, 1)
+                with (Path(folder) / "managed-1.csv").open("a") as samples:
+                    samples.write(f"7,2113,x,50,1,cli-service,81920,1,53248,1,,0\n7,2113,x,90,{parent},assistant,1024,1,1024,0,,0\n")
+                text, found = monitor.managed_summary([1])
+                self.assertEqual("assistant still alive" in " ".join(found), left)
+                self.assertEqual("| Processes: service-login-check, peak / settled | 1 / 1 |" in text, not left)
             # Desktop runs but no sample has it: the total would be too good.
             with (Path(folder) / "managed-1-events.csv").open("a") as events:
                 events.write("899000,desktop,0,,,42\n")
