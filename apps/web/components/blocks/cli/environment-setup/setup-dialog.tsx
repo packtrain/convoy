@@ -51,8 +51,9 @@ function restoreFocus(event: Event, returnFocus: SetupDialogProps["returnFocus"]
   target.focus();
 }
 
-export function TeamSetupDialog({ name, status, returnFocus, onClose, onRetry, onDiscard }: Pick<SetupDialogProps, "returnFocus" | "onClose"> & {
-  name: string;
+/** A request's state, live, with Cancel, or Retry and Discard once it failed. */
+export function SetupStatusDialog({ title, status, returnFocus, onClose, onRetry, onDiscard }: Pick<SetupDialogProps, "returnFocus" | "onClose"> & {
+  title: string;
   status: { failed: boolean; text: string };
   onRetry: () => void;
   onDiscard: () => void;
@@ -62,7 +63,7 @@ export function TeamSetupDialog({ name, status, returnFocus, onClose, onRetry, o
     <Root open onOpenChange={(open) => { if (!open) onClose(); }}>
       <Content className="max-h-[calc(100dvh-2rem)] gap-4 overflow-y-auto px-4 pb-4 [overflow-wrap:anywhere]" onCloseAutoFocus={(event) => restoreFocus(event, returnFocus)}>
         <DialogHeader>
-          <Title className="pr-6 leading-snug">Workspace on {name}</Title>
+          <Title className="pr-6 leading-snug">{title}</Title>
           <Description className={cn(status.failed && "text-destructive")} aria-live="polite">
             {status.failed ? "Setup failed" : status.text}
           </Description>
@@ -72,7 +73,7 @@ export function TeamSetupDialog({ name, status, returnFocus, onClose, onRetry, o
         </DialogHeader>
         <DialogFooter className="flex-row justify-end max-md:rounded-none max-md:pb-[max(1rem,env(safe-area-inset-bottom))]">
           <Button variant="outline" onClick={() => { onDiscard(); onClose(); }}>{status.failed ? "Discard" : "Cancel"}</Button>
-          {status.failed && <Button onClick={() => { onRetry(); onClose(); }}>Retry</Button>}
+          {status.failed && <Button onClick={onRetry}>Retry</Button>}
         </DialogFooter>
       </Content>
     </Root>

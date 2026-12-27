@@ -22,8 +22,8 @@ online. Follow [Install and connect](/docs/cli) to set one up. An offline
 target can hold queued work until you connect it.
 
 If your project has a [team environment](/docs/cli/team-environments), you don't
-need a machine of your own. Pick the one marked **Team** in the composer's
-working-directory menu. Convoy sets up a private workspace for you the first
+need a machine of your own. Pick one under **Team machines** in the
+composer's working-directory menu. Convoy sets up a private workspace for you the first
 time, then selects it. Your organization's keys pay for the runs.
 
 Convoy has runners for Claude Code, Codex, Cursor, OpenCode, Antigravity, and GitHub Copilot. Models,
@@ -33,7 +33,9 @@ See [runtime capabilities](/docs/reference/roadmap) for the current matrix.
 ## Sending a message
 
 1. Start a thread with `N`, or open one you own.
-2. Select your profile and working directory. Where available, choose an
+2. Pick a folder in the working-directory menu. Each row names the folder and
+   the machine it is on. **All 3 repositories** starts in the folder that holds
+   them, without a worktree. Where available, choose an
    existing worktree or request a new one from a branch. The CLI creates a
    requested worktree on the first run.
 3. Choose a runtime and the model, effort, and mode it offers. The mode
@@ -48,6 +50,9 @@ let parallel threads edit separate checkouts.
 The working-directory menu marks a machine that is busy or overloaded. If you
 picked an overloaded one, the composer warns you before you send and suggests a
 less loaded machine when there is one. You can still send.
+
+Folders on machines that are offline are at the bottom, under **Offline**.
+**Manage machines** opens **Environments** in your settings.
 
 Choose a [project agent](/docs/using/project-agents) for reusable agent
 instructions. [Skills in Convoy](/docs/using/skills) supply procedures an

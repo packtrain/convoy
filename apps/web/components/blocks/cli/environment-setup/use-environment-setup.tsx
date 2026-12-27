@@ -7,17 +7,18 @@ import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { showConvexErrorToast } from "@/lib/errors";
-import { SetupDialog, TeamSetupDialog } from "./setup-dialog";
+import { SetupDialog, SetupStatusDialog } from "./setup-dialog";
 
 export type OfferedEnvironment = FunctionReturnType<typeof api.cli.setupRequests.listOffered>["environments"][number];
 
 export type EnvironmentSetup = {
   projectName: string;
-  /** Offered environments not yet set up here: the "Not set up" group. */
+  /** Offered environments not yet set up here. */
   environments: OfferedEnvironment[];
   isLoading: boolean;
   /** Opens the Set up popup; with a failed request, prefilled with its values (Retry). Focus returns to `returnFocus` on close. */
   startSetup: (environment: OfferedEnvironment, returnFocus?: () => HTMLElement | null | undefined, onSubmitted?: () => void) => void;
+  /** Starts a setup, or opens the state of one that is running or failed. */
   selectFromMenu: (environment: OfferedEnvironment, returnFocus: () => HTMLElement | null | undefined) => void;
   /** The environment whose setup was submitted here, until `settle` clears it or the setup fails or is canceled. */
   awaiting: Id<"environments"> | null;
@@ -56,11 +57,11 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     else if (!awaiting.seenPending && current.request?.status === "pending") setAwaiting({ ...awaiting, seenPending: true });
   }
 
-  const team = editing?.scope === "team"
-    ? environments.find((environment) => environment.request?._id === editing.request?._id)
-    : undefined;
-  if (editing?.scope === "team" && !team) setEditing(null);
-  const status = team && setupStatus(team);
+  // The popup that follows a request: any setup still running, and a team workspace's failure, which has no form.
+  const follows = editing?.request && (editing.scope === "team" || editing.request.status === "pending");
+  const followed = follows ? environments.find((environment) => environment.request?._id === editing.request?._id) : undefined;
+  if (follows && !followed) setEditing(null);
+  const status = followed && setupStatus(followed);
 
   const startSetup: EnvironmentSetup["startSetup"] = (environment, target, onSubmitted) => {
     // A team environment's workspace needs no choices: first use and Retry start it at once (cli-team-environments.md).
@@ -108,7 +109,8 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     environments,
     isLoading: projectId !== undefined && offered === undefined,
     selectFromMenu: (environment, target) => {
-      if (environment.scope !== "team" || !environment.request) return startSetup(environment, target);
+      const { request, scope } = environment;
+      if (!request || (scope === "user" && request.status === "failed")) return startSetup(environment, target);
       returnFocus.current = target;
       setEditing(environment);
     },
@@ -118,14 +120,14 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     settle: () => setAwaiting(null),
     dialogOpen: editing !== null,
     discard,
-    dialog: team && status ? (
-      <TeamSetupDialog
-        name={team.name}
+    dialog: followed && status ? (
+      <SetupStatusDialog
+        title={`${followed.scope === "team" ? "Workspace" : "Setup"} on ${followed.name}`}
         status={status}
         returnFocus={() => returnFocus.current?.()}
         onClose={() => setEditing(null)}
-        onRetry={() => startSetup(team)}
-        onDiscard={() => discard(team)}
+        onRetry={() => { setEditing(null); startSetup(followed, returnFocus.current); }}
+        onDiscard={() => discard(followed)}
       />
     ) : (
       <SetupDialog

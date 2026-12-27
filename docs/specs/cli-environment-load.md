@@ -12,9 +12,8 @@ the member sends it. Queueing under pressure is OS-3290.
 
 | Place | Shows |
 |---|---|
-| Composer's working-directory menu, profile group heading | A status dot. Folder and repository options and the Profile options button have an accessible description with the load and running count |
-| "Not set up" rows without a hover card | A dot and "Busy · N running", "N running" when calm or "Not measured · N running" |
-| Hover card of a set-up environment there, which a tap opens too | The dot, and a Load section with the raw numbers |
+| Composer's working-directory menu, every row | A status dot, and "Overloaded" in red. The load and running count are the row's accessible description, not visible text |
+| Hover card of a set-up environment there | The dot, and a Load section with the raw numbers |
 | Settings → Environments, Organization settings → Environments, Project settings → Environments | A dot and a button that opens the Load popover: "3 running", "Busy · 3 running" in the warning color, "Overloaded · 3 running" in the destructive color, or "Not measured · 3 running". On a phone the button has its own line |
 | Composer, above the input | A warning while the selected environment is overloaded |
 | `convoy environment list` | Level, running and queued threads, CPU, memory |
@@ -22,7 +21,7 @@ the member sends it. Queueing under pressure is OS-3290.
 
 The dot is gray when offline, green when calm or not measured, amber when busy,
 red when overloaded. Screen readers get the dot's state. The profile dot also turns
-gray while the member's worker is down. The card, button description and
+gray while the member's worker is down. The card, row description and
 warning still report the machine's load. An older CLI or a service up for
 less than a minute may report no level. It gets the online dot and the
 load details say "Not measured". The level updates live. The count comes

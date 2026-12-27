@@ -177,24 +177,24 @@ profile.
 
 ## First use in a project
 
-The composer's working-directory dropdown lists profiles grouped as today. A
+The composer's working-directory menu has [one row per
+place](cli-thread-context-selectors.md#one-row-per-place). A
 profile with `environmentId` uses the environment's current name as its
-group heading. Only a team machine has a **Team** badge and matches that
-search keyword. Personal isolation modes appear in Settings → Environments.
+machine name. Team machines have their own group and match a search for
+"team". Personal isolation modes appear in Settings → Environments.
 The composer omits them from labels and search, including offers to set up
 a machine. `listByProject` returns the environment with the profile. The
-selector's trigger, search and options menu use the same name, and so does the
-profile's row in the sidebar's Connected CLIs, online or offline. The menu's
-Rename on such a profile renames the environment, with the dialog Settings
-uses. Its dot
+selector's trigger and search use the same name, and so does the
+profile's row in the sidebar's Connected CLIs, online or offline. **Manage
+machines** in the menu opens Settings → Environments, which renames it. Its dot
 is the profile's worker session, as for any profile; until OS-2302 every set-up
 project keeps a worker, so it matches the environment's state. The profile
 hover card gains an Environment row above Machine. The pill beside
 it that picks between working locally and a worktree stops calling itself
 "Environment" and reads "Worktree".
 
-Below the groups, a group with no heading lists the owner's other
-offered environments, each with a Set up action. Set up opens a
+"Your machines" also lists the owner's other offered environments, each with
+"Set up" at the right edge. Set up opens a
 popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,
@@ -360,7 +360,8 @@ In the web app:
 - With no directory selected, or while a setup submitted here is running, the
   dropdown's button shows the state: "Set up {computer}", "Setting up
   {computer}…", "Waiting for {computer}" when offline, or "Setup failed on
-  {computer}". The row in the dropdown has Cancel or Retry.
+  {computer}". Choosing its row in the dropdown opens a dialog with Cancel,
+  or the setup popup with Retry once it failed.
 - Send works before setup is done. It opens the same popup if needed, keeps the
   message in the composer and shows "Sends when {computer} is ready". Once the
   profile registers, the composer selects it and sends the message once, after
@@ -669,7 +670,7 @@ New: one `environments` row per machine, one `setupRequests` row per unfinished
 setup, one heartbeat mutation per environment per 30 seconds that writes only its
 `environmentHeartbeats` row unless its presence or load level changed, and one subscription per environment on its pending requests
 (and, from OS-2302, on new threads for its stopped projects). The dropdown's
-"Not set up" group (`listOffered`, a subscription per open composer) is one
+machines not set up (`listOffered`, a subscription per open composer) is one
 indexed read of the owner's environments, plus the caller's profiles and
 requests in the project; it re-runs when one of those rows changes, which a
 healthy heartbeat never does unless the [load level](cli-environment-load.md#cost) moves. The threads page, Quick thread and the task composer

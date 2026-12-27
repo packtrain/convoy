@@ -132,7 +132,7 @@ only on a change: a repo added or removed, or a branch switched between runs.
 ## Web
 
 The working-directory selector lists a folder's repos as
-[picking a repo](#picking-a-repo) says, with no repo count on the folder row. The Connected CLIs
+[picking a repo](#picking-a-repo) says. The Connected CLIs
 checkout list and the profile hover card list the repos under the folder,
 indented, by relative path. The Connected CLIs row's `+N more` counts
 configured paths only, never repo or worktree entries. The data comes from the
@@ -279,21 +279,22 @@ thread's working directory is the repo entry's absolute path, so the CLI's
 `pathId → workingDirectory` pipeline needs nothing new, and a worktree's setup
 script is its repo's (keyed by the repo entry's `gitRemoteUrl`).
 
-- **Picker.** A folder row selects the folder, and its repos are listed as
-  indented rows under it, on every screen. The plan had a hover sub-menu on
-  desktop; review found it unreachable by touch and keyboard and unbounded for
-  big folders, so the list itself carries the repos (decided 2026-11-28). The
-  trigger reads `acme / new-app`, so two folders' `api` repos don't read the
-  same, and a repo's worktree `acme / new-app / feat/x`. A narrow composer bar
-  has room for one segment and shows the repo instead of the profile name
-  (the branch chip next to it names a worktree); the full path is the
-  trigger's accessible name. The menu opens on the side of the trigger with
-  more room and stays there while a search shrinks the list. It opens with
-  search focused (not on touch, where it would raise the keyboard). While
-  searching, a repo row shows its folder (`acme / new-app`), since the folder
-  row may be filtered out. After the menu closes, the profile hover card stays
-  shut until the pointer leaves the trigger or focus moves on, so it doesn't
-  cover the next control. On a phone it opens below its trigger.
+- **Picker** (OS-3341). Each repo is a row of its own, next to the machine it is
+  on ([one row per place](cli-thread-context-selectors.md#one-row-per-place)). A
+  folder with one repo gives way to that repo. A folder with several adds a
+  last row, "All 3 repositories", which selects the folder. Its (?) says: "Pick
+  one repository for Git views and worktrees. Choose all 3 to start in acme
+  without a worktree." The text opens on hover, on the arrow keys and on a tap.
+  On a wide screen it is a tooltip beside the menu, on a phone it takes its own
+  space under the row. Team machines have no such row, because a thread there
+  can't start in the folder. A folder with one repo that a thread, draft or
+  default already points at keeps a row of its own while it is selected.
+  The trigger reads `new-app · Sandbox`, and its accessible name has the full
+  path, `acme / new-app on Sandbox`. The menu opens on the side of the trigger
+  with more room and stays there while a search shrinks the list. It opens with
+  search focused (not on touch, where it would raise the keyboard). After the
+  menu closes, the profile hover card stays shut until the pointer leaves the
+  trigger or focus moves on, so it doesn't cover the next control.
 - **Base-ref / worktree selector.** Hidden for a folder with repos, unchanged
   for a repo.
 - **Server.** Thread creation, workflow runs, MCP `create_thread` and `convoy
