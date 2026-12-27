@@ -70,10 +70,12 @@ export const begin = action({
       const { gatewayAccountId: gateway, service } = args;
       const reviewed = gatewayService(service);
       const plan = reviewed
-        ? { name: service[0].toUpperCase() + service.slice(1), signIn: true, version: await client.latest(service), scopes: write ? null : [...reviewed.scopes], readOnly: !write }
+        ? { name: service[0].toUpperCase() + service.slice(1), signIn: true, ...(await client.current(service)), scopes: write ? null : [...reviewed.scopes], readOnly: !write }
         : await ensure(client.plan(service, write)).notNull(errors.service);
-      const { name, version, readOnly, scopes } = plan;
-      const extra = ("extra" in plan && plan.extra) || [];
+      const { name, version, readOnly, scopes, extra } = plan;
+      // The return checks for exactly Convoy's own scopes, so a sign-in that gets more could never be saved.
+      const added = reviewed && !write ? extra.filter((scope) => !reviewed.scopes.includes(scope)) : [];
+      ensure(added.length).eq(0, `${errors.signInWider} ${added.join(", ")}`);
       const within = !shown?.scopes || !!scopes?.concat(extra).every((scope) => shown.scopes!.includes(scope));
       ensure(write || !shown || (within && (readOnly || !shown.readOnly))).isTrue(errors.signInChanged);
       // Only a read-only sign-in is held to its scopes. Another one can have more than Convoy asked for.

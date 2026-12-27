@@ -112,7 +112,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { approvalRepeat, approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -224,8 +224,9 @@ export default defineSchema({
     // As shown: the tool, and names of the connection, its service, the gateway account, the granted resource and the project.
     tool: approvalTool,
     names: v.object({ connection: v.string(), service: v.string(), gateway: v.string(), resource: v.string(), project: v.string() }),
-    repeat: v.optional(approvalRepeat),
     status: approvalStatus, outcome: v.optional(callOutcome),
+    // The revision of the change's history that the person approved it with (`getHistory`).
+    acknowledged: v.optional(v.string()),
     // When it got its status. Absent while it's pending.
     changedAt: v.optional(v.number()),
     // Set once the decision reached the thread.
@@ -234,7 +235,7 @@ export default defineSchema({
     expiresAt: v.number(),
   })
     .index("by_threadId_and_userId_and_status", ["threadId", "userId", "status"])
-    .index("by_connectionId_and_digest_and_status_and_changedAt", ["connectionId", "digest", "status", "changedAt"])
+    .index("by_connectionId_and_digest", ["connectionId", "digest"])
     .index("by_projectId_and_userId_and_status", ["projectId", "userId", "status"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),

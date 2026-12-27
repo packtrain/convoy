@@ -394,7 +394,9 @@ read-only.
 Where a service has a read-only sign-in, the panel asks what agents need. **Read only**
 is selected. **Read and change** leaves the scopes to Composio. If Composio's scopes change
 between the panel and the click so that **Read only** would ask for a scope that wasn't
-there before, or Composio adds one to every sign-in, the sign-in doesn't start and the panel reads them again. A read-only connection
+there before, or Composio adds one to every sign-in, the sign-in doesn't start and the panel reads them again. Linear and
+Sentry have fixed scopes, and their sign-in has to come back with exactly those. If Composio adds another one to
+every sign-in, theirs never starts for **Read only**, from the panel or the CLI, and the error names what was added. A read-only connection
 is never widened. Its Tools tab says how many more tools change data, and **Connect with
 write access** opens the panel with **Read and change** selected. That makes a second
 connection, with its own sign-in and every tool off.
@@ -535,21 +537,20 @@ approval** for that, and the message in the thread links to it.
 
 - **In a thread.** The card shows in that thread, in the same place as the questions
   and permissions of a run. `approvals.pending` is a subscription on the open thread that
-  reads at most 20 rows, all that a person can have open in one thread, and leaves out those of projects the person lost. It needs `THREAD_CONTEXT_SECRET`, without which Convoy doesn't
+  reads at most 20 requests, all that a person can have open in one thread, each with the at most 10 of the same change. It leaves out those of projects the person lost. It needs `THREAD_CONTEXT_SECRET`, without which Convoy doesn't
   know the thread and the agent gets a link. The buttons work a second after the card
-  shows, so a click meant for the card before it doesn't count. A warning that shows up or changes later replaces
-  the buttons and starts that second again, so a click that began before it can't accept it.
-  The server compares the whole warning, with its outcome. The decision sends a message to the thread, with the badge
+  shows, so a double click on one request doesn't land on the next. The decision sends a message to the thread, with the badge
   "Approval", which wakes the agent. It ends its turn after asking and doesn't wait
   or poll.
 - **Outside a thread.** The agent gives the user the link,
   `/o/ORG/PROJECT/approvals/ID`. The page reads the request once, and again after each
-  decision and when its time runs out while the page is open. It opens only under its own project. The person tells their agent afterwards, and also when a
-  thread is gone and couldn't get the message. The link works for a request from a thread too, for example on a
+  decision and when its time runs out while the page is open. It opens only under its own project. The person tells their agent afterwards, and also when the
+  message couldn't reach the thread. The link works for a request from a thread too, for example on a
   phone.
 
 The message names the request by its ID. The link back to the thread shows only while the
-person can open that thread. An agent whose thread they can't open gets the link instead of being told to wait there.
+person can open that thread. The agent gets the link instead of being told to wait when they can't open its thread, or when Convoy can't queue a
+message there because the thread or its CLI profile is gone (`getReachableThread`, which the message queue uses too).
 When a request or an approval runs out while it is on screen, the buttons stop. The page doesn't say that nothing ran
 until it has read the request again.
 
@@ -560,14 +561,15 @@ The card shows:
   the route. A thread can ask for a change in another project. For most services Convoy can't see whose account it is, and says so
 - every input, never cut. Characters that are invisible, look like a space or change the
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
-  line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. In a thread the card
+  line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
   takes at most 45% of the window's height. Everything between the title and the buttons scrolls as one, and
   a line says when there is more below. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - inputs that the agent left out: those with a default show its whole value, the others are
   named. Defaults inside an object aren't listed, because the object's own schema decides
   if they apply
-- a warning when the same change was asked for in the last day and declined, ran, or may have
-  run
+- a warning when the change has [a history](#the-history-of-a-change), with everything in it and a checkbox of its own. **Approve once**
+  stays off until the person ticks **Make this change again**, or **Make this change anyway** when it was only declined. When anything in the
+  history changes, the tick is gone. So nobody approves past a warning they didn't see. **Decline** always works
 
 Input and defaults over 50,000 characters together are refused, because nobody would read
 them. A tool's description is cut at 1,000 characters with an ellipsis.
@@ -579,7 +581,7 @@ account and the sign-in there, the operation, the resource, the tools version an
 input. The server compares all of them when the person approves, before it asks
 Composio about the tool, and again in the transaction that marks the approval used.
 Any difference refuses it. The person can't approve after the connection, project, organization, gateway account or resource got another name or alias,
-because they decide by those names. For most services the connection's name is all that tells two accounts apart. A connection made again to the same account is another
+because they decide by those names. A new name after the decision ends nothing: they decided with the right one, and the approval holds the account's ID. For most services the connection's name is all that tells two accounts apart. A connection made again to the same account is another
 connection, so its old approvals are dead. The same checks cover the person's project
 access, the project's access to the gateway account and whether the tool is still on.
 A tool that became destructive after the request needs a new one. Asking again after such a
@@ -604,26 +606,39 @@ Composio documents 408, 502 and 503 for a service that is slow or down. It doesn
 which failures it returns as an answer with `successful: false` instead, so Convoy never
 calls such a change undone.
 
+#### The history of a change
+
+The same change is the same operation, resource and input on the same connection, whoever asks for it. Its history is
+read from the stored requests each time, by `getHistory` alone. No request keeps a copy of what happened to another one.
+
+- It holds every run of the last day that succeeded, failed, or is unclear or still going, and the last decline.
+  A failed run may have done part of the change.
+- A run that was refused before it was sent isn't part of it, and hides nothing.
+- Its revision is made of all its entries with their outcomes, so it changes when one is added, removed or gets another
+  outcome. It covers the earlier declines too.
+
+The card and the page show the history. `decide` takes the revision that the person accepted, refuses an approval with
+another one and stores it on the request. The transaction that starts a run computes it again. If it isn't the stored one,
+nothing runs, and the agent hears that the person has to decide again. It asks again, which makes a new request with the whole history.
+
+So nothing runs unless its person knew of every run that may have gone through, in whatever order the requests were
+decided, started and answered. A decline counts as well: declining the same change elsewhere ends an approval that wasn't used yet.
+
 #### Loops and repeats
 
 - Asking again for the same change in the same thread returns the request that is
   already open. Field order in the input makes no difference.
 - One person can have 20 open requests per project, and 20 per thread. The next one is refused.
-- One exact change can have 10 requests that didn't run in a day, from everyone together and with the declined ones.
-- The same change from another thread is a new request, with the warning once one ran or was declined. A run
-  counts for more than a later decline. The
-  transaction that starts a run ends every other approval of the same change. One given while nobody
-  knew how the run went ends when it turns out that it went through. It doesn't
-  look for the earlier run later, so deleting that request changes nothing.
-- A person who saw no warning, because the other request ran or was declined a moment ago, is asked to look again
-  before they approve.
+- One exact change can have 10 requests in a day, from everyone together and whatever came of them. That also keeps its history whole:
+  the server never reads only a part of it.
+- The same change from another thread is a new request.
 - A declined request answers that the agent mustn't ask again.
 
 #### How long they last
 
 A request waits for 24 hours. After approval it has to run within an hour, and within
 those 24 hours. It is deleted with its input a day after it was asked for, decided or run,
-whichever came last, so a repeat still warns. `connectorAudit` keeps the steps:
+whichever came last. An approval lasts an hour at most, so what it has to know of is never deleted before it. `connectorAudit` keeps the steps:
 `request:TOOL`, `approve:TOOL`, `decline:TOOL`, and `TOOL` for a run with its outcome.
 It holds no input and no answer. Deleting a project deletes its requests.
 

@@ -32,8 +32,8 @@ export type CatalogTool = {
 };
 
 /** What a sign-in asks for. `scopes` is null when it leaves the choice to Composio, and only then can it change data. */
-/** `extra` are the scopes that Composio adds to the ones Convoy asks for. */
-export type SignInPlan = { version: string; scopes: string[] | null; extra?: string[]; readOnly: boolean };
+/** `extra` are the scopes that Composio adds to every sign-in, also to the ones Convoy asks for. */
+export type SignInPlan = { version: string; scopes: string[] | null; extra: string[]; readOnly: boolean };
 
 // GitHub has Convoy's own App. Google Maps is billed from the first call, whatever the plan. Composio's own tools reach every
 // connection of the gateway account, so those of other projects too. The last one is its test.
@@ -127,12 +127,21 @@ export function isReadScope(scope: string) {
   return /(^|[^a-z])(read|readonly|view|history|search)([^a-z]|$)/i.test(scope) && !/write|manage|admin|edit|modify|delete|create/i.test(scope);
 }
 
+/** Composio adds these to every sign-in, and a request can't leave them out. */
+export function addedScopes(toolkit: Fields): string[] {
+  return list(toolkit.auth_config_details ?? [])
+    .flatMap((method) => Object.values(fields(method.fields ?? {})).flatMap((step) => list(fields(step).optional ?? [])))
+    .filter((field) => field.name === "optional_scopes")
+    .flatMap((field) => (optional(field.default) ?? "").split(/[\s,]+/).filter(Boolean));
+}
+
 /** Read-only scopes when they cover at least half of the tools that the full sign-in does (docs/specs/connectors.md#scopes). */
 export function planSignIn(toolkit: Fields, tools: CatalogTool[], signIn: boolean): SignInPlan {
   const version = text(fields(toolkit.meta).version);
+  const extra = addedScopes(toolkit);
   const apps = list(toolkit.composio_managed_auth ?? []);
   // Without an account there is nothing to change. A sign-in that Composio doesn't describe could do anything.
-  if (!signIn || apps.length === 0) return { version, scopes: null, readOnly: !signIn };
+  if (!signIn || apps.length === 0) return { version, scopes: null, extra, readOnly: !signIn };
   const app = apps.find((item) => item.is_default === true) ?? apps[0];
   const available = [...new Set(strings(fields(app.scopes ?? {}).available))];
   const read = available.filter(isReadScope);
@@ -141,11 +150,6 @@ export function planSignIn(toolkit: Fields, tools: CatalogTool[], signIn: boolea
   const reached = count(read);
   // When tools name scopes that none of these match, nothing shows that reading alone is enough.
   const useful = read.some((scope) => !identityScope.test(scope)) && (reached > 0 || known.length === 0) && reached * 2 >= count(available);
-  if (!useful) return { version, scopes: null, readOnly: false };
-  // Composio adds these to every sign-in, and a request can't leave them out.
-  const extra = list(toolkit.auth_config_details ?? [])
-    .flatMap((method) => Object.values(fields(method.fields ?? {})).flatMap((step) => list(fields(step).optional ?? [])))
-    .filter((field) => field.name === "optional_scopes")
-    .flatMap((field) => (optional(field.default) ?? "").split(/[\s,]+/).filter(Boolean));
+  if (!useful) return { version, scopes: null, extra, readOnly: false };
   return { version, scopes: read, extra, readOnly: extra.every(isReadScope) };
 }

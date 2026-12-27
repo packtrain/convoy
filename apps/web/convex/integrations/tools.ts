@@ -165,7 +165,7 @@ export const update = action({
     const operations = [...reads, ...writes];
     const { version } = access;
     const result = await withComposio(ctx, key, async (client) => {
-      const latest = await client.latest(service);
+      const { version: latest } = await client.current(service);
       if (latest === version) return { version, latest, review: latest, changed: [], removed: [], added: 0 };
       const [old, next] = await Promise.all([client.offered(service, version, access.scopes), client.usable(service, latest, access.scopes)]);
       const usable = next.tools.filter((tool) => canWrite(access) || tool.effect === "read");

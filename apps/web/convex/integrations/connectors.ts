@@ -29,7 +29,7 @@ import {
 import { askApproval } from "./approvals";
 import { errors } from "./errors";
 import { composioMode, fixturesEnabled, gatewayBinding, gatewayFailures, inputProblem, openComposio, toToolResult, type ComposioClient } from "./lib/composio";
-import { getApproval, listTwins, purgeApprovalsBatch, updateApproval } from "./lib/connectorApprovalsRepo";
+import { getApproval, purgeApprovalsBatch, updateApproval } from "./lib/connectorApprovalsRepo";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
 import { removeConnection } from "./lib/lifecycle";
@@ -616,16 +616,7 @@ export const finish = internalMutation({
     const health = access && gatewayHealth(account, access.project);
     // A change is only asked for on a working gateway, so its answer needs one too. A read's own refusal expires it.
     const allowed = (health === "connected" || (health === "expired" && !args.approvalId)) && !!row && mayRead(row, args) && (!args.approvalId || needsApproval(row, args.operation));
-    const approval = args.approvalId ? await getApproval(ctx, args.approvalId) : null;
-    if (approval) {
-      await updateApproval(ctx, approval._id, { outcome: args.outcome });
-      // The cards that warn about this run say how it went.
-      const [now, warned] = [Date.now(), (twin: Doc<"connectorApprovals">) => twin.repeat?.at === approval.changedAt];
-      const repeat = { at: now, outcome: args.outcome };
-      if (args.outcome !== "uncertain") for (const twin of (await listTwins(ctx, approval, "pending")).filter(warned)) await updateApproval(ctx, twin._id, { repeat });
-      // Approved while nobody knew how it went. Now it would make the change twice.
-      if (args.outcome === "success") for (const twin of (await listTwins(ctx, approval, "approved")).filter(warned)) await updateApproval(ctx, twin._id, { repeat, expiresAt: now });
-    }
+    if (args.approvalId && (await getApproval(ctx, args.approvalId))) await updateApproval(ctx, args.approvalId, { outcome: args.outcome });
     // A change that went through stays one, whoever may see its answer. The project, and its audit with it, may be gone by now.
     const kept = allowed || args.outcome === "uncertain" || args.approvalId;
     if (await getAudit(ctx, args.auditId)) await setAuditOutcome(ctx, args.auditId, kept ? args.outcome : "denied");

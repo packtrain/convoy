@@ -9,9 +9,10 @@ import { action, internalMutation, mutation, query, type ActionCtx, type QueryCt
 import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
-import { approvalRepeat, approvalTool, callOutcome, connectionRoute } from "../lib/contracts/integrations";
+import { approvalTool, callOutcome, connectionRoute } from "../lib/contracts/integrations";
 import { getAppUrlBase } from "../lib/shared/appUrl";
 import { ensure } from "../lib/shared/ensure";
+import { getReachableThread } from "../cli/lib/permissions";
 import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { getActiveOrganizationById } from "../organizations/lib/organizationsRepo";
@@ -19,17 +20,17 @@ import { errors } from "./errors";
 import { gatewayFailures, inputProblem, openComposio, toGatewayKey, toToolResult, type ComposioClient } from "./lib/composio";
 import {
   approvalLifetimeMs,
+  changeLimit,
   deleteApproval,
   getApproval,
-  getLatestTwin,
+  getHistory,
   insertApproval,
   listPersonPending,
+  listSameChange,
   listThreadPending,
-  listTwins,
   normalizeApprovalId,
   pendingLimit,
   requestLifetimeMs,
-  twinLimit,
   updateApproval,
 } from "./lib/connectorApprovalsRepo";
 import { audit } from "./lib/connectorConnectionsRepo";
@@ -133,7 +134,8 @@ async function toState(ctx: QueryCtx, row: Doc<"connectorApprovals">, project: D
   const { _id, status } = row;
   const url = await toUrl(ctx, row, project);
   const run = `run it with ${howToRun(row)}`;
-  const wait = (await getOpenThread(ctx, row))
+  // Only where the person sees the card and the decision can come back.
+  const wait = row.threadId && (await getOpenThread(ctx, row)) && (await getReachableThread(ctx, row.threadId))
     ? "Nothing ran yet. The user has to approve it in Convoy, on the card in this thread. End your turn: Convoy sends a message here once they decide. If they approve,"
     : "Nothing ran yet. Give the user this URL to approve it in Convoy, and wait until they say they did. Then";
   return { approvalId: _id, status, url, next: status === "approved" ? `Approved. Now ${run}.` : `${wait} ${run}. Don't ask again for the same change.` };
@@ -200,32 +202,36 @@ export const create = internalMutation({
   },
   returns: approvalState,
   handler: async (ctx, { apiKey, attributionToken, ...bound }) => {
-    const { projectId, connectionId, resourceId, operation, digest } = bound;
+    const { projectId, connectionId, resourceId, operation } = bound;
     const principal = await authorizeChange(ctx, { projectId, apiKey });
     const { userId, project } = principal;
     const row = await requireBound(ctx, project, bound);
     const attribution = await verifyThreadContext(attributionToken, principal);
     const threadId = attribution?.kind === "thread" ? attribution.threadId : undefined;
     const now = Date.now();
-    const twins = [...(await listTwins(ctx, bound, "pending")), ...(await listTwins(ctx, bound, "approved"))];
-    const declined = await listTwins(ctx, bound, "declined");
+    const same = await listSameChange(ctx, bound);
+    const { revision } = await getHistory(ctx, bound);
     const names = await toNames(ctx, project, row, bound);
-    const own = twins.filter((twin) => twin.userId === userId && twin.threadId === threadId && twin.expiresAt > now);
-    const open = own.find((twin) => sameTarget(twin, bound) && twin.tool.destructive === bound.tool.destructive && sameNames(twin.names, names));
+    const own = same.filter((item) => (item.status === "pending" || item.status === "approved") && item.userId === userId && item.threadId === threadId);
+    const open = own.find(
+      (item) =>
+        item.expiresAt > now &&
+        (item.status === "pending" || item.acknowledged === revision) &&
+        sameTarget(item, bound) &&
+        item.tool.destructive === bound.tool.destructive &&
+        sameNames(item.names, names)
+    );
     if (open) return toState(ctx, open, project);
     // What they show isn't true anymore, so they could only be refused.
-    for (const twin of own) await deleteApproval(ctx, twin._id);
-    ensure(twins.length - own.length + declined.length).lt(twinLimit, errors.approvalRepeated);
+    for (const item of own) await deleteApproval(ctx, item._id);
+    ensure(same.length - own.length).lt(changeLimit, errors.approvalRepeated);
     ensure((await listPersonPending(ctx, projectId, userId)).length).lt(pendingLimit, errors.approvalLimit);
     if (threadId) ensure((await listThreadPending(ctx, threadId, userId)).length).lt(pendingLimit, errors.approvalLimit);
-    // A run counts for more than a decline after it.
-    const before = (await getLatestTwin(ctx, bound, "used")) ?? declined[0];
     const id = await insertApproval(ctx, {
       ...bound,
       userId,
       threadId,
       names,
-      repeat: before && { at: before.changedAt!, outcome: before.outcome ?? null },
       status: "pending",
       expiresAt: now + requestLifetimeMs,
     });
@@ -237,11 +243,11 @@ export const create = internalMutation({
 
 /**
  * The person's decision. It takes no API key on purpose: the CLI and MCP act with the user's own access, so an approval they
- * could give is one an agent could give itself. `seen` is the warning that the card showed. Declining also takes
- * back an approval that wasn't used yet.
+ * could give is one an agent could give itself. `revision` is the history that the person acknowledged, which an approval
+ * needs. Declining also takes back an approval that wasn't used yet.
  */
 export const decide = mutation({
-  args: { approvalId, approve: v.boolean(), seen: v.union(approvalRepeat, v.null()) },
+  args: { approvalId, approve: v.boolean(), revision: v.optional(v.string()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
@@ -256,14 +262,9 @@ export const decide = mutation({
     if (args.approve) {
       ensure(row.expiresAt).gt(now, errors.approvalExpired);
       ensure(sameNames(row.names, await toNames(ctx, project, await requireBound(ctx, project, row), row))).isTrue(errors.approvalStale);
-      const { repeat } = row;
-      // The outcome too: a run that nobody knew about can have gone through since.
-      ensure(repeat?.at === args.seen?.at && repeat?.outcome === args.seen?.outcome).isTrue(errors.approvalSeen);
+      ensure((await getHistory(ctx, row)).revision === args.revision).isTrue(errors.approvalSeen);
     }
-    await updateApproval(ctx, row._id, { status, changedAt: now, expiresAt: Math.min(row.expiresAt, now + approvalLifetimeMs) });
-    // Cards for the same change elsewhere say so too, unless they already warn about a run.
-    if (!args.approve)
-      for (const twin of await listTwins(ctx, row, "pending")) if (!twin.repeat?.outcome) await updateApproval(ctx, twin._id, { repeat: { at: now, outcome: null } });
+    await updateApproval(ctx, row._id, { status, acknowledged: args.approve ? args.revision : undefined, changedAt: now, expiresAt: Math.min(row.expiresAt, now + approvalLifetimeMs) });
     const { projectId, connectionId, resourceId, operation, threadId } = row;
     await audit(ctx, { projectId, connectionId, userId: user._id, resourceId, operation: `${args.approve ? "approve" : "decline"}:${operation}` });
     if (threadId) {
@@ -288,7 +289,7 @@ export const pending = query({
     // One thread can ask for changes in several projects.
     const open = new Set<Id<"projects">>();
     for (const id of new Set(rows.map((row) => row.projectId))) if (await hasProjectAccess(ctx, user._id, id, ProjectPermission.CLI_THREAD)) open.add(id);
-    return rows.filter((row) => open.has(row.projectId)).map(toApprovalCard);
+    return Promise.all(rows.filter((row) => open.has(row.projectId)).map(async (row) => toApprovalCard(row, await getHistory(ctx, row))));
   },
 });
 
@@ -311,7 +312,8 @@ export const get = query({
     if (address?.organizationSlug !== args.organizationSlug || address.projectAlias !== args.projectAlias) return null;
     const asking = await getOpenThread(ctx, row);
     const from = asking && (await toAddress(ctx, asking.projectId));
-    return { ...toApprovalCard(row), thread: asking && from && { ...from, threadId: asking._id } };
+    const history = await getHistory(ctx, row);
+    return { ...toApprovalCard(row, history), outdated: row.status === "approved" && row.acknowledged !== history.revision, thread: asking && from && { ...from, threadId: asking._id } };
   },
 });
 
@@ -324,10 +326,11 @@ const usedUp: Record<Infer<typeof callOutcome>, string> = {
 };
 
 /** Why it can't run, whatever its connection says. Null while it can, or could once approved. */
-function spent({ status, outcome, expiresAt, changedAt, repeat }: Doc<"connectorApprovals">, now: number) {
+async function spent(ctx: QueryCtx, row: Doc<"connectorApprovals">, now: number) {
+  const { status, outcome, expiresAt, acknowledged } = row;
   if (status === "declined") return errors.approvalDeclined;
-  // The same change ran since, so the person approved it without knowing.
-  if (status === "approved" && changedAt && repeat?.outcome && repeat.at >= changedAt) return errors.approvalTwin;
+  // Something happened to the same change since, so the person approved it without knowing.
+  if (status === "approved" && acknowledged !== (await getHistory(ctx, row)).revision) return errors.approvalTwin;
   if (status !== "used") return expiresAt > now ? null : errors.approvalExpired;
   return usedUp[outcome ?? "uncertain"];
 }
@@ -355,7 +358,7 @@ export const open = internalMutation({
     const now = Date.now();
     const account = await getGatewayAccount(ctx, route.gatewayAccountId);
     const replaced = args.claim !== undefined && args.claim !== account?.keyVersion ? errors.approvalKey : null;
-    const error = spent(row, now) ?? (await requireBound(ctx, project, row).then(() => null, refusal)) ?? replaced;
+    const error = (await spent(ctx, row, now)) ?? (await requireBound(ctx, project, row).then(() => null, refusal)) ?? replaced;
     if (error) {
       await audit(ctx, { ...entry, outcome: "denied" });
       return { error };
@@ -364,9 +367,7 @@ export const open = internalMutation({
     let claim = null;
     if (args.claim !== undefined) {
       await updateApproval(ctx, row._id, { status: "used", changedAt: now, outcome: "uncertain" });
-      // Whoever asked for the same change has to see that it ran. An approval given before that is over.
-      const twins = [...(await listTwins(ctx, row, "pending")), ...(await listTwins(ctx, row, "approved"))];
-      for (const twin of twins) await updateApproval(ctx, twin._id, { repeat: { at: now, outcome: "uncertain" }, ...(twin.status === "approved" ? { expiresAt: now } : {}) });
+      // From here on it is in the history of its change, so an approval of the same change that didn't know it is over.
       // Uncertain until `finish` says otherwise, as for a read.
       claim = { auditId: await audit(ctx, { ...entry, outcome: "uncertain" }), route, input };
     }
@@ -422,7 +423,7 @@ function toChangeResult(answer: Parameters<typeof toToolResult>[0]) {
   return "found" in result ? result : { ...result, error: `${result.error}\n${errors.changePartly}` };
 }
 
-/** Deletes a request a day after the last thing that happened to it, so a run still warns about the next one like it. */
+/** Deletes a request a day after the last thing that happened to it, so its change keeps a whole history. */
 export const expire = internalMutation({
   args: { approvalId },
   returns: v.null(),

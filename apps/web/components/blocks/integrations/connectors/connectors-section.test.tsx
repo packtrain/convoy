@@ -350,11 +350,17 @@ test("Sentry asks which of several accounts to use, and takes the only one witho
   expect(screen.queryByRole("combobox")).toBeNull();
   expect(screen.getByText("Composio · Production")).toBeTruthy();
   expect(connect().disabled).toBe(false);
+  // Composio adds a scope to every sign-in by now. The server refuses, and the panel reads again what the sign-in would ask for.
+  save.mockReset().mockRejectedValueOnce(new Error("refused"));
+  remote.describe.mockReset().mockResolvedValue({ name: "Sentry", signIn: true, readOnly: false, limited: true, tools: 1, allTools: 1, writes: 1, scopes: ["org:read", "event:read", "org:admin"] });
+  await act(async () => fireEvent.click(connect()));
+  expect(remote.describe).toHaveBeenCalledExactlyOnceWith({ projectId: "project", gatewayAccountId: "production", service: "sentry" });
+  expect(screen.getByText(/Composio adds more to it now, so Convoy doesn’t start it: org:admin\./)).toBeTruthy();
   // Nobody picked it, but the panel showed it: another account never takes its place.
   show([staging]);
   only.rerender(section());
   expect(connect().disabled).toBe(true);
-  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(screen.getByText(/can’t use the account shown before/)).toBeTruthy();
   only.unmount();
   // Without gateway calls the catalog keeps the native services only.
   window.history.replaceState(null, "", "?");

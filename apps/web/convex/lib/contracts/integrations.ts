@@ -40,8 +40,6 @@ export const approvalTool = v.object({
   name: v.string(), description: v.string(), destructive: v.boolean(),
   unset: v.array(v.object({ name: v.string(), default: v.union(v.string(), v.null()) })),
 });
-/** An earlier request for the same change. A null outcome was declined. */
-export const approvalRepeat = v.object({ at: v.number(), outcome: v.union(callOutcome, v.null()) });
 
 /** Whether gateway calls reach the service or the local fixture. */
 export const gatewayMode = v.union(v.literal("live"), v.literal("fixture"));

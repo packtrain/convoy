@@ -57,7 +57,7 @@ describe("a change an agent asked for", () => {
     pendingRequests = pendingApprovals = [];
   });
   const approval = (over: object = {}) => ({
-    approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, repeat: null,
+    approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, history: { revision: "", entries: [] },
     tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
     names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
     input: JSON.stringify({
@@ -80,7 +80,7 @@ describe("a change an agent asked for", () => {
     expect(sent).toContain("Launch ⟨U+202E⟩plan⟨U+200B⟩");
     expect(sent).toContain(`start ${"x".repeat(5000)} end`);
     expect(sent).toContain('"text": "a"');
-    expect(sent).toContain("notify (default, not set by the agent)true");
+    expect(sent).toContain("notifyDefault, not set by the agenttrue");
     expect(sent).toContain("Weekly sync⟨59 empty lines⟩Also share it");
     // An emoji keeps its own selector. Anything else that doesn't show, or looks like Convoy's own mark, is spelled out.
     expect(sent).toContain("a⟨U+FE0F⟩ b⟨U+00A0⟩c⟨U+034F⟩ d⟨U+2800⟩⟨U+E000⟩ ⟨U+27E8⟩U+202E⟩ ❤️");
@@ -90,7 +90,7 @@ describe("a change an agent asked for", () => {
     // Two names that a browser would draw alike.
     expect(card.textContent).toContain("Team⟨2 spaces⟩wiki");
     // Text that reads like a number or a yes/no says that it's text.
-    for (const text of ["publicfalse", "draft (as text)false", "empty (empty)", "na⟨U+200B⟩me1"]) expect(sent).toContain(text);
+    for (const text of ["publicfalse", "draftTextfalse", "emptyEmpty", "na⟨U+200B⟩me1"]) expect(sent).toContain(text);
     expect(within(card).queryByRole("alert")).toBeNull();
     // A click meant for the card before this one doesn't count.
     fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
@@ -98,46 +98,90 @@ describe("a change an agent asked for", () => {
     await waitFor(() => expect(within(card).getByRole<HTMLButtonElement>("button", { name: "Approve once" }).disabled).toBe(false), { timeout: 2000 });
     fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
     fireEvent.click(within(card).getByRole("button", { name: "Decline" }));
-    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, seen: null }));
+    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" }));
   });
 
-  test("a warning that shows up during a click needs a new one", async () => {
+  test("a request is approved past its history only by ticking the warning, and every change to it asks again", async () => {
     pendingApprovals = [approval()];
     const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
-    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
+    const show = (entries: { at: number; outcome: string }[]) => {
+      pendingApprovals = [approval({ history: { revision: JSON.stringify(entries), entries } })];
+      rerender(<InteractionRequestCards threadId={threadId} />);
+    };
+    const button = (name = "Approve once") => screen.getByRole<HTMLButtonElement>("button", { name });
+    const box = () => screen.getByRole<HTMLButtonElement>("checkbox", { name: "Make this change again" });
     await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
-    const pressed = button();
-    fireEvent.pointerDown(pressed);
-    fireEvent.mouseDown(pressed);
-    pendingApprovals = [approval({ repeat: { at: 7, outcome: "uncertain" } })];
-    rerender(<InteractionRequestCards threadId={threadId} />);
-    // The pressed button is gone, so however long it was held, letting go doesn't click the new one.
-    expect(pressed.isConnected).toBe(false);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    // A run starts and then succeeds. However long ago that was, a click where Approve is does nothing, seen or not.
+    fireEvent.mouseDown(button());
+    for (const outcome of ["uncertain", "success"]) {
+      show([{ at: 7, outcome }]);
+      expect(button().disabled).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      fireEvent.mouseUp(button());
+      fireEvent.click(button());
+      expect(respondMock).not.toHaveBeenCalled();
+      // Declining needs no reading.
+      expect(button("Decline").disabled).toBe(false);
+      expect(box().getAttribute("aria-checked")).toBe("false");
+      fireEvent.click(box());
+      expect(button().disabled).toBe(false);
+    }
+    // Another run, a decline, and a run that turns out to be refused and leaves.
+    for (const entries of [[{ at: 8, outcome: "provider" }, { at: 7, outcome: "success" }], [{ at: 9, outcome: "declined" }, { at: 7, outcome: "success" }], [{ at: 7, outcome: "uncertain" }]]) {
+      show(entries);
+      expect(box().getAttribute("aria-checked")).toBe("false");
+      expect(button().disabled).toBe(true);
+      expect(screen.getAllByRole("listitem")).toHaveLength(entries.length);
+      fireEvent.click(box());
+    }
+    fireEvent.click(box());
     expect(button().disabled).toBe(true);
-    fireEvent.mouseUp(button());
+    fireEvent.click(box());
     fireEvent.click(button());
-    expect(respondMock).not.toHaveBeenCalled();
-    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
-    // The same earlier run, but now it's known that it went through.
-    const uncertain = button();
-    pendingApprovals = [approval({ repeat: { at: 7, outcome: "success" } })];
+    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: JSON.stringify([{ at: 7, outcome: "uncertain" }]) }));
+  });
+
+  test("a second click never lands on the next request", async () => {
+    pendingApprovals = [approval()];
+    const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
+    const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
+    await waitFor(() => expect(approve().disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(approve());
+    pendingApprovals = [approval({ approvalId: "appr_2" })];
     rerender(<InteractionRequestCards threadId={threadId} />);
-    expect(uncertain.isConnected).toBe(false);
-    expect(button().disabled).toBe(true);
-    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
-    fireEvent.click(button());
-    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, seen: { at: 7, outcome: "success" } }));
+    fireEvent.click(approve());
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" });
+  });
+
+  test("a field's name can't pass for what Convoy says about it", () => {
+    const shown = (over: object) => {
+      pendingApprovals = [approval({ tool: { name: "Create page", description: "", destructive: false, unset: [] }, ...over })];
+      const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
+      const { innerHTML } = screen.getByRole("group", { name: "What is sent" });
+      unmount();
+      return innerHTML;
+    };
+    const tool = (...names: string[]) => ({ name: "Create page", description: "", destructive: false, unset: names.map((name) => ({ name, default: null })) });
+    for (const [one, other] of [
+      [{ input: '{"notify":"false"}' }, { input: '{"notify Text":false}' }],
+      [{ input: '{"notify":"false"}' }, { input: '{"notify (as text)":false}' }],
+      [{ input: '{"notify":""}' }, { input: '{"notify Empty":""}' }],
+      [{ input: "{}", tool: tool("a, b") }, { input: "{}", tool: tool("a", "b") }],
+      [{ input: "{}", tool: { ...tool(), unset: [{ name: "a", default: "1" }] } }, { input: '{"a Default, not set by the agent":1}' }],
+    ]) expect(shown(one)).not.toBe(shown(other));
   });
 
   test("marks a destructive one, warns about a repeat and shares the deck with the run's own requests", async () => {
-    for (const outcome of ["credential", "denied"]) {
-      pendingApprovals = [approval({ repeat: { at: 5, outcome } })];
-      const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
-      expect(screen.getByRole("alert").textContent).toContain("refused before it reached the service");
-      unmount();
-    }
+    // Only a decline: nothing ran, so there is nothing to check in the service.
+    pendingApprovals = [approval({ history: { revision: "a", entries: [{ at: 5, outcome: "declined" }] } })];
+    const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/it was declined$/);
+    expect(screen.getByRole("checkbox", { name: "Make this change anyway" })).toBeTruthy();
+    unmount();
     pendingRequests = [toolRequest({ toolName: "Bash", inputJson: JSON.stringify({ command: "ls" }) })];
-    pendingApprovals = [approval({ signIn: false, repeat: { at: 5, outcome: "uncertain" }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
+    pendingApprovals = [approval({ signIn: false, history: { revision: "a", entries: [{ at: 5, outcome: "uncertain" }] }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
     render(<InteractionRequestCards threadId={threadId} />);
     expect(screen.getByRole("button", { name: /2 pending requests/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Open request: Notion: Empty trash" }));
@@ -161,7 +205,7 @@ describe("a change an agent asked for", () => {
     fireEvent.click(decline);
     await waitFor(() => expect(decline.disabled).toBe(false));
     fireEvent.click(decline);
-    await waitFor(() => expect(respondMock).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: false, seen: { at: 5, outcome: "uncertain" } }));
+    await waitFor(() => expect(respondMock).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: false }));
   });
 });
 

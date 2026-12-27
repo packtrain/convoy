@@ -27,6 +27,7 @@ import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permis
 import {
   assertThreadOwnedByUser,
   getAccessibleThread,
+  getReachableThread,
   getViewableThreadAccess,
   requireMessageAppendableBySession,
   requireMessageClaimedBySession,
@@ -775,16 +776,8 @@ async function queueAsThreadOwner(
   sentBy: CliMessageSentBy | undefined,
   opts?: { continuesFailedRun: boolean }
 ): Promise<Id<"cliMessages"> | null> {
-  const thread = await getThreadById(ctx, threadId);
-  const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
-  if (
-    !thread ||
-    !profile ||
-    profile.isDeleted ||
-    !(await hasProjectAccess(ctx, { userId: thread.userId, apiKeyScope: null }, thread.projectId, ProjectPermission.CLI_THREAD))
-  ) {
-    return null;
-  }
+  const thread = await getReachableThread(ctx, threadId);
+  if (!thread) return null;
   const now = Date.now();
   const content = rawContent.trim();
   ensure(content.length).gte(1, errors.MESSAGE_CONTENT_REQUIRED);

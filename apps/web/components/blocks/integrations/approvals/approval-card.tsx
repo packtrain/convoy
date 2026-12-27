@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { ApprovalCard as Approval } from "@/convex/integrations/lib/validators";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 
@@ -32,13 +33,13 @@ export function visibleName(name: string) {
 
 /** Tells text from the number, list or yes/no it reads like. */
 function textMark(value: unknown) {
-  if (typeof value !== "string") return "";
-  if (value.trim() === "") return " (empty)";
+  if (typeof value !== "string") return null;
+  if (value.trim() === "") return "Empty";
   try {
     JSON.parse(value);
-    return " (as text)";
+    return "Text";
   } catch {
-    return "";
+    return null;
   }
 }
 
@@ -55,7 +56,7 @@ function useMoreBelow() {
   return { more, ref, measure };
 }
 
-/** False for a moment after `key` changes, so a click meant for what was there before doesn't count. Null is never settled. */
+/** False for a moment after `key` changes, so a double click on one request doesn't land on the next one. Null is never settled. */
 function useSettled(key: string | null) {
   const [settled, setSettled] = useState<string | null>(null);
   useEffect(() => {
@@ -91,18 +92,50 @@ export function usePassed(at: number, then?: () => void) {
   return { passed, during };
 }
 
-const repeats: Record<NonNullable<NonNullable<Approval["repeat"]>["outcome"]>, (time: string) => string> = {
-  success: (time) => `The same change already went through on ${time}. Approving it makes it twice.`,
-  uncertain: (time) => `The same change was sent on ${time}, and Convoy doesn’t know if it went through. Check first, or it may happen twice.`,
-  provider: (time) => `The same change was tried on ${time}, and it failed. Part of it may have happened, so check first.`,
-  credential: (time) => `The same change was tried on ${time}, and was refused before it reached the service.`,
-  denied: (time) => `The same change was tried on ${time}, and was refused before it reached the service.`,
+type Entry = Approval["history"]["entries"][number];
+
+const happened: Record<Entry["outcome"], string> = {
+  success: "it went through",
+  uncertain: "it was sent, and Convoy doesn’t know if it went through",
+  provider: "it failed, and part of it may have happened",
+  declined: "it was declined",
 };
 
-/** What an earlier request for the same change came to. */
-function repeatText({ at, outcome }: NonNullable<Approval["repeat"]>) {
-  const time = new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-  return outcome === null ? `The same change was declined on ${time}.` : repeats[outcome](time);
+/** What already happened to the same change. The person accepts it here, so nobody approves past a warning they didn't see. */
+function History({ entries, service, checked, disabled, check }: { entries: Entry[]; service: string; checked: boolean; disabled: boolean; check: (checked: boolean) => void }) {
+  const ran = entries.some((entry) => entry.outcome !== "declined");
+  return (
+    <div className="mb-2 flex shrink-0 items-start gap-2 rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
+      <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+      <div className="min-w-0 space-y-1.5">
+        <div role="alert">
+          <p className="font-medium">The same change was asked for before</p>
+          <ul>
+            {entries.map(({ at, outcome }, index) => (
+              <li key={index}>
+                {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}: {happened[outcome]}
+              </li>
+            ))}
+          </ul>
+          {ran && <p>Check in {service} first, or it may happen twice.</p>}
+        </div>
+        <label className="flex w-fit items-center gap-2 py-1 font-medium">
+          <Checkbox checked={checked} disabled={disabled} onCheckedChange={(next) => check(next === true)} className="border-current" />
+          {ran ? "Make this change again" : "Make this change anyway"}
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** A field's name, and what Convoy says about it in a box of its own: a name can contain any text. */
+function FieldName({ name, note }: { name: string; note?: string | null }) {
+  return (
+    <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+      <span>{visible(name)}</span>
+      {note && <Badge variant="outline" className="ml-1.5 align-middle">{note}</Badge>}
+    </p>
+  );
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -115,22 +148,23 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 export function ApprovalCard({ approval, disabled = false, className, decided }: { approval: Approval; disabled?: boolean; className?: string; decided?: () => void }) {
-  const { approvalId, names, identity, signIn, tool, operation, repeat } = approval;
+  const { approvalId, names, identity, signIn, tool, operation, history } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const [busy, setBusy] = useState(false);
+  // The history that the person accepted. Another one starts unticked.
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const known = history.entries.length === 0 || accepted === history.revision;
   const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
-  // A new warning needs a new click, never the end of one that began without it.
-  const warning = JSON.stringify(repeat);
-  const locked = !useSettled(disabled ? null : warning) || busy || over;
+  const locked = !useSettled(disabled ? null : approvalId) || busy || over;
   const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>);
   const defaults = tool.unset.filter((field) => field.default !== null);
   const empty = tool.unset.filter((field) => field.default === null);
   async function answer(approve: boolean) {
-    if (locked) return;
+    if (locked || (approve && !known)) return;
     setBusy(true);
     try {
-      await decide({ approvalId, approve, seen: repeat });
+      await decide({ approvalId, approve, ...(approve ? { revision: history.revision } : {}) });
     } catch (error) {
       showConvexErrorToast(error, "Could not save your decision");
       setBusy(false);
@@ -145,11 +179,8 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
         <span className="min-w-0 [overflow-wrap:anywhere]">Allow this change in {names.service}?</span>
         {tool.destructive && <Badge variant="destructive">Can delete or overwrite</Badge>}
       </div>
-      {repeat && (
-        <p role="alert" className="mb-2 shrink-0 flex items-start gap-2 rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
-          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-          {repeatText(repeat)}
-        </p>
+      {history.entries.length > 0 && (
+        <History entries={history.entries} service={names.service} checked={known} disabled={locked} check={(checked) => setAccepted(checked ? history.revision : null)} />
       )}
       {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too. */}
       <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-32 overflow-y-auto" tabIndex={0}>
@@ -170,7 +201,7 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
           {input.length === 0 && <p className="p-2 text-muted-foreground">{defaults.length === 0 ? "Nothing besides the action itself." : "The agent set nothing. The service uses these:"}</p>}
           {input.map(([name, value]) => (
             <div key={name} className="p-2">
-              <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{visible(name) + textMark(value)}</p>
+              <FieldName name={name} note={textMark(value)} />
               <pre className="font-mono whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
                 {visible(typeof value === "string" ? value : JSON.stringify(value, null, 2))}
               </pre>
@@ -178,16 +209,20 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
           ))}
           {defaults.map((field) => (
             <div key={field.name} className="p-2">
-              <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{visible(field.name)} (default, not set by the agent)</p>
+              <FieldName name={field.name} note="Default, not set by the agent" />
               <pre className="font-mono whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{visible(field.default!)}</pre>
             </div>
           ))}
-          {empty.length > 0 && <p className="p-2 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">Not set: {visible(empty.map((field) => field.name).join(", "))}</p>}
+          {empty.length > 0 && (
+            <p className="flex flex-wrap items-center gap-1 p-2 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
+              Not set: {empty.map((field) => <span key={field.name} className="min-w-0 rounded border px-1">{visible(field.name)}</span>)}
+            </p>
+          )}
         </div>
       </div>
       {more && <p className="mt-1 shrink-0 text-muted-foreground">There is more below. Scroll to read all of it.</p>}
-      <div key={warning} className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={locked} onClick={() => void answer(true)}>
+      <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
+        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={locked || !known} onClick={() => void answer(true)}>
           <Check /> Approve once
         </Button>
         <Button size="sm" variant="outline" disabled={locked} onClick={() => void answer(false)}>

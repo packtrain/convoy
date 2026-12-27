@@ -450,8 +450,8 @@ test("the catalog offers only services a project can connect, and says what each
 
   const version = "20261201_00";
   for (const outside of ["github", "nowhere"]) assert.equal(await gateway.plan(outside), null);
-  assert.deepEqual(await gateway.plan("hackernews"), { name: "Hacker News", signIn: false, version, scopes: null, readOnly: true, tools: 1, allTools: 1, writes: 0 });
-  assert.deepEqual(await gateway.plan("notion"), { name: "Notion", signIn: true, version, scopes: null, readOnly: false, tools: 2, allTools: 2, writes: 2 });
+  assert.deepEqual(await gateway.plan("hackernews"), { name: "Hacker News", signIn: false, version, scopes: null, extra: [], readOnly: true, tools: 1, allTools: 1, writes: 0 });
+  assert.deepEqual(await gateway.plan("notion"), { name: "Notion", signIn: true, version, scopes: null, extra: [], readOnly: false, tools: 2, allTools: 2, writes: 2 });
   assert.deepEqual(await gateway.plan("typeform"), { name: "Typeform", signIn: true, version, scopes: ["forms:read", "offline"], extra: [], readOnly: true, tools: 1, allTools: 2, writes: 1 });
   // The sign-in with write access is a separate request, never a silent one.
   assert.deepEqual(await gateway.plan("typeform", true), { name: "Typeform", signIn: true, version, scopes: null, extra: [], readOnly: false, tools: 2, allTools: 2, writes: 1 });

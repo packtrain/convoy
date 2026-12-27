@@ -52,11 +52,13 @@ function RouteLabel({ gateway, detail }: { gateway: GatewayAccountOption; detail
   );
 }
 
-function Custody({ service }: { service: GatewayBrand }) {
+function Custody({ service, scopes = [] }: { service: GatewayBrand; scopes?: string[] }) {
+  const added = scopes.filter((scope) => !(service.scopes as readonly string[]).includes(scope));
   return (
     <>
       Issues pass through Composio, which also stores the {service.name} sign-in and may keep a log of each read. The sign-in asks{" "}
       {service.name} for read access only: {service.scopes.join(", ")}.
+      {added.length > 0 && ` Composio adds more to it now, so Convoy doesn’t start it: ${added.join(", ")}.`}
     </>
   );
 }
@@ -267,7 +269,9 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
   const [busy, setBusy] = useLeavingForSignIn();
   // An account that went away is never replaced for the admin: they pick again.
   const selected = gateways.find((item) => item.gatewayAccountId === choice);
-  const { preview, error: unknown, retry } = usePreview(projectId, checking ? undefined : selected?.gatewayAccountId, reviewed ? null : serviceId);
+  // A reviewed service's access is fixed, so it's only looked up once a sign-in was refused.
+  const [refused, setRefused] = useState(false);
+  const { preview, error: unknown, retry } = usePreview(projectId, checking ? undefined : selected?.gatewayAccountId, reviewed && !refused ? null : serviceId);
   const connectable = !!selected && (!!reviewed || (!!preview && preview.tools + (preview.limited && !write ? 0 : preview.writes) > 0));
 
   useEffect(() => {
@@ -308,7 +312,8 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
       setProblem(getMutationErrorMessage(error, `Convoy couldn’t start the ${name} sign-in.`));
       setBusy(false);
       // It may say that what the panel showed isn't true anymore.
-      if (!reviewed) retry();
+      setRefused(true);
+      retry();
     }
   }
   function leave() {
@@ -421,7 +426,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                   <>
                     You choose one {reviewed.resource}, or the {reviewed.whole.toLowerCase()}, after you sign in. With the{" "}
                     {reviewed.whole.toLowerCase()}, agents can read everything this account can. For that, sign in with a separate account that
-                    has access only to what agents need. <Custody service={reviewed} />
+                    has access only to what agents need. <Custody service={reviewed} scopes={preview?.scopes ?? []} />
                   </>
                 )}
               </p>

@@ -95,9 +95,15 @@ export const describe = action({
   }),
   handler: async (ctx, { service, ...args }): Promise<{ name: string; signIn: boolean; readOnly: boolean; tools: number; allTools: number; writes: number; limited: boolean; scopes: string[] | null }> => {
     const [{ key }] = await ctx.runQuery(internal.integrations.catalog.stored, args);
-    const { name, signIn, readOnly, tools, allTools, writes, scopes, extra = [] } = await withComposio(ctx, key, async (client) => ensure(await client.plan(service)).notNull(errors.service));
+    const { name, signIn, readOnly, tools, allTools, writes, scopes, extra } = await withComposio(ctx, key, async (client) => ensure(await client.plan(service)).notNull(errors.service));
     // Convoy's own services ask for fixed read-only scopes.
     const own = gatewayService(service);
-    return { name, signIn, readOnly: readOnly || !!own, tools, allTools, writes, limited: !!own || scopes !== null, scopes: own ? [...own.scopes] : scopes && [...scopes, ...extra] };
+    const asked = own?.scopes ?? scopes;
+    return {
+      name, signIn, tools, allTools, writes,
+      readOnly: own ? extra.every((scope) => own.scopes.includes(scope)) : readOnly,
+      limited: asked !== null,
+      scopes: asked && [...new Set([...asked, ...extra])],
+    };
   },
 });

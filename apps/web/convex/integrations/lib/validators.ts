@@ -3,7 +3,7 @@ import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { approvalRepeat, approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
+import { approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
@@ -147,6 +147,13 @@ export type ApprovalState = Infer<typeof approvalState>;
 /** The tool changes data, so nothing ran yet. */
 export const approvalAsked = v.object({ connectionId: v.id("connectorConnections"), resourceId: v.string(), approval: approvalState });
 
+/** What already happened to a change that is asked for again. The person approves with its `revision`. */
+export const changeHistory = v.object({
+  revision: v.string(),
+  entries: v.array(v.object({ at: v.number(), outcome: v.union(v.literal("success"), v.literal("uncertain"), v.literal("provider"), v.literal("declined")) })),
+});
+export type ChangeHistory = Infer<typeof changeHistory>;
+
 /** One requested change as the person who decides sees it: everything the approval is bound to that can be shown. */
 export const approvalCard = v.object({
   approvalId: v.id("connectorApprovals"), operation: v.string(), status: approvalStatus, outcome: v.union(callOutcome, v.null()),
@@ -158,20 +165,22 @@ export const approvalCard = v.object({
   identity: nullableString,
   /** False for a service that needs no account. */
   signIn: v.boolean(),
-  repeat: v.union(approvalRepeat, v.null()),
+  history: changeHistory,
   /** Whether the decision reached the thread whose agent asked. */
   told: v.boolean(),
   expiresAt: v.number(),
 });
 export type ApprovalCard = Infer<typeof approvalCard>;
 
-export function toApprovalCard({ _id, operation, status, outcome, tool, input, names, identity, route, repeat, told, expiresAt }: Doc<"connectorApprovals">): ApprovalCard {
-  return { approvalId: _id, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, repeat: repeat ?? null, told: told ?? false, expiresAt };
+export function toApprovalCard({ _id, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory): ApprovalCard {
+  return { approvalId: _id, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, history, told: told ?? false, expiresAt };
 }
 
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({
   ...approvalCard.fields,
+  /** Approved, and the same change ran or was declined since, so it can't run anymore. */
+  outdated: v.boolean(),
   thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
 });
 export type ApprovalPage = Infer<typeof approvalPage>;

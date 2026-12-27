@@ -3,8 +3,8 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createTestContext } from "../../convex-testing";
 import { composioFixture } from "@convoy/integrations";
-import { api } from "../_generated/api";
-import type { Doc, Id } from "../_generated/dataModel";
+import { api, internal } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
 
 const { approvals, catalog, connectors, gateways, setups, tools } = api.integrations;
@@ -881,6 +881,23 @@ test("changing data takes a sign-in that asked for it, and Convoy never asks for
   vi.stubGlobal("fetch", composioFixture);
   await expect(asUser.action(setups.begin, { ...start, shown: { readOnly: true, scopes: ["offline"] } })).rejects.toThrow(errors.signInChanged);
   expect(await asUser.action(setups.begin, { ...start, shown: { readOnly: true, scopes: ["forms:read", "offline"] } })).toHaveProperty("url");
+
+  // Convoy's own services come back with exactly their scopes or not at all, so more than those never starts. The panel shows nothing first.
+  for (const [service, scopes] of [["linear", ["read"]], ["sentry", ["org:read", "event:read"]]] as const) {
+    const own = { ...start, service };
+    vi.stubGlobal("fetch", composioFixture);
+    expect(await asUser.action(catalog.describe, own)).toMatchObject({ readOnly: true, scopes });
+    const adding = (scope: string) => altered((path, answer) => path === `/toolkits/${service}` && { ...answer, auth_config_details: [{ fields: { creation: { optional: [{ name: "optional_scopes", default: scope }] } } }] });
+    const request = adding("write");
+    expect(await asUser.action(catalog.describe, own)).toMatchObject({ readOnly: false, scopes: [...scopes, "write"] });
+    for (const shown of [undefined, { readOnly: true, scopes: [...scopes] }, { readOnly: false, scopes: [...scopes, "write"] }])
+      await expect(asUser.action(setups.begin, { ...own, shown })).rejects.toThrow(`${errors.signInWider} write`);
+    expect(request.mock.calls.filter(([url]) => String(url).endsWith("/connected_accounts/link"))).toEqual([]);
+    // The admin's own choice of a sign-in that can change data, and an addition that Convoy asks for anyway.
+    expect((await asUser.action(setups.begin, { ...own, write: true })).url).toBeTruthy();
+    adding(scopes[0]);
+    expect((await asUser.action(setups.begin, own)).url).toBeTruthy();
+  }
 });
 
 // Closest: "a connection's tools stay at their version until an admin accepts the changes". Here a tool changes sides.
@@ -1147,8 +1164,6 @@ test("a tool's answer is cut when it is long, its own error is passed on, and lo
 
 const page = { operation: "NOTION_CREATE_PAGE", input: JSON.stringify({ query: "Launch plan", limit: 5 }) };
 /** A Notion connection whose page tool is on, and an agent in a thread that may ask to use it. */
-type Repeat = NonNullable<Doc<"connectorApprovals">["repeat"]>;
-
 async function changeFixture(on = ["NOTION_CREATE_PAGE", "NOTION_SEARCH_PAGES"]) {
   vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
   const base = await catalogFixture();
@@ -1163,12 +1178,12 @@ async function changeFixture(on = ["NOTION_CREATE_PAGE", "NOTION_SEARCH_PAGES"])
     return answer.approval;
   };
   const cards = () => asUser.query(approvals.pending, { threadId });
-  const decide = (approvalId: Id<"connectorApprovals">, approve = true, seen: Repeat | null = null) => asUser.mutation(approvals.decide, { approvalId, approve, seen });
+  const decide = (approvalId: Id<"connectorApprovals">, approve = true, revision = "") => asUser.mutation(approvals.decide, { approvalId, approve, ...(approve ? { revision } : {}) });
   const run = (approvalId: Id<"connectorApprovals">) => asUser.action(approvals.run, { projectId, approvalId, attributionToken: token });
   const approved = async (change: object = {}) => {
     const { approvalId } = await ask(change);
     const card = await asUser.query(approvals.get, { ...at, approvalId });
-    await decide(approvalId, true, card?.repeat ?? null);
+    await decide(approvalId, true, card?.history.revision);
     return approvalId;
   };
   /** The calls that reached the service since. */
@@ -1195,7 +1210,7 @@ test("a change waits for its person, then runs once with exactly what they saw",
   expect(approval).toMatchObject({ status: "pending", url: `https://app.test/o/${org.slug}/${project.alias}/approvals/${approvalId}`, next: expect.stringContaining("End your turn") });
   expect(await cards()).toEqual([
     {
-      approvalId, operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, repeat: null, input: page.input, identity: null, signIn: true, told: false, expiresAt: expect.any(Number),
+      approvalId, operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, history: { revision: "", entries: [] }, input: page.input, identity: null, signIn: true, told: false, expiresAt: expect.any(Number),
       tool: { name: "create page", description: "Fixture tool NOTION_CREATE_PAGE.", destructive: false, unset: [{ name: "notify", default: "true" }] },
       names: { connection: expect.stringContaining("notion"), service: "Notion", gateway: "Production", resource: "Whole account", project: `${project.name} (${org.slug}/${project.alias})` },
     },
@@ -1205,13 +1220,13 @@ test("a change waits for its person, then runs once with exactly what they saw",
   expect(await asUser.query(approvals.get, { ...at, approvalId })).toMatchObject({ thread: { ...at, threadId } });
 
   // Nothing an agent holds can approve: a key isn't accepted, and without the browser's session there is nobody.
-  await expect(t.mutation(approvals.decide, { approvalId, approve: true, seen: null })).rejects.toThrow();
-  await expect(t.mutation(approvals.decide, { approvalId, approve: true, seen: null, apiKey: key } as never)).rejects.toThrow();
+  await expect(t.mutation(approvals.decide, { approvalId, approve: true, revision: "" })).rejects.toThrow();
+  await expect(t.mutation(approvals.decide, { approvalId, approve: true, revision: "", apiKey: key } as never)).rejects.toThrow();
   const colleague = await context.user();
   await context.orgMember(org._id, colleague._id, "admin");
   await context.projectMember(project._id, colleague._id, "project-admin");
   const other = context.asUser(colleague);
-  await expect(other.mutation(approvals.decide, { approvalId, approve: true, seen: null })).rejects.toThrow(errors.approvalMissing);
+  await expect(other.mutation(approvals.decide, { approvalId, approve: true, revision: "" })).rejects.toThrow(errors.approvalMissing);
   expect(await other.query(approvals.get, { ...at, approvalId })).toBeNull();
   expect(await other.query(approvals.pending, { threadId })).toEqual([]);
   expect(await asUser.query(approvals.get, { ...at, approvalId: "nope" })).toBeNull();
@@ -1330,6 +1345,10 @@ test("an approval stops counting when anything behind it changes before the run"
     expect((await ask({ input: renamed })).approvalId).not.toBe(stale.approvalId);
   }
   expect((await cards()).at(-1)?.names).toMatchObject({ project: expect.stringContaining("/MOVED)"), gateway: "Staging" });
+  // A name that changes after the decision ends nothing: the person decided with the right one, and the account is still the same.
+  const named = await approved({ input: JSON.stringify({ query: "named" }) });
+  await t.run((ctx) => ctx.db.patch("gatewayAccounts", original.route!.gatewayAccountId, { name: "Sandbox" }));
+  expect(await run(named)).toHaveProperty("result");
 
   // The key is replaced between the question about the tool and the call.
   const keyed = await approved({ input: JSON.stringify({ query: "keyed" }) });
@@ -1404,9 +1423,9 @@ test("a change with an unknown result is never sent again, and asking for it aga
     expect(await stored(approvalId)).toMatchObject({ status: "used", outcome });
     // The fields' order doesn't make it another change.
     const { approvalId: second } = await ask({ input: input.replace("{", '{"limit":3,').replace("}", "}") });
-    expect((await cards()).find((card) => card.approvalId === second)?.repeat).toBeNull();
+    expect((await cards()).find((card) => card.approvalId === second)?.history.entries).toEqual([]);
     const { approvalId: third } = await ask({ input: ` ${input}` });
-    expect((await cards()).find((card) => card.approvalId === third)?.repeat).toMatchObject({ outcome });
+    expect((await cards()).find((card) => card.approvalId === third)?.history.entries).toMatchObject([{ outcome }]);
     await expect(decide(third)).rejects.toThrow(errors.approvalSeen);
     await decide(third, false);
     await decide(second, false);
@@ -1436,12 +1455,15 @@ test("a change with an unknown result is never sent again, and asking for it aga
   const hers = await context.asUser(colleague).action(connectors.execute, { ...(await target()), ...page });
   await pass(1);
   expect(await run(mine.approvalId)).toHaveProperty("result");
-  expect(await context.asUser(colleague).query(approvals.get, { ...at, approvalId: "approval" in hers ? hers.approval.approvalId : "" })).toMatchObject({ repeat: { outcome: "success" } });
+  expect(await context.asUser(colleague).query(approvals.get, { ...at, approvalId: "approval" in hers ? hers.approval.approvalId : "" })).toMatchObject({ history: { entries: [{ outcome: "success" }] } });
   expect(await run(theirs.approvalId)).toEqual({ error: errors.approvalTwin });
-  expect(await outside()).toMatchObject({ status: "pending" });
+  expect(await asUser.query(approvals.get, { ...at, approvalId: theirs.approvalId })).toMatchObject({ status: "approved", outdated: true });
   // It stays that way once the first request is a day old, and the next one still warns about that run.
   await pass(40);
   expect(await run(theirs.approvalId)).toEqual({ error: errors.approvalTwin });
+  // Asking again needs a new decision, so it doesn't return the approval that is over.
+  expect(await outside()).toMatchObject({ status: "pending" });
+  await expect(run(theirs.approvalId)).rejects.toThrow(errors.approvalMissing);
   const waiting = await ask();
   await expect(decide(waiting.approvalId)).rejects.toThrow(errors.approvalSeen);
 
@@ -1484,7 +1506,7 @@ test("requests don't pile up, are checked before anyone sees them, and disappear
   await decide(declined, false);
   expect(await run(declined)).toEqual({ error: errors.approvalDeclined });
   await ask({ input: JSON.stringify({ query: "no" }) });
-  expect((await cards())[0].repeat).toMatchObject({ outcome: null });
+  expect((await cards())[0].history.entries).toMatchObject([{ outcome: "declined" }]);
   await ask({ operation: "NOTION_EMPTY_TRASH" });
   expect((await cards()).at(-1)?.tool.destructive).toBe(true);
 
@@ -1555,13 +1577,21 @@ test("a thread's cards show only the changes in projects the person can still us
   await t.run((ctx) => ctx.db.delete("projectMembers", membership._id));
   await context.projectMember(project._id, user._id, "member");
   expect(await shown()).toEqual([mine]);
-  // Nobody sees a card in a deleted thread, so the agent hands over the link.
+  // A message can't reach a thread without its profile, so the agent hands over the link instead of waiting for one.
+  const waiting = await ask();
+  expect(waiting.next).toContain("End your turn");
+  const { profileId } = (await t.run((ctx) => ctx.db.get("cliThreads", threadId)))!;
+  await asUser.mutation(api.cli.profiles.remove, { profileId });
+  expect(await ask()).toMatchObject({ approvalId: waiting.approvalId, next: expect.stringContaining("Give the user this URL") });
+  await t.run((ctx) => ctx.db.patch("cliProfiles", profileId, { isDeleted: false }));
+  expect((await ask()).next).toContain("End your turn");
+  // Nobody sees a card in a deleted thread either.
   await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { isDeleted: true }));
   expect((await ask()).next).toContain("Give the user this URL");
 });
 
 // Closest: "a change with an unknown result is never sent again", whose requests are asked for, decided and run in the same order.
-test("a card says what last happened to the same change, whichever thread it happened in", async () => {
+test("a card says what happened to the same change, whichever thread it happened in", async () => {
   const { asUser, at, context, notion, gatewayAccountId, projectId, user, ask, approved, decide, run, t } = await changeFixture();
   const card = async (approvalId: Id<"connectorApprovals">) => (await asUser.query(approvals.get, { ...at, approvalId }))!;
   const outside = async (change: object = {}) => {
@@ -1572,29 +1602,30 @@ test("a card says what last happened to the same change, whichever thread it hap
   // Declined in one place while the card in the other is open.
   const [here, there] = [(await ask()).approvalId, await outside()];
   await decide(there, false);
-  expect(await card(here)).toMatchObject({ repeat: { outcome: null } });
+  expect(await card(here)).toMatchObject({ history: { entries: [{ outcome: "declined" }] } });
   await expect(decide(here)).rejects.toThrow(errors.approvalSeen);
   vi.setSystemTime(Date.now() + 1000);
-  await decide(here, true, (await card(here)).repeat!);
+  await decide(here, true, (await card(here)).history.revision);
   expect(await run(here)).toHaveProperty("result");
 
-  // The first request runs last, after more newer ones than one lookup reads. Its outcome is the one that counts.
+  // The first request runs last. Every run is in the history, and there can't be more of them than one lookup reads.
   const input = JSON.stringify({ query: "often" });
   const first = await outside({ input });
-  for (let index = 0; index < 11; index++) {
+  for (let index = 0; index < 8; index++) {
     vi.setSystemTime(Date.now() + 1000);
     await run(await approved({ input }));
   }
   vi.setSystemTime(Date.now() + 1000);
-  await decide(first, true, (await card(first)).repeat!);
+  await decide(first, true, (await card(first)).history.revision);
   altered((path) => path.startsWith("/tools/execute/") && new Response("{}", { status: 503 }));
   expect(await run(first)).toEqual({ error: errors.changeUncertain });
   vi.stubGlobal("fetch", composioFixture);
   const next = (await ask({ input })).approvalId;
-  expect(await card(next)).toMatchObject({ repeat: { outcome: "uncertain" } });
+  expect((await card(next)).history.entries.map((entry) => entry.outcome)).toEqual(["uncertain", ...Array(8).fill("success")]);
+  await expect(outside({ input })).rejects.toThrow(errors.approvalRepeated);
   // A decline doesn't hide a run that may have gone through.
-  await decide(await outside({ input }), false);
-  expect(await card(next)).toMatchObject({ repeat: { outcome: "uncertain" } });
+  await decide(await outside(), false);
+  expect((await card((await ask()).approvalId)).history.entries.map((entry) => entry.outcome)).toEqual(["declined", "success"]);
 
   // How the first run went comes in while the second request waits: the person saw another warning than the one that is true.
   const { token: elsewhere } = await context.threadContext(user._id, projectId);
@@ -1602,20 +1633,20 @@ test("a card says what last happened to the same change, whichever thread it hap
     const close = JSON.stringify({ query: `close ${wait}` });
     const [one, two, three] = [await approved({ input: close }), await outside({ input: close }), await outside({ input: close, attributionToken: elsewhere })];
     const calls: string[] = [];
-    let early: Repeat | null = null;
+    let early = "";
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (!String(url).includes("/tools/execute/")) return composioFixture(url, init);
       calls.push(String(url));
       if (calls.length > 1) return composioFixture(url, init);
       vi.setSystemTime(Date.now() + wait);
-      early = (await card(two)).repeat;
+      early = (await card(two)).history.revision;
       // Approved while nobody knew, so the answer ends it.
       await decide(three, true, early);
       vi.setSystemTime(Date.now() + wait);
       return composioFixture(url, init);
     });
     expect(await run(one)).toHaveProperty("result");
-    expect(early).toMatchObject({ outcome: "uncertain" });
+    expect(early).toBe(`${one}:uncertain`);
     await expect(decide(two, true, early)).rejects.toThrow(errors.approvalSeen);
     expect(await run(three)).toEqual({ error: errors.approvalTwin });
     expect(calls).toHaveLength(1);
@@ -1637,3 +1668,138 @@ test("a card says what last happened to the same change, whichever thread it hap
   await run(keyless);
   expect(await run(keyless)).toEqual({ error: errors.approvalRefused });
 });
+
+// Closest: the test above, where a run is still going when the next one is decided. Here a refused one comes in between.
+test("a refused run doesn't hide one that is still going from the next approval", async () => {
+  for (const early of [true, false]) {
+    const { context, asUser, org, at, gatewayAccountId, projectId, notion, ask, approved, decide, run } = await changeFixture();
+    const colleague = await context.user();
+    await context.orgMember(org._id, colleague._id, "member");
+    await context.projectMember(projectId, colleague._id, "member");
+    const other = context.asUser(colleague);
+    const step = () => vi.setSystemTime(Date.now() + 2000);
+    const history = async (who: typeof asUser, approvalId: Id<"connectorApprovals">) => (await who.query(approvals.get, { ...at, approvalId }))!.history;
+    const first = await approved();
+    const second = (await ask({ attributionToken: undefined })).approvalId;
+    let calls = 0;
+    const [slow, dispatched] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!String(url).includes("/tools/execute/")) return composioFixture(url, init);
+      if (++calls === 2) return new Response("{}", { status: 401 });
+      dispatched.resolve();
+      if (calls === 1) await slow.promise;
+      return composioFixture(url, init);
+    });
+    const result = run(first);
+    await dispatched.promise;
+    step();
+    await decide(second, true, (await history(asUser, second)).revision);
+    step();
+    expect(await run(second)).toEqual({ error: errors.expired });
+    step();
+    await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678" });
+    const asked = await other.action(connectors.execute, { ...notion, ...page });
+    const third = "approval" in asked ? asked.approval.approvalId : first;
+    const seen = await history(other, third);
+    expect(seen.entries.map((entry) => entry.outcome)).toEqual(["uncertain"]);
+    // Whether they approve it before or after the first run's answer, they have to know it.
+    const approve = () => other.mutation(approvals.decide, { approvalId: third, approve: true, revision: seen.revision });
+    step();
+    if (early) await approve();
+    slow.resolve();
+    expect(await result).toHaveProperty("result");
+    step();
+    if (!early) await expect(approve()).rejects.toThrow(errors.approvalSeen);
+    const actual = await other.action(approvals.run, { projectId, approvalId: third });
+    if (early) expect(actual).toEqual({ error: errors.approvalTwin });
+    else expect(actual).toMatchObject({ approval: { status: "pending" } });
+    expect(calls).toBe(2);
+  }
+});
+
+// Closest: "a card says what happened to the same change", which follows single orders. This follows all of them, within one millisecond.
+test("in every order of deciding and running the same change, nothing runs unless its person knew every run before it", async () => {
+  const { context, org, at, projectId, notion, gatewayAccountId, t } = await changeFixture();
+  type Person = { as: ReturnType<typeof context.asUser>; approvalId: Id<"connectorApprovals"> };
+  const people: Person[] = [];
+  const input = { ...notion, ...page };
+  for (let index = 0; index < 3; index++) {
+    const user = await context.user();
+    await context.orgMember(org._id, user._id, "member");
+    await context.projectMember(projectId, user._id, "member");
+    const as = context.asUser(user);
+    const answer = await as.action(connectors.execute, input);
+    if ("approval" in answer) people.push({ as, approvalId: answer.approval.approvalId });
+  }
+  const keyVersion = await t.run(async (ctx) => (await ctx.db.get("gatewayAccounts", gatewayAccountId))!.keyVersion);
+  const outcomes = { success: "success", partly: "provider", refused: "credential" } as const;
+  type End = keyof typeof outcomes;
+  /** What really happened to each request, apart from what Convoy stores. `running` is also one whose answer never comes. */
+  type Fate = "waiting" | "approved" | "declined" | "stopped" | "running" | End;
+  /** `knew` is what the person saw when they approved. */
+  type State = { fates: Fate[]; knew: (string | null)[] };
+  const isRun = (fate: Fate) => fate === "running" || fate === "success" || fate === "partly";
+  const truth = ({ fates }: State, self: number) => fates.flatMap((fate, index) => (index !== self && (isRun(fate) || fate === "declined") ? [`${index} ${fate}`] : [])).join();
+  let [ran, stopped] = [0, 0];
+
+  const rows = () => t.run((ctx) => Promise.all(people.map(async ({ approvalId }) => (await ctx.db.get("connectorApprovals", approvalId))!)));
+  const restore = (saved: Awaited<ReturnType<typeof rows>>) =>
+    t.run(async (ctx) => {
+      for (const { _id, _creationTime, ...fields } of saved) await ctx.db.replace("connectorApprovals", _id, fields);
+    });
+
+  async function follow(state: State, stale: string | null) {
+    const saved = await rows();
+    // The requests are alike, so the first thing that happens to them happens in turn.
+    const next = state.fates.indexOf("waiting");
+    const shown = next < 0 ? null : (await people[next].as.query(approvals.get, { ...at, approvalId: people[next].approvalId }))!.history.revision;
+    for (const [index, fate] of state.fates.entries()) {
+      const { as, approvalId } = people[index];
+      const decide = (approve: boolean, revision?: string) => as.mutation(approvals.decide, { approvalId, approve, revision });
+      const become = (now: Fate, change: Partial<State> = {}): State => ({ ...state, fates: state.fates.with(index, now), ...change });
+      const moves: (() => Promise<State>)[] = [];
+      if (fate === "waiting" && index === next) {
+        moves.push(async () => {
+          // What the card showed before the last thing happened doesn't count anymore.
+          if (stale !== null && stale !== shown) await expect(decide(true, stale)).rejects.toThrow(errors.approvalSeen);
+          await decide(true, shown!);
+          return become("approved", { knew: state.knew.with(index, truth(state, index)) });
+        });
+      }
+      if ((fate === "waiting" && index === next) || fate === "approved") moves.push(async () => (await decide(false), become("declined")));
+      if (fate === "approved")
+        moves.push(async () => {
+          const opened = await as.mutation(internal.integrations.approvals.open, { projectId, approvalId, claim: keyVersion });
+          const claimed = "claim" in opened && opened.claim !== null;
+          // The whole rule, from what really happened: it runs if and only if the person knew all of it.
+          expect(claimed, JSON.stringify({ state, index })).toBe(state.knew[index] === truth(state, index));
+          if (!claimed) expect(opened).toEqual({ error: errors.approvalTwin });
+          if (claimed) ran++;
+          else stopped++;
+          return become(claimed ? "running" : "stopped");
+        });
+      if (fate === "running")
+        for (const end of Object.keys(outcomes) as End[])
+          moves.push(async () => {
+            await as.mutation(internal.integrations.connectors.finish, {
+              projectId, connectionId: notion.connectionId, resourceId: "account", operation: page.operation, auditId: audit, approvalId, outcome: outcomes[end],
+              // A refusal of an older key, so the gateway account keeps working.
+              keyVersion: keyVersion - 1,
+            });
+            return become(end);
+          });
+      for (const move of moves) {
+        const after = await move();
+        await follow(after, shown);
+        await restore(saved);
+      }
+    }
+  }
+  const audit = await t.run(async (ctx) => (await ctx.db.query("connectorAudit").first())!._id);
+  for (const count of [2, 3]) {
+    const fates: Fate[] = people.map((_, index) => (index < count ? "waiting" : "stopped"));
+    await follow({ fates, knew: people.map(() => null) }, null);
+  }
+  expect(Math.min(ran, stopped)).toBeGreaterThan(100);
+  // Thousands of steps: 3 seconds alone, more next to other suites.
+}, 60_000);

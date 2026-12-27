@@ -15,14 +15,14 @@ vi.mock("next/navigation", () => ({
 afterEach(cleanup);
 
 const approval = (over: object = {}) => ({
-  approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, repeat: null, input: '{"title":"Plan"}',
+  approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, outdated: false, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
   tool: { name: "Create page", description: "", destructive: false, unset: [] },
   names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/OS)" },
   ...over,
 });
 
 test("a request opened by its link is decided there, and says what came of it", async () => {
-  query.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(approval()).mockResolvedValueOnce(approval({ repeat: { at: 5, outcome: "success" } })).mockResolvedValue(approval({ status: "approved" }));
+  query.mockRejectedValueOnce(new Error("down")).mockResolvedValueOnce(approval()).mockResolvedValueOnce(approval({ history: { revision: "a", entries: [{ at: 5, outcome: "success" }] } })).mockResolvedValue(approval({ status: "approved" }));
   decide.mockResolvedValue(null);
   render(<ApprovalPage />);
   expect(screen.getByRole("status", { name: "Loading the request" })).toBeTruthy();
@@ -33,13 +33,13 @@ test("a request opened by its link is decided there, and says what came of it", 
   decide.mockRejectedValueOnce(new Error("The same change ran"));
   await waitFor(() => expect(approve.disabled).toBe(false), { timeout: 2000 });
   await act(async () => fireEvent.click(approve));
-  expect(screen.getByRole("alert").textContent).toContain("already went through");
-  // The warning needs a click of its own.
+  expect(screen.getByRole("alert").textContent).toContain("it went through");
+  // The warning has to be accepted first.
   const again = screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
   expect(again.disabled).toBe(true);
-  await waitFor(() => expect(again.disabled).toBe(false), { timeout: 2000 });
+  fireEvent.click(screen.getByRole("checkbox", { name: "Make this change again" }));
   await act(async () => fireEvent.click(again));
-  expect(decide).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: true, seen: { at: 5, outcome: "success" } });
+  expect(decide).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: true, revision: "a" });
   // Nothing tells an agent outside a thread.
   expect(await screen.findByText(/Go back to your agent and tell it/)).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Approve once" })).toBeNull();
@@ -47,7 +47,7 @@ test("a request opened by its link is decided there, and says what came of it", 
   // Until it runs, it can be taken back.
   query.mockResolvedValue(approval({ status: "declined" }));
   await act(async () => fireEvent.click(screen.getByRole("button", { name: "Withdraw approval" })));
-  expect(decide).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: false, seen: null });
+  expect(decide).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: false });
   expect(await screen.findByText(/It won’t run/)).toBeTruthy();
   const thread = { organizationSlug: "acme", projectAlias: "WEB", threadId: "thread_1" };
   for (const [found, text] of [
@@ -55,6 +55,7 @@ test("a request opened by its link is decided there, and says what came of it", 
     [approval({ status: "used", outcome: "uncertain" }), /doesn’t know if the change went through/],
     [approval({ status: "used", outcome: "provider" }), /Part of the change may have happened/],
     [approval({ status: "approved", expiresAt: 1 }), /It expired before it ran/],
+    [approval({ status: "approved", outdated: true }), /this approval doesn’t count anymore/],
     [approval({ status: "approved" }), /Team wiki, Website \(acme\/OS\)/],
     [approval({ status: "approved", names: { ...approval().names, connection: "Team  wiki" } }), /Team⟨2 spaces⟩wiki/],
     [approval({ expiresAt: 1 }), /The time to decide is over/],

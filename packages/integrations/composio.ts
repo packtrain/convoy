@@ -1,4 +1,5 @@
 import {
+  addedScopes,
   offeredTools,
   planSignIn,
   strings,
@@ -192,10 +193,10 @@ export function composio(key: string, request: typeof fetch = fetch) {
     return found;
   }
 
-  async function latest(toolkit: string): Promise<string> {
-    const { slug, meta } = await call("GET", `/toolkits/${encodeURIComponent(toolkit)}`);
-    if (slug !== toolkit) throw invalid();
-    return text(fields(meta).version);
+  async function current(toolkit: string) {
+    const detail = await call("GET", `/toolkits/${encodeURIComponent(toolkit)}`);
+    if (detail.slug !== toolkit) throw invalid();
+    return { version: text(fields(detail.meta).version), extra: addedScopes(detail) };
   }
 
   return {
@@ -236,14 +237,14 @@ export function composio(key: string, request: typeof fetch = fetch) {
       // Composio ignores case. Convoy stores the name it was asked for.
       if (service?.slug !== toolkit) return null;
       const plan = planSignIn(detail, tools, service.signIn);
-      if (write && plan.scopes) Object.assign(plan, { scopes: null, extra: [], readOnly: false });
+      if (write && plan.scopes) Object.assign(plan, { scopes: null, readOnly: false });
       const reads = (scopes: readonly string[]) => offeredTools(tools, scopes).filter(({ effect }) => effect === "read").length;
       const writes = offeredTools(tools, []).filter(({ effect }) => effect !== "read").length;
       return { ...plan, name: service.name, signIn: service.signIn, tools: reads(plan.scopes ?? []), allTools: reads([]), writes };
     },
 
-    /** The newest version of a service's tools. */
-    latest,
+    /** The newest version of a service's tools, and the scopes that Composio adds to every sign-in. */
+    current,
 
     /** The tools one version offers, or the newest. */
     async offered(toolkit: string, version: string | undefined, scopes: readonly string[]): Promise<CatalogTool[]> {
@@ -256,7 +257,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
      * `refusal` says why a tool can't run at all.
      */
     async usable(toolkit: string, version: string, scopes: readonly string[]) {
-      const [newest, pinned] = await Promise.all([latest(toolkit), listTools(toolkit, version)]);
+      const [{ version: newest }, pinned] = await Promise.all([current(toolkit), listTools(toolkit, version)]);
       const [old, now] = [pinned, newest === version ? pinned : await listTools(toolkit, newest)].map((tools) => new Map(tools.map((tool) => [tool.slug, tool])));
       const refusal = (slug: string) => {
         const both = [old.get(slug), now.get(slug)];

@@ -73,22 +73,23 @@ const outcomes: Record<NonNullable<Approval["outcome"]>, string> = {
 function Decided({ approval, reload }: { approval: Approval; reload: () => void }) {
   const decide = useMutation(api.integrations.approvals.decide);
   const [busy, setBusy] = useState(false);
-  const { approvalId, status, outcome, thread, told, names, tool } = approval;
+  const { approvalId, status, outcome, thread, told, names, tool, outdated } = approval;
   // Over since it was read, so it may have run by now. The next read says so.
   const { passed, during } = usePassed(approval.expiresAt, status === "approved" ? reload : undefined);
-  const expired = passed && status === "approved";
+  const expired = (passed || outdated) && status === "approved";
   const waiting = status === "approved" && !expired;
   const next = told ? "Convoy told the agent in its thread." : "Go back to your agent and tell it.";
   function whatNow() {
     if (status === "used" && outcome) return outcomes[outcome];
     if (waiting) return `It can run once until ${new Date(approval.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" })}. ${next}`;
     if (!expired) return `It won’t run. ${next}`;
-    return during ? "The time to run it is over. Checking what came of it…" : "It expired before it ran, or the same change ran first.";
+    if (during) return "The time to run it is over. Checking what came of it…";
+    return outdated ? "The same change ran, finished or was declined since, so this approval doesn’t count anymore. If you still want it, tell your agent to ask again." : "It expired before it ran.";
   }
   async function withdraw() {
     setBusy(true);
     try {
-      await decide({ approvalId, approve: false, seen: null });
+      await decide({ approvalId, approve: false });
     } catch (error) {
       showConvexErrorToast(error, "Could not withdraw the approval");
     }
