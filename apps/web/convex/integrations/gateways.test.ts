@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const context = createTestContext();
+  const context = createTestContext({ transactionLimits: true });
   const setup = await context.setupProject();
   const { asUser, org, user, t } = setup;
   const other = await context.project(org._id, user._id, { alias: "OTHER" });
@@ -1348,6 +1348,8 @@ test("an approval stops counting when anything behind it changes before the run"
   // A name that changes after the decision ends nothing: the person decided with the right one, and the account is still the same.
   const named = await approved({ input: JSON.stringify({ query: "named" }) });
   await t.run((ctx) => ctx.db.patch("gatewayAccounts", original.route!.gatewayAccountId, { name: "Sandbox" }));
+  // Also when the agent asks again before it runs it.
+  expect(await ask({ input: JSON.stringify({ query: "named" }) })).toMatchObject({ approvalId: named, status: "approved" });
   expect(await run(named)).toHaveProperty("result");
 
   // The key is replaced between the question about the tool and the call.
@@ -1546,6 +1548,33 @@ test("requests don't pile up, are checked before anyone sees them, and disappear
   expect(await stored(declined)).toBeNull();
   expect(await cards()).toEqual([]);
 });
+
+// Closest: "requests don't pile up", which fills a thread with short requests that have no history.
+test("a thread shows every card when all its requests are as long as they can be, each with a full history", async () => {
+  const { ask, cards, stored, t } = await changeFixture();
+  // Three bytes for each character, in everything that counts: the input, the description and a default.
+  altered((path, tool) => path.startsWith("/tools/NOTION_CREATE_PAGE") && { ...tool, description: "文".repeat(2000), input_parameters: { type: "object", properties: { query: {}, body: { default: "文".repeat(5000) } } } });
+  const input = (index: number, length: number) => JSON.stringify({ query: "文".repeat(length) + String(index).padStart(2, "0") });
+  // The longest that is accepted, found instead of written down, so another limit is tested as well.
+  let [fits, over] = [0, 50_000];
+  while (over - fits > 1) {
+    const length = Math.floor((fits + over) / 2);
+    if (await ask({ input: input(99, length) }).then(() => true, () => false)) fits = length;
+    else over = length;
+  }
+  await expect(ask({ input: input(99, over) })).rejects.toThrow(errors.inputLong);
+  expect(fits).toBeGreaterThan(5000);
+  for (const card of await cards()) await t.run((ctx) => ctx.db.delete("connectorApprovals", card.approvalId));
+  for (let index = 0; index < 20; index++) {
+    const { _id, _creationTime, ...row } = (await stored((await ask({ input: input(index, fits) })).approvalId))!;
+    await t.run(async (ctx) => {
+      for (let copy = 0; copy < 9; copy++) await ctx.db.insert("connectorApprovals", { ...row, status: "used", outcome: "uncertain", changedAt: _creationTime + copy });
+    });
+    expect(_id).toBeTruthy();
+  }
+  const shown = await cards();
+  expect(shown.map((card) => card.history.entries.length)).toEqual(Array(20).fill(9));
+}, 30_000);
 
 // Closest: "a change waits for its person", where the thread and the connection share a project. Here one thread asks in two.
 test("a thread's cards show only the changes in projects the person can still use", async () => {

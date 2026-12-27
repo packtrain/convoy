@@ -179,7 +179,7 @@ export function toApprovalCard({ _id, operation, status, outcome, tool, input, n
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({
   ...approvalCard.fields,
-  /** Approved, and the same change ran or was declined since, so it can't run anymore. */
+  /** Approved with another history than the change has now, so it can't run. */
   outdated: v.boolean(),
   thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
 });

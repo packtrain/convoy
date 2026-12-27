@@ -40,24 +40,27 @@ export function ApprovalPage() {
   const { organizationSlug, projectAlias, approvalId } = useRouteParams<{ organizationSlug: string; projectAlias: string; approvalId: string }>();
   const { loaded, reload } = useApproval(organizationSlug, projectAlias, approvalId);
   return (
-    <main className="mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-4 pt-6 pb-24 md:pb-10">
-      <h1 className="mb-4 text-lg font-semibold tracking-tight">Change request</h1>
-      {!loaded ? (
-        <Loading />
-      ) : loaded.error ? (
-        <EmptyState variant="panel" icon={ShieldQuestion} title="Couldn’t load this request" description={loaded.error} action={<Button size="sm" onClick={reload}>Try again</Button>} />
-      ) : !loaded.approval ? (
-        <EmptyState
-          variant="panel"
-          icon={ShieldQuestion}
-          title="Request unavailable"
-          description="Only the person whose agent asked can open it, and it’s deleted after a while. To know what became of it, look in the agent’s thread, or check in the service whether the change went through before you ask for it again."
-        />
-      ) : loaded.approval.status === "pending" ? (
-        <ApprovalCard approval={loaded.approval} decided={reload} />
-      ) : (
-        <Decided key={loaded.attempt} approval={loaded.approval} reload={reload} />
-      )}
+    // The page scrolls, not the window or the card: the card's warning sticks to it.
+    <main className="h-svh overflow-y-auto pt-3">
+      <div className="mx-auto max-w-2xl px-4 pb-24 md:pb-10">
+        <h1 className="mt-3 mb-4 text-lg font-semibold tracking-tight">Change request</h1>
+        {!loaded ? (
+          <Loading />
+        ) : loaded.error ? (
+          <EmptyState variant="panel" icon={ShieldQuestion} title="Couldn’t load this request" description={loaded.error} action={<Button size="sm" onClick={reload}>Try again</Button>} />
+        ) : !loaded.approval ? (
+          <EmptyState
+            variant="panel"
+            icon={ShieldQuestion}
+            title="Request unavailable"
+            description="Only the person whose agent asked can open it, and it’s deleted after a while. To know what became of it, look in the agent’s thread, or check in the service whether the change went through before you ask for it again."
+          />
+        ) : loaded.approval.status === "pending" ? (
+          <ApprovalCard approval={loaded.approval} decided={reload} className="overflow-visible" />
+        ) : (
+          <Decided key={loaded.attempt} approval={loaded.approval} reload={reload} />
+        )}
+      </div>
     </main>
   );
 }

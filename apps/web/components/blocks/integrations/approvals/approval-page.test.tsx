@@ -33,11 +33,13 @@ test("a request opened by its link is decided there, and says what came of it", 
   decide.mockRejectedValueOnce(new Error("The same change ran"));
   await waitFor(() => expect(approve.disabled).toBe(false), { timeout: 2000 });
   await act(async () => fireEvent.click(approve));
-  expect(screen.getByRole("alert").textContent).toContain("it went through");
+  expect(screen.getByRole("alert").textContent).toContain("The same change went through");
   // The warning has to be accepted first.
   const again = screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
   expect(again.disabled).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Make this change again" }));
+  const box = screen.getByRole<HTMLButtonElement>("checkbox", { name: /Make this change again$/ });
+  await waitFor(() => expect(box.disabled).toBe(false), { timeout: 2000 });
+  fireEvent.click(box);
   await act(async () => fireEvent.click(again));
   expect(decide).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: true, revision: "a" });
   // Nothing tells an agent outside a thread.

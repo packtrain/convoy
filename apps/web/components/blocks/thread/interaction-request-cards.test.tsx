@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { InteractionRequestCards } from "./interaction-request-cards";
 
@@ -53,6 +53,7 @@ function toolRequest(payload: Record<string, unknown>) {
 describe("a change an agent asked for", () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     respondMock.mockReset().mockResolvedValue(null);
     pendingRequests = pendingApprovals = [];
   });
@@ -101,45 +102,81 @@ describe("a change an agent asked for", () => {
     await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" }));
   });
 
-  test("a request is approved past its history only by ticking the warning, and every change to it asks again", async () => {
+  test("a request is approved past its history only by ticking what happened, and every change to it asks again", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 27, 15, 0) });
+    const at = (hour: number, minute: number) => new Date(2026, 11, 27, hour, minute).getTime();
     pendingApprovals = [approval()];
     const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
-    const show = (entries: { at: number; outcome: string }[]) => {
-      pendingApprovals = [approval({ history: { revision: JSON.stringify(entries), entries } })];
+    const settle = () => act(() => void vi.advanceTimersByTime(1000));
+    const show = (entries: { at: number; outcome: string }[], over: object = {}) => {
+      pendingApprovals = [approval({ history: { revision: JSON.stringify(entries), entries }, ...over })];
       rerender(<InteractionRequestCards threadId={threadId} />);
     };
     const button = (name = "Approve once") => screen.getByRole<HTMLButtonElement>("button", { name });
-    const box = () => screen.getByRole<HTMLButtonElement>("checkbox", { name: "Make this change again" });
-    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
+    const box = () => screen.getByRole<HTMLButtonElement>("checkbox");
+    const state = () => [box().getAttribute("aria-checked"), button().disabled];
+    settle();
+    expect(button().disabled).toBe(false);
     expect(screen.queryByRole("checkbox")).toBeNull();
     // A run starts and then succeeds. However long ago that was, a click where Approve is does nothing, seen or not.
     fireEvent.mouseDown(button());
     for (const outcome of ["uncertain", "success"]) {
-      show([{ at: 7, outcome }]);
+      show([{ at: at(14, 2), outcome }]);
       expect(button().disabled).toBe(true);
-      await new Promise((resolve) => setTimeout(resolve, 1100));
+      settle();
       fireEvent.mouseUp(button());
       fireEvent.click(button());
       expect(respondMock).not.toHaveBeenCalled();
       // Declining needs no reading.
       expect(button("Decline").disabled).toBe(false);
-      expect(box().getAttribute("aria-checked")).toBe("false");
+      expect(state()).toEqual(["false", true]);
       fireEvent.click(box());
-      expect(button().disabled).toBe(false);
+      expect(state()).toEqual(["true", false]);
     }
-    // Another run, a decline, and a run that turns out to be refused and leaves.
-    for (const entries of [[{ at: 8, outcome: "provider" }, { at: 7, outcome: "success" }], [{ at: 9, outcome: "declined" }, { at: 7, outcome: "success" }], [{ at: 7, outcome: "uncertain" }]]) {
-      show(entries);
-      expect(box().getAttribute("aria-checked")).toBe("false");
-      expect(button().disabled).toBe(true);
-      expect(screen.getAllByRole("listitem")).toHaveLength(entries.length);
+    // Another run, a decline, and a run that turns out to be refused and leaves. The box itself says what the person accepts.
+    const declined = { at: at(9, 5), outcome: "declined" };
+    const sent = { at: at(14, 2), outcome: "uncertain" };
+    const worked = { at: at(14, 2), outcome: "success" };
+    for (const [entries, label] of [
+      [[{ at: at(14, 30), outcome: "provider" }, worked], "The same change may have gone through 2 times, the last one today at 2:30 PM. Make this change again"],
+      [[{ at: at(14, 40), outcome: "declined" }, worked], "The same change went through today at 2:02 PM. Make this change again"],
+      [[declined], "The same change was declined today at 9:05 AM. Make this change anyway"],
+      [[sent, declined], "The same change was sent today at 2:02 PM, and may have gone through. Make this change again"],
+      [[{ at: at(14, 30) - 86_400_000, outcome: "provider" }], "The same change failed yesterday at 2:30 PM, and part of it may have happened. Make this change again"],
+    ] as const) {
+      // A press on the box that was there can't finish on this one, and neither can a click right after it appeared.
+      const before = box();
+      fireEvent.mouseDown(before);
+      show([...entries]);
+      expect(state()).toEqual(["false", true]);
+      for (const target of [before, box()]) {
+        fireEvent.mouseUp(target);
+        fireEvent.click(target);
+        expect(state()).toEqual(["false", true]);
+      }
+      expect(box()).toBe(screen.getByRole("checkbox", { name: label }));
+      expect(screen.queryAllByRole("listitem")).toHaveLength(entries.length > 1 ? entries.length : 0);
+      settle();
       fireEvent.click(box());
+      expect(state()).toEqual(["true", false]);
     }
     fireEvent.click(box());
     expect(button().disabled).toBe(true);
     fireEvent.click(box());
+    // A tick doesn't come back with the history it was for.
+    for (const entries of [[declined], [sent, declined], [declined]]) {
+      show(entries);
+      settle();
+      expect(state()).toEqual(["false", true]);
+      if (entries.length === 1) fireEvent.click(box());
+    }
+    // The request that replaces this one has the same history, and its own names.
+    show([declined], { approvalId: "appr_2" });
+    settle();
+    expect(state()).toEqual(["false", true]);
+    fireEvent.click(box());
     fireEvent.click(button());
-    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: JSON.stringify([{ at: 7, outcome: "uncertain" }]) }));
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: JSON.stringify([declined]) });
   });
 
   test("a second click never lands on the next request", async () => {
@@ -177,8 +214,7 @@ describe("a change an agent asked for", () => {
     // Only a decline: nothing ran, so there is nothing to check in the service.
     pendingApprovals = [approval({ history: { revision: "a", entries: [{ at: 5, outcome: "declined" }] } })];
     const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
-    expect(screen.getByRole("alert").textContent).toMatch(/it was declined$/);
-    expect(screen.getByRole("checkbox", { name: "Make this change anyway" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toMatch(/was declined .*Make this change anyway$/);
     unmount();
     pendingRequests = [toolRequest({ toolName: "Bash", inputJson: JSON.stringify({ command: "ls" }) })];
     pendingApprovals = [approval({ signIn: false, history: { revision: "a", entries: [{ at: 5, outcome: "uncertain" }] }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
@@ -197,7 +233,7 @@ describe("a change an agent asked for", () => {
     box.scrollTop = 700;
     fireEvent.scroll(box);
     expect(card.textContent).not.toContain("There is more below");
-    expect(within(card).getByRole("alert").textContent).toContain("doesn’t know if it went through");
+    expect(within(card).getByRole("alert").textContent).toContain("may have gone through. Make this change againCheck in Notion first");
     // A decision that didn't save can be made again.
     respondMock.mockRejectedValueOnce(new Error("changed"));
     const decline = within(card).getByRole<HTMLButtonElement>("button", { name: "Decline" });

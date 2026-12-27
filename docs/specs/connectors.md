@@ -567,12 +567,17 @@ The card shows:
 - inputs that the agent left out: those with a default show its whole value, the others are
   named. Defaults inside an object aren't listed, because the object's own schema decides
   if they apply
-- a warning when the change has [a history](#the-history-of-a-change), with everything in it and a checkbox of its own. **Approve once**
-  stays off until the person ticks **Make this change again**, or **Make this change anyway** when it was only declined. When anything in the
-  history changes, the tick is gone. So nobody approves past a warning they didn't see. **Decline** always works
+- a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
+  through today at 2:02 PM. Make this change again". With several runs it says how many may have gone through and when the last one was sent, and a
+  list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
+  ticks it. The label stays in view while the rest scrolls, on the card and on the page, so nobody ticks it without seeing what it says
+- when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
+  A press on the old one ends with it, and the new one works after a second. **Decline** always works
 
-Input and defaults over 50,000 characters together are refused, because nobody would read
-them. A tool's description is cut at 1,000 characters with an ellipsis.
+A request whose input and tool, with its description and defaults, are over 50,000 bytes together is refused, because nobody would read
+it. That is about 50,000 letters in English and 16,000 characters in Chinese. A tool's description is cut at 1,000 characters with an ellipsis.
+The limit counts bytes because `approvals.pending` reads up to 220 stored requests, 20 cards with a history of 10 each and the 20 themselves.
+At this size they are 11 MB, and Convex stops a query at 16 MB.
 
 #### What an approval is bound to
 
@@ -581,7 +586,7 @@ account and the sign-in there, the operation, the resource, the tools version an
 input. The server compares all of them when the person approves, before it asks
 Composio about the tool, and again in the transaction that marks the approval used.
 Any difference refuses it. The person can't approve after the connection, project, organization, gateway account or resource got another name or alias,
-because they decide by those names. A new name after the decision ends nothing: they decided with the right one, and the approval holds the account's ID. For most services the connection's name is all that tells two accounts apart. A connection made again to the same account is another
+because they decide by those names. A new name after the decision ends nothing, whether the agent runs the approval or asks again first: they decided with the right one, and the approval holds the account's ID. For most services the connection's name is all that tells two accounts apart. A connection made again to the same account is another
 connection, so its old approvals are dead. The same checks cover the person's project
 access, the project's access to the gateway account and whether the tool is still on.
 A tool that became destructive after the request needs a new one. Asking again after such a
@@ -621,6 +626,9 @@ The card and the page show the history. `decide` takes the revision that the per
 another one and stores it on the request. The transaction that starts a run computes it again. If it isn't the stored one,
 nothing runs, and the agent hears that the person has to decide again. It asks again, which makes a new request with the whole history.
 
+An approval that was out of date counts again, within its hour, when the history goes back to the one it was given with. That happens when
+the other run turns out to be refused before it was sent. It's safe, because its person knew of every run that may have gone through.
+
 So nothing runs unless its person knew of every run that may have gone through, in whatever order the requests were
 decided, started and answered. A decline counts as well: declining the same change elsewhere ends an approval that wasn't used yet.
 
@@ -629,8 +637,9 @@ decided, started and answered. A decline counts as well: declining the same chan
 - Asking again for the same change in the same thread returns the request that is
   already open. Field order in the input makes no difference.
 - One person can have 20 open requests per project, and 20 per thread. The next one is refused.
-- One exact change can have 10 requests in a day, from everyone together and whatever came of them. That also keeps its history whole:
-  the server never reads only a part of it.
+- One exact change can have 10 requests in a day, from everyone together. That also keeps its history whole:
+  the server never reads only a part of it. A request that never ran and is replaced by a new one of the same person in the same thread
+  doesn't count, for example an approval that expired unused. It has nothing to add to the history.
 - The same change from another thread is a new request.
 - A declined request answers that the agent mustn't ask again.
 

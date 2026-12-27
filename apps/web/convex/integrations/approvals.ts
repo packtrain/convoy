@@ -46,8 +46,9 @@ const approvalId = v.id("connectorApprovals");
 const connectionId = v.id("connectorConnections");
 const caller = { projectId: v.id("projects"), apiKey: v.optional(v.string()), ...attributionTokenArgs };
 const failure = v.object({ error: v.string() });
-/** The most characters a person can be asked to read, with the defaults of what the agent left out. */
+/** The most bytes of input and tool in a request. `pending` reads up to 220 of them, and Convex reads 16 MB at most. */
 const longestInput = 50_000;
+const bytes = (text: string) => new TextEncoder().encode(text).length;
 
 type Caller = { projectId: Id<"projects">; apiKey?: string; attributionToken?: string };
 type Bound = Pick<Doc<"connectorApprovals">, "projectId" | "connectionId" | "operation" | "resourceId" | "version" | "route" | "identity">;
@@ -151,7 +152,7 @@ export async function askApproval(ctx: ActionCtx, { key, input, ...bound }: Ask)
   if ("error" in found) return found;
   const values = JSON.parse(input);
   const tool = toApprovalTool(found.tool, values);
-  const problem = input.length + JSON.stringify(tool.unset).length > longestInput ? errors.inputLong : inputProblem(found.tool, values);
+  const problem = bytes(input) + bytes(JSON.stringify(tool)) > longestInput ? errors.inputLong : inputProblem(found.tool, values);
   if (problem) {
     await ctx.runMutation(internal.integrations.approvals.refuse, { ...target, resourceId, outcome: "denied" });
     return { error: problem };
@@ -216,10 +217,10 @@ export const create = internalMutation({
     const open = own.find(
       (item) =>
         item.expiresAt > now &&
-        (item.status === "pending" || item.acknowledged === revision) &&
+        // A new name matters only before the decision.
+        (item.status === "pending" ? sameNames(item.names, names) : item.acknowledged === revision) &&
         sameTarget(item, bound) &&
-        item.tool.destructive === bound.tool.destructive &&
-        sameNames(item.names, names)
+        item.tool.destructive === bound.tool.destructive
     );
     if (open) return toState(ctx, open, project);
     // What they show isn't true anymore, so they could only be refused.

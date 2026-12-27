@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { useMutation } from "convex/react";
-import { Check, CircleAlert, ShieldQuestion, X } from "lucide-react";
+import { formatRelative } from "date-fns";
+import { Check, ShieldQuestion, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { ApprovalCard as Approval } from "@/convex/integrations/lib/validators";
 import { Badge } from "@/components/ui/badge";
@@ -94,37 +95,42 @@ export function usePassed(at: number, then?: () => void) {
 
 type Entry = Approval["history"]["entries"][number];
 
-const happened: Record<Entry["outcome"], string> = {
-  success: "it went through",
-  uncertain: "it was sent, and Convoy doesn’t know if it went through",
-  provider: "it failed, and part of it may have happened",
-  declined: "it was declined",
+const happened: Record<Entry["outcome"], (when: string) => string> = {
+  success: (when) => `went through ${when}`,
+  uncertain: (when) => `was sent ${when}, and may have gone through`,
+  provider: (when) => `failed ${when}, and part of it may have happened`,
+  declined: (when) => `was declined ${when}`,
 };
+const tell = ({ at, outcome }: Entry) => happened[outcome](formatRelative(at, new Date()));
 
-/** What already happened to the same change. The person accepts it here, so nobody approves past a warning they didn't see. */
+/**
+ * What already happened to the same change, in the label of the box that accepts it. The label stays in view while the rest
+ * scrolls, so nobody accepts what they can't see. A change in the history needs a new one of these (a `key`): a press on the old box ends with it.
+ */
 function History({ entries, service, checked, disabled, check }: { entries: Entry[]; service: string; checked: boolean; disabled: boolean; check: (checked: boolean) => void }) {
-  const ran = entries.some((entry) => entry.outcome !== "declined");
+  const settled = useSettled("shown");
+  const runs = entries.filter((entry) => entry.outcome !== "declined");
+  const [last] = runs.length > 0 ? runs : entries;
   return (
-    <div className="mb-2 flex shrink-0 items-start gap-2 rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
-      <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
-      <div className="min-w-0 space-y-1.5">
-        <div role="alert">
-          <p className="font-medium">The same change was asked for before</p>
-          <ul>
-            {entries.map(({ at, outcome }, index) => (
-              <li key={index}>
-                {new Date(at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}: {happened[outcome]}
-              </li>
-            ))}
-          </ul>
-          {ran && <p>Check in {service} first, or it may happen twice.</p>}
+    <>
+      {/* Up to the edge: a sticky box stops at its scroller's padding, which is as wide on the page. */}
+      <div role="alert" className="sticky -top-3 mb-2 shrink-0 rounded-md bg-card">
+        <div className="rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
+          <label className="flex items-start gap-2 font-medium">
+            <Checkbox checked={checked} disabled={disabled || !settled} onCheckedChange={(next) => check(next === true)} className="border-current" />
+            <span>
+              The same change {runs.length > 1 ? `may have gone through ${runs.length} times, the last one ${formatRelative(last.at, new Date())}` : tell(last)}. Make this change {runs.length > 0 ? "again" : "anyway"}
+            </span>
+          </label>
+          {runs.length > 0 && <p className="mt-1 pl-6">Check in {service} first, or it may happen twice.</p>}
         </div>
-        <label className="flex w-fit items-center gap-2 py-1 font-medium">
-          <Checkbox checked={checked} disabled={disabled} onCheckedChange={(next) => check(next === true)} className="border-current" />
-          {ran ? "Make this change again" : "Make this change anyway"}
-        </label>
       </div>
-    </div>
+      {entries.length > 1 && (
+        <ul aria-label="What happened before" className="mb-2 shrink-0 list-disc pl-4 text-muted-foreground">
+          {entries.map((entry, index) => <li key={index}>It {tell(entry)}</li>)}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -151,9 +157,11 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
   const { approvalId, names, identity, signIn, tool, operation, history } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const [busy, setBusy] = useState(false);
-  // The history that the person accepted. Another one starts unticked.
-  const [accepted, setAccepted] = useState<string | null>(null);
-  const known = history.entries.length === 0 || accepted === history.revision;
+  // The tick is for one history. It's gone for good when that changes, also if the old one comes back.
+  const { revision } = history;
+  const [tick, setTick] = useState({ revision, on: false });
+  if (tick.revision !== revision) setTick({ revision, on: false });
+  const known = history.entries.length === 0 || tick.on;
   const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
   const locked = !useSettled(disabled ? null : approvalId) || busy || over;
@@ -164,7 +172,7 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
     if (locked || (approve && !known)) return;
     setBusy(true);
     try {
-      await decide({ approvalId, approve, ...(approve ? { revision: history.revision } : {}) });
+      await decide({ approvalId, approve, ...(approve ? { revision } : {}) });
     } catch (error) {
       showConvexErrorToast(error, "Could not save your decision");
       setBusy(false);
@@ -180,7 +188,7 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
         {tool.destructive && <Badge variant="destructive">Can delete or overwrite</Badge>}
       </div>
       {history.entries.length > 0 && (
-        <History entries={history.entries} service={names.service} checked={known} disabled={locked} check={(checked) => setAccepted(checked ? history.revision : null)} />
+        <History key={revision} entries={history.entries} service={names.service} checked={known} disabled={locked} check={(on) => setTick({ revision, on })} />
       )}
       {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too. */}
       <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-32 overflow-y-auto" tabIndex={0}>
