@@ -850,6 +850,9 @@ test("changing data takes a sign-in that asked for it, and Convoy never asks for
   expect(await asUser.action(tools.list, target)).toMatchObject({ locked: 1, tools: [{ operation: "TYPEFORM_GET_FORM" }] });
   const allow = { ...target, version, operations: ["TYPEFORM_CREATE_FORM"] };
   await expect(asUser.action(tools.allow, allow)).rejects.toThrow(`${errors.moreAccess} TYPEFORM_CREATE_FORM`);
+  const { review } = await asUser.action(tools.list, target);
+  await expect(asUser.action(tools.preset, { ...target, preset: "all", review })).rejects.toThrow(`${errors.moreAccess} TYPEFORM_CREATE_FORM`);
+  await asUser.action(tools.preset, { ...target, preset: "readOnly", review });
 
   expect((await begin("typeform")).asked).toBe("Convoy read-only");
   const wide = await begin("typeform", true);
@@ -940,6 +943,63 @@ test("a read that changes data now stays off until an admin turns it on again as
   expect(await asUser.action(tools.find, { ...target, operation: "NOTION_SEARCH_PAGES" })).toMatchObject({ tools: [{ effect: "write" }] });
   await asUser.mutation(connectors.setAccess, { ...target, capability: "agent", enabled: false });
   expect(await stored()).toEqual([[], []]);
+});
+
+// Closest: the test above, whose tools go on by name. Here the server works out which ones, and one save turns some on and others off.
+test("a preset turns on every tool it covers and the others off in one save, or changes nothing", async () => {
+  const { asUser, projectId, whole, audited, t } = await catalogFixture();
+  const notion = await whole("notion", ["NOTION_CREATE_PAGE"]);
+  const target = { projectId, connectionId: notion.connectionId };
+  const stored = async () => {
+    const row = await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId));
+    return [row?.operations, row?.writes];
+  };
+  const set = async (preset: "readOnly" | "all", review?: string) =>
+    asUser.action(tools.preset, { ...target, preset, review: review ?? (await asUser.action(tools.list, target)).review });
+  const [reads, writes] = [["NOTION_SEARCH_PAGES", "NOTION_GET_PAGE"], ["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH"]];
+  await set("readOnly");
+  expect(await stored()).toEqual([reads, []]);
+  expect([await audited("enable:NOTION_GET_PAGE"), await audited("disable:NOTION_CREATE_PAGE")]).toEqual([["success"], ["success"]]);
+  await set("all");
+  expect(await stored()).toEqual([reads, writes]);
+  const { review } = await asUser.action(tools.list, target);
+
+  // The newest version says that a tool changes data now, so the admin saw it in the other group.
+  const next = "20261220_00";
+  const row = (slug: string, tag: string) => ({ slug, version: next, tags: [tag], description: `Fixture tool ${slug}.`, input_parameters: {} });
+  const newest = (items: object[]) =>
+    altered((path, answer) => (path === "/toolkits/notion" ? { ...answer, meta: { version: next } } : path.startsWith("/tools?") && path.includes(next) && { items }));
+  const sides = [row("NOTION_SEARCH_PAGES", "readOnlyHint"), row("NOTION_GET_PAGE", "updateHint"), row("NOTION_CREATE_PAGE", "updateHint")];
+  newest([...sides, row("NOTION_EMPTY_TRASH", "destructiveHint")]);
+  for (const preset of ["readOnly", "all"] as const) await expect(set(preset, review)).rejects.toThrow(errors.reviewAgain);
+  expect(await stored()).toEqual([reads, writes]);
+  // Another admin turns a tool on while this one saves.
+  const during = vi.fn(async (url: string, init?: RequestInit) => {
+    await t.run((ctx) => ctx.db.patch("connectorConnections", notion.connectionId, { operations: reads, writes: ["NOTION_CREATE_PAGE"] }));
+    return composioFixture(url, init);
+  });
+  vi.stubGlobal("fetch", during);
+  await expect(set("readOnly", review)).rejects.toThrow(errors.reviewAgain);
+  expect(await stored()).toEqual([reads, ["NOTION_CREATE_PAGE"]]);
+  await t.run((ctx) => ctx.db.patch("connectorConnections", notion.connectionId, { writes }));
+  // EMPTY_TRASH is gone. It stays on with All, and can't go on again.
+  newest(sides);
+  expect((await asUser.action(tools.list, target)).tools.map((tool) => [tool.operation, tool.offered])).toEqual([["NOTION_EMPTY_TRASH", false], ["NOTION_SEARCH_PAGES", true], ["NOTION_GET_PAGE", true], ["NOTION_CREATE_PAGE", true]]);
+  // GET_PAGE was on as a read. With All, agents can ask for it from now on.
+  await set("all");
+  expect(await stored()).toEqual([["NOTION_SEARCH_PAGES"], [...writes, "NOTION_GET_PAGE"]]);
+  // It only reads again. It stays on and keeps its approval, and everything that changes data goes, also what can't run now.
+  newest([row("NOTION_SEARCH_PAGES", "readOnlyHint"), row("NOTION_GET_PAGE", "readOnlyHint"), row("NOTION_CREATE_PAGE", "updateHint")]);
+  await set("readOnly");
+  expect(await stored()).toEqual([["NOTION_SEARCH_PAGES"], ["NOTION_GET_PAGE"]]);
+
+  // More tools than one call can name.
+  const many = Array.from({ length: 1539 }, (_, index) => ({ ...row(`NOTION_T_${index}`, index % 2 ? "readOnlyHint" : "updateHint"), version }));
+  altered((path) => path.startsWith("/tools?") && { items: many });
+  await set("all");
+  expect((await stored()).map((ids) => ids!.length)).toEqual([769 + 1, 770 + 1]);
+  await set("readOnly");
+  expect((await stored()).map((ids) => ids!.length)).toEqual([769 + 1, 1]);
 });
 
 // Closest: "agents run only the reads an admin turned on", for reads whose list and input are fixed in code.

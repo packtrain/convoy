@@ -87,7 +87,8 @@ read-only, and Hacker News, which needs no account.
 2. List its tools with `convoy connectors tools --project PROJECT --connection ID --all`
    and turn one on with `convoy connectors access --project PROJECT --connection ID
    --capability agent --operation TOOL --state on --tools-version VERSION`, with the
-   `version` from that list.
+   `version` from that list. `--state read-only --review REVIEW` turns on every tool that only
+   reads, with the `review` from that list.
 3. Read its input with `convoy connectors tools --project PROJECT --connection ID
    --operation TOOL`. Run it with `--resource account`. A field that isn't in the
    schema, or a tool that is off, must fail before anything is called.

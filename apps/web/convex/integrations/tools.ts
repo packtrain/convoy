@@ -44,10 +44,21 @@ export const opened = internalQuery({
   },
 });
 
+/** Stands for the version, the tools it offers and what each one does, so a preset covers what the admin saw. */
+const reviewOf = async (version: string, tools: CatalogTool[]) =>
+  `${version}.${(await sha256(JSON.stringify(tools.map(({ slug, effect }) => [slug, effect]).sort()))).slice(0, 16)}`;
+
+const refuse = (ids: string[], error: string) => {
+  if (ids.length > 0) throw new ConvexError(`${error} ${ids.slice(0, 5).join(", ")}`);
+};
+
 const listed = v.object({
   version: v.string(),
   latest: v.string(),
-  tools: v.array(toolInfo),
+  /** What `preset` needs to know that the admin saw this list. */
+  review: v.string(),
+  /** `offered` is false for one that is on and couldn't be turned on again. */
+  tools: v.array(toolInfo.extend({ offered: v.boolean() })),
   /** How many tools change data and are left out, because this sign-in can only read. */
   locked: v.number(),
 });
@@ -65,9 +76,9 @@ export const list = action({
       const known = new Set(offered.map(({ slug }) => slug));
       const lost = (id: string) => (operations.includes(id) && effect(id) !== "read" ? "unmarked" : null);
       // One that only got deprecated, or needs another scope, still runs and has no problem.
-      const others = [...operations, ...writes].filter((id) => !known.has(id)).map((id) => toProblem(id, effect(id), refusal(id) ?? lost(id)));
-      const shown = offered.map((tool) => toInfo(tool, lost(tool.slug)));
-      return { version: access.version, latest, tools: [...others, ...shown], locked: writable ? 0 : changing.size };
+      const others = [...operations, ...writes].filter((id) => !known.has(id)).map((id) => ({ ...toProblem(id, effect(id), refusal(id) ?? lost(id)), offered: false }));
+      const shown = offered.map((tool) => ({ ...toInfo(tool, lost(tool.slug)), offered: writable || tool.effect === "read" }));
+      return { version: access.version, latest, review: await reviewOf(access.version, tools), tools: [...others, ...shown], locked: writable ? 0 : changing.size };
     });
   },
 });
@@ -131,14 +142,31 @@ export const allow = action({
     ensure(version).eq(access.version, errors.reviewAgain);
     const { tools, changing } = await withComposio(ctx, key, (client) => client.usable(service, access.version, access.scopes));
     const effects = new Map(tools.map(({ slug, effect }) => [slug, effect]));
-    const refuse = (ids: string[], error: string) => {
-      if (ids.length > 0) throw new ConvexError(`${error} ${ids.slice(0, 5).join(", ")}`);
-    };
     // First, because the read-only sign-in's scopes can leave such a tool out of what is offered.
     if (!canWrite(access)) refuse(names.filter((id) => changing.has(id)), errors.moreAccess);
     refuse(names.filter((id) => !effects.has(id)), errors.notOffered);
     ensure(changes === undefined || names.every((id) => changing.has(id) === changes)).isTrue(errors.reviewAgain);
     await ctx.runMutation(internal.integrations.tools.save, { ...args, version: access.version, allowed: names, changing: names.filter((id) => changing.has(id)) });
+    return null;
+  },
+});
+
+/**
+ * Turns on every tool on offer that only reads, or every one, in one save and without a limit on their number. `readOnly` also turns off what
+ * changes data. One that was turned on as a change and only reads by now stays on and keeps needing approval.
+ */
+export const preset = action({
+  args: { ...target, preset: v.union(v.literal("readOnly"), v.literal("all")), review: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { preset, review, ...args }): Promise<null> => {
+    const { service, access, operations, writes, key } = await ctx.runQuery(internal.integrations.tools.opened, { ...args, admin: true });
+    const { tools, changing, effect } = await withComposio(ctx, key, (client) => client.usable(service, access.version, access.scopes));
+    if (preset === "all" && !canWrite(access)) refuse([...changing], errors.moreAccess);
+    ensure(review).eq(await reviewOf(access.version, tools), errors.reviewAgain);
+    const on = [...operations, ...writes];
+    const allowed = tools.filter((tool) => preset === "all" || tool.effect === "read").map(({ slug }) => slug);
+    const removed = preset === "all" ? [] : on.filter((id) => effect(id) !== "read");
+    await ctx.runMutation(internal.integrations.tools.save, { ...args, version: access.version, allowed, changing: allowed.filter((id) => changing.has(id)), removed, reviewed: on });
     return null;
   },
 });
@@ -193,7 +221,7 @@ export const update = action({
   },
 });
 
-/** Saves what an action checked, if the connection still has the version it checked, and for an update the same tools on. */
+/** Saves what an action checked, if the connection still has the version it checked, and with `reviewed` the same tools on. */
 export const save = internalMutation({
   args: { ...target, version: v.string(), allowed: v.optional(operations), changing: v.optional(operations), next: v.optional(v.string()), removed: v.optional(operations), reviewed: v.optional(operations) },
   returns: v.null(),
@@ -217,6 +245,7 @@ export const save = internalMutation({
     });
     const entry = { projectId: args.projectId, connectionId: row._id, userId };
     if (next) await audit(ctx, { ...entry, operation: `version:${next}`, removed });
+    else for (const id of removed) await audit(ctx, { ...entry, operation: `disable:${id}` });
     for (const id of added) await audit(ctx, { ...entry, operation: `enable:${id}` });
     return null;
   },

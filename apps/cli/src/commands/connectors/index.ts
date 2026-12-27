@@ -80,7 +80,7 @@ const tools = command("tools", "Search a connection's tools that are on, or read
         return;
       }
       const account = await connection(client, target);
-      const { tools: offered, ...versions }: { tools: Tool[]; version: string; latest: string; locked: number } = await client.action(api.integrations.tools.list, target);
+      const { tools: offered, ...versions }: { tools: Tool[]; version: string; latest: string; review: string; locked: number } = await client.action(api.integrations.tools.list, target);
       const matching = offered.filter((tool) => matches(options.query, tool.operation, tool.name, tool.description));
       console.log(JSON.stringify({ ...versions, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation), needsApproval: tool.effect !== "read" || account.writes.includes(tool.operation) })) }, null, 2));
     });
@@ -177,11 +177,19 @@ const access = command("access", "Change one account permission (admin only)")
   .requiredOption("--connection <id>", "Connection ID from connectors permissions")
   .addOption(new Option("--capability <name>").choices(["native", "agent"]).makeOptionMandatory())
   .option("--operation <name...>", "One or more reads or tools of a connection that has several. Turn on one that changes data only when the user named it. Needed to turn them on; without it, off means all of them")
-  .addOption(new Option("--state <state>").choices(["on", "off"]).makeOptionMandatory())
+  .addOption(new Option("--state <state>", "on and off change the named ones. On a whole-account connection, read-only turns on every tool that only reads and turns off the others, and all turns on every tool. Use all only when the user asked for it").choices(["on", "off", "read-only", "all"]).makeOptionMandatory())
   .option("--tools-version <version>", "Needed to turn on a whole-account connection's tools: the `version` that connectors tools --all printed with them")
+  .option("--review <review>", "Needed for read-only and all: the `review` that connectors tools --all printed")
   .action(async (options, cmd: Command) => {
     await runOneShotCommand(cmd, async ({ client, config }) => {
       const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
+      if (options.state === "read-only" || options.state === "all") {
+        if (options.capability !== "agent" || options.operation) throw new Error(`Use --state ${options.state} with --capability agent and without --operation`);
+        if (!options.review) throw new Error("Pass --review, the review that connectors tools --all printed");
+        const preset = { projectId, connectionId: options.connection, preset: options.state === "all" ? "all" : "readOnly" };
+        await client.action(api.integrations.tools.preset, { ...preset, review: options.review });
+        return console.log(JSON.stringify(preset, null, 2));
+      }
       const change = {
         projectId,
         connectionId: options.connection,

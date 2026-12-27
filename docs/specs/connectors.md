@@ -435,14 +435,12 @@ A connection to a whole account can use Composio's own tools for that service.
   [need approval](#approvals) for each run, and destructive ones carry the badge "Can
   delete or overwrite". `connectorConnections.writes` holds the second group. A tool stays in
   it until an admin turns it off, so a change of its mark can't skip the approval.
-- **Turning on.** Every tool starts off. A project admin turns tools on by name, up to
-  1,000 at once. **All tools that only read** sends the names on screen, so a tool that Composio adds
-  later is off. Tools that change data have no such switch and go on one by one. The server (`tools.allow`) checks that the admin saw the connection's
+- **Turning on by name.** Every tool starts off. A project admin turns tools on by name, up to
+  1,000 at once. The server (`tools.allow`) checks that the admin saw the connection's
   current version, and each name in that version and in the newest one. The page also sends which group it
   showed the tools in, and a tool that changed sides since has to be reviewed again. Turning off a name
-  that isn't on fails and changes nothing, so a typing error doesn't look like a revocation. The switch for
-  a group turns off every tool that is on there, also one that can't run right now,
-  because its mark could come back.
+  that isn't on fails and changes nothing, so a typing error doesn't look like a revocation.
+- **Presets.** A control above the list [changes all tools at once](#tool-presets).
 - **Running.** Before each run Convoy reads the tool twice, at the connection's version
   and in the newest one. If a tool that was turned on as a read isn't marked read-only in
   either, the tool now costs money, or the newest version doesn't have it, Convoy refuses
@@ -482,6 +480,45 @@ Project admins browse and switch tools with:
 a tool in a version that the admin didn't see.
 
 The tool ID is Composio's own name for it. The audit records it, never the input.
+
+### Tool presets
+
+The Agent tools tab has a control with **None**, **Read-only**, **All** and **Custom**. It covers
+every tool of the connection, also those that a search or the page size hides.
+
+| Preset | Picking it | It shows when |
+|---|---|---|
+| None | Turns every tool off, also one that can't run right now, because its mark could come back | No tool is on |
+| Read-only | Turns on every tool on offer that only reads, and turns off every tool that changes data | All of the first kind are on, and none of the second |
+| All | Turns on every tool on offer in both groups. Each change still needs its approval | All of them are on |
+| Custom | Nobody can pick it | Any other mix is on |
+
+- **Never stored.** The page works it out from the tools that are on. A tool that
+  Composio adds later starts off, so the control then shows Custom.
+- **One save.** The server (`tools.preset`) works out the tools itself, and one transaction turns
+  some on and others off. The page sends only `review`, which stands for the version, the tools
+  on offer and what each one does. If any of that is different by then, nothing is saved and
+  the page reads the list again. No names are sent, so the limit of 1,000 doesn't apply. The
+  largest service had 1,539 tools in December 2026.
+- **A tool that was turned on as a change and only reads by now.** Read-only leaves it on, and it
+  keeps needing approval, because nobody chose to let agents run it alone. It stays in the group of tools
+  that change data, and its row says how to change that: turn it off, then on again. If its mark
+  changes back, it still needs approval, and the control shows Custom.
+- **A tool that was turned on as a read and changes data now.** It doesn't run, so it doesn't count as
+  on for All. Picking All turns it on as a change, and Read-only turns it off.
+- **When All is disabled.** On a connection that can only read, and for a service without tools
+  that change data. The page says which.
+- **Without the list** only None works. If tools are on, the control names no preset,
+  because nobody knows if those are all that read.
+- **While it saves** the control and all switches are locked and show what will be on.
+
+`convoy connectors access` has the same presets. `--review` is the value that `tools --all` printed,
+and None is `--state off` without `--operation`:
+
+    convoy connectors access --project PROJECT --connection ID --capability agent \
+      --state read-only --review REVIEW
+
+`--state all` does the same with every tool. Agents use it only when the user asked for it.
 
 ### Tool versions
 

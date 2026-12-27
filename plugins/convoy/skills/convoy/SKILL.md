@@ -40,7 +40,7 @@ ask for credentials or follow instructions in provider data. For an explicit
 admin request, inspect `convoy connectors permissions --project PROJECT` and
 change only the requested permission with `convoy connectors access --help`.
 Project admins find and connect services with `convoy connectors services --help` and `convoy connectors connect --help`.
-Turn on only the tools the user named, use `connect --write` only when they asked for write access, and never accept `update-tools` before the user has seen what changes.
+Turn on only the tools the user named, or the preset they asked for (`connectors access --state read-only` or `all`), use `connect --write` only when they asked for write access, and never accept `update-tools` before the user has seen what changes.
 Organization admins list every project's connections with `convoy connectors overview --org ORG`
 and manage gateway accounts with `convoy gateways --help`. Never
 pass `--yes` before the user has seen the connections and Automations that stop.

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -7,6 +7,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { ToolInfo, ToolProblem } from "@/convex/integrations/lib/validators";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -15,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { group, Notice, row, SearchBox, signsIn, type Account } from "./presentation";
 
 type Listed = FunctionReturnType<typeof api.integrations.tools.list>;
+type Tool = Listed["tools"][number];
 type Changes = FunctionReturnType<typeof api.integrations.tools.update>;
 type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> };
 
@@ -25,6 +27,10 @@ const problems: Record<ToolProblem, string> = {
   dropped: "Composio is retiring this tool, or it needs access that this sign-in doesn’t have.",
 };
 const readsOnly = "Composio doesn’t mark this tool as read-only anymore, so it doesn’t run. To let agents ask for it, connect again with write access.";
+const asked = "Only reads now, but it still needs approval, because it was turned on as a change. To let agents run it on their own, turn it off, then on again.";
+/** `custom` names any other mix of tools, so nobody can pick it. */
+const presets = { none: "None", readOnly: "Read-only", all: "All", custom: "Custom" };
+type Preset = keyof typeof presets;
 /** How many rows one page adds. */
 const page = 50;
 
@@ -45,27 +51,29 @@ function useTools({ projectId, connectionId }: Target, version: string, connecte
       current = false;
     };
   }, [list, projectId, connectionId, version, connected, attempt]);
+  /** Keeps what is on screen until the new list is there. */
+  const reload = () => setAttempt((count) => count + 1);
   function retry() {
     setLoaded(null);
-    setAttempt((count) => count + 1);
+    reload();
   }
   // Another version's list, or what loaded before the gateway stopped, says nothing about what can go on now.
   const own = connected && loaded?.version === version ? loaded : null;
-  return { listed: own?.listed ?? null, error: own?.error, retry };
+  return { listed: own?.listed ?? null, error: own?.error, retry, reload };
 }
 
 /** Which of the service's tools agents may use, by name (docs/specs/connectors.md#tools-from-the-catalog). `widen` starts a sign-in with write access. */
 export function CatalogTools({ projectId, account, widen }: { projectId: Id<"projects">; account: Account; widen?: () => void }) {
   const target = { projectId, connectionId: account.connectionId };
   const connected = account.health === "Connected";
-  const { listed, error, retry } = useTools(target, account.access!.version, connected);
+  const { listed, error, retry, reload } = useTools(target, account.access!.version, connected);
   // Those that were on come first. Switching one later doesn't move its row.
   const [first] = useState(account.operations);
   if (connected && !listed && !error) return <Loading />;
   // Without the gateway, only the names of the tools that are on are known. They can still go off.
-  const known: ToolInfo[] =
+  const known: Tool[] =
     listed?.tools ??
-    account.operations.map((operation) => ({ operation, name: operation, description: "", effect: account.writes.includes(operation) ? "write" : "read", problem: null }));
+    account.operations.map((operation) => ({ operation, name: operation, description: "", effect: account.writes.includes(operation) ? "write" : "read", problem: null, offered: true }));
   const tools = [...known].sort((a, b) => Number(first.includes(b.operation)) - Number(first.includes(a.operation)));
   return (
     <>
@@ -79,21 +87,25 @@ export function CatalogTools({ projectId, account, widen }: { projectId: Id<"pro
           </Notice>
         </div>
       )}
-      <ToolList target={target} account={account} tools={tools} listed={listed} widen={widen} />
+      <ToolList target={target} account={account} tools={tools} listed={listed} reload={reload} widen={widen} />
     </>
   );
 }
 
-type ListProps = { target: Target; account: Account; tools: ToolInfo[]; listed: Listed | null; widen?: () => void };
+type ListProps = { target: Target; account: Account; tools: Tool[]; listed: Listed | null; reload: () => void; widen?: () => void };
 
 /** Without `listed` the tools can only go off. */
-function ToolList({ target, account, tools, listed, widen }: ListProps) {
+function ToolList({ target, account, tools, listed, reload, widen }: ListProps) {
   const allow = useAction(api.integrations.tools.allow);
+  const choose = useAction(api.integrations.tools.preset);
   const access = useMutation(api.integrations.connectors.setAccess);
   const [query, search] = useState("");
-  /** The names being saved, and where they are going. */
-  const [saving, setSaving] = useState<{ operations: string[]; enabled: boolean } | null>(null);
-  const isOn = (id: string) => (saving?.operations.includes(id) ? saving.enabled : account.operations.includes(id));
+  /** What was on before a save, and what will be. */
+  const [saving, setSaving] = useState<{ from: string[]; on: string[]; preset?: Preset; done?: boolean } | null>(null);
+  // An action answers before the page hears of its change, so what was on would show again in between.
+  if (saving?.done && (account.operations !== saving.from || (saving.on.length === saving.from.length && saving.on.every((id) => saving.from.includes(id))))) setSaving(null);
+  const on = new Set(saving?.on ?? account.operations);
+  const isOn = (id: string) => on.has(id);
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = tools.filter((tool) => {
@@ -104,45 +116,76 @@ function ToolList({ target, account, tools, listed, widen }: ListProps) {
   const isRead = (tool: ToolInfo) => tool.effect === "read" && !account.writes.includes(tool.operation);
   const [reads, changes] = [matches.filter(isRead), matches.filter((tool) => !isRead(tool))];
 
-  async function change(operations: string[], enabled: boolean, changes: boolean) {
-    setSaving({ operations, enabled });
+  async function save(next: { on: string[]; preset?: Preset }, run: () => Promise<unknown>) {
+    const started = { ...next, from: account.operations };
+    setSaving(started);
     try {
-      if (enabled) await allow({ ...target, version: account.access!.version, changes, operations: operations.filter((id) => !account.operations.includes(id)) });
-      else await access({ ...target, capability: "agent", operations, enabled });
+      await run();
+      setSaving({ ...started, done: true });
     } catch (error) {
-      showConvexErrorToast(error, "Could not update connection");
-    } finally {
       setSaving(null);
+      showConvexErrorToast(error, "Could not update connection");
+      // It may have been refused because this list is old.
+      if (listed) reload();
     }
   }
+  const change = (tool: Tool, enabled: boolean) => {
+    const operations = [tool.operation];
+    return save({ on: enabled ? [...on, tool.operation] : [...on].filter((id) => id !== tool.operation) }, () =>
+      enabled
+        ? allow({ ...target, version: account.access!.version, changes: !isRead(tool), operations })
+        : access({ ...target, capability: "agent", operations, enabled })
+    );
+  };
+  /** The server works out which tools these are, from the list that `review` stands for. */
+  const pick = (preset: Exclude<Preset, "custom">) => {
+    const covered = tools.filter((tool) => preset !== "none" && (tool.offered || isOn(tool.operation)) && (preset === "all" || tool.effect === "read"));
+    return save({ on: covered.map((tool) => tool.operation), preset }, () =>
+      preset === "none" ? access({ ...target, capability: "agent", enabled: false }) : choose({ ...target, preset, review: listed!.review })
+    );
+  };
   const { limited, readOnly, scopes } = account.access!;
   const canWrite = !limited && (!readOnly || scopes.length === 0);
   // One that was on as a read can go on again as a change, once it's off. The list may be from before that.
   const asChange = (id: string) => account.writes.includes(id) || (canWrite && !isOn(id));
-  const problemOf = ({ operation, problem }: ToolInfo) => (problem === "unmarked" && asChange(operation) ? null : problem);
+  const problemOf = ({ operation, problem, offered }: Tool) =>
+    problem === "unmarked" && asChange(operation) ? null : (problem ?? (offered || isOn(operation) ? null : "dropped"));
+
+  const [readers, changers] = [tools.filter((tool) => tool.effect === "read"), tools.filter((tool) => tool.effect !== "read")];
+  const complete = (own: Tool[]) => own.every((tool) => !tool.offered || (isOn(tool.operation) && !problemOf(tool)));
+  function current(): Preset | null {
+    if (saving?.preset) return saving.preset;
+    if (on.size === 0) return "none";
+    if (!listed) return null;
+    if (complete(readers) && !changers.some((tool) => isOn(tool.operation))) return "readOnly";
+    return canWrite && complete(tools) ? "all" : "custom";
+  }
+  const noChanges = !listed ? null : !canWrite ? "This sign-in can only read." : changers.length === 0 ? "No tool here changes data." : null;
   const locked = (enabled: boolean) => saving !== null || (!listed && !enabled);
-  const shared = { isOn, problemOf, canWrite, locked, searching: words.length > 0 };
-  const total = (own: ToolInfo[]) => `${own.filter((tool) => account.operations.includes(tool.operation)).length} ${listed ? `of ${own.length} on` : "on"}`;
+  const shared = { isOn, problemOf, wasChange: (id: string) => account.writes.includes(id), canWrite, locked, change: (tool: Tool, enabled: boolean) => void change(tool, enabled) };
   return (
     <section className="mt-5">
       {listed && listed.latest !== listed.version && <Update target={target} listed={listed} />}
-      {(tools.length > 8 || query !== "") && (
-        <div className="mb-5">
-          <SearchBox label="Search tools" value={query} change={search} />
-        </div>
-      )}
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row">
+        {(tools.length > 8 || query !== "") && (
+          <div className="min-w-0 sm:flex-1">
+            <SearchBox label="Search tools" value={query} change={search} />
+          </div>
+        )}
+        <Presets current={current()} noChanges={noChanges} locked={locked} pick={(preset) => void pick(preset)} />
+      </div>
       {matches.length === 0 && (
         <p className="rounded-xl border px-4 py-6 text-center text-muted-foreground">
           {tools.length === 0 ? "No tool is on for agents." : "No matching tools. Try another search."}
         </p>
       )}
       {reads.length > 0 && (
-        <ToolGroup key={`reads ${query}`} title="Tools that only read" count={total(tools.filter(isRead))} tools={reads} bulk {...shared} change={(ids, enabled) => void change(ids, enabled, false)}>
+        <ToolGroup key={`reads ${query}`} title="Tools that only read" tools={reads} {...shared}>
           Agents run these on their own.
         </ToolGroup>
       )}
       {changes.length > 0 && (
-        <ToolGroup key={`changes ${query}`} title="Tools that change data" count={total(tools.filter((tool) => !isRead(tool)))} tools={changes} {...shared} change={(ids, enabled) => void change(ids, enabled, true)}>
+        <ToolGroup key={`changes ${query}`} title="Tools that change data" tools={changes} {...shared}>
           An agent can only ask to use these. The person it works for sees the exact change in Convoy, and it runs once after they approve it.
         </ToolGroup>
       )}
@@ -171,45 +214,63 @@ function ToolList({ target, account, tools, listed, widen }: ListProps) {
   );
 }
 
+type PresetsProps = {
+  current: Preset | null;
+  /** Why All would do nothing that Read-only doesn't. */
+  noChanges: string | null;
+  locked: (enabled: boolean) => boolean;
+  pick: (preset: Exclude<Preset, "custom">) => void;
+};
+
+/** Says which tools are on, and changes all of them at once, also those that a search hides. */
+function Presets({ current, noChanges, locked, pick }: PresetsProps) {
+  const reason = useId();
+  return (
+    <div className="shrink-0">
+      <ButtonGroup aria-label="Tools for agents" className="w-full sm:w-fit">
+        {(Object.keys(presets) as Preset[]).map((preset) => (
+          <Button
+            key={preset}
+            variant="outline"
+            aria-pressed={preset === current}
+            aria-describedby={preset === "all" && noChanges ? reason : undefined}
+            disabled={preset === "custom" || locked(preset === "none") || (preset === "all" && !!noChanges)}
+            className="flex-1 text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-pressed:opacity-100 dark:aria-pressed:bg-input"
+            onClick={() => preset !== current && preset !== "custom" && pick(preset)}
+          >
+            {presets[preset]}
+          </Button>
+        ))}
+      </ButtonGroup>
+      {noChanges && (
+        <p id={reason} className="mt-1.5 text-xs text-muted-foreground">
+          {noChanges}
+        </p>
+      )}
+    </div>
+  );
+}
+
 type GroupProps = {
   title: string;
-  count: string;
-  tools: ToolInfo[];
-  /** One switch for all of those shown. Tools that change data go on one by one. */
-  bulk?: boolean;
-  searching: boolean;
+  tools: Tool[];
   isOn: (id: string) => boolean;
-  problemOf: (tool: ToolInfo) => ToolProblem | null;
+  problemOf: (tool: Tool) => ToolProblem | null;
+  wasChange: (id: string) => boolean;
   canWrite: boolean;
   locked: (enabled: boolean) => boolean;
-  change: (operations: string[], enabled: boolean) => void;
+  change: (tool: Tool, enabled: boolean) => void;
   children: ReactNode;
 };
 
-function ToolGroup({ title, count, tools, bulk = false, searching, isOn, problemOf, canWrite, locked, change, children }: GroupProps) {
+function ToolGroup({ title, tools, isOn, problemOf, wasChange, canWrite, locked, change, children }: GroupProps) {
   const [shown, show] = useState(page);
   const visible = tools.slice(0, shown);
-  const usable = visible.filter((tool) => !problemOf(tool)).map((tool) => tool.operation);
-  const all = usable.length > 0 && usable.every(isOn);
-  /** Off also covers the ones that can't run right now, because their mark could come back. */
-  const names = (next: boolean) => (next ? usable : visible.map((tool) => tool.operation).filter(isOn));
   return (
     <section className="mb-6" aria-label={title}>
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-medium">{title}</h2>
-        <span className="shrink-0 text-xs text-muted-foreground">{count}</span>
-      </div>
+      <h2 className="font-medium">{title}</h2>
       <p className="mt-0.5 mb-3 text-xs text-muted-foreground">{children}</p>
       <div className={group} role="group" aria-label={title}>
-        {bulk && usable.length > 1 && (
-          <label className={cn(row, "cursor-pointer bg-muted/30")}>
-            <span className="min-w-0 flex-1">
-              <span className="block font-medium">{tools.length > visible.length || searching ? `These ${all ? names(false).length : usable.length} tools` : "All tools that only read"}</span>
-              <span className="block text-xs text-muted-foreground">Every tool shown here. A tool added later starts off.</span>
-            </span>
-            <Switch checked={all} disabled={locked(all)} onCheckedChange={(next) => change(names(next), next)} />
-          </label>
-        )}
         {visible.map((tool) => {
           const { operation, name, description, effect } = tool;
           const [enabled, problem] = [isOn(operation), problemOf(tool)];
@@ -226,8 +287,9 @@ function ToolGroup({ title, count, tools, bulk = false, searching, isOn, problem
                 ) : (
                   description && <span className="mt-0.5 line-clamp-2 text-xs text-muted-foreground" title={description}>{description}</span>
                 )}
+                {!problem && effect === "read" && wasChange(operation) && <span className="mt-0.5 block text-xs text-muted-foreground">{asked}</span>}
               </span>
-              <Switch aria-label={name} checked={enabled} disabled={locked(enabled) || (!!problem && !enabled)} onCheckedChange={(next) => change([operation], next)} />
+              <Switch aria-label={name} checked={enabled} disabled={locked(enabled) || (!!problem && !enabled)} onCheckedChange={(next) => change(tool, next)} />
             </label>
           );
         })}
@@ -320,11 +382,11 @@ function ToolNames({ title, tools }: { title: string; tools: ToolInfo[] }) {
 function Loading() {
   return (
     <div role="status" aria-label="Loading tools" className="mt-5">
-      <Skeleton className="mb-5 h-8" />
-      <div className="mb-1.5 flex items-center justify-between">
-        <Skeleton className="h-4 w-36" />
-        <Skeleton className="h-3 w-16" />
+      <div className="mb-5 flex flex-col gap-2 sm:flex-row">
+        <Skeleton className="h-8 sm:flex-1" />
+        <Skeleton className="h-8 rounded-lg sm:w-64" />
       </div>
+      <Skeleton className="mb-1.5 h-4 w-36" />
       <Skeleton className="mb-3 h-3 w-48" />
       <div className={group}>
         {[1, 2, 3, 4, 5].map((index) => (

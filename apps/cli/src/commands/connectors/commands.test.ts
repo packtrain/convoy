@@ -114,6 +114,21 @@ it("connects a service, then finds, turns on and runs its tools", async () => {
     await run(...on, "--tools-version", "1");
     expect(action).toHaveBeenLastCalledWith(api.integrations.tools.allow, { projectId, connectionId, version: "1", operations: ["HN_ITEM"] });
     expect(mutation).toHaveBeenCalledTimes(1);
+    // A preset names no tools. The server works them out from the list that was printed.
+    const preset = ["access", "--connection", connectionId, "--capability", "agent", "--state", "read-only"];
+    project();
+    await expect(run(...preset)).rejects.toThrow("--review");
+    project();
+    await expect(run(...preset, "--review", "1.abc", "--operation", "HN_ITEM")).rejects.toThrow("without --operation");
+    project();
+    await expect(run("access", "--connection", connectionId, "--capability", "native", "--state", "all", "--review", "1.abc")).rejects.toThrow("--capability agent");
+    for (const [state, name] of [["read-only", "readOnly"], ["all", "all"]]) {
+      project();
+      action.mockResolvedValueOnce(null);
+      expect(await run(...preset.slice(0, -1), state, "--review", "1.abc")).toEqual({ projectId, connectionId, preset: name });
+      expect(action).toHaveBeenLastCalledWith(api.integrations.tools.preset, { projectId, connectionId, preset: name, review: "1.abc" });
+    }
+    expect(mutation).toHaveBeenCalledTimes(1);
     // Native viewing isn't agent access, so it never goes to the tool switches.
     settings(access);
     const asked = action.mock.calls.length;
