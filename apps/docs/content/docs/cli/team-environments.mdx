@@ -105,6 +105,18 @@ deployment's name, or use `--prod` instead of `--deployment <name>`:
 npx convex env set --deployment <name> THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
 ```
 
+If your `.env.local` holds a `CONVEX_DEPLOY_KEY`, Convex uses that key's
+deployment: it ignores `--prod`, and `--deployment` stops with a sign-in error.
+Start each command with an empty key instead. Removing the key from your shell
+isn't enough, because Convex reads it from the file again:
+
+```bash
+CONVEX_DEPLOY_KEY= npx convex env set --prod THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
+```
+
+If it asks you to sign in, run `npx convex login`. Each command prints the
+deployment it changed, so check that it's the one you meant.
+
 Set the secret once and leave it alone. Changing it cuts off agents that are
 running at that moment.
 

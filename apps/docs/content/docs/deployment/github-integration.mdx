@@ -66,6 +66,8 @@ npx convex env set --deployment <name> GITHUB_APP_WEBHOOK_SECRET
 npx convex env set --deployment <name> GITHUB_APP_PRIVATE_KEY -- "$(cat convoy.pkcs8.pem)"
 ```
 
+If your `.env.local` holds a `CONVEX_DEPLOY_KEY`, start each command with `CONVEX_DEPLOY_KEY=` followed by a space. Otherwise Convex ignores `--prod` and changes the key's deployment, and `--deployment` stops with a sign-in error. Each command prints the deployment it changed.
+
 Leaving out the value makes the CLI prompt for it, which keeps both secrets out of your shell history.
 
 If agents push from a [team environment](#pushes-from-a-team-environment), also set the App's bot user id, so commits show the bot as their author. Read it from GitHub's public API:
