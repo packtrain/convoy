@@ -156,6 +156,25 @@ export async function detectRegisteredClis(options: Pick<AgentRunnerOptions, "co
   return detected.map((cli) => signedOut.includes(cli.type as LoginRuntime) ? { ...cli, login: "signed-out" as const } : cli);
 }
 
+const REOPEN_MS = 5_000;
+const MAX_REOPEN_MS = 60_000;
+
+/**
+ * Convex answers a subscription again only when something it read changes, so one failed answer would leave this worker
+ * without its work for good. `retry` opens it again soon, later and later while it keeps failing. An older server lacks the query.
+ */
+function keepOpen(open: (retry: (error?: Error) => void) => () => void): { close: () => void; retry: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined, delay = 0, failedAt = 0;
+  const retry = (error?: Error) => {
+    if (timer || error?.message.includes("Could not find public function")) return;
+    delay = Date.now() - failedAt > 2 * MAX_REOPEN_MS ? REOPEN_MS : Math.min(2 * delay, MAX_REOPEN_MS);
+    failedAt = Date.now();
+    timer = setTimeout(() => { timer = undefined; unsubscribe(); unsubscribe = open(retry); }, delay);
+  };
+  let unsubscribe = open(retry);
+  return { retry, close: () => { clearTimeout(timer); unsubscribe(); } };
+}
+
 /**
  * Create the main agent runner
  */
@@ -443,7 +462,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   /**
    * Subscribe to pending threads for this profile
    */
-  function subscribeToPendingChats(): () => void {
+  function subscribeToPendingChats(onError: (error: Error) => void): () => void {
     if (!client || !profileId) {
       return () => {};
     }
@@ -459,6 +478,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         },
         onError: (error) => {
           console.error(chalk.red(`[Subscription] ${error.message}`));
+          onError(error);
         },
       }
     );
@@ -509,7 +529,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       void reported.then(() => { if (!ended) unsubscribe = subscribe(); });
       return () => unsubscribe?.();
     };
-    const unsubscribeWorktreeOps = whenReported(() => client!.subscribe(
+    const unsubscribeWorktreeOps = whenReported(() => keepOpen((retry) => client!.subscribe(
       api.cli.worktreeOps.listPending,
       { profileId: profileId! as Id<"cliProfiles"> },
       {
@@ -518,19 +538,20 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         },
         onError: (error) => {
           console.error(chalk.red(`[Worktree] ${error.message}`));
+          retry(error);
         },
       }
-    ));
+    )).close);
 
     const prechecks = createPrecheckProcessor(client!, sessionId!, canRun, paths);
-    const unsubscribePrechecks = whenReported(() => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
+    const unsubscribePrechecks = whenReported(() => keepOpen((retry) => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
       onUpdate: (ops) => { prechecks.enqueue(ops); },
-      onError: () => console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")),
-    }));
+      onError: (error) => { console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")); retry(error); },
+    })).close);
 
     // Route answered approval requests back to parked provider callbacks.
     const interactionRouter = createInteractionRouter();
-    const unsubscribeInteractions = client!.subscribe(
+    const unsubscribeInteractions = keepOpen((retry) => client!.subscribe(
       api.cli.interactionRequests.listAnsweredBySession,
       { sessionId: sessionId! as Id<"cliSessions"> },
       {
@@ -544,9 +565,10 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         },
         onError: (error) => {
           console.error(chalk.red(`[Approvals] ${error.message}`));
+          retry(error);
         },
       }
-    );
+    )).close;
 
     // Create message handler (needs sessionId from registration)
     messageHandler = createMessageHandler(
@@ -575,6 +597,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         maxConcurrentChats,
         interactionRouter,
         canRun,
+        onClaimFailed: () => pending?.retry(),
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
         team: options.team,
@@ -587,7 +610,8 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     function drain() { void Promise.all([handler.drain(), prechecks.drain()]).then(() => worktreeOps.drain()).then(options.onDrained); }
     if (options.drainSignal?.aborted) drain();
     else options.drainSignal?.addEventListener("abort", drain, { once: true });
-    const unsubscribe = whenReported(subscribeToPendingChats);
+    let pending: ReturnType<typeof keepOpen> | undefined;
+    const unsubscribe = whenReported(() => (pending = keepOpen(subscribeToPendingChats)).close);
     // Idle worktree cleanup; the backend says whether this environment has it on (docs/specs/cli-worktrees.md#automatic-cleanup).
     const stopCleanup = paths[0]
       ? startWorktreeCleanup({

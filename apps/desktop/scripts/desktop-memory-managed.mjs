@@ -239,18 +239,28 @@ async function send(project, { hold = false } = {}) {
   runs.push(item);
   record("sent", { project: item.project, run: item.marker });
   item.threadId = await client.mutation(api.cli.threads.core.create, { profileId: project.profileId, pathId: project.pathId, cliType: "claude-code", content: `Reply to ${item.marker}` });
+  watch(item);
+  return item;
+}
+/** Follows a thread until it ended: with every thread open, one change re-runs them all, and on 3 cores one takes over Convex's second. */
+function watch(item) {
   item.stop = client.onUpdate(api.cli.threads.core.get, { threadId: item.threadId }, thread => {
     if (!thread || thread.status === item.status) return;
     item.status = thread.status;
     if (thread.status === "streaming") { item.starts++; item.startedAt ??= Date.now(); }
     record(thread.status, { project: item.project, run: item.marker });
+    if (["completed", "failed"].includes(thread.status)) setImmediate(() => item.stop());
+  }, () => {
+    record("query-failed", { project: item.project, run: item.marker });
+    item.stop();
+    setTimeout(watch, 1000, item);
   });
-  return item;
 }
 const started = (item) => until(`${item.marker} to start`, () => model.requests.has(item.marker) && item.status === "streaming", RUN_LIMIT_MS);
 const settled = (item) => until(`${item.marker} to end`, () => ["completed", "failed"].includes(item.status), RUN_LIMIT_MS).then(() => item);
 /** What became of a message: its thread, every reply in it, the starts seen, and the model requests. */
-async function outcome({ threadId, marker, status, starts }) {
+async function outcome({ threadId, marker, starts }) {
+  const { status } = await client.query(api.cli.threads.core.get, { threadId });
   const { page, isDone } = await client.query(api.cli.messages.listByThread, { threadId, paginationOpts: { numItems: 20, cursor: null } });
   const replies = page.filter(message => message.role === "assistant"), [reply] = replies, requests = model.requests.get(marker) ?? 0;
   const seen = `${status}, ${starts} starts, ${requests} requests, replies: ${replies.map(item => item.status).join(", ") || "none"}`;
@@ -363,7 +373,6 @@ function serviceLog() {
 async function verify(projects) {
   const problems = [];
   for (const item of runs) {
-    item.stop?.();
     item.outcome = await outcome(item);
     if (item.outcome !== item.expected) problems.push(`${item.marker}: ${item.outcome}, not ${item.expected}`);
     if (item.startedAt) record("wake", { project: item.project, run: item.marker, value: item.startedAt - item.sentAt });

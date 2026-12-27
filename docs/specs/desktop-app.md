@@ -393,6 +393,11 @@ as `cli-detection`, not as a project's worker. The
 summary also names the commit, versions, machine and workload, and is written
 when a run fails too.
 
+The fixture follows a thread only until it ends. With every thread of a long run
+open, one change ran all their queries again, and on the hosted runner's three
+cores one took over Convex's one second. When one project count fails, the other
+is still measured, and the failed one's processes end first.
+
 The deploy to the local backend gets a clean environment. Convex would prefer a
 `CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.
 
@@ -409,7 +414,7 @@ copy them before you clean up.
 
 ```bash
 pnpm install && pnpm cli:build && pnpm desktop:build --bundles app
-CONVOY_MEMORY_LOCAL=1 MEMORY_CLAUDE=$(which claude) MEMORY_OPENCODE=$(which opencode) \
+CONVOY_MEMORY_LOCAL=1 MEMORY_CLAUDE=$(command -v claude) MEMORY_OPENCODE=$(command -v opencode) \
   python3 apps/desktop/scripts/desktop-memory-ci.py managed
 rm -rf ~/tmp/convoy/desktop-memory
 ```

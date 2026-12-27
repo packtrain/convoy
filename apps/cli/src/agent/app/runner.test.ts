@@ -231,6 +231,39 @@ describe("agent-runner shutdown lifecycle", () => {
     } finally { vi.useRealTimers(); }
   });
 
+  // Closest is the one above, whose report is repeated; the lists of waiting work come after it (OS-3359).
+  it("opens its lists of waiting work again after Convoy failed to answer one, or a claim", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"] });
+      void runner.run();
+      await vi.waitFor(() => expect(subscribeMock).toHaveBeenCalledTimes(4));
+      const calls = () => subscribeMock.mock.calls as unknown as [Parameters<typeof getFunctionName>[0], object, { onError: (error: Error) => void }][];
+      const opened = [...calls()];
+      for (const [, , { onError }] of opened) onError(new Error("Function execution timed out"));
+      expect(subscribeMock).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect([subscribeMock.mock.calls.length, unsubscribeMock.mock.calls.length]).toEqual([8, 4]);
+      expect(calls().slice(4).map(([fn]) => getFunctionName(fn)).sort()).toEqual(opened.map(([fn]) => getFunctionName(fn)).sort());
+      // Again soon after: it waits longer.
+      const { onClaimFailed } = (createMessageHandlerMock.mock.calls as unknown as [unknown, unknown, unknown, { onClaimFailed: () => void }][]).at(-1)![3];
+      onClaimFailed(); onClaimFailed();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(subscribeMock).toHaveBeenCalledTimes(8);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls().slice(8).map(([fn]) => getFunctionName(fn))).toEqual([expect.stringContaining("listPendingThreads")]);
+      // An older server has no such query.
+      calls()[8][2].onError(new Error("Could not find public function for 'cli/threads/lists:listPendingThreads'"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(subscribeMock).toHaveBeenCalledTimes(9);
+      onClaimFailed();
+      void runner.stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([subscribeMock.mock.calls.length, unsubscribeMock.mock.calls.length]).toEqual([9, 9]);
+    } finally { vi.useRealTimers(); vi.mocked(console.error).mockRestore(); }
+  });
+
   it("prints the claude provider slug for anthropic while registering", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const runner = await createAgentRunner({

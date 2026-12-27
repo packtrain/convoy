@@ -77,6 +77,8 @@ export interface MessageHandlerOptions {
   interactionRouter?: InteractionRouter;
   /** Whether this worker may start another turn now; without it the messages stay queued for the next worker. */
   canRun?: () => boolean;
+  /** A claim got no answer, so its thread still waits: the caller lists the waiting threads again. */
+  onClaimFailed?: () => void;
   /** The working directory's repos by relative path, [] unless it is a multi-repo folder; syncs them in the background, or before resolving with `published`. */
   syncRepos?: (folder: string, options?: { published?: boolean }) => Promise<string[]>;
   /** Rescans the parents' worktrees into the profile; called once as each run ends. Spec: docs/specs/cli-worktrees.md#run-end-rescan */
@@ -436,6 +438,9 @@ export function createMessageHandler(
       threadId: chat._id,
       sessionId: typedSessionId,
       leaseMs: CLAIM_LEASE_MS,
+    }).catch((error: unknown) => {
+      options.onClaimFailed?.();
+      throw error;
     });
 
     if (!claimed) {

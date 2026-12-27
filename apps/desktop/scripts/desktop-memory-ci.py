@@ -210,10 +210,11 @@ def managed(command, **options):
     try:
         yield child
     finally:
-        if child.poll() is None:
+        # Also after a crash, which leaves its children running. macOS refuses a group of only ended processes.
+        if child.poll() != 0:
             try:
                 os.killpg(child.pid, signal.SIGKILL)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
         child.wait(timeout=5)
 
@@ -353,6 +354,7 @@ def run_managed(name, counts):
     binary = backend_binary(root)
     footprint = footprint_reader()
     app = desktop_executable() if sys.platform == "darwin" else "none"
+    failed = []
     for count in counts:
         others = {int(line.split(None, 1)[0]) for line in managed_table().splitlines() if line.strip()}
         swap_before = swap_now()
@@ -383,8 +385,11 @@ def run_managed(name, counts):
                     os.kill(row[0], signal.SIGTERM)
                     time.sleep(10)
             shutil.rmtree(home, ignore_errors=True)
+        # The other count is still worth its hour.
         if fixture.returncode:
-            raise RuntimeError(f"The run with {count} projects failed. See the log above.")
+            failed.append(str(count))
+    if failed:
+        raise RuntimeError(f"The run with {' and '.join(failed)} projects failed. See the log above")
 
 
 def read_samples(count, phases, required):

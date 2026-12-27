@@ -162,6 +162,20 @@ class MonitorTest(unittest.TestCase):
                 monitor.run("managed")
             self.assertNotIn("new build", (Path(folder) / "managed-summary.md").read_text())
 
+    # Closest is the stuck fixture below, whose process still runs.
+    def test_what_a_crashed_fixture_started_ends_with_it(self):
+        with monitor.managed(["sh", "-c", "sleep 60 & echo $!; exit 1"], stdout=subprocess.PIPE, text=True) as child:
+            left = int(child.stdout.readline())
+            child.wait()
+            os.kill(left, 0)
+        for _ in range(50):
+            state = subprocess.run(["ps", "-o", "stat=", "-p", str(left)], capture_output=True, text=True).stdout.strip()
+            if not state or state.startswith("Z"):
+                return
+            monitor.time.sleep(0.1)
+        os.kill(left, 9)
+        self.fail("still alive")
+
     def test_stuck_fixture_stops_early_with_partial_results(self):
         with tempfile.TemporaryDirectory() as folder, patch.object(monitor, "REPORTS", Path(folder)), \
                 patch.object(monitor.subprocess, "check_output", return_value=TABLE), \

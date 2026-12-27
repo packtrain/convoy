@@ -715,6 +715,13 @@ after the first. Each turn costs a worker start of a few seconds.
 ten. A `concurrency` that the user set for the project is honored, and its runs
 then share the turn.
 
+**One failed answer.** Convex answers a subscription again only when something
+it read changes. So when a worker's list of waiting threads, worktree requests,
+prechecks or approvals fails once (a query over Convex's one second is enough),
+or a claim gets no answer, the worker opens that list again after 5 seconds, and
+later and later up to a minute while it keeps failing. Every worker does this,
+not only Desktop's (CLI 0.280.1, OS-3359).
+
 **A worker that starts nothing.** Its work may be a precheck, something it can't
 claim, or its server may not answer. It makes way after a second without work.
 When its work still waits, it is not online yet, or it claimed a thread but

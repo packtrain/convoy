@@ -2699,6 +2699,20 @@ describe("message-handler", () => {
     expect(callsTo(api.cli.threads.runControl.claimThread)).toHaveLength(1);
   });
 
+  // Closest is the drain below, whose claim is answered; a failed one leaves the thread waiting (OS-3359).
+  it("says when a claim failed, and claims the thread again once it is listed again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockMutation.mockRejectedValueOnce(new Error("Function execution timed out")).mockResolvedValue(false);
+    const onClaimFailed = vi.fn(), chat = makePendingChat({ _id: "chat_claim_failed" as PendingChat["_id"] });
+    const handler = createMessageHandler(() => ({ execute: vi.fn(), abort: vi.fn(), shutdown: vi.fn().mockResolvedValue(undefined) }), mockClient, sessionId, { onClaimFailed });
+    handler.syncPendingChats([chat]);
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    expect([mockMutation.mock.calls.length, onClaimFailed.mock.calls.length]).toEqual([1, 1]);
+    handler.syncPendingChats([chat]);
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    expect([mockMutation.mock.calls.length, onClaimFailed.mock.calls.length]).toEqual([2, 1]);
+  });
+
   // Shutdown aborts active work. An update must let an outstanding claim settle.
   it("drains an outstanding claim without starting another", async () => {
     const gate = createDeferred();
