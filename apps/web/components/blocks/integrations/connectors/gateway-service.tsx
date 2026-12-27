@@ -61,16 +61,46 @@ function Custody({ service }: { service: GatewayBrand }) {
   );
 }
 
+type CustodyProps = Pick<Preview, "name" | "signIn" | "readOnly"> & {
+  /** The admin asked for this access, or it's how the connection was made: nothing says that the service has no smaller sign-in. */
+  chosen?: boolean;
+  /** Convoy asked only for reading and the service added more. No tool that changes data can go on. */
+  extra?: boolean;
+};
+
 /** The same for a service of the catalog. */
-function CatalogCustody({ name, signIn, readOnly }: Pick<Preview, "name" | "signIn" | "readOnly">) {
-  if (!signIn) return <>What agents ask {name} passes through Composio, which may keep a log of each read.</>;
+function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false }: CustodyProps) {
+  if (!signIn) return <>What agents ask {name} passes through Composio, which may keep a log of each call.</>;
   return (
     <>
-      What agents read passes through Composio, which also stores the {name} sign-in and may keep a log of each read.{" "}
+      What agents read or change passes through Composio, which also stores the {name} sign-in and may keep a log of each call.{" "}
       {readOnly
         ? `The sign-in asks ${name} for read access only.`
-        : `${name} has no read-only sign-in that covers most of these tools, so this one can also change data. Convoy runs only tools that are marked read-only.`}
+        : extra
+          ? `Convoy asks for read access, and ${name} can add more to every sign-in. This connection still only reads.`
+          : `${chosen ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`} can also change data. An agent can only ask for a change, and each one runs after the person it works for approves it.`}
     </>
+  );
+}
+
+/** What the sign-in asks for. More access is always the admin's own choice, never a fallback. */
+function AccessChoice({ name, write, disabled, choose }: { name: string; write: boolean; disabled: boolean; choose: (write: boolean) => void }) {
+  const options = [
+    { value: false, label: "Read only", detail: `The sign-in asks ${name} for read access.` },
+    { value: true, label: "Read and change", detail: "Agents can also ask to change data. Each change needs an approval." },
+  ];
+  return (
+    <div className={group} role="radiogroup" aria-label="Access">
+      {options.map(({ value, label, detail }) => (
+        <label key={label} className={cn(row, "cursor-pointer items-start")}>
+          <input type="radio" name="access" className="mt-0.5 size-4" checked={write === value} disabled={disabled} onChange={() => choose(value)} />
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">{label}</span>
+            <span className="block text-xs text-muted-foreground">{detail}</span>
+          </span>
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -114,7 +144,25 @@ function usePreview(projectId: Id<"projects">, gatewayAccountId: string | undefi
   };
 }
 
-function PreviewDetails({ name, preview, error, retry }: { name: string; preview: Preview | null; error?: string; retry: () => void }) {
+function countTools(reads: number, changes: number) {
+  const parts = [
+    reads > 0 && (reads === 1 ? "1 tool that only reads" : `${reads} tools that only read`),
+    changes > 0 && (changes === 1 ? "1 tool that changes data" : `${changes} tools that change data`),
+  ];
+  return parts.filter(Boolean).join(" and ");
+}
+
+type PreviewProps = {
+  name: string;
+  preview: Preview | null;
+  error?: string;
+  retry: () => void;
+  write: boolean;
+  busy: boolean;
+  chooseWrite: (write: boolean) => void;
+};
+
+function PreviewDetails({ name, preview, error, retry, write, busy, chooseWrite }: PreviewProps) {
   if (error)
     return (
       <Notice>
@@ -131,26 +179,29 @@ function PreviewDetails({ name, preview, error, retry }: { name: string; preview
         <Skeleton className="h-12 w-full" />
       </div>
     );
-  if (preview.tools === 0) return <Notice>Composio has no read-only tools for {name} right now, so there is nothing to connect.</Notice>;
+  if (preview.tools + preview.writes === 0) return <Notice>Composio has no tools for {name} right now, so there is nothing to connect.</Notice>;
+  const readOnly = preview.readOnly && !write;
+  const extra = preview.limited && !write && !readOnly;
+  const changes = preview.limited && !write ? 0 : preview.writes;
   return (
     <>
+      {preview.limited && preview.writes > 0 && <AccessChoice name={name} write={write} disabled={busy} choose={chooseWrite} />}
       {preview.signIn && <WholeAccountWarning name={name} />}
       <div className="flex items-start gap-2.5">
-        {preview.readOnly ? (
+        {readOnly ? (
           <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
         ) : (
           <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" />
         )}
         <div className="min-w-0 flex-1">
           <p className="font-medium">
-            {!preview.signIn ? "No sign-in needed" : preview.readOnly ? "Read-only sign-in" : "This sign-in can also change data"}
+            {!preview.signIn ? "No sign-in needed" : readOnly ? "Read-only sign-in" : extra ? "This sign-in can hold more than read access" : "This sign-in can also change data"}
           </p>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            <CatalogCustody {...preview} name={name} />
+            <CatalogCustody name={name} signIn={preview.signIn} readOnly={readOnly} chosen={write} extra={extra} />
           </p>
           <p className="mt-2 text-xs text-muted-foreground">
-            {preview.tools === 1 ? "1 read-only tool" : `${preview.tools} read-only tools`} to choose from after you connect. Every tool
-            starts off.
+            {countTools(write ? preview.allTools : preview.tools, changes)} to choose from after you connect. Every tool starts off.
           </p>
         </div>
       </div>
@@ -169,7 +220,7 @@ export function GatewayRoute({ account, route }: { account: Account; route: Gate
       </div>
       <p className="mt-2 text-xs text-muted-foreground">
         {access ? (
-          <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} />
+          <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} chosen extra={access.limited} />
         ) : (
           reviewed && <Custody service={reviewed} />
         )}
@@ -186,15 +237,16 @@ type SetupProps = {
   /** The project's connections, to flag a taken name or an account that is already connected. */
   connections: Account[];
   initial: string | null;
+  initialWrite: boolean;
   returned: { setupId: string | null; state: string | null };
   /** Keeps the choice in the URL before the browser leaves. */
-  remember: (gatewayAccountId: string) => void;
+  remember: (gatewayAccountId: string, write: boolean) => void;
   close: () => void;
   created: (connectionId: string) => void;
 };
 
 /** One panel: pick an account, sign in, then review what the project gets (docs/specs/connectors.md#composio). */
-export function GatewaySetup({ service, projectId, project, gateways, connections, initial, returned, remember, close, created }: SetupProps) {
+export function GatewaySetup({ service, projectId, project, gateways, connections, initial, initialWrite, returned, remember, close, created }: SetupProps) {
   const { mobile, Root, Content, Title, Description } = usePicker();
   const begin = useAction(api.integrations.setups.begin);
   const complete = useAction(api.integrations.setups.complete);
@@ -206,6 +258,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
   const reviewed = gatewayBrand(serviceId);
   // Several accounts need a choice; the only one doesn't.
   const [choice, choose] = useState(initial ?? (gateways.length === 1 ? gateways[0].gatewayAccountId : null));
+  const [write, setWrite] = useState(initialWrite);
   const [checking, setChecking] = useState(!!setupId && !!state);
   const [verified, setVerified] = useState<Omit<ReviewProps, "service"> | null>(null);
   const [problem, setProblem] = useState(
@@ -215,16 +268,16 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
   // An account that went away is never replaced for the admin: they pick again.
   const selected = gateways.find((item) => item.gatewayAccountId === choice);
   const { preview, error: unknown, retry } = usePreview(projectId, checking ? undefined : selected?.gatewayAccountId, reviewed ? null : serviceId);
-  const connectable = !!selected && (!!reviewed || (!!preview && preview.tools > 0));
+  const connectable = !!selected && (!!reviewed || (!!preview && preview.tools + (preview.limited && !write ? 0 : preview.writes) > 0));
 
   useEffect(() => {
     if (!setupId || !state) return;
     let current = true;
     complete({ projectId, setupId, service: serviceId, state })
-      .then(({ gateway, workspace }) => {
+      .then(({ gateway, workspace, access }) => {
         if (!current) return;
         choose(gateway.gatewayAccountId);
-        if (workspace) setVerified({ gateway, workspace, setupId });
+        if (workspace) setVerified({ gateway, workspace, setupId, readOnly: access.readOnly });
         else setProblem(`The ${name} sign-in wasn’t finished. You can try again.`);
       })
       .catch((error: unknown) => {
@@ -243,17 +296,19 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
     setBusy(true);
     setProblem(null);
     try {
-      const { url, setupId } = await begin({ projectId, gatewayAccountId: selected.gatewayAccountId, service: serviceId });
+      const { url, setupId } = await begin({ projectId, gatewayAccountId: selected.gatewayAccountId, service: serviceId, ...(write ? { write } : preview && { shown: { readOnly: preview.readOnly, scopes: preview.scopes } }) });
       if (url === null) {
-        setVerified({ gateway: selected, workspace: null, setupId });
+        setVerified({ gateway: selected, workspace: null, setupId, readOnly: true });
         setBusy(false);
         return;
       }
-      remember(selected.gatewayAccountId);
+      remember(selected.gatewayAccountId, write);
       window.location.assign(url);
     } catch (error) {
       setProblem(getMutationErrorMessage(error, `Convoy couldn’t start the ${name} sign-in.`));
       setBusy(false);
+      // It may say that what the panel showed isn't true anymore.
+      if (!reviewed) retry();
     }
   }
   function leave() {
@@ -352,15 +407,28 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                   </Select>
                 </>
               )}
-              {reviewed && (
-                <p className="text-xs text-muted-foreground">
-                  You choose one {reviewed.resource}, or the {reviewed.whole.toLowerCase()}, after you sign in. With the{" "}
-                  {reviewed.whole.toLowerCase()}, agents can read everything this account can. For that, sign in with a separate account that
-                  has access only to what agents need. <Custody service={reviewed} />
-                </p>
-              )}
             </div>
-            {!reviewed && selected && <PreviewDetails name={name} preview={preview} error={unknown} retry={retry} />}
+            {reviewed && <AccessChoice name={name} write={write} disabled={busy} choose={setWrite} />}
+            {reviewed && write && <WholeAccountWarning name={name} />}
+            {reviewed && (
+              <p className="text-xs text-muted-foreground">
+                {write ? (
+                  <>
+                    This always covers the {reviewed.whole.toLowerCase()}. For one {reviewed.resource}, choose read only.{" "}
+                    <CatalogCustody name={name} signIn readOnly={false} chosen />
+                  </>
+                ) : (
+                  <>
+                    You choose one {reviewed.resource}, or the {reviewed.whole.toLowerCase()}, after you sign in. With the{" "}
+                    {reviewed.whole.toLowerCase()}, agents can read everything this account can. For that, sign in with a separate account that
+                    has access only to what agents need. <Custody service={reviewed} />
+                  </>
+                )}
+              </p>
+            )}
+            {!reviewed && selected && (
+              <PreviewDetails name={name} preview={preview} error={unknown} retry={retry} write={write} busy={busy} chooseWrite={setWrite} />
+            )}
             {choice !== null && !selected && <Notice>This project can’t use the account shown before. Choose another one.</Notice>}
             {problem && <Notice>{problem}</Notice>}
             <DialogFooter>
@@ -424,6 +492,8 @@ type ReviewProps = {
   setupId: Id<"connectorSetups">;
   /** Null for a service that needs no sign-in. */
   workspace: Workspace | null;
+  /** False for a sign-in that can also change data. It covers the whole account. */
+  readOnly: boolean;
 };
 
 /** The service's name, or the first number after it that is free. */
@@ -438,6 +508,7 @@ function Review({
   projectId,
   setupId,
   workspace,
+  readOnly,
   connections,
   autoFocus,
   busy,
@@ -458,7 +529,7 @@ function Review({
   const reviewed = gatewayBrand(service.id);
   const identity = reviewed && workspace ? workspace.identity : null;
   const [name, setName] = useState(() => (identity ? identity.name.slice(0, 80) : freeName(service.name, connections)));
-  const [resourceId, setResourceId] = useState<string>(reviewed ? "" : wholeAccount.id);
+  const [resourceId, setResourceId] = useState<string>(reviewed && readOnly ? "" : wholeAccount.id);
   const whole = resourceId === wholeAccount.id;
   const [operations, setOperations] = useState<string[]>([]);
   const [accepted, accept] = useState(false);
@@ -497,7 +568,7 @@ function Review({
           one before you turn on tools.
         </p>
       )}
-      {identity && reviewed && workspace?.resources.length === 0 && (
+      {identity && reviewed && readOnly && workspace?.resources.length === 0 && (
         <Notice>
           {identity.name} has no {reviewed.resourceLabel} to grant. Add one there and connect again, or choose the{" "}
           {reviewed.whole.toLowerCase()}.
@@ -530,7 +601,7 @@ function Review({
         />
         {taken && <span className="block text-xs font-normal text-destructive">Another connection has this name.</span>}
       </label>
-      {reviewed && workspace && (
+      {reviewed && workspace && readOnly && (
       <div className="space-y-2">
         <label htmlFor="resource" className="block font-medium">
           {service.resourceLabel}
@@ -546,7 +617,7 @@ function Review({
               </SelectItem>
             ))}
             {workspace.resources.length > 0 && <SelectSeparator />}
-            <SelectItem value={wholeAccount.id}>{reviewed.whole}, with every read-only tool</SelectItem>
+            <SelectItem value={wholeAccount.id}>{reviewed.whole}, with every tool that only reads</SelectItem>
           </SelectContent>
         </Select>
         {workspace.resources.length === 100 && (

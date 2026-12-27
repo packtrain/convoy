@@ -13,6 +13,13 @@ export async function authorize(ctx: QueryCtx, args: { projectId: Id<"projects">
   return { ...principal, project };
 }
 
+/** Asking for a change, and running an approved one, starts work as a thread does. A viewer can only read. */
+export async function authorizeChange(ctx: QueryCtx, args: { projectId: Id<"projects">; apiKey?: string }) {
+  const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+  const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.CLI_THREAD);
+  return { ...principal, project };
+}
+
 export async function authorizeGateways(ctx: QueryCtx, args: { organizationId: Id<"organizations">; apiKey?: string }) {
   const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
   await requireOrganizationManage(ctx, principal, args.organizationId, {

@@ -89,14 +89,21 @@ out of agent discovery and logs.
 A gateway's catalog can be offered without a review of each service. This replaces
 the rule "Never mirror a gateway catalog automatically" (decided 27 December 2026,
 OS-3364). Reviewing about 200 services by hand would have kept most of them out, and
-the accepted cost is that an agent can read everything the connected account can.
+the accepted cost is that an agent can read everything the connected account can. OS-3208
+added the tools that change data, on the same day.
 These limits come with it:
 
 - The admin is told so before the sign-in, and that a separate account with limited
   access is safer. Convoy asks for read-only scopes where the service has them and
   says when it doesn't.
-- Only tools the gateway marks as read-only and not destructive, and doesn't charge
-  extra for. The server checks when a tool is turned on and again before each run.
+- A tool that the gateway marks as read-only and not destructive runs when an agent calls
+  it. Any other tool needs a [person's approval](../specs/connectors.md#approvals) for each
+  run. Tools that cost extra aren't offered. The server checks when a tool is turned on
+  and again before each run.
+- Only a person approves, in the app. The CLI and MCP can ask and run what was
+  approved, never approve, because agents use them with the user's own access.
+- A sign-in that only reads is never widened. Access to change data takes a new sign-in
+  that the admin chooses.
 - Every tool starts off, and a project admin turns it on by name. A tool that appears
   later is off.
 - A connection keeps the tool version it was made with until an admin accepts a newer
@@ -104,8 +111,8 @@ These limits come with it:
 - A connection limited to one resource never gets these tools, because Convoy can't
   hold them to it. Granting the whole account takes a new connection.
 
-The mark is the gateway's own claim. If it's wrong, a tool could change data in a
-service that has no read-only sign-in.
+The mark is the gateway's own claim. If a tool is wrongly marked read-only, it could change
+data without an approval where the sign-in allows changes.
 
 Ask which named connection to use when several match. Save project, connection,
 resource and operation IDs, not labels. Recheck the binding and grants at execution.

@@ -1,0 +1,139 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useConvex, useMutation } from "convex/react";
+import { CircleCheck, CircleX, ShieldQuestion } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import type { ApprovalPage as Approval } from "@/convex/integrations/lib/validators";
+import { EmptyState } from "@/components/custom/empty-state";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
+import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
+import { ApprovalCard, usePassed, visibleName } from "./approval-card";
+
+/** `attempt` counts the reads. */
+type Loaded = { attempt: number; approvalId: string; approval: Approval | null; error?: string };
+
+/** Read once, and again after a decision or when its time is over: only the person on this page can decide, and the server checks everything again. */
+function useApproval(organizationSlug: string, projectAlias: string, approvalId: string) {
+  const convex = useConvex();
+  const [attempt, setAttempt] = useState(0);
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  useEffect(() => {
+    let current = true;
+    convex
+      .query(api.integrations.approvals.get, { organizationSlug, projectAlias, approvalId })
+      .then((approval) => current && setLoaded({ attempt, approvalId, approval }))
+      .catch((error: unknown) => {
+        if (current) setLoaded({ attempt, approvalId, approval: null, error: getMutationErrorMessage(error, "Check your connection, then try again.") });
+      });
+    return () => {
+      current = false;
+    };
+  }, [convex, organizationSlug, projectAlias, approvalId, attempt]);
+  return { loaded: loaded?.approvalId === approvalId ? loaded : null, reload: () => setAttempt((count) => count + 1) };
+}
+
+/** Where a person decides on a change that was asked for outside a thread (docs/specs/connectors.md#approvals). */
+export function ApprovalPage() {
+  const { organizationSlug, projectAlias, approvalId } = useRouteParams<{ organizationSlug: string; projectAlias: string; approvalId: string }>();
+  const { loaded, reload } = useApproval(organizationSlug, projectAlias, approvalId);
+  return (
+    <main className="mx-auto w-full max-w-2xl flex-1 overflow-y-auto px-4 pt-6 pb-24 md:pb-10">
+      <h1 className="mb-4 text-lg font-semibold tracking-tight">Change request</h1>
+      {!loaded ? (
+        <Loading />
+      ) : loaded.error ? (
+        <EmptyState variant="panel" icon={ShieldQuestion} title="Couldn’t load this request" description={loaded.error} action={<Button size="sm" onClick={reload}>Try again</Button>} />
+      ) : !loaded.approval ? (
+        <EmptyState
+          variant="panel"
+          icon={ShieldQuestion}
+          title="Request unavailable"
+          description="Only the person whose agent asked can open it, and it’s deleted after a while. To know what became of it, look in the agent’s thread, or check in the service whether the change went through before you ask for it again."
+        />
+      ) : loaded.approval.status === "pending" ? (
+        <ApprovalCard approval={loaded.approval} decided={reload} />
+      ) : (
+        <Decided key={loaded.attempt} approval={loaded.approval} reload={reload} />
+      )}
+    </main>
+  );
+}
+
+const outcomes: Record<NonNullable<Approval["outcome"]>, string> = {
+  success: "The change went through.",
+  provider: "The service reported an error. Part of the change may have happened, so check in the service.",
+  credential: "The gateway account’s key was refused, so the change didn’t go through.",
+  denied: "The change didn’t go through.",
+  uncertain: "Convoy doesn’t know if the change went through. Check in the service.",
+};
+
+function Decided({ approval, reload }: { approval: Approval; reload: () => void }) {
+  const decide = useMutation(api.integrations.approvals.decide);
+  const [busy, setBusy] = useState(false);
+  const { approvalId, status, outcome, thread, told, names, tool } = approval;
+  // Over since it was read, so it may have run by now. The next read says so.
+  const { passed, during } = usePassed(approval.expiresAt, status === "approved" ? reload : undefined);
+  const expired = passed && status === "approved";
+  const waiting = status === "approved" && !expired;
+  const next = told ? "Convoy told the agent in its thread." : "Go back to your agent and tell it.";
+  function whatNow() {
+    if (status === "used" && outcome) return outcomes[outcome];
+    if (waiting) return `It can run once until ${new Date(approval.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" })}. ${next}`;
+    if (!expired) return `It won’t run. ${next}`;
+    return during ? "The time to run it is over. Checking what came of it…" : "It expired before it ran, or the same change ran first.";
+  }
+  async function withdraw() {
+    setBusy(true);
+    try {
+      await decide({ approvalId, approve: false, seen: null });
+    } catch (error) {
+      showConvexErrorToast(error, "Could not withdraw the approval");
+    }
+    setBusy(false);
+    reload();
+  }
+  return (
+    <EmptyState
+      variant="panel"
+      icon={status === "declined" || expired ? CircleX : CircleCheck}
+      title={status === "declined" ? "Declined" : status === "used" ? "Approved and used" : expired ? "Approval over" : "Approved"}
+      description={`${names.service}: ${tool.name}. ${visibleName(names.connection)}, ${visibleName(names.project)}. ${whatNow()}`}
+      action={
+        <div className="flex flex-wrap justify-center gap-2">
+          {thread && (
+            <Button size="sm" variant="outline" asChild>
+              <AppLink href={appRoute.projectThreadDetail(thread.organizationSlug, thread.projectAlias, thread.threadId)}>Open the thread</AppLink>
+            </Button>
+          )}
+          {waiting && (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void withdraw()}>
+              Withdraw approval
+            </Button>
+          )}
+        </div>
+      }
+    />
+  );
+}
+
+/** The card's own shape: title, five rows, what is sent, two buttons. */
+function Loading() {
+  return (
+    <div role="status" aria-label="Loading the request" className="rounded-lg border bg-card p-3">
+      <Skeleton className="mb-3 h-5 w-56" />
+      <div className="space-y-2">
+        {["w-3/4", "w-1/2", "w-2/3", "w-1/2", "w-1/3"].map((width, index) => (
+          <Skeleton key={index} className={`h-4 ${width}`} />
+        ))}
+      </div>
+      <Skeleton className="mt-3 h-32 w-full rounded-md" />
+      <div className="mt-3 flex gap-2">
+        <Skeleton className="h-8 w-28" />
+        <Skeleton className="h-8 w-20" />
+      </div>
+    </div>
+  );
+}

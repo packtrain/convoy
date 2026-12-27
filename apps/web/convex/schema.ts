@@ -112,7 +112,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { approvalRepeat, approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -169,6 +169,8 @@ export default defineSchema({
     route: v.optional(connectionRoute),
     // The reads an admin turned on for agents, instead of `agent`, on a gateway-backed connection.
     operations: v.optional(v.array(v.string())),
+    // The tools an admin turned on that can change data. Each run of one needs an approval.
+    writes: v.optional(v.array(v.string())),
     identity: v.optional(namedResource), options: v.optional(v.array(namedResource)),
     // Set when the grant is the whole account and its tools come from the gateway's catalog.
     access: v.optional(serviceAccess),
@@ -210,6 +212,30 @@ export default defineSchema({
   gatewayCatalogs: defineTable({
     gatewayAccountId: v.id("gatewayAccounts"), syncedAt: v.number(), services: v.array(catalogService),
   }).index("by_gatewayAccountId", ["gatewayAccountId"]),
+  // One change an agent asked for, bound to everything it was shown with. Deleted after a day (docs/specs/connectors.md#approvals).
+  connectorApprovals: defineTable({
+    projectId: v.id("projects"), userId: v.id("users"), connectionId: v.id("connectorConnections"),
+    // The thread whose agent asked. Absent for a call from outside one.
+    threadId: v.optional(v.id("cliThreads")),
+    resourceId: v.string(), operation: v.string(), version: v.string(), route: connectionRoute,
+    // The exact input as JSON, and a hash of it with everything it is bound to on the connection.
+    input: v.string(), digest: v.string(),
+    identity: v.optional(namedResource),
+    // As shown: the tool, and names of the connection, its service, the gateway account, the granted resource and the project.
+    tool: approvalTool,
+    names: v.object({ connection: v.string(), service: v.string(), gateway: v.string(), resource: v.string(), project: v.string() }),
+    repeat: v.optional(approvalRepeat),
+    status: approvalStatus, outcome: v.optional(callOutcome),
+    // When it got its status. Absent while it's pending.
+    changedAt: v.optional(v.number()),
+    // Set once the decision reached the thread.
+    told: v.optional(v.literal(true)),
+    // Until when it can be decided, then until when it can run.
+    expiresAt: v.number(),
+  })
+    .index("by_threadId_and_userId_and_status", ["threadId", "userId", "status"])
+    .index("by_connectionId_and_digest_and_status_and_changedAt", ["connectionId", "digest", "status", "changedAt"])
+    .index("by_projectId_and_userId_and_status", ["projectId", "userId", "status"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
     userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),

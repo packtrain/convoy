@@ -21,12 +21,27 @@ export const serviceAccess = v.object({
   scopes: v.array(v.string()),
   /** False when the sign-in could also change data. */
   readOnly: v.boolean(),
+  /** Set when Convoy asked only for reading but the gateway added more, so the sign-in isn't for changing data. */
+  limited: v.optional(v.literal(true)),
 });
 /** What such a connection grants, in place of a team or a project. */
 export const wholeAccount = { id: "account", name: "Whole account" };
 
 /** What a sign-in turned out to reach: the external account, and what in it can be granted. */
 export const serviceWorkspace = v.object({ identity: namedResource, resources: v.array(namedResource) });
+
+/** What one gateway call came to. `uncertain` may have run, so nothing repeats it. */
+export const callOutcome = v.union(v.literal("success"), v.literal("denied"), v.literal("provider"), v.literal("credential"), v.literal("uncertain"));
+
+/** `used`: it was handed to the gateway once, whatever came back (docs/specs/connectors.md#approvals). */
+export const approvalStatus = v.union(v.literal("pending"), v.literal("approved"), v.literal("declined"), v.literal("used"));
+/** The tool as it was shown. `unset` are the inputs the agent left out, with the default that then applies. */
+export const approvalTool = v.object({
+  name: v.string(), description: v.string(), destructive: v.boolean(),
+  unset: v.array(v.object({ name: v.string(), default: v.union(v.string(), v.null()) })),
+});
+/** An earlier request for the same change. A null outcome was declined. */
+export const approvalRepeat = v.object({ at: v.number(), outcome: v.union(callOutcome, v.null()) });
 
 /** Whether gateway calls reach the service or the local fixture. */
 export const gatewayMode = v.union(v.literal("live"), v.literal("fixture"));

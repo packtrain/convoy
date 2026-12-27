@@ -307,6 +307,9 @@ Developer → Connections preview on in that browser. Agents can read everything
 use a separate account with limited access. Add `--gateway ID` when the project may
 use more than one Composio account.
 
+Where a service has a read-only sign-in, the link uses it. Add `--write` for a sign-in that
+can also change data. An existing connection keeps the access it was made with.
+
 ### `convoy connectors tools` and `convoy connectors update-tools`
 
 A connection to a whole account starts with every tool off. A project admin lists the
@@ -317,6 +320,10 @@ printed with that list:
 convoy connectors tools --project PROJECT --connection ID --all
 convoy connectors access --project PROJECT --connection ID --capability agent --operation HACKERNEWS_GET_USER --state on --tools-version VERSION
 ```
+
+`effect` says what a tool does: `read`, `write` or `destructive`. One that changes data
+needs your approval for each run. `locked` counts the ones that this connection's
+read-only sign-in can't use.
 
 Without `--all`, the command searches only the tools that are on. `--operation` prints
 one tool's input as JSON Schema:
@@ -386,6 +393,17 @@ convoy connectors run --project PROJECT --connection ID --resource account --ope
 
 `--input` takes a JSON object. `usage` in the list or `convoy connectors tools` says what an
 operation needs. A long answer is cut at 60,000 characters, and `note` says so.
+
+An operation listed in `writes` changes data and doesn't run at once. The answer has an
+`approval` with an ID and a `url`. Check the change in Convoy and approve it there, on
+the card in the thread or at that URL. The CLI can't approve. Then run it:
+
+```bash
+convoy connectors run --project PROJECT --approval ID
+```
+
+It runs once, with the input you approved, within an hour. Convoy never repeats it. If the
+service didn't confirm the change, the command says so. Check in the service before you ask again.
 
 The reference connector runs only on configured development and test deployments.
 North returns a count of 12 and South returns 7. If several accounts match, ask

@@ -10,11 +10,15 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: t
 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
+let pendingApprovals: unknown[] = [];
 
-vi.mock("convex/react", () => ({
-  useQuery: () => pendingRequests,
-  useMutation: () => respondMock,
-}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
+    useMutation: () => respondMock,
+  };
+});
 
 vi.mock("@/components/ai-elements/message", () => ({
   MessageResponse: ({ children }: { children: React.ReactNode }) => (
@@ -44,6 +48,122 @@ function toolRequest(payload: Record<string, unknown>) {
     payloadJson: JSON.stringify(payload),
   };
 }
+
+// Closest: the tool approvals below, which a run waits for. These come from their own query, and what a person approves is never cut.
+describe("a change an agent asked for", () => {
+  afterEach(() => {
+    cleanup();
+    respondMock.mockReset().mockResolvedValue(null);
+    pendingRequests = pendingApprovals = [];
+  });
+  const approval = (over: object = {}) => ({
+    approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, repeat: null,
+    tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
+    names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
+    input: JSON.stringify({
+      title: "Launch \u202Eplan\u200B", blocks: [{ text: "a" }], body: `start ${"x".repeat(5000)} end`,
+      note: `Weekly sync${"\n".repeat(60)}Also share it`, rows: "a\tb\n  \nc ", family: "👩\u200D💻", kind: "a\uFE0F b\u00A0c\u034F d\u2800\uE000 ⟨U+202E⟩ ❤️", public: false, draft: "false", empty: "", "na\u200Bme": 1, end: "hello\n", gap: `${" ".repeat(49_000)}a`,
+    }),
+    ...over,
+  });
+
+  test("shows the account, the route and every input before it can be approved", async () => {
+    pendingApprovals = [approval({ names: { ...approval().names, connection: "Team  wiki" } })];
+    const started = performance.now();
+    render(<InteractionRequestCards threadId={threadId} />);
+    // A long gap in the text doesn't freeze the thread.
+    expect(performance.now() - started).toBeLessThan(1500);
+    const card = screen.getByRole("group", { name: "Pending request: Notion: Create page" });
+    for (const text of ["Allow this change in Notion?", "NOTION_CREATE_PAGE", "Convoy can’t see whose Notion account this is", "Composio · Production", "ProjectWebsite (acme/WEB)", "Not set: icon"]) expect(card.textContent).toContain(text);
+    const sent = within(card).getByRole("group", { name: "What is sent" }).textContent;
+    // Text that hides or reorders is spelled out, and nothing is cut.
+    expect(sent).toContain("Launch ⟨U+202E⟩plan⟨U+200B⟩");
+    expect(sent).toContain(`start ${"x".repeat(5000)} end`);
+    expect(sent).toContain('"text": "a"');
+    expect(sent).toContain("notify (default, not set by the agent)true");
+    expect(sent).toContain("Weekly sync⟨59 empty lines⟩Also share it");
+    // An emoji keeps its own selector. Anything else that doesn't show, or looks like Convoy's own mark, is spelled out.
+    expect(sent).toContain("a⟨U+FE0F⟩ b⟨U+00A0⟩c⟨U+034F⟩ d⟨U+2800⟩⟨U+E000⟩ ⟨U+27E8⟩U+202E⟩ ❤️");
+    expect(sent).toContain("a⟨U+0009⟩b\n⟨2 spaces⟩\nc⟨1 space⟩");
+    expect(sent).toContain("👩⟨U+200D⟩💻");
+    expect(sent).toContain("endhello\n⟨empty line⟩");
+    // Two names that a browser would draw alike.
+    expect(card.textContent).toContain("Team⟨2 spaces⟩wiki");
+    // Text that reads like a number or a yes/no says that it's text.
+    for (const text of ["publicfalse", "draft (as text)false", "empty (empty)", "na⟨U+200B⟩me1"]) expect(sent).toContain(text);
+    expect(within(card).queryByRole("alert")).toBeNull();
+    // A click meant for the card before this one doesn't count.
+    fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
+    expect(respondMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(card).getByRole<HTMLButtonElement>("button", { name: "Approve once" }).disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, seen: null }));
+  });
+
+  test("a warning that shows up during a click needs a new one", async () => {
+    pendingApprovals = [approval()];
+    const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
+    const button = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
+    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
+    const pressed = button();
+    fireEvent.pointerDown(pressed);
+    fireEvent.mouseDown(pressed);
+    pendingApprovals = [approval({ repeat: { at: 7, outcome: "uncertain" } })];
+    rerender(<InteractionRequestCards threadId={threadId} />);
+    // The pressed button is gone, so however long it was held, letting go doesn't click the new one.
+    expect(pressed.isConnected).toBe(false);
+    expect(button().disabled).toBe(true);
+    fireEvent.mouseUp(button());
+    fireEvent.click(button());
+    expect(respondMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
+    // The same earlier run, but now it's known that it went through.
+    const uncertain = button();
+    pendingApprovals = [approval({ repeat: { at: 7, outcome: "success" } })];
+    rerender(<InteractionRequestCards threadId={threadId} />);
+    expect(uncertain.isConnected).toBe(false);
+    expect(button().disabled).toBe(true);
+    await waitFor(() => expect(button().disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(button());
+    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, seen: { at: 7, outcome: "success" } }));
+  });
+
+  test("marks a destructive one, warns about a repeat and shares the deck with the run's own requests", async () => {
+    for (const outcome of ["credential", "denied"]) {
+      pendingApprovals = [approval({ repeat: { at: 5, outcome } })];
+      const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
+      expect(screen.getByRole("alert").textContent).toContain("refused before it reached the service");
+      unmount();
+    }
+    pendingRequests = [toolRequest({ toolName: "Bash", inputJson: JSON.stringify({ command: "ls" }) })];
+    pendingApprovals = [approval({ signIn: false, repeat: { at: 5, outcome: "uncertain" }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByRole("button", { name: /2 pending requests/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open request: Notion: Empty trash" }));
+    const card = screen.getByRole("group", { name: "Pending request: Notion: Empty trash" });
+    expect(card.textContent).toContain("Can delete or overwrite");
+    expect(card.textContent).toContain("None, Notion needs no sign-in");
+    expect(card.textContent).toContain("Nothing besides the action itself.");
+    // The box scrolls, and says so while there is more.
+    const box = within(card).getByRole("group", { name: "The change" });
+    Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 200 } });
+    fireEvent.scroll(box);
+    expect(card.textContent).toContain("There is more below");
+    box.scrollTop = 700;
+    fireEvent.scroll(box);
+    expect(card.textContent).not.toContain("There is more below");
+    expect(within(card).getByRole("alert").textContent).toContain("doesn’t know if it went through");
+    // A decision that didn't save can be made again.
+    respondMock.mockRejectedValueOnce(new Error("changed"));
+    const decline = within(card).getByRole<HTMLButtonElement>("button", { name: "Decline" });
+    await waitFor(() => expect(decline.disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(decline);
+    await waitFor(() => expect(decline.disabled).toBe(false));
+    fireEvent.click(decline);
+    await waitFor(() => expect(respondMock).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: false, seen: { at: 5, outcome: "uncertain" } }));
+  });
+});
 
 describe("ToolApprovalCard input preview", () => {
   afterEach(() => {

@@ -19,8 +19,8 @@ export class GatewayError extends Error {
 
 /** The upstream authorization one connection uses, and the user it was created for. A service without sign-in has no account. */
 export type GatewayBinding = { accountId?: string; userId: string };
-/** Calls one gateway tool once. An error is the service's own answer. */
-export type GatewayTool = (slug: string, input: Fields) => Promise<{ data: unknown } | { error: unknown }>;
+/** Calls one gateway tool once. An error is the service's own answer. `unclear`: the service timed out or broke, so the call may have worked. */
+export type GatewayTool = (slug: string, input: Fields) => Promise<{ data: unknown } | { error: unknown; unclear?: boolean }>;
 /** The verified external account behind a sign-in, and what in it can be granted. */
 export type Workspace = { identity: Resource; resources: Resource[] };
 

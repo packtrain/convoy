@@ -260,13 +260,16 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/new`),
   projectWorkflowDetail: (organizationSlug: string, projectAlias: string, workflowId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/${workflowId}`),
-  /** `setup` reopens a sign-in after its return: GitHub's, or `service`'s (docs/specs/connectors.md#composio). */
+  /** `setup` reopens a sign-in after its return: GitHub's, or `service`'s (docs/specs/connectors.md#composio). `access` is `write` to start with write access picked. */
   projectConnections: (
     organizationSlug: string,
     projectAlias: string,
-    params: { connection?: string; tab?: string; q?: string; setup?: string; state?: string; service?: string; gateway?: string } = {}
+    params: { connection?: string; tab?: string; q?: string; setup?: string; state?: string; service?: string; gateway?: string; access?: string } = {}
   ) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations`, params),
+  /** One change an agent asked for, for a person to decide on (docs/specs/connectors.md#approvals). */
+  connectorApproval: (organizationSlug: string, projectAlias: string, approvalId: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/approvals/${approvalId}`),
   /** The GitHub page under Integrations; `setupId` reopens an in-progress connection (docs/specs/github-integration.md). */
   projectGithubIntegration: (organizationSlug: string, projectAlias: string, setupId?: string) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations/github`, { setup: setupId }),

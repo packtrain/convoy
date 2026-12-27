@@ -18,7 +18,7 @@ import { getGatewayAccount, rejectGatewayKey } from "./lib/gatewayAccountsRepo";
 import { discardSetup } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
 import { authorize } from "./lib/permissions";
-import { gatewayHealth, reviewedRead } from "./lib/resolution";
+import { canWrite, gatewayHealth, reviewedRead } from "./lib/resolution";
 import { gatewayAccountOption, gatewayKey } from "./lib/validators";
 
 // Sign in to a service through a gateway account, verify it, then connect it (docs/specs/connectors.md#composio).
@@ -54,11 +54,15 @@ async function requireSetup(ctx: QueryCtx, args: { projectId: Id<"projects">; se
   return { setup, project, userId, account: account! };
 }
 
-/** Starts a sign-in, or gets a service that needs none ready to save. `url` is null then. */
+/**
+ * Starts a sign-in, or gets a service that needs none ready to save. `url` is null then.
+ * Without `write` it asks only for reading where the service has that. Convoy never asks for more on its own, also not than the
+ * `shown` that `catalog.describe` returned.
+ */
 export const begin = action({
-  args: { projectId: v.id("projects"), gatewayAccountId: v.id("gatewayAccounts"), service: v.string(), apiKey },
+  args: { projectId: v.id("projects"), gatewayAccountId: v.id("gatewayAccounts"), service: v.string(), write: v.optional(v.boolean()), shown: v.optional(v.object({ readOnly: v.boolean(), scopes: v.union(v.array(v.string()), v.null()) })), apiKey },
   returns: v.object({ setupId, url: v.union(v.string(), v.null()) }),
-  handler: async (ctx, args): Promise<{ setupId: Id<"connectorSetups">; url: string | null }> => {
+  handler: async (ctx, { write = false, shown, ...args }): Promise<{ setupId: Id<"connectorSetups">; url: string | null }> => {
     const state = Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) => byte.toString(16).padStart(2, "0")).join("");
     const setup = await ctx.runMutation(internal.integrations.setups.open, { ...args, stateHash: await sha256(state) });
     const { setupId, key } = setup;
@@ -66,12 +70,15 @@ export const begin = action({
       const { gatewayAccountId: gateway, service } = args;
       const reviewed = gatewayService(service);
       const plan = reviewed
-        ? { name: service[0].toUpperCase() + service.slice(1), signIn: true, version: await client.latest(service), scopes: [...reviewed.scopes], readOnly: true }
-        : await ensure(client.plan(service)).notNull(errors.service);
-      if ("tools" in plan) ensure(plan.tools > 0).isTrue(errors.noTools);
-      const { name, version, readOnly } = plan;
+        ? { name: service[0].toUpperCase() + service.slice(1), signIn: true, version: await client.latest(service), scopes: write ? null : [...reviewed.scopes], readOnly: !write }
+        : await ensure(client.plan(service, write)).notNull(errors.service);
+      const { name, version, readOnly, scopes } = plan;
+      const extra = ("extra" in plan && plan.extra) || [];
+      const within = !shown?.scopes || !!scopes?.concat(extra).every((scope) => shown.scopes!.includes(scope));
+      ensure(write || !shown || (within && (readOnly || !shown.readOnly))).isTrue(errors.signInChanged);
       // Only a read-only sign-in is held to its scopes. Another one can have more than Convoy asked for.
-      const access = { name, version, readOnly, scopes: readOnly ? (plan.scopes ?? []) : [] };
+      const access = { name, version, readOnly, scopes: readOnly ? (scopes ?? []) : [], ...(scopes && !readOnly ? { limited: true as const } : {}) };
+      if ("tools" in plan) ensure(plan.tools + (canWrite(access) ? plan.writes : 0) > 0).isTrue(errors.noTools);
       if (!plan.signIn) {
         const ready = { identity: { id: service, name }, resources: [] };
         await ctx.runMutation(internal.integrations.setups.attach, { setupId, access, workspace: ready });
@@ -179,6 +186,8 @@ export const create = mutation({
     const { identity, resources } = await ensure(setup.workspace).notNull(errors.setup);
     // Granting everything is a choice of its own, so a connection to one team can never become one.
     const access = args.resourceId === wholeAccount.id ? await ensure(setup.access).notNull(errors.setup) : undefined;
+    // Convoy's own reads never need a token that can also change data.
+    if (!access) ensure(setup.access?.readOnly !== false).isTrue(errors.writeWhole);
     const options = access ? [wholeAccount] : resources;
     ensure(options.some((option) => option.id === args.resourceId)).isTrue(errors.resources);
     const operations = [...new Set(args.operations)];

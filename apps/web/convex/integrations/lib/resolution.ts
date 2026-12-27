@@ -78,9 +78,19 @@ export function reviewedRead(provider: string, id: string) {
   return service && operation ? { service, operation } : null;
 }
 
-/** What agents may run through a gateway-backed connection, by ID. A tool from the catalog is checked again when it runs. */
-export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provider" | "operations" | "access">) {
-  return row.access ? (row.operations ?? []) : allowedReads(row).map(({ id }) => id);
+/** What agents may use through a gateway-backed connection, by ID. A tool from the catalog is checked again when it runs. */
+export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provider" | "operations" | "writes" | "access">) {
+  return row.access ? [...(row.operations ?? []), ...(row.writes ?? [])] : allowedReads(row).map(({ id }) => id);
+}
+
+/** Whether each run of the tool needs a person's approval. That follows from how an admin turned it on, never from its marks today. */
+export function needsApproval(row: Pick<Doc<"connectorConnections">, "writes">, operation: string) {
+  return (row.writes ?? []).includes(operation);
+}
+
+/** False for a sign-in that asked only for reading. Its connection never gets a tool that changes data. */
+export function canWrite({ readOnly, scopes, limited }: NonNullable<Doc<"connectorConnections">["access"]>) {
+  return !limited && (!readOnly || scopes.length === 0);
 }
 
 /** Convoy's own reads that are on. One that Convoy adds later stays off until an admin turns it on. */

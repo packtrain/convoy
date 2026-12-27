@@ -751,6 +751,13 @@ export const sendForThreadSubscription = internalMutation({
     queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "threadSubscription", threadId: args.childThreadId }),
 });
 
+/** A person's decision on a change the thread's agent asked for (docs/specs/connectors.md#approvals); null like the watch's. */
+export const sendForConnectorApproval = internalMutation({
+  args: { threadId: v.id("cliThreads"), content: v.string() },
+  returns: v.union(v.id("cliMessages"), v.null()),
+  handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "connectorApproval" }),
+});
+
 /** A scheduled message at its send time (docs/specs/scheduled-thread-messages.md); null like the watch's. */
 export const sendForScheduledMessage = internalMutation({
   args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliScheduledMessageSenderValidator) },

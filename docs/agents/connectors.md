@@ -92,6 +92,24 @@ read-only, and Hacker News, which needs no account.
    --operation TOOL`. Run it with `--resource account`. A field that isn't in the
    schema, or a tool that is off, must fail before anything is called.
 
+### A change that needs approval
+
+Notion's fixture has `NOTION_CREATE_PAGE`, which changes data.
+
+1. Connect Notion and turn the tool on, as above. In the app it is under Tools that change
+   data.
+2. Run it with `convoy connectors run` and the input its schema asks for. The answer has
+   an `approval` with an ID and a link, and nothing ran. In a thread the card shows
+   above the composer. Otherwise open the link.
+3. Before you approve, `convoy connectors run --project PROJECT --approval ID` must return
+   the same request. After you approve, it must run once and then refuse.
+4. Ask for the same change again. The card must warn that it already ran. Decline it.
+
+Typeform's fixture has a read-only sign-in. Its Tools tab must offer **Connect with write
+access**, and that sign-in must make a second connection.
+
+Never test a change against a real account without asking its owner.
+
 ## Add Convoy's own reads for a service
 
 [The catalog](../specs/connectors.md#the-catalog) already offers every service with a

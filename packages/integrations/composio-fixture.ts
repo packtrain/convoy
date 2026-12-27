@@ -35,6 +35,7 @@ const toolkits: Record<string, { name: string; category: string; available?: str
     tools: {
       TYPEFORM_GET_FORM: { hints: ["readOnlyHint"], scope: "forms:read" },
       TYPEFORM_LIST_DRAFTS: { hints: ["readOnlyHint"], scope: "forms:write" },
+      TYPEFORM_CREATE_FORM: { hints: ["createHint"], scope: "forms:write" },
     },
   },
   hackernews: { name: "Hacker News", category: "News & Lifestyle", tools: { HACKERNEWS_GET_USER: { hints: ["readOnlyHint"] } } },
@@ -64,7 +65,7 @@ const toTool = (slug: string) => {
     version: VERSION,
     tags: hints,
     scopes: scope ? [scope] : [],
-    input_parameters: { type: "object", required: ["query"], properties: { query: { type: "string" }, limit: { type: "integer", maximum: 100 } } },
+    input_parameters: { type: "object", required: ["query"], properties: { query: { type: "string" }, limit: { type: "integer", maximum: 100 }, ...(hints.includes("createHint") && { notify: { type: "boolean", default: true } }) } },
   };
 };
 
@@ -92,7 +93,7 @@ export const composioFixture: typeof fetch = async (input, init) => {
   if (path === "/tools") {
     const { tools } = toolkits[url.searchParams.get("toolkit_slug") ?? ""] ?? { tools: {} };
     const wrong = (url.searchParams.get("toolkit_versions") ?? VERSION) !== VERSION;
-    return json({ items: wrong ? [] : Object.keys(tools).map(toTool).filter((tool) => tool!.tags.includes("readOnlyHint")), next_cursor: null });
+    return json({ items: wrong ? [] : Object.keys(tools).map(toTool), next_cursor: null });
   }
   if (path.startsWith("/tools/") && init?.method === "GET") {
     const tool = toTool(path.slice("/tools/".length));

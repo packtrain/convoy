@@ -69,6 +69,23 @@ export async function withComposio<Result>(ctx: ActionCtx, key: GatewayKey, ask:
   }
 }
 
+/** The most characters of a tool's answer an agent gets. */
+const longest = 60_000;
+
+type ToolAnswer = { outcome: "success"; found: { result: string; note: string | null } } | { outcome: "provider"; error: string };
+
+/** What a tool from the catalog answered, for the agent and for the audit. */
+export function toToolResult(answer: Awaited<ReturnType<ComposioClient["run"]>>): ToolAnswer {
+  if ("error" in answer) {
+    const { error } = answer;
+    const said = (typeof error === "string" ? error : JSON.stringify(error ?? null)).slice(0, 500);
+    return { outcome: "provider", error: `The service answered: ${said}` };
+  }
+  const result = JSON.stringify(answer.data ?? null);
+  const note = `Cut to the first ${longest} of ${result.length} characters. Ask for less, for example with a smaller page or a narrower search.`;
+  return { outcome: "success", found: result.length > longest ? { result: result.slice(0, longest), note } : { result, note: null } };
+}
+
 /** What is wrong with the input, for the agent to correct. Null when the tool's own schema accepts it. */
 export function inputProblem({ input: schema }: Pick<CatalogTool, "input">, input: Record<string, unknown>): string | null {
   const { properties, additionalProperties } = schema;

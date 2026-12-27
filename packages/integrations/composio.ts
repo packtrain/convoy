@@ -4,7 +4,7 @@ import {
   strings,
   toCatalogService,
   toCatalogTool,
-  toolRefusal,
+  worst,
   type CatalogService,
   type CatalogTool,
   type SignInPlan,
@@ -83,6 +83,12 @@ async function readText(response: Response, max: number): Promise<string> {
 }
 
 /** For something Composio may not have. */
+/** Composio passes a service's own HTTP status on in some answers. */
+function brokeOff(data: unknown): boolean {
+  const status = typeof data === "object" && data !== null && "status_code" in data ? Number(data.status_code) : 0;
+  return status === 408 || status >= 500;
+}
+
 function orNull(error: unknown) {
   if (error instanceof GatewayError && error.reason === "gone") return null;
   throw error;
@@ -93,7 +99,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     method: "GET" | "POST" | "DELETE",
     path: string,
     body?: unknown,
-    { missing = "rejected", max = MAX_ANSWER }: { missing?: GatewayFailure; max?: number } = {}
+    { missing = "rejected", odd = "rejected", max = MAX_ANSWER }: { missing?: GatewayFailure; odd?: GatewayFailure; max?: number } = {}
   ): Promise<Fields> {
     let response: Response;
     let answer: unknown;
@@ -110,7 +116,10 @@ export function composio(key: string, request: typeof fetch = fetch) {
       if (error instanceof GatewayError) throw error;
       throw new GatewayError("uncertain", "The gateway did not answer");
     }
-    if (response.ok) return fields(answer);
+    if (response.ok) {
+      if (typeof answer !== "object" || answer === null || Array.isArray(answer)) throw new GatewayError(odd, "Unexpected gateway response");
+      return fields(answer);
+    }
     if (response.status === 404) throw new GatewayError(missing, "The gateway doesn't have this");
     if (response.status === 401) throw new GatewayError("credential", "The gateway rejected the API key");
     if (response.status === 408 || response.status >= 500)
@@ -147,8 +156,10 @@ export function composio(key: string, request: typeof fetch = fetch) {
         version,
         arguments: input,
       };
-      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max: MAX_RESULT });
-      return result.successful === true ? { data: result.data } : { error: result.error };
+      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max: MAX_RESULT, odd: "uncertain" });
+      if (result.successful === true) return { data: result.data };
+      if (result.successful === false) return { error: result.error, unclear: brokeOff(result.data) };
+      throw new GatewayError("uncertain", "The gateway didn't say if the tool ran");
     };
   }
 
@@ -164,9 +175,10 @@ export function composio(key: string, request: typeof fetch = fetch) {
     return rows;
   }
 
-  async function readTools(toolkit: string, version?: string): Promise<CatalogTool[]> {
+  /** All of them: one that lost its read-only mark has to be told from one that is gone. */
+  async function listTools(toolkit: string, version?: string): Promise<CatalogTool[]> {
     const pinned: Record<string, string> = version ? { toolkit_versions: version } : {};
-    const tools = await pages("/tools", { toolkit_slug: toolkit, tags: "readOnlyHint", limit: "200", ...pinned }, toCatalogTool);
+    const tools = await pages("/tools", { toolkit_slug: toolkit, limit: "200", ...pinned }, toCatalogTool);
     if (version !== undefined && tools.some((tool) => tool.version !== version)) throw invalid();
     return tools;
   }
@@ -208,11 +220,15 @@ export function composio(key: string, request: typeof fetch = fetch) {
       return (await pages("/toolkits", { limit: "500" }, toCatalogService)).filter((service) => service !== null);
     },
 
-    /** What a sign-in to the service would ask for, and how many tools it offers. Null for a service outside the catalog. */
-    async plan(toolkit: string): Promise<(SignInPlan & Pick<CatalogService, "name" | "signIn"> & { tools: number }) | null> {
+    /**
+     * What a sign-in to the service would ask for, and how many tools it could use: ones that only read, and `writes`. `allTools`
+     * are the ones that only read with the widest sign-in.
+     * With `write` it leaves the scopes to Composio, which is the only sign-in that can change data. Null for a service outside the catalog.
+     */
+    async plan(toolkit: string, write = false): Promise<(SignInPlan & Pick<CatalogService, "name" | "signIn"> & { tools: number; allTools: number; writes: number }) | null> {
       const [detail, tools] = await Promise.all([
         call("GET", `/toolkits/${encodeURIComponent(toolkit)}`, undefined, { missing: "gone" }).catch(orNull),
-        readTools(toolkit),
+        listTools(toolkit),
       ]);
       if (!detail) return null;
       const open = list(detail.auth_config_details ?? []).some((method) => method.mode === "NO_AUTH");
@@ -220,7 +236,10 @@ export function composio(key: string, request: typeof fetch = fetch) {
       // Composio ignores case. Convoy stores the name it was asked for.
       if (service?.slug !== toolkit) return null;
       const plan = planSignIn(detail, tools, service.signIn);
-      return { ...plan, name: service.name, signIn: service.signIn, tools: offeredTools(tools, plan.scopes ?? []).length };
+      if (write && plan.scopes) Object.assign(plan, { scopes: null, extra: [], readOnly: false });
+      const reads = (scopes: readonly string[]) => offeredTools(tools, scopes).filter(({ effect }) => effect === "read").length;
+      const writes = offeredTools(tools, []).filter(({ effect }) => effect !== "read").length;
+      return { ...plan, name: service.name, signIn: service.signIn, tools: reads(plan.scopes ?? []), allTools: reads([]), writes };
     },
 
     /** The newest version of a service's tools. */
@@ -228,34 +247,42 @@ export function composio(key: string, request: typeof fetch = fetch) {
 
     /** The tools one version offers, or the newest. */
     async offered(toolkit: string, version: string | undefined, scopes: readonly string[]): Promise<CatalogTool[]> {
-      return offeredTools(await readTools(toolkit, version), scopes);
+      return offeredTools(await listTools(toolkit, version), scopes);
     },
 
     /**
-     * The tools an admin can turn on at `version`: offered there, and still a free read in the newest version, as `runnable` asks.
-     * `refusal` says why another one can't run, or null when it only isn't offered anymore.
+     * The tools an admin can turn on at `version`: offered there, and still there and free in the newest version, as `runnable` asks.
+     * Each one's effect is the worse of the two. `changing` are those that change data, also ones this sign-in's scopes don't cover.
+     * `refusal` says why a tool can't run at all.
      */
     async usable(toolkit: string, version: string, scopes: readonly string[]) {
-      const [newest, pinned] = await Promise.all([latest(toolkit), readTools(toolkit, version)]);
-      const lists = [pinned, ...(newest === version ? [] : [await readTools(toolkit, newest)])].map((tools) => new Map(tools.map((tool) => [tool.slug, tool])));
-      // Composio lists only the tools with the mark, so a missing one lost it or is gone.
-      const refusal = (slug: string) =>
-        lists.map((tools) => tools.get(slug)).reduce<ReturnType<typeof toolRefusal>>((found, tool) => found ?? (tool ? toolRefusal(tool) : "unmarked"), null);
-      return { latest: newest, tools: offeredTools(pinned, scopes).filter(({ slug }) => !refusal(slug)), refusal };
+      const [newest, pinned] = await Promise.all([latest(toolkit), listTools(toolkit, version)]);
+      const [old, now] = [pinned, newest === version ? pinned : await listTools(toolkit, newest)].map((tools) => new Map(tools.map((tool) => [tool.slug, tool])));
+      const refusal = (slug: string) => {
+        const both = [old.get(slug), now.get(slug)];
+        if (both.includes(undefined)) return "gone" as const;
+        return both.some((tool) => tool!.paid) ? ("paid" as const) : null;
+      };
+      const effect = (slug: string) => worst(old.get(slug)?.effect ?? "read", now.get(slug)?.effect ?? "read");
+      const free = (granted: readonly string[]) =>
+        offeredTools(pinned, granted).filter(({ slug }) => !refusal(slug)).map((tool) => ({ ...tool, effect: effect(tool.slug) }));
+      const changing = new Set(free([]).filter((tool) => tool.effect !== "read").map(({ slug }) => slug));
+      return { latest: newest, tools: free(scopes), changing, refusal, effect };
     },
 
-    /** One tool as the pinned version describes it. */
-    describe: oneTool,
-
-    /** The tool, if it may run now. A published version doesn't change, so the newest one has to have the tool and its mark too. */
-    async runnable(slug: string, version: string): Promise<CatalogTool> {
+    /**
+     * The tool, if it may run now, with what it does at most. A published version doesn't change, so the newest one has to have it too.
+     * Only with `write` may it be one that isn't marked read-only.
+     */
+    async runnable(slug: string, version: string, { write = false } = {}): Promise<CatalogTool> {
       const [pinned, newest] = await Promise.all([oneTool(slug, version), oneTool(slug)]).catch((error: unknown) => {
         // Nothing ran yet, whatever happened to the question.
         throw error instanceof GatewayError && error.reason === "uncertain" ? new GatewayError("unchecked", error.message) : error;
       });
-      const refusal = toolRefusal(pinned) ?? toolRefusal(newest);
-      if (refusal) throw new GatewayError(refusal, "The tool may not run");
-      return pinned;
+      const effect = worst(pinned.effect, newest.effect);
+      if (effect !== "read" && !write) throw new GatewayError("unmarked", "The tool may not run");
+      if (pinned.paid || newest.paid) throw new GatewayError("paid", "The tool may not run");
+      return { ...pinned, effect };
     },
 
     /** Runs a tool that `runnable` returned, once. `error` is the service's own text. */

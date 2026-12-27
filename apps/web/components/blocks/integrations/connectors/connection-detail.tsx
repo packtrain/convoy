@@ -22,7 +22,8 @@ type Props = {
   accounts: Entry[];
   back: RouteTarget;
   choose: (account: Entry) => void;
-  add?: () => void;
+  /** Opens the panel for another account, or for the same one with write access. */
+  add?: (write?: boolean) => void;
   disconnected: () => void;
   tab: string | null;
   changeTab: (tab: string) => void;
@@ -56,7 +57,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         account={account}
         accounts={accounts}
         choose={choose}
-        add={add}
+        add={add && (() => add())}
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -98,7 +99,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
           {reviewed ? (
             <GatewayReads projectId={projectId} service={reviewed} account={account} />
           ) : (
-            <CatalogTools projectId={projectId} account={account} />
+            <CatalogTools projectId={projectId} account={account} widen={add && (() => add(true))} />
           )}
         </TabsContent>
         {account.route && (
@@ -138,9 +139,9 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
           title={`Disconnect ${account.name}?`}
           text={[
             account.access && !signsIn(account.access)
-              ? "Convoy stops reading through this connection."
-              : `Convoy stops reading through this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself. ${provider.name} may keep Composio’s access until it expires, so also remove it there if it should end now.`,
-            "Saved reads will stop working. Other connections won’t change.",
+              ? "Convoy stops using this connection."
+              : `Convoy stops using this connection and asks Composio to revoke the sign-in. If Composio can’t be reached, or the gateway account is expired, blocked or disconnected, remove the sign-in in Composio yourself. ${provider.name} may keep Composio’s access until it expires, so also remove it there if it should end now.`,
+            "Saved reads and changes waiting for approval will stop working. Other connections won’t change.",
           ].join(" ")}
           dialogContentClassName="[overflow-wrap:anywhere]"
           busy={busy}

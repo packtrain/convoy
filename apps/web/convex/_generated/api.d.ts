@@ -209,6 +209,7 @@ import type * as events_core from "../events/core.js";
 import type * as events_lib_constants from "../events/lib/constants.js";
 import type * as events_lib_eventsRepo from "../events/lib/eventsRepo.js";
 import type * as http from "../http.js";
+import type * as integrations_approvals from "../integrations/approvals.js";
 import type * as integrations_catalog from "../integrations/catalog.js";
 import type * as integrations_connectors from "../integrations/connectors.js";
 import type * as integrations_errors from "../integrations/errors.js";
@@ -258,6 +259,7 @@ import type * as integrations_github_states from "../integrations/github/states.
 import type * as integrations_github_sync from "../integrations/github/sync.js";
 import type * as integrations_github_trackedIssues from "../integrations/github/trackedIssues.js";
 import type * as integrations_lib_composio from "../integrations/lib/composio.js";
+import type * as integrations_lib_connectorApprovalsRepo from "../integrations/lib/connectorApprovalsRepo.js";
 import type * as integrations_lib_connectorConnectionsRepo from "../integrations/lib/connectorConnectionsRepo.js";
 import type * as integrations_lib_connectorSetupsRepo from "../integrations/lib/connectorSetupsRepo.js";
 import type * as integrations_lib_credentials from "../integrations/lib/credentials.js";
@@ -697,6 +699,7 @@ declare const fullApi: ApiFromModules<{
   "events/lib/constants": typeof events_lib_constants;
   "events/lib/eventsRepo": typeof events_lib_eventsRepo;
   http: typeof http;
+  "integrations/approvals": typeof integrations_approvals;
   "integrations/catalog": typeof integrations_catalog;
   "integrations/connectors": typeof integrations_connectors;
   "integrations/errors": typeof integrations_errors;
@@ -746,6 +749,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/sync": typeof integrations_github_sync;
   "integrations/github/trackedIssues": typeof integrations_github_trackedIssues;
   "integrations/lib/composio": typeof integrations_lib_composio;
+  "integrations/lib/connectorApprovalsRepo": typeof integrations_lib_connectorApprovalsRepo;
   "integrations/lib/connectorConnectionsRepo": typeof integrations_lib_connectorConnectionsRepo;
   "integrations/lib/connectorSetupsRepo": typeof integrations_lib_connectorSetupsRepo;
   "integrations/lib/credentials": typeof integrations_lib_credentials;

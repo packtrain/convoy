@@ -63,15 +63,16 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
   );
   const project = projectName ?? projectAlias;
   const close = () => setAdding(false);
-  const panel = (service: string, gateway?: string) =>
+  const panel = (service: string, gateway?: string, write = false) =>
     appRoute.projectConnections(organizationSlug, projectAlias, {
       connection: id ?? undefined,
       tab: tab ?? undefined,
       q: query,
       service,
       gateway,
+      access: write ? "write" : undefined,
     });
-  const add = current && gateways ? () => navigation.push(panel(current.provider)) : undefined;
+  const add = current && gateways ? (write?: boolean) => navigation.push(panel(current.provider, undefined, write)) : undefined;
   const services = availableServices({
     count: (provider) => managed.filter((item) => item.provider === provider).length,
     catalog: catalog.services,
@@ -219,8 +220,9 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
           gateways={gateways}
           connections={managed}
           initial={params.get("gateway")}
+          initialWrite={params.get("access") === "write"}
           returned={{ setupId: params.get("setup"), state: params.get("state") }}
-          remember={(gateway) => navigation.replace(panel(connecting.id, gateway))}
+          remember={(gateway, write) => navigation.replace(panel(connecting.id, gateway, write))}
           close={leave}
           created={(connection) => navigation.replace(detail(connection))}
         />

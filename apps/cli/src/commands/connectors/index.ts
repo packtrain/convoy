@@ -37,22 +37,27 @@ function parseInput(value: string): string {
   return value;
 }
 
-const run = command("run", "Run a connector read and print JSON")
-  .requiredOption("--connection <id>", "Connection ID from connectors list")
-  .requiredOption("--resource <id>", "Granted resource ID")
-  .requiredOption("--operation <name>", "Read operation from connectors list")
+const run = command("run", "Run a connector operation and print JSON. One that changes data only asks: the user approves it in Convoy, then --approval runs it once")
+  .option("--connection <id>", "Connection ID from connectors list")
+  .option("--resource <id>", "Granted resource ID")
+  .option("--operation <name>", "Operation from connectors list or connectors tools")
   .option("--input <json>", "What the operation needs, as a JSON object; connectors list or connectors tools says", parseInput)
+  .addOption(new Option("--approval <id>", "Run one approved change, exactly as it was approved. Only a person can approve, in Convoy").conflicts(["connection", "resource", "operation", "input"]))
   .action(async (options, cmd: Command) => {
+    const missing = options.approval ? [] : ["connection", "resource", "operation"].filter((name) => !options[name]);
+    if (missing.length > 0) cmd.error(`error: missing ${missing.map((name) => `--${name}`).join(", ")}`);
     await runOneShotCommand(cmd, async ({ client, config }) => {
       const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
-      const result = await client.action(api.integrations.connectors.execute, {
-        projectId,
-        connectionId: options.connection,
-        resourceId: options.resource,
-        operation: options.operation,
-        input: options.input,
-        ...threadAttributionArgs(),
-      });
+      const result = options.approval
+        ? await client.action(api.integrations.approvals.run, { projectId, approvalId: options.approval, ...threadAttributionArgs() })
+        : await client.action(api.integrations.connectors.execute, {
+            projectId,
+            connectionId: options.connection,
+            resourceId: options.resource,
+            operation: options.operation,
+            input: options.input,
+            ...threadAttributionArgs(),
+          });
       if ("error" in result) throw new Error(result.error);
       if (!("result" in result)) return console.log(JSON.stringify(result, null, 2));
       // A tool's answer is JSON text, whole unless there is a note. Not indented: that could make it several times longer than its limit.
@@ -75,9 +80,9 @@ const tools = command("tools", "Search a connection's tools that are on, or read
         return;
       }
       const account = await connection(client, target);
-      const { tools: offered, ...versions }: { tools: Tool[]; version: string; latest: string } = await client.action(api.integrations.tools.list, target);
+      const { tools: offered, ...versions }: { tools: Tool[]; version: string; latest: string; locked: number } = await client.action(api.integrations.tools.list, target);
       const matching = offered.filter((tool) => matches(options.query, tool.operation, tool.name, tool.description));
-      console.log(JSON.stringify({ ...versions, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation) })) }, null, 2));
+      console.log(JSON.stringify({ ...versions, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation), needsApproval: tool.effect !== "read" || account.writes.includes(tool.operation) })) }, null, 2));
     });
   });
 
@@ -87,8 +92,8 @@ function matches(query: string | undefined, ...fields: string[]) {
 }
 
 type Client = Parameters<typeof resolveProjectFromCommand>[0];
-type Account = { connectionId: string; operations: string[]; access: object | null };
-type Tool = { operation: string; name: string; description: string };
+type Account = { connectionId: string; operations: string[]; writes: string[]; access: object | null };
+type Tool = { operation: string; name: string; description: string; effect: "read" | "write" | "destructive" };
 type Service = { slug: string; name: string; category: string; keywords: string; description: string; signIn: boolean };
 type Gateway = { gatewayAccountId: string; name: string };
 
@@ -114,6 +119,7 @@ const services = command("services", "Search the services this project can conne
 const connect = command("connect", "Connect a service as a whole account, with every tool off (admin only)")
   .requiredOption("--service <name>", "Service from connectors services")
   .option("--gateway <id>", "Gateway account ID, needed when the project may use several")
+  .option("--write", "Sign in with access that can also change data. Without it the sign-in only reads where the service has that. Use it only when the user asked for it")
   .option("--name <name>", "Connection name, for a service that needs no sign-in. Default: the service's name")
   .action(async (options, cmd: Command) => {
     await runOneShotCommand(cmd, async ({ client, config }) => {
@@ -126,8 +132,8 @@ const connect = command("connect", "Connect a service as a whole account, with e
         throw new Error(choices ? `Choose a gateway account with --gateway: ${choices}` : "No gateway account is on for this project");
       }
       const target = { projectId, gatewayAccountId: gateway.gatewayAccountId, service: options.service };
-      const { name, readOnly } = await client.action(api.integrations.catalog.describe, target);
-      const { setupId, url } = await client.action(api.integrations.setups.begin, target);
+      const { name, readOnly, limited, scopes } = await client.action(api.integrations.catalog.describe, target);
+      const { setupId, url } = await client.action(api.integrations.setups.begin, { ...target, ...(options.write ? { write: true } : { shown: { readOnly, scopes } }) });
       if (url === null) {
         const connectionId = await client.mutation(api.integrations.setups.create, { projectId, setupId, name: options.name ?? name, resourceId: "account", operations: [] });
         console.log(JSON.stringify({ connectionId, resourceId: "account", next: "List its tools with connectors tools --all, then turn them on by name with connectors access" }, null, 2));
@@ -135,8 +141,13 @@ const connect = command("connect", "Connect a service as a whole account, with e
       }
       const warnings = [
         `Agents can read everything this ${name} account can. If possible, sign in with a separate account that has access only to what agents need.`,
-        ...(readOnly ? [] : [`${name} has no read-only sign-in that covers most of its tools, so this one can also change data. Convoy runs only tools marked read-only.`]),
       ];
+      if (!options.write && limited && !readOnly) {
+        warnings.push(`Convoy asks for read access, and ${name} can add more to every sign-in. This connection still only reads. Use --write for one that can also change data.`);
+      } else if (options.write || !readOnly) {
+        const what = limited ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`;
+        warnings.push(`${what} can also change data. Tools that do start off, and each change needs the user's approval in Convoy.`);
+      }
       console.log(JSON.stringify({ url, warnings, next: "Open the URL in the browser where this project's admin is signed in to Convoy, and finish there within 30 minutes. For now this works only on a development deployment, with the Connections preview on in that browser (User settings, Developer)" }, null, 2));
     });
   });
@@ -165,7 +176,7 @@ const permissions = command("permissions", "List project accounts and permission
 const access = command("access", "Change one account permission (admin only)")
   .requiredOption("--connection <id>", "Connection ID from connectors permissions")
   .addOption(new Option("--capability <name>").choices(["native", "agent"]).makeOptionMandatory())
-  .option("--operation <name...>", "One or more reads or tools of a connection that has several. Needed to turn them on; without it, off means all of them")
+  .option("--operation <name...>", "One or more reads or tools of a connection that has several. Turn on one that changes data only when the user named it. Needed to turn them on; without it, off means all of them")
   .addOption(new Option("--state <state>").choices(["on", "off"]).makeOptionMandatory())
   .option("--tools-version <version>", "Needed to turn on a whole-account connection's tools: the `version` that connectors tools --all printed with them")
   .action(async (options, cmd: Command) => {
@@ -178,7 +189,7 @@ const access = command("access", "Change one account permission (admin only)")
         operations: options.operation,
         enabled: options.state === "on",
       };
-      // Turning on a catalog tool first checks with the gateway that it is still read-only.
+      // Turning on a catalog tool first checks with the gateway what it does. One that changes data then needs approval for each run.
       const checked = change.capability === "agent" && change.enabled && change.operations && (await connection(client, change)).access;
       if (checked) {
         if (!options.toolsVersion) throw new Error("Pass --tools-version, the version that connectors tools --all printed with these tools");
@@ -199,7 +210,7 @@ const refresh = command("refresh", "Read the teams or projects a connection can 
     });
   });
 
-// Not a `command()`: its guidance is for running reads.
+// Not a `command()`: its guidance is for running operations.
 const overview = addGlobalOptions(
   new Command("overview")
     .description("List every project's connections and whether they work, without access to them (organization admins only)")

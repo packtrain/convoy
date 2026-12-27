@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createTestContext } from "../../convex-testing";
 import { composioFixture } from "@convoy/integrations";
 import { api } from "../_generated/api";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { errors } from "./errors";
 
-const { catalog, connectors, gateways, setups, tools } = api.integrations;
+const { approvals, catalog, connectors, gateways, setups, tools } = api.integrations;
 const first = btoa("a".repeat(32));
 const second = btoa("b".repeat(32));
 
@@ -781,9 +781,9 @@ test("the catalog is read from the gateway once a day, for each account and only
 test("any service connects as a whole account, says what its sign-in can do and starts with every tool off", async () => {
   const { asUser, projectId, gatewayAccountId, signIn, connect, whole, t } = await catalogFixture();
   const describe = (service: string) => asUser.action(catalog.describe, { projectId, gatewayAccountId, service });
-  expect(await describe("typeform")).toEqual({ name: "Typeform", signIn: true, readOnly: true, tools: 1 });
-  expect(await describe("notion")).toEqual({ name: "Notion", signIn: true, readOnly: false, tools: 2 });
-  expect(await describe("hackernews")).toEqual({ name: "Hacker News", signIn: false, readOnly: true, tools: 1 });
+  expect(await describe("typeform")).toEqual({ name: "Typeform", signIn: true, readOnly: true, tools: 1, allTools: 2, writes: 1, limited: true, scopes: ["forms:read", "offline"] });
+  expect(await describe("notion")).toEqual({ name: "Notion", signIn: true, readOnly: false, tools: 2, allTools: 2, writes: 2, limited: false, scopes: null });
+  expect(await describe("hackernews")).toEqual({ name: "Hacker News", signIn: false, readOnly: true, tools: 1, allTools: 1, writes: 0, limited: false, scopes: null });
   for (const service of ["github", "nowhere", "../auth_configs"]) await expect(describe(service)).rejects.toThrow(errors.service);
   await expect(asUser.action(setups.begin, { projectId, gatewayAccountId, service: "github" })).rejects.toThrow(errors.service);
   altered((path, answer) => path.startsWith("/tools?") && { ...answer, items: [] });
@@ -794,7 +794,7 @@ test("any service connects as a whole account, says what its sign-in can do and 
   await expect(asUser.action(setups.begin, { projectId, gatewayAccountId, service: "NOTION" })).rejects.toThrow(errors.service);
   // Convoy's own scopes for Linear are read-only, whatever its catalog entry would ask for.
   altered((path, answer) => path === "/toolkits/linear" && { ...answer, composio_managed_auth: [{ scopes: { available: ["write"] } }] });
-  expect(await describe("linear")).toMatchObject({ readOnly: true });
+  expect(await describe("linear")).toMatchObject({ readOnly: true, limited: true });
 
   // A read-only sign-in that came back wider is refused.
   vi.stubGlobal("fetch", composioFixture);
@@ -832,15 +832,113 @@ test("any service connects as a whole account, says what its sign-in can do and 
   expect(request.mock.calls.map(([url]) => String(url))).toEqual([expect.stringContaining("/ca_acme_typeform_")]);
 });
 
+// Closest: the test above, whose sign-ins ask only for reading.
+test("changing data takes a sign-in that asked for it, and Convoy never asks for more by itself", async () => {
+  const { asUser, projectId, gatewayAccountId, whole, t } = await catalogFixture();
+  /** What Composio was asked for: an auth config with its scopes, or without any. */
+  async function begin(service: string, write?: boolean) {
+    const request = vi.fn(composioFixture);
+    vi.stubGlobal("fetch", request);
+    const { setupId, url } = await asUser.action(setups.begin, { projectId, gatewayAccountId, service, write });
+    const config = request.mock.calls.map(([url]) => String(url)).find((url) => url.includes("/auth_configs?"));
+    const save = { projectId, setupId, name: `${service} ${write}`, resourceId: "account", operations: [] };
+    await asUser.action(setups.complete, { projectId, setupId, service, state: new URL(url!).searchParams.get("state")! });
+    return { asked: new URL(config!).searchParams.get("search"), save };
+  }
+  const forms = await whole("typeform", ["TYPEFORM_GET_FORM"]);
+  const target = { projectId, connectionId: forms.connectionId };
+  expect(await asUser.action(tools.list, target)).toMatchObject({ locked: 1, tools: [{ operation: "TYPEFORM_GET_FORM" }] });
+  const allow = { ...target, version, operations: ["TYPEFORM_CREATE_FORM"] };
+  await expect(asUser.action(tools.allow, allow)).rejects.toThrow(`${errors.moreAccess} TYPEFORM_CREATE_FORM`);
+
+  expect((await begin("typeform")).asked).toBe("Convoy read-only");
+  const wide = await begin("typeform", true);
+  expect(wide.asked).toBe("Convoy");
+  const connectionId = await asUser.mutation(setups.create, wide.save);
+  expect(await asUser.action(tools.list, { projectId, connectionId })).toMatchObject({ locked: 0 });
+  await asUser.action(tools.allow, { ...allow, connectionId });
+  expect(await t.run((ctx) => ctx.db.get("connectorConnections", connectionId))).toMatchObject({ operations: [], writes: ["TYPEFORM_CREATE_FORM"] });
+
+  // A team's reads are Convoy's own, so a token for them never gets to change anything.
+  const linear = await begin("linear", true);
+  expect(linear.asked).toBe("Convoy");
+  await expect(asUser.mutation(setups.create, { ...linear.save, resourceId: "team_eng" })).rejects.toThrow(errors.writeWhole);
+  await asUser.mutation(setups.create, linear.save);
+  // A service that adds more than Convoy asked for wasn't asked for write access.
+  altered((path, answer) => path === "/toolkits/typeform" && { ...answer, auth_config_details: [{ fields: { creation: { optional: [{ name: "optional_scopes", default: "automation" }] } } }] });
+  const start = { projectId, gatewayAccountId, service: "typeform" };
+  const started = await asUser.action(setups.begin, { ...start, shown: { readOnly: false, scopes: ["forms:read", "offline", "automation"] } });
+  expect(await t.run((ctx) => ctx.db.get("connectorSetups", started.setupId))).toMatchObject({ access: { readOnly: false, limited: true } });
+  // The panel said that it only reads, and Composio changed that before the click.
+  await expect(asUser.action(setups.begin, { ...start, shown: { readOnly: true, scopes: ["forms:read", "offline"] } })).rejects.toThrow(errors.signInChanged);
+  altered((path, answer) => path === "/toolkits/typeform" && { ...answer, composio_managed_auth: [] });
+  await expect(asUser.action(setups.begin, { ...start, shown: { readOnly: false, scopes: ["forms:read", "offline"] } })).rejects.toThrow(errors.signInChanged);
+  // Composio adds a scope to every sign-in that the panel didn't name. It only reads, but it is more.
+  altered((path, answer) => path === "/toolkits/typeform" && { ...answer, auth_config_details: [{ fields: { creation: { optional: [{ name: "optional_scopes", default: "responses:read" }] } } }] });
+  await expect(asUser.action(setups.begin, { ...start, shown: { readOnly: true, scopes: ["forms:read", "offline"] } })).rejects.toThrow(errors.signInChanged);
+  expect((await asUser.action(catalog.describe, start)).scopes).toEqual(["forms:read", "offline", "responses:read"]);
+  // It still only reads, but more than the panel said.
+  vi.stubGlobal("fetch", composioFixture);
+  await expect(asUser.action(setups.begin, { ...start, shown: { readOnly: true, scopes: ["offline"] } })).rejects.toThrow(errors.signInChanged);
+  expect(await asUser.action(setups.begin, { ...start, shown: { readOnly: true, scopes: ["forms:read", "offline"] } })).toHaveProperty("url");
+});
+
+// Closest: "a connection's tools stay at their version until an admin accepts the changes". Here a tool changes sides.
+test("a read that changes data now stays off until an admin turns it on again as a change", async () => {
+  const { asUser, projectId, whole, t } = await catalogFixture();
+  const notion = await whole("notion", ["NOTION_SEARCH_PAGES", "NOTION_CREATE_PAGE"]);
+  const target = { projectId, connectionId: notion.connectionId };
+  const stored = async () => {
+    const row = await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId));
+    return [row?.operations, row?.writes];
+  };
+  expect(await stored()).toEqual([["NOTION_SEARCH_PAGES"], ["NOTION_CREATE_PAGE"]]);
+  const next = "20261220_00";
+  altered((path, answer) => {
+    if (path === "/toolkits/notion") return { ...answer, meta: { version: next } };
+    const row = (slug: string, tag: string) => ({ slug, version: next, tags: [tag], description: `Fixture tool ${slug}.`, input_parameters: {} });
+    if (path === "/tools/NOTION_SEARCH_PAGES") return row("NOTION_SEARCH_PAGES", "updateHint");
+    if (path === "/tools/NOTION_CREATE_PAGE") return row("NOTION_CREATE_PAGE", "destructiveHint");
+    return path.startsWith("/tools?") && path.includes(next) && { items: [row("NOTION_SEARCH_PAGES", "updateHint"), row("NOTION_CREATE_PAGE", "destructiveHint")] };
+  });
+  // The page lists it with the changes. Agents can neither run it nor find it.
+  expect((await asUser.action(tools.list, target)).tools).toMatchObject([{ operation: "NOTION_SEARCH_PAGES", effect: "write", problem: "unmarked" }, { operation: "NOTION_CREATE_PAGE", effect: "destructive", problem: null }]);
+  expect(await asUser.action(connectors.execute, { ...notion, ...pages })).toEqual({ error: errors.unmarked });
+  expect(await asUser.action(tools.find, target)).toMatchObject({ total: 1, tools: [{ operation: "NOTION_CREATE_PAGE", effect: "destructive" }] });
+  await expect(asUser.action(tools.find, { ...target, operation: "NOTION_SEARCH_PAGES" })).rejects.toThrow(errors.unmarked);
+  expect(await asUser.action(tools.find, { ...target, operation: "NOTION_CREATE_PAGE" })).toMatchObject({ tools: [{ effect: "destructive" }] });
+  // An update shows what became destructive, and drops the read.
+  const update = await asUser.action(tools.update, target);
+  expect(update).toMatchObject({ changed: [{ operation: "NOTION_CREATE_PAGE", effect: "destructive" }], removed: [{ operation: "NOTION_SEARCH_PAGES", problem: "unmarked" }] });
+  // The page still showed it among the reads.
+  const search = { ...target, version, operations: ["NOTION_SEARCH_PAGES"] };
+  await expect(asUser.action(tools.allow, { ...search, changes: false })).rejects.toThrow(errors.reviewAgain);
+  await asUser.action(tools.allow, { ...search, changes: true });
+  expect(await stored()).toEqual([[], ["NOTION_CREATE_PAGE", "NOTION_SEARCH_PAGES"]]);
+  expect(await asUser.action(connectors.execute, { ...notion, ...pages })).toHaveProperty("approval");
+  // Its mark comes back: it still needs an approval, because that is how it was turned on.
+  vi.stubGlobal("fetch", composioFixture);
+  await asUser.action(tools.allow, { ...target, version, operations: ["NOTION_SEARCH_PAGES"] });
+  expect(await stored()).toEqual([[], ["NOTION_CREATE_PAGE", "NOTION_SEARCH_PAGES"]]);
+  expect(await asUser.action(tools.find, { ...target, operation: "NOTION_SEARCH_PAGES" })).toMatchObject({ tools: [{ effect: "write" }] });
+  await asUser.mutation(connectors.setAccess, { ...target, capability: "agent", enabled: false });
+  expect(await stored()).toEqual([[], []]);
+});
+
 // Closest: "agents run only the reads an admin turned on", for reads whose list and input are fixed in code.
 test("agents find and run only the tools an admin turned on by name", async () => {
   const { context, asUser, org, project, projectId, whole, audited } = await catalogFixture();
   const notion = await whole("notion");
   const target = { projectId, connectionId: notion.connectionId };
   const run = (change: object = {}) => asUser.action(connectors.execute, { ...notion, ...pages, ...change });
-  expect((await asUser.action(tools.list, target)).tools.map((tool) => tool.operation)).toEqual(["NOTION_SEARCH_PAGES", "NOTION_GET_PAGE"]);
+  expect((await asUser.action(tools.list, target)).tools.map((tool) => [tool.operation, tool.effect])).toEqual([
+    ["NOTION_SEARCH_PAGES", "read"],
+    ["NOTION_GET_PAGE", "read"],
+    ["NOTION_CREATE_PAGE", "write"],
+    ["NOTION_EMPTY_TRASH", "destructive"],
+  ]);
   expect(await run()).toEqual({ error: errors.toolOff });
-  for (const operation of ["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "TYPEFORM_GET_FORM", "toString"])
+  for (const operation of ["TYPEFORM_GET_FORM", "toString"])
     await expect(asUser.action(tools.allow, { ...target, version, operations: ["NOTION_GET_PAGE", operation] })).rejects.toThrow(`${errors.notOffered} ${operation}`);
   await expect(asUser.action(tools.allow, { ...target, version, operations: [] })).rejects.toThrow(errors.toolNames);
   const access = { ...target, capability: "agent" as const, operations: ["NOTION_SEARCH_PAGES"] };
@@ -855,9 +953,9 @@ test("agents find and run only the tools an admin turned on by name", async () =
   await expect(asMember.action(tools.list, target)).rejects.toThrow();
   const { key } = await asMember.mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 });
   const [listed] = (await context.mcpCall(key, "list_connectors", { projectId })) as Record<string, unknown>[];
-  expect(listed).toMatchObject({ service: "Notion", operations: ["NOTION_SEARCH_PAGES"], operationCount: 1, usage: expect.stringContaining("search_connector_tools") });
+  expect(listed).toMatchObject({ service: "Notion", operations: ["NOTION_SEARCH_PAGES"], writes: [], operationCount: 1, usage: expect.stringContaining("search_connector_tools") });
   expect(JSON.stringify(listed)).not.toMatch(/composio|Production|ca_acme|convoy:/i);
-  expect(await context.mcpCall(key, "search_connector_tools", { ...target, query: "page" })).toEqual({ total: 1, tools: [{ operation: "NOTION_SEARCH_PAGES", description: "Fixture tool NOTION_SEARCH_PAGES." }], input: null });
+  expect(await context.mcpCall(key, "search_connector_tools", { ...target, query: "page" })).toEqual({ total: 1, tools: [{ operation: "NOTION_SEARCH_PAGES", description: "Fixture tool NOTION_SEARCH_PAGES.", effect: "read" }], input: null });
   const described = (await context.mcpCall(key, "search_connector_tools", { ...target, operation: "NOTION_SEARCH_PAGES" })) as { input: string };
   expect(JSON.parse(described.input)).toMatchObject({ required: ["query"], properties: { limit: { type: "integer" } } });
   await expect(asMember.action(tools.find, { ...target, operation: "NOTION_GET_PAGE" })).rejects.toThrow(errors.toolOff);
@@ -912,12 +1010,16 @@ test("a tool that loses its read-only mark, starts to cost money or disappears i
     expect(request.mock.calls.some(([url]) => String(url).includes("/tools/execute/"))).toBe(false);
   }
   // A published version doesn't change, so a lost mark usually shows in the newest one only.
-  altered((path, answer) => {
-    if (path === "/toolkits/notion") return { ...answer, meta: { version: "20261220_00" } };
-    return path.includes("toolkit_versions=20261220_00") && { items: [{ slug: "NOTION_GET_PAGE", version: "20261220_00", tags: ["readOnlyHint"] }] };
-  });
+  const newest = (...rows: object[]) =>
+    altered((path, answer) => {
+      if (path === "/toolkits/notion") return { ...answer, meta: { version: "20261220_00" } };
+      return path.includes("toolkit_versions=20261220_00") && { items: rows.map((row) => ({ version: "20261220_00", tags: ["readOnlyHint"], ...row })) };
+    });
   const listed = async () => (await asUser.action(tools.list, target)).tools.map(({ operation, problem }) => [operation, problem]);
+  newest({ slug: "NOTION_GET_PAGE" }, { slug: "NOTION_SEARCH_PAGES", tags: ["updateHint"] });
   expect(await listed()).toEqual([["NOTION_SEARCH_PAGES", "unmarked"], ["NOTION_GET_PAGE", null]]);
+  newest({ slug: "NOTION_GET_PAGE" });
+  expect(await listed()).toEqual([["NOTION_SEARCH_PAGES", "gone"], ["NOTION_GET_PAGE", null]]);
   // The two lists say why, so no tool is asked about on its own.
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/tools/"))).toEqual([]);
   await asUser.mutation(connectors.setAccess, { ...target, capability: "agent", operations: ["NOTION_SEARCH_PAGES"], enabled: false });
@@ -944,7 +1046,7 @@ test("a connection's tools stay at their version until an admin accepts the chan
   };
   altered(changed);
   const outdated = await asUser.action(tools.update, target);
-  expect(outdated).toMatchObject({ version: "20261201_00", latest: next, changed: [], removed: [{ operation: "NOTION_GET_PAGE", problem: "unmarked" }], added: 1 });
+  expect(outdated).toMatchObject({ version: "20261201_00", latest: next, changed: [], removed: [{ operation: "NOTION_GET_PAGE", problem: "gone" }], added: 1 });
   // Composio's second answer differs from the one that was shown: the tool would stay on.
   altered((path, answer) => (path.includes(next) && path.startsWith("/tools?") ? { items: [{ ...tool, slug: "NOTION_GET_PAGE" }] } : changed(path, answer)));
   await expect(asUser.action(tools.update, { ...target, accept: outdated.review })).rejects.toThrow(errors.reviewAgain);
@@ -953,7 +1055,7 @@ test("a connection's tools stay at their version until an admin accepts the chan
   await asUser.action(tools.allow, { ...target, version: "20261201_00", operations: ["NOTION_SEARCH_PAGES"] });
   await expect(asUser.action(tools.update, { ...target, accept: outdated.review })).rejects.toThrow(errors.reviewAgain);
   const { review, ...shown } = await asUser.action(tools.update, target);
-  expect(shown).toMatchObject({ changed: [{ operation: "NOTION_SEARCH_PAGES" }], removed: [{ operation: "NOTION_GET_PAGE", problem: "unmarked" }], added: 1 });
+  expect(shown).toMatchObject({ changed: [{ operation: "NOTION_SEARCH_PAGES" }], removed: [{ operation: "NOTION_GET_PAGE", problem: "gone" }], added: 1 });
   // The number of new tools was shown too. One that is on already isn't new, though the old version's list is empty.
   altered((path, answer) => (path.startsWith("/tools?") && !path.includes(next) ? { ...answer, items: [] } : changed(path, answer)));
   const emptied = await asUser.action(tools.update, target);
@@ -1041,4 +1143,497 @@ test("a tool's answer is cut when it is long, its own error is passed on, and lo
   upstream(() => new Response("{}", { status: 401 }));
   await expect(asUser.action(tools.find, target)).rejects.toThrow(errors.expired);
   expect((await asUser.query(gateways.list, { organizationId: org._id })).accounts[0]).toMatchObject({ gatewayAccountId, health: "expired" });
+});
+
+const page = { operation: "NOTION_CREATE_PAGE", input: JSON.stringify({ query: "Launch plan", limit: 5 }) };
+/** A Notion connection whose page tool is on, and an agent in a thread that may ask to use it. */
+type Repeat = NonNullable<Doc<"connectorApprovals">["repeat"]>;
+
+async function changeFixture(on = ["NOTION_CREATE_PAGE", "NOTION_SEARCH_PAGES"]) {
+  vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+  const base = await catalogFixture();
+  const { context, asUser, org, project, user, projectId, whole, t } = base;
+  const at = { organizationSlug: org.slug, projectAlias: project.alias };
+  const notion = await whole("notion", on);
+  const { token, attribution } = await context.threadContext(user._id, projectId);
+  const { threadId } = attribution;
+  const ask = async (change: object = {}) => {
+    const answer = await asUser.action(connectors.execute, { ...notion, ...page, attributionToken: token, ...change });
+    if (!("approval" in answer)) throw new Error("error" in answer ? answer.error : "It ran without an approval");
+    return answer.approval;
+  };
+  const cards = () => asUser.query(approvals.pending, { threadId });
+  const decide = (approvalId: Id<"connectorApprovals">, approve = true, seen: Repeat | null = null) => asUser.mutation(approvals.decide, { approvalId, approve, seen });
+  const run = (approvalId: Id<"connectorApprovals">) => asUser.action(approvals.run, { projectId, approvalId, attributionToken: token });
+  const approved = async (change: object = {}) => {
+    const { approvalId } = await ask(change);
+    const card = await asUser.query(approvals.get, { ...at, approvalId });
+    await decide(approvalId, true, card?.repeat ?? null);
+    return approvalId;
+  };
+  /** The calls that reached the service since. */
+  const sent = () => {
+    const request = vi.fn(composioFixture);
+    vi.stubGlobal("fetch", request);
+    return () => request.mock.calls.filter(([url]) => String(url).includes("/tools/execute/")).map(([, init]) => JSON.parse(String(init?.body)).arguments);
+  };
+  const stored = (approvalId: Id<"connectorApprovals">) => t.run((ctx) => ctx.db.get("connectorApprovals", approvalId));
+  return { ...base, at, notion, token, threadId, ask, cards, decide, run, approved, sent, stored };
+}
+
+// Closest: "agents find and run only the tools an admin turned on by name", where a tool that is on runs at once.
+test("a change waits for its person, then runs once with exactly what they saw", async () => {
+  const { context, asUser, org, project, projectId, other: sandbox, at, notion, token, threadId, cards, decide, run, sent, audited, t } = await changeFixture();
+  const calls = sent();
+  const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 });
+  expect(await context.mcpCall(key, "list_connectors", { projectId })).toMatchObject([{ operations: ["NOTION_SEARCH_PAGES", "NOTION_CREATE_PAGE"], writes: ["NOTION_CREATE_PAGE"] }]);
+  const target = { projectId, connectionId: notion.connectionId };
+  expect(await context.mcpCall(key, "search_connector_tools", { ...target, operation: "NOTION_CREATE_PAGE" })).toMatchObject({ tools: [{ effect: "write" }] });
+  const request = { ...notion, operation: page.operation, input: JSON.parse(page.input) };
+  const { approval } = (await context.mcpCall(key, "run_connector", request, token)) as { approval: { approvalId: Id<"connectorApprovals">; status: string; url: string; next: string } };
+  const { approvalId } = approval;
+  expect(approval).toMatchObject({ status: "pending", url: `https://app.test/o/${org.slug}/${project.alias}/approvals/${approvalId}`, next: expect.stringContaining("End your turn") });
+  expect(await cards()).toEqual([
+    {
+      approvalId, operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, repeat: null, input: page.input, identity: null, signIn: true, told: false, expiresAt: expect.any(Number),
+      tool: { name: "create page", description: "Fixture tool NOTION_CREATE_PAGE.", destructive: false, unset: [{ name: "notify", default: "true" }] },
+      names: { connection: expect.stringContaining("notion"), service: "Notion", gateway: "Production", resource: "Whole account", project: `${project.name} (${org.slug}/${project.alias})` },
+    },
+  ]);
+  // The page belongs to the project in its address.
+  expect(await asUser.query(approvals.get, { ...at, projectAlias: sandbox.alias, approvalId })).toBeNull();
+  expect(await asUser.query(approvals.get, { ...at, approvalId })).toMatchObject({ thread: { ...at, threadId } });
+
+  // Nothing an agent holds can approve: a key isn't accepted, and without the browser's session there is nobody.
+  await expect(t.mutation(approvals.decide, { approvalId, approve: true, seen: null })).rejects.toThrow();
+  await expect(t.mutation(approvals.decide, { approvalId, approve: true, seen: null, apiKey: key } as never)).rejects.toThrow();
+  const colleague = await context.user();
+  await context.orgMember(org._id, colleague._id, "admin");
+  await context.projectMember(project._id, colleague._id, "project-admin");
+  const other = context.asUser(colleague);
+  await expect(other.mutation(approvals.decide, { approvalId, approve: true, seen: null })).rejects.toThrow(errors.approvalMissing);
+  expect(await other.query(approvals.get, { ...at, approvalId })).toBeNull();
+  expect(await other.query(approvals.pending, { threadId })).toEqual([]);
+  expect(await asUser.query(approvals.get, { ...at, approvalId: "nope" })).toBeNull();
+  // Asking again, or running it early, only says that it waits.
+  expect(await context.mcpCall(key, "run_connector", { projectId, approvalId }, token)).toMatchObject({ approval: { approvalId, status: "pending" } });
+  // The approval has its own content. Another one next to it is refused, not ignored.
+  await expect(context.mcpCall(key, "run_connector", { projectId, approvalId, input: { query: "Other" } }, token)).rejects.toThrow("Pass approvalId alone");
+  await expect(context.mcpCall(key, "run_connector", { projectId, approvalId, arguments: { query: "Other" } }, token)).rejects.toThrow("Pass approvalId alone");
+  expect(approval.next).toContain(`projectId ${projectId} and approvalId ${approvalId}`);
+  expect(calls()).toEqual([]);
+
+  await decide(approvalId);
+  await decide(approvalId);
+  expect(await cards()).toEqual([]);
+  const told = await t.run(async (ctx) => {
+    const messages = (await ctx.db.query("cliMessages").collect()).filter((message) => message.sentBy?.kind === "connectorApproval");
+    const chunks = (await ctx.db.query("cliMessageChunks").collect()).filter((chunk) => messages.some((message) => message._id === chunk.messageId));
+    return { threads: messages.map((message) => message.threadId), text: JSON.stringify(chunks) };
+  });
+  expect(told).toEqual({ threads: [threadId], text: expect.stringContaining(`projectId ${projectId} and approvalId ${approvalId}`) });
+  expect(await asUser.query(approvals.get, { ...at, approvalId })).toMatchObject({ status: "approved", told: true });
+  await expect(other.action(approvals.run, { projectId, approvalId })).rejects.toThrow(errors.approvalMissing);
+  // Two attempts at once: one goes through.
+  const attempts = await Promise.all([run(approvalId), run(approvalId)]);
+  expect(attempts.filter((answer) => "result" in answer)).toHaveLength(1);
+  expect(attempts.filter((answer) => "error" in answer)).toHaveLength(1);
+  expect(await run(approvalId)).toEqual({ error: errors.approvalUsed });
+  expect(calls()).toEqual([JSON.parse(page.input)]);
+  await expect(decide(approvalId, false)).rejects.toThrow(errors.approvalDecided);
+
+  expect([await audited("request:NOTION_CREATE_PAGE"), await audited("approve:NOTION_CREATE_PAGE")]).toEqual([["success"], ["success"]]);
+  expect(await audited("NOTION_CREATE_PAGE")).toEqual(expect.arrayContaining(["success", "denied", "denied"]));
+  expect(JSON.stringify(await t.run((ctx) => ctx.db.query("connectorAudit").collect()))).not.toContain("Launch plan");
+});
+
+// Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.
+test("an approval stops counting when anything behind it changes before the run", async () => {
+  const { context, asUser, projectId, notion, enable, disable, approved, ask, cards, decide, run, sent, stored, t, user } = await changeFixture();
+  const { connectionId } = notion;
+  const change = (fields: object) => t.run((ctx) => ctx.db.patch("connectorConnections", connectionId, fields));
+  const original = (await t.run((ctx) => ctx.db.get("connectorConnections", connectionId)))!;
+  const membership = (await t.run((ctx) => ctx.db.query("organizationMembers").withIndex("by_user", (range) => range.eq("userId", user._id)).collect()))[0];
+  const off = { projectId, connectionId, capability: "agent" as const, operations: ["NOTION_CREATE_PAGE"], enabled: false };
+  const beta = await t.run(async (ctx) => {
+    const { _id, _creationTime, ...account } = (await ctx.db.query("gatewayAccounts").collect())[0];
+    return ctx.db.insert("gatewayAccounts", { ...account, name: "Staging", identity: { id: "pr_beta", name: "pr_beta" } });
+  });
+  let count = 0;
+  for (const [apply, error] of [
+    [() => asUser.mutation(connectors.setAccess, off), errors.toolOff],
+    [() => change({ writes: [], operations: ["NOTION_CREATE_PAGE"] }), errors.toolOff],
+    [() => disable(projectId), errors.blocked],
+    [() => change({ route: { ...original.route!, gatewayAccountId: beta } }), errors.approvalStale],
+    // Signed in again, even to the same account.
+    [() => change({ route: { ...original.route!, accountId: "ca_acme_notion_again" } }), errors.approvalStale],
+    [() => change({ identity: { id: "someone", name: "Someone else" } }), errors.approvalStale],
+    [() => change({ access: { ...original.access!, version: "20261220_00" } }), errors.approvalStale],
+    [() => change({ resources: ["team_eng"] }), errors.denied],
+  ] as const) {
+    const input = JSON.stringify({ query: `Change ${count++}` });
+    const [approvalId, waiting] = [await approved({ input }), (await ask({ input: JSON.stringify({ query: `Waiting ${count}` }) })).approvalId];
+    const calls = sent();
+    await apply();
+    expect(await run(approvalId)).toEqual({ error });
+    // The same goes for approving what isn't true anymore. Declining still works.
+    await expect(decide(waiting)).rejects.toThrow(error);
+    await decide(waiting, false);
+    expect(calls()).toEqual([]);
+    expect(await stored(approvalId)).toMatchObject({ status: "approved" });
+    const { _id, _creationTime, ...fields } = original;
+    await t.run((ctx) => ctx.db.replace("connectorConnections", connectionId, fields));
+    await enable(projectId);
+  }
+
+  // What Composio says about the tool.
+  for (const [tags, error] of [[["destructiveHint"], errors.approvalStricter], [["createHint", "paid"], errors.paid]] as const) {
+    const input = JSON.stringify({ query: error });
+    const approvalId = await approved({ input });
+    const request = altered((path, tool) => path === "/tools/NOTION_CREATE_PAGE" && { ...tool, tags });
+    expect(await run(approvalId)).toEqual({ error });
+    expect(request.mock.calls.some(([url]) => String(url).includes("/tools/execute/"))).toBe(false);
+    // Asking again after that shows the person a new card, not the approval that was refused.
+    if (error === errors.approvalStricter) {
+      const again = await ask({ input });
+      expect(again).toMatchObject({ status: "pending" });
+      expect((await cards()).find((card) => card.approvalId === again.approvalId)?.tool.destructive).toBe(true);
+      expect(await stored(approvalId)).toBeNull();
+    }
+    vi.stubGlobal("fetch", composioFixture);
+  }
+  const moved = JSON.stringify({ query: "moved" });
+  const before = await approved({ input: moved });
+  await change({ route: { ...original.route!, accountId: "ca_acme_notion_again" } });
+  expect(await ask({ input: moved })).toMatchObject({ status: "pending" });
+  expect(await stored(before)).toBeNull();
+  await change({ route: original.route });
+
+  // The name on the card belongs to another connection by now.
+  const renamed = JSON.stringify({ query: "renamed" });
+  const old = await ask({ input: renamed });
+  await change({ name: "Renamed" });
+  await expect(decide(old.approvalId)).rejects.toThrow(errors.approvalStale);
+  const fresh = await ask({ input: renamed });
+  expect(fresh.approvalId).not.toBe(old.approvalId);
+  expect((await cards()).find((card) => card.approvalId === fresh.approvalId)?.names.connection).toBe("Renamed");
+  await change({ name: original.name });
+
+  // Neither do the names of the project and the gateway account say where it goes anymore.
+  for (const relabel of [
+    () => t.run((ctx) => ctx.db.patch("projects", projectId, { alias: "MOVED" })),
+    () => t.run((ctx) => ctx.db.patch("gatewayAccounts", original.route!.gatewayAccountId, { name: "Staging" })),
+  ]) {
+    const stale = await ask({ input: renamed });
+    await relabel();
+    await expect(decide(stale.approvalId)).rejects.toThrow(errors.approvalStale);
+    expect((await ask({ input: renamed })).approvalId).not.toBe(stale.approvalId);
+  }
+  expect((await cards()).at(-1)?.names).toMatchObject({ project: expect.stringContaining("/MOVED)"), gateway: "Staging" });
+
+  // The key is replaced between the question about the tool and the call.
+  const keyed = await approved({ input: JSON.stringify({ query: "keyed" }) });
+  const { gatewayAccountId } = original.route!;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (String(url).includes("/tools/execute/")) throw new Error("Sent with the old key");
+    await t.run(async (ctx) => ctx.db.patch("gatewayAccounts", gatewayAccountId, { keyVersion: (await ctx.db.get("gatewayAccounts", gatewayAccountId))!.keyVersion + 1 }));
+    return composioFixture(url, init);
+  });
+  expect(await run(keyed)).toEqual({ error: errors.approvalKey });
+  expect(await stored(keyed)).toMatchObject({ status: "approved" });
+  vi.stubGlobal("fetch", composioFixture);
+
+  // Taken back before it ran.
+  const back = await approved({ input: JSON.stringify({ query: "back" }) });
+  await decide(back, false);
+  const said = JSON.stringify(await t.run((ctx) => ctx.db.query("cliMessageChunks").collect()));
+  expect(said).toContain(`I took back my approval ${back}`);
+  expect(said).toMatch(/I declined the change \w+ that you asked for/);
+  expect(await run(back)).toEqual({ error: errors.approvalDeclined });
+  await expect(decide(back)).rejects.toThrow(errors.approvalDecided);
+
+  // Access lost while the gateway was asked about the tool, so after the first check.
+  const raced = await approved({ input: JSON.stringify({ query: "raced" }) });
+  const slow = vi.fn(async (url: string, init?: RequestInit) => {
+    if (String(url).endsWith("/tools/NOTION_CREATE_PAGE")) await asUser.mutation(connectors.setAccess, off).catch(() => null);
+    return composioFixture(url, init);
+  });
+  vi.stubGlobal("fetch", slow);
+  expect(await run(raced)).toEqual({ error: errors.toolOff });
+  expect(slow.mock.calls.some(([url]) => String(url).includes("/tools/execute/"))).toBe(false);
+  vi.stubGlobal("fetch", composioFixture);
+  await asUser.action(tools.allow, { projectId, connectionId, version, operations: ["NOTION_CREATE_PAGE"] });
+
+  // An hour after the decision, and for someone who may only look by now.
+  const late = await approved({ input: JSON.stringify({ query: "late" }) });
+  vi.setSystemTime(Date.now() + 61 * 60_000);
+  expect(await run(late)).toEqual({ error: errors.approvalExpired });
+  const demoted = await approved({ input: JSON.stringify({ query: "demoted" }) });
+  await t.run((ctx) => ctx.db.patch("organizationMembers", membership._id, { role: "member" }));
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query("projectMembers").collect()) if (row.userId === user._id) await ctx.db.delete("projectMembers", row._id);
+  });
+  await context.projectMember(projectId, user._id, "viewer");
+  const calls = sent();
+  await expect(run(demoted)).rejects.toThrow();
+  await expect(ask()).rejects.toThrow();
+  expect(calls()).toEqual([]);
+});
+
+// Closest: "a tool's answer is cut when it is long, its own error is passed on, and lost access withholds it", for reads, which may be asked again.
+test("a change with an unknown result is never sent again, and asking for it again warns", async () => {
+  const { asUser, at, context, org, user, disable, enable, projectId, approved, ask, cards, decide, run, audited, stored, t } = await changeFixture();
+  const executed = (answer: () => unknown) => altered((path) => path.startsWith("/tools/execute/") && answer());
+  let count = 0;
+  for (const [answer, error, again, outcome] of [
+    [() => new Response("{}", { status: 503 }), errors.changeUncertain, errors.approvalUncertain, "uncertain"],
+    [() => Response.json({ data: {} }), errors.changeUncertain, errors.approvalUncertain, "uncertain"],
+    // It ran, and what it answered can't be read.
+    [() => ({ successful: true, data: "x".repeat(2_500_000) }), errors.changeUncertain, errors.approvalUncertain, "uncertain"],
+    [() => new Response("{}", { status: 400 }), errors.refused, errors.approvalFailed, "provider"],
+    [() => ({ successful: false, error: "Title is missing" }), `The service answered: Title is missing\n${errors.changePartly}`, errors.approvalFailed, "provider"],
+    // The service timed out or broke, and Composio passes that on as an answer.
+    [() => ({ successful: false, error: "Bad gateway", data: { status_code: 502 } }), errors.changeUncertain, errors.approvalUncertain, "uncertain"],
+  ] as const) {
+    const input = JSON.stringify({ query: `Page ${count++}` });
+    const approvalId = await approved({ input });
+    const request = executed(answer);
+    expect(await run(approvalId)).toEqual({ error });
+    expect(await run(approvalId)).toEqual({ error: again });
+    expect(request.mock.calls.filter(([url]) => String(url).includes("/tools/execute/"))).toHaveLength(1);
+    expect(await stored(approvalId)).toMatchObject({ status: "used", outcome });
+    // The fields' order doesn't make it another change.
+    const { approvalId: second } = await ask({ input: input.replace("{", '{"limit":3,').replace("}", "}") });
+    expect((await cards()).find((card) => card.approvalId === second)?.repeat).toBeNull();
+    const { approvalId: third } = await ask({ input: ` ${input}` });
+    expect((await cards()).find((card) => card.approvalId === third)?.repeat).toMatchObject({ outcome });
+    await expect(decide(third)).rejects.toThrow(errors.approvalSeen);
+    await decide(third, false);
+    await decide(second, false);
+  }
+  vi.stubGlobal("fetch", composioFixture);
+
+  // Two threads ask for the same change. When one ran, the other's card says so, and an approval given before that stops.
+  const outside = async () => {
+    const answer = await asUser.action(connectors.execute, { ...(await target()), ...page });
+    return "approval" in answer ? answer.approval : null;
+  };
+  const target = async () => ({ projectId, connectionId: (await asUser.query(connectors.settings, { projectId })).accounts[0].connectionId, resourceId: "account" });
+  const pass = async (minutes: number) => {
+    await vi.advanceTimersByTimeAsync(minutes * 60_000);
+    await t.finishInProgressScheduledFunctions();
+  };
+  const mine = await ask();
+  await pass(23 * 60 + 30);
+  const theirs = (await outside())!;
+  expect(theirs.approvalId).not.toBe(mine.approvalId);
+  expect(theirs.next).toContain("Give the user this URL");
+  await decide(mine.approvalId);
+  await decide(theirs.approvalId);
+  const colleague = await context.user();
+  await context.orgMember(org._id, colleague._id, "admin");
+  await context.projectMember(projectId, colleague._id, "project-admin");
+  const hers = await context.asUser(colleague).action(connectors.execute, { ...(await target()), ...page });
+  await pass(1);
+  expect(await run(mine.approvalId)).toHaveProperty("result");
+  expect(await context.asUser(colleague).query(approvals.get, { ...at, approvalId: "approval" in hers ? hers.approval.approvalId : "" })).toMatchObject({ repeat: { outcome: "success" } });
+  expect(await run(theirs.approvalId)).toEqual({ error: errors.approvalTwin });
+  expect(await outside()).toMatchObject({ status: "pending" });
+  // It stays that way once the first request is a day old, and the next one still warns about that run.
+  await pass(40);
+  expect(await run(theirs.approvalId)).toEqual({ error: errors.approvalTwin });
+  const waiting = await ask();
+  await expect(decide(waiting.approvalId)).rejects.toThrow(errors.approvalSeen);
+
+  // Access that ends during the call withholds the answer, and the audit still says that it ran.
+  const last = await approved({ input: JSON.stringify({ query: "last" }) });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (String(url).includes("/tools/execute/")) await disable(projectId);
+    return composioFixture(url, init);
+  });
+  expect(await run(last)).toEqual({ error: errors.changeWithheld });
+  expect((await audited("NOTION_CREATE_PAGE")).at(-1)).toBe("success");
+  // What the service says about a failure is withheld too, also from someone who may only look by now.
+  await enable(projectId);
+  const failed = await approved({ input: JSON.stringify({ query: "failed" }) });
+  const demote = () =>
+    t.run(async (ctx) => {
+      for (const row of await ctx.db.query("organizationMembers").collect()) if (row.userId === user._id) await ctx.db.patch("organizationMembers", row._id, { role: "member" });
+      for (const row of await ctx.db.query("projectMembers").collect()) if (row.userId === user._id) await ctx.db.patch("projectMembers", row._id, { role: "viewer" });
+    });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!String(url).includes("/tools/execute/")) return composioFixture(url, init);
+    await demote();
+    return Response.json({ successful: false, error: "Secret page title" });
+  });
+  expect(await run(failed)).toEqual({ error: errors.changeFailedWithheld });
+  expect(errors.changeFailedWithheld).toContain("may have happened");
+  expect((await audited("NOTION_CREATE_PAGE")).at(-1)).toBe("provider");
+});
+
+// Closest: the test above. Here nothing runs: an agent asks in a loop, or asks for what a person can't check.
+test("requests don't pile up, are checked before anyone sees them, and disappear", async () => {
+  const { asUser, audited, projectId, ask, cards, decide, run, stored, sent, notion, t } = await changeFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH"]);
+  const calls = sent();
+  const first = await ask();
+  expect(await ask()).toEqual(first);
+  await decide(first.approvalId);
+  // Approved and not used yet: the same request says to run it.
+  expect(await ask()).toMatchObject({ approvalId: first.approvalId, status: "approved", next: expect.stringContaining("Approved") });
+  const declined = (await ask({ input: JSON.stringify({ query: "no" }) })).approvalId;
+  await decide(declined, false);
+  expect(await run(declined)).toEqual({ error: errors.approvalDeclined });
+  await ask({ input: JSON.stringify({ query: "no" }) });
+  expect((await cards())[0].repeat).toMatchObject({ outcome: null });
+  await ask({ operation: "NOTION_EMPTY_TRASH" });
+  expect((await cards()).at(-1)?.tool.destructive).toBe(true);
+
+  for (const [input, error] of [[JSON.stringify({ query: 5 }), "query"], [JSON.stringify({ query: "a", team: 1 }), "Unknown input: team"], [JSON.stringify({ query: "x".repeat(50_001) }), errors.inputLong]])
+    await expect(ask({ input })).rejects.toThrow(error);
+  for (let index = (await cards()).length; index < 20; index++) await ask({ input: JSON.stringify({ query: `Loop ${index}` }) });
+  await expect(ask({ input: JSON.stringify({ query: "One more" }) })).rejects.toThrow(errors.approvalLimit);
+  expect(calls()).toEqual([]);
+
+  // Saying no doesn't make room for the same request again and again.
+  for (const card of await cards()) await decide(card.approvalId, false);
+  const nagging = JSON.stringify({ query: "nagging" });
+  for (let index = 0; index < 10; index++) {
+    const { approvalId } = await ask({ input: nagging });
+    await decide(approvalId, false);
+  }
+  await expect(ask({ input: nagging })).rejects.toThrow(errors.approvalRepeated);
+
+  // A default is part of what the person reads, so it's never cut. One that nobody would read stops the request.
+  const long = (length: number) => altered((path, tool) => path.startsWith("/tools/NOTION_CREATE_PAGE") && { ...tool, input_parameters: { type: "object", properties: { query: {}, body: { default: "y".repeat(length) }, icon: { default: null }, cover: {} } } });
+  long(50_001);
+  await expect(ask({ input: JSON.stringify({ query: "long" }) })).rejects.toThrow(errors.inputLong);
+  long(5000);
+  await ask({ input: JSON.stringify({ query: "long" }) });
+  expect((await cards()).at(-1)?.tool.unset).toEqual([{ name: "body", default: JSON.stringify("y".repeat(5000)) }, { name: "icon", default: "null" }, { name: "cover", default: null }]);
+  vi.stubGlobal("fetch", composioFixture);
+
+  // A request that stops before the gateway is asked isn't a run. The one run here is of the declined request.
+  await expect(ask({ resourceId: "team_eng" })).rejects.toThrow(errors.denied);
+  expect(await audited("NOTION_CREATE_PAGE")).toEqual(["denied"]);
+  expect((await audited("request:NOTION_CREATE_PAGE")).at(-1)).toBe("denied");
+  await asUser.mutation(connectors.setAccess, { projectId, connectionId: notion.connectionId, capability: "agent", enabled: false });
+  await expect(ask()).rejects.toThrow(errors.toolOff);
+
+  vi.setSystemTime(Date.now() + 24 * 60 * 60_000 + 1);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await stored(declined)).toBeNull();
+  expect(await cards()).toEqual([]);
+});
+
+// Closest: "a change waits for its person", where the thread and the connection share a project. Here one thread asks in two.
+test("a thread's cards show only the changes in projects the person can still use", async () => {
+  const { context, asUser, org, other, project, user, enable, signIn, ask, cards, threadId, t } = await changeFixture();
+  await enable(other._id);
+  const started = await signIn(other._id, "notion");
+  await asUser.action(setups.complete, started);
+  const connectionId = await asUser.mutation(setups.create, { projectId: other._id, setupId: started.setupId, name: "Notion", resourceId: "account", operations: [] });
+  await asUser.action(tools.allow, { projectId: other._id, connectionId, version, operations: ["NOTION_CREATE_PAGE"] });
+  await ask();
+  const elsewhere = await ask({ projectId: other._id, connectionId });
+  const shown = async () => (await cards()).map((card) => card.names.project);
+  const [mine, theirs] = [project, other].map((item) => `${item.name} (${org.slug}/${item.alias})`);
+  expect(await shown()).toEqual([mine, theirs]);
+  // More than one screen of them, in a project that they lose.
+  for (let index = 0; index < 18; index++) await ask({ projectId: other._id, connectionId, input: JSON.stringify({ query: `Page ${index}` }) });
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query("organizationMembers").collect()) if (row.userId === user._id) await ctx.db.patch("organizationMembers", row._id, { role: "member" });
+    for (const row of await ctx.db.query("projectMembers").collect()) if (row.userId === user._id) await ctx.db.delete("projectMembers", row._id);
+  });
+  expect(await shown()).toEqual([]);
+  const membership = await context.projectMember(other._id, user._id, "member");
+  // This thread's own limit, over all projects.
+  await expect(ask({ projectId: other._id, connectionId, input: JSON.stringify({ query: "One more" }) })).rejects.toThrow(errors.approvalLimit);
+  expect(await shown()).toEqual(Array(19).fill(theirs));
+  // The request is theirs to decide. The thread behind it isn't theirs to open, so nothing says where it is.
+  const from = { organizationSlug: org.slug, projectAlias: other.alias, approvalId: elsewhere.approvalId };
+  expect(await asUser.query(approvals.get, from)).toMatchObject({ approvalId: elsewhere.approvalId, thread: null });
+  await t.run((ctx) => ctx.db.delete("projectMembers", membership._id));
+  await context.projectMember(project._id, user._id, "member");
+  expect(await shown()).toEqual([mine]);
+  // Nobody sees a card in a deleted thread, so the agent hands over the link.
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { isDeleted: true }));
+  expect((await ask()).next).toContain("Give the user this URL");
+});
+
+// Closest: "a change with an unknown result is never sent again", whose requests are asked for, decided and run in the same order.
+test("a card says what last happened to the same change, whichever thread it happened in", async () => {
+  const { asUser, at, context, notion, gatewayAccountId, projectId, user, ask, approved, decide, run, t } = await changeFixture();
+  const card = async (approvalId: Id<"connectorApprovals">) => (await asUser.query(approvals.get, { ...at, approvalId }))!;
+  const outside = async (change: object = {}) => {
+    const answer = await asUser.action(connectors.execute, { ...notion, ...page, ...change });
+    if (!("approval" in answer)) throw new Error("It didn't ask");
+    return answer.approval.approvalId;
+  };
+  // Declined in one place while the card in the other is open.
+  const [here, there] = [(await ask()).approvalId, await outside()];
+  await decide(there, false);
+  expect(await card(here)).toMatchObject({ repeat: { outcome: null } });
+  await expect(decide(here)).rejects.toThrow(errors.approvalSeen);
+  vi.setSystemTime(Date.now() + 1000);
+  await decide(here, true, (await card(here)).repeat!);
+  expect(await run(here)).toHaveProperty("result");
+
+  // The first request runs last, after more newer ones than one lookup reads. Its outcome is the one that counts.
+  const input = JSON.stringify({ query: "often" });
+  const first = await outside({ input });
+  for (let index = 0; index < 11; index++) {
+    vi.setSystemTime(Date.now() + 1000);
+    await run(await approved({ input }));
+  }
+  vi.setSystemTime(Date.now() + 1000);
+  await decide(first, true, (await card(first)).repeat!);
+  altered((path) => path.startsWith("/tools/execute/") && new Response("{}", { status: 503 }));
+  expect(await run(first)).toEqual({ error: errors.changeUncertain });
+  vi.stubGlobal("fetch", composioFixture);
+  const next = (await ask({ input })).approvalId;
+  expect(await card(next)).toMatchObject({ repeat: { outcome: "uncertain" } });
+  // A decline doesn't hide a run that may have gone through.
+  await decide(await outside({ input }), false);
+  expect(await card(next)).toMatchObject({ repeat: { outcome: "uncertain" } });
+
+  // How the first run went comes in while the second request waits: the person saw another warning than the one that is true.
+  const { token: elsewhere } = await context.threadContext(user._id, projectId);
+  for (const wait of [0, 1000]) {
+    const close = JSON.stringify({ query: `close ${wait}` });
+    const [one, two, three] = [await approved({ input: close }), await outside({ input: close }), await outside({ input: close, attributionToken: elsewhere })];
+    const calls: string[] = [];
+    let early: Repeat | null = null;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (!String(url).includes("/tools/execute/")) return composioFixture(url, init);
+      calls.push(String(url));
+      if (calls.length > 1) return composioFixture(url, init);
+      vi.setSystemTime(Date.now() + wait);
+      early = (await card(two)).repeat;
+      // Approved while nobody knew, so the answer ends it.
+      await decide(three, true, early);
+      vi.setSystemTime(Date.now() + wait);
+      return composioFixture(url, init);
+    });
+    expect(await run(one)).toHaveProperty("result");
+    expect(early).toMatchObject({ outcome: "uncertain" });
+    await expect(decide(two, true, early)).rejects.toThrow(errors.approvalSeen);
+    expect(await run(three)).toEqual({ error: errors.approvalTwin });
+    expect(calls).toHaveLength(1);
+    vi.stubGlobal("fetch", composioFixture);
+  }
+
+  // Another call found out during this one that the gateway's key is refused. What the service said stays private.
+  const last = await approved({ input: JSON.stringify({ query: "last" }) });
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!String(url).includes("/tools/execute/")) return composioFixture(url, init);
+    await t.run((ctx) => ctx.db.patch("gatewayAccounts", gatewayAccountId, { rejected: true } as never));
+    return Response.json({ successful: false, error: "Secret page title" });
+  });
+  expect(await run(last)).toEqual({ error: errors.changeFailedWithheld });
+  // A refused key stops the call before the service, so nothing can have happened in part.
+  await t.run((ctx) => ctx.db.patch("gatewayAccounts", gatewayAccountId, { rejected: false }));
+  const keyless = await approved({ input: JSON.stringify({ query: "keyless" }) });
+  altered((path) => path.startsWith("/tools/execute/") && new Response("{}", { status: 401 }));
+  await run(keyless);
+  expect(await run(keyless)).toEqual({ error: errors.approvalRefused });
 });

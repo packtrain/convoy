@@ -13,22 +13,27 @@ export type CatalogService = {
   signIn: boolean;
 };
 
+/** Only a `read` runs without a person's approval. `destructive` can delete or overwrite something. */
+export type ToolEffect = "read" | "write" | "destructive";
+
 export type CatalogTool = {
   slug: string;
   name: string;
   description: string;
-  tags: string[];
+  /** What it does to the account, by Composio's marks. */
+  effect: ToolEffect;
   version: string;
   deprecated: boolean;
   /** Charged per use on Composio's own account. */
-  metered: boolean;
+  paid: boolean;
   /** The scopes it needs, as Composio nests them. Null when Composio doesn't say. */
   needs: unknown;
   input: Fields;
 };
 
-/** What a sign-in asks for. `scopes` is null when it leaves the choice to Composio. */
-export type SignInPlan = { version: string; scopes: string[] | null; readOnly: boolean };
+/** What a sign-in asks for. `scopes` is null when it leaves the choice to Composio, and only then can it change data. */
+/** `extra` are the scopes that Composio adds to the ones Convoy asks for. */
+export type SignInPlan = { version: string; scopes: string[] | null; extra?: string[]; readOnly: boolean };
 
 // GitHub has Convoy's own App. Google Maps is billed from the first call, whatever the plan. Composio's own tools reach every
 // connection of the gateway account, so those of other projects too. The last one is its test.
@@ -75,25 +80,30 @@ export function toCatalogService(row: Fields): CatalogService | null {
 
 export const strings = (value: unknown) => (Array.isArray(value) ? value.filter((item) => typeof item === "string") : []);
 
+/** A tool without a mark, or with a second one that contradicts "read-only", counts as a write. */
+export function toolEffect(tags: readonly string[]): ToolEffect {
+  if (tags.includes("destructiveHint") || tags.includes("deleteHint")) return "destructive";
+  return tags.includes("readOnlyHint") && !tags.includes("createHint") && !tags.includes("updateHint") ? "read" : "write";
+}
+
+const effects: readonly ToolEffect[] = ["read", "write", "destructive"];
+/** What two versions of one tool do at most. */
+export const worst = (a: ToolEffect, b: ToolEffect) => effects[Math.max(effects.indexOf(a), effects.indexOf(b))];
+
 export function toCatalogTool(row: Fields): CatalogTool {
   const scopes = strings(row.scopes);
+  const tags = strings(row.tags);
   return {
     slug: text(row.slug),
     name: optional(row.name) || text(row.slug),
     description: optional(row.description) ?? "",
-    tags: strings(row.tags),
+    effect: toolEffect(tags),
     version: text(row.version),
     deprecated: row.is_deprecated === true,
-    metered: !!row.instant && fields(row.instant).supported === true,
+    paid: (!!row.instant && fields(row.instant).supported === true) || tags.some((tag) => /^(paid|premium)/i.test(tag)),
     needs: row.scope_requirements ?? (scopes.length > 0 ? { any_of: scopes } : null),
     input: fields(row.input_parameters ?? {}),
   };
-}
-
-/** Why a tool can't run, whoever turned it on. Null when it can. */
-export function toolRefusal({ tags, metered }: Pick<CatalogTool, "tags" | "metered">): "unmarked" | "paid" | null {
-  if (!tags.includes("readOnlyHint") || tags.includes("destructiveHint")) return "unmarked";
-  return metered || tags.some((tag) => /^(paid|premium)/i.test(tag)) ? "paid" : null;
 }
 
 /** A need is a scope, `{ any_of }` or `{ all_of }`. One with a `when` depends on the input, so the service decides. */
@@ -106,7 +116,7 @@ function covered(need: unknown, scopes: readonly string[]): boolean {
 
 /** The tools an admin can turn on. No scopes means that the sign-in didn't report any. */
 export function offeredTools(tools: CatalogTool[], scopes: readonly string[]) {
-  return tools.filter((tool) => !toolRefusal(tool) && !tool.deprecated && (scopes.length === 0 || covered(tool.needs, scopes)));
+  return tools.filter((tool) => !tool.paid && !tool.deprecated && (scopes.length === 0 || covered(tool.needs, scopes)));
 }
 
 const identityScope = /^(openid|email|profile|offline_access|offline|identify)$|userinfo\.(email|profile)$/;
@@ -126,7 +136,7 @@ export function planSignIn(toolkit: Fields, tools: CatalogTool[], signIn: boolea
   const app = apps.find((item) => item.is_default === true) ?? apps[0];
   const available = [...new Set(strings(fields(app.scopes ?? {}).available))];
   const read = available.filter(isReadScope);
-  const known = tools.filter((tool) => !toolRefusal(tool) && tool.needs !== null);
+  const known = tools.filter((tool) => tool.effect === "read" && !tool.paid && tool.needs !== null);
   const count = (scopes: string[]) => known.filter((tool) => covered(tool.needs, scopes)).length;
   const reached = count(read);
   // When tools name scopes that none of these match, nothing shows that reading alone is enough.
@@ -137,5 +147,5 @@ export function planSignIn(toolkit: Fields, tools: CatalogTool[], signIn: boolea
     .flatMap((method) => Object.values(fields(method.fields ?? {})).flatMap((step) => list(fields(step).optional ?? [])))
     .filter((field) => field.name === "optional_scopes")
     .flatMap((field) => (optional(field.default) ?? "").split(/[\s,]+/).filter(Boolean));
-  return { version, scopes: read, readOnly: extra.every(isReadScope) };
+  return { version, scopes: read, extra, readOnly: extra.every(isReadScope) };
 }

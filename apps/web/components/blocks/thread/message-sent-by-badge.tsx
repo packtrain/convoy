@@ -1,7 +1,7 @@
 "use client";
 
 import { useConvex, useQuery } from "convex/react";
-import { BellOff, BellRing, CalendarClock, CornerDownLeft, Github, ServerCrash, TimerReset, Zap, type LucideIcon } from "lucide-react";
+import { BellOff, BellRing, CalendarClock, CornerDownLeft, Github, ServerCrash, ShieldCheck, TimerReset, Zap, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
@@ -77,6 +77,7 @@ export const AUTOMATED_SENDERS = {
   usageLimit: { Icon: TimerReset, label: "Usage limit", title: "Scheduled by Convoy to continue after the usage limit resets" },
   apiError: { Icon: ServerCrash, label: "API error", title: "Scheduled by Convoy to continue after an API error" },
   automation: { Icon: Zap, label: "Automation", title: "Sent by an automation" },
+  connectorApproval: { Icon: ShieldCheck, label: "Approval", title: "Sent by Convoy when you decided on a change this thread's agent asked for" },
   threadSubscription: { Icon: BellRing, label: "Subscription", title: "Sent by Convoy: a thread this one subscribed to changed status" },
 } satisfies Record<AutomatedSenderKind, { Icon: LucideIcon; label: string; title: string }>;
 

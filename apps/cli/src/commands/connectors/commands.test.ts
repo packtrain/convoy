@@ -99,10 +99,10 @@ it("connects a service, then finds, turns on and runs its tools", async () => {
     expect(await run("connect", "--service", "hackernews")).toMatchObject({ connectionId });
     expect(mutation).toHaveBeenCalledExactlyOnceWith(api.integrations.setups.create, { projectId, setupId: "s", name: "Hacker News", resourceId: "account", operations: [] });
 
-    const access = { accounts: [{ connectionId, operations: ["HN_USER"], access: { name: "Hacker News" } }] };
+    const access = { accounts: [{ connectionId, operations: ["HN_USER"], writes: ["HN_USER"], access: { name: "Hacker News" } }] };
     settings(access);
-    action.mockReset().mockResolvedValueOnce({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "" }, { operation: "HN_ITEM", name: "Item", description: "" }] });
-    expect(await run("tools", "--connection", connectionId, "--all", "--query", "user")).toEqual({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "", on: true }] });
+    action.mockReset().mockResolvedValueOnce({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "", effect: "read" }, { operation: "HN_ITEM", name: "Item", description: "" }] });
+    expect(await run("tools", "--connection", connectionId, "--all", "--query", "user")).toEqual({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "", effect: "read", on: true, needsApproval: true }] });
     project();
     action.mockResolvedValueOnce({ total: 1, tools: [{ operation: "HN_USER", description: "" }], input: '{"type":"object"}' });
     expect(await run("tools", "--connection", connectionId, "--operation", "HN_USER")).toMatchObject({ total: 1, input: { type: "object" } });
@@ -132,6 +132,44 @@ it("connects a service, then finds, turns on and runs its tools", async () => {
     project();
     action.mockResolvedValueOnce({ result: '{"kar', note: "Cut" });
     expect(await run("run", "--connection", connectionId, "--resource", "account", "--operation", "HN_USER")).toEqual({ result: '{"kar', note: "Cut" });
+
+    // Write access is asked for by name, and the warning says what it can do.
+    settings({ gateways });
+    action.mockReset().mockResolvedValueOnce({ name: "Typeform", readOnly: true, limited: true }).mockResolvedValueOnce({ setupId: "s", url: "https://sign.in" });
+    expect(await run("connect", "--service", "typeform", "--write")).toMatchObject({ warnings: [expect.anything(), expect.stringContaining("This sign-in can also change data")] });
+    expect(action).toHaveBeenLastCalledWith(api.integrations.setups.begin, expect.objectContaining({ service: "typeform", write: true }));
+    // The service adds access to every sign-in, and nothing on this connection can use it.
+    settings({ gateways });
+    action.mockReset().mockResolvedValueOnce({ name: "HubSpot", readOnly: false, limited: true, scopes: ["crm.read"] }).mockResolvedValueOnce({ setupId: "s", url: "https://sign.in" });
+    expect(await run("connect", "--service", "hubspot")).toMatchObject({ warnings: [expect.anything(), expect.stringContaining("This connection still only reads")] });
+    expect(action).toHaveBeenLastCalledWith(api.integrations.setups.begin, expect.objectContaining({ service: "hubspot", shown: { readOnly: false, scopes: ["crm.read"] } }));
+  } finally {
+    log.mockRestore();
+  }
+});
+
+// Closest: the test above, whose runs name an operation. An approved change names only its approval, and nothing here can approve one.
+it("prints an approval request, then runs the approved change by its ID alone", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+  vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
+  const run = (...args: string[]) => {
+    query.mockReset().mockResolvedValueOnce([{ _id: "proj_web_1", alias: "WEB" }]);
+    return connectorsCommand.commands.find((item) => item.name() === "run")!.parseAsync(["--project", "WEB", ...args], { from: "user" });
+  };
+  try {
+    await expect(run("--connection", "account_1")).rejects.toThrow("exit");
+    expect(String(stderr.mock.calls)).toContain("missing --resource, --operation");
+    const waiting = { connectionId: "account_1", resourceId: "account", approval: { approvalId: "appr_1", status: "pending", url: "https://app.test/approvals/appr_1", next: "End your turn" } };
+    action.mockReset().mockResolvedValueOnce(waiting);
+    await run("--connection", "account_1", "--resource", "account", "--operation", "NOTION_CREATE_PAGE", "--input", "{}");
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0]))).toEqual(waiting);
+    await expect(run("--approval", "appr_1", "--input", '{"title":"Other"}')).rejects.toThrow("exit");
+    expect(action).toHaveBeenCalledTimes(1);
+    action.mockResolvedValueOnce({ result: '{"id":1}', note: null });
+    await run("--approval", "appr_1");
+    expect(action).toHaveBeenLastCalledWith(api.integrations.approvals.run, { projectId: "proj_web_1", approvalId: "appr_1" });
+    expect(connectorsCommand.commands.map((item) => item.name()).join()).not.toMatch(/approv|decide/);
   } finally {
     log.mockRestore();
   }

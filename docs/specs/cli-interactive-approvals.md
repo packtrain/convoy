@@ -3,6 +3,9 @@
 Interactive permission approvals for CLI agent runs (OS-992). The provider
 connection lives in the CLI process; Convex is the signaling bus.
 
+[Connector approvals](connectors.md#approvals) show in the same card deck but aren't
+part of this. No run waits for them, they have their own table, and they outlive the run.
+
 ## Permission modes
 
 - Thread/message `cliMode` values: `agent` (legacy, full access =

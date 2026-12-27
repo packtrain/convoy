@@ -149,6 +149,6 @@ export function referenceFixture(mode: "native" | "tools" | "hybrid", active?: C
 }
 
 export * from "./composio.ts";
-export { isReadScope, toolRefusal, type CatalogService, type CatalogTool, type SignInPlan } from "./catalog.ts";
+export { isReadScope, toolEffect, type CatalogService, type CatalogTool, type SignInPlan, type ToolEffect } from "./catalog.ts";
 export { GatewayError, type GatewayFailure } from "./gateway.ts";
 export { composioFixture } from "./composio-fixture.ts";

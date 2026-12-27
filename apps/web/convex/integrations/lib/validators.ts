@@ -1,9 +1,9 @@
-import type { GatewayIssue, GatewayIssues } from "@convoy/integrations";
+import type { GatewayIssue, GatewayIssues, ToolEffect } from "@convoy/integrations";
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
+import { approvalRepeat, approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
@@ -12,6 +12,8 @@ export const connectionInfo = v.object({
   kind: credentialKind, resources: v.array(v.string()), operations: v.array(v.string()),
   /** How many operations are on. The list for agents leaves some of a long one out. */
   operationCount: v.number(),
+  /** The listed operations that change data. Each run of one needs a person's approval. */
+  writes: v.array(v.string()),
   /** What the resource IDs are called, in the same order. */
   resourceNames: v.array(v.string()),
   /** The verified external account, such as a Linear workspace. */
@@ -46,11 +48,15 @@ export type GatewayAccountOption = Infer<typeof gatewayAccountOption>;
 export const gatewayKey = v.object({ gatewayAccountId: v.id("gatewayAccounts"), sealed: sealedCredential, binding: v.string(), keyVersion: v.number() });
 export type GatewayKey = Infer<typeof gatewayKey>;
 
-/** Why a tool that is on can't run anymore. `dropped`: only a newer version stops offering it. */
-const toolProblem = v.union(v.literal("unmarked"), v.literal("paid"), v.literal("dropped"));
+/** Why a tool that is on can't run anymore. `unmarked`: turned on as a read, and not one now. `dropped`: only a newer version stops offering it. */
+const toolProblem = v.union(v.literal("unmarked"), v.literal("paid"), v.literal("gone"), v.literal("dropped"));
 export type ToolProblem = Infer<typeof toolProblem>;
+/** Everything but a read needs a person's approval for each run. `destructive` can delete or overwrite something. */
+export const toolEffect = v.union(v.literal("read"), v.literal("write"), v.literal("destructive")) satisfies Validator<ToolEffect, "required", string>;
 /** One tool of a service in a gateway's catalog, without its input. */
-export const toolInfo = v.object({ operation: v.string(), name: v.string(), description: v.string(), problem: v.union(toolProblem, v.null()) });
+export const toolInfo = v.object({
+  operation: v.string(), name: v.string(), description: v.string(), effect: toolEffect, problem: v.union(toolProblem, v.null()),
+});
 export type ToolInfo = Infer<typeof toolInfo>;
 
 /** `expired`: the key needs replacing. `off`: gateway calls are off. The last two: the account was added in the other mode. */
@@ -101,7 +107,7 @@ export function toConnectionInfo(
   const names = new Map(row.options?.map((option) => [option.id, option.name]));
   return {
     connectionId: _id, provider, service: access?.name ?? null, name, kind, resources, usage,
-    operations, operationCount: operations.length,
+    operations, operationCount: operations.length, writes: operations.filter((id) => row.writes?.includes(id)),
     resourceNames: resources.map((id) => names.get(id) ?? id),
     identity: row.identity?.name ?? null,
   };
@@ -125,3 +131,47 @@ export const gatewayImpact = v.object({
   automations: v.array(v.object({ automationId: v.id("automations"), name: v.string(), paused: v.boolean() })),
 });
 export type GatewayImpact = Infer<typeof gatewayImpact>;
+
+/** A catalog tool's own answer, as JSON. `note` says when it was cut. */
+export const toolResult = v.object({ connectionId: v.id("connectorConnections"), resourceId: v.string(), result: v.string(), note: nullableString });
+
+/** What an agent gets for a change it asked for. `next` says what to do. */
+export const approvalState = v.object({
+  approvalId: v.id("connectorApprovals"), status: approvalStatus,
+  /** Where the person can decide, also outside the thread. */
+  url: v.string(),
+  next: v.string(),
+});
+export type ApprovalState = Infer<typeof approvalState>;
+
+/** The tool changes data, so nothing ran yet. */
+export const approvalAsked = v.object({ connectionId: v.id("connectorConnections"), resourceId: v.string(), approval: approvalState });
+
+/** One requested change as the person who decides sees it: everything the approval is bound to that can be shown. */
+export const approvalCard = v.object({
+  approvalId: v.id("connectorApprovals"), operation: v.string(), status: approvalStatus, outcome: v.union(callOutcome, v.null()),
+  tool: approvalTool,
+  /** The exact input, as JSON. */
+  input: v.string(),
+  names: v.object({ connection: v.string(), service: v.string(), gateway: v.string(), resource: v.string(), project: v.string() }),
+  /** The external account's name. Null when the service doesn't tell Convoy whose it is. */
+  identity: nullableString,
+  /** False for a service that needs no account. */
+  signIn: v.boolean(),
+  repeat: v.union(approvalRepeat, v.null()),
+  /** Whether the decision reached the thread whose agent asked. */
+  told: v.boolean(),
+  expiresAt: v.number(),
+});
+export type ApprovalCard = Infer<typeof approvalCard>;
+
+export function toApprovalCard({ _id, operation, status, outcome, tool, input, names, identity, route, repeat, told, expiresAt }: Doc<"connectorApprovals">): ApprovalCard {
+  return { approvalId: _id, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, repeat: repeat ?? null, told: told ?? false, expiresAt };
+}
+
+/** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
+export const approvalPage = v.object({
+  ...approvalCard.fields,
+  thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
+});
+export type ApprovalPage = Infer<typeof approvalPage>;
