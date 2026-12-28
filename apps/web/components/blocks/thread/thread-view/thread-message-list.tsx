@@ -267,11 +267,29 @@ const AGENT_STOP_TITLES = {
   other: "Response stopped by another thread's agent",
 } as const;
 
+/** Git's error for a base branch deleted before the thread started, with what to do. Spec: docs/specs/cli-worktrees.md#a-deleted-base-branch */
+function missingBaseBranchCopy(errorMessage: string) {
+  const remote = /^fatal: couldn't find remote ref (\S+)$/.exec(errorMessage.trim());
+  if (remote) {
+    return {
+      title: `Base branch \`${remote[1]}\` wasn't found on the remote`,
+      detail: "It may have been deleted or renamed. Start a new thread from another base branch. Retry uses the same one.",
+    };
+  }
+  const local = /^fatal: (?:not a valid object name|invalid reference): '?([^\s']+)'?$/.exec(errorMessage.trim());
+  return local && {
+    title: `Base branch \`${local[1]}\` wasn't found on this machine`,
+    detail: "Start a new thread from another base branch, or turn on Start from origin if the remote has it. Retry uses the same one.",
+  };
+}
+
 /**
  * Failure copy reads as headline + detail: the first line titles the card, the
  * rest is the body. Spec: docs/specs/cli-thread-failed-message-actions.md
  */
 function splitFailureMessage(errorMessage: string | undefined) {
+  const missingBase = missingBaseBranchCopy(errorMessage ?? "");
+  if (missingBase) return missingBase;
   const [firstLine, ...rest] = (errorMessage ?? "").trim().split("\n");
   return {
     title: firstLine?.trim() || "Message failed",

@@ -95,6 +95,18 @@ describe("tasks update command", () => {
     );
   });
 
+  // Not in the label test above: a mutation mock answers one call.
+  it.each([
+    ["cover", "attachment_1", "attachment_1"],
+    ["clearCover", true, null],
+  ])("sends the cover for %s", async (option, value, coverAttachmentId) => {
+    updateTaskCommand.setOptionValue(option, value);
+
+    await Reflect.get(updateTaskCommand, "_actionHandler").call(updateTaskCommand, ["task_123"]);
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.core.update, { id: "task_123", coverAttachmentId });
+  });
+
   it("resolves --label by name via the task's project", async () => {
     query.mockReset();
     query

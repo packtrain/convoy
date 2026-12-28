@@ -204,6 +204,46 @@ describe("worktree op processor", () => {
       expect(refs.find((ref) => ref.name === "feature")).toEqual({ name: "feature", isCurrent: false, remoteOnly: false });
     });
 
+    it("sends the path's last rescan again with the branches it has now, and nothing for a path nobody scanned (OS-3372)", async () => {
+      await runGit(repo, ["branch", "-q", "gone"]);
+      const mutation = vi.fn().mockResolvedValue(null);
+      const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
+      const lists = () => mutation.mock.calls.filter(([, args]) => args?.opId === "op_1").map(([, args]) => (JSON.parse(args.resultJson) as { refs: { name: string }[] }).refs.map((ref) => ref.name).sort());
+      await processor.resendBranches(repo);
+      expect(mutation).not.toHaveBeenCalled();
+
+      processor.enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(lists()).toEqual([["gone", "main"]]), GIT_WAIT);
+      await runGit(repo, ["branch", "-q", "-D", "gone"]);
+      await processor.resendBranches(repo);
+      expect(lists()).toEqual([["gone", "main"], ["main"]]);
+
+      // A refused answer isn't kept: a rescan that is still pending reads the branches again (OS-3156).
+      mutation.mockImplementation((_fn, args) => args?.opId ? Promise.reject(new Error("refused")) : Promise.resolve(null));
+      await expect(processor.resendBranches(repo)).rejects.toThrow("refused");
+      await runGit(repo, ["branch", "-q", "later"]);
+      mutation.mockReset().mockResolvedValue(null);
+      processor.enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(lists()).toEqual([["later", "main"]]), GIT_WAIT);
+    });
+
+    // Closest is the one above, whose repository stays the project's.
+    it("doesn't send the branches of another repository a link leads to by now (OS-3156)", async () => {
+      const folder = await realpath(await mkdtemp(join(tmpdir(), "folder-")));
+      const api = join(folder, "api");
+      await runGit(folder, ["clone", "-q", repo, "api"]);
+      const mutation = vi.fn().mockResolvedValue(null);
+      const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1", [folder]);
+      processor.enqueue([op("rescan", { path: api })]);
+      await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true), GIT_WAIT);
+      mutation.mockClear();
+      await rm(api, { recursive: true, force: true, maxRetries: 20 });
+      await symlink(repo, api, "junction");
+      await processor.resendBranches(api);
+      expect(mutation).not.toHaveBeenCalled();
+      await rm(folder, { recursive: true, force: true, maxRetries: 20 });
+    });
+
     describe("worktreeChanges vs main (OS-2596)", () => {
       const commitFile = async (file: string, content: string, message: string) => {
         await writeFile(join(repo, file), content);

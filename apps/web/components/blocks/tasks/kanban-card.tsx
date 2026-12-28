@@ -1,6 +1,7 @@
 "use client";
 
-import { memo, type MouseEvent, type ReactNode } from "react";
+import { memo, useState, type MouseEvent, type ReactNode } from "react";
+import { ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { AppLink, href as toHref, type RouteTarget } from "@/lib/navigation";
 import { CircularProgress } from "@/components/ui/circular-progress";
@@ -67,6 +68,8 @@ export interface KanbanCardProps {
   label?: Pick<ProjectLabelSummary, "name"> & { color?: string } | null;
   /** Per-viewer "Show description" display setting (lib/tasks/card-view-prefs.ts). */
   showDescription?: boolean;
+  /** The board shows the task's cover; the mobile list and Subtasks leave it out (docs/specs/task-covers.md). */
+  showCover?: boolean;
   onTaskUpdate?: (taskId: Task["_id"], updates: TaskUpdate) => void;
   onInviteClick?: () => void;
   onAddAgentClick?: () => void;
@@ -95,6 +98,36 @@ function KanbanCardFooterControl({
       onClick={(event) => event.stopPropagation()}
     >
       {children}
+    </div>
+  );
+}
+
+/**
+ * Always a full 16:9 frame. Tries Next's resized copy, then the original (an SVG, or a server that
+ * can't reach storage), then leaves the plain card (docs/specs/task-covers.md#thumbnails).
+ */
+function KanbanCardCover({ url }: { url: string }) {
+  const [failures, setFailures] = useState(0);
+  const [loaded, setLoaded] = useState(false);
+  const src = [`/_next/image?url=${encodeURIComponent(url)}&w=640&q=75`, url][failures];
+  if (!src) return null;
+  return (
+    <div className="relative flex aspect-video w-full items-center justify-center bg-muted">
+      {/* Gone once loaded: a transparent image would show it. */}
+      {!loaded && <ImageIcon aria-hidden className="size-6 text-muted-foreground/50" />}
+      {/* Not draggable: the browser's own image drag would cancel the card's. */}
+      {/* eslint-disable-next-line @next/next/no-img-element -- next/image throws in dev on an unlisted host; this falls back */}
+      <img
+        key={src}
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        draggable={false}
+        onLoad={() => setLoaded(true)}
+        onError={() => setFailures((count) => count + 1)}
+        className="absolute inset-0 size-full object-cover"
+      />
     </div>
   );
 }
@@ -147,6 +180,7 @@ export const KanbanCard = memo(function KanbanCard({
   hiddenTaskTableColumns = [],
   label,
   showDescription = false,
+  showCover = false,
   onTaskUpdate,
   onInviteClick,
   onAddAgentClick,
@@ -223,6 +257,7 @@ export const KanbanCard = memo(function KanbanCard({
           )}
         />
       )}
+      {showCover && task.cover?.url ? <KanbanCardCover key={task.cover.url} url={task.cover.url} /> : null}
       {/* Card Body */}
       <div className="relative px-3 pt-2 pb-1">
         {/* Title */}

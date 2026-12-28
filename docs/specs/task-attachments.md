@@ -4,6 +4,9 @@ This document defines the canonical naming and API contracts for task-level file
 
 Note: markdown task documents are modeled separately as task artifacts (see `docs/specs/task-artifacts.md`), not as attachments.
 
+An image attachment can be the task's cover on the Board. Deleting or moving it
+clears the cover: [task-covers.md](task-covers.md).
+
 ## Canonical Data Model
 
 ### Task Attachments Table
@@ -78,6 +81,9 @@ decision reads every table that points at `_storage`. That lives in one place,
 `taskCommentAttachments`, `cliMessageAttachmentRefs`), `isStorageClaimed` (those
 plus both pending tables), and `deleteStorageIfUnreferenced`. Both families keep
 their own pending table and mutations and call these checks.
+
+`saveTaskAttachment` can leave out `fileSize` and `contentType` (MCP does). They
+then come from the stored file.
 
 Upload flow, per file: `generateTaskAttachmentUploadUrl` (or the comment
 variant) → `POST` the bytes → `registerPendingUploadedAttachment({ storageId })`
@@ -239,11 +245,12 @@ legacy rows.
 - Images open at their natural size or shrink to fit. Pinching on a touchscreen or Mac trackpad can enlarge even a small image to four times its natural dimensions. The toolbar uses the same limit. This is a viewer interaction only, so it has no CLI command.
 - In every image and video lightbox, including thread attachments, Android Back and browser Back close the viewer and keep the current page open. Changing slides adds no history steps. After any close action, Back navigates as usual. This browser interaction needs no CLI command.
 - Tapping or clicking the black backdrop closes the lightbox. Lifting fingers after a pinch or pan does not: the close listens for the native `click`, which browsers only fire for a tap. The library's own backdrop close fires on any `pointerup` and stays off.
-- The preview supports finite gallery navigation between all previewable task attachments (images and videos), opening on the clicked attachment.
+- The preview supports finite gallery navigation between all previewable task attachments (images, videos and audio), opening on the clicked attachment.
 - The header pill shows the slide position as `X/N` before the file name, so the viewer knows where they are in the gallery. Every host of the lightbox gets it.
 - The slide reserves a 64px top band for that pill, so the picture scales to fit below it instead of being covered.
 - Gallery navigation uses a shortened slide transition so moving between slides feels immediate.
 - Clicking a text task attachment opens the [text preview](#text-attachment-preview-os-2133).
+- Clicking an audio task attachment plays it in the lightbox, see [Audio preview](#audio-preview).
 - Clicking a non-previewable task attachment still opens a confirmation dialog first.
 - The dialog explains that preview is not available and asks whether to download.
 - Download starts only after explicit user confirmation.
@@ -268,9 +275,10 @@ legacy rows.
 - Pending-upload cleanup deletes only the caller's own registered uploads, and only storage objects no `taskAttachments` or `taskCommentAttachments` record references.
 - Clicking an image comment attachment (`contentType` starts with `image/` and `url` is not null) opens the same lightbox preview used for task attachments.
 - Clicking a video comment attachment (`contentType` starts with `video/` and `url` is not null) opens the same lightbox preview with native playback controls.
-- The preview supports finite gallery navigation between all previewable comment attachments (images and videos), opening on the clicked attachment.
+- The preview supports finite gallery navigation between all previewable comment attachments (images, videos and audio), opening on the clicked attachment.
 - Gallery navigation uses the same shortened slide transition as task attachment previews.
 - Clicking a text comment attachment opens the [text preview](#text-attachment-preview-os-2133).
+- Clicking an audio comment attachment plays it in the lightbox, see [Audio preview](#audio-preview).
 - Clicking a non-previewable comment attachment still downloads it directly.
 
 ## Text Attachment Preview (OS-2133)
@@ -296,7 +304,7 @@ and agent reply attachments.
   65vh tall and scrolls inside.
 - The footer has Close and Download; Download runs the surface's normal download.
 - A failed fetch says the preview couldn't load and keeps the Download button.
-- Text files are not lightbox slides: image and video gallery navigation skips
+- Text files are not lightbox slides: gallery navigation skips
   them.
 - Composer pills preview text too (see
   [cli-message-attachments](cli-message-attachments.md)); inline
@@ -304,7 +312,33 @@ and agent reply attachments.
 - Content type comes from the uploader. The CLI maps extensions in
   `apps/cli/src/lib/content-type.ts`, so `.log`, `.yaml`, `.diff`, `.py`, `.sh`, and
   `.ts` files arrive as text. Files uploaded as `application/octet-stream` before
-  that mapping still download.
+  that mapping still download, except [audio](#audio-preview) and `.mp4`.
+
+## Audio Preview
+
+Every surface that opens attachments through `useAttachmentPreview` plays audio
+in the same lightbox as images and videos: task attachments, comment
+attachments, message files in threads (including check files and the evidence
+panel), and composer pills before sending.
+
+- A file is audio when its `contentType` starts with `audio/` and its URL is
+  resolved. For `application/octet-stream` files, `resolveContentType` in
+  `apps/web/lib/tasks/files.ts` goes by the extension, regardless of case:
+  `.aac`, `.flac`, `.m4a`, `.mp3`, `.ogg`, `.opus`, `.wav`, and `.mp4` for
+  video. Older CLI versions uploaded these as generic binary files.
+- An audio slide shows a sound wave tile over the browser's own audio controls.
+  It starts when it comes into view and pauses when the reader moves to another
+  slide. Closing the lightbox stops it.
+- Audio is part of the gallery, so the arrows move between clips, images and
+  videos. Dragging the seek bar doesn't change slides.
+- After a mouse click on play, seek, volume or speed, keyboard focus returns to
+  the lightbox, so the arrows and Escape keep working. The browser's audio
+  controls would otherwise swallow every key. Focus reached with Tab stays on them.
+- When the browser can't play the file, the slide says so. The toolbar's
+  download button still works.
+- Playback has no CLI command, since it is a viewer interaction. The CLI's part is
+  uploading these extensions with an audio type (`apps/cli/src/lib/content-type.ts`).
+- Comment draft pills and inline `#name` references don't open audio.
 
 ## Naming Rules
 

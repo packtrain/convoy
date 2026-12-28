@@ -42,6 +42,24 @@ export function getContentType(file: File): string {
   return file.type || "application/octet-stream";
 }
 
+const PLAYABLE_TYPES_BY_EXTENSION: Record<string, string> = {
+  aac: "audio/aac",
+  flac: "audio/flac",
+  m4a: "audio/mp4",
+  mp3: "audio/mpeg",
+  mp4: "video/mp4",
+  ogg: "audio/ogg",
+  opus: "audio/ogg",
+  wav: "audio/wav",
+};
+
+/** The stored type, or the extension's for audio and MP4s that older CLI versions uploaded as generic binary files. */
+export function resolveContentType(contentType: string, fileName: string): string {
+  if (contentType !== "application/octet-stream") return contentType;
+  const extension = fileName.split(".").pop()?.toLowerCase() ?? "";
+  return PLAYABLE_TYPES_BY_EXTENSION[extension] ?? contentType;
+}
+
 /** An image file's pixel size; undefined for other files or when the browser can't decode it. */
 export async function readImageDimensions(file: Blob): Promise<ImageDimensions | undefined> {
   if (!file.type.startsWith("image/") || typeof createImageBitmap !== "function") return undefined;
@@ -67,6 +85,10 @@ export function isPreviewableVideoAttachment(
   url: string | null
 ): boolean {
   return contentType.startsWith("video/") && url !== null;
+}
+
+export function isPreviewableAudioAttachment(contentType: string, url: string | null): boolean {
+  return contentType.startsWith("audio/") && url !== null;
 }
 
 /** The text preview reads the whole file into the page, so bigger files download instead. */

@@ -1300,6 +1300,18 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("button", { name: "Remove design.png" })).toBeDefined();
   });
 
+  // The image test above covers image types only; audio has its own check in the pill.
+  test("opens an audio attachment preview before sending", () => {
+    render(<ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Type message..." selectorsProps={createSelectorsProps()} />);
+
+    fireEvent.change(screen.getByLabelText("Upload files"), {
+      target: { files: [new File(["audio"], "voice.mp3", { type: "audio/mpeg" })] },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Preview voice.mp3" }));
+
+    expect(screen.getByRole("dialog", { name: "Attachment preview" })).toBeDefined();
+  });
+
   test("mounts with a draft's restored attachments and reports them to the host (OS-2141)", () => {
     const selectorsProps = createSelectorsProps();
     const onAttachmentsChange = vi.fn();

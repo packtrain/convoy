@@ -3,6 +3,7 @@ import { skipTrailingNodeMeta } from "@tiptap/extensions";
 import { DOMSerializer, type Fragment, type Mark, type Node } from "@tiptap/pm/model";
 import { Plugin, type EditorState } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
+import { isMermaidLanguage } from "@/lib/editor/code-block-languages";
 import { cn } from "@/lib/utils";
 
 // Two Markdown versions compared as ProseMirror docs (docs/specs/project-artifacts.md#comparing-versions).
@@ -227,7 +228,7 @@ const nodeKey = (node: Node) => JSON.stringify(node.toJSON());
 const shapeKey = (node: Node) => node.type.name + JSON.stringify(node.attrs);
 const childrenOf = (node: Node) => Array.from({ length: node.childCount }, (_, index) => node.child(index));
 // The code block view shows a Mermaid diagram, not its source, so a source-level highlight would be invisible.
-const comparesInside = (node: Node) => !node.isLeaf && !(node.type.name === "codeBlock" && node.attrs.language === "mermaid");
+const comparesInside = (node: Node) => !node.isLeaf && !(node.type.name === "codeBlock" && isMermaidLanguage(node.attrs.language));
 
 const bigrams = (text: string) => {
   const set = new Set<string>();

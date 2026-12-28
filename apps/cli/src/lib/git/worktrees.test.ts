@@ -116,7 +116,7 @@ describe("execution workspace recovery (real git)", () => {
     const created = await createWorktree({ parentPath: parent, branch: "fresh", baseRef: "main", startFromOrigin: true, fetchEnv: { CONVOY_THREAD_CONTEXT: "ctx" } });
     expect(created.baseRef).toBe("origin/main");
     const fetch = vi.mocked(runGit).mock.calls.find(([, args]) => args[0] === "fetch");
-    expect(fetch?.[2]?.env).toEqual({ GIT_TERMINAL_PROMPT: "0", CONVOY_THREAD_CONTEXT: "ctx" });
+    expect(fetch?.[2]?.env).toEqual({ GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", CONVOY_THREAD_CONTEXT: "ctx" });
     await rm(dirname(created.path), { recursive: true, force: true });
   });
 
@@ -213,6 +213,55 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     await runGit(repo, ["push", "-q", "origin", "main"]);
     const created = await createWorktree({ parentPath: repo, branch: "feat/o", baseRef: "origin/main", startFromOrigin: true });
     expect(created.baseRef).toBe("origin/main");
+  });
+
+  describe("a base branch that is only on origin, or gone from it (OS-3372)", () => {
+    const commit = (message: string) => runGit(repo, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", message]);
+    const hash = async (ref: string) => (await runGit(repo, ["rev-parse", "--verify", "--quiet", ref], { allowNonZeroExit: true })).stdout.trim();
+    const start = (branch: string, baseRef: string, startFromOrigin?: boolean) => createWorktree({ parentPath: repo, branch, baseRef, startFromOrigin });
+    let origin: string;
+    beforeEach(async () => {
+      origin = join(root, "origin.git");
+      await runGit(root, ["init", "--bare", "-b", "main", origin]);
+      await runGit(repo, ["remote", "add", "origin", origin]);
+      await runGit(repo, ["checkout", "-q", "-b", "feat/base"]);
+      await commit("base");
+      await runGit(repo, ["push", "-q", "origin", "main", "feat/base"]);
+      await runGit(repo, ["checkout", "-q", "main"]);
+    });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("forgets origin's branch when the remote no longer has it, whatever language git speaks, and keeps the local one", async () => {
+      vi.stubEnv("LC_ALL", undefined);
+      vi.stubEnv("LANG", "C.UTF-8");
+      vi.stubEnv("LANGUAGE", "de");
+      await runGit(origin, ["branch", "-D", "feat/base"]);
+      await expect(start("feat/new", "feat/base", true)).rejects.toThrow(/^fatal: couldn't find remote ref feat\/base$/);
+      expect(await hash("refs/remotes/origin/feat/base")).toBe("");
+      expect(await hash("refs/remotes/origin/main")).not.toBe("");
+      expect(await hash("refs/heads/feat/base")).not.toBe("");
+    });
+
+    it("forgets nothing when the fetch fails for another reason", async () => {
+      await runGit(repo, ["remote", "set-url", "origin", join(root, "nowhere.git")]);
+      await expect(start("feat/new", "feat/base", true)).rejects.toThrow();
+      expect(await hash("refs/remotes/origin/feat/base")).not.toBe("");
+    });
+
+    it("starts from origin's branch when Start from origin is off and nothing local has the name", async () => {
+      const onOrigin = await hash("refs/remotes/origin/feat/base");
+      await runGit(repo, ["branch", "-q", "-D", "feat/base"]);
+      expect((await start("feat/new", "feat/base")).baseRef).toBe("origin/feat/base");
+      expect(await hash("feat/new")).toBe(onOrigin);
+    });
+
+    it.each(["branch", "tag"])("prefers a local %s over origin's branch of the same name", async (kind) => {
+      await runGit(repo, ["branch", "-q", "-D", "feat/base"]);
+      await commit("local");
+      await runGit(repo, [kind, "feat/base"]);
+      expect((await start("feat/new", "feat/base")).baseRef).toBe("feat/base");
+      expect(await hash("feat/new")).toBe(await hash("main"));
+    });
   });
 
   it("attaches an existing branch at the path discovery lists", async () => {

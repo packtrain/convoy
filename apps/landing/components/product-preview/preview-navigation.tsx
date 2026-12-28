@@ -31,17 +31,18 @@ function RowIcon({ type }: { type: ThreadRow["type"] }) {
 // The default List leads, as in nav-lists.tsx.
 const heroLists = [["Inbox", "#898989"], ["Backlog", "#898989"], ["Milestone 1", "#93c5fd"], ["Milestone 2", "#3b82f6"], ["Ideas", "#eab308"]];
 
-/** The product's one-project sidebar: app-sidebar.tsx, nav-main.tsx, nav-lists.tsx, nav-footer.tsx and nav-user.tsx. */
+/** The product's one-project sidebar: app-sidebar.tsx, nav-projects.tsx, nav-main.tsx, nav-lists.tsx, nav-footer.tsx and nav-user.tsx. */
 export function WorkspaceNavigation({ className = "", destination = "threads", onNavigate, selectedList = "Milestone 1", onSelectList, lists = heroLists }: { lists?: string[][]; selectedList?: string; onSelectList?: (name: string) => void; className?: string; destination?: "threads" | "watch-tower" | "project"; onNavigate?: (destination: "threads" | "watch-tower") => void }) {
   return <aside className={`${className} ${styles.workspace}`} aria-label="Example workspace navigation">
-    <div className={styles.brand}><LogoText /><PanelLeft /></div>
+    <div className={styles.brand} data-group="brand"><LogoText /><PanelLeft /></div>
+    <div className={styles.project}><span className={styles.projectTile}>NS</span><span>Northstar</span><ChevronsUpDown /></div>
     <div className={styles.navGroup}>
       <div className={styles.addTask}><Plus />Add task</div>
       <button type="button" aria-current={destination === "watch-tower" ? "page" : undefined} onClick={() => onNavigate?.("watch-tower")}><TowerControl />Watch Tower</button>
       <button type="button" aria-current={destination === "threads" ? "page" : undefined} onClick={() => onNavigate?.("threads")}><BotMessageSquare />Threads</button>
       <div><FileText />Artifacts</div>
     </div>
-    <div className={styles.navGroup}>
+    <div className={styles.navGroup} data-group="developer">
       <div className={styles.groupLabel}>Developer</div>
       <div><GitPullRequest />Pull Requests</div>
       <div><Github />Issues</div>

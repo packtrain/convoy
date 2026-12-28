@@ -70,3 +70,17 @@ describe("useAttachmentPreview text files", () => {
     expect(result.current.lightboxProps.textPreview).toBeNull();
   });
 });
+
+// The text tests above cover a dialog; audio is a lightbox slide.
+test("opens audio as a lightbox slide, recognizing older uploads by extension", () => {
+  const pip = { fileName: "pip.mp3", fileSize: 10, contentType: "audio/mpeg", url: "https://example.com/pip.mp3" };
+  const legacy = { fileName: "Gus.MP3", fileSize: 10, contentType: "application/octet-stream", url: "https://example.com/gus.mp3" };
+  const { result } = renderHook(() => useAttachmentPreview({ attachments: [image, pdf, pip, legacy], onDownload: vi.fn() }));
+  act(() => {
+    expect(result.current.tryOpenPreview(legacy)).toBe(true);
+  });
+  const { open, initialIndex, slides } = result.current.lightboxProps;
+  expect(open).toBe(true);
+  expect(initialIndex).toBe(2);
+  expect(slides.map((slide) => [slide.fileName, slide.type])).toEqual([["shot.png", undefined], ["pip.mp3", "audio"], ["Gus.MP3", "audio"]]);
+});

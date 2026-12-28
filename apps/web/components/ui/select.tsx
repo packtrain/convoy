@@ -3,13 +3,37 @@
 import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 
+// Relative, because Desktop builds this file too and its `@/` is its own `src`.
+import { useMobileNavCollisionPadding } from "../../lib/mobile/use-mobile-nav-collision-padding"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
+const SelectOpenContext = React.createContext(false)
+
 function Select({
+  onOpenChange,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />
+  const [open, setOpen] = React.useState(props.defaultOpen ?? false)
+  return (
+    <SelectOpenContext.Provider value={props.open ?? open}>
+      <SelectPrimitive.Root
+        data-slot="select"
+        onOpenChange={next => {
+          setOpen(next)
+          onOpenChange?.(next)
+        }}
+        {...props}
+      />
+    </SelectOpenContext.Provider>
+  )
+}
+
+/** A closed select's content stays mounted, so the context renders it again as it opens, to measure the phone's bar. 10 is Radix's own padding. */
+function useSelectCollisionPadding(padding: React.ComponentProps<typeof SelectPrimitive.Content>["collisionPadding"] = 10) {
+  React.useContext(SelectOpenContext)
+  const collisionPadding = useMobileNavCollisionPadding(padding)
+  return { collisionPadding, clearsBar: collisionPadding !== padding }
 }
 
 function SelectGroup({
@@ -67,17 +91,22 @@ function SelectTrigger({
 function SelectContent({
   className,
   children,
-  position = "item-aligned",
+  position: requestedPosition = "item-aligned",
+  collisionPadding: requestedPadding,
   align = "center",
   scrollButtons = true,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content> & { scrollButtons?: boolean }) {
+  const { collisionPadding, clearsBar } = useSelectCollisionPadding(requestedPadding)
+  // An item-aligned list ignores collision padding, so with a bar on screen it opens below or above its trigger.
+  const position = clearsBar ? "popper" : requestedPosition
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
         className={cn("bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 min-w-36 rounded-lg shadow-md ring-1 duration-100 relative z-50 max-h-(--radix-select-content-available-height) origin-(--radix-select-content-transform-origin) overflow-x-hidden overflow-y-auto", position ==="popper"&&"data-[side=bottom]:translate-y-1 data-[side=left]:-translate-x-1 data-[side=right]:translate-x-1 data-[side=top]:-translate-y-1", className )}
         position={position}
+        collisionPadding={collisionPadding}
         align={align}
         {...props}
       >
@@ -190,4 +219,5 @@ export {
   SelectSeparator,
   SelectTrigger,
   SelectValue,
+  useSelectCollisionPadding,
 }

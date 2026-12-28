@@ -91,7 +91,7 @@ export function projectTasksTarget(organizationSlug: string, project: NavProject
 }
 
 /**
- * Where picking `project` in the profile menu goes: the page open now, in that
+ * Where picking `project` in the project switcher goes: the page open now, in that
  * project, or its tasks when the page has no counterpart there
  * (docs/specs/app-sidebar.md#switching-projects).
  */

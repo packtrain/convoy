@@ -1,6 +1,6 @@
 # Project Sidebar Sorting Specification
 
-Defines canonical ordering for projects returned by `api.projects.core.listByOrganization`, which drives the profile menu's project list, the sidebar's fallback project, and the organization landing redirect.
+Defines canonical ordering for projects returned by `api.projects.core.listByOrganization`, which drives the project switcher's list, the sidebar's fallback project, and the organization landing redirect.
 
 ## Overview
 
@@ -26,7 +26,7 @@ Examples:
 
 - Scope:
   - `api.projects.core.listByOrganization` return ordering.
-  - Project ordering in the profile menu, via existing query consumers.
+  - Project ordering in the project switcher, via existing query consumers.
   - Org landing redirect target through existing `projects[0]` logic.
 - Non-goals:
   - Pagination behavior changes.
@@ -37,5 +37,5 @@ Examples:
 - `listByOrganization` returns projects in natural, case-insensitive name order.
 - Sorting remains deterministic with alias and id tie-breakers.
 - Permission-filtered results remain sorted after filtering.
-- The profile menu displays projects in the order returned by query.
+- The project switcher displays projects in the order returned by query.
 - `/o/<organizationSlug>` redirect follows the sorted first project.

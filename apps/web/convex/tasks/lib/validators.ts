@@ -28,6 +28,7 @@ export type TaskUpdateFields = {
   tags?: string[];
   labelId?: Id<"projectLabels">;
   sectionId?: Id<"taskSections">;
+  cover?: Doc<"tasks">["cover"];
 };
 
 /** Assignee arg: a user ID, `"me"` for the caller (OS-846), or null to clear. */
@@ -100,6 +101,8 @@ export const taskReturnValidator = v.object({
   agentThreadWork: v.optional(v.array(agentThreadWorkEntryValidator)),
   attachmentCount: v.number(),
   artifactCount: v.number(),
+  // Absent without a cover; `url` is null when the file is gone (docs/specs/task-covers.md).
+  cover: v.optional(v.object({ attachmentId: v.id("taskAttachments"), url: v.union(v.string(), v.null()) })),
   rank: v.string(),
   createdBy: v.id("users"),
   createdByName: v.union(v.string(), v.null()),

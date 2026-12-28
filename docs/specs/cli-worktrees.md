@@ -103,6 +103,9 @@ and retry re-attempts creation.
   (`origin/HEAD`) → `HEAD`. With `startFromOrigin`, the CLI fetches and bases
   on `origin/<baseRef>`; fetch failure fails creation (retryable). A `baseRef`
   of `origin/<branch>` is read as `<branch>`, since agents often send it that way.
+  Without `startFromOrigin`, a `baseRef` that names nothing local falls back to
+  `origin/<baseRef>` as last fetched (CLI 0.278.1+, OS-3372). A local branch, tag
+  or commit with that name wins.
   The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
@@ -846,7 +849,7 @@ so unselected rows reserve no trailing check space.
 ### Selection Model (`lib/threads/base-ref-selection.ts`)
 
 `BaseRefSelection = current | worktree(pathId) | branch(baseRef,
-startFromOrigin, branch?)`, persisted on the composer draft (`draft.baseRef`)
+startFromOrigin, branch?, deletedBase?)`, persisted on the composer draft (`draft.baseRef`)
 and scoped to the working directory: changing the working directory clears
 it, and stale selections (worktree removed / different parent) resolve back
 to `current`. `resolveThreadTarget` maps the selection to the
@@ -867,6 +870,67 @@ selection with `startFromOrigin: true`; **Keep local base** applies it as is;
 **Cancel** keeps the previous selection. This covers picking "New worktree",
 picking a base branch, and turning the toggle off. A CLI without `ahead`
 never triggers it.
+
+### A deleted base branch
+
+The composer remembers the base branch with its draft (OS-3372). When that
+branch is gone, the selection goes back to the default branch, keeps its
+branch name and its Start from origin setting, and stores the old base as
+`deletedBase`. A notice above the context bar says "`<name>` was deleted.
+Starting from the default branch." (`DeletedBaseNotice`). With Start from
+origin off, the notice also counts the default branch's unpushed commits,
+because this change skips the unpushed base warning. The notice stays in the
+draft until the user changes the selection or sends.
+
+`isBaseRefGone` decides, and only from a scan that this composer asked for and
+the machine finished. A list from local storage, an offline machine, or a
+failed or pending scan changes nothing. The scan also has to be complete:
+
+- Fewer than 500 local branches and fewer than 499 origin ones. The CLI cuts
+  each list at 500 without saying so, and `origin/HEAD` takes one origin place.
+- At least one ref with `onOrigin`. Without it, the CLI is older than 0.242.0,
+  or the repository has no fetched branches.
+
+On a personal machine the base is gone when neither a local nor an origin
+branch has its name, so a branch that was never pushed stays. In a
+[team Space](cli-team-environments.md#threads-run-in-worktrees) only origin's
+branches count, because every worktree there starts from a fresh fetch. A
+selection whose new branch name already exists keeps its base: that worktree
+attaches to the branch and never reads the base.
+
+**What the scan can't see.** It reads the machine's own refs and doesn't fetch.
+A branch deleted on GitHub stays listed until something on the machine prunes
+it, for example `git fetch --prune` or a failed start (below). A branch that was
+pruned and later recreated on GitHub counts as deleted until the next fetch.
+
+**A failed start forgets the branch** (CLI 0.278.1+). When the fetch says
+`couldn't find remote ref <name>`, the CLI deletes `refs/remotes/origin/<name>`
+and fails with the same error. Any other failure deletes nothing, and a local
+branch is never touched. The fetch runs with `LC_ALL=C`, because git translates
+that message. After any failed worktree creation, the CLI also answers the
+repository's last rescan again (`resendBranches`), so a composer that is still
+open, such as the one on a task page, falls back too. `complete` accepts a
+second result for a finished rescan only. The composer falls back only when it
+next asks for a scan if:
+
+- an older server refuses the second result;
+- the checkout no longer belongs to the project, for example because a link took
+  its place. The CLI then reads and sends nothing (OS-3156);
+- the worker started after the scan, so it knows no rescan to answer again. An
+  [on-demand project's](cli-user-environments.md#on-demand-projects) worker exits
+  after 15 idle minutes.
+
+On a personal machine, a local branch with the same name keeps the base
+selected. With Start from origin on, each start from it then fails until the
+user turns that off or picks another base.
+
+**When the start fails.** The failure card replaces git's error for a missing
+base ([failed message actions](cli-thread-failed-message-actions.md#failure-card)).
+
+**Starts without a composer never fall back.** Automations, `convoy threads
+create --base-ref`, `convoy workflows start --worktree-base` and the MCP
+`create_thread` tool name their base, and the run fails if it is gone.
+Recurring tasks store no base and use the default branch.
 
 ### Working Directory Selector
 
@@ -1486,6 +1550,9 @@ happens only for older CLIs.
 - Selecting a worktree, then switching the working directory, resets the
   selection to the current checkout.
 - Non-git paths show no base-ref selector.
+- Pick a base branch, delete it with `git push origin --delete`, reload → the
+  base goes back to the default branch and the notice names the deleted one.
+  With the CLI stopped, a reload changes nothing.
 - With a saved setup script for the repo, "New worktree" shows "Running
   worktree setup for `<repo>`…", the script's output, then the agent. The
   script's files (`.mcp.json`) exist in the worktree.

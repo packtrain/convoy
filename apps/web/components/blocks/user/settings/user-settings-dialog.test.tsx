@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
 import { UserSettingsDialog } from "./user-settings-dialog";
 
@@ -63,7 +63,7 @@ describe("UserSettingsDialog", () => {
     expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
   });
 
-  test("shows the Developer section in the sidebar", () => {
+  test("groups the sections and shows Developer in the sidebar", () => {
     render(
       <UserSettingsDialog
         open
@@ -77,6 +77,8 @@ describe("UserSettingsDialog", () => {
       (screen.getByRole("button", { name: "Developer" }) as HTMLButtonElement)
         .disabled
     ).toBe(false);
+    expect(screen.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["Preferences", "Agent setup", "Connections & development"]);
+    expect(within(screen.getByRole("group", { name: "Agent setup" })).getAllByRole("button").map((row) => row.textContent)).toEqual(["Agent preferences", "CLI profiles", "Environments"]);
   });
 
   test("hides the unfinished Account and Danger Zone sections", () => {

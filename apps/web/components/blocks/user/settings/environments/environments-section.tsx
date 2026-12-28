@@ -102,7 +102,7 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
         <div className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2 max-sm:flex-wrap max-sm:gap-y-0.5">
             <EnvironmentDot isOnline={online} level={environment.loadLevel} />
-            <span className="truncate text-sm font-medium text-foreground max-sm:break-words max-sm:whitespace-normal">{environment.name}</span>
+            <span title={environment.name} className="truncate text-sm font-medium text-foreground max-sm:max-w-[calc(100%-1rem)] max-sm:break-words max-sm:whitespace-normal">{environment.name}</span>
             <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={environment._id}>{environment._id.slice(-5)}</span>
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground max-sm:break-words max-sm:whitespace-normal">

@@ -267,10 +267,22 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
     // No one answers a prompt on a worker: a missing login fails the fetch, and so the thread start.
     // Agents often send `origin/main`; the fetch needs the remote's branch name.
     baseRef = baseRef.replace(/^origin\//, "");
-    await runGit(parentPath, ["fetch", "origin", baseRef], {
-      timeoutMs: 120_000,
-      env: { GIT_TERMINAL_PROMPT: "0", ...input.fetchEnv },
-    });
+    try {
+      await runGit(parentPath, ["fetch", "origin", baseRef], {
+        timeoutMs: 120_000,
+        // LC_ALL: git translates its errors, and both the check below and the web's failure card read this one.
+        env: { GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...input.fetchEnv },
+      });
+    } catch (error) {
+      // Deleted on the remote: forget origin's branch, so the composer stops offering it. Spec: cli-worktrees.md#a-deleted-base-branch
+      if (error instanceof GitCommandError && error.stderr.includes(`couldn't find remote ref ${baseRef}`)) {
+        await runGit(parentPath, ["update-ref", "--no-deref", "-d", `refs/remotes/origin/${baseRef}`]).catch(() => undefined);
+      }
+      throw error;
+    }
+    baseRef = `origin/${baseRef}`;
+  } else if (!(await revParse(parentPath, `${baseRef}^{commit}`)) && (await revParse(parentPath, `refs/remotes/origin/${baseRef}^{commit}`))) {
+    // The composer also lists branches that are only on origin; git doesn't look there for a bare name.
     baseRef = `origin/${baseRef}`;
   }
 

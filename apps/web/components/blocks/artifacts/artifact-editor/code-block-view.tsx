@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, useEditorState, type NodeViewProps } from "@tiptap/react";
 import type { AnyExtension } from "@tiptap/core";
-import { codeBlockLanguageOption, codeBlockLanguageOptions } from "@/lib/editor/code-block-languages";
+import { codeBlockLanguageOption, codeBlockLanguageOptions, isMermaidLanguage } from "@/lib/editor/code-block-languages";
 import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { ARTIFACT_SCHEMA_EXTENSIONS, FencedCodeBlock } from "@/lib/tasks/task-description-markdown";
@@ -14,7 +14,7 @@ import { ArtifactTaskItem } from "./task-item-view";
 function CodeBlockView({ node, editor, getPos, updateAttributes }: NodeViewProps) {
   const language = typeof node.attrs.language === "string" ? node.attrs.language : "";
   const option = codeBlockLanguageOption(language);
-  const isMermaid = language === "mermaid";
+  const isMermaid = isMermaidLanguage(language);
   const controlsRef = useRef<HTMLDivElement>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   // Focus is in the editor or this block's picker; a blur onto the picker keeps it.

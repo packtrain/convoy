@@ -27,7 +27,7 @@ import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbo
 import { CostIndicator } from "@/components/blocks/thread/cost-indicators";
 import { UsageLimitPills } from "@/components/blocks/thread/usage-limit-pill";
 import { GoalButton } from "@/components/blocks/thread/goal";
-import { WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
+import { DeletedBaseNotice, WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
 import { ThreadAgentSelector } from "@/components/blocks/thread/thread-agent-selector";
 import { OverloadWarning } from "@/components/blocks/cli/environment-load";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
@@ -60,7 +60,14 @@ import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
 import { getEffortStepFromEvent, PLAN_MODE_TOGGLE_SHORTCUT, THREAD_ATTACH_FILES_SHORTCUT } from "@/lib/browser/hotkeys";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
 import type { ContextWindowUsage, UsageLimitUsage } from "@/lib/cli-stream-ui";
-import { downloadFile, getFileIcon, isPreviewableImageAttachment, isPreviewableTextAttachment } from "@/lib/tasks/files";
+import {
+  downloadFile,
+  getFileIcon,
+  isPreviewableAudioAttachment,
+  isPreviewableImageAttachment,
+  isPreviewableTextAttachment,
+  resolveContentType,
+} from "@/lib/tasks/files";
 import type { TaskSelectorOption } from "@/lib/tasks/task-selector";
 import { getPlanModeToggleTarget, getSteppedCliEffort } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
@@ -396,7 +403,8 @@ interface AttachmentDisplayItem {
 
 function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   const fileName = file.filename ?? "attachment";
-  const contentType = pending?.contentType ?? (typeof file.mediaType === "string" ? file.mediaType : "application/octet-stream");
+  const storedType = pending?.contentType ?? (typeof file.mediaType === "string" ? file.mediaType : "application/octet-stream");
+  const contentType = resolveContentType(storedType, fileName);
   const Icon = getFileIcon(contentType);
   const isUploading = pending?.status === "uploading";
   const isError = pending?.status === "error";
@@ -404,6 +412,7 @@ function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   // Text needs a known size; a part without an upload row has none.
   const canPreview =
     isPreviewableImageAttachment(contentType, url) ||
+    isPreviewableAudioAttachment(contentType, url) ||
     (pending !== undefined && isPreviewableTextAttachment(contentType, url, pending.fileSize));
 
   return {
@@ -1704,6 +1713,9 @@ function ThreadComposerContent({
                 mentionApiRef.current?.focus();
               }}
             />
+          ) : null}
+          {topBar && showWorkspaceSelectors ? (
+            <DeletedBaseNotice profileId={selectorsProps.profileId} pathId={selectorsProps.pathId} value={selectorsProps.baseRef} />
           ) : null}
           <div className={cn("flex flex-col", collapsible && "relative")}>
             {collapsible ? (

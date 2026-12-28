@@ -1116,6 +1116,123 @@ describe("taskAttachments", () => {
   });
 });
 
+// docs/specs/task-covers.md. Its own block: the blocks above attach text files, which can't be covers.
+describe("task cover (OS-3380)", () => {
+  async function setup() {
+    const ctx = createTestContext();
+    const project = await ctx.setupProject();
+    const task = await ctx.task(project.project._id, project.user._id);
+    const attach = async (taskId: Id<"tasks">, { blobType = "image/png", ...opts }: { blobType?: string; fileSize?: number; contentType?: string; setAsCover?: boolean } = {}) => {
+      const storageId = await project.t.run((runCtx) => runCtx.storage.store(new Blob(["attached"], { type: blobType })));
+      await project.asUser.mutation(api.tasks.attachments.registerPendingUploadedAttachment, { storageId });
+      return project.asUser.mutation(api.tasks.attachments.saveTaskAttachment, {
+        taskId,
+        storageId,
+        fileName: "frame.png",
+        fileSize: 8,
+        contentType: "image/png",
+        ...opts,
+      });
+    };
+    const setCover = (coverAttachmentId: Id<"taskAttachments"> | null) =>
+      project.asUser.mutation(api.tasks.core.update, { id: task._id, coverAttachmentId });
+    const coverOf = async (taskId: Id<"tasks">) =>
+      (await project.asUser.query(api.tasks.core.listByProject, { projectId: project.project._id })).find((row) => row._id === taskId)?.cover;
+    const loseFile = (attachmentId: Id<"taskAttachments">) =>
+      project.t.run(async (runCtx) => {
+        const attachment = await runCtx.db.get("taskAttachments", attachmentId);
+        await runCtx.storage.delete(attachment!.storageId);
+      });
+    return { ...project, ctx, task, attach, setCover, coverOf, loseFile };
+  }
+
+  test("sets, replaces and clears the cover, keeping both files", async () => {
+    const { asUser, task, attach, setCover, coverOf } = await setup();
+    const first = await attach(task._id);
+    const second = await attach(task._id);
+    expect(await coverOf(task._id)).toBeUndefined();
+
+    await setCover(first);
+    const files = await asUser.query(api.tasks.attachments.listTaskAttachmentsByTask, { taskId: task._id });
+    expect(await coverOf(task._id)).toEqual({ attachmentId: first, url: files.find((file) => file._id === first)?.url });
+
+    await setCover(second);
+    expect((await coverOf(task._id))?.attachmentId).toBe(second);
+
+    await setCover(null);
+    expect(await coverOf(task._id)).toBeUndefined();
+    expect(await asUser.query(api.tasks.attachments.listTaskAttachmentsByTask, { taskId: task._id })).toHaveLength(2);
+  });
+
+  test("rejects another task's image, an unsupported file and a missing one, keeping the current cover", async () => {
+    const { ctx, project, user, task, attach, setCover, coverOf, loseFile } = await setup();
+    const other = await ctx.task(project._id, user._id);
+    const current = await attach(task._id, { setAsCover: true });
+    const foreign = await attach(other._id);
+    const text = await attach(task._id, { blobType: "text/plain", contentType: "text/plain" });
+    // The stored file decides, not the type the caller claims.
+    const mislabeled = await attach(task._id, { blobType: "text/plain" });
+    const missing = await attach(task._id);
+    await loseFile(missing);
+
+    await expect(setCover(foreign)).rejects.toThrow(errors.COVER_NOT_ATTACHED);
+    await expect(setCover(text)).rejects.toThrow(errors.COVER_IMAGE_UNSUPPORTED);
+    await expect(setCover(mislabeled)).rejects.toThrow(errors.COVER_IMAGE_UNSUPPORTED);
+    await expect(setCover(missing)).rejects.toThrow(errors.COVER_FILE_MISSING);
+    await expect(attach(task._id, { blobType: "text/plain", setAsCover: true })).rejects.toThrow(errors.COVER_IMAGE_UNSUPPORTED);
+    expect((await coverOf(task._id))?.attachmentId).toBe(current);
+  });
+
+  // MCP callers have the storage ID only (attach_task_file).
+  test("a save without a size or type takes both from the stored file", async () => {
+    const { asUser, task, attach, coverOf } = await setup();
+    const attachmentId = await attach(task._id, { fileSize: undefined, contentType: undefined, setAsCover: true });
+    const [file] = await asUser.query(api.tasks.attachments.listTaskAttachmentsByTask, { taskId: task._id });
+    expect(file).toMatchObject({ _id: attachmentId, fileSize: 8, contentType: "image/png" });
+    expect((await coverOf(task._id))?.attachmentId).toBe(attachmentId);
+  });
+
+  test("rejects a viewer", async () => {
+    const { ctx, org, project, task, attach } = await setup();
+    const coverAttachmentId = await attach(task._id);
+    const viewer = await ctx.user();
+    await ctx.orgMember(org._id, viewer._id, "member");
+    await ctx.projectMember(project._id, viewer._id, "viewer");
+
+    await expect(ctx.asUser(viewer).mutation(api.tasks.core.update, { id: task._id, coverAttachmentId })).rejects.toThrow(
+      "Permission denied: task:update"
+    );
+  });
+
+  test("deleting or moving away the cover image clears it; another file leaves it", async () => {
+    const { ctx, asUser, project, user, task, attach, coverOf } = await setup();
+    const target = await ctx.task(project._id, user._id);
+    const other = await attach(task._id);
+    const moved = await attach(task._id, { setAsCover: true });
+
+    await asUser.mutation(api.tasks.attachments.deleteTaskAttachment, { attachmentId: other });
+    expect((await coverOf(task._id))?.attachmentId).toBe(moved);
+
+    await asUser.mutation(api.tasks.attachments.moveTaskAttachment, { attachmentId: moved, taskId: target._id });
+    expect(await coverOf(task._id)).toBeUndefined();
+    expect(await coverOf(target._id)).toBeUndefined();
+
+    const deleted = await attach(task._id, { setAsCover: true });
+    await asUser.mutation(api.tasks.attachments.deleteTaskAttachment, { attachmentId: deleted });
+    expect(await coverOf(task._id)).toBeUndefined();
+  });
+
+  test("a duplicate has no cover, and a missing file reads as a null url", async () => {
+    const { asUser, task, attach, coverOf, loseFile } = await setup();
+    const attachmentId = await attach(task._id, { setAsCover: true });
+    const copyId = await asUser.mutation(api.tasks.core.duplicate, { id: task._id, newClientId: gen.clientId(), newRank: gen.rank() });
+    expect(await coverOf(copyId)).toBeUndefined();
+
+    await loseFile(attachmentId);
+    expect(await coverOf(task._id)).toEqual({ attachmentId, url: null });
+  });
+});
+
 describe("project viewer attachment writes", () => {
   test("a viewer cannot attach or delete files (docs/specs/read-only-viewer-ux.md)", async () => {
     const ctx = createTestContext();

@@ -8,8 +8,8 @@
 - The brand row keeps the same fixed height in expanded and icon-collapsed
   states so the main navigation does not shift vertically during sidebar
   collapse or expand.
-- The sidebar does not render a dedicated workspace or organization selector in
-  the header.
+- The [project switcher](#project-switcher) sits under the brand row and stays in
+  place while the rows below it scroll.
 - Page-level headers and secondary sidebars do not render duplicate sidebar
   collapse or expand buttons. The app sidebar brand row is the canonical
   visible control.
@@ -55,30 +55,23 @@ From the top:
 - Archiving and deleting a project live in its settings, under Danger zone. The
   project row and its `...` menu are gone.
 - While projects load, placeholder rows hold each group's place. Without a
-  project the sidebar shows only the brand row and the profile menu. The
+  project the sidebar shows only the header and the profile menu. The
   organization home (`/o/{organizationSlug}`) then shows the "No projects yet"
   centered panel with a primary "Create project" button, which needs the org
   `project:create` permission. Once a project exists the page redirects to it.
 
-## Profile menu
+## Project switcher
 
-- The footer trigger shows the avatar, the user's name, and the current project
-  below it, or the organization when there is no project.
-- The menu opens to the right of the trigger. On a phone it is a bottom drawer
-  with the same rows (`SheetMenu`).
-- From the top: the profile with a gear that opens General profile settings,
-  Profile settings, [Help & resources](getting-started.md#help--resources),
-  Organization settings, the organization's projects with a check on the
-  current one, New project, the other organizations, New organization, Log out.
+- The trigger shows the current project's tile and name, or the organization's
+  when there is no project. The icon rail shows the tile alone. While projects
+  load, a placeholder tile and line hold their place.
+- The menu opens below the trigger. From the top: the organization's name with
+  Organization settings, its projects with a check on the current one, New
+  project, the other organizations, New organization.
 - Each other organization is a submenu of its projects. They are read when the
   submenu opens, so opening the menu costs one read per organization looked at.
   An organization without projects links to its home.
 - Creating a project opens it.
-- On a phone a submenu opens as the drawer's next page, with a Back row.
-  Picking a dialog closes the drawer first, then opens the dialog.
-- Closing a dialog opened from the menu returns focus to the trigger. On a phone,
-  closing [Profile settings](mobile-bottom-nav.md#per-page-mobile-chrome-moved-out-of-the-bar)
-  closes the app menu too.
 
 ### Switching projects
 
@@ -89,6 +82,28 @@ opens its list. Task views, task pages, and pages the project lacks or the
 caller can't open there go to the project's tasks in its default List and view.
 A settings section the caller can't open there falls back to General, as its
 route does everywhere.
+
+## Profile menu
+
+- The footer trigger shows the avatar, the user's name, and the organization
+  below it. The menu opens to the right of the trigger.
+- From the top: the name and email, the user settings sections,
+  [Help & resources](getting-started.md#help--resources), Log out.
+- The settings sections are rows of the menu itself, in three groups:
+  Preferences, Agent setup, Connections & development. A row opens the user
+  settings dialog on that section.
+- The dialog's own navigation has the same groups, order and names. Both read
+  `USER_SETTINGS_GROUPS`
+  (`components/blocks/user/settings/user-settings-navigation.ts`).
+
+### Both menus
+
+- On a phone each is a bottom drawer with the same rows (`NavMenu`). A submenu
+  opens as the drawer's next page, with a Back row.
+- Picking a dialog closes the menu first, then opens the dialog. Closing the
+  dialog returns focus to the trigger. On a phone, closing the
+  [user settings](mobile-bottom-nav.md#per-page-mobile-chrome-moved-out-of-the-bar)
+  closes the app menu too.
 
 ## Environment Notice
 
@@ -132,14 +147,14 @@ The footer shows the Getting started card above Notifications. See
 - If the client has a remembered last project for the organization, Settings
   Back actions link directly to that project (avoiding the org-root redirect
   loader), resolving the project's stored default view the same way the
-  profile menu does: List opens `/o/{organizationSlug}/{projectAlias}`, Board
+  project switcher does: List opens `/o/{organizationSlug}/{projectAlias}`, Board
   opens the kanban route. Until the project's settings have loaded, Back falls
   back to the bare `/o/{organizationSlug}/{projectAlias}` route.
 - Clicking the Settings sub-sidebar Back action immediately exits split sidebar
   mode while the route transition finishes.
 - The main sidebar's Settings row is active on the project's settings routes,
   except Automations, which has its own row. Organization settings opens from
-  the profile menu.
+  the project switcher.
 - The organization settings nav includes active sections for `General`,
   `Members`, `Projects`, `Prompts`, `Agents`, and `Skills`.
 - Under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items), the
@@ -147,7 +162,7 @@ The footer shows the Getting started card above Notifications. See
   `Task Templates`, and `Project Templates`. They do not render as links, and
   are hidden while the toggle is off.
 - Mobile does not render the split sub-sidebar panel. Organization settings in
-  the profile menu opens General, and the page's header switches sections.
+  the project switcher opens General, and the page's header switches sections.
 - Mobile organization settings pages render the global bottom nav bar (fixed
   Tasks / Threads / + / Search / Menu slots; see
   `docs/specs/mobile-bottom-nav.md`). Section switching is a mobile-only
@@ -164,7 +179,8 @@ The footer shows the Getting started card above Notifications. See
 
 ## Collapsed State
 
-- In icon-collapsed desktop mode, the brand row shows the Convoy mark.
+- In icon-collapsed desktop mode, the brand row shows the Convoy mark, with the
+  current project's tile under it.
 - Every row stays as an icon with a tooltip, Lists included, and the rail
   scrolls when they don't fit. Pinned artifacts,
   group labels and the unread count are hidden.

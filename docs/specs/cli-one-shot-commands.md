@@ -424,6 +424,7 @@ Comments are opt-in:
 
 Text output also appends an `Artifacts:` section at the end listing artifact summaries without content.
 When `--comments` is provided, text output also appends a `Comments:` section with author, timestamp, and content.
+A task with a cover prints `Cover: <file name> (<attachmentId>)`.
 Text output includes a `Links: <n>` count line and, when the task has external links, a `Links:` section listing each link as `[kind] label (id) [url]`. JSON output carries `externalLinks` on the task core.
 
 Text output includes a `Runs: <n>` count line and, when the task has CLI thread
@@ -550,7 +551,9 @@ does not repeat". `--limit` takes a whole number from 1.
 - Calls `tasks.attachments.generateTaskAttachmentUploadUrl`, uploads each local
   file to the signed Convex storage URL, then calls
   `tasks.attachments.saveTaskAttachment`.
-- Usage: `convoy tasks attach <taskId> <file...>`.
+- Usage: `convoy tasks attach <taskId> <file...> [--cover]`.
+- `--cover` also makes the image the task's cover ([task-covers.md](task-covers.md)).
+  It takes exactly one file, and rejects more or a non-image before uploading.
 - `<taskId>` accepts a raw task ID, a bare task ref resolved against the current
   project, or a scoped ref like `org-slug/ABC-5`.
 - Supports multiple files and uploads them sequentially.
@@ -560,7 +563,8 @@ does not repeat". `--limit` takes a whole number from 1.
 - Shows a spinner per file while upload/save is in progress.
 - Content type is inferred from common file extensions and defaults to
   `application/octet-stream`. Text and source extensions map to text types so
-  the web app can [preview them](task-attachments.md#text-attachment-preview-os-2133).
+  the web app can [preview them](task-attachments.md#text-attachment-preview-os-2133),
+  and audio extensions map to audio types so it can [play them](task-attachments.md#audio-preview).
 - JSON output returns `{ taskId, attachments, failures }`; each uploaded
   attachment includes `attachmentId`, `storageId`, `fileName`, `fileSize`, and
   `contentType`, and each failure includes `file` and `error`.
@@ -733,6 +737,8 @@ does not repeat". `--limit` takes a whole number from 1.
 
 - Calls `tasks.update`.
 - Supports `--task-type-key <key>`.
+- `--cover <attachmentId>` sets the [cover](task-covers.md) and `--clear-cover`
+  removes it.
 - Supports set and clear semantics for nullable fields.
 - Conflicting options fail fast (for example set + clear for same field).
 - Status and task type values are validated by the backend/project configuration.

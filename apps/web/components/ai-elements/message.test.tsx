@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MessageResponse } from "./message";
 
 const { useThemeMock, createCodePluginSpy, streamdownPropsSpy, toastError } = vi.hoisted(() => ({
@@ -88,6 +88,26 @@ describe("MessageResponse mermaid theme", () => {
     expect(streamdownPropsSpy).toHaveBeenLastCalledWith(
       expect.objectContaining({ mermaid: { config: { theme: mermaidTheme } } })
     );
+  });
+});
+
+describe("MessageResponse mermaid fences", () => {
+  // Streamdown draws a diagram once it scrolls into view; jsdom has no observer.
+  beforeEach(() => void vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} }));
+  afterEach(() => void vi.unstubAllGlobals());
+
+  // Own remark plugins replace Streamdown's defaults, as GithubMarkdown's do.
+  test.each([
+    ["mermaid", undefined],
+    ["Mermaid", undefined],
+    ["MERMAID", undefined],
+    ["Mermaid", []],
+  ])("a %s fence renders as a diagram (remark plugins: %j)", async (language, remarkPlugins) => {
+    const { container } = render(
+      <MessageResponse remarkPlugins={remarkPlugins}>{`- item\n\n  \`\`\`${language}\n  graph TD; A-->B\n  \`\`\``}</MessageResponse>
+    );
+
+    await waitFor(() => expect(container.querySelector('[data-streamdown="mermaid-block"]')).not.toBeNull());
   });
 });
 

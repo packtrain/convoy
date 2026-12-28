@@ -432,19 +432,29 @@ open, one change ran all their queries again, and on the hosted runner's three
 cores one took over Convex's one second. When one project count fails or hangs,
 the other is still measured, and the failed one's processes end first.
 
-**Result, 2026-12-27** (commit `9c05c1541b`, hosted M1 with 3 cores and 7 GB).
-Idle memory settled at 61 MiB with 1 project, under the 100 MB target, and at
-220 MiB with 50, which is 131 MB over it. Neither rose from cycle to cycle. With
-50 projects the service also used 5% of a core while all of them slept. Almost
-all of that is comparing every project's folder with every other one, twice
-every two seconds. Of its 208 MiB only about 22 MiB is live data; the rest is
-memory Node keeps after such work. All 192 messages ended as expected, with one
-worker at a time and one connection. The checks of answers and overlapping runs
-got stricter after this run (OS-3359, review round 4). The new login-check rule
-gives the same result on its samples; the other two need a new run.
+**Result, 2026-12-28** (commit `7d1de2479d`, hosted M1 with 3 cores and 7 GB).
 
-This result is from before [threads at once](#threads-at-once), when one project ran
-at a time. Nobody measured the new rule on a Mac yet.
+| | 1 project | 50 projects |
+|---|---|---|
+| Idle memory | 69 MiB, 28 MB under the 100 MB target | 234 MiB, 145 MB over it |
+| Idle CPU, share of one core | 0.38% | 5.66% |
+| Most workers up at once | 1 | 20 |
+| Most threads at once | 6 | 6 |
+
+Idle memory rose from cycle to cycle with neither. Almost all of the idle CPU
+with 50 projects is comparing every project's folder with every other one, twice
+every two seconds. The service holds 222 of the 234 MiB. In the run of the day
+before, only about 22 MiB of it was live data; the rest is memory Node keeps
+after such work. OS-3386 covers both.
+
+All 108 messages per project count ended as expected: 102 answered, 3 canceled
+while they ran and 3 before they started. No worker or assistant was left when idle, and the
+service kept one connection. The limits of 2 and 1 held. Six threads at once is
+the most this test sends together, so ten at once was not reached.
+
+A worker stays for 15 idle minutes, so with 50 projects up to 20 were up at once.
+Convoy's processes together then took about 1.9 GiB at the median, and 3.1 GiB at
+most. One worker takes about 83 MiB. OS-3405 covers that.
 
 The deploy to the local backend gets a clean environment. Convex would prefer a
 `CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.

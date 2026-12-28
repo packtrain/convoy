@@ -2,6 +2,7 @@
 
 import * as PopoverPrimitive from "@radix-ui/react-popover"
 import { cn } from "@/lib/editor/tiptap-utils"
+import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
 import "@/components/tiptap-ui-primitive/popover/popover.scss"
 
 function Popover({
@@ -21,12 +22,15 @@ function PopoverContent({
   align = "center",
   sideOffset = 4,
   portal = true,
+  collisionPadding,
   ...props
 }: React.ComponentProps<typeof PopoverPrimitive.Content> & { portal?: boolean }) {
+  const navCollisionPadding = useMobileNavCollisionPadding(collisionPadding)
   const content = (
     <PopoverPrimitive.Content
       align={align}
       sideOffset={sideOffset}
+      collisionPadding={navCollisionPadding}
       className={cn("tiptap-popover", className)}
       {...props}
     />

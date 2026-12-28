@@ -518,6 +518,9 @@ Same field flags as `create`, plus clearing variants:
 `--clear-tags`, and `--label <label>` / `--clear-label`.
 `--checklist <checklist>` sets the task's Checklist by ID or exact name, and
 `--no-checks` gives the task no checks.
+`--cover <attachmentId>` shows an attached image above the title on the task's
+Kanban card, and `--clear-cover` removes it without deleting the file. Get
+attachment IDs from `convoy tasks attachments list <taskId>`.
 `--unassign` clears the owner (any delegation is kept);
 `--clear-delegation` clears the delegated agent (the owner is kept) and is
 mutually exclusive with `--delegate-to-agent`. Delegating a task with no
@@ -528,6 +531,15 @@ from the current description change, so people editing it in the web app keep
 what they type in the other blocks. A block someone changed after you read
 the description goes back to your copy, so use `replace-description` to change
 part of it.
+
+### `convoy tasks attach <taskId> <file...>`
+
+Upload one or more local files to a task. With `--cover`, pass a single image
+(PNG, JPEG, GIF, WebP, AVIF or SVG) and it also becomes the task's cover:
+
+```bash
+convoy tasks attach WEB-12 ./frame.png --cover
+```
 
 ### `convoy tasks replace-description <taskId>`
 

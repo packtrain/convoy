@@ -13,7 +13,7 @@ This guide takes you from an empty Linux machine to a working thread.
 ## Turn on the settings
 
 Team environments are an early feature, so their settings are hidden at first.
-Before you set one up, open **Profile settings → Developer** and turn on **Team
+Before you set one up, open the **profile menu → Developer** and turn on **Team
 environments**. **Environments** then appears in Organization settings and
 Project settings.
 
@@ -398,7 +398,7 @@ Pushing and opening a pull request use two different identities.
 | Clone, fetch and push | Your GitHub App's bot | The repository is connected to the project, and `THREAD_CONTEXT_SECRET` is set |
 | Open a pull request | The member who started the thread | That member's linked GitHub account, with write access to the repository |
 
-Each member links their account once in **Profile settings → Connected accounts →
+Each member links their account once in the **profile menu → Connected accounts →
 Connect**. Two rules surprise people:
 
 - **The linked account needs write access.** Without it, the push works but the
@@ -562,7 +562,7 @@ Find the message you see. `<name>` and similar stand for your own values.
 
 | Message | What to do |
 | --- | --- |
-| **Environments** is missing from Organization settings or Project settings | Turn on **Team environments** in **Profile settings → Developer**, in the browser you're using. In Project settings you must also be an admin of that project |
+| **Environments** is missing from Organization settings or Project settings | Turn on **Team environments** in the **profile menu → Developer**, in the browser you're using. In Project settings you must also be an admin of that project |
 | "Team environments need an isolated machine. …" | Install the [isolation launcher](#3-install-the-isolation-launcher), or use [Docker](#use-docker-instead) with `--env <name>` |
 | "This enrollment command expired. …" or "This enrollment command expired, was already used, or no longer works: …" | Choose **New command** in the environment's menu, and run the new one within an hour |
 | "That is not an enrollment token. …" | Copy the whole command again |
@@ -604,7 +604,7 @@ Find the message you see. `<name>` and similar stand for your own values.
 | --- | --- |
 | "convoy git-credential works only inside a team workspace's thread run." | Set `THREAD_CONTEXT_SECRET`. See [Server settings](#server-settings). Then send a new message |
 | "Convoy has no GitHub access to `<owner>/<repo>` for this run: …" | Connect the repository in **Project settings → Integrations**, then send a new message |
-| "Opening a pull request acts as your Linked GitHub account. Connect GitHub in Convoy first, then run the command again." | Link your account in **Profile settings → Connected accounts** |
+| "Opening a pull request acts as your Linked GitHub account. Connect GitHub in Convoy first, then run the command again." | Link your account in the **profile menu → Connected accounts** |
 | "GitHub refused to open the pull request. Your GitHub account may not have access to the repository." | Get write access to the repository on GitHub, or link the account that has it |
 | "This GitHub account is already linked to another member of this organization" | Link a different account, or have the other member choose **Disconnect** first |
 | "This run can't push: its worktree setup ran on a Convoy CLI older than 0.263.0. …" | [Update the machine](#update-the-machine), then send another message |

@@ -61,6 +61,15 @@ describe("new-thread branch snapshot", () => {
     }));
   });
 
+  test("the message that starts from the default branch ends the deleted-branch notice (OS-3372)", async () => {
+    const setDraft = vi.fn();
+    const baseRef = { type: "branch", startFromOrigin: true, deletedBase: "feat/gone" } as const;
+    const { result } = setup({ setDraft, draftState: { profileId: "profile_1", pathId: "repo", cliType: "codex", mode: "agent", cliModel: undefined, cliEffort: undefined, baseRef } });
+    await act(() => result.current.handleSubmit({ text: "Hello", files: [] }));
+    expect(create.mock.lastCall?.[0].worktree).toEqual({ parentPathId: "repo", branch: expect.any(String), baseRef: undefined, startFromOrigin: true });
+    expect(setDraft).toHaveBeenCalledWith(expect.objectContaining({ text: "", baseRef: { type: "branch", startFromOrigin: true } }));
+  });
+
   test("does not borrow a branch from another profile or path", async () => {
     cacheBranch("other_profile", "repo", "feat/other-profile");
     cacheBranch("profile_1", "other_path", "feat/other-path");

@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vites
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api.js";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -671,12 +671,12 @@ describe("message-handler", () => {
       mkdirSync(parent);
       await runGit(parent, ["init", "-b", "main"]);
       await runGit(parent, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
-      return { root, parent, worktreePath: join(root, "repo-worktrees", "feat-setup"), run: (arm?: () => void) => runChat(parent, worktreeSetup, messages, arm) };
+      return { root, parent, worktreePath: join(root, "repo-worktrees", "feat-setup"), run: (arm?: () => void, options?: Parameters<typeof createMessageHandler>[3]) => runChat(parent, worktreeSetup, messages, arm, options) };
     }
 
     let currentHandler: ReturnType<typeof createMessageHandler> | undefined;
 
-    async function runChat(parent: string, worktreeSetup: unknown, messages: UnprocessedUserMessage[], arm?: () => void) {
+    async function runChat(parent: string, worktreeSetup: unknown, messages: UnprocessedUserMessage[], arm?: () => void, options?: Parameters<typeof createMessageHandler>[3]) {
       mockMutation.mockClear();
       const chat = makePendingChat({ workingDirectory: parent, worktree: {
         parentPathId: "parent", parentPath: parent, branch: BRANCH, status: "pending",
@@ -694,7 +694,7 @@ describe("message-handler", () => {
       const query = mockQuery.getMockImplementation()!;
       mockQuery.mockImplementation((fn, args) => getFunctionName(fn) === "cli/worktrees:getExecutionWorkspace"
         ? workspace : Reflect.apply(query, undefined, [fn, args]));
-      const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+      const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, options);
       currentHandler = handler;
       handler.enqueueChat(chat);
       try {
@@ -724,6 +724,18 @@ describe("message-handler", () => {
         expect.objectContaining({ code: "worktree-create", previousPath: repo.parent, branch: BRANCH }),
         expect.objectContaining({ code: "worktree-created", change: "created", previousPath: repo.parent, path: repo.worktreePath, branch: BRANCH }),
       ]);
+    });
+
+    it("sends the branch list again only when git can't create the worktree (OS-3372)", async () => {
+      const repo = await pendingWorktreeChat(undefined);
+      const resendBranches = vi.fn().mockRejectedValue(new Error("offline"));
+      const blocker = join(repo.worktreePath, "taken");
+      mkdirSync(blocker, { recursive: true });
+      expect((await repo.run(undefined, { resendBranches })).failure).toContain("already exists");
+      expect(resendBranches.mock.calls).toEqual([[repo.parent]]);
+      rmSync(repo.worktreePath, { recursive: true });
+      expect((await repo.run(undefined, { resendBranches })).failure).toBeUndefined();
+      expect(resendBranches).toHaveBeenCalledTimes(1);
     });
 
     it("fails an unapproved setup before creating the worktree, with a notice the web links", async () => {

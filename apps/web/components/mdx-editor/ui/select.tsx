@@ -1,19 +1,14 @@
 "use client";
 
 import * as React from "react";
-import * as SelectPrimitive from "@radix-ui/react-select";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import { Select as SelectPrimitive } from "radix-ui";
 
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
+import { Select, useSelectCollisionPadding } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 
-export function Select(props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Root>) {
-  return <SelectPrimitive.Root data-slot="select" {...props} />;
-}
-
-export function SelectGroup(props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" className="p-1" {...props} />;
-}
+export { Select };
 
 export function SelectValue(props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Value>) {
   return <SelectPrimitive.Value data-slot="select-value" {...props} />;
@@ -45,16 +40,19 @@ export function SelectContent({
   className,
   children,
   position = "popper",
+  collisionPadding: requestedPadding,
   ...props
 }: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>) {
+  const { collisionPadding } = useSelectCollisionPadding(requestedPadding);
   return (
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         data-slot="select-content"
         position={position}
+        collisionPadding={collisionPadding}
         className={cn(
           POPOVER_SURFACE_CLASS,
-          "relative z-50 max-h-80 min-w-40 overflow-hidden p-1 data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
+          "relative z-50 max-h-[min(20rem,var(--radix-select-content-available-height))] min-w-40 overflow-hidden p-1 data-[side=bottom]:translate-y-1 data-[side=top]:-translate-y-1",
           className
         )}
         {...props}
@@ -104,13 +102,6 @@ export function SelectItemText({
       {...props}
     />
   );
-}
-
-export function SelectSeparator({
-  className,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>) {
-  return <SelectPrimitive.Separator className={cn("my-1 h-px bg-border", className)} {...props} />;
 }
 
 function SelectScrollUpButton({

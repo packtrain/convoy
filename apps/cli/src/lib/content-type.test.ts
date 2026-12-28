@@ -14,6 +14,9 @@ describe("getContentType", () => {
     ["script.py", "text/x-python"],
     ["setup.sh", "text/x-shellscript"],
     ["NOTES.MD", "text/markdown"],
+    ["voice.MP3", "audio/mpeg"],
+    ["take.wav", "audio/wav"],
+    ["memo.m4a", "audio/mp4"],
   ])("%s is %s so the web app can preview it", (file, expected) => {
     expect(getContentType(file)).toBe(expected);
   });

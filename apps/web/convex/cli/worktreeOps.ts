@@ -297,7 +297,7 @@ export const failMoved = internalMutation({
   },
 });
 
-/** CLI: mark an op fulfilled (done with optional result, or failed). */
+/** CLI: mark an op fulfilled (done with optional result, or failed), or send a finished rescan a newer list. */
 export const complete = mutation({
   args: {
     opId: v.id("cliWorktreeOps"),
@@ -322,7 +322,9 @@ export const complete = mutation({
     }
     const op = await ensure(existing).notNull(errors.WORKTREE_OP_NOT_FOUND);
     ensure(op.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
-    ensure(op.status).eq("pending", errors.WORKTREE_OP_NOT_PENDING);
+    // A finished rescan takes a newer branch list (cli-worktrees.md#a-deleted-base-branch).
+    const isNewerScan = op.kind === "rescan" && op.status === "done" && args.resultJson !== undefined;
+    if (!isNewerScan) ensure(op.status).eq("pending", errors.WORKTREE_OP_NOT_PENDING);
 
     // Session ownership proves the op, not the blob: a download op only adopts
     // a blob nothing else claims, and only one under the cap (OS-2050).

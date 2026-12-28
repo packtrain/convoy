@@ -69,7 +69,7 @@ the project-wide default.
   including an explicit `none`, survives the switch.
 - A List override answers for its own mode's grouping; the other view's
   grouping comes from the project.
-- The default view shapes entry links into the project only: profile menu
+- The default view shapes entry links into the project only: project switcher
   links and sidebar pinned-List links resolve to the default view URL.
 - Explicit URLs and in-project navigation are never rewritten. The bare project
   URL remains the Table route, and applying the default involves no redirects.
@@ -112,7 +112,7 @@ the project-wide default.
   Board-default project: every List switch would undo it.
 - The default-List picker row carries no `list` param, so its override resolves
   through the project's `defaultListId` rather than by ref.
-- The same applies to every entry link that omits `list` — the profile menu
+- The same applies to every entry link that omits `list` — the project switcher
   row, the mobile Tasks tab, and the project-settings back arrow all open the
   project's default List, so that List's override wins there too. They read it
   from the `defaultListView` field on `api.projects.core.listByOrganization`
@@ -333,6 +333,8 @@ the task detail sidebar onto the Board removes their parent.
 - Cards show the task's label chip in the footer, after the task ref. Hiding the Label column
   hides it on cards too, like priority, assignee and due date. When columns or
   rows group by label, cards skip the chip: the group header already names it.
+- A task with a cover shows it above the title on the Board only
+  ([task-covers.md](task-covers.md#board-card)).
 - Card markup has one button for details: the title's. It covers the title
   text instead of wrapping it, so an Occurrence's repeat icon (its own button)
   sits inline before the text and above it. The card container widens its

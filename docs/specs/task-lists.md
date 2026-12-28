@@ -659,7 +659,7 @@ Target Board behavior:
 - Task tags are not modified by List moves.
 - List moves create activity log entries.
 - A List with no default view override opens in the project default view.
-- Picking a project in the profile menu opens its default List in that List's
+- Picking a project in the project switcher opens its default List in that List's
   default view, not the project-level one.
 - A List whose override is Board opens on the kanban route with its grouping,
   even when selected from a Table view.

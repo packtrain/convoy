@@ -78,7 +78,7 @@ This document defines the reusable MDX editor in `apps/web` and its playground d
 
 ## Mermaid Code Blocks
 
-- A ` ```mermaid ` fence renders as a diagram. `Mermaid` is in the code-block language picker, so switching an existing block to it renders the diagram at once.
+- A ` ```mermaid ` fence renders as a diagram, here, in artifacts and in chat. The language matches in any case (`Mermaid`, `MERMAID`), and saving keeps the case the author typed (OS-3403). `Mermaid` is in the code-block language picker, so switching an existing block to it renders the diagram at once.
 - The markdown stays a plain fenced code block: saving, source/diff mode, and CLI/MCP reads see the fence unchanged.
 - The source editor is hidden by default. The diagram's **Edit diagram source** button reveals it under the diagram and focuses it. The diagram re-renders as the source changes. When focus moves to another part of the editor, the source folds away again.
 - While the source is mid-edit and fails to parse, the last good diagram stays and the parser message shows under it. A diagram that never parsed shows the message, the raw source, and the edit button.

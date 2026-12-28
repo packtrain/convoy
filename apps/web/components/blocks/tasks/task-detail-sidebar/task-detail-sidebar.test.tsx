@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import type { ReactNode } from "react";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi, onTestFinished } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { format, formatDistanceToNow } from "date-fns";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -82,11 +82,12 @@ vi.mock("@/components/ui/separator", () => ({
   Separator: () => <hr />,
 }));
 
+const menus = vi.hoisted(() => ({ open: false }));
 vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenu: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
-  DropdownMenuContent: () => null,
-  DropdownMenuItem: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DropdownMenuContent: ({ children }: { children: ReactNode }) => (menus.open ? <div>{children}</div> : null),
+  DropdownMenuItem: ({ children, onClick }: { children: ReactNode; onClick?: () => void }) => <div role="menuitem" onClick={onClick}>{children}</div>,
   DropdownMenuSeparator: () => <hr />,
   DropdownMenuSub: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   DropdownMenuSubTrigger: ({ children }: { children: ReactNode }) => (
@@ -783,6 +784,34 @@ describe("TaskDetailSidebar", () => {
 
     expect(onAttachToComposer).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("link", { name: "Open threads page" })).toBeNull();
+  });
+
+  // The header tests take the callback as given; when it exists is decided here.
+  test.each([
+    { name: "a cover", overrides: { cover: { attachmentId: "file_1" as Id<"taskAttachments">, url: null } }, role: undefined, offered: true },
+    { name: "no cover", overrides: {}, role: undefined, offered: false },
+    { name: "a cover on an archived task", overrides: { cover: { attachmentId: "file_1" as Id<"taskAttachments">, url: null }, isArchived: true }, role: undefined, offered: false },
+    { name: "a cover seen by a viewer", overrides: { cover: { attachmentId: "file_1" as Id<"taskAttachments">, url: null } }, role: "viewer" as const, offered: false },
+  ])("Remove cover in the task menu with $name (OS-3380)", ({ overrides, role, offered }) => {
+    if (role) useQueryMock.mockImplementation(withProjectRole(role, () => []));
+    menus.open = true;
+    onTestFinished(() => void (menus.open = false));
+    const onUpdate = vi.fn();
+    render(
+      <TaskDetailSidebar
+        task={{ ...createPasteTestTask({}), ...overrides }}
+        onClose={vi.fn()}
+        onUpdate={onUpdate}
+        projectId={role ? ("project_1" as Id<"projects">) : undefined}
+      />
+    );
+
+    const item = screen.queryByRole("menuitem", { name: "Remove cover" });
+    expect(item !== null).toBe(offered);
+    if (item) {
+      fireEvent.click(item);
+      expect(onUpdate).toHaveBeenCalledWith("task_paste_base", { coverAttachmentId: null });
+    }
   });
 
   describe("read-only viewer (docs/specs/read-only-viewer-ux.md)", () => {

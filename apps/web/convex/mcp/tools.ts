@@ -68,6 +68,7 @@ export type ToolName =
   | "create_task_comment"
   | "update_task"
   | "update_task_link"
+  | "attach_task_file"
   | "replace_in_task_description"
   | "move_task"
   | "move_tasks_to_list"
@@ -1527,6 +1528,12 @@ export function getToolDefinitions(
             type: ["string", "null"],
             description: `${labelIdSchema.description} Pass null to clear the task's label.`,
           },
+          coverAttachmentId: {
+            type: ["string", "null"],
+            description:
+              "Image shown on the task's board card: the _id of one of the task's own files from get_task " +
+              "(PNG, JPEG, GIF, WebP, AVIF or SVG). Pass null to remove the cover; the file stays attached.",
+          },
           checklist: {
             type: ["string", "null"],
             description:
@@ -1577,6 +1584,33 @@ export function getToolDefinitions(
           },
         },
         required: ["taskId", "oldString", "newString"],
+      },
+    },
+    {
+      name: "attach_task_file",
+      description:
+        "Attach a file to a task in two calls. Call without storageId to get an uploadUrl and POST the file's bytes to it " +
+        "with its Content-Type header; the response is { storageId }. Then call again with that storageId. " +
+        "With a shell and the Convoy CLI, `convoy tasks attach <task> <file>` does both.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          taskId: {
+            type: "string",
+            description: "Task ID or ref (e.g. 'ABC-5').",
+          },
+          projectId: {
+            type: "string",
+            description: "Project ID. Optional if configured via ?project= URL parameter.",
+          },
+          fileName: { type: "string", description: "File name to show, e.g. 'frame.png'." },
+          storageId: { type: "string", description: "From the upload's response. Leave out to get an uploadUrl." },
+          setAsCover: {
+            type: "boolean",
+            description: "Also make the image (PNG, JPEG, GIF, WebP, AVIF or SVG) the task's board card cover.",
+          },
+        },
+        required: ["taskId", "fileName"],
       },
     },
     {

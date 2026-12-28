@@ -119,6 +119,7 @@ describe("task attachment commands", () => {
       command.setOptionValue("output", "text");
       command.setOptionValue("org", undefined);
     }
+    attachTaskCommand.setOptionValue("cover", undefined);
     downloadTaskAttachmentCommand.setOptionValue("output", undefined);
     downloadTaskAttachmentCommand.setOptionValue("force", undefined);
     deleteTaskAttachmentCommand.setOptionValue("yes", undefined);
@@ -176,6 +177,24 @@ describe("task attachment commands", () => {
       contentType: "text/plain",
       attributionToken: "signed.context",
     });
+  });
+
+  // Not in the upload test above: it pins the exact arguments of a save without a cover.
+  it("saves the file as the cover with --cover, and refuses several files or one that is not an image", async () => {
+    mockUploadMutations();
+    attachTaskCommand.setOptionValue("cover", true);
+    const run = (files: string[]) => Reflect.get(attachTaskCommand, "_actionHandler").call(attachTaskCommand, ["task_1", files]);
+
+    await expect(run(["one.png", "two.png"])).rejects.toThrow("--cover takes exactly one image file.");
+    await run(["notes.pdf"]);
+    expect(process.exitCode).toBe(1);
+    expect(mutation).not.toHaveBeenCalled();
+
+    await run(["one.png"]);
+    expect(mutation).toHaveBeenCalledWith(
+      api.tasks.attachments.saveTaskAttachment,
+      expect.objectContaining({ contentType: "image/png", setAsCover: true })
+    );
   });
 
   it("refuses a file over the size cap before reading or uploading it (OS-1676)", async () => {

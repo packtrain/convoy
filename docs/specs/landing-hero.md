@@ -44,8 +44,9 @@ visual comparison are separate checks.
 
 The supplied `CleanShot 2026-10-09 at 17.56.00.png` is the reference for the
 second playground pass. Notifications use normal navigation contrast. The sidebar (`WorkspaceNavigation`)
-shows Northstar only, with the product's rows and order
-([app-sidebar.md](app-sidebar.md#project-navigation)): change both together. The
+shows Northstar only, with the product's
+[project switcher](app-sidebar.md#project-switcher), closed, above its
+[rows](app-sidebar.md#project-navigation) in the product's order: change both together. The
 composer has the product's bordered context strip, workspace, local execution,
 branch, sample cost and usage indicator. Model and mode selectors use 12px,
 half-opacity chevrons, the OpenAI runtime icon and the Act pointer icon.

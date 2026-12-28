@@ -2,10 +2,12 @@ import path from "node:path";
 
 /** Shared by task attachments and thread-message attachments. `.ts` is source here, not MPEG-TS. */
 const CONTENT_TYPES_BY_EXTENSION: Record<string, string> = {
+  ".aac": "audio/aac",
   ".avif": "image/avif",
   ".css": "text/css",
   ".csv": "text/csv",
   ".diff": "text/x-diff",
+  ".flac": "audio/flac",
   ".gif": "image/gif",
   ".htm": "text/html",
   ".html": "text/html",
@@ -14,8 +16,12 @@ const CONTENT_TYPES_BY_EXTENSION: Record<string, string> = {
   ".js": "text/javascript",
   ".json": "application/json",
   ".log": "text/plain",
+  ".m4a": "audio/mp4",
   ".md": "text/markdown",
+  ".mp3": "audio/mpeg",
   ".mp4": "video/mp4",
+  ".ogg": "audio/ogg",
+  ".opus": "audio/ogg",
   ".patch": "text/x-diff",
   ".pdf": "application/pdf",
   ".png": "image/png",
@@ -25,6 +31,7 @@ const CONTENT_TYPES_BY_EXTENSION: Record<string, string> = {
   ".ts": "text/plain",
   ".tsx": "text/plain",
   ".txt": "text/plain",
+  ".wav": "audio/wav",
   ".webp": "image/webp",
   ".xml": "application/xml",
   ".yaml": "text/yaml",

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useState, type DragEvent } from "react";
-import { Copy, ExternalLink, FileText, Paperclip, Plus } from "lucide-react";
+import { Copy, ExternalLink, FileText, ImageMinus, ImagePlus, MoreHorizontal, Paperclip, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { Spinner } from "@/components/custom/spinner";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
@@ -30,6 +30,12 @@ import {
   ContextMenuItem,
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbox";
 import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import {
@@ -43,8 +49,9 @@ import {
   setResourceDragPayload,
   type ResourceDragKind,
 } from "@/lib/tasks/resource-drag";
-import { formatFileSize, getFileIcon, downloadFile } from "@/lib/tasks/files";
+import { formatFileSize, getFileIcon, downloadFile, resolveContentType } from "@/lib/tasks/files";
 import type { Id } from "@/convex/_generated/dataModel";
+import { IMAGE_EXTENSIONS_BY_CONTENT_TYPE } from "@/convex/lib/constants";
 import type { TaskAttachment, UploadProgress } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
@@ -68,6 +75,10 @@ interface TaskArtifactsSectionProps {
   attachments: TaskAttachment[] | undefined;
   uploading: UploadProgress[];
   onDeleteAttachment: (id: Id<"taskAttachments">) => void;
+  /** The attachment marked as the task's cover (docs/specs/task-covers.md). */
+  coverAttachmentId?: string;
+  /** Sets the cover, or removes it with null. Without it images get no menu. */
+  onSetCover?: (id: Id<"taskAttachments"> | null) => void;
   onAttachFilesClick: () => void;
   artifacts: TaskArtifactSummary[] | undefined;
   selectedArtifactId: string | null;
@@ -85,6 +96,8 @@ export function TaskArtifactsSection({
   attachments,
   uploading,
   onDeleteAttachment,
+  coverAttachmentId,
+  onSetCover,
   onAttachFilesClick,
   selectedArtifactId,
   onSelectArtifact,
@@ -231,43 +244,77 @@ export function TaskArtifactsSection({
       ) : (
         <div className="flex flex-wrap gap-2">
           {visibleAttachments?.map((attachment) => {
-            const Icon = getFileIcon(attachment.contentType);
+            const Icon = getFileIcon(resolveContentType(attachment.contentType, attachment.fileName));
+            const isCover = attachment._id === coverAttachmentId;
+            // A cover whose file is gone can still be removed.
+            const canSetCover =
+              !disabled && onSetCover !== undefined && (isCover || (Boolean(attachment.url) && IMAGE_EXTENSIONS_BY_CONTENT_TYPE.has(attachment.contentType)));
+            const toggleCover = () => onSetCover?.(isCover ? null : (attachment._id as Id<"taskAttachments">));
+            const coverLabel = (
+              <>
+                {isCover ? <ImageMinus className="mr-2 h-4 w-4" /> : <ImagePlus className="mr-2 h-4 w-4" />}
+                {isCover ? "Remove cover" : "Set as cover"}
+              </>
+            );
             return (
-              <TooltipExt
-                key={attachment._id}
-                content={`${attachment.fileName} (${formatFileSize(attachment.fileSize)})`}
-              >
-                <Pill className="max-w-[200px]">
-                  <PillContent asChild>
-                    <button
-                      type="button"
-                      disabled={downloadingId === attachment._id}
-                      onClick={() => handleAttachmentClick(attachment)}
-                      className="cursor-pointer disabled:cursor-wait disabled:opacity-70"
-                      {...getResourceDragProps(
-                        "attachment",
-                        attachment._id,
-                        attachment.fileName
-                      )}
-                    >
-                      <PillIcon>
-                        {downloadingId === attachment._id ? (
-                          <Spinner className="size-4 text-muted-foreground" />
-                        ) : (
-                          <Icon className="size-4 text-muted-foreground" />
-                        )}
-                      </PillIcon>
-                      <PillText>{attachment.fileName}</PillText>
-                    </button>
-                  </PillContent>
-                  {!disabled && downloadingId !== attachment._id ? (
-                    <PillAction
-                      onClick={() => setDeleteTarget(attachment)}
-                      aria-label={`Delete ${attachment.fileName}`}
-                    />
-                  ) : null}
-                </Pill>
-              </TooltipExt>
+              <ContextMenu key={attachment._id}>
+                <TooltipExt
+                  content={`${attachment.fileName} (${formatFileSize(attachment.fileSize)})`}
+                >
+                  <Pill className={isCover || canSetCover ? "max-w-[260px]" : "max-w-[200px]"}>
+                    <PillContent asChild>
+                      <ContextMenuTrigger asChild disabled={!canSetCover}>
+                        <button
+                          type="button"
+                          disabled={downloadingId === attachment._id}
+                          onClick={() => handleAttachmentClick(attachment)}
+                          className="cursor-pointer disabled:cursor-wait disabled:opacity-70"
+                          {...getResourceDragProps(
+                            "attachment",
+                            attachment._id,
+                            attachment.fileName
+                          )}
+                        >
+                          <PillIcon>
+                            {downloadingId === attachment._id ? (
+                              <Spinner className="size-4 text-muted-foreground" />
+                            ) : (
+                              <Icon className="size-4 text-muted-foreground" />
+                            )}
+                          </PillIcon>
+                          <PillText>{attachment.fileName}</PillText>
+                          {isCover ? <PillMeta variant="badge">cover</PillMeta> : null}
+                        </button>
+                      </ContextMenuTrigger>
+                    </PillContent>
+                    {canSetCover ? (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <PillAction aria-label={`Actions for ${attachment.fileName}`}>
+                            <MoreHorizontal className="size-3 text-muted-foreground transition-colors group-hover/pill-action:text-foreground" />
+                          </PillAction>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={toggleCover}>{coverLabel}</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    ) : null}
+                    {!disabled && downloadingId !== attachment._id ? (
+                      <PillAction
+                        onClick={() => setDeleteTarget(attachment)}
+                        aria-label={`Delete ${attachment.fileName}`}
+                        className={cn(canSetCover && "ml-0")}
+                      />
+                    ) : null}
+                  </Pill>
+                </TooltipExt>
+                {/* A disabled trigger doesn't close a menu that is already open. */}
+                {canSetCover ? (
+                  <ContextMenuContent>
+                    <ContextMenuItem onClick={toggleCover}>{coverLabel}</ContextMenuItem>
+                  </ContextMenuContent>
+                ) : null}
+              </ContextMenu>
             );
           })}
 

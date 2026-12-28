@@ -131,6 +131,17 @@ describe("CommentAttachments", () => {
     expect(downloadFile).not.toHaveBeenCalled();
   });
 
+  // The video test above passes a video type; this one covers the audio branch.
+  test("clicking audio attachment opens the preview as an audio slide", () => {
+    const audio = { ...fileAttachment, fileName: "voice.mp3", contentType: "audio/mpeg", url: "https://example.com/voice.mp3" };
+    render(<CommentAttachments attachments={[fileAttachment, audio]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: /voice\.mp3/i }));
+
+    expect(screen.getByTestId("selected-slide-type").textContent).toBe("audio");
+    expect(downloadFile).not.toHaveBeenCalled();
+  });
+
   test("downloads image attachment from the preview lightbox", () => {
     render(
       <CommentAttachments attachments={[imageAttachment, secondImageAttachment]} />

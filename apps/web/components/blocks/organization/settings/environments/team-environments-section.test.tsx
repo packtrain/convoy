@@ -463,8 +463,6 @@ test("Edit projects saves at once when no connection is lost, and otherwise asks
   // The name still holds the spinner's for a moment after a busy spell.
   const save = () => act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Save/ })); });
   openMenu("Build box");
-  // A modal menu still closing under a dialog that goes first leaves the page unclickable (UXR slices 6–9.5 round 1).
-  expect(document.body.style.pointerEvents).toBe("");
   fireEvent.click(screen.getByRole("menuitem", { name: "Edit projects" }));
   const search = screen.getByLabelText("Search projects");
   expect(document.activeElement).toBe(search);

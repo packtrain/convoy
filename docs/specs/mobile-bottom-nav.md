@@ -28,13 +28,14 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
      ([read-only-viewer-ux.md](read-only-viewer-ux.md#task-create-affordances-slice-3-os-1539)).
   4. **Search** (`Search`) — opens the task search sheet (task-only for v1).
   5. **Menu** (`Menu`) — opens the app menu panel, with the desktop sidebar's
+     [project switcher](app-sidebar.md#project-switcher) at the top, its
      [rows](app-sidebar.md#project-navigation), the Getting started row and the
-     [profile menu](app-sidebar.md#profile-menu), which opens as a `MobileSheet`
-     over it. Add task opens the create-task drawer. The menu closes whenever
+     [profile menu](app-sidebar.md#profile-menu). The switcher and the profile
+     menu open as a `MobileSheet` over it. Add task opens the create-task drawer. The menu closes whenever
      the page changes, a query-only change included. Getting started and the
      sidebar's footer rows sit at the bottom while everything fits, and scroll
      after the Lists when it doesn't, with space above them and no divider. The
-     profile button stays in place. Automations and Invite members have no row
+     switcher and the profile button stay in place. Automations and Invite members have no row
      here. Both pages open from Settings, which is highlighted on either one.
 - Outside a project (org settings, org root), the slots use the sidebar's
   [current project](app-sidebar.md#current-project), falling back to the org
@@ -51,6 +52,25 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
 - While a full-screen task detail surface is open. Surfaces report through
   `useMobileNavBarHidden`; the task views shell wires its detail-surface
   state into it.
+
+## Menus and the bar
+
+The bar sits above menus and other popups, so it would cover the end of one
+that opens low on the screen (OS-3381). The shared dropdown and context menus
+(submenus included), popover, hover card, combobox and select measure the bar as
+they open and stay 8px above it (`useMobileNavCollisionPadding`). So do the task
+description editor's menus and popovers and the Markdown editor's select. A
+popup without enough room below its button opens upward. When the bar isn't on
+screen, as on desktop or in a thread, nothing changes. In a sheet or dialog that
+leaves the bar visible, the popup clears it too.
+
+- A caller's own `collisionPadding` keeps its other sides.
+- A popover or hover card taller than the space left scrolls. A caller that sets
+  its own `max-h-*` must include the available height.
+- A select normally opens over its trigger, and Radix ignores collision padding
+  there. While the bar is on screen it opens below or above the trigger instead.
+- While the phone's keyboard covers the bar, its space isn't kept free, so a
+  popover with a search field can use everything above the keyboard.
 
 ## Page-aware slots
 
@@ -107,7 +127,7 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
   does (`isNewThreadComposerTarget`), so task-page "start a thread" links
   land in the composer instead of the list.
   Desktop keeps the sidebar + new-thread index and ignores `?new=1`.
-- **Profile settings** opens from the [profile menu](app-sidebar.md#profile-menu)
+- **User settings** open from the [profile menu](app-sidebar.md#profile-menu)
   as a bottom drawer, on the section picked there. Back lists the sections, the
   same as in the desktop sidebar, and a tap opens one at full width. Closing
   either level dismisses the menu and returns to the app. Onboarding and

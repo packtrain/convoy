@@ -249,7 +249,7 @@ Gated sections are absent from the nav until the roles load.
 | An open List create, edit, default, archive, or delete dialog | Closes when `LIST_MANAGE` goes away (role changed mid-session), so it never submits |
 
 The sidebar reads the project's role from its `listByOrganization` row, and the
-profile menu reads the org role from `organizations.core.listForUser`. `task-types-section.tsx` checks the org `ORG_UPDATE` through
+project switcher reads the org role from `organizations.core.listForUser`. `task-types-section.tsx` checks the org `ORG_UPDATE` through
 `hasOrgPermission` instead of comparing role names.
 
 A viewer holds every permission these settings reads need, and Convex

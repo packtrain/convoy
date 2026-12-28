@@ -85,7 +85,7 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         </div>
       </div>
       {online && <EnvironmentLoad.Button environmentId={environment._id} name={environment.name} level={environment.loadLevel} />}
-      {/* Not modal: a modal menu still closing under a dialog that goes first leaves the page unclickable. */}
+      {/* Not modal: a modal menu's focus trap takes focus back from the search field Edit projects opens on. */}
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
           <Button ref={menuButton} variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`}>

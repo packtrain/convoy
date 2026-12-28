@@ -100,6 +100,7 @@ Composers use `useThreadMessageAttachmentUpload` (wrapper over `useStorageUpload
 2. Upload states are displayed as pill chips in the composer.
    - Clicking a queued image attachment with a usable local URL opens the same lightbox preview used by sent user messages, without removing the attachment.
    - Clicking a queued text attachment (a handoff file, say) opens the [text preview](task-attachments.md#text-attachment-preview-os-2133). It needs the file's size from its upload row, so a text part without one stays a plain pill.
+   - Clicking a queued audio attachment plays it in [the lightbox](task-attachments.md#audio-preview).
    - The preview action is available from both inline attachment pills and previewable rows inside the grouped attachments menu.
 3. Composer attachment chips cap visible pills at three total:
    - with an attached task: task pill, first file pill, then an `X more attachment` / `X more attachments` dropdown pill for the rest
@@ -281,11 +282,13 @@ re-read their URLs:
   alignment would copy that descender gap under every image. Files and videos
   render as file cards and split image groups.
 - Clicking a thumbnail opens that image in the attachment lightbox, which
-  navigates every image and video of the reply.
+  navigates every image, video and audio file of the reply.
 - Video cards show a play icon. Clicking one opens the same lightbox with
   native playback controls and a download button. The CLI uploads `.mp4`
   files as `video/mp4`. For older uploads, the thread also recognizes
   `.mp4` regardless of case when the stored type is `application/octet-stream`.
+- Audio cards show a play icon too. Clicking one plays it in
+  [the lightbox](task-attachments.md#audio-preview).
 - Clicking a text file card opens the
   [text preview](task-attachments.md#text-attachment-preview-os-2133); other
   file cards download.

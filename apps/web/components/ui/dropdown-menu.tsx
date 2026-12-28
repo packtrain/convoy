@@ -5,6 +5,8 @@ import { Slot } from "@radix-ui/react-slot"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { RemoveScroll } from "react-remove-scroll"
 
+// Relative, because Desktop builds this file too and its `@/` is its own `src`.
+import { useMobileNavCollisionPadding } from "../../lib/mobile/use-mobile-nav-collision-padding"
 import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
@@ -93,6 +95,11 @@ function DropdownMenuTrigger({
   )
 }
 
+/** Its own component because it mounts as the menu opens, which is when the bottom bar is measured (OS-3381). */
+function PositionedContent({ collisionPadding, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  return <DropdownMenuPrimitive.Content {...props} collisionPadding={useMobileNavCollisionPadding(collisionPadding)} />
+}
+
 function DropdownMenuContent({
   className,
   align = "start",
@@ -107,7 +114,7 @@ function DropdownMenuContent({
     <DropdownMenuPrimitive.Portal>
       {/* Portaled outside any open dialog/drawer, so lift its scroll lock here (OS-2198). */}
       <RemoveScroll as={Slot} noIsolation removeScrollBar={false} allowPinchZoom>
-        <DropdownMenuPrimitive.Content
+        <PositionedContent
           data-slot="dropdown-menu-content"
           onFocusCapture={event => {
             onFocusCapture?.(event)
@@ -306,11 +313,13 @@ function DropdownMenuSubTrigger({
 
 function DropdownMenuSubContent({
   className,
+  collisionPadding,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.SubContent>) {
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="dropdown-menu-sub-content"
+      collisionPadding={useMobileNavCollisionPadding(collisionPadding)}
       className={cn("data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 bg-popover text-popover-foreground min-w-[96px] rounded-md p-1 shadow-lg ring-1 duration-100 z-50 origin-(--radix-dropdown-menu-content-transform-origin) overflow-hidden", className )}
       {...props}
     />

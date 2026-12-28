@@ -610,6 +610,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         onClaimFailed: () => pending?.retry(),
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
+        resendBranches: async (repo) => { if (!options.folderProblem?.()) await worktreeOps.resendBranches(repo); },
         team: options.team,
         projectRun: options.projectRun,
       }

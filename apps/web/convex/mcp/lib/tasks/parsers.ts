@@ -24,7 +24,7 @@ export type TaskAssigneeSplitParams = {
   delegatedToAgentId?: Id<"projectAgents"> | null;
 };
 
-function parseNullableIdValue<Table extends TableNames>(value: unknown, label: string): Id<Table> | null {
+export function parseNullableIdValue<Table extends TableNames>(value: unknown, label: string): Id<Table> | null {
   if (value === null) return null;
   if (!is.string(value) || value.length === 0) {
     throwInvalidParams(`${label} must be a non-empty string or null`);

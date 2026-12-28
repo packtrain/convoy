@@ -16,6 +16,7 @@ import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadC
 import { logTaskActivity } from "./lib/activity/logger";
 import { errors } from "./errors";
 import { taskAttachmentRowValidator } from "./lib/attachments/validators";
+import { assertCoverImageType } from "./lib/invariants";
 import { getTaskById, patchTask, transferTaskResourceCount } from "./lib/tasksRepo";
 import {
   deleteTaskAttachment as deleteTaskAttachmentRow,
@@ -79,8 +80,11 @@ export const saveTaskAttachment = mutation({
     taskId: v.id("tasks"),
     storageId: v.id("_storage"),
     fileName: v.string(),
-    fileSize: v.number(),
-    contentType: v.string(),
+    /** Left out, the size and type come from the stored file. */
+    fileSize: v.optional(v.number()),
+    contentType: v.optional(v.string()),
+    /** Also make the image the task's cover, in the same transaction (docs/specs/task-covers.md). */
+    setAsCover: v.optional(v.boolean()),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
@@ -103,7 +107,8 @@ export const saveTaskAttachment = mutation({
     );
 
     // Only the uploader may attach the blob, and only once (OS-1901).
-    await claimPendingUpload(ctx, user._id, args.storageId, args.fileSize);
+    const blob = await claimPendingUpload(ctx, user._id, args.storageId, args.fileSize);
+    if (args.setAsCover) assertCoverImageType(blob.contentType);
     const attribution = await verifyThreadContext(args.attributionToken, principal);
 
     // Insert attachment
@@ -113,8 +118,8 @@ export const saveTaskAttachment = mutation({
         taskId: args.taskId,
         storageId: args.storageId,
         fileName: args.fileName,
-        fileSize: args.fileSize,
-        contentType: args.contentType,
+        fileSize: blob.size,
+        contentType: args.contentType ?? blob.contentType ?? "application/octet-stream",
         attribution,
       },
       user._id
@@ -125,7 +130,10 @@ export const saveTaskAttachment = mutation({
     await patchTask(
       ctx,
       args.taskId,
-      { attachmentCount: (task.attachmentCount ?? 0) + 1 },
+      {
+        attachmentCount: (task.attachmentCount ?? 0) + 1,
+        ...(args.setAsCover && { cover: { attachmentId, storageId: args.storageId } }),
+      },
       { bumpUpdatedAt: false }
     );
 
@@ -231,6 +239,9 @@ export const moveTaskAttachment = mutation({
 
     await moveTaskAttachmentToTask(ctx, args.attachmentId, args.taskId);
 
+    if (task.cover?.attachmentId === args.attachmentId) {
+      await patchTask(ctx, task._id, { cover: undefined }, { bumpUpdatedAt: false });
+    }
     await transferTaskResourceCount(ctx, {
       from: task,
       to: target,
@@ -297,7 +308,10 @@ export const deleteTaskAttachment = mutation({
     await patchTask(
       ctx,
       task._id,
-      { attachmentCount: Math.max(0, (task.attachmentCount ?? 0) - 1) },
+      {
+        attachmentCount: Math.max(0, (task.attachmentCount ?? 0) - 1),
+        ...(task.cover?.attachmentId === args.attachmentId && { cover: undefined }),
+      },
       { bumpUpdatedAt: false }
     );
 

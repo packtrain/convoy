@@ -33,6 +33,7 @@ import type {
 import {
   MOBILE_NAV_BAR_BOTTOM_PADDING,
   MOBILE_NAV_BAR_HEIGHT,
+  MOBILE_NAV_BAR_SLOT,
 } from "@/lib/mobile/constants";
 import { NEW_THREAD_QUERY_PARAM } from "@/lib/threads/constants";
 import { MobileDrawerPanel } from "./mobile-drawer-panel";
@@ -266,6 +267,7 @@ export function MobileNavBar({
 
       {/* Floating nav bar */}
       <div
+        data-slot={MOBILE_NAV_BAR_SLOT}
         className="fixed bottom-0 left-0 right-0 z-55 flex justify-center transition-transform duration-200 md:hidden"
         style={{ paddingBottom: MOBILE_NAV_BAR_BOTTOM_PADDING }}
       >

@@ -372,6 +372,39 @@ describe("task hook loading stability", () => {
     expect(currentTasks[1]).toEqual(otherTask);
   });
 
+  // The checks test below reads another side query; this one reads the task's files.
+  test("useTasks optimistically shows and removes a cover", () => {
+    useQueryMock.mockReturnValue([]);
+    const trackedMutations: ReturnType<typeof createTrackedMutationMock>[] = [];
+    useMutationMock.mockImplementation((mutationRef: AnyMutationReference) => {
+      const mutation = createTrackedMutationMock(mutationRef);
+      trackedMutations.push(mutation);
+      return mutation;
+    });
+    const { result } = renderHook(() => useTasks("project-1" as Id<"projects">, "active"));
+    const updateMutation = getTrackedMutation(trackedMutations, api.tasks.core.update);
+    let currentTasks: unknown[] = [makeTask()];
+    const isFiles = (query: unknown) =>
+      getFunctionName(query as never) === getFunctionName(api.tasks.attachments.listTaskAttachmentsByTask);
+    const localStore = {
+      getQuery: vi.fn((query: unknown) => (isFiles(query) ? [{ _id: "file-1", url: "https://files.example/a.png" }] : currentTasks)) as never,
+      setQuery: vi.fn((_query: unknown, _args: unknown, value: unknown) => {
+        currentTasks = value as unknown[];
+      }),
+    };
+    const update = (coverAttachmentId: Id<"taskAttachments"> | null) => {
+      act(() => result.current.updateTask("task-1", { coverAttachmentId }));
+      const args = updateMutation.mock.calls.at(-1)?.[0] as Record<string, unknown>;
+      expect(args).toEqual({ id: "task-1", coverAttachmentId });
+      updateMutation.optimisticUpdate?.(localStore, args);
+    };
+
+    update("file-1" as Id<"taskAttachments">);
+    expect(currentTasks[0]).toMatchObject({ cover: { attachmentId: "file-1", url: "https://files.example/a.png" } });
+    update(null);
+    expect((currentTasks[0] as { cover?: unknown }).cover).toBeUndefined();
+  });
+
   test("useTasks optimistically applies selected Project-agent details", () => {
     const projectId = "project-1" as Id<"projects">;
     useQueryMock.mockReturnValue([]);

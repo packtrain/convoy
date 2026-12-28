@@ -91,6 +91,10 @@ export const getTaskCommand = addGlobalOptions(
       console.log(`  Runs: ${value.agentThreadWork?.length ?? 0}`);
       console.log(`  Artifacts: ${value.artifacts.length}`);
       console.log(`  Files: ${value.files.length}`);
+      if (value.cover) {
+        const { attachmentId } = value.cover;
+        console.log(`  Cover: ${value.files.find((file: { _id: string }) => file._id === attachmentId)?.fileName ?? "image"} (${attachmentId})`);
+      }
       if (value.comments !== undefined) {
         const commentsCountSuffix = value.commentsHasMore === true ? "+" : "";
         console.log(`  Comments: ${value.comments.length}${commentsCountSuffix}`);

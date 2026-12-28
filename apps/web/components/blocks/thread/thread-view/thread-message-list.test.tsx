@@ -464,6 +464,19 @@ describe("ThreadMessageList failed-run actions (OS-1575)", () => {
     expect(diagnostics?.open).toBe(false);
     expect(diagnostics?.querySelector("summary")?.textContent).toBe("Diagnostics");
   });
+
+  // Closest: the split above, which passes the CLI's text through; git's own text names no next step (OS-3372).
+  test.each([
+    ["fatal: couldn't find remote ref feat/gone", "wasn't found on the remote", "Start a new thread from another base branch."],
+    ["fatal: not a valid object name: 'feat/gone'", "wasn't found on this machine", "turn on Start from origin"],
+    ["fatal: invalid reference: feat/gone", "wasn't found on this machine", "turn on Start from origin"],
+  ])("says what to do when the base branch is gone: %s", (errorMessage, title, advice) => {
+    renderList({ visibleMessages: [createUserMessage(), createAssistantMessage({ status: "failed", errorMessage })] });
+    expect(screen.getByText("feat/gone").tagName).toBe("CODE");
+    expect(document.body.textContent).toContain(`Base branch feat/gone ${title}`);
+    expect(document.body.textContent).toContain(advice);
+    expect(document.body.textContent).not.toContain("fatal:");
+  });
 });
 
 describe("ThreadMessageList blocked worktree setup (OS-2584)", () => {

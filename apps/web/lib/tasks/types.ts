@@ -166,6 +166,8 @@ export interface Task {
   // placeholder rows don't need to set them — render with `?? 0`.
   attachmentCount?: number;
   artifactCount?: number;
+  /** The image on its board card; `url` is null when the file is gone (docs/specs/task-covers.md). */
+  cover?: { attachmentId: Id<"taskAttachments">; url: string | null };
   rank: string;
   parentId: string | null; // Reference to parent task (null = top-level)
   createdBy?: string;
@@ -196,6 +198,7 @@ export interface TaskMutationFields {
   tags?: string[];
   labelId?: Id<"projectLabels"> | null;
   sectionId?: Id<"taskSections"> | null;
+  coverAttachmentId?: Id<"taskAttachments"> | null;
   rank?: string;
 }
 
