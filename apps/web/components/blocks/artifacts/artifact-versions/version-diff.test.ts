@@ -152,7 +152,9 @@ describe("version diff", () => {
       { deleted: "\nconst b = 2;", inserted: "\nconst b = 3;\nadded();", inline: true },
     ]);
     // A Mermaid fence shows its diagram, not its source: the old and new block.
-    expect(describeDiff("```mermaid\nA-->B\n```", "```mermaid\nA-->C\n```")).toEqual([{ deleted: "A-->B", inserted: "A-->C", inline: false }]);
+    for (const language of ["mermaid", "Mermaid"]) {
+      expect(describeDiff(`\`\`\`${language}\nA-->B\n\`\`\``, `\`\`\`${language}\nA-->C\n\`\`\``)).toEqual([{ deleted: "A-->B", inserted: "A-->C", inline: false }]);
+    }
   });
 
   // The block test above has three paragraphs; this needs many unchanged sections between edits.

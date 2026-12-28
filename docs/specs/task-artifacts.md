@@ -368,7 +368,7 @@ schema matches the server's (`ARTIFACT_EDITOR_EXTENSIONS` in
   Typing maps the current colors; a block re-tokenizes once typing pauses for
   150 ms. A block over 20,000 characters, plain text, Mermaid and other
   languages stay unhighlighted.
-- A `mermaid` block renders with `MermaidDiagram` (`components/custom/`, shared with MDXEditor), so the viewer,
+- A `mermaid` block, in any case, renders with `MermaidDiagram` (`components/custom/`, shared with MDXEditor), so the viewer,
   download and error behave as
   [Mermaid code blocks](ui-playground-mdx-editor.md#mermaid-code-blocks) says.
   Its source shows while the focused caret is in the block, and folds away when

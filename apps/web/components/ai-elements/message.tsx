@@ -14,6 +14,7 @@ import {
 import { CopyableTable } from "@/components/blocks/table-copy";
 import { taskLinkComponents } from "@/components/blocks/task-links";
 import { createMarkdownCodePlugin } from "@/lib/code-highlighting/markdown-code-plugin";
+import { isMermaidLanguage } from "@/lib/editor/code-block-languages";
 import { useCodeTheme } from "@/lib/threads/hooks/use-diff-theme";
 import { cn } from "@/lib/utils";
 import { cjk } from "@streamdown/cjk";
@@ -25,7 +26,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { createContext, memo, useContext, useEffect, useMemo, useState } from "react";
-import { Streamdown, type StreamdownProps } from "streamdown";
+import { defaultRemarkPlugins, Streamdown, type StreamdownProps } from "streamdown";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -352,6 +353,16 @@ const CJK_REGEX =
   /[\u3000-\u303F\u3040-\u309F\u30A0-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFF00-\uFFEF]/;
 const MATH_REGEX = /\$\$|\\\(|\\\[/;
 
+type MdastNode = { type: string; lang?: string | null; children?: MdastNode[] };
+
+/** Streamdown draws only a lowercase `mermaid` fence. The tree, not the text: a fence quoted in a code block keeps its case. */
+function lowercaseMermaidFences(node: MdastNode) {
+  if (node.type === "code" && isMermaidLanguage(node.lang)) node.lang = "mermaid";
+  node.children?.forEach(lowercaseMermaidFences);
+}
+const mermaidFencePlugin = () => lowercaseMermaidFences;
+const defaultMessageRemarkPlugins = Object.values(defaultRemarkPlugins);
+
 /** Only attach heavy Streamdown plugins when the markdown actually contains their markers (OS-3193). */
 function selectStreamdownPlugins(
   text: string | undefined,
@@ -360,7 +371,7 @@ function selectStreamdownPlugins(
 ): StreamdownPlugins | undefined {
   if (!text) return undefined;
   const hasFence = text.includes("```") || text.includes("~~~");
-  const hasMermaid = hasFence && text.includes("mermaid");
+  const hasMermaid = hasFence && /mermaid/i.test(text);
   const hasMath = MATH_REGEX.test(text);
   const hasCjk = CJK_REGEX.test(text);
   if (!hasFence && !hasMermaid && !hasMath && !hasCjk) {
@@ -380,7 +391,7 @@ function selectStreamdownPlugins(
 }
 
 export const MessageResponse = memo(
-  ({ className, components, ...props }: MessageResponseProps) => {
+  ({ className, components, remarkPlugins = defaultMessageRemarkPlugins, ...props }: MessageResponseProps) => {
     const { markdown: codeThemes } = useCodeTheme();
     const { resolvedTheme } = useTheme();
     // mermaid.initialize is global; an explicit theme keeps the artifact editor's from leaking in.
@@ -395,6 +406,7 @@ export const MessageResponse = memo(
       () => [codeThemes[0], codeThemes[1]] as StreamdownShikiTheme,
       [codeThemes]
     );
+    const allRemarkPlugins = useMemo(() => [...remarkPlugins, mermaidFencePlugin], [remarkPlugins]);
     const text = typeof props.children === "string" ? props.children : undefined;
     const plugins = useMemo(
       () =>
@@ -430,6 +442,7 @@ export const MessageResponse = memo(
         mermaid={mermaidOptions}
         animated={streamAnimation}
         {...props}
+        remarkPlugins={allRemarkPlugins}
         components={components ? { ...markdownComponents, ...components } : markdownComponents}
       />
     );

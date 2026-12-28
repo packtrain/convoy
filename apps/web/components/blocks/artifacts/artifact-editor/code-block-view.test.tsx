@@ -80,9 +80,10 @@ describe("artifact code blocks", () => {
     expect(editorSchema.nodes.codeBlock.spec.attrs).toEqual(serverSchema.nodes.codeBlock.spec.attrs);
   });
 
-  test("a Mermaid fence shows its diagram with the source folded; the caret unfolds it, and leaving folds it back", async () => {
+  test.each(["mermaid", "Mermaid", "MERMAID"])("a %s fence shows its diagram with the source folded; the caret unfolds it, and leaving folds it back", async (language) => {
     renderDiagram.mockResolvedValue({ svg: '<svg data-testid="diagram"></svg>' });
-    const { container, editor } = renderEditor();
+    const markdown = MARKDOWN.replace("mermaid", language);
+    const { container, editor } = renderEditor(true, markdown);
 
     expect(await screen.findByTestId("diagram")).toBeTruthy();
     expect(renderDiagram).toHaveBeenCalledWith(expect.any(String), "flowchart LR\n  A --> B");
@@ -93,12 +94,14 @@ describe("artifact code blocks", () => {
     fireEvent.click(screen.getByRole("button", { name: "Edit diagram source" }));
     await waitFor(() => expect(mermaidSource().hidden).toBe(false));
     expect(editor().state.selection.from).toBeGreaterThan(codeBlockStart(editor(), 0));
-    expect(screen.getByRole("combobox", { name: "Code block language" }).textContent).toContain("Mermaid");
+    expect(screen.getByRole("combobox", { name: "Code block language" }).textContent).toBe("Mermaid");
 
     act(() => void editor().commands.setTextSelection(2));
     await waitFor(() => expect(mermaidSource().hidden).toBe(true));
     expect(editor().isFocused).toBe(true);
     expect(screen.queryByRole("combobox", { name: "Code block language" })).toBeNull();
+    // Saving keeps the case the author typed.
+    expect(artifactContentCodec().serialize(editor().getJSON())).toContain(`\`\`\`${language}\n`);
   });
 
   test("a diagram that opens the doc stays folded until the editor has focus, and folds again on blur", async () => {

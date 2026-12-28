@@ -12,7 +12,7 @@ import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 
-import { codeBlockLanguageOption, codeBlockLanguageOptions, codeBlockLanguages } from "@/lib/editor/code-block-languages";
+import { codeBlockLanguageOption, codeBlockLanguageOptions, codeBlockLanguages, isMermaidLanguage } from "@/lib/editor/code-block-languages";
 import { MermaidDiagram } from "@/components/custom/mermaid-diagram";
 import { Button } from "./ui/button";
 import { Select, SelectContent, SelectItem, SelectItemText, SelectTrigger } from "./ui/select";
@@ -32,12 +32,11 @@ export function createCodeBlockEditorDescriptor(): CodeBlockEditorDescriptor {
 function CodeBlockEditor(props: CodeBlockEditorProps) {
   const { lexicalNode, parentEditor, setLanguage } = useCodeBlockEditorContext();
   const editorInFocus = useCellValue(editorInFocus$);
-  const currentLanguageLabel =
-    codeBlockLanguages[props.language as keyof typeof codeBlockLanguages] ?? "Plain text";
+  const languageOption = codeBlockLanguageOption(props.language);
   const isActiveCodeBlock =
     editorInFocus?.editorType === "codeblock" &&
     editorInFocus.rootNode?.getKey?.() === lexicalNode.getKey();
-  const isMermaid = props.language === "mermaid";
+  const isMermaid = isMermaidLanguage(props.language);
   const [showSource, setShowSource] = useState(false);
   const [wasActive, setWasActive] = useState(isActiveCodeBlock);
 
@@ -59,9 +58,9 @@ function CodeBlockEditor(props: CodeBlockEditorProps) {
         className={`mdx-editor-kit__code-block-toolbar${isActiveCodeBlock ? " is-active" : ""}`}
       >
         {/* An alias (`typescript`) checks its language's one entry (`ts`). */}
-        <Select value={codeBlockLanguageOption(props.language)?.value ?? props.language} onValueChange={setLanguage}>
+        <Select value={languageOption?.value ?? props.language} onValueChange={setLanguage}>
           <SelectTrigger className="h-8 min-w-[8.25rem] rounded-[10px] border border-border bg-background px-3 text-[0.8rem] text-foreground">
-            <span>{currentLanguageLabel}</span>
+            <span>{languageOption?.label ?? "Plain text"}</span>
           </SelectTrigger>
           <SelectContent>
             {codeBlockLanguageOptions.map(([value, label]) => (

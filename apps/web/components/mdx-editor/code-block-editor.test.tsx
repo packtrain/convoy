@@ -65,13 +65,14 @@ describe("mermaid code blocks", () => {
     selectNode.mockReset();
   });
 
-  test("renders the diagram and hides the source", async () => {
+  test.each(["mermaid", "Mermaid"])("%s renders the diagram, hides the source, and is named in the picker", async (language) => {
     renderDiagram.mockResolvedValue({ svg: '<svg data-testid="diagram"></svg>' });
-    const { container } = renderBlock("mermaid");
+    const { container } = renderBlock(language);
 
     expect(await screen.findByTestId("diagram")).toBeTruthy();
     expect(renderDiagram).toHaveBeenCalledWith(expect.any(String), "graph TD; A-->B");
     expect(container.querySelector("[data-source-hidden]")).not.toBeNull();
+    expect(screen.getByRole("combobox").textContent).toBe("Mermaid");
   });
 
   test("the edit button reveals and focuses the source", async () => {
