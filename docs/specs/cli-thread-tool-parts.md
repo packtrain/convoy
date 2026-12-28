@@ -221,8 +221,29 @@ accordion once they are done (OS-1440).
 - **A body renders only when it carries more than the header already says.** A `delete_artifact` (and any completed call with no content, diff or rows) is a plain non-clickable header row — no expander, no box saying "Artifact deleted". Pending and failed states keep a body only for the replacement diff. The debug action stays on the row either way.
 - Unrecognized input/output shapes fall back to generic MCP chrome; failed calls keep the attempted action in the title.
 
+### Project connector calls
+
+For Convoy’s `run_connector` and `search_connector_tools`, match the input’s
+`connectionId` against the thread project’s agent connections. Show the
+[service icon](connectors.md#icons-and-headers), action and service badge.
+For example, `LINEAR_LIST_LINEAR_ISSUES` reads “List issues” with a Linear
+badge. Searches read “Search tools”. The badge tooltip names the MCP server.
+A change that only got an approval request reads “Asked to create page”, because
+nothing ran. Without a known action it reads “Asked for a change”, on the generic row too.
+
+A run after an approval names only the approval in its input. Its row uses the
+`connectionId` and `operation` of Convoy’s answer, never those inside the
+service’s own `result`. An answer from before `operation` was part of it reads
+“Run approved change”. While the call runs, and when it fails, the row is generic. Pending and failed calls keep their state icons. The disclosure and debug
+action keep the original payload.
+
+Use the generic row for `list_connectors`
+and for connections the project can no longer resolve. This display change
+uses the existing connector list and needs no new CLI command.
+
 ### Generic MCP Chrome
 
+- The server badge is cut when it's long. Its tooltip has the whole name.
 - Any recognized MCP call without a dedicated renderer uses the generic MCP part instead of the raw-JSON fallback.
 - Collapsed row: plug icon, humanized tool name (`get_task` → `Get task`), and a server badge showing the parsed server name (so `convoy` vs `convoy-dev` is always visible).
 - Expanded body: labeled Input and Output sections (pretty-printed JSON). Pending and failed calls show the Input section alone — the row carries the rest.

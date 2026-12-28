@@ -146,7 +146,7 @@ export function renderDynamicToolPartElement(
 
   const mcpPayload = parseMcpToolPart(part);
   if (mcpPayload) {
-    return <McpToolPart payload={mcpPayload} onDebug={onDebug} />;
+    return <McpToolPart projectId={context.projectId} payload={mcpPayload} onDebug={onDebug} />;
   }
 
   return <DynamicToolPart part={part} onDebug={onDebug} />;

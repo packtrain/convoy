@@ -148,7 +148,7 @@ export function logoTint(name: string, look: LogoLook | null | undefined): { cla
 }
 
 /** Always an image, never markup: whatever is in the file stays in it. */
-export function ServiceLogo({ slug, name, look, large }: { slug: string; name: string; look: LogoLook | null | undefined; large: boolean }) {
+export function ServiceLogo({ slug, name, look, large, compact = false }: { slug: string; name: string; look: LogoLook | null | undefined; large: boolean; compact?: boolean }) {
   if (look === null)
     return (
       <span aria-hidden className={cn("font-semibold", large ? "text-2xl sm:text-4xl" : "text-base")}>
@@ -160,7 +160,7 @@ export function ServiceLogo({ slug, name, look, large }: { slug: string; name: s
       className={cn(
         "flex items-center justify-center",
         // White behind an app icon too: its symbol can be a hole.
-        look?.full ? "size-full bg-white" : large ? "size-full p-2.5 sm:p-3.5" : "size-full p-1.5",
+        look?.full ? "size-full bg-white" : compact ? "size-full" : large ? "size-full p-2.5 sm:p-3.5" : "size-full p-1.5",
         look?.contrast === "tileDark" && "dark:bg-white",
         look?.contrast === "tileLight" && "bg-zinc-900 dark:bg-transparent"
       )}

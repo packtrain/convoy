@@ -220,7 +220,8 @@ export function extractMcpToolResult(output: unknown, depth = 0): unknown {
     if (Array.isArray(output.content)) {
       return extractMcpToolResult(output.content, depth + 1);
     }
-    if ("result" in output && output.result !== undefined) {
+    // A connector's answer has the service's own `result` in it, next to what ran. That's the payload, not a wrapper.
+    if ("result" in output && output.result !== undefined && typeof output.connectionId !== "string") {
       return extractMcpToolResult(output.result, depth + 1);
     }
     return output;
