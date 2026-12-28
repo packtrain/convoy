@@ -2284,6 +2284,8 @@ export default defineSchema({
     passedReported: v.optional(v.literal(true)),
     // How many checks that pass covered: more on the same head make the next one news. Absent on older rows.
     passedChecks: v.optional(v.number()),
+    // Since when the head has had no check but Convoy's own; absent once one came or the agent was told (OS-3402).
+    checksAwaitedSince: v.optional(v.number()),
     // A failure came while checks still ran: "Checks finished" is owed when they end.
     finishOwed: v.optional(v.literal(true)),
     // Not head-bound: a push that leaves the conflict in place is no news.

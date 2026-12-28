@@ -1637,7 +1637,8 @@ reviews, Convoy sends a message into the thread and the agent starts a new run.
 Comments from the thread owner's Linked GitHub account (or the PR's author,
 without one) are the agent's own and never wake it, and neither do comments
 from outside the repository's collaborators and installed Apps. A push starts
-over, so a check that fails again on a new commit is reported again.
+over, so a check that fails again on a new commit is reported again. When a
+commit has no checks after 15 minutes, the agent is told not to wait for them.
 `<pullRequest>` takes the forms `attach-pr` takes and is attached first when
 the thread has none; without it, the attached PR is watched. The PR must be
 open and in a repository connected to the project, and the thread must not be

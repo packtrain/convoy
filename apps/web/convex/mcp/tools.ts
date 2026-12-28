@@ -2625,7 +2625,7 @@ export function getToolDefinitions(
     {
       name: "watch_pull_request",
       description:
-        "Watch your thread's GitHub pull request, as `convoy threads watch-pr` does: Convoy messages the thread when checks fail or pass, " +
+        "Watch your thread's GitHub pull request, as `convoy threads watch-pr` does: Convoy messages the thread when checks fail, pass, or never start, " +
         "the branch conflicts, someone else comments or reviews, or the PR merges or closes. Attaches pullRequest first when the thread has none. " +
         "Returns the state at the start (headSha, failingChecks, runningChecks, conflicts: null while GitHub still computes it): the watch reports " +
         "only what changes after it, so fix what already fails, then end your turn. Watching again changes nothing (alreadyWatching: true). " +

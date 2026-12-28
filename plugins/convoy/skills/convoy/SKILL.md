@@ -144,6 +144,7 @@ When the user asked you to merge once everything passes, add `--auto-merge` (MCP
 Without a shell, call `watch_pull_request` with `threadId` and `pullRequest` instead. Either one attaches the PR to the thread and reports what already fails or conflicts. Fix that before you end the turn, because the watch reports only what changes after it starts. Then end your turn. Convoy messages the thread (the bubble's badge reads "GitHub") when:
 
 - checks fail, all pass, or finish with some still failing
+- no checks were reported on the head commit in 15 minutes
 - the branch starts to conflict with its base
 - a collaborator or a review bot comments or submits a review
 - auto-merge was on and someone or something turned it off (ask the user before turning it on again)
@@ -156,6 +157,7 @@ How to act on each item:
 - **Checks failed.** Read the failing job's log (`gh run view <runId> --log-failed`), fix the cause, run the same check locally when you can, and push.
 - **Conflicts.** Merge the base branch in (`git fetch origin && git merge origin/<base>`), resolve, run the project's required checks, and push. Rebase and force-push only when the user or the project's git guide asks for it. When both sides changed the same behavior and the right result is a product decision, ask the user instead of picking one.
 - **Comments and reviews.** Address the feedback that applies to the task and push. When a comment asks something only the user can decide, ask the user in your reply.
+- **No checks.** Don't wait for CI. When the message names required checks, find out why they didn't start (the workflow's triggers, the branch's required check names) and fix it if it is in the repository, or tell the user. Otherwise carry on as if there were no CI, and don't report the checks as passed.
 - **Checks passed.** Nothing to fix. Say so in one line. Merge only when the user asked you to.
 - **Merged or closed.** Run the post-merge cleanup the user confirmed (below). A PR closed without merging gets no cleanup: report it and ask what next.
 
