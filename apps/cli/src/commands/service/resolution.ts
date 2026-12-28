@@ -7,6 +7,7 @@ import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
 import { isDesktopProfileKey } from "../environment/paths.js";
 import type { ServiceProfile } from "./validators.js";
+import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import type { Profile } from "../../lib/config/types.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, projectIdentity, profileKeySchema, type ProjectEnvironment } from "../project/validators.js";
 
@@ -42,6 +43,12 @@ export function serviceSnapshot(config: ConfigFile, environment: ProjectEnvironm
   });
 }
 
+/** Whether Convoy Desktop is set up here, also when all its projects are disconnected. */
+export const hasDesktopProject = (config: ConfigFile) => Object.keys(config.profiles).some(isDesktopProfileKey);
+
+/** Threads at once across all projects; undefined without Convoy Desktop, where each worker has its own limit. */
+export const threadsAtOnce = (config: ConfigFile) => hasDesktopProject(config) ? config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS : undefined;
+
 /** Shared mode: registrations the service runs as this account. Spec: docs/specs/cli-shared-environments.md#execution */
 /** `keys`: backend URL → environment key; null keeps that backend's registrations stopped. */
 export function sharedServiceSnapshot(config: ConfigFile, credentials?: CredentialData, keys = new Map<string, string | null>()): ServiceProfile[] {
@@ -53,6 +60,8 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
   // Convoy Desktop's registration decides for every name of its project, also when it is disconnected.
   const rank = ([key, profile]: [string, Profile]) => isDesktopProfileKey(key) ? Number(Boolean(profile.disconnected)) : 2;
   const disconnected = new Set<string>();
+  // Convoy Desktop is set up here, so the service limits all runs together. Spec: docs/specs/cli-user-environments.md#threads-at-once
+  const runPermits = hasDesktopProject(config);
   return Object.entries(config.profiles).sort((a, b) => rank(a) - rank(b) || a[0].localeCompare(b[0])).flatMap(([key, profile]) => {
     if (!profile.project_mode) return [];
     if (profile.disconnected) {
@@ -82,7 +91,7 @@ export function sharedServiceSnapshot(config: ConfigFile, credentials?: Credenti
       convexUrl: profile.url, apiKey: enrolled ?? profile.api_key, projectId: profile.project_id,
       organizationId: organization, profileKey: key,
       concurrency: profile.concurrency, partialStreaming: profile.streaming,
-      isolated: profile.isolated, jsonEvents: true, mode: "shared" as const,
+      isolated: profile.isolated, jsonEvents: true, mode: "shared" as const, ...(runPermits && { runPermits }),
     } }];
   });
 }

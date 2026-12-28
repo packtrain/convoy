@@ -99,6 +99,7 @@ vi.mock("./worktree-op-processor.js", () => ({
     enqueue: vi.fn(),
     scanAndSync: vi.fn().mockResolvedValue(undefined),
     syncRepos: vi.fn().mockResolvedValue([]),
+    drain: vi.fn().mockResolvedValue(undefined),
   })),
 }));
 
@@ -264,6 +265,10 @@ describe("agent-runner shutdown lifecycle", () => {
       const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
       const onReportFailed = vi.mocked(createWorktreeOpProcessor).mock.lastCall![4]!;
       onReportFailed();
+      // An empty list also comes when access is lost, so it settles no unreported revert (CR OS-3392 round 2 #1).
+      const { enqueue } = vi.mocked(createWorktreeOpProcessor).mock.results.at(-1)!.value;
+      (listed("worktreeOps").at(-1)![2] as unknown as { onUpdate: (ops: object[]) => void }).onUpdate([]);
+      expect(enqueue).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(60_000);
       expect([listed("prechecks").length, listed("worktreeOps").length, subscribeMock.mock.calls.length]).toEqual([3, 3, 11]);
       onClaimFailed();
@@ -724,6 +729,22 @@ describe("agent-runner shutdown lifecycle", () => {
     expect(createMessageHandlerMock.mock.calls.map((call: unknown[]) => call[2])).toEqual(["session_123", "session_456"]);
     expect(events).toContainEqual(expect.objectContaining({ status: "online", sessionId: "session_456" }));
     expect(exitAfterFlush).not.toHaveBeenCalled();
+  });
+
+  // Closest is the one above, where nothing runs in the old session (CR OS-3392 round 1 #6).
+  it("lets the old session's worktree operation end before the next session can see it", async () => {
+    expireOnce(() => okResponse({ sessionId: "session_456", profileId: "profile_123" }));
+    let end!: () => void;
+    const running = new Promise<void>((resolve) => { end = resolve; });
+    const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+    vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync: vi.fn().mockResolvedValue(true), syncRepos: vi.fn().mockResolvedValue([]), drain: () => running });
+    const sessions = () => createMessageHandlerMock.mock.calls.map((call: unknown[]) => call[2]);
+    await runHeartbeat(undefined, async () => {
+      expect(sessions()).toEqual(["session_123"]);
+      end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessions()).toEqual(["session_123", "session_456"]);
+    });
   });
 
   it("exits as replaced when another CLI holds the profile", async () => {

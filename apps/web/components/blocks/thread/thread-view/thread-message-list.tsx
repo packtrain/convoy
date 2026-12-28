@@ -553,7 +553,7 @@ interface ThreadMessageListProps {
   pendingAssistantLabel?: string;
   /** The thread's CLI profile is offline: pending replies read as queued. */
   isCliOffline?: boolean;
-  /** No worker runs for the thread's project: it starts in its turn (cli-user-environments.md#one-project-at-a-time). */
+  /** No worker runs for the thread's project: one starts now (cli-user-environments.md#on-demand-projects). */
   isCliSleeping?: boolean;
   memoryPressure?: "warning" | "critical";
   latestThreadMessageId?: Id<"cliMessages">;

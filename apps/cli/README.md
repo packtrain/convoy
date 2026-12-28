@@ -636,9 +636,10 @@ service start` stops on Ctrl+C. Registration changes reconcile automatically. Lo
 operational events, not agent transcripts. See the [service walkthrough](https://docs.convoy.build/docs/cli/project-service).
 
 A project set up by Convoy Desktop shows as `sleeping` when it has no work. The
-service starts it when a thread arrives and stops it after 15 idle minutes. These
-projects run one at a time: with work waiting for another one, a project shows as
-`queued` and starts when the running project finished its current run.
+service starts it when a thread arrives and stops it after 15 idle minutes. A
+computer with Convoy Desktop runs up to 10 threads at once across all projects.
+`convoy service set --concurrency <n>` changes that, from 1 to 50, without a
+restart. A project shows as `queued` while its threads wait for a free place.
 
 When such a project's folder moved, the project shows `no folder` and its messages
 wait. `convoy project locate <profile> <folder>` points it at the folder's new

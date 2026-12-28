@@ -114,6 +114,8 @@ export const PROVIDER_KEY_FIELDS = {
  */
 export const SettingsSchema = z.object({
   default_profile: z.string().optional(),
+  /** Max threads at once across all projects of a computer with Convoy Desktop. */
+  concurrency: z.number().int().min(1).max(50).optional(),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

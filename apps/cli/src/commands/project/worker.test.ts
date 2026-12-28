@@ -10,6 +10,8 @@ vi.mock("../../lib/config/convex-client.js", () => ({ createConvexClient: () => 
 vi.mock("../../lib/config/toml.js", () => ({ setProfile: mocks.profile }));
 vi.mock("../connect/workflow.js", () => ({ runConnect: mocks.connect, reportSharedRuntimes: mocks.runtimes }));
 import { runProjectWorker } from "./worker.js";
+import type { runConnect } from "../connect/workflow.js";
+import { disableConnectEvents, enableConnectEvents } from "../../lib/connect-events.js";
 const config = { convexUrl: "https://example.com", apiKey: "secret-value", projectId: "a", organizationId: "org", profileKey: "a", paths: ["/workspace/a"], projectIdentity: projectIdentity("https://example.com", "org", "a") };
 beforeEach(() => {
   vi.clearAllMocks();
@@ -33,6 +35,32 @@ it("starts on a framed config, forwards flags, and requests shutdown on EOF", as
     expect(mocks.connect).toHaveBeenCalledWith(expect.objectContaining({ connectionName: "vm-a", force: true, nonInteractive: true }));
   } finally { input.end(); await outcome; }
   expect(mocks.connect.mock.calls[0][0].shutdownSignal.aborted).toBe(true);
+});
+
+// Closest is the one above, whose service limits no runs.
+it("starts a waiting thread for each run the service gives, and returns one it can't use (OS-3392)", async () => {
+  const input = new PassThrough(), events: { event: string; phase?: string }[] = [];
+  enableConnectEvents(line => events.push(JSON.parse(line)));
+  let connected: Parameters<typeof runConnect>[0] | undefined;
+  mocks.connect.mockImplementation(async (options) => { connected = options; await new Promise<void>(done => options.shutdownSignal.addEventListener("abort", () => done(), { once: true })); });
+  const running = runProjectWorker(input);
+  try {
+    input.write(JSON.stringify({ ...config, runPermits: true }) + "\n");
+    await vi.waitFor(() => expect(connected).toBeDefined());
+    const start = vi.fn().mockReturnValueOnce(true).mockReturnValue(false);
+    connected!.permits!.start = start;
+    connected!.permits!.ask(2); connected!.permits!.ask(2);
+    input.write("RR");
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(2));
+    connected!.permits!.ask(1);
+    expect(connected!.drainSignal!.aborted).toBe(false);
+    // In one chunk the drain counts first.
+    start.mockImplementation(() => { expect(connected!.drainSignal!.aborted).toBe(true); return false; });
+    input.write("RD");
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(3));
+    expect(events.filter(({ event }) => event === "permit").map(({ phase }) => phase)).toEqual(["ask", "ask", "return", "ask", "return"]);
+    expect(connected).not.toHaveProperty("runPermits");
+  } finally { input.end(); await running; disableConnectEvents(); }
 });
 
 it("redacts malformed configuration", async () => {

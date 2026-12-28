@@ -17,17 +17,9 @@ test("the answer is the whole final text, not a delta it replaced or another eve
 
 const log = (...lines) => readServiceLog(lines.map((line, index) => { const [profile, message] = line.split(": "); return { ts: index, profile, message }; }));
 
-test("one project after another is no overlap", () => {
-  const { events, ...seen } = log("a: connecting", "a: online", "a: run claimed", "a: run streaming", "a: run completed", "a: run streaming", "a: run completed", "a: run released", "a: run claimed", "a: run released",
-    "a: worker exited 0", "b: connecting", "b: run claimed", "b: run streaming", "b: worker exited 1", "b: connecting", "b: run claimed", "b: run streaming", "b: run failed", "b: run released");
-  assert.deepEqual(seen, { starts: 3, most: 1, failures: 1, runs: { a: 2, b: 2 }, overlaps: 0 });
-  assert.deepEqual(events.map(([, name]) => name), ["worker-start", "worker-online", "worker-exit", "worker-start", "worker-exit", "worker-start"]);
-});
-
-test("two at once are one, also when a third one's release comes between", () => {
-  assert.ok(log("a: run claimed", "a: run streaming", "b: run claimed", "b: run streaming").overlaps > 0);
-  assert.ok(log("a: run claimed", "a: run streaming", "a: run claimed", "a: run released", "a: run completed", "a: run released").overlaps > 0);
-  assert.ok(log("a: run claimed", "a: run streaming", "a: run claimed", "a: run released", "a: run claimed", "a: run streaming", "a: run completed", "a: run completed").overlaps > 0);
-  // Its claim is missing from the log, so what else ran is unknown.
-  assert.ok(log("a: run streaming").overlaps > 0);
+test("counts the most workers and runs at once, and the runs of each project", () => {
+  const { events, ...seen } = log("a: connecting", "a: online", "a: run claimed", "a: run streaming", "a: run completed", "a: run released", "b: connecting", "b: run claimed", "b: run streaming", "a: run claimed", "a: run claimed", "a: run released",
+    "b: worker exited 1", "b: connecting", "b: run claimed", "b: run streaming", "b: run failed", "b: run released", "a: worker exited 0");
+  assert.deepEqual(seen, { starts: 3, most: 2, failures: 1, runs: { a: 1, b: 2 }, mostRuns: 3 });
+  assert.deepEqual(events.map(([, name, profile]) => `${profile} ${name}`), ["a worker-start", "a worker-online", "b worker-start", "b worker-exit", "b worker-start", "a worker-exit"]);
 });

@@ -652,9 +652,8 @@ the new service when it publishes the project.
 The service subscribes to `onDemand.listWorkByKey`, on the connection that
 already carries the set-up requests. It returns each project with work once,
 with the time its oldest item was queued and no content. A project in the list
-with no worker gets one [in its turn](#one-project-at-a-time), in the folder it
-was registered with. The worker then claims threads as any worker does: claims,
-leases and the watchdog are unchanged, so telling the service twice still gives
+with no worker gets one, in the folder it was registered with. The worker then
+claims threads once the service [gives it a run](#threads-at-once). Claims, leases and the watchdog are unchanged, so telling the service twice still gives
 one run. The list is empty while the environment is offline. When this
 subscription fails, the service logs it once and opens it again every minute;
 the set-up requests keep working.
@@ -665,7 +664,7 @@ its run and exits, because it listens to that name's profile and not to the
 Desktop project's.
 
 **Going back to sleep.** After 15 minutes online with no run and no work row,
-or [sooner when another project waits](#one-project-at-a-time), the service sends the worker the drain byte. It takes nothing new, finishes its
+whatever other projects do, the service sends the worker the drain byte. It takes nothing new, finishes its
 runs, prechecks and worktree operations, and exits. Work that arrives meanwhile
 stays queued and starts the worker again once it has exited. A crashed
 worker restarts with the usual backoff if its work still waits. When all
@@ -674,9 +673,9 @@ taken over by another connection starts only after the user resumes or reloads
 it.
 
 `convoy service status`, `project list` and `convoy tui` show such a project as
-`sleeping`, or as `queued` while its work waits for another project.
-`status --json` has `status: "stopped"` with `sleeping: true`, and
-`queued: true` for the second.
+`sleeping`, or as `queued` while its threads [wait for a run](#threads-at-once) and it has
+none. `status --json` has `status: "stopped"` with `sleeping: true` for the first
+and `queued: true` for the second.
 There is no command to wake or retire one: sending work wakes it, and `service
 pause` and `service reload` work as for any project.
 
@@ -690,31 +689,58 @@ Known limits:
   service learns of it only at its next publish or hourly check. Until then
   `service status` still says `sleeping`.
 
-### One project at a time
+### Threads at once
 
-OS-3357, CLI 0.279.0. The on-demand projects of one service share one slot. The
-service starts a project's worker only when no other on-demand worker is alive,
-also one that is finishing. So a computer runs one Desktop project at a time and
-keeps at most one of their workers warm. The service decides this in one place
-(`schedule` in `service/workflow.ts`), in the queue that also handles reloads,
-retries and exits, so two pieces of news can't start two workers.
+OS-3392, CLI 0.281.0. It replaces the rule that one project runs at a time
+(OS-3357, never released). A computer with Convoy Desktop runs up to 10 threads
+at once, over all projects of its service. Projects run side by side.
+
+**The number.** Desktop's Settings has it as [Threads at once](desktop-app.md#threads-at-once),
+1 to 50. `convoy service set --concurrency <n|default>` does the same. It is
+`[settings] concurrency` in `config.toml`, so it belongs to the computer and
+applies there. The web app doesn't show it and the server doesn't store it. The
+service reads it again on every reconcile, so a new number needs no restart. A
+lower one stops nothing: no thread starts until fewer run than the new number.
+
+**Runs.** The service counts, and a worker asks:
+
+1. Per waiting thread, the worker asks the service for a run (stdout event
+   `permit`, phase `ask`).
+2. When fewer threads run than the number, the service gives one (stdin byte `R`)
+   to a worker that is online. One that lost its connection waits until it is back.
+   The worker claims its oldest waiting thread and runs one turn of it.
+3. The run comes back (`permit`, phase `return`) once the turn ended and its
+   assistant shut down, also when Convoy hasn't confirmed yet that the thread is
+   released, or when there was nothing to start. It also comes back
+   when the worker's process closed.
+
+The service never takes a run away, so it can't take one from a thread that just
+started. The code is `grant` in `service/workflow.ts` and `RunPermits` in
+`connect-events.ts`.
 
 | When | What happens |
 |---|---|
-| B gets work while A runs | B stays `queued`. A gets the drain byte, finishes its current run and exits. Then B starts. |
-| B gets work while A is idle | A exits at once, then B starts. |
-| Follow-ups for A, nobody waits | The same worker takes them, one after another. |
-| Follow-ups for A, B waits | They wait. A may run again after B had its turn. |
-| Several projects wait | The one whose worker started longest ago goes first, then the one with the oldest item. |
-| A crashes while B waits | B goes. A tries again in its turn, if its work still waits. |
-| A was disconnected, or removed from `config.toml` by hand, while its worker runs | It finishes its run and exits, also when nobody waits. |
+| B gets work while A runs, and fewer threads run than the number | B's worker starts and runs it beside A. |
+| All runs are taken | B's worker starts and waits. Status says `queued`. |
+| A run ends and several projects wait | The project given a run longest ago goes next, whatever each has queued. |
+| A thread has another message when its turn ends | It waits in line again, behind its project's other waiting threads. |
+| A project has its own `concurrency` | It never runs more than that, inside the total. Without one only the total applies. |
+| A's worker loses its connection with a run it didn't start yet, and B waits for one | After a minute it gets the drain byte and gives the run back. |
+| A crashes | Its runs are free as soon as its process closed. It starts again if its work still waits. |
+| A was disconnected, or removed from `config.toml` by hand, while its worker runs | It finishes its runs and exits. |
 
-A run ends the turn, not a thread: with three messages waiting in A, B goes
-after the first. Each turn costs a worker start of a few seconds.
+A worker starts when its project gets work, whatever the number is. So a
+precheck or a worktree request never waits behind other projects' runs, and a
+worker that hangs holds up nobody else.
 
-**One run per project.** A worker in the slot runs one thread at a time, not
-ten. A `concurrency` that the user set for the project is honored, and its runs
-then share the turn.
+**Which computers.** The rule applies when `config.toml` has a project that
+Desktop registered, connected or not. It then counts every shared project of the
+service, also one added by hand. Without Desktop, in isolated setups, in team
+environments and for `convoy connect`, each worker has its own limit of 10 as
+before. A worker that started before Desktop was set up asks for nothing. Its
+runs count all the same. It gets the drain byte, also when it has no thread, since
+it may be claiming one. It finishes its runs and starts again with the new rule.
+One whose project was removed meanwhile finishes and stays gone.
 
 **One failed answer.** Convex answers a subscription again only when something
 it read changes. So when a worker's list of waiting threads, worktree requests,
@@ -731,37 +757,31 @@ user wrote in between. A request that only reads runs again. A worker that exits
 before Convoy has the outcome forgets it, so the next worker repeats the request.
 Closing that gap needs a claim on the server (CLI 0.280.3).
 
-**A worker that starts nothing.** Its work may be a precheck, something it can't
-claim, or its server may not answer. It makes way after a second without work.
-When its work still waits, it is not online yet, or it claimed a thread but
-hasn't started the run (its first or a later one), it makes way after a minute.
-Under critical memory pressure an online worker keeps the slot, because the next
-project would be held back too.
+**Critical memory pressure** still holds back new runs. A worker that is given a
+run then returns it and asks again when the pressure is over.
 
-A project whose last start ran nothing (the launch failed, the worker crashed
-before its first run, or it made way after that minute) may interrupt another
-project after 1 minute, then 2, 4 and so on up to 32. It still gets a free slot
-within a minute, and a run that starts ends the longer waits. So one broken
-project doesn't restart the healthy one every minute.
+**After the drain byte** (`D`) a worker starts no run, also when it was already
+preparing one or was just given one. The message goes back to the queue. A start
+request that was already sent counts as a started turn, and that turn runs. A
+worker that is still there a minute later is ended like at a service stop (stdin
+closes, then TERM, then KILL), when its own project has work waiting, or when it
+holds a run that another project waits for. It must also be offline, or hold a run
+or a claimed thread. This never happens to a turn that started, not even once it
+ended and its assistant is still shutting down, nor to an online worker that
+finishes a worktree operation. When
+even the KILL fails, the worker's runs stay taken until its process closed. A
+worker ended this way did not fail. An always-on one starts again. When it left no
+time to close its session, the next start waits a minute, because that session
+blocks a new one.
 
-**After the drain byte** a worker starts no run, also when it was already
-preparing one. The message goes back to the queue. A worker that is still there
-a minute later is ended like at a service stop (stdin closes, then TERM, then
-KILL), when another project waits and the worker is offline or holds a claimed
-thread. This never happens to a run that started, nor to an online worker that
-finishes a worktree operation. An online worker that hangs with no thread claimed
-keeps the slot; restart the service then. So does a worker that survives even
-the KILL: the slot is free only once the process closed.
-
-The service hears of a run when its start is confirmed. When the connection
-breaks at that moment, the server may have started a run that the worker never
-heard of. If the worker is then ended, that run fails as after any lost
+The service hears of a turn when its start is confirmed. When the connection
+breaks at that moment, the server may have started a turn that the worker never
+heard of. If the worker is then ended, that turn fails as after any lost
 connection, and the person can retry.
 
-**Always-on workers** ([which](#on-demand-projects)) don't use the slot and
-don't wait for it. When such a project becomes on demand, its old worker
-finishes first. All of a service's projects together stay within its limit of
-128, so its live workers do too.
+**Always-on workers** ([which](#on-demand-projects)) follow the same rule. When
+such a project becomes on demand, its worker goes on. All of a service's projects
+together stay within its limit of 128, so its live workers do too.
 
 **Who may run.** A worker belongs to the service that started it. After a
 takeover its session is gone, so it can neither claim a thread nor start the run
@@ -770,26 +790,26 @@ The backend enforces this for a takeover only. When the same service restarts,
 it stops its workers first.
 
 **What people see.** The thread says "Queued on MACHINE" until its project's
-worker is online, also for the seconds an unhindered start takes. The service's
-status counts the runs of all its projects on an enrollment's server
-(`activeRuns`, also projects added by hand), and the Desktop menu shows that
-number.
-
-**Prechecks.** A check that nobody claimed fails after 15 minutes. For an
-on-demand project of an online computer that deadline moves on by 15 minutes, to
-a day at most, because another project's run may take longer than that.
+worker is online, and "Waiting for Claude Code..." while the worker waits for a
+run. Telling "starting" from "waiting" is OS-3387. The service's status counts
+the runs of all its projects on an enrollment's server (`activeRuns`, also
+projects added by hand), and the Desktop menu shows that number.
+`convoy service status` prints the number of threads at once on such a computer,
+also when all its projects are disconnected.
 
 Known limits:
 
-- A run that waits for the user's answer or approval keeps the slot.
-- Opening another project's changes or files in the web app waits for the running
-  project too. Such a request expires after 10 minutes, a checkout scan after an
-  hour, because nobody looks at the answer any more. The web app then offers to
-  refresh.
-- While A finishes its last run, a message in another thread of A still says
-  "Waiting for Claude Code...", because A's worker is online.
+- A turn that waits for the user's answer or approval keeps its run.
+- Many projects that get work together each start a worker, also when their
+  threads have to wait, and also under critical memory pressure. Holding the
+  worker back would hold back prechecks and worktree requests too. A worker takes
+  memory until its 15 idle minutes are over.
+- A worker that is offline while its turn ends can't tell Convoy about it, so it
+  keeps the run until the connection is back.
+- A thread whose start hangs in an online worker keeps its run. Restart the
+  service then.
 - When the service is killed, its workers stop because their input closes. A new
-  service that starts at once can overlap with a run that is still stopping.
+  service that starts at once doesn't count a turn that is still stopping.
 
 ## Deleting
 
@@ -1053,9 +1073,10 @@ For [on-demand projects](#on-demand-projects): a sleeping project has no
 session, so it sends no heartbeat and holds no subscription. `listWorkByKey`
 reads the key, the environment, one `onDemandWork` row per project with work and
 one access check for each, and with no work it reads one empty index range.
-Switching projects adds no query and no subscription; the service orders the
-list it already has. A precheck that waits for its turn costs one mutation every
-15 minutes. The list re-runs
+[Threads at once](#threads-at-once) add no query and no subscription: the service
+and its workers count on the computer. A thread with a follow-up message releases
+its claim and claims again, two mutations per such turn. After a crash the service
+calls `repairWorkByKey` once. The list re-runs
 when a work row of this environment is added or removed, and when the key's
 `lastUsedAt` is stamped. Queueing or claiming work reads one work row, and
 queueing also reads the profile; only an on-demand profile gets a write.

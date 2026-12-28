@@ -10,7 +10,7 @@ import { installedVersion } from "../../lib/version.js";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
-import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
+import { serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
 import { ServiceStartupError } from "./errors.js";
 import { isRunning } from "../../__tests__/test-helpers.js";
@@ -71,6 +71,12 @@ describe("shared startup snapshot", () => {
   it("refuses isolated registrations, and the isolated snapshot refuses shared ones", () => {
     const { config, environment } = snapshot();
     expect(() => sharedServiceSnapshot({ profiles: { a: config.profiles.a, b: sharedProfile() } })).toThrow("isolated registrations");
+    // Only a computer with Convoy Desktop limits all runs together, also those of a project added by hand (OS-3392).
+    const desktop = { ...sharedProfile(resolve("/code/c")), project_id: "c" };
+    expect([undefined, false, true].map(disconnected => sharedServiceSnapshot({ profiles: { a: sharedProfile(), ...(disconnected !== undefined && { [`desktop-${"a".repeat(32)}`]: { ...desktop, disconnected } }) } })
+      .map(entry => entry.config.runPermits))).toEqual([[undefined], [true, true], [true]]);
+    const profiles = { [`desktop-${"a".repeat(32)}`]: { ...desktop, disconnected: true } };
+    expect([threadsAtOnce({ profiles: {}, settings: { concurrency: 3 } }), threadsAtOnce({ profiles }), threadsAtOnce({ profiles, settings: { concurrency: 3 } })]).toEqual([undefined, 10, 3]);
     expect(() => serviceSnapshot({ profiles: { ...config.profiles, b: sharedProfile() } }, environment)).toThrow("shared registrations");
   });
   it("rejects relative paths, provider keys and a missing organization", () => {

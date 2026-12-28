@@ -10,7 +10,7 @@ import { inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnv
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, LockHeldError, servicePaths } from "./paths.js";
 import { serviceRequest } from "./client.js";
-import { serviceSnapshot, sharedServiceSnapshot } from "./resolution.js";
+import { serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
 import { configureProject, folderWatch, saveFolderIdentities, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
 import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, runSetupRequest, subscribeEnrollment } from "./enrollments.js";
@@ -49,8 +49,10 @@ async function main() {
   }, subscribeEnrollment(onDemand && { instanceId: monitor.instanceId, onUpdate: (apiKey, work) => onDemand.setWork(apiKey, work), onError: (apiKey, error) => onDemand.workFailed(apiKey, error) }));
   monitor.onBeat = () => setups.sync(monitor.accepted());
   if (shared) {
-    snapshot = sharedServiceSnapshot(readRegistrationConfig(), new CredentialStore().read(), monitor.keys());
-    management = { mode: "shared", snapshot: () => sharedServiceSnapshot(readRegistrationConfig(), new CredentialStore().read(), monitor.keys()),
+    let concurrency: number | undefined;
+    const read = () => { const config = readRegistrationConfig(); concurrency = threadsAtOnce(config); return sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys()); };
+    snapshot = read();
+    management = { mode: "shared", snapshot: read, concurrency: () => concurrency,
       folders: folderWatch(homedir(), seen),
       enrollments: () => monitor.status(), onDemand, instanceId: monitor.instanceId,
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),

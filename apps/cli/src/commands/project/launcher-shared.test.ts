@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -61,6 +62,12 @@ it("reads a detect-only worker's runtimes, however large, says it can't tell whe
   expect(runtimes).toMatchObject({ availableClis: [{ type: "codex", version: "1" }], loggedOut: ["codex"], logins: { codex: "signed-out" } });
   expect((runtimes!.availableClis[0] as unknown as { models: string[] }).models).toHaveLength(20000);
   await expect(run("process.exit(1)")).resolves.toBeUndefined();
+  // Past the limit it gives up once, whatever else arrives (CR OS-3392 round 1 #18).
+  const kill = vi.fn(), chatty = Object.assign(new EventEmitter(), { stdin: { end: vi.fn() }, stderr: { resume() {} }, stdout: Object.assign(new EventEmitter(), { setEncoding() { return this; } }), kill });
+  const flooded = detectSharedRuntimes(entry, new AbortController().signal, () => chatty as never);
+  for (let n = 0; n < 12; n++) chatty.stdout.emit("data", "x".repeat(1024 * 1024));
+  await expect(flooded).resolves.toBeUndefined();
+  expect(chatty.stdin.end).toHaveBeenCalledOnce();
   const stop = new AbortController();
   const stopped = run("setInterval(() => {}, 1000);", stop.signal);
   stop.abort();

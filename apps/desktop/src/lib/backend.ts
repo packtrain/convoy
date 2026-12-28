@@ -229,8 +229,9 @@ export interface DesktopProject {
   problem?: FolderProblem | "access";
 }
 
-export async function listProjects(): Promise<DesktopProject[]> {
-  return (await desktopRequest<{ projects: DesktopProject[] }>({ op: "projects" })).projects;
+/** `concurrency`: the threads at once on this computer, and whether its service uses that number yet. A CLI older than that setting sends neither. */
+export function listProjects() {
+  return desktopRequest<{ projects: DesktopProject[]; concurrency?: number; applied?: boolean }>({ op: "projects" });
 }
 
 /** `confirmed` is the `identity` of the folder the user agreed to. Without it this only tells whether it is the folder the project used. */

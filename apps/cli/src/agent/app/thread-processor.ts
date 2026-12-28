@@ -27,7 +27,7 @@ import { captureRunBaseline, captureRunChanges, createWorktree, folderRepoPaths,
 import { restoreNoticeMessage } from "./worktree-cleanup.js";
 import { lookupRepoPullRequests, lookupThreadPullRequest } from "../../lib/pull-requests.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS, MESSAGE_HANDLER_SHUTDOWN_TIMEOUT_MS } from "./runtime-config.js";
-import { emitConnectEvent, memoryMessage, type MemoryPressure } from "../../lib/connect-events.js";
+import { emitConnectEvent, memoryMessage, type MemoryPressure, type RunPermits } from "../../lib/connect-events.js";
 import { killThreadProcesses } from "../sdk/runtime/process-group.js";
 import { formatWorkspaceNotice, resolveRunWorkspace } from "./workspace-resolution.js";
 import { resolveExecutionWorkspace, workingDirectoryExists } from "../../lib/git/worktrees.js";
@@ -74,6 +74,8 @@ export interface MessageHandlerOptions {
   attachmentCacheTtlMs?: number;
   attachmentCacheGcIntervalMs?: number;
   maxConcurrentChats?: number;
+  /** The service limits the runs, instead of `maxConcurrentChats`. */
+  permits?: RunPermits;
   interactionRouter?: InteractionRouter;
   /** Whether this worker may start another turn now; without it the messages stay queued for the next worker. */
   canRun?: () => boolean;
@@ -240,6 +242,8 @@ export function createMessageHandler(
     configuredMaxConcurrentChats != null && Number.isInteger(configuredMaxConcurrentChats) && configuredMaxConcurrentChats > 0
       ? configuredMaxConcurrentChats
       : DEFAULT_MAX_CONCURRENT_CHATS;
+  const { permits } = options;
+  if (permits) permits.start = () => !draining && !shuttingDown && !isMemoryCritical() && startNext();
   const newScriptRunner = options.createScriptRunner ?? createScriptRunner;
   const memoryPressureLevel = options.memoryPressureLevel ?? macMemoryPressureLevel;
   let pressureRetry: NodeJS.Timeout | undefined;
@@ -247,6 +251,8 @@ export function createMessageHandler(
   const queue: PendingChat[] = [];
   const queuedChatIds = new Set<string>();
   const activeChatIds = new Set<string>();
+  /** The active ones whose claim is being given back. */
+  const releases = new Map<string, Promise<void>>();
   // Threads worktree cleanup holds (docs/specs/cli-worktrees.md#automatic-cleanup): their pickups defer like an active one's.
   const exclusiveChatIds = new Set<string>();
   // Threads that flipped back to pending while their worker was still
@@ -451,6 +457,7 @@ export function createMessageHandler(
     console.log(chalk.dim(`[Claimed] chat ${shortId}`));
     emitConnectEvent({ event: "thread", phase: "claimed", threadId: chat._id as string });
 
+    let ran = false;
     try {
       while (!draining) {
         if (shuttingDown) {
@@ -468,7 +475,8 @@ export function createMessageHandler(
         if (queuedMessages.length === 0 || draining || shuttingDown) {
           break;
         }
-        if (isMemoryCritical()) {
+        // A run's permit covers one turn, so a thread with follow-ups waits in line again.
+        if (isMemoryCritical() || permits && ran) {
           deferredChats.set(chat._id as string, chat);
           break;
         }
@@ -517,8 +525,12 @@ export function createMessageHandler(
         if (projectFolder && ownRepo && !(await isRealChild(projectFolder, ownRepo))) {
           await options.syncRepos?.(projectFolder, { published: true }).catch(() => []);
         }
-        // Preparing can take long; a run that starts now would hold up the project that waits.
+        // Preparing can take long. A drain, or a folder gone by now, starts no run.
         if (draining || shuttingDown || options.canRun?.() === false) break;
+        if (isMemoryCritical()) {
+          deferredChats.set(chat._id as string, chat);
+          break;
+        }
         let started: FunctionReturnType<typeof api.cli.messages.startRunResponse> | undefined;
         try {
           started = await client.mutation(api.cli.messages.startRunResponse, {
@@ -549,6 +561,7 @@ export function createMessageHandler(
           continue;
         }
 
+        ran = true;
         emitConnectEvent({ event: "thread", phase: "streaming", threadId: chat._id as string, runId: started.runId });
         let runExecution = isPlainRun && !options.team
           ? withRunAttachmentInstructions(runtimeExecution, {
@@ -1265,16 +1278,12 @@ export function createMessageHandler(
         }
       }
     } finally {
-      try {
-        await client.mutation(api.cli.threads.runControl.releaseClaim, {
-          threadId: chat._id,
-          sessionId: typedSessionId,
-        });
-        console.log(chalk.dim(`[Released] chat ${shortId}`));
-      } finally {
-        // Also when the call failed: this worker is done with the thread, and its supervisor counts it until then.
-        emitConnectEvent({ event: "thread", phase: "released", threadId: chat._id as string });
-      }
+      // Not awaited: without a connection it gets no answer, and nobody else may wait for this one's run then.
+      releases.set(chat._id as string, client.mutation(api.cli.threads.runControl.releaseClaim, {
+        threadId: chat._id,
+        sessionId: typedSessionId,
+      }).then(() => console.log(chalk.dim(`[Released] chat ${shortId}`)),
+        (error: unknown) => console.error(chalk.red(`[Error] chat ${shortId}: ${error instanceof Error ? error.message : String(error)}`))));
     }
   }
 
@@ -1303,14 +1312,15 @@ export function createMessageHandler(
     if (draining || shuttingDown || (!pressure && !queue.length)) return;
     // A batch of queued threads shares the retry timer while no slot can open.
     if (pressureRetry && pressure === "critical") return;
-    if (!pressure && activeChatIds.size >= maxConcurrentChats) return;
+    if (!permits && !pressure && activeChatIds.size >= maxConcurrentChats) return;
     if (isMemoryCritical()) return;
-    while (activeChatIds.size < maxConcurrentChats && queue.length > 0) {
-      const chat = queue.shift();
-      if (!chat) {
-        break;
-      }
+    if (permits) permits.ask(queue.length);
+    else while (activeChatIds.size < maxConcurrentChats && startNext());
+  }
 
+  /** Starts the oldest waiting thread; false when none is left. */
+  function startNext(): boolean {
+    for (let chat = queue.shift(); chat; chat = queue.shift()) {
       const threadId = chat._id as string;
       const runner = createRunner(chat.cliType);
 
@@ -1338,7 +1348,12 @@ export function createMessageHandler(
           } catch {
             // Ignore runner shutdown errors during queue teardown.
           }
-          // Active until its runner shut down: that may still be removing the run's key files, and the drain waits for it.
+          // Its supervisor counts the thread, and its run, until its assistant is gone.
+          if (releases.has(threadId)) emitConnectEvent({ event: "thread", phase: "released", threadId });
+          permits?.release();
+          // Active until its runner shut down, which may still be removing the run's key files, and its claim is free to take again. The drain waits for both.
+          await releases.get(threadId);
+          releases.delete(threadId);
           activeChatIds.delete(threadId);
           const deferred = deferredChats.get(threadId);
           if (deferred) {
@@ -1349,26 +1364,32 @@ export function createMessageHandler(
           queueMicrotask(dispatchQueue);
         }
       })();
+      return true;
     }
+    return false;
   }
 
   function enqueueChat(chat: PendingChat): void {
+    if (addToQueue(chat)) dispatchQueue();
+  }
+
+  function addToQueue(chat: PendingChat): boolean {
     if (draining || shuttingDown) {
-      return;
+      return false;
     }
 
     const threadId = chat._id as string;
     if (activeChatIds.has(threadId) || exclusiveChatIds.has(threadId)) {
       deferredChats.set(threadId, chat);
-      return;
+      return false;
     }
     if (queuedChatIds.has(threadId)) {
-      return;
+      return false;
     }
 
     queuedChatIds.add(threadId);
     queue.push(chat);
-    dispatchQueue();
+    return true;
   }
 
   return {
@@ -1388,9 +1409,8 @@ export function createMessageHandler(
           deferredChats.delete(threadId);
         }
       }
-      for (const chat of chats) {
-        enqueueChat(chat);
-      }
+      // One dispatch for all: each reads the memory pressure.
+      if (chats.filter(addToQueue).length) dispatchQueue();
     },
 
     isProcessing(): boolean {

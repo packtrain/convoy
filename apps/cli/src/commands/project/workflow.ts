@@ -5,7 +5,7 @@ import { confirm } from "@inquirer/prompts";
 import { serviceEndpoint, serviceRequest } from "../service/client.js";
 import { leasePath, lockHolder, servicePaths, verifyPrivateRecord } from "../service/paths.js";
 import { REGISTRATION_CHANGED, ServiceUnavailableError } from "../service/errors.js";
-import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js";
+import { hasDesktopProject, serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "../service/resolution.js";
 import { chooseEnvironmentMode, environmentMode, managedMounts, refuseSavedOnWindows } from "../environment/resolution.js";
 import type { Enrollment, EnvironmentMode } from "../environment/validators.js";
 import { createManagedFolder, desktopProfileKey, folderIdentity, folderProblem, isDesktopProfileKey, isSameFolder, readLocalEnvironment, type FolderProblem } from "../environment/paths.js";
@@ -13,8 +13,9 @@ import type { Id } from "../../convex/_generated/dataModel.js";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { canonicalPath } from "../../lib/paths.js";
-import { isAvailable, statusLabel, type ProjectRegistration } from "../service/validators.js";
+import { isAvailable, statusLabel, type ProjectRegistration, type ServiceResponse } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { ConvexError } from "convex/values";
@@ -394,8 +395,8 @@ export function requireDesktopProject(key: string, home = homedir()) {
   return { profile, enrollment, folder: profile.paths[0] };
 }
 
-/** A running service applies a changed registration within seconds by itself; this only makes it sooner. */
-const applyRegistrations = () => serviceRequest(servicePaths(undefined, false).socket, { op: "reconcile" }).then(() => {}, () => {});
+/** A running service applies a changed registration within seconds by itself; this only makes it sooner. False when it refused. */
+const applyRegistrations = () => serviceRequest(servicePaths(undefined, false).socket, { op: "reconcile" }).then(() => true, (error: unknown) => error instanceof ServiceUnavailableError);
 
 /** Points the project at `folder`, unless its registration changed since `from` was read. */
 async function mapFolder(key: string, from: string, folder: string, home: string, identity = folderIdentity(folder)) {
@@ -500,11 +501,11 @@ export type DesktopProject = { profileKey: string; name: string; folder: string;
   problem?: ProjectProblem["reason"] | "access" };
 
 /** The projects Desktop or a one-click setup registered here, for Desktop's Settings. */
-export async function listDesktopProjects(home = homedir()): Promise<DesktopProject[]> {
-  const live = await serviceRequest(servicePaths(undefined, false).socket, { op: "status" }).catch(() => undefined);
+export async function listDesktopProjects(home = homedir()): Promise<{ projects: DesktopProject[]; concurrency: number; applied: boolean }> {
+  const live = await liveStatus();
   const enrollments = readLocalEnvironment(home)?.enrollments ?? [];
   const config = readConfig();
-  return Object.entries(config.profiles).flatMap(([profileKey, profile]) => {
+  const projects = Object.entries(config.profiles).flatMap(([profileKey, profile]) => {
     if (!enrollments.some(item => item.scope !== "team" && profileKey === desktopProfileKey(item.url, item.environmentId, profile.project_id))) return [];
     const worker = live?.profiles?.find(item => item.profile === profileKey);
     const problem = desktopProjectProblem(profileKey, undefined, home, config);
@@ -512,7 +513,13 @@ export async function listDesktopProjects(home = homedir()): Promise<DesktopProj
       status: profile.disconnected ? "disconnected" : worker?.paused ? "paused" : worker ? statusLabel(worker) : "stopped",
       ...(problem ? { problem: problem.reason } : worker?.problem === "access" && { problem: "access" as const }) }];
   });
+  return { projects, concurrency: config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS, applied: isLimitApplied(config, live) };
 }
+
+const liveStatus = () => serviceRequest(servicePaths(undefined, false).socket, { op: "status" }).catch(() => undefined);
+
+/** Whether the running service, if any, uses the saved number. One that can't read config.toml or is older than the setting doesn't. */
+const isLimitApplied = (config: ConfigFile, live: ServiceResponse | undefined) => !live || !hasDesktopProject(config) || live.concurrency === threadsAtOnce(config);
 
 function validateWorkspaceOverlap(config: Pick<ConfigFile, "profiles">, target: string, identity?: string) {
   for (const [key, entry] of Object.entries(config.profiles)) {
@@ -627,6 +634,17 @@ export async function setProjectConcurrency(key: string, concurrency: number | n
   if (!response) return `${saved} It applies when the project next connects.`;
   if (!response.applied) return `${saved} Active runs keep the old limit until convoy service reload --profile ${key} --interrupt.`;
   return interrupt ? `${saved} The project reloaded with it.` : saved;
+}
+
+/** Writes `settings.concurrency`; null clears it. `applied` is false while the running service uses another number; `desktop`, whether the number counts here yet. Spec: docs/specs/cli-user-environments.md#threads-at-once */
+export async function setConcurrency(concurrency: number | null): Promise<{ applied: boolean; desktop: boolean }> {
+  mutateConfig((config) => {
+    const { concurrency: _previous, ...settings } = config.settings ?? {};
+    config.settings = { ...settings, ...(concurrency !== null && { concurrency }) };
+  });
+  await applyRegistrations();
+  const config = readConfig();
+  return { applied: isLimitApplied(config, await liveStatus()), desktop: hasDesktopProject(config) };
 }
 
 export async function readProjectAccounts(key: string, expectedIdentity: string): Promise<ProjectAccounts> {

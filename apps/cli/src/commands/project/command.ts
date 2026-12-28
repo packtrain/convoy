@@ -5,7 +5,7 @@ import { Command, InvalidArgumentError, Option } from "commander";
 import { addGlobalOptions } from "../../cli.js";
 import { addProject, checkProject, setProjectConcurrency, readProjectAccounts, listProjects, loginProject, openProjectShell, projectRepos, removeProject, disconnectProject, locateProject, reconnectProject, recreateProject, requireBrokenProject, requireDesktopProject, type ProjectAddOptions } from "./workflow.js";
 import { checkLines, repoLines } from "./formatters.js";
-import { loginRuntimeSchema, parseConcurrency, type LoginRuntime } from "./validators.js";
+import { loginRuntimeSchema, parseConcurrencyOption, type LoginRuntime } from "./validators.js";
 
 async function report(action: () => void | Promise<void>): Promise<void> {
   try { await action(); }
@@ -89,13 +89,8 @@ projectCommand.command("reconnect <profile>").description("Run a disconnected De
     await reconnectProject(profile);
     console.log(`Reconnected ${profile}. Its queued work resumes once the service has registered it.`);
   }));
-const concurrency = (value: string) => {
-  const parsed = value === "default" ? value : parseConcurrency(value);
-  if (parsed === undefined) throw new InvalidArgumentError("Use a whole number from 1 to 50, or default.");
-  return parsed;
-};
 projectCommand.command("set <profile>").description("Change a project's settings; a running connection applies them at its next reload")
-  .requiredOption("--concurrency <n|default>", "Max simultaneous runs, 1-50; default clears the setting (10, or 1 when the service starts the project on demand)", concurrency)
+  .requiredOption("--concurrency <n|default>", "Max simultaneous runs, 1-50; default clears the setting (10, or only the computer's limit with Convoy Desktop)", parseConcurrencyOption)
   .option("--interrupt", "Reload the project now, stopping its active runs")
   .action((profile: string, options: { concurrency: number | "default"; interrupt?: boolean }) => report(async () => {
     const value = options.concurrency === "default" ? null : options.concurrency;

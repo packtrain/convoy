@@ -549,10 +549,11 @@ export function createAcpRunner(agent: AcpAgent, factoryOptions: { partialStream
         }
         finish();
       };
-      child.once("error", (error) => {
+      child.on("error", (error) => {
         if (!answered) failure = `${label} could not start (${executable.command}): ${error.message}`;
         acp.close(error.message);
-        markClosed();
+        // With a PID this is a failed signal, and the process lives on.
+        if (child.pid === undefined) markClosed();
         finish();
       });
       child.once("close", (code, signal) => {

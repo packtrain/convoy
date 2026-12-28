@@ -456,37 +456,6 @@ describe("cli/onDemand work", () => {
 
   });
 
-  // Closest is the test above, which takes the check at once.
-  test("a check waits for its project's turn while the computer is online, for a day at most (OS-3357)", async () => {
-    const s = await setup();
-    const profileId = await s.published();
-    const checks = () => s.t.run(({ db }) => db.query("cliPrechecks").collect());
-    const quarterHour = async (online: boolean) => {
-      vi.advanceTimersByTime(14.5 * 60_000);
-      if (online) await s.heartbeat();
-      else await s.t.mutation(internal.cli.sessions.sweepOfflineSessions, {});
-      vi.advanceTimersByTime(35_000);
-      await s.t.finishInProgressScheduledFunctions();
-    };
-    await queuePrecheck(s, profileId);
-    for (let n = 0; n < 3; n++) await quarterHour(true);
-    expect(await s.work()).toEqual([profileId]);
-    await quarterHour(false);
-    expect(await checks()).toEqual([]);
-
-    await s.heartbeat();
-    await queuePrecheck(s, profileId);
-    await quarterHour(true);
-    const [check] = await checks();
-    const day = 24 * 60 * 60_000;
-    // The last wait ends with the day, not 15 minutes later (round 1 #12).
-    await s.t.run(({ db }) => db.patch("cliPrechecks", check._id, { createdAt: Date.now() - day + 20 * 60_000 }));
-    await quarterHour(true);
-    expect((await checks())[0].expiresAt).toBe((await checks())[0].createdAt + day);
-    await quarterHour(true);
-    expect(await checks()).toEqual([]);
-  });
-
   test("a sleeping profile's thread reads as reachable, and /usage may wake it", async () => {
     const s = await setup();
     const profileId = await s.published();

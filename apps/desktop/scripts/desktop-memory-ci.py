@@ -131,10 +131,10 @@ def snapshot(table, desktop, fixture, footprint):
     return rows
 
 
-def check_limits(rows, swap_growth, swap_limit=512):
+def check_limits(rows, swap_growth, swap_limit=512, memory_gib=2):
     for index, label in ((3, "RSS"), (5, "footprint")):
-        if sum(row[index] or 0 for row in rows) >= 2 * 1024 * 1024:
-            raise RuntimeError(f"Combined {label} reached 2 GiB")
+        if sum(row[index] or 0 for row in rows) >= memory_gib * 1024 * 1024:
+            raise RuntimeError(f"Combined {label} reached {memory_gib} GiB")
     if swap_growth >= swap_limit:
         raise RuntimeError(f"System swap grew by at least {swap_limit} MiB")
 
@@ -379,7 +379,8 @@ def run_managed(name, counts):
                         swap = swap_now()
                         write_sample(samples, number, rows, swap)
                         # The backend and the stand-ins need memory too, on a runner with 7 GB.
-                        check_limits(rows, swap - swap_before, 2048)
+                        # Six projects at once are six workers and six assistants.
+                        check_limits(rows, swap - swap_before, 2048, 5)
                     time.sleep(2)
         finally:
             # After a failure the service is still there, in its own process group. Its worker ends with it.
@@ -436,8 +437,6 @@ def managed_problems(samples, settled, medians, runs):
     """What missed an acceptance criterion, besides what the fixture found."""
     problems = list(runs["problems"]) if runs else ["did not finish"]
     most = max(sample["roles"].get("cli-worker", 0) for sample in samples)
-    if most > 1:
-        problems.append(f"{most} workers at once")
     if runs and runs.get("workerStarts") and not most:
         problems.append("no sample has a worker")
     for cycle, group in settled.items():
@@ -479,15 +478,14 @@ def managed_column(count):
     window = [readings for (phase, _), readings in cpu.items() if last and phase == last[0]["phase"]]
     length = max((readings[-1][0] - readings[0][0] for readings in window), default=0)
     sent = {run: [name for start, _, name in phases if start * 1000 <= int(at)][-1] for at, event, _, _, run, _ in events if event == "sent"}
-    wakes, starts, started = {}, [], None
-    for at, event, _, _, run, value in events:
+    wakes, starts, started = {}, [], {}
+    for at, event, _, project, run, value in events:
         if event == "wake":
             wakes.setdefault(sent[run], []).append(int(value) / 1000)
         elif event == "worker-start":
-            started = int(at)
-        elif event == "worker-online" and started:
-            starts.append((int(at) - started) / 1000)
-            started = None
+            started[project] = int(at)
+        elif event == "worker-online" and project in started:
+            starts.append((int(at) - started.pop(project)) / 1000)
     subscriptions = [int(value) for _, event, _, _, _, value in events if event == "subscriptions"]
     gap = medians[-1] * 1024 * 1024 - TARGET_BYTES if medians and medians[-1] is not None else None
     peak = lambda key: shown(max((round(sample[key] / 1024, 1) for sample in samples if sample[key] is not None), default=None))

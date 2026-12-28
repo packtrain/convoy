@@ -8,17 +8,12 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { finishAutomationPrecheck, validateAutomationPrecheck } from "../automations/runs";
 import { getOptionalAuthenticatedAccess, normalizeApiKeyScope } from "../lib/access/auth";
 import { hasProjectAccess } from "../lib/access/permissions";
-import { PRECHECK_CLAIM_MS } from "../lib/prechecks";
 import { finishRecurrencePrecheck, validateRecurrencePrecheck } from "../tasks/recurrences/core";
-import { claimPrecheck, deletePrecheck, extendPrecheck, getPrecheck, listPendingPrechecks } from "./lib/cliPrechecksRepo";
+import { claimPrecheck, deletePrecheck, getPrecheck, listPendingPrechecks } from "./lib/cliPrechecksRepo";
 import { getCliProfileById } from "./lib/cliProfilesRepo";
 import { getSessionById, isSessionLive, listOnlineSessionsByProfile } from "./lib/cliSessionsRepo";
-import { getOnDemandEnvironments, isProfileAvailable } from "./lib/environmentsRepo";
 import { findValidAgentKey, isProfileOfKey } from "./lib/permissions";
 import type { PrecheckResult } from "./lib/validators";
-
-/** The longest a check waits behind other projects of its computer. */
-const MAX_TURN_WAIT_MS = 24 * 60 * 60_000;
 
 const supportsPrechecks = (session: Doc<"cliSessions">) => isCliVersionAtLeast(session.appVersion, "0.258.0");
 
@@ -59,14 +54,7 @@ async function expireOp(ctx: MutationCtx, op: Doc<"cliPrechecks">) {
   if (op.sessionId) return finish(ctx, op, { error: "The CLI did not report a precheck result in time" });
   const online = await listOnlineSessionsByProfile(ctx, op.profileId);
   const incompatible = online.length > 0 && !online.some(supportsPrechecks);
-  await finish(ctx, op, { error: incompatible ? "Update the CLI to run prechecks" : "No CLI claimed the precheck in time" });
-}
-
-/** An online Desktop computer runs its projects in turns, so its unclaimed check waits as a thread does. Spec: docs/specs/cli-user-environments.md#one-project-at-a-time */
-async function waitsForTurn(ctx: MutationCtx, op: Doc<"cliPrechecks">): Promise<boolean> {
-  if (op.sessionId || op.awaitingIssue || Date.now() - op.createdAt >= MAX_TURN_WAIT_MS) return false;
-  const profile = await getCliProfileById(ctx, op.profileId);
-  return isProfileAvailable(profile, false, await getOnDemandEnvironments(ctx, [profile]));
+  await finish(ctx, op, { error: incompatible ? "Update the CLI to run prechecks" : "No CLI claimed the precheck within 15 minutes" });
 }
 
 export const expire = internalMutation({
@@ -74,12 +62,7 @@ export const expire = internalMutation({
   returns: v.null(),
   handler: async (ctx, { opId }) => {
     const op = await getPrecheck(ctx, opId);
-    if (!op || Date.now() < op.expiresAt) return null;
-    if (await waitsForTurn(ctx, op)) {
-      const expiresAt = Math.min(Date.now() + PRECHECK_CLAIM_MS, op.createdAt + MAX_TURN_WAIT_MS);
-      await extendPrecheck(ctx, opId, expiresAt);
-      await ctx.scheduler.runAt(expiresAt, internal.cli.prechecks.expire, { opId });
-    } else await expireOp(ctx, op);
+    if (op && Date.now() >= op.expiresAt) await expireOp(ctx, op);
     return null;
   },
 });
@@ -98,7 +81,7 @@ async function eligible(
   const session = await getSessionById(ctx, args.sessionId);
   if (!session?.isOnline || session.profileId !== op.profileId || !supportsPrechecks(session) ||
     (principal.keyId && principal.keyId !== session.apiKeyId) || !await isSessionLive(ctx, session._id, Date.now())) return null;
-  if (Date.now() >= op.expiresAt && !await waitsForTurn(ctx, op)) {
+  if (Date.now() >= op.expiresAt) {
     await expireOp(ctx, op);
     return null;
   }

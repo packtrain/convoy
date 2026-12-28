@@ -100,27 +100,10 @@ describe("threadless prechecks (worktreeOps.complete has no source or claim dead
     await vi.advanceTimersByTimeAsync((claimed ? 120_000 : 900_000) + 1000);
     await t.finishInProgressScheduledFunctions();
     expect(finish).toHaveBeenCalledOnce();
-    expect(finish.mock.calls[0][2]).toEqual({ error: claimed ? "The CLI did not report a precheck result in time" : "No CLI claimed the precheck in time" });
+    expect(finish.mock.calls[0][2]).toEqual({ error: claimed ? "The CLI did not report a precheck result in time" : "No CLI claimed the precheck within 15 minutes" });
     expect(await t.mutation(api.cli.prechecks.claim, args)).toBeNull();
     await t.mutation(api.cli.prechecks.complete, { ...args, exitCode: 0 });
     expect(finish).toHaveBeenCalledOnce();
-  });
-
-  // Closest is "expires once without retry", whose CLI is no Desktop computer that runs projects in turns.
-  test("a claim between the deadline and its scheduled check still gets a check that may wait (OS-3357)", async () => {
-    const { t, args, profile, payload } = await setup(60);
-    const late = () => t.run(({ db }) => db.patch("cliPrechecks", args.opId, { expiresAt: Date.now() - 1 }));
-    await t.run(async ({ db }) => {
-      const session = (await db.get("cliSessions", args.sessionId))!;
-      const environmentId = await db.insert("environments", { userId: profile.userId, scope: "user", name: "Mac", hostname: "mac", mode: "shared", availability: "all", apiKeyId: session.apiKeyId, isDeleted: false, createdAt: 0, isOnline: true, serviceInstanceId: "svc", managedSetup: true });
-      await db.patch("cliProfiles", profile._id, { environmentId, onDemand: { instanceId: "svc", appVersion: "0.300.0" } });
-    });
-    await late();
-    expect(await t.mutation(api.cli.prechecks.claim, args)).toEqual(payload);
-    // Once claimed it has its own deadline, which no turn moves.
-    await late();
-    await t.mutation(api.cli.prechecks.complete, { ...args, exitCode: 0 });
-    expect(finish.mock.calls[0][2]).toEqual({ error: expect.any(String) });
   });
 
   test("rejects old CLIs and keys other than the registered session key", async () => {

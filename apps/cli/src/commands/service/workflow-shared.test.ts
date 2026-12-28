@@ -351,75 +351,85 @@ it("a crashed on-demand worker restarts on its own, and one that keeps failing w
 
 /**
  * Several on-demand projects on one computer, a queue of messages for each, and workers that behave as the real one:
- * they take one message at a time until the drain byte. A run ends when the test says so. The queues outlive a restart.
+ * they ask for a run per waiting message and take none after the drain byte. A run ends when the test says so. The
+ * queues outlive a restart.
  */
-async function turnService(keys: string[], concurrency?: Record<string, number>) {
+async function limitedService(keys: string[], limit: number, concurrency?: Record<string, number>) {
   const directory = mkdtempSync(join(tmpdir(), "cv-shared-service-")); cleanup.push(() => rmSync(directory, { recursive: true, force: true }));
   const p = { directory, socket: join(directory, "control.sock") };
-  let sent = 0;
-  const queues = new Map(keys.map(key => [key, [] as { id: string; at: number }[]]));
+  const queues = new Map(keys.map(key => [key, [] as string[]]));
   const answered: string[] = [], interrupted: string[] = [], started: string[] = [], overlaps: string[] = [];
   const live = new Map<string, ReturnType<typeof worker>>();
   const always = new Set<string>();
-  const onDemand = { state: (entry: { key: string }) => always.has(entry.key) ? undefined : "ready" as const, queuedAt: (entry: { key: string }) => queues.get(entry.key)![0]?.at,
+  const onDemand = { state: (entry: { key: string }) => always.has(entry.key) ? undefined : registered.has(entry.key) ? "ready" as const : "publishing" as const, queuedAt: (entry: { key: string }) => queues.get(entry.key)!.length ? 1 : undefined,
     detected: () => undefined, sync: vi.fn(), problem: (_: { key: string }) => undefined as string | undefined, recheck: vi.fn(), onChange: undefined as (() => void) | undefined };
+  // `deaf`: it never acts on the drain byte. `stuck`: how far it gets with a message. `status`: what a new one says instead of online.
+  const control = { deaf: false, permits: true, stuck: undefined as "claiming" | "claimed" | undefined, invalid: false, limit, status: "online", /** They can claim nothing now. */ offline: new Set<string>() };
   function worker(key: string) {
-    const child = Object.assign(new EventEmitter(), { pid: 2 ** 30, stdout: new EventEmitter(), stderr: { resume() {} }, exitCode: null, kill() {}, stdin: { write: () => { if (self.deaf) return; draining = true; next(); }, end: () => exit(0) } });
-    let draining = false, claimed = false, run: string | undefined, streaming = false;
+    const child = Object.assign(new EventEmitter(), { pid: 2 ** 30, stdout: new EventEmitter(), stderr: { resume() {} }, exitCode: null, kill() {},
+      stdin: { write: (text: string) => { if (text === "R") setImmediate(take); else if (!self.deaf) { draining = true; leave(); } }, end: () => exit(0) } });
+    let draining = false, asked = 0;
+    const runs = new Map<string, boolean>();
     const say = (value: object) => child.stdout.emit("data", Buffer.from(`${JSON.stringify({ v: 1, ...value })}\n`));
     // Still alive until the process closed, so a start before that shows up as an overlap.
-    const exit = (code: number) => setTimeout(() => { if (live.get(key) !== self) return; if (run && streaming) interrupted.push(run); else if (run) queues.get(key)!.unshift({ id: run, at: 0 }); live.delete(key); child.emit("close", code); }, 5);
-    function next() {
-      if (run) return;
-      // One claim lasts until the thread has no more messages.
-      if (claimed && !self.stuck && (draining || !queues.get(key)!.length)) { claimed = false; say({ event: "thread", phase: "released", threadId: key }); }
-      if (draining) { exit(control.exitCode); return; }
-      if (self.stuck) return;
-      run = queues.get(key)!.shift()?.id;
-      if (!run) return;
+    const exit = (code: number | null) => setTimeout(() => {
+      if (live.get(key) !== self) return;
+      for (const [id, streaming] of runs) if (streaming) interrupted.push(id); else queues.get(key)!.unshift(id);
+      live.delete(key); child.emit("close", code);
+    }, 5);
+    const leave = () => { if (draining && !runs.size) exit(0); };
+    const ask = () => { if (!draining && control.status === "online") for (; asked < queues.get(key)!.length; asked++) say({ event: "permit", phase: "ask" }); };
+    function take() {
+      asked--;
+      if (control.offline.has(key)) { runs.set("offline", false); return; }
+      const id = draining ? undefined : queues.get(key)!.shift();
+      if (!id) { say({ event: "permit", phase: "return" }); return; }
+      runs.set(id, control.stuck === undefined);
+      if (control.stuck !== "claiming") say({ event: "thread", phase: "claimed", threadId: id });
+      if (!control.stuck) say({ event: "thread", phase: "streaming", threadId: id });
       onDemand.onChange?.();
-      if (!claimed) say({ event: "thread", phase: "claimed", threadId: key });
-      claimed = true;
-      streaming = !self.claimOnly;
-      if (streaming) say({ event: "thread", phase: "streaming", threadId: key });
     }
-    // `deaf`: it never acts on the drain byte. `claimOnly`: it claims a message and starts no run.
-    const self = { child, next, say, exit, stuck: control.stuck, deaf: control.deaf, claimOnly: control.claimOnly, running: () => run, finish: () => { answered.push(run!); run = undefined; say({ event: "thread", phase: "completed", threadId: key }); next(); } };
+    /** One without `RunPermits`, from before Desktop was set up: it takes what waits. */
+    const permits = control.permits;
+    const self = { child, ask: () => { if (permits) ask(); else for (let n = queues.get(key)!.length; n && !draining; n--) take(); }, say, exit, runs, deaf: control.deaf, finish(id: string) {
+      runs.delete(id); answered.push(id);
+      for (const phase of ["completed", "released"]) say({ event: "thread", phase, threadId: id });
+      say({ event: "permit", phase: "return" });
+      leave();
+    } };
     return self;
   }
-  // `status`: what a new worker says instead of online. `broken`: projects whose launch throws.
-  const control = { stuck: false, deaf: false, claimOnly: false, exitCode: 0, invalid: false, status: "online", broken: new Set<string>() };
-  const failed: number[] = [];
   let ahead = 0;
   const now = Date.now.bind(Date), clock = vi.spyOn(Date, "now").mockImplementation(() => now() + ahead); cleanup.push(() => clock.mockRestore());
   launcher.shared.mockImplementation((entry: { key: string }) => {
-    if (control.broken.has(entry.key)) { failed.push(Date.now()); throw new Error("no such file"); }
     // Not an assertion here: the service catches what its launcher throws.
-    if (live.size) overlaps.push(`${entry.key} beside ${[...live.keys()]}`);
+    if (live.has(entry.key)) overlaps.push(entry.key);
     const self = worker(entry.key); live.set(entry.key, self); started.push(entry.key);
-    setImmediate(() => { self.say({ event: "status", status: control.status }); if (control.status === "online") self.next(); });
+    setImmediate(() => { self.say({ event: "status", status: control.status }); self.ask(); });
     return self.child;
   });
   const url = "https://example.convex.cloud";
   const registered = new Set(keys);
-  const snapshot = () => { if (control.invalid) throw new Error("not TOML"); return sharedServiceSnapshot({ profiles: Object.fromEntries([...registered].map(key => [key, { ...profile(resolve("/code", key)), project_id: key, concurrency: concurrency?.[key] }])) }); };
+  const snapshot = () => { if (control.invalid) throw new Error("not TOML"); return sharedServiceSnapshot({ profiles: Object.fromEntries([...registered].map(key => [key, { ...profile(resolve("/code", key)), project_id: key, concurrency: concurrency?.[key] }])) }).map(entry => ({ ...entry, config: { ...entry.config, ...(control.permits && { runPermits: true }) } })); };
   /** Projects whose folder can't be used, and why. */
   const folders = new Map<string, string>();
-  const open = () => runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, folders: () => key => folders.get(key), register: () => {}, instanceId: "svc", enrollments: () => [{ url, environmentId: "e", state: "online" }] });
+  const open = () => runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, concurrency: () => control.permits ? control.limit : undefined, folders: () => key => folders.get(key), register: () => {}, instanceId: "svc", enrollments: () => [{ url, environmentId: "e", state: "online" }] });
   let service = await open();
   cleanup.push(async () => { await service.close(); expect(overlaps).toEqual([]); });
   const read = () => serviceRequest(p.socket, { op: "status" });
+  const running = () => [...live.values()].flatMap(({ runs }) => [...runs.keys()]).sort();
+  const reconcile = async () => { const seen = serviceRequest(p.socket, { op: "reconcile" }); await (control.invalid ? expect(seen).rejects.toThrow(/Invalid configuration/) : seen); };
   return {
-    answered, interrupted, started, failed, live, always, registered, folders, control, onDemand,
+    answered, interrupted, started, live, always, registered, folders, control, onDemand, running, reconcile,
     /** Moves the clock and lets the service see it, twice: a worker that leaves needs a moment to close. */
-    async later(ms: number) { ahead += ms; for (let n = 0; n < 2; n++) { const seen = serviceRequest(p.socket, { op: "reconcile" }); await (control.invalid ? expect(seen).rejects.toThrow(/Invalid configuration/) : seen); await new Promise(resolve => setTimeout(resolve, 30)); } },
+    async later(ms: number) { ahead += ms; for (let n = 0; n < 2; n++) { await reconcile(); await new Promise(resolve => setTimeout(resolve, 30)); } },
     log: async (key: string) => (await serviceRequest(p.socket, { op: "logs", profile: key })).entries!.map(line => line.message),
-    send(key: string, ...ids: string[]) { for (const id of ids) queues.get(key)!.push({ id, at: ++sent }); onDemand.onChange?.(); live.get(key)?.next(); },
-    cancel(key: string, id: string) { queues.set(key, queues.get(key)!.filter(message => message.id !== id)); onDemand.onChange?.(); },
-    running: (key: string, id: string) => until(async () => live.get(key)?.running() === id),
-    reconcile: () => serviceRequest(p.socket, { op: "reconcile" }),
+    send(key: string, ...ids: string[]) { queues.get(key)!.push(...ids); onDemand.onChange?.(); live.get(key)?.ask(); },
+    cancel(key: string, id: string) { queues.set(key, queues.get(key)!.filter(other => other !== id)); onDemand.onChange?.(); },
+    /** Exactly these run, and the service sees it that way for a while. */
+    async runs(...ids: string[]) { await until(async () => String(running()) === String(ids.sort())); await reconcile(); expect(running()).toEqual(ids); },
+    finish(id: string) { for (const self of live.values()) if (self.runs.has(id)) return self.finish(id); throw new Error(`${id} does not run`); },
     add: (key: string) => serviceRequest(p.socket, { op: "project.add", registration: { key, profile: { ...profile(resolve("/code", key)), project_id: key } } }),
-    pause: (key: string) => serviceRequest(p.socket, { op: "reconcile", profile: key, interrupt: true, pause: true }),
     status: async (key: string) => (await read()).profiles!.find(item => item.profile === key)!,
     activeRuns: async () => (await read()).enrollments![0].activeRuns,
     restart: async () => { await service.close(); service = await open(); },
@@ -427,289 +437,295 @@ async function turnService(keys: string[], concurrency?: Record<string, number>)
 }
 
 // Closest is onDemandService, which has one project whose worker decides by itself when a run ends.
-it("two projects take turns: one worker at a time, every message answered once, none left behind (OS-3357)", async () => {
-  const s = await turnService(["a", "b"], { b: 3 });
-  // a2 is older than b1, and still waits for b's turn.
-  s.send("a", "a1", "a2"); s.send("b", "b1");
-  await s.running("a", "a1");
-  await until(async () => (await s.status("b")).queued === true);
-  expect(await s.status("b")).toMatchObject({ status: "stopped", sleeping: true });
-  // One run at a time by default; a number the user set stays.
-  expect(launcher.shared.mock.calls[0][0].config.concurrency).toBe(1);
-
-  // Follow-ups to the running project wait behind the other one, which starts after the worker exited.
-  s.send("a", "a3");
-  await s.reconcile(); await s.reconcile();
-  expect(s.live.get("a")!.running()).toBe("a1");
-  s.live.get("a")!.finish();
-  await s.running("b", "b1");
-  expect(launcher.shared.mock.calls[1][0].config.concurrency).toBe(3);
-  expect(await s.activeRuns()).toBe(1);
-  expect((await s.status("b")).queued).toBeUndefined();
-  expect((await s.status("a")).queued).toBe(true);
-
-  // Nobody else waits: the same worker answers both and stays connected.
-  s.live.get("b")!.finish();
-  await s.running("a", "a2");
-  s.live.get("a")!.finish();
-  await s.running("a", "a3");
-  s.live.get("a")!.finish();
-  await s.reconcile();
-  expect(s.started).toEqual(["a", "b", "a"]);
-  expect(await s.status("a")).toMatchObject({ status: "online", activeRuns: 0 });
-
-  // An idle worker leaves at once, and what arrives during that switch waits its turn.
-  s.send("b", "b2"); s.send("b", "b3");
-  await until(async () => (await s.status("a")).status === "stopped");
-  s.send("a", "a4", "a5");
-  await s.running("b", "b2");
-  s.cancel("a", "a4");
-
-  // The service restarts during a run, with work waiting for both.
-  await s.restart();
-  expect(s.live.size).toBeLessThanOrEqual(1);
-  for (const [key, id] of [["b", "b3"], ["a", "a5"]]) { await s.running(key, id); s.live.get(key)!.finish(); }
-  await s.reconcile();
-  expect([s.answered, s.interrupted]).toEqual([["a1", "b1", "a2", "a3", "b3", "a5"], ["b2"]]);
-});
-
-// Closest is the one above: there no worker fails.
-it("a crash lets the next project go, and a retry starts nothing once its work is gone (OS-3357)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.send("a", "a1"); await s.running("a", "a1");
-  s.send("a", "a2"); s.send("b", "b1");
-  s.live.get("a")!.exit(1);
-  await s.running("b", "b1");
-  await until(async () => (await s.status("a")).queued === true);
-  // Without work it starts counting anew, so the next message gets all its attempts (CR round 1 #13).
-  s.cancel("a", "a2");
-  await until(async () => (await s.status("a")).attempts === 0);
-  s.send("a", "a3");
-  s.live.get("b")!.finish();
-  await s.running("a", "a3");
-  s.live.get("a")!.exit(1);
-  await new Promise(resolve => setTimeout(resolve, 200));
-  await s.reconcile();
-  expect(s.started).toEqual(["a", "b", "a"]);
-  expect(await s.status("a")).toMatchObject({ status: "stopped", sleeping: true });
-  // Told to leave when it crashed the first time, which shortens no wait (CR round 1 #6).
-  expect((await s.log("a")).filter(line => line.startsWith("retry in"))).toEqual(["retry in 20ms", "retry in 20ms"]);
-});
-
-// Closest is the first: there every worker starts a run as soon as it is online.
-it.each(["online", "connecting", "retrying"])("a worker that stays %s and starts none of its work gives way after a minute (OS-3357)", async (status) => {
-  const s = await turnService(["a", "b"]);
-  Object.assign(s.control, { stuck: true, status });
+it("projects run at the same time up to the limit; a thread over it waits, and every message is answered once, also after a restart (OS-3392)", async () => {
+  const s = await limitedService(["a", "b"], 2);
   s.send("a", "a1"); s.send("b", "b1");
-  await until(async () => (await s.status("a")).status === status);
-  await s.reconcile();
-  if (status === "online") {
-    // Short memory would hold the next project back too.
-    s.live.get("a")!.say({ event: "memory", pressure: "critical" });
-    await s.later(61_000);
-    expect([...s.live.keys()]).toEqual(["a"]);
-    s.live.get("a")!.say({ event: "memory", pressure: null });
-    await s.reconcile();
-  }
-  await s.later(50_000);
-  expect([...s.live.keys()]).toEqual(["a"]);
-  Object.assign(s.control, { stuck: false, status: "online" });
-  await s.later(11_000);
-  await s.running("b", "b1");
-  s.live.get("b")!.finish();
-  await s.later(61_000);
-  await s.running("a", "a1");
+  await s.runs("a1", "b1");
+  s.send("a", "a2");
+  await s.runs("a1", "b1");
+  // It has a run of its own, so it reads as working.
+  expect([(await s.status("a")).queued, await s.activeRuns()]).toEqual([undefined, 2]);
+  s.finish("b1");
+  await s.runs("a1", "a2");
+  s.send("b", "b2", "b3");
+  await until(async () => (await s.status("b")).queued === true);
+  expect(await s.status("b")).toMatchObject({ status: "online", activeRuns: 0 });
+  // One canceled meanwhile gives its run back.
+  s.cancel("b", "b2");
+  s.finish("a1");
+  await s.runs("a2", "b3");
+  expect((await s.status("b")).queued).toBeUndefined();
+
+  s.send("a", "a3", "a4"); s.send("b", "b4");
+  await s.restart();
+  await until(async () => s.running().length === 2);
+  while (s.running().length) { expect(s.running().length).toBeLessThanOrEqual(2); s.finish(s.running()[0]); await s.reconcile(); }
+  expect([s.answered.sort(), s.interrupted.sort()]).toEqual([["a1", "a3", "a4", "b1", "b4"], ["a2", "b3"]]);
+  // The same workers answered all of it.
+  expect(s.started.sort()).toEqual(["a", "a", "b", "b"]);
 });
 
-// Closest is the one above, whose worker obeys the drain byte. A lost connection can keep one from it.
-it.each(["claim", "preparation", "release"])("a worker that hangs in the %s of a run is ended after another minute, and its message is not lost (CR round 2 #1)", async (step) => {
-  const s = await turnService(["a", "b"]);
-  Object.assign(s.control, { deaf: true, stuck: step === "claim", claimOnly: step === "preparation" });
-  s.send("a", "a1"); await until(async () => (await s.status("a")).status === "online");
-  if (step === "release") { await s.running("a", "a1"); s.live.get("a")!.stuck = true; s.live.get("a")!.finish(); }
-  s.live.get("a")!.say({ event: "status", status: "retrying" });
-  s.send("b", "b1");
-  Object.assign(s.control, { deaf: false, stuck: false, claimOnly: false });
-  await s.later(61_000);
-  expect([...s.live.keys()]).toEqual(["a"]);
-  expect((await s.log("a")).at(-1)).toMatch(/disconnecting/);
-  await s.later(61_000);
-  await s.running("b", "b1");
-  s.live.get("b")!.finish();
-  await s.later(61_000);
-  if (step !== "release") { await s.running("a", "a1"); s.live.get("a")!.finish(); }
-  expect([s.answered.sort(), s.interrupted]).toEqual([["a1", "b1"], []]);
+// Closest is the one above, where no project has more than its share.
+it("waiting projects take turns, whatever they have queued; a project's own number caps it inside the total (OS-3392)", async () => {
+  const s = await limitedService(["a", "b", "c"], 2, { c: 1 });
+  s.send("a", "a1", "a2", "a3", "a4", "a5");
+  await s.runs("a1", "a2");
+  s.send("b", "b1"); s.send("c", "c1", "c2", "c3");
+  await until(async () => (await s.status("b")).queued === true && (await s.status("c")).queued === true);
+  s.finish("a1"); s.finish("a2");
+  await s.runs("b1", "c1");
+  // c is at its own limit, so a gets this one.
+  s.finish("b1");
+  await s.runs("a3", "c1");
+  s.finish("c1");
+  await s.runs("a3", "c2");
 });
 
-// Closest is the one above, whose worker claims once and is not online.
-it("an online worker that hangs before the next run of a thread it still holds is ended too (CR round 3 #4)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.send("a", "a1", "a2"); await s.running("a", "a1");
-  Object.assign(s.live.get("a")!, { deaf: true, claimOnly: true });
-  s.live.get("a")!.finish(); await s.running("a", "a2");
-  s.send("b", "b1"); await s.reconcile();
-  expect((await s.log("a")).at(-1)).toMatch(/disconnecting/);
-  expect(await s.activeRuns()).toBe(1);
-  await s.later(61_000);
-  await s.running("b", "b1");
-  s.live.get("b")!.finish();
-  await s.running("a", "a2");
+// Closest is the first, whose limit never changes.
+it("a lower limit stops no run and starts none until enough ended; a higher one starts the waiting ones; a broken config.toml keeps it (OS-3392)", async () => {
+  const s = await limitedService(["a", "b"], 3);
+  s.send("a", "a1", "a2"); s.send("b", "b1");
+  await s.runs("a1", "a2", "b1");
+  s.control.limit = 1; await s.reconcile();
+  s.send("b", "b2", "b3");
+  s.finish("a1"); s.finish("a2");
+  await s.runs("b1");
+  s.finish("b1");
+  await s.runs("b2");
+  s.control.limit = 50; s.control.invalid = true;
+  await s.runs("b2");
+  s.control.invalid = false;
+  await s.runs("b2", "b3");
   expect(s.interrupted).toEqual([]);
+  s.control.limit = 10; await s.reconcile();
+  s.send("a", ...Array.from({ length: 12 }, (_, n) => `t${n}`));
+  await until(async () => s.running().length === 10);
+  await s.reconcile();
+  expect(s.running()).toHaveLength(10);
+});
+
+// Closest is the first: there no worker fails.
+it("a crash frees its runs, and a retry starts nothing once its work is gone (OS-3357)", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  s.send("a", "a1"); await s.runs("a1");
+  s.send("a", "a2"); s.send("b", "b1");
+  await until(async () => (await s.status("b")).queued === true);
+  s.live.get("a")!.exit(1);
+  await s.runs("b1");
+  await until(async () => s.started.length === 3);
+  // Without work it starts counting anew, so the next message gets all its attempts (CR round 1 #13).
+  s.cancel("a", "a2"); s.live.get("a")!.exit(1);
+  await until(async () => (await s.status("a")).attempts === 0);
+  await new Promise(resolve => setTimeout(resolve, 100)); await s.reconcile();
+  expect([s.started, await s.status("a")]).toEqual([["a", "b", "a"], expect.objectContaining({ status: "stopped", sleeping: true })]);
+  s.finish("b1"); s.send("a", "a3");
+  await s.runs("a3");
+});
+
+// Closest is the first: there every worker is online at once.
+it.each(["connecting", "retrying"])("a worker that stays %s holds up no other project (OS-3392)", async (status) => {
+  const s = await limitedService(["a", "b"], 1);
+  s.control.status = status;
+  s.send("a", "a1");
+  await until(async () => (await s.status("a")).status === status);
+  s.control.status = "online";
+  s.send("b", "b1");
+  await s.runs("b1");
+
+  // One that lost its connection after it asked gets its run once it is back (CR round 1 #1).
+  s.send("a", "a2"); await s.runs("b1");
+  const a = s.live.get("a")!, say = (status: string) => a.say({ event: "status", status });
+  say("online"); a.ask();
+  await until(async () => (await s.status("a")).queued === true);
+  s.send("b", "b2");
+  s.control.offline.add("a"); say("retrying");
+  expect((await s.status("a")).queued).toBeUndefined();
+  s.finish("b1"); await s.runs("b2");
+  s.finish("b2"); s.control.offline.clear(); say("online");
+  await s.runs("a1");
+});
+
+// Closest is the one above, whose worker loses its connection before it is given the run.
+it("a worker that loses its connection with a run it did not start gives it up after a minute when another project waits (CR OS-3392 round 2 #2)", async () => {
+  const s = await limitedService(["a", "b", "c"], 1);
+  s.control.stuck = "claiming";
+  s.send("a", "a1"); await s.runs("a1");
+  s.control.stuck = undefined;
+  const a = s.live.get("a")!, say = (status: string) => a.say({ event: "status", status });
+  say("retrying");
+  // Nobody can use the run, or it is back in time.
+  await s.later(61_000); await s.later(61_000);
+  s.send("b", "b1"); await until(async () => (await s.status("b")).queued === true);
+  await s.later(50_000); say("online"); await s.later(50_000);
+  expect(s.running()).toEqual(["a1"]);
+  say("retrying"); await s.reconcile();
+  await s.later(61_000);
+  expect((await s.log("a")).at(-1)).toMatch(/disconnecting/);
+  a.runs.delete("a1"); a.say({ event: "permit", phase: "return" });
+  await s.runs("b1");
+  // A turn that started keeps its run.
+  s.live.get("b")!.say({ event: "status", status: "retrying" });
+  s.send("c", "c1"); await until(async () => (await s.status("c")).queued === true);
+  for (let n = 0; n < 3; n++) await s.later(61_000);
+  expect([s.running(), s.interrupted]).toEqual([["b1"], []]);
+});
+
+// Closest is the one above, whose worker obeys the drain byte and is on demand.
+it("an always-on worker that a signal had to end starts again, and its message is not lost (CR OS-3392 round 3 #5)", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  Object.assign(s.control, { deaf: true, stuck: "claiming" });
+  s.always.add("a"); await s.reconcile();
+  await until(async () => (await s.status("a")).status === "online");
+  s.send("a", "a1"); await s.runs("a1");
+  Object.assign(s.control, { deaf: false, stuck: undefined });
+  const { child, exit, say } = s.live.get("a")!;
+  child.stdin.end = () => exit(null);
+  say({ event: "status", status: "retrying" });
+  s.send("b", "b1"); await until(async () => (await s.status("b")).queued === true);
+  await s.reconcile();
+  await s.later(61_000); await s.later(61_000);
+  await s.runs("b1"); s.finish("b1");
+  // The session it left behind blocks a new one for up to a minute.
+  expect([s.started, (await s.status("a")).status]).toEqual([["a", "b"], "stopped"]);
+  await s.later(61_000);
+  await s.runs("a1");
+});
+
+// Closest is "a worker from before Desktop", whose project stays registered.
+it("a project removed before Desktop was set up starts no more threads either (CR OS-3392 round 3 #4)", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  s.control.permits = false; s.always.add("a"); await s.restart();
+  await until(async () => (await s.status("a")).status === "online");
+  s.send("a", "a1"); await s.runs("a1");
+  s.registered.delete("a"); await s.reconcile();
+  s.control.permits = true; await s.reconcile();
+  s.send("a", "a2"); s.send("b", "b1");
+  await s.runs("a1");
+  s.finish("a1");
+  await s.runs("b1");
+  expect(s.live.has("a")).toBe(false);
+});
+
+// Closest is "a run that started is never ended", whose turn goes on.
+it("a turn that ended still holds its run until its assistant is gone (CR OS-3392 round 2 #4)", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  s.send("a", "a1"); await s.runs("a1");
+  s.registered.delete("a"); await s.reconcile(); s.send("b", "b1");
+  s.live.get("a")!.say({ event: "thread", phase: "completed", threadId: "a1" });
+  for (let n = 0; n < 3; n++) await s.later(61_000);
+  expect(s.running()).toEqual(["a1"]);
+  s.finish("a1");
+  await s.runs("b1");
+});
+
+// Closest is "only the project that can't run waits", whose worker obeys the drain byte. A lost connection can keep one from it.
+it.each(["claiming", "claimed"] as const)("a worker that hangs after the drain byte (%s) is ended after a minute when work waits, and its message is not lost (CR round 2 #1)", async (stuck) => {
+  const s = await limitedService(["a"], 2);
+  Object.assign(s.control, { deaf: true, stuck });
+  s.send("a", "a1"); await s.runs("a1");
+  Object.assign(s.control, { deaf: false, stuck: undefined });
+  s.folders.set("a", "Its folder is missing."); await s.reconcile();
+  expect((await s.log("a")).at(-1)).toMatch(/disconnecting/);
+  s.folders.delete("a");
+  // Nothing waits for it to leave.
+  await s.later(61_000); await s.later(61_000);
+  expect(s.running()).toEqual(["a1"]);
+  s.send("a", "a2"); await s.reconcile();
+  await s.later(50_000);
+  expect(s.started).toEqual(["a"]);
+  await s.later(11_000);
+  await s.runs("a1", "a2");
+  expect([s.started, s.interrupted]).toEqual([["a", "a"], []]);
 });
 
 // Closest is the one above, whose worker exits when its input closes.
-it("a worker that could not be signaled keeps the slot until it closed (CR round 3 #2)", async () => {
-  const s = await turnService(["a", "b"]);
-  Object.assign(s.control, { deaf: true, claimOnly: true });
-  s.send("a", "a1"); await s.running("a", "a1");
-  Object.assign(s.control, { deaf: false, claimOnly: false });
+it("a worker that could not be signaled keeps its runs until it closed (CR round 3 #2)", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  Object.assign(s.control, { deaf: true, stuck: "claimed" });
+  s.send("a", "a1"); await s.runs("a1");
+  Object.assign(s.control, { deaf: false, stuck: undefined });
   const { child, exit } = s.live.get("a")!;
   child.stdin.end = (() => { for (let n = 0; n < 2; n++) child.emit("error", new Error("kill EPERM")); }) as never;
-  s.send("b", "b1");
-  await s.later(61_000); await s.later(61_000); await s.later(61_000);
-  expect([[...s.live.keys()], (await s.status("b")).queued]).toEqual([["a"], true]);
+  // Only b has work waiting (CR OS-3392 round 1 #2).
+  s.registered.delete("a"); await s.reconcile(); s.send("b", "b1");
+  await s.later(61_000); await s.later(61_000);
+  expect([s.running(), (await s.status("b")).queued]).toEqual([["a1"], true]);
   expect(await s.log("a")).toContain("could not signal the worker");
   exit(0);
-  await s.running("b", "b1");
+  await s.runs("b1");
 });
 
-// Closest is "a run that started is never ended", with one run. 50 is the highest concurrency.
-it("the last of 50 runs keeps the slot until it ends (CR round 3 #1)", async () => {
-  const s = await turnService(["a", "b"], { a: 50 });
-  s.control.stuck = true;
-  s.send("a", "a1"); await until(async () => (await s.status("a")).status === "online");
-  const a = s.live.get("a")!, others = Array.from({ length: 49 }, (_, n) => `t${n}`);
-  for (const threadId of others) for (const phase of ["claimed", "streaming"]) a.say({ event: "thread", phase, threadId });
-  a.stuck = false; a.next(); await s.running("a", "a1");
-  s.control.stuck = false;
-  s.send("b", "b1"); await s.reconcile();
-  for (const threadId of others) for (const phase of ["completed", "released"]) a.say({ event: "thread", phase, threadId });
-  for (let n = 0; n < 3; n++) await s.later(61_000);
-  expect([...s.live.keys()]).toEqual(["a"]);
-  a.finish();
-  await s.running("b", "b1");
-  expect(s.interrupted).toEqual([]);
-});
-
-// Closest is the first case above, which has nothing to lose.
-it("a run that started is never ended for another project, however long its connection is gone (CR round 2 #1)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.send("a", "a1"); await s.running("a", "a1");
-  s.send("b", "b1"); await s.reconcile();
+// Closest is the hanging worker above, which has nothing to lose. 50 is the highest limit.
+it("a run that started is never ended, however long its connection is gone, and holds its place: the last of 50 too (CR round 2 #1, round 3 #1)", async () => {
+  const s = await limitedService(["a", "b"], 50);
+  const ids = Array.from({ length: 50 }, (_, n) => `t${n}`);
+  s.send("a", ...ids); await s.runs(...ids);
+  s.send("b", "b1"); await until(async () => (await s.status("b")).queued === true);
+  s.registered.delete("a"); s.send("a", "a1"); await s.reconcile();
   s.live.get("a")!.say({ event: "status", status: "retrying" });
-  for (let n = 0; n < 5; n++) await s.later(61_000);
-  s.live.get("a")!.finish();
-  await s.running("b", "b1");
+  for (const id of ids.slice(1)) s.finish(id);
+  await s.runs("b1", "t0");
+  for (let n = 0; n < 3; n++) await s.later(61_000);
+  expect(s.running()).toEqual(["b1", "t0"]);
+  s.finish("t0");
+  await until(async () => !s.live.has("a"));
   expect(s.interrupted).toEqual([]);
 });
 
-// Closest is "gives way after a minute", where the worker leaves cleanly.
-it("a worker that crashes while it gives way counts as one failed start (CR round 2 #4)", async () => {
-  const s = await turnService(["a", "b"]);
-  Object.assign(s.control, { stuck: true, exitCode: 1 });
-  s.send("a", "a1"); await until(async () => (await s.status("a")).status === "online");
-  s.control.stuck = false;
-  s.send("b", "b1");
-  await s.later(61_000);
-  await s.running("b", "b1");
-  await s.later(61_000);
-  expect((await s.log("b")).at(-1)).toMatch(/another project is waiting/);
-});
-
-// Closest is "gives way after a minute", whose configuration stays valid.
-it("turns go on while config.toml is broken (CR round 2 #5)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.control.stuck = true;
-  s.send("a", "a1"); await until(async () => (await s.status("a")).status === "online");
-  s.control.stuck = false;
-  s.send("b", "b1"); await s.reconcile();
-  s.control.invalid = true;
-  await s.later(61_000);
-  await s.running("b", "b1");
-});
-
-// Closest is the one above, where the worker never had a turn. This one was awake for a precheck.
-it("the minute counts from when its work began to wait, not from when it came online (CR round 1 #7)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.control.stuck = true;
-  s.send("a", "check");
+// Closest is "a paused or taken-over project", which has nothing to count.
+it("the runs of an always-on project count too, also of a worker that asks for none; becoming on demand restarts nothing (OS-3392)", async () => {
+  const s = await limitedService(["a", "b"], 2);
+  s.always.add("a"); await s.reconcile();
   await until(async () => (await s.status("a")).status === "online");
-  // It took the check, which is no thread run.
-  s.cancel("a", "check"); await s.reconcile();
-  await s.later(5 * 60_000);
-  s.send("a", "a1"); s.send("b", "b1");
-  await s.reconcile();
-  s.live.get("a")!.stuck = false; s.live.get("a")!.next();
-  await s.running("a", "a1");
-  expect(s.started).toEqual(["a"]);
-});
-
-// Closest is "a launch that throws waits a minute", which has no other project to disturb.
-it("a project that cannot start interrupts another one ever less often, and still gets a free slot (CR round 1 #3)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.control.broken.add("b");
-  s.send("a", "a1"); await s.running("a", "a1");
+  const a = s.live.get("a")!, phase = (phase: string) => a.say({ event: "thread", phase, threadId: "old" });
+  phase("claimed"); phase("streaming");
+  s.send("a", "a1"); await s.runs("a1");
   s.send("b", "b1");
-  for (let n = 2; n < 11; n++) { s.send("a", `a${n}`); await s.later(61_000); s.live.get("a")?.finish(); await s.running("a", `a${n}`); }
-  // One minute, then 2, then 4: not after each of a's nine runs.
-  expect(s.failed.slice(1).map((at, n) => Math.round((at - s.failed[n]) / 61_000))).toEqual([1, 2, 4]);
-
-  // Its next interruption is 8 minutes away. A slot that comes free after one is its own.
-  s.control.broken.clear();
-  s.send("a", "a11"); await s.later(61_000);
-  expect((await s.log("a")).at(-1)).not.toMatch(/disconnecting/);
-  await s.pause("a");
-  await s.running("b", "b1");
+  await until(async () => (await s.status("b")).queued === true);
+  s.always.delete("a"); await s.reconcile();
+  expect(s.running()).toEqual(["a1"]);
+  phase("released");
+  await s.runs("a1", "b1");
+  expect(s.started).toEqual(["a", "b"]);
 });
 
-// Closest is "a worker that registered under a removed alias": its project keeps another name.
-it("a worker whose registration was removed by hand leaves when another project waits (CR round 1 #4)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.send("a", "a1"); await s.running("a", "a1");
-  s.registered.delete("a"); s.onDemand.state = entry => s.registered.has(entry.key) ? "ready" : "publishing" as never;
-  await s.reconcile();
-  s.live.get("a")!.finish();
-  s.send("b", "b1");
-  await s.running("b", "b1");
+// Closest is the one above, whose worker already asks for each run.
+it("a worker from before Desktop finishes what runs and leaves; an always-on project removed by hand too (CR round 1 #3, #4)", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  s.control.permits = false; s.always.add("a"); await s.reconcile();
+  await until(async () => (await s.status("a")).status === "online");
+  await s.restart();
+  await until(async () => (await s.status("a")).status === "online");
+  // Without a thread too: it may be claiming one (CR OS-3392 round 2 #5).
+  s.control.permits = true; await s.reconcile();
+  expect(await s.log("a")).toContain("the service limits its runs now; disconnecting");
+  s.control.permits = false;
+  await s.restart();
+  await until(async () => (await s.status("a")).status === "online");
+  s.send("a", "a1", "a2"); await s.runs("a1", "a2");
+  s.control.permits = true; await s.reconcile();
+  s.send("a", "a3"); s.send("b", "b1");
+  s.finish("a1"); s.finish("a2");
+  await s.runs("b1");
+  s.finish("b1"); await s.runs("a3");
+  s.registered.delete("a"); s.send("a", "a4"); await s.reconcile();
+  s.finish("a3");
+  await until(async () => !s.live.has("a"));
+  expect([s.running(), s.interrupted]).toEqual([[], []]);
 });
 
-// Closest is the first, where two projects can't show an order.
-it("of several waiting projects the one that ran longest ago goes first, then the one with the oldest message; a pause frees the slot (OS-3357)", async () => {
-  const s = await turnService(["a", "b", "c"]);
-  s.send("c", "c1"); await s.running("c", "c1");
-  s.send("b", "b1", "b2"); s.send("a", "a1"); s.send("c", "c2");
-  for (const [key, id] of [["c", "c1"], ["b", "b1"], ["a", "a1"], ["c", "c2"]]) { await s.running(key, id); if (id !== "c2") s.live.get(key)!.finish(); }
-  await s.pause("c");
-  await s.running("b", "b2");
-  expect(s.started).toEqual(["c", "b", "a", "c", "b"]);
-});
-
-// Closest is "a paused or taken-over project": its one project never shares the slot.
-it("an always-on worker finishes before the first project that shares the slot starts (OS-3357)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.send("a", "a1"); await s.running("a", "a1");
-  s.live.get("a")!.finish(); s.always.add("a"); await s.reconcile();
-  await until(async () => (await s.status("a")).status === "online" && s.started.length === 2);
-  s.send("a", "a2"); await s.running("a", "a2");
-  s.always.delete("a"); s.send("b", "b1"); await s.reconcile();
-  expect(s.started).toEqual(["a", "a"]);
-  s.live.get("a")!.finish();
-  await s.running("b", "b1");
-  expect(s.answered).toEqual(["a1", "a2"]);
-});
-
-// Closest is "two projects take turns", where both can always start.
+// Closest is the first, where both can always start.
 it.each([["its folder moved", "folder"], ["its permission is gone", "access"]] as const)("only the project that can't run waits: %s (OS-3358)", async (_, problem) => {
-  const s = await turnService(["a", "b"]);
+  const s = await limitedService(["a", "b"], 1);
   const refused = new Map<string, string>();
   const refuse = (text?: string) => { const map = problem === "folder" ? s.folders : refused; if (text) map.set("a", text); else map.delete("a"); };
   s.onDemand.problem = entry => refused.get(entry.key);
-  s.send("a", "a1", "a2"); await s.running("a", "a1");
+  s.send("a", "a1", "a2"); await s.runs("a1");
   refuse("Its folder is missing."); await s.reconcile();
   // The turn it has ends first; the next message stays queued.
   expect(s.interrupted).toEqual([]);
-  s.live.get("a")!.finish();
-  s.send("b", "b1"); await s.running("b", "b1"); s.live.get("b")!.finish();
+  s.finish("a1");
+  s.send("b", "b1"); await s.runs("b1"); s.finish("b1");
   await s.reconcile();
   expect(await s.status("a")).toMatchObject({ status: "stopped", problem, warning: "Its folder is missing." });
   expect((await s.status("a")).sleeping).toBeUndefined();
@@ -717,22 +733,22 @@ it.each([["its folder moved", "folder"], ["its permission is gone", "access"]] a
   expect(s.onDemand.sync.mock.lastCall![0].map((entry: { key: string }) => entry.key)).toEqual(problem === "folder" ? ["b"] : ["a", "b"]);
 
   refuse(); await s.later(20 * 60_000);
-  await s.running("a", "a2"); s.live.get("a")!.finish();
+  await s.runs("a2"); s.finish("a2");
   expect([s.answered, s.interrupted]).toEqual([["a1", "b1", "a2"], []]);
   expect(await s.status("a")).not.toHaveProperty("problem");
 });
 
-// Closest is "a worker whose registration was removed by hand", which another project's work made leave.
+// Closest is the one above, whose project stays registered.
 it("a disconnected project's worker ends its turn and leaves with nobody waiting; one that Convoy ended asks why (OS-3358)", async () => {
-  const s = await turnService(["a", "b"]);
-  s.send("a", "a1", "a2"); await s.running("a", "a1");
+  const s = await limitedService(["a", "b"], 1);
+  s.send("a", "a1", "a2"); await s.runs("a1");
   s.registered.delete("a"); await s.reconcile();
-  s.live.get("a")!.finish();
+  s.finish("a1");
   await until(async () => !s.live.size);
   await s.reconcile();
   expect([s.started, s.answered, s.interrupted, await s.status("a")]).toEqual([["a"], ["a1"], [], undefined]);
 
-  s.send("b", "b1"); await s.running("b", "b1");
+  s.send("b", "b1"); await s.runs("b1");
   s.live.get("b")!.exit(3);
   await until(async () => (await s.status("b")).status === "blocked");
   expect(s.onDemand.recheck).toHaveBeenCalledWith(expect.objectContaining({ key: "b" }));
@@ -741,5 +757,5 @@ it("a disconnected project's worker ends its turn and leaves with nobody waiting
   s.send("b", "b2"); await s.reconcile();
   expect((await s.status("b")).status).toBe("blocked");
   await s.add("b");
-  await s.running("b", "b2");
+  await s.runs("b2");
 });

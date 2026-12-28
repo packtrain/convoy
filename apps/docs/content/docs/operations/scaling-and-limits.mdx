@@ -14,8 +14,7 @@ backpressure, not preemptively.
 
 `convoy connect --concurrency <n>` caps how many claimed chats the
 process handles in parallel. Without the flag, Convoy uses the resolved
-profile's optional `concurrency` value, then `10`. The Desktop app uses the
-profile's value too.
+profile's optional `concurrency` value, then `10`.
 
 - Default: profile `concurrency`, otherwise `10`
 - Hard cap: `50` (enforced in the CLI)
@@ -26,6 +25,13 @@ profile's value too.
 Raising `--concurrency` increases throughput for a project with many
 users, at the cost of host CPU, memory, and runtime-provider rate
 limits hitting earlier.
+
+### Threads at once with Convoy Desktop
+
+A computer with Convoy Desktop has one limit for all its projects together: `10`,
+or the number under **Settings → Threads at once** (`1` to `50`). A profile's own
+`concurrency` caps that project inside it. See
+[Project service](/docs/cli/project-service#change-how-many-threads-run-at-once-with-convoy-desktop).
 
 ### Number of CLI sessions per profile
 

@@ -30,6 +30,9 @@ describe("getCurrentBranch (real git)", () => {
 
   it("returns the checked-out branch", async () => {
     expect(await getCurrentBranch(repo)).toBe("main");
+    // With a tag of that name, Git abbreviates HEAD to heads/main (CR OS-3392 round 1 #7).
+    await runGit(repo, ["tag", "main"]);
+    expect(await getCurrentBranch(repo)).toBe("main");
   });
 
   it("returns null for detached HEAD", async () => {

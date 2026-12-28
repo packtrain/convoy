@@ -27,11 +27,6 @@ export async function claimPrecheck(ctx: MutationCtx, opId: Id<"cliPrechecks">, 
   await removeOnDemandWork(ctx, opId);
 }
 
-/** Still unclaimed, so its work row stays. */
-export function extendPrecheck(ctx: MutationCtx, opId: Id<"cliPrechecks">, expiresAt: number) {
-  return ctx.db.patch("cliPrechecks", opId, { expiresAt });
-}
-
 export async function deletePrecheck(ctx: MutationCtx, opId: Id<"cliPrechecks">) {
   await ctx.db.delete("cliPrechecks", opId);
   await removeOnDemandWork(ctx, opId);

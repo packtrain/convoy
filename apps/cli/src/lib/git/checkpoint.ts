@@ -1,6 +1,6 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { lstat, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { GitCommandError, runGit } from "./exec.js";
 import { folderCheckoutPaths, folderRepoPaths, getCheckoutIdentity, mapLimited, repoRelativePath } from "./repo.js";
 
@@ -394,6 +394,63 @@ export async function diffBetweenRefs(cwd: string, preRef: string, postRef: stri
   return { patch: capped.text, truncated: capped.truncated };
 }
 
+export function escapes(rel: string): boolean {
+  return !rel || rel.startsWith("..") || isAbsolute(rel);
+}
+
+/** `filePath` relative to `cwd`, or throw when it escapes the checkout lexically. */
+export function insidePath(cwd: string, filePath: string, verb: string): string {
+  const rel = relative(resolve(cwd), resolve(cwd, filePath));
+  if (escapes(rel)) {
+    throw new Error(`Refusing to ${verb} a path outside the checkout: ${filePath}`);
+  }
+  return rel;
+}
+
+/** The path of a file to revert, as Git writes it: inside the checkout and not Git's own. */
+export function revertPath(cwd: string, filePath: string): string {
+  const rel = insidePath(cwd, filePath, "revert").split(sep).join("/");
+  if (/(^|\/)\.git(\/|$)/i.test(rel)) throw new Error(`Refusing to revert Git's own file: ${filePath}`);
+  return rel;
+}
+
+/** Whether `path` is a real folder with anything but empty folders in it. */
+async function holdsFiles(path: string): Promise<boolean> {
+  if (!(await lstat(path).catch(() => null))?.isDirectory()) return false;
+  return (await readdir(path, { recursive: true, withFileTypes: true })).some((entry) => !entry.isDirectory());
+}
+
+// A file name is no pattern: `:README.md` would otherwise name README.md.
+export const literalGit = (cwd: string, ...args: string[]) => runGit(cwd, ["--literal-pathspecs", ...args], { timeoutMs: CAPTURE_TIMEOUT_MS });
+
+/** What `source` has at `rel`: "blob", "tree", "commit" for a submodule, or nothing. Throws when Git can't tell. */
+export const treeEntry = async (cwd: string, source: string, rel: string) => /^\d+ (\w+)/.exec((await literalGit(cwd, "ls-tree", source, "--", rel)).stdout)?.[1];
+
+/** A folder inside a larger repository has other paths than its trees, so every file in it would look new and be deleted. */
+export async function requireOwnCheckout(cwd: string): Promise<void> {
+  if ((await literalGit(cwd, "rev-parse", "--show-prefix")).stdout.trim()) {
+    throw new Error("Refusing to revert: this folder is part of a larger repository, not a checkout of its own");
+  }
+}
+
+/** Git would clear whatever is in the file's place, so this refuses anything there that isn't the file. `index`: also what is staged there. */
+export async function requireInPlace(cwd: string, { filePath, rel, submodule, index }: { filePath: string; rel: string; submodule: boolean; index: boolean }): Promise<void> {
+  const refuse = (why: string) => new Error(`Refusing to revert ${filePath}: ${why}`);
+  const parents: string[] = [];
+  for (let parent = posix.dirname(rel); parent !== "."; parent = posix.dirname(parent)) parents.unshift(parent);
+  for (const parent of parents) {
+    const entry = await lstat(join(cwd, parent)).catch(() => null);
+    if (entry?.isSymbolicLink()) throw refuse(`its path goes through a link, ${parent}`);
+    if (entry && !entry.isDirectory()) throw refuse(`${parent} is no folder any more`);
+  }
+  // A submodule is a folder that Git has as one entry, and resets only that.
+  if (!submodule && await holdsFiles(join(cwd, rel))) throw refuse("it is a folder now");
+  if (!index) return;
+  const staged = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=d", "-z", "--", rel, ...parents)).stdout.split("\0");
+  const conflict = staged.find((name) => name.startsWith(`${rel}/`) || parents.includes(name));
+  if (conflict) throw refuse(`${conflict} is staged in its place`);
+}
+
 /**
  * Restore the working tree (tracked + untracked files) to a checkpoint
  * (OS-1151). Discards everything that happened after the checkpoint,
@@ -413,18 +470,20 @@ export async function revertToCheckpoint(
   if (directory && directory !== await checkpointWorkspace(cwd)) throw new Error("This checkpoint belongs to a different working directory and cannot be undone here.");
 
   if (filePath !== undefined) {
-    const inCheckpoint = await runGit(cwd, ["cat-file", "-e", `${ref}:${filePath}`], { allowNonZeroExit: true });
-    if (inCheckpoint.exitCode === 0) {
-      await runGit(cwd, ["restore", "--no-recurse-submodules", "--source", ref, "--worktree", "--staged", "--", filePath], {
-        timeoutMs: CAPTURE_TIMEOUT_MS,
-      });
+    const rel = revertPath(cwd, filePath);
+    await requireOwnCheckout(cwd);
+    const type = await treeEntry(cwd, ref, rel);
+    if (type === "tree") throw new Error(`Refusing to revert ${filePath}: it was a folder then`);
+    await requireInPlace(cwd, { filePath, rel, submodule: type === "commit", index: true });
+    if (type) {
+      await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", ref, "--worktree", "--staged", "--", rel);
     } else {
       // The run created this file — pre-run state is "absent".
-      await rm(join(cwd, filePath), { force: true });
+      await rm(join(cwd, rel), { force: true });
     }
     // Leave the user's index at HEAD (changes show as unstaged, not staged);
     // also drops a staged index entry for a deleted run-created file.
-    await runGit(cwd, ["reset", "--quiet", "--", filePath], { timeoutMs: CAPTURE_TIMEOUT_MS, allowNonZeroExit: true });
+    await runGit(cwd, ["--literal-pathspecs", "reset", "--quiet", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS, allowNonZeroExit: true });
     return;
   }
 

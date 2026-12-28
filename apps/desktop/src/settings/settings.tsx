@@ -58,6 +58,7 @@ const REFRESH_MS = 5_000;
 
 function ProjectsSection() {
   const [projects, setProjects] = useState<DesktopProject[] | null>(null);
+  const [limit, setLimit] = useState<{ saved: number; applied: boolean }>();
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const [settled, setSettled] = useState(0);
@@ -69,9 +70,12 @@ function ProjectsSection() {
   // An older answer never replaces a newer one.
   const load = useCallback(async () => {
     const request = ++latest.current;
-    const show = (listed: DesktopProject[] | null, reason: string | null) => {
+    const show = (listed: Awaited<ReturnType<typeof listProjects>> | null, reason: string | null) => {
       if (request !== latest.current) return;
-      if (listed) setProjects(listed);
+      if (listed) {
+        setProjects(listed.projects);
+        setLimit(listed.concurrency === undefined ? undefined : { saved: listed.concurrency, applied: listed.applied !== false });
+      }
       setError(reason);
       setSettled(request);
     };
@@ -101,7 +105,7 @@ function ProjectsSection() {
     setChecking(false);
   }
 
-  return (
+  return <>
     <section ref={section} tabIndex={-1} aria-label="Projects on this Mac" className="border-b border-border pt-4 outline-none">
       <Label>Projects on this Mac</Label>
       {error && (
@@ -119,6 +123,54 @@ function ProjectsSection() {
         </p>
       )}
     </section>
+    {limit && <ThreadsAtOnceRow {...limit} onSaved={(saved, applied) => { setLimit({ saved, applied }); void load(); }} />}
+  </>;
+}
+
+/** Spec: docs/specs/desktop-app.md#threads-at-once */
+function ThreadsAtOnceRow({ saved, applied, onSaved }: { saved: number; applied: boolean; onSaved: (value: number, applied: boolean) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function save() {
+    if (draft === null || saving) return;
+    const next = Number(draft);
+    setError(null);
+    if (draft.trim() === "") return setDraft(null);
+    if (!/^\d+$/.test(draft.trim()) || next < 1 || next > 50) return setError("Enter a whole number from 1 to 50.");
+    if (next === saved) return setDraft(null);
+    setSaving(true);
+    try {
+      onSaved(next, (await desktopRequest<{ applied: boolean }>({ op: "concurrency", value: next })).applied);
+      setDraft(null);
+    } catch (reason) {
+      setError(errorText(reason));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <SettingRow
+      title="Threads at once"
+      description="How many threads run at the same time on this Mac, across all projects. The others wait until one ends."
+      error={error ?? (applied ? null : "Saved, but not in use yet. If this stays, restart this Mac.")}
+    >
+      <Input
+        aria-label="Threads at once"
+        aria-invalid={error !== null}
+        inputMode="numeric"
+        className="w-16 text-center tabular-nums"
+        value={draft ?? String(saved)}
+        disabled={saving}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => void save()}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") event.currentTarget.blur();
+        }}
+      />
+    </SettingRow>
   );
 }
 
@@ -137,7 +189,7 @@ const PROBLEMS: Record<NonNullable<DesktopProject["problem"]>, string> = {
 const STATUSES: Record<string, { label: string; tone: StatusTone }> = {
   online: { label: "Ready", tone: "success" },
   sleeping: { label: "Ready", tone: "success" },
-  queued: { label: "Waits for another project", tone: "muted" },
+  queued: { label: "Waits for another thread", tone: "muted" },
   connecting: { label: "Connecting…", tone: "muted" },
   retrying: { label: "Connecting…", tone: "muted" },
   paused: { label: "Paused", tone: "muted" },

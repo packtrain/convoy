@@ -221,15 +221,6 @@ export function createOpencodeServerManager(deps?: {
   let launched: ChildProcess | null = null;
   let stopping = false;
 
-  // Detached children survive parent exit; this is the last-resort sync
-  // cleanup for paths that bypass shutdown() (crashes, process.exit).
-  const killOnExit = () => {
-    const child = state?.child ?? launched;
-    if (child && child.exitCode === null && child.signalCode === null) {
-      void signalProcessTree(child, "SIGKILL");
-    }
-  };
-
   async function startServer(auth?: OpencodeAuth): Promise<ServerState> {
     // Detection and runs both start here, so no untested binary ever gets the keys.
     const refusal = auth?.mode === "managed" ? await managedRefusal() : undefined;
@@ -238,7 +229,6 @@ export function createOpencodeServerManager(deps?: {
     const port = await findPort();
     const password = randomBytes(32).toString("base64url");
     if (stopping) throw new Error("opencode serve was stopped while it started.");
-    process.off("exit", killOnExit).once("exit", killOnExit);
     const child = launched = spawnImpl(
       executable.command,
       [...executable.args, "serve", "--hostname=127.0.0.1", `--port=${port}`],
@@ -249,6 +239,12 @@ export function createOpencodeServerManager(deps?: {
         detached: !isWindows,
       },
     );
+    // Detached children survive parent exit; this is the last-resort sync cleanup for paths that bypass shutdown()
+    // (crashes, process.exit), and for a server that outlived it.
+    const killOnExit = () => void signalProcessTree(child, "SIGKILL");
+    process.once("exit", killOnExit);
+    child.once("exit", () => process.off("exit", killOnExit));
+    child.on("error", () => { if (child.pid === undefined) process.off("exit", killOnExit); });
 
     const outputTail: string[] = [];
     const recordTail = (line: string): void => {
@@ -362,7 +358,6 @@ export function createOpencodeServerManager(deps?: {
         await Promise.all([launched && end(launched), starting.catch(() => {})]);
         stopping = false;
       }
-      process.off("exit", killOnExit);
       const current = state;
       state = null;
       if (current) await end(current.child);

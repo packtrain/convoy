@@ -218,9 +218,22 @@ One row asks at a time. The question closes when a refresh changes the project's
 folder, its problem or whether it is connected; other status changes keep it.
 Errors name no `convoy` command. The list is read when the window opens and gets focus, and every
 5 seconds while the window has focus and a project is working, connecting,
-waiting for its turn or failed to start. A failed read doesn't end that. What the actions do is in
+waiting for a run or failed to start. A failed read doesn't end that. What the actions do is in
 [a moved folder](cli-user-environments.md#a-moved-folder) and
 [disconnecting one project](cli-user-environments.md#disconnecting-one-project).
+
+#### Threads at once
+
+OS-3392. Under the projects, a number field sets how many threads run at the same
+time on this Mac, across all projects: 1 to 50, 10 until someone changes it. Enter
+or leaving the field saves it, and an empty field goes back to the saved number.
+Another value shows an error and saves nothing. While the service uses
+another number, because it is older than the setting for example, the field says
+that its number is saved but not in use. The number and that state come with the project
+list, so a refresh also shows a change made with `convoy service set`, but never
+over what the user is typing. A CLI older than 0.281.0 sends none, and then
+Settings has no field. What it does is in
+[threads at once](cli-user-environments.md#threads-at-once).
 
 The other settings cover the profiles in `connections`, not everything in
 `config.toml`:
@@ -237,8 +250,8 @@ The other settings cover the profiles in `connections`, not everything in
   web.
 
 Everything else that the old Settings had is in the CLI: provider keys
-(`convoy keys`), extra folders (`convoy paths`), and concurrency, streaming and
-isolation in `config.toml`.
+(`convoy keys`), extra folders (`convoy paths`), and streaming, isolation and a
+project's own concurrency in `config.toml`.
 
 ### Computer name
 
@@ -372,22 +385,25 @@ Three cycles, each on both project counts:
 
 1. 20 messages one after the other, each to the next project.
 2. Six messages at once.
-3. Cancel a running and a waiting message.
-4. Disconnect a project whose message is waiting, then reconnect it.
-5. Cut every connection for 20 seconds, then send a message.
-6. Wait out the 15-minute idle timeout, then measure for 5 minutes.
+3. Set threads at once to 2 and send three messages, so the third waits. Go back
+   to 10, and it starts. Set 1 while three run: none stops, and a fourth message
+   waits for all of them. Steps 4 and 5 keep the 1.
+4. Cancel a running and a waiting message.
+5. Disconnect a project whose message is waiting, then reconnect it.
+6. Cut every connection for 20 seconds, then send a message.
+7. Wait out the 15-minute idle timeout, then measure for 5 minutes.
 
 The run fails when:
 
-- a message starts twice, never, or beside another one, its final answer isn't
-  exactly the expected one, or it starts though it was canceled while it waited;
+- a message starts twice, never, or before it may, its final answer isn't exactly
+  the expected one, or it starts though it was canceled while it waited;
 - the service opens another connection while every project sleeps, or loses its
   own;
-- a thread is claimed or runs in the service's own ordered log while another one
-  is still claimed, or a project ran another number of messages there than it was
-  sent;
-- two workers are alive at once, or a worker, an assistant or anything they
-  started is alive after retirement, also when its parent died;
+- more than 10 threads run at once in the service's own ordered log, or a project
+  ran another number of messages there than it was sent;
+- a worker, an assistant or anything they started is alive after retirement, also
+  when its parent died;
+- Convoy's processes together reach 5 GiB;
 - the service or Desktop exits, or the run takes about twice as long as it should;
 - a cycle has no settled measurement, or settled footprint rises every cycle by
   more than 10 MiB in total.
@@ -418,6 +434,9 @@ memory Node keeps after such work. All 192 messages ended as expected, with one
 worker at a time and one connection. The checks of answers and overlapping runs
 got stricter after this run (OS-3359, review round 4). The new login-check rule
 gives the same result on its samples; the other two need a new run.
+
+This result is from before [threads at once](#threads-at-once), when one project ran
+at a time. Nobody measured the new rule on a Mac yet.
 
 The deploy to the local backend gets a clean environment. Convex would prefer a
 `CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.

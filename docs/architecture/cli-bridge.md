@@ -240,8 +240,8 @@ OS-2549. A heartbeat must not re-run any subscription, so it never writes a
   timestamp, so no query depends on `Date.now()`. `profiles.listByProject`
   reads only the caller's own profiles' sessions.
 - **Without a session.** A Desktop project whose worker sleeps is online while
-  its environment is. A queued thread, precheck or worktree operation wakes it,
-  one project at a time per computer.
+  its environment is. A queued thread, precheck or worktree operation wakes it.
+  The computer limits the threads at once over all its projects.
   See [On-demand projects](../specs/cli-user-environments.md#on-demand-projects).
 - **Offline sweep.** A cron runs `cli/sessions.sweepOfflineSessions` every
   30 s. It takes heartbeat rows older than `ONLINE_THRESHOLD_MS` from

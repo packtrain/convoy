@@ -209,7 +209,7 @@ export async function detectSharedRuntimes(entry: ServiceProfile, signal: AbortS
     const giveUp = () => { settle(); setTimeout(() => child.kill("SIGKILL"), DETECT_STOP_MS).unref(); };
     const deadline = setTimeout(giveUp, DETECT_TIMEOUT_MS);
     signal.addEventListener("abort", giveUp);
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; if (output.length > DETECT_LIMIT) giveUp(); });
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { if (output.length > DETECT_LIMIT) return; output += chunk; if (output.length > DETECT_LIMIT) giveUp(); });
     child.once("error", () => settle());
     child.once("close", () => {
       for (const line of output.split("\n")) {

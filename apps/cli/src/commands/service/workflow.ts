@@ -21,10 +21,8 @@ import { memoryPressureSchema, FRAME_LIMIT, runtimeLoginsSchema, runtimeVersions
 
 type Snapshot = ServiceProfile[];
 const WAKE_RETRY_MS = 60_000;
-/** An idle worker makes way this long after its last work: a claim is reported a moment after its work row is gone. */
-const HANDOVER_IDLE_MS = 1000;
-/** A worker that starts no run although it has work, or that is not online yet, makes way after this. */
-const HANDOVER_STUCK_MS = 60_000;
+/** A worker told to finish that neither runs nor leaves is ended after this. */
+const HUNG_MS = 60_000;
 const RUNTIMES: readonly string[] = loginRuntimeSchema.options;
 
 export async function runService(
@@ -38,24 +36,20 @@ export async function runService(
 ) {
   const logs = new ServiceLogs(paths.directory);
   type Worker = { drainReady?: boolean; entry: ServiceProfile; state: WorkerState; child?: ChildProcess; timer?: ReturnType<typeof setTimeout>; disabled: boolean; notice?: string;
-    /** The threads it holds, from claim to release, and whether each has a run going. */
+    /** The threads it holds, from claim until its assistant is gone, and whether each one's run started. */
     runs: Map<string, boolean>;
     /** Convoy rejected its key; `renewAfter` backs off a failed renewal. */
     rejected?: boolean; renewing?: boolean; renewAfter?: number;
     /** On-demand workers: when the last work ended, whether it was told to finish and exit, and when a failed one may start again. */
     idleSince?: number; retiring?: boolean; wakeAfter?: number; startedAs?: string;
-    /** Its child has the slot on-demand projects share; whether it ran a thread since it started, and since when it should have. */
-    inSlot?: boolean; served?: boolean; stuckSince?: number;
-    /** It made way because it started nothing; it was ended because it didn't leave. */
-    fruitless?: boolean; ending?: boolean;
-    /** Starts in a row that ran nothing, and when it may interrupt another project again. */
-    failures?: number; contendAfter?: number;
+    /** Since when it should have left, and whether it was ended because it didn't. */
+    hungSince?: number; ending?: boolean;
+    /** The runs its worker waits for and the ones it has (`RunPermits`), and when it was last given one, for turns. */
+    asked: number; given: number; lastGiven: number;
     /** Its registration is gone or disconnected: it leaves once its run ended. */
     removed?: boolean;
     /** The detection its sleeping state shows. */
-    detection?: Detection;
-    /** Its place among all starts, so the project that ran longest ago goes next. */
-    lastStart?: number };
+    detection?: Detection };
   const workers = new Map<string, Worker>();
   let configurationError = false;
   let queue = Promise.resolve();
@@ -69,11 +63,12 @@ export async function runService(
   const createWorker = (entry: ServiceProfile): Worker => ({ entry, state: {
     auth: entry.auth, desiredAuth: entry.auth,
     profile: entry.key, displayName: entry.displayName, identity: entry.identity, status: "connecting", attempts: 0, activeRuns: 0,
-  }, disabled: false, runs: new Map() });
+  }, disabled: false, runs: new Map(), asked: 0, given: 0, lastGiven: 0 });
   const children = new Set<ChildProcess>();
   const timers = new Set<ReturnType<typeof setTimeout>>();
   let stopping = false;
-  let starts = 0;
+  /** Threads at once across all projects; undefined on a computer without Convoy Desktop, where no worker asks. */
+  let grants = 0, concurrency = management?.concurrency?.();
   let update: { version: string; profiles: string[]; epoch: string } | undefined;
   function drained() {
     if (update && !children.size) setImmediate(() => finish?.());
@@ -126,48 +121,60 @@ export async function runService(
       if (message) {
         if (!state.problem) logs.add(state.profile, message);
         state.problem = moved ? "folder" : "access";
-        delete state.sleeping; delete state.queued;
+        delete state.sleeping;
         if (!worker.child && state.status !== "blocked") state.status = "stopped";
         warn(state, message, false);
       } else if (state.problem) {
         delete state.problem; delete state.warning;
-        state.attempts = 0; worker.wakeAfter = worker.contendAfter = worker.failures = worker.detection = undefined;
+        state.attempts = 0; worker.wakeAfter = worker.detection = undefined;
         if (!worker.child && state.status !== "blocked") state.status = "connecting";
       }
     }
   }
 
-  /** The on-demand projects whose work waits for a worker, the one that ran longest ago first. */
-  const waitingProjects = () => [...workers.values()].flatMap(worker => {
-    const queuedAt = startable(worker) && onDemand?.state(worker.entry) === "ready" && Date.now() >= (worker.wakeAfter ?? 0) ? onDemand.queuedAt(worker.entry) : undefined;
-    return queuedAt === undefined ? [] : [{ worker, queuedAt }];
-  }).sort((a, b) => (a.worker.lastStart ?? 0) - (b.worker.lastStart ?? 0) || a.queuedAt - b.queuedAt).map(({ worker }) => worker);
-
   /**
    * The one place that decides which workers start and stop on their own, always in the queue: at startup, reconcile,
-   * retry, exit and when work arrives. On-demand projects share one slot.
-   * Spec: docs/specs/cli-user-environments.md#one-project-at-a-time
+   * retry, exit and when work arrives. Spec: docs/specs/cli-user-environments.md#on-demand-projects
    */
   function schedule() {
     examine();
-    // Also a worker that started as always on and finishes now that its project is on demand.
-    const slotTaken = () => [...workers.values()].some(worker => worker.child && (worker.inSlot || onDemand?.state(worker.entry) !== undefined));
-    const contended = waitingProjects().some(worker => Date.now() >= (worker.contendAfter ?? 0));
-    for (const worker of workers.values()) makeWay(worker, contended);
-    // A launch that throws leaves the slot free for the next one.
-    for (const worker of waitingProjects()) if (!slotTaken()) start(worker);
+    for (const worker of workers.values()) retire(worker);
     for (const worker of workers.values()) settle(worker);
-    for (const worker of workers.values()) { if (worker.state.sleeping && onDemand?.queuedAt(worker.entry) !== undefined) worker.state.queued = true; else delete worker.state.queued; }
+    grant();
   }
 
-  /** Without a child: an always-on worker starts, an on-demand one sleeps. */
+  /** It takes threads without asking, but the service limits runs since. */
+  const isUnlimited = ({ entry }: Worker) => concurrency !== undefined && !entry.config.runPermits;
+  /** It asked for a run and could use one now. */
+  const waits = (worker: Worker) => worker.asked > 0 && worker.child && worker.state.status === "online" && !worker.retiring && !worker.disabled &&
+    worker.given < (worker.entry.config.concurrency ?? Infinity);
+
+  /**
+   * Hands out the free runs, at once and outside the queue, which a slow stop can hold up. The project that was given one
+   * longest ago goes next. A run comes back when its worker returns it or its process closed, so a lower limit or a failed
+   * kill never counts a live run as free. Spec: docs/specs/cli-user-environments.md#threads-at-once
+   */
+  function grant() {
+    const all = [...workers.values()];
+    let free = stopping || update || concurrency === undefined ? 0 : concurrency - all.reduce((sum, { given, state }) => sum + Math.max(given, state.activeRuns ?? 0), 0);
+    for (; free > 0; free--) {
+      const [next] = all.filter(waits).sort((a, b) => a.lastGiven - b.lastGiven);
+      if (!next) break;
+      next.asked--; next.given++; next.lastGiven = ++grants; next.idleSince = undefined;
+      next.child!.stdin?.write("R");
+    }
+    for (const { state, asked, given } of all) { if (asked && !given && state.status === "online") state.queued = true; else delete state.queued; }
+  }
+
+  /** Without a child: an always-on worker starts, and an on-demand one when it has work; else it sleeps. */
   function settle(worker: Worker) {
     const { state } = worker;
     if (!startable(worker)) return;
     const mode = onDemand?.state(worker.entry);
-    if (mode === undefined) { if (state.attempts === 0 || state.sleeping) start(worker); return; }
+    if (mode === undefined) { if ((state.attempts === 0 || state.sleeping) && Date.now() >= (worker.wakeAfter ?? 0)) start(worker); return; }
     if (mode !== "ready") return;
     if (onDemand!.queuedAt(worker.entry) === undefined) state.attempts = 0;
+    else if (Date.now() >= (worker.wakeAfter ?? 0)) { start(worker); return; }
     if (state.status === "failed") return;
     if (!state.sleeping) {
       state.status = "stopped"; state.sleeping = true;
@@ -182,62 +189,49 @@ export async function runService(
       versions: Object.fromEntries(detection.availableClis.map(cli => [cli.type, cli.version])) }, true);
   }
 
-  /** Its start ran nothing: it interrupts another project after 1 minute, then 2, 4 and at most 32. A free slot it gets sooner. */
-  function backOff(worker: Worker) {
-    worker.contendAfter = Date.now() + WAKE_RETRY_MS * 2 ** Math.min(worker.failures ?? 0, 5);
-    worker.failures = (worker.failures ?? 0) + 1;
-  }
-
-  /** Tells an on-demand worker to finish its run and exit: after `idleMs` without work, or once it had its turn while another project waits (`contended`). */
-  function makeWay(worker: Worker, contended: boolean) {
+  /** Tells an on-demand worker to finish its runs and exit: after `idleMs` without work, or when it may not go on. */
+  function retire(worker: Worker) {
     const { child, state } = worker;
     if (!child || worker.ending || update || !onDemand) return;
-    const now = Date.now(), online = state.status === "online", running = [...worker.runs.values()].includes(true);
+    const now = Date.now(), online = state.status === "online", queued = onDemand.queuedAt(worker.entry) !== undefined;
+    // A run that started, or an online worker's worktree operations, may take their time. A hung worker may not, while its work, or another project for its run, waits.
+    const holds = worker.given || state.activeRuns, wanted = holds && [...workers.values()].some(waits);
+    const hung = ![...worker.runs.values()].includes(true) && (worker.retiring ? (queued || wanted) && (!online || holds) : wanted && !online);
+    worker.hungSince = hung ? worker.hungSince ?? now : undefined;
+    const late = worker.hungSince !== undefined && now - worker.hungSince >= HUNG_MS;
     if (worker.retiring) {
-      // A run that started, or an online worker's worktree operations, may take their time. A hung worker may not.
-      worker.stuckSince = !running && (!online || state.activeRuns) ? worker.stuckSince ?? now : undefined;
-      if (!contended || worker.stuckSince === undefined || now - worker.stuckSince < HANDOVER_STUCK_MS) return;
+      if (!late) return;
       worker.ending = true;
       logs.add(state.profile, "did not disconnect; ending the worker");
-      // A worker that survives even this keeps the slot: two must never run at once.
       void endWorker(child, "").catch(() => warn(state, "Project worker could not be ended. Restart the service."));
       return;
     }
-    const leave = (reason: string) => { worker.retiring = true; worker.stuckSince = undefined; logs.add(state.profile, `${reason}; disconnecting`); child.stdin?.write("D"); };
+    const leave = (reason: string) => { worker.retiring = true; worker.asked = 0; worker.hungSince = undefined; logs.add(state.profile, `${reason}; disconnecting`); child.stdin?.write("D"); };
     if (state.problem) return leave(state.problem === "folder" ? "project folder unavailable" : "no permission to run threads");
-    if (worker.removed && worker.inSlot) return leave("registration removed");
-    const mode = onDemand.state(worker.entry);
-    // It registered under a name since removed, so it never hears of the project's work; or it became on demand, or always on.
-    if (mode ? !worker.inSlot || worker.startedAs !== worker.entry.config.profileKey : worker.inSlot) return leave("registration changed");
-    // Also a project no longer registered, which reads as publishing: it holds the slot all the same.
-    if (!mode) return;
-    if (contended && worker.served) return leave("another project is waiting");
-    worker.idleSince = online && !state.activeRuns && onDemand.queuedAt(worker.entry) === undefined ? worker.idleSince ?? now : undefined;
-    if (worker.idleSince !== undefined && now - worker.idleSince >= (contended ? HANDOVER_IDLE_MS : idleMs)) return leave("idle");
-    // Critical memory pressure would hold back the next project too.
-    const stuck = !running && worker.idleSince === undefined && !(online && state.memoryPressure === "critical");
-    worker.stuckSince = stuck ? worker.stuckSince ?? now : undefined;
-    if (contended && worker.stuckSince !== undefined && now - worker.stuckSince >= HANDOVER_STUCK_MS) {
-      worker.fruitless = true;
-      leave("nothing started");
-    }
+    // Only on a computer with Desktop: elsewhere a removed or changed one goes once it is idle.
+    if (worker.removed && worker.entry.config.runPermits) return leave("registration removed");
+    if (isUnlimited(worker)) return leave("the service limits its runs now");
+    if (late) return leave("no connection, and another project waits for its run");
+    // Undefined for an always-on project.
+    if (!onDemand.state(worker.entry)) return;
+    // It registered under a name since removed, so it never hears of the project's work.
+    if (worker.startedAs !== worker.entry.config.profileKey) return leave("registration changed");
+    worker.idleSince = online && !state.activeRuns && !worker.given && !queued ? worker.idleSince ?? now : undefined;
+    if (worker.idleSince !== undefined && now - worker.idleSince >= idleMs) leave("idle");
   }
 
   function start(worker: Worker) {
     if (stopping || update || worker.disabled) return;
     const state = worker.state;
     state.attempts++;
-    delete state.exitCode; delete state.warning; delete worker.notice; delete state.sleeping; delete state.queued;
+    delete state.exitCode; delete state.warning; delete worker.notice; delete state.sleeping;
     // What the worker reports is newer than this detection; only a later one replaces it.
     worker.detection = onDemand?.detected(worker.entry); worker.startedAs = worker.entry.config.profileKey;
-    worker.idleSince = undefined; worker.stuckSince = Date.now(); worker.retiring = worker.served = worker.fruitless = worker.ending = false;
-    worker.inSlot = onDemand?.state(worker.entry) !== undefined; worker.lastStart = ++starts;
+    worker.idleSince = worker.hungSince = undefined; worker.retiring = worker.ending = false;
     state.status = "connecting";
     logs.add(state.profile, "connecting");
     let child: ChildProcess;
-    // One run at a time, unless the user set another number for this project.
-    const entry = worker.inSlot ? { ...worker.entry, config: { ...worker.entry.config, concurrency: worker.entry.config.concurrency ?? 1 } } : worker.entry;
-    try { child = launch(entry); } catch { state.status = "failed"; backOff(worker); worker.wakeAfter = Date.now() + WAKE_RETRY_MS; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); return; }
+    try { child = launch(worker.entry); } catch { state.status = "failed"; worker.wakeAfter = Date.now() + WAKE_RETRY_MS; warn(state, "Project launch failed. Check configuration and launcher setup, then reload."); return; }
     delete state.cliVersion;
     worker.drainReady = worker.entry.config.mode === "shared";
     worker.child = child;
@@ -259,6 +253,7 @@ export async function runService(
               if (status.success && state.status !== status.data) {
                 state.status = status.data;
                 logs.add(state.profile, status.data);
+                grant();
                 if (status.data === "online" && !worker.notice) delete state.warning;
               }
               applyRuntimes(worker, event, event.status === "connecting");
@@ -275,14 +270,19 @@ export async function runService(
             } else if (event.v === 1 && event.event === "auth" && event.runtime === "codex") {
               const result = authResultSchema.safeParse({result:event.result,at:Date.now()});
               if (result.success) state.authResult = result.data;
+            } else if (event.v === 1 && event.event === "permit") {
+              if (event.phase === "ask" && !worker.retiring) worker.asked++;
+              if (event.phase === "return") worker.given = Math.max(0, worker.given - 1);
+              grant();
             } else if (event.v === 1 && event.event === "thread" &&
                 ["claimed", "streaming", "completed", "failed", "released"].includes(event.phase)) {
               if (typeof event.threadId === "string" && event.threadId.length <= 256) {
                 if (event.phase === "released") worker.runs.delete(event.threadId);
-                else if (worker.runs.has(event.threadId) || worker.runs.size < 50) worker.runs.set(event.threadId, event.phase === "streaming");
+                else if (worker.runs.has(event.threadId) || worker.runs.size < 50) worker.runs.set(event.threadId, event.phase === "streaming" || worker.runs.get(event.threadId) === true);
                 state.activeRuns = worker.runs.size;
                 worker.idleSince = undefined;
-                if (event.phase === "streaming") { worker.served = true; worker.failures = 0; worker.contendAfter = undefined; void serialize(async () => schedule()); }
+                // A worker from before Desktop was set up asks for no run, but counts.
+                grant();
                 control.publish({ threadId: event.threadId, phase: event.phase, ...(typeof event.runId === "string" && event.runId.length <= 256 ? { runId: event.runId } : {}) }, state.profile);
               }
               logs.add(state.profile, `run ${event.phase}`);
@@ -301,37 +301,39 @@ export async function runService(
       children.delete(child);
       drained();
       worker.child = undefined;
-      worker.runs.clear(); state.activeRuns = 0;
+      worker.runs.clear(); state.activeRuns = worker.asked = worker.given = 0;
       delete state.memoryPressure;
       state.exitCode = code ?? 1;
-      state.status = stopping || worker.disabled || code === 0 ? "stopped" : code === 3 ? "blocked" : "failed";
+      // The service ended it, so it did not fail, whatever that took.
+      const left = code === 0 || Boolean(worker.ending) && code !== 3;
+      state.status = stopping || worker.disabled || left ? "stopped" : code === 3 ? "blocked" : "failed";
       if (state.status === "stopped") delete state.warning;
-      if (worker.retiring && code === 0) state.attempts = 0;
-      if (!worker.served && (code !== 0 || worker.fruitless)) backOff(worker);
-      if (worker.fruitless) worker.wakeAfter = Date.now() + WAKE_RETRY_MS;
-      if (!stopping && (code === 3 || code !== 0 && !worker.served)) onDemand?.recheck(worker.entry);
+      if (worker.retiring && left) state.attempts = 0;
+      // A session that a crash or a kill left behind blocks a new one for up to a minute.
+      if (code !== 0 && worker.ending) worker.wakeAfter = Date.now() + WAKE_RETRY_MS;
+      if (!stopping && code !== 0) onDemand?.recheck(worker.entry);
       if (code === 3) warn(state, "Session taken over by another connection. Reload the project to reconnect.", false);
       logs.add(state.profile, code === 3 ? "kicked; restart explicitly to reconnect" :
         `worker exited ${code ?? "by signal"}; ${state.status}`);
-      if (!update && !stopping && !worker.disabled && !state.pending && code === 1 && state.attempts <= 3) {
+      if (!update && !stopping && !worker.disabled && !state.pending && !left && code === 1 && state.attempts <= 3) {
         state.status = "retrying";
         const delay = retryMs * 2 ** (state.attempts - 1);
         logs.add(state.profile, `retry in ${delay}ms`);
         const timer = setTimeout(() => { timers.delete(timer); worker.timer = undefined; void serialize(async () => {
-          // An on-demand one starts again only while its work still waits, in its turn.
+          // An on-demand one starts again only while its work still waits.
           examine();
           if (onDemand?.state(worker.entry) === undefined && startable(worker)) start(worker);
           schedule();
         }); }, delay);
         worker.timer = timer;
         timers.add(timer);
-      } else if (!stopping && !worker.disabled && code !== 0) {
+      } else if (!stopping && !worker.disabled && !left) {
         logs.add(state.profile, "check project list, runtime acceptance and credentials; stop service then use connect --profile for diagnostics");
         if (!state.warning || state.warning === worker.notice) warn(state, `Connection failed after retries. Run project check ${state.profile}, or run connect --profile ${state.profile} with the service stopped for details.`, false);
-        // Its work still waits: a session that a crash left behind blocks a new one for up to a minute.
+        // Its work still waits.
         worker.wakeAfter = Date.now() + WAKE_RETRY_MS;
       }
-      // The next project's turn, or its own again.
+      grant();
       void serialize(async () => schedule());
     };
     // Without a PID it never started. Otherwise a signal failed, and the process lives until it closes.
@@ -401,6 +403,7 @@ export async function runService(
     }
     if (stopping) throw new Error("Service is stopping.");
     configurationError = false;
+    concurrency = management.concurrency?.();
     for (const [identity, worker] of workers) {
       const next = desired.find((entry) => entry.identity === identity);
       worker.removed = !next;
@@ -415,9 +418,9 @@ export async function runService(
         if (worker.state.paused) worker.state.auth = undefined;
         continue;
       }
-      // A key-only change (enroll adopting the registration) restarts the worker once it is idle.
-      const idleKeyChange = next && !worker.state.activeRuns && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
-        JSON.stringify({ ...next.config, profileKey: undefined, apiKey: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined, apiKey: undefined });
+      // A key-only change (enroll adopting the registration) restarts the worker once it is idle. One that asks for no run may be claiming a thread, so it leaves by itself.
+      const idleKeyChange = next && !isUnlimited(worker) && !worker.state.activeRuns && !worker.given && JSON.stringify(next.auth) === JSON.stringify(worker.entry.auth) && next.path === worker.entry.path &&
+        JSON.stringify({ ...next.config, profileKey: undefined, apiKey: undefined, runPermits: undefined }) === JSON.stringify({ ...worker.entry.config, profileKey: undefined, apiKey: undefined, runPermits: undefined });
       if (worker.child && !interrupted && !management.revoked?.(worker.entry) && !idleKeyChange) { worker.state.pending = true; continue; }
       await halt(worker); workers.delete(identity);
     }
@@ -500,7 +503,7 @@ export async function runService(
       if (!request.profile || !request.interrupt) throw new Error("Missing --profile or --interrupt for pause.");
       if (!worker) throw new Error("No isolated service connection with that profile key. Inspect service status.");
       await halt(worker);
-      worker.state.status = "stopped"; worker.state.paused = true; delete worker.state.sleeping; delete worker.state.queued;
+      worker.state.status = "stopped"; worker.state.paused = true; delete worker.state.sleeping;
       return { applied: true };
     }
     if (request.interrupt && !request.profile) throw new Error("Missing --profile for targeted interruption.");
@@ -513,7 +516,8 @@ export async function runService(
   /** With the runs of every project on that server, also one added by hand: only the service sees them all. */
   const enrollments = () => management?.enrollments?.().map(item => ({ ...item, activeRuns: [...workers.values()]
     .filter(({ entry }) => normalizeConvexUrl(entry.config.convexUrl) === normalizeConvexUrl(item.url)).reduce((sum, { state }) => sum + (state.activeRuns ?? 0), 0) }));
-  const status = () => ({ pid: process.pid, stopping, pendingVersion: update?.version, profiles: states(), configurationError, mode: management?.mode, enrollments: enrollments() });
+  const status = () => ({ pid: process.pid, stopping, pendingVersion: update?.version, profiles: states(), configurationError, mode: management?.mode, enrollments: enrollments(),
+    concurrency });
   const control = serviceServer(
     status,
     async request => {

@@ -3,8 +3,8 @@ import { TESTED_OPENCODE_PACKAGE } from "../../agent/runtimes/opencode/server.js
 import type { DiscoveredRepo } from "../../lib/git/index.js";
 import { LOGIN_COMMANDS, loginRuntimeLabels, loginRuntimeSchema, type LauncherCheck, type LoginRuntime, type ProjectCheck, type SharedCheck } from "./validators.js";
 
-/** Projects that start on demand run one thread at a time. Spec: docs/specs/cli-user-environments.md#one-project-at-a-time */
-export const DEFAULT_CONCURRENCY_LABEL = `default (${DEFAULT_MAX_CONCURRENT_CHATS}, or 1 when the service starts the project on demand)`;
+/** Spec: docs/specs/cli-user-environments.md#threads-at-once */
+export const DEFAULT_CONCURRENCY_LABEL = `default (${DEFAULT_MAX_CONCURRENT_CHATS}, or only the computer's limit with Convoy Desktop)`;
 
 // One wording for service warnings and project check fixes. Spec: docs/specs/cli-service.md#worker-failure-reasons
 const LABELS: Record<string, string> = loginRuntimeLabels;

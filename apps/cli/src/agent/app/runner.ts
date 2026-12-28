@@ -23,7 +23,7 @@ import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/ur
 import { AGENT_CREDENTIAL_PREFIX, type ConvoyMcpServer } from "../../lib/constants.js";
 import { getCliVersion } from "../../lib/version.js";
 import { satisfiesVersionRange } from "../sdk/versioning/provider-version.js";
-import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason } from "../../lib/connect-events.js";
+import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason, type RunPermits } from "../../lib/connect-events.js";
 
 export interface AgentRunnerOptions {
   drainSignal?: AbortSignal;
@@ -40,6 +40,8 @@ export interface AgentRunnerOptions {
   streamFile?: string;
   streamDelayMs?: number;
   maxConcurrentChats?: number;
+  /** Set by a service that limits the runs of all its projects together. */
+  permits?: RunPermits;
   partialStreaming?: boolean;
   /** OS-sandbox agents to the profile's paths (OS-1242). */
   isolated?: boolean;
@@ -216,6 +218,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   let profileId: string | null = null;
   let messageHandler: MessageHandler | null = null;
   let stopSession: () => Promise<void> = async () => {};
+  let finishWorktreeOps: () => Promise<void> = async () => {};
   let stopPromise: Promise<void> | null = null;
   // Settled during registration, once codex's version is known: the requested
   // transport, downgraded to exec when the installed codex is too old.
@@ -375,6 +378,9 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
   /** The sweep deleted a session that slept past VISIBLE_THRESHOLD_MS: register again unless the profile is gone or taken. */
   async function recoverLostSession(): Promise<void> {
+    // The next session gets an unfinished operation again and would run it a second time beside the first.
+    await finishWorktreeOps();
+    if (!running) return;
     const profiles = await client!.query(api.cli.profiles.listByProject, { projectId: projectId as Id<"projects"> });
     if (!running) return;
     if (!profiles.some((profile: { _id: string }) => profile._id === profileId)) return exitReplaced();
@@ -491,6 +497,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     // initial worktree scan so synced entries appear in the selector.
     let opList: ReturnType<typeof keepOpen> | undefined, precheckList: ReturnType<typeof keepOpen> | undefined;
     const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths, () => opList?.retry());
+    finishWorktreeOps = worktreeOps.drain;
     // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
     const canRun = () => {
       const problem = options.folderProblem?.();
@@ -597,6 +604,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       sessionId!,
       {
         maxConcurrentChats,
+        permits: options.permits,
         interactionRouter,
         canRun,
         onClaimFailed: () => pending?.retry(),

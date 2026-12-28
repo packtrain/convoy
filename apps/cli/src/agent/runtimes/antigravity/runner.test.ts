@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -9,6 +10,8 @@ import { convoyInstructions } from "../agent-instructions.js";
 import { ANTIGRAVITY_EXECUTABLE_ENV, detectAntigravity } from "./detect.js";
 import { ANTIGRAVITY_BUILD } from "../../../commands/project/formatters.js";
 import { ANTIGRAVITY_DISABLED_MESSAGE, ANTIGRAVITY_KEY_REFUSED_MESSAGE, ANTIGRAVITY_SIGN_IN_MESSAGE, createAntigravityRunner } from "./runner.js";
+
+const spawned = ChildProcess.prototype as unknown as { spawn: (options: object) => number };
 
 // Replays agy 1.5.13 ACP shapes recorded for OS-2468 (docs/specs/cli-antigravity-runtime.md).
 const FAKE_AGY = String.raw`
@@ -25,6 +28,8 @@ if (process.argv.includes("--gemini-dir")) {
   const mcp = geminiDir + "/config/mcp_config.json";
   record({ geminiDir: { path: geminiDir, top: entries(geminiDir), config: entries(geminiDir + "/config"), mcp: JSON.parse(fs.readFileSync(mcp, "utf8")), mode: fs.statSync(mcp).mode & 0o777 } });
 }
+// A command in its own session that inherited agy's pipes.
+if (process.env.FAKE_HOLDER && process.argv.includes("acp")) record({ holder: require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "inherit", detached: true }).pid, pid: process.pid });
 const send = (msg) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
 const update = (sessionId, u) => send({ method: "session/update", params: { sessionId, update: u } });
 let open = [];
@@ -578,6 +583,44 @@ describe("createAntigravityRunner (fake agy)", () => {
     expect(seen.at(-1)?.type).toBe("convoy/acp_prompt_result");
     expect(parse(seen.at(-1)!).stopReason).toBe("cancelled");
   }, 10_000);
+
+  // The closest tests stop an agent that obeys (CR OS-3392 round 2 #3).
+  it.skipIf(process.platform === "win32")("shutdown waits until the process is gone, also when it could not be signaled", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "cancel");
+    const original = spawned.spawn, children: ChildProcess[] = [];
+    vi.spyOn(spawned, "spawn").mockImplementation(function (this: ChildProcess, options) { children.push(this); return original.call(this, options); });
+    const runner = createAntigravityRunner({});
+    const execution = runner.execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" });
+    while (!((await execution.next()).value as ContentChunk).data.includes('"sessionUpdate":"tool_call"')) { /* until it works */ }
+    vi.mocked(spawned.spawn).mockRestore();
+    const child = children.at(-1)!, kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    let gone = false, stopped: Promise<void>;
+    try {
+      for (let n = 0; n < 2; n++) child.emit("error", new Error("kill EPERM"));
+      const ended = execution.return({} as never).catch(() => undefined);
+      stopped = runner.shutdown().then(() => { gone = true; });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(gone).toBe(false);
+      void ended;
+    } finally { kill.mockRestore(); process.kill(child.pid!, "SIGKILL"); }
+    await stopped;
+  }, 15_000);
+
+  // Closest is the one above, whose pipes close with it (CR OS-3392 round 3 #7).
+  it.skipIf(process.platform === "win32")("ends the turn and shuts down when agy died and a command still holds its pipes", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "cancel"); vi.stubEnv("FAKE_HOLDER", "1");
+    const runner = createAntigravityRunner({});
+    const execution = runner.execute(tmpDir, "hello", { threadId: "thread_1", cliType: "antigravity" });
+    while (!((await execution.next()).value as ContentChunk).data.includes('"sessionUpdate":"tool_call"')) { /* until it works */ }
+    const { holder, pid } = readFileSync(recordFile, "utf8").trim().split("\n").map((line) => JSON.parse(line)).find((entry) => entry.holder);
+    try {
+      process.kill(pid, "SIGKILL");
+      const died = (async () => { while (!(await execution.next()).done) { /* to its end */ } })().catch((error: Error) => error.message);
+      const late = new Promise((resolve) => setTimeout(() => resolve("still waiting"), 6000));
+      expect(await Promise.race([died, late])).toContain("agy acp exited");
+      expect(await Promise.race([runner.shutdown(), late])).toBeUndefined();
+    } finally { process.kill(holder, "SIGKILL"); }
+  }, 15_000);
 
   const textOf = (chunks: ContentChunk[]) =>
     chunks.filter((chunk) => chunk.type === "convoy/acp_text").map((chunk) => parse(chunk).text);

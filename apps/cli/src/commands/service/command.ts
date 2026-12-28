@@ -12,6 +12,9 @@ import { killWindowsTree, spawnOutsideJob } from "../../agent/sdk/runtime/proces
 import { readRegistrationConfig } from "../../lib/config/toml.js";
 import { sharedServiceSnapshot } from "./resolution.js";
 import { ServiceClient, serviceRequest, serviceEndpoint } from "./client.js";
+import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
+import { parseConcurrencyOption } from "../project/validators.js";
+import { setConcurrency } from "../project/workflow.js";
 import { ServiceLogs } from "./logs.js";
 import { LAUNCH_AGENT_LABEL, loginJobPath, registerWindowsLogin, removeLoginJob, unregisterWindowsLogin, servicePaths, SYSTEMD_UNIT, systemdRunning, lingering, writeLoginJob } from "./paths.js";
 import { launchAgentPlist, systemdUserUnit, windowsLoginJob } from "./formatters.js";
@@ -225,6 +228,7 @@ serviceCommand.command("status").option("--json", "Print structured status")
     else {
       if (response.pendingVersion) console.log(`Service ${response.pid} running ${response.version}. CLI ${response.pendingVersion} pending restart.`);
       else console.log(`Service ${response.pid}${response.stopping ? " stopping" : " running"}. Registration changes are reconciled.`);
+      if (response.concurrency) console.log(`Threads at once across all projects: ${response.concurrency}.`);
       if (response.configurationError) console.log("Invalid configuration; last valid connections retained. Repair config then run convoy service reload.");
       if (response.profiles?.length) console.table(response.profiles);
       else console.log("No registered projects.");
@@ -232,6 +236,15 @@ serviceCommand.command("status").option("--json", "Print structured status")
         if (worker.memoryPressure) console.log(`[${worker.profile}] ${memoryMessage(worker.memoryPressure)}`);
       }
     }
+  }));
+serviceCommand.command("set").description("Change this computer's settings; they apply at once and stop no running thread")
+  .requiredOption("--concurrency <n|default>", `With Convoy Desktop: max threads at once across all projects, 1-50 (default ${DEFAULT_MAX_CONCURRENT_CHATS})`, parseConcurrencyOption)
+  .action((options: { concurrency: number | "default" }) => report(async () => {
+    if (targetEnvironment()) throw new Error("This setting is for a computer with Convoy Desktop. In a managed environment use convoy project set.");
+    const { applied, desktop } = await setConcurrency(options.concurrency === "default" ? null : options.concurrency);
+    console.log(`Threads at once across all projects: ${options.concurrency === "default" ? DEFAULT_MAX_CONCURRENT_CHATS : options.concurrency}.`);
+    if (!applied) console.log("The service does not use it yet. Inspect convoy service status, and restart a service older than this CLI.");
+    else if (!desktop) console.log("This applies once Convoy Desktop has a project on this computer.");
   }));
 serviceCommand.command("pause <profile>").description("Release one project for private runtime setup")
   .option("--interrupt", "Allow stopping the selected connection and active work")

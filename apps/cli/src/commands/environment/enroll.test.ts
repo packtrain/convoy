@@ -320,9 +320,13 @@ it("passes a folder repair or a disconnect on with what the user confirmed, and 
   const profileKey = `desktop-${"a".repeat(32)}`;
   const locate = vi.spyOn(workflow, "locateProject").mockResolvedValue({ folder: "/x", same: false, identity: "7:7", saved: false });
   const recreate = vi.spyOn(workflow, "recreateProject").mockResolvedValue({ folder: "/x" });
-  const [list, disconnect, reconnect] = [vi.spyOn(workflow, "listDesktopProjects").mockResolvedValue([]), vi.spyOn(workflow, "disconnectProject").mockResolvedValue(), vi.spyOn(workflow, "reconnectProject").mockResolvedValue()];
+  const [list, disconnect, reconnect] = [vi.spyOn(workflow, "listDesktopProjects"), vi.spyOn(workflow, "disconnectProject").mockResolvedValue(), vi.spyOn(workflow, "reconnectProject").mockResolvedValue()];
   try {
-    expect(await desktopRequest({ op: "projects" }, home)).toEqual({ projects: [] });
+    expect(await desktopRequest({ op: "projects" }, home)).toEqual({ projects: [], concurrency: 10, applied: true });
+    // The computer's own number (OS-3392).
+    expect(await desktopRequest({ op: "concurrency", value: 3 }, home)).toEqual({ applied: true });
+    expect(await desktopRequest({ op: "projects" }, home)).toEqual({ projects: [], concurrency: 3, applied: true });
+    for (const value of [0, 51, 2.5]) await expect(desktopRequest({ op: "concurrency", value }, home)).rejects.toThrow(/Invalid/);
     expect(await desktopRequest({ op: "locate", profileKey, folder: "/x" }, home)).toEqual({ folder: "/x", same: false, identity: "7:7", saved: false });
     await desktopRequest({ op: "locate", profileKey, folder: "/x", confirmed: "7:7" }, home);
     expect(locate.mock.calls).toEqual([[profileKey, "/x", undefined, home], [profileKey, "/x", "7:7", home]]);

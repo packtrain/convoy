@@ -54,6 +54,7 @@ import {
   emitConnectEvent,
   enableConnectEvents,
   exitAfterFlush,
+  type RunPermits,
 } from "../../lib/connect-events.js";
 
 interface ConnectOptions {
@@ -87,6 +88,7 @@ interface RunConnectConfig {
   streamFile?: string;
   streamDelayMs?: number;
   concurrency?: number;
+  permits?: RunPermits;
   partialStreaming?: boolean;
   isolated?: boolean;
   codexAuth?: CodexAuth;
@@ -566,7 +568,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
       force: config.force,
       streamFile: config.streamFile,
       streamDelayMs: config.streamDelayMs,
-      maxConcurrentChats: concurrency,
+      maxConcurrentChats: concurrency, permits: config.permits,
       partialStreaming,
       isolated: config.isolated,
       codexAppServer,
@@ -588,7 +590,7 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     connectSpinner.succeed(`Connected to ${chalk.cyan(config.convexUrl)}`);
     console.log(
       chalk.dim(
-        `Runtime config: concurrency=${concurrency}, mode=${config.streamFile ? "stream" : "runtime"}, streaming=${partialStreaming ? "on" : "off"}, isolated=${config.isolated ? "on" : "off"}, codex=${codexAppServer ? "app-server" : "exec"}`
+        `Runtime config: concurrency=${config.permits ? "set by the service" : concurrency}, mode=${config.streamFile ? "stream" : "runtime"}, streaming=${partialStreaming ? "on" : "off"}, isolated=${config.isolated ? "on" : "off"}, codex=${codexAppServer ? "app-server" : "exec"}`
       )
     );
     await logUpdateNotice(newerVersion);

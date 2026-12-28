@@ -449,6 +449,28 @@ setInterval(() => {}, 1000); // keep the process alive
     expect(error).toBeInstanceOf(RunnerExecutionError);
     expect((error as RunnerExecutionError).message).toContain("aborted");
   }, process.platform === "win32" ? 60_000 : 15_000);
+
+  // Closest is the one above, which never asks when the process is gone (CR OS-3392 round 1 #5).
+  it.skipIf(process.platform === "win32")("shutdown waits until the process is gone, also when a kill failed", async () => {
+    writeFakeCursorAgent(`
+console.log(JSON.stringify({ type: "assistant", session_id: String(process.pid), message: { role: "assistant", content: [] } }));
+setInterval(() => {}, 1000);
+`);
+    const runner = createCursorRunner();
+    const run = runner.execute(tmpDir, "hi", { threadId: "thread_test", cliType: "cursor" });
+    let step = await run.next();
+    while ((step.value as ContentChunk).type === "convoy.commands") step = await run.next();
+    const pid = Number(JSON.parse((step.value as ContentChunk).data).session_id);
+    const kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    let gone = false, stopped: Promise<void>;
+    try {
+      await run.return({} as never);
+      stopped = runner.shutdown().then(() => { gone = true; });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(gone).toBe(false);
+    } finally { kill.mockRestore(); process.kill(pid, "SIGKILL"); }
+    await stopped;
+  }, 15_000);
 });
 
 describe("buildCursorSubprocessEnv", () => {

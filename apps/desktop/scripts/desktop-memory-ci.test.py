@@ -102,6 +102,8 @@ class MonitorTest(unittest.TestCase):
                 events += [f"{start}000,phase,{cycle},,,alternate", f"{start}500,sent,{cycle},P00,r{cycle},", f"{start}500,wake,{cycle},P00,r{cycle},{cycle * 1000}", f"{start + 100}000,phase,{cycle},,,settled", f"{start + 101}000,subscriptions,{cycle},,,1"]
                 if cycle == 1:
                     events.insert(1, "900000,phase,0,,,baseline")
+                    # Two projects' workers start at once.
+                    events += ["1001000,worker-start,,a,,", "1002000,worker-start,,b,,", "1003000,worker-online,,a,,", "1006000,worker-online,,b,,", "1007000,worker-online,,b,,"]
                     samples.append("0,905,x,50,1,cli-service,81920,1,40960,1,,0")
                 samples.append(f"{cycle}1,{start + 5},x,51,50,cli-worker,204800,1,102400,50,,0")
                 samples += [f"{cycle}2,{start + 110},x,50,1,cli-service,81920,1,{51200 + cycle * growth * 1024},1,,0"]
@@ -116,6 +118,7 @@ class MonitorTest(unittest.TestCase):
             self.assertEqual(problems, [])
             self.assertIn("| Settled footprint, cycle 1 / 2 (MiB) | 51.0 / 52.0 |", text)
             self.assertIn("| Sent to run start, alternate, median / max (s) | 1.5 / 2.0 |", text)
+            self.assertIn("| Worker start to online, median / max (s) | 3.0 / 4.0 |", text)
             self.assertIn("| Baseline footprint / RSS, before the first run (MiB) | 40.0 / 80.0 |", text)
             write(Path(folder), True, 40)
             text, problems = monitor.managed_summary([1])
@@ -156,7 +159,7 @@ class MonitorTest(unittest.TestCase):
             with (Path(folder) / "managed-1-events.csv").open("a") as events:
                 events.write("899000,desktop,0,,,42\n")
             self.assertIn("| Against the 100 MB target | not measured |", monitor.managed_summary([1])[0])
-            for problem in ("1 projects: did not finish", "1 projects: 2 workers at once", "50 projects: not measured"):
+            for problem in ("1 projects: did not finish", "50 projects: not measured"):
                 self.assertIn(problem, " ".join(problems))
 
     # Closest is the summary above, of runs that got as far as measuring.

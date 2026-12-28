@@ -188,7 +188,8 @@ exit code are authoritative.
 The [project service](cli-service.md) launches one isolated JSON worker per
 registered project identity through the phase 1a launcher. Each worker has its
 own event emitter, provider environment and signal handlers. The service consumes
-structured status and thread events, discards raw diagnostics and preserves exit
+structured status and thread events, answers a worker that
+[asks for a run](cli-user-environments.md#threads-at-once) (`permit` events), discards raw diagnostics and preserves exit
 codes 0/1/3. Only exit 1 receives bounded retries. Isolated workers retain the
 existing explicit-force policy; they never automatically take over a conflicting
 backend session. Legacy desktop and ordinary connect JSON behavior is unchanged.

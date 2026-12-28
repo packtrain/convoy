@@ -22,6 +22,7 @@ import {
 } from "../acp/client.js";
 import { JsonRpcError } from "../json-rpc.js";
 import { applyModelSelection } from "../acp/models.js";
+import { STDIO_DRAIN_MS } from "../acp/terminal.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
 import type { ConvoyMcpServer } from "../../../lib/constants.js";
 import {
@@ -165,8 +166,9 @@ export function createAntigravityRunner(factoryOptions: {
       });
       activeChild = child;
       exited = new Promise((resolve) => {
-        child.once("close", () => resolve());
-        child.once("error", () => resolve());
+        child.once("exit", () => resolve());
+        // With a PID this is a failed signal, and the process lives on.
+        child.on("error", () => { if (child.pid === undefined) resolve(); });
       });
       // After exit: agy may outlive the run by the abort grace period.
       if (geminiDir) void exited.then(() => rm(geminiDir, { recursive: true, force: true })).catch(() => {});
@@ -281,11 +283,13 @@ export function createAntigravityRunner(factoryOptions: {
         "Antigravity"
       );
 
-      child.once("error", (error) => {
+      child.on("error", (error) => {
         failure = error.message;
         acp.close(error.message);
         finish();
       });
+      // `close` waits for every holder of the pipes; a command in its own session can hold them forever.
+      child.once("exit", () => setTimeout(() => { for (const pipe of child.stdio) pipe?.destroy(); }, STDIO_DRAIN_MS).unref());
       child.once("close", (code, signal) => {
         acp.close("agy exited");
         failure ??= `agy acp exited before the turn completed (${code !== null ? `exit code ${code}` : `signal ${signal ?? "unknown"}`}).${

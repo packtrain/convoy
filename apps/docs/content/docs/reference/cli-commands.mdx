@@ -245,6 +245,7 @@ See [Isolated projects](/docs/cli/isolated-projects) for worker-key scope and re
 | --- | --- |
 | `service start` | Run in the configured Linux environment; `-b` / `--background` detaches. With `--env`, starts the managed service in the background |
 | `service status` | Show service and project state; accepts `--json` |
+| `service set --concurrency <n>` | With Convoy Desktop: set how many threads run at once on this computer, across all projects (`1` to `50`, or `default` for 10) |
 | `service stop` | Stop service workers; with `--env`, leave the container running |
 | `service pause <profile>` | Release one project for its private shell; `--interrupt` permits stopping its connection/work |
 | `service reload` | Reconcile registrations; use `--profile <key> --interrupt` to apply a live project's pending change |

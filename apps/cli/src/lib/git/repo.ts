@@ -90,12 +90,8 @@ export async function getOriginHeadBranch(dir: string): Promise<string | null> {
  */
 export async function getCurrentBranch(dir: string): Promise<string | null> {
   try {
-    const result = await runGit(dir, ["rev-parse", "--abbrev-ref", "HEAD"], { allowNonZeroExit: true });
-    if (result.exitCode !== 0) {
-      return null;
-    }
-    const name = result.stdout.trim();
-    return name.length > 0 && name !== "HEAD" ? name : null;
+    const result = await runGit(dir, ["branch", "--show-current"], { allowNonZeroExit: true });
+    return result.exitCode === 0 && result.stdout.trim() || null;
   } catch {
     return null;
   }

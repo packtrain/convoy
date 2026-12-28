@@ -69,7 +69,7 @@ export const workerStateSchema = z.object({
   pending: z.boolean().optional(), paused: z.boolean().optional(),
   /** With `stopped`: an on-demand project whose worker starts when work arrives. */
   sleeping: z.boolean().optional(),
-  /** With `sleeping`: its work waits for another project's turn to end. */
+  /** Its threads wait until a run is free, and it has none. */
   queued: z.boolean().optional(),
   /** With `stopped`: the project may not start until its folder is repaired, or its owner may run threads in it again. */
   problem: z.enum(["folder", "access"]).optional(),
@@ -120,6 +120,8 @@ export const responseSchema = z.object({
   capabilities: z.array(z.string()).optional(), version: z.string().max(80).optional(),
   registered: z.boolean().optional(), applied: z.boolean().optional(),
   configurationError: z.boolean().optional(),
+  /** With Convoy Desktop: how many threads run at once across all projects. */
+  concurrency: z.number().int().positive().optional(),
   pendingVersion: z.string().max(80).optional(),
   pid: z.number().int().positive().optional(), stopping: z.boolean().optional(),
   mode: environmentModeSchema.optional(),
@@ -154,6 +156,8 @@ export interface ServiceManagement {
   remove?(profile: string, identity: string): void;
   /** Writes `profiles.<key>.concurrency`; null clears it. `identity` refuses another registration under that key. */
   configure?(profile: string, concurrency: number | null, identity?: string): void | Promise<void>;
+  /** How many threads all projects of a Convoy Desktop computer run at once, as the last snapshot read it; undefined for the default. */
+  concurrency?(): number | undefined;
   /** Reported by status and subscribe. */
   enrollments?(): EnrollmentStatus[];
   /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */

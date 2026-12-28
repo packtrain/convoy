@@ -61,14 +61,15 @@ a monotonic cursor, and two bounded files. Unknown worker fields are discarded.
 Status reports connecting, online, retrying, blocked, failed and stopped states,
 and `sleeping: true` beside stopped for an
 [on-demand project](cli-user-environments.md#on-demand-projects), with
-`queued: true` while [another project has the slot](cli-user-environments.md#one-project-at-a-time).
+`queued: true` while its threads [wait for a run](cli-user-environments.md#threads-at-once)
+and it has none. On a computer with Convoy Desktop, `concurrency` is the threads at once.
 Each enrollment has `activeRuns`, the runs of all its projects.
 Readiness acknowledges the owner and control socket, not backend connectivity;
 inspect profile status for connection failures.
 
 Workers retain exit semantics: 0 stops, 3 means kicked and stops, 1 retries three
 times with 1/2/4 second backoff, then remains failed. An on-demand project with
-work waiting starts again a minute after it failed, and only in its turn. Other exits fail without
+work waiting starts again a minute after it failed. Other exits fail without
 retry. Attempts reset on explicit targeted reload, relevant configuration changes or service restart. Explicit stop and foreground
 Ctrl+C close all launcher pipes, allowing their existing 30-second drain/kill.
 Supervisor death also closes those pipes; the launcher retains parent-death cleanup

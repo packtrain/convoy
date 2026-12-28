@@ -141,6 +141,8 @@ export interface CursorRunnerOptions {
 export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRuntimeRunner {
   const cursorAuth = runnerOptions?.cursorAuth;
   let activeChild: ChildProcess | null = null;
+  /** Resolves when the last run's process is gone. */
+  let exited: Promise<unknown> | undefined;
   let aborted = false;
   let forceKillTimer: NodeJS.Timeout | null = null;
   // The processor may abandon the generator mid-yield after an unrelated
@@ -205,6 +207,11 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
         detached: !isWindows,
       });
       activeChild = child;
+      exited = new Promise<void>((resolve) => {
+        child.once("exit", () => resolve());
+        // With a PID this is a failed signal, and the process lives on.
+        child.on("error", () => { if (child.pid === undefined) resolve(); });
+      });
       const spawned = new Promise<boolean>((resolve) => {
         child.once("spawn", () => resolve(true));
         child.once("error", () => resolve(false));
@@ -403,6 +410,7 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
 
     async shutdown(): Promise<void> {
       abort();
+      await exited;
     },
   };
 }

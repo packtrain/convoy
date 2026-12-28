@@ -190,6 +190,46 @@ describe("createOpencodeServerManager", () => {
     expect(process.listenerCount("exit")).toBe(listeners);
   });
 
+  // Closest is the one above, whose server ends in time (CR OS-3392 round 1 #17).
+  it("kills a server that is still ending when the CLI exits", async () => {
+    const { manager, children } = createManager();
+    const listeners = process.listeners("exit"), starting = manager.getServer();
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await starting;
+    const signals: (NodeJS.Signals | undefined)[] = [];
+    children[0].kill = (signal) => { signals.push(signal); return true; };
+    const stopping = manager.shutdown();
+    await vi.waitFor(() => expect(signals).toEqual(["SIGTERM"]));
+    for (const hook of process.listeners("exit").filter((item) => !listeners.includes(item))) (hook as () => void)();
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    children[0].exitAs(null, "SIGKILL");
+    await stopping;
+    expect(process.listeners("exit")).toEqual(listeners);
+  });
+
+  // Closest is the one above; here the server outlives every wait (CR OS-3392 round 2 #8).
+  it("keeps the exit kill for a server that no signal ended, until it is gone", async () => {
+    const { manager, children } = createManager();
+    const listeners = process.listeners("exit"), starting = manager.getServer();
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await starting;
+    const signals: (NodeJS.Signals | undefined)[] = [];
+    children[0].kill = (signal) => { signals.push(signal); return true; };
+    vi.useFakeTimers();
+    try {
+      const stopping = manager.shutdown();
+      await vi.advanceTimersByTimeAsync(20_000);
+      await stopping;
+    } finally { vi.useRealTimers(); }
+    signals.length = 0;
+    for (const hook of process.listeners("exit").filter((item) => !listeners.includes(item))) (hook as () => void)();
+    expect(signals).toEqual(["SIGKILL"]);
+    children[0].exitAs(null, "SIGKILL");
+    expect(process.listeners("exit")).toEqual(listeners);
+  });
+
   // Closest is the one above, where shutdown ends the start; here the start fails by itself (CR OS-3359 round 4 #8).
   it("waits for the process of a failed start to end, but not forever", async () => {
     for (const ready of [true, false]) {

@@ -24,6 +24,8 @@ const events = join(results, `${label}-events.csv`);
 const run = promisify(execFile);
 /** A run that takes longer than this was missed. */
 const RUN_LIMIT_MS = 180_000;
+/** Threads at once on a computer that nobody changed the number of. */
+const DEFAULT_LIMIT = 10;
 const EMAIL = "memory@example.com", PASSWORD = randomBytes(24).toString("base64url");
 
 writeFileSync(events, "epoch_ms,event,cycle,project,run,value\n");
@@ -275,6 +277,9 @@ async function outcome({ threadId, marker, starts }) {
   return starts === 1 && requests === 1 ? "canceled" : starts === 0 && requests === 0 ? "never-started" : `wrong (${seen})`;
 }
 
+const limit = (value) => convoy(["service", "set", "--concurrency", String(value)]);
+const notStarted = (item) => assert(!item.starts && !model.requests.has(item.marker), `${item.marker} started too early`);
+
 /** Every step repeats with 1 and with 50 projects; with one project the same project gets the same messages. */
 async function work(projects) {
   const at = (index) => projects[(index + (cycle - 1) * switches) % projects.length];
@@ -285,6 +290,24 @@ async function work(projects) {
   const burst = [];
   for (let index = 0; index < 6; index++) burst.push(await send(at(index)));
   await Promise.all(burst.map(settled));
+
+  phase("limit");
+  await limit(2);
+  const both = [await send(at(0), { hold: true }), await send(at(1), { hold: true })];
+  await Promise.all(both.map(started));
+  const third = await send(at(2), { hold: true });
+  await wait(5000);
+  notStarted(third);
+  await limit("default");
+  await started(third);
+  // Lower than what runs: nothing stops, and the next waits for all but one of them.
+  await limit(1);
+  const fourth = await send(at(3));
+  for (const item of [third, both[0]]) { model.release(item.marker); await settled(item); }
+  await wait(5000);
+  notStarted(fourth);
+  model.release(both[1].marker);
+  await Promise.all([both[1], fourth].map(settled));
 
   phase("cancel");
   const running = await send(at(0), { hold: true });
@@ -305,13 +328,14 @@ async function work(projects) {
   model.release(holding.marker);
   await settled(holding);
   await wait(10_000);
-  assert(!waiting.starts && !model.requests.has(waiting.marker), "A disconnected project started a run");
+  notStarted(waiting);
   // Not its wait while disconnected: the time from the reconnect, in a row of its own.
   phase("reconnect");
   waiting.sentAt = Date.now();
   record("sent", { project: waiting.project, run: waiting.marker });
   await convoy(["project", "reconnect", last.key]);
   await settled(waiting);
+  await limit("default");
 
   phase("connection-loss");
   proxy.cut();
@@ -359,7 +383,7 @@ function serviceLog() {
     if (existsSync(file)) for (const line of readFileSync(file, "utf8").split("\n").filter(Boolean)) entries.push(JSON.parse(line));
   }
   const log = readServiceLog(entries);
-  for (const [ts, name] of log.events) appendFileSync(events, `${ts},${name},,,,\n`);
+  for (const [ts, name, profile] of log.events) appendFileSync(events, `${ts},${name},,${profile},,\n`);
   return log;
 }
 
@@ -371,8 +395,7 @@ async function verify(projects) {
     if (item.startedAt) record("wake", { project: item.project, run: item.marker, value: item.startedAt - item.sentAt });
   }
   const log = serviceLog();
-  if (log.overlaps || model.maxActive > 1) problems.push(`runs at once: ${log.overlaps} in the service's log, ${model.maxActive} model requests`);
-  if (log.most > 1) problems.push(`${log.most} workers at once`);
+  if (log.mostRuns > DEFAULT_LIMIT || model.maxActive > DEFAULT_LIMIT) problems.push(`${log.mostRuns} runs at once in the service's log, ${model.maxActive} model requests`);
   // The web app can miss a start that ended at once; the service's log can't, and says which project ran it.
   for (const { alias, key } of projects) {
     const seen = runs.filter(item => item.project === alias && item.startedAt).length;
@@ -380,7 +403,7 @@ async function verify(projects) {
   }
   const count = (name) => runs.filter(item => item.outcome === name).length;
   const summary = { projects: projectCount, cycles, idleTimeout, sent: runs.length, answered: count("answered"), canceled: count("canceled"), neverStarted: count("never-started"), workerStarts: log.starts, workerFailures: log.failures,
-    mostWorkers: log.most, overlappingRuns: log.overlaps, problems };
+    mostWorkers: log.most, mostRuns: log.mostRuns, problems };
   writeFileSync(join(results, `${label}-runs.json`), JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify(summary));
   assert.equal(problems.length, 0, problems.join("; "));

@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, readFile, utimes } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +70,52 @@ describe("checkpoint capture (real git)", () => {
     await writeFile(join(moved, "file.txt"), "after");
     await revertToCheckpoint(moved, "refs/convoy/checkpoints/thread1/move/pre", "file.txt");
     expect(await readFile(join(moved, "file.txt"), "utf8")).toBe("before");
+    // Not in the checkpoint, so they would be deleted (CR OS-3392 round 1 #19).
+    await writeFile(join(repo, "outside.txt"), "");
+    for (const path of ["../outside.txt", ".git"]) await expect(revertToCheckpoint(moved, "refs/convoy/checkpoints/thread1/move/pre", path)).rejects.toThrow(/Refusing to revert/);
+    expect(await readFile(join(repo, "outside.txt"), "utf8")).toBe("");
+  });
+
+  // Closest is the one above, whose path is what it was. A `:` starts Git's own pattern syntax; Windows has no such name.
+  it.skipIf(process.platform === "win32")("reverts exactly the named file, never through a replaced parent folder (CR OS-3392 round 2 #6)", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/exact/pre", read = (name: string) => readFile(join(repo, name), "utf8");
+    await mkdir(join(repo, "dir"));
+    for (const name of ["dir/a.txt", ":!b.txt", "b.txt", "c.txt", "turned"]) await writeFile(join(repo, name), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "exact");
+    for (const name of [":!b.txt", "c.txt"]) await writeFile(join(repo, name), "after");
+    await runGit(repo, ["add", "c.txt"]);
+    await revertToCheckpoint(repo, ref, ":!b.txt");
+    expect([await read(":!b.txt"), await read("c.txt"), (await runGit(repo, ["diff", "--cached", "--name-only"])).stdout.trim()]).toEqual(["before", "after", "c.txt"]);
+
+    await rename(join(repo, "dir"), join(repo, "elsewhere"));
+    await writeFile(join(repo, "elsewhere", "new.txt"), "keep");
+    await symlink(join(repo, "elsewhere"), join(repo, "dir"));
+    for (const name of ["dir/a.txt", "dir/new.txt"]) await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("through a link");
+    expect(await read("elsewhere/new.txt")).toBe("keep");
+    await rm(join(repo, "turned")); await mkdir(join(repo, "turned")); await writeFile(join(repo, "turned", "x"), "keep");
+    await expect(revertToCheckpoint(repo, ref, "turned")).rejects.toThrow("it is a folder now");
+    expect(await read("turned/x")).toBe("keep");
+    // Now only the index has it, or a file that was the folder (CR OS-3392 round 3 #1).
+    await rm(join(repo, "dir")); await writeFile(join(repo, "dir"), "keep");
+    await runGit(repo, ["add", "turned", "dir"]);
+    await rm(join(repo, "turned"), { recursive: true }); await rm(join(repo, "dir"));
+    const staged = async () => (await runGit(repo, ["ls-files", "--stage"])).stdout, before = await staged();
+    for (const name of ["turned", "dir/a.txt", "dir/new.txt"]) await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("staged in its place");
+    expect(await staged()).toBe(before);
+  });
+
+  // Closest is the one above, whose checkpoint Git can read (CR OS-3392 round 3 #2).
+  it("deletes no file when Git can't read the checkpoint, or the path was a folder in it", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/broken/pre";
+    await mkdir(join(repo, "sub")); await writeFile(join(repo, "sub/a.txt"), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "broken");
+    await rm(join(repo, "sub"), { recursive: true }); await writeFile(join(repo, "sub"), "keep");
+    await expect(revertToCheckpoint(repo, ref, "sub")).rejects.toThrow("it was a folder then");
+    const tree = (await runGit(repo, ["rev-parse", `${ref}^{tree}`])).stdout.trim();
+    await writeFile(join(repo, "new.txt"), "keep");
+    await rm(join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2)), { force: true });
+    await expect(revertToCheckpoint(repo, ref, "new.txt")).rejects.toThrow();
+    expect([await readFile(join(repo, "sub"), "utf8"), await readFile(join(repo, "new.txt"), "utf8")]).toEqual(["keep", "keep"]);
   });
 
   it("restores a legacy checkpoint only with verified checkout provenance", async () => {

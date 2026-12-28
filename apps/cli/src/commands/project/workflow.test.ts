@@ -45,7 +45,7 @@ import { ServiceUnavailableError } from "../service/errors.js";
 import { acquireLock, leasePath } from "../service/paths.js";
 import { projectIdentity } from "./validators.js";
 import { chooseEnvironmentMode } from "../environment/resolution.js";
-import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setProjectConcurrency, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, folderWatch, saveFolderIdentities } from "./workflow.js";
+import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setConcurrency, setProjectConcurrency, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, folderWatch, saveFolderIdentities } from "./workflow.js";
 import { desktopProfileKey, folderIdentity, updateEnrollment } from "../environment/paths.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
@@ -168,6 +168,24 @@ describe("local project workflow", () => {
     // The registration the user confirmed, not whichever has its key by now (OS-2981).
     expect(() => configureProject("a", 3, "another")).toThrow("Project registration changed.");
     expect(mocks.state.config.profiles.a).not.toHaveProperty("concurrency");
+  });
+  // Closest is the one above, whose number belongs to one project.
+  it.skipIf(ON_WINDOWS)("saves and clears the computer's threads at once, next to its other settings (OS-3392)", async () => {
+    mocks.state.config.settings = { default_profile: "a" };
+    expect(await setConcurrency(3)).toEqual({ applied: true, desktop: false });
+    expect(mocks.state.config.settings).toEqual({ default_profile: "a", concurrency: 3 });
+    mocks.state.config.profiles[`desktop-${"a".repeat(32)}`] = { name: "A", url: options.url, api_key: "k", project_id: "p", paths: ["/a"] };
+    expect(await setConcurrency(null)).toEqual({ applied: true, desktop: true });
+    // It keeps its number then (CR round 1 #16). The first request is without a service.
+    mocks.service.mockRejectedValueOnce(new Error("Invalid configuration"));
+    mocks.service.mockResolvedValueOnce({ profiles: [], concurrency: 3 });
+    expect(await setConcurrency(null)).toEqual({ applied: false, desktop: true });
+    // An older service takes the request and knows no number (CR OS-3392 round 3 #6).
+    mocks.service.mockResolvedValueOnce({ applied: true }).mockResolvedValueOnce({ profiles: [] });
+    expect(await setConcurrency(null)).toEqual({ applied: false, desktop: true });
+    mocks.service.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ profiles: [], concurrency: 10 });
+    expect(await setConcurrency(null)).toEqual({ applied: true, desktop: true });
+    expect(mocks.state.config.settings).toEqual({ default_profile: "a" });
   });
   it("reports a running project's saved concurrency as pending until reload (OS-2612)", async () => {
     mocks.service.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ applied: true });
@@ -826,10 +844,10 @@ describe("shared project workflow", () => {
       await disconnectProject(key, root);
       expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "project-a", profileKey: key });
       expect([saved().disconnected, saved().paths, readdirSync(sales)]).toEqual([true, [sales], ["plan.txt"]]);
-      expect(await listDesktopProjects(root)).toEqual([
-        expect.objectContaining({ profileKey: key, folder: sales, status: "disconnected" }), expect.objectContaining({ profileKey: other, status: "stopped" })]);
-      mocks.service.mockResolvedValueOnce({ profiles: [{ profile: other, status: "stopped", paused: true }] });
-      expect((await listDesktopProjects(root))[1]).toMatchObject({ profileKey: other, status: "paused" });
+      expect(await listDesktopProjects(root)).toEqual({ concurrency: 10, applied: true, projects: [
+        expect.objectContaining({ profileKey: key, folder: sales, status: "disconnected" }), expect.objectContaining({ profileKey: other, status: "stopped" })] });
+      mocks.service.mockResolvedValueOnce({ profiles: [{ profile: other, status: "stopped", paused: true }], concurrency: 4 });
+      expect(await listDesktopProjects(root)).toMatchObject({ concurrency: 10, applied: false, projects: [{}, { profileKey: other, status: "paused" }] });
 
       mocks.mutation.mockResolvedValueOnce("no_access");
       await expect(reconnectProject(key, root)).rejects.toThrow(/permission/);

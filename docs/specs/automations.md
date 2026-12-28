@@ -905,8 +905,7 @@ and `CONVOY_COMMIT_SHA` for PRs, `CONVOY_ISSUE_NUMBER` for issues and
 At claim and completion check the saved rule revision, permissions, source,
 conditions and checkout again. A pause (even if resumed), edit, deletion,
 changed PR head or branch, or lost access prevents launch. A capable CLI
-has 15 minutes to pick up an offline check, and up to a day while an online
-Desktop computer [runs other projects first](cli-user-environments.md#one-project-at-a-time). A lost claim is not retried.
+has 15 minutes to pick up an offline check. A lost claim is not retried.
 Exit 0 runs the Actions once, with the original event and rounds. Check the
 hourly limit again in the transaction that starts the thread. A new task or
 thread spends one run, even when the thread fails after creating a task.

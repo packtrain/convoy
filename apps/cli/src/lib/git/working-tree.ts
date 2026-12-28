@@ -1,29 +1,23 @@
-import { lstat, readFile, readdir, realpath, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, posix, relative, resolve, sep } from "node:path";
+import { readFile, realpath, rm, stat } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { runGit } from "./exec.js";
 import {
   CAPTURE_TIMEOUT_MS,
   DIFF_ARGS,
   MAX_FILE_OP_BLOB_BYTES,
   capFileOpText,
+  escapes,
+  insidePath,
+  literalGit,
+  requireInPlace,
+  requireOwnCheckout,
+  revertPath,
+  treeEntry,
   withWorkingTreeIndex,
   type FileAtRef,
   type FileDiff,
 } from "./checkpoint.js";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "../storage-upload.js";
-
-function escapes(rel: string): boolean {
-  return !rel || rel.startsWith("..") || isAbsolute(rel);
-}
-
-/** `filePath` relative to `cwd`, or throw when it escapes the checkout lexically. */
-function insidePath(cwd: string, filePath: string, verb: string): string {
-  const rel = relative(resolve(cwd), resolve(cwd, filePath));
-  if (escapes(rel)) {
-    throw new Error(`Refusing to ${verb} a path outside the checkout: ${filePath}`);
-  }
-  return rel;
-}
 
 /**
  * Resolved, existing regular file for a read; also refuses symlinks whose
@@ -91,53 +85,28 @@ export async function diffWorkingTree(cwd: string, base?: string): Promise<FileD
   return { patch: capped.text, truncated: capped.truncated || patch.truncated === true };
 }
 
-// A file name is no pattern: `:README.md` would otherwise name README.md.
-const literalGit = (cwd: string, ...args: string[]) => runGit(cwd, ["--literal-pathspecs", ...args], { timeoutMs: CAPTURE_TIMEOUT_MS });
-
 interface Revert { filePath: string; rel: string; inHead: boolean; submodule: boolean }
 
 /** Reads only: whether HEAD has each file, once it is sure that Git can say so. */
 async function planReverts(cwd: string, filePaths: readonly string[]): Promise<Revert[]> {
-  const files = filePaths.map((filePath) => ({ filePath, rel: insidePath(cwd, filePath, "revert").split(sep).join("/") }));
-  const own = files.find(({ rel }) => /(^|\/)\.git(\/|$)/i.test(rel));
-  if (own) throw new Error(`Refusing to revert Git's own file: ${own.filePath}`);
-  // Throws outside a repository, where every file would look new and be deleted. So would they inside a larger one.
-  if ((await literalGit(cwd, "rev-parse", "--show-prefix")).stdout.trim()) {
-    throw new Error("Refusing to revert: this folder is part of a larger repository, not a checkout of its own");
-  }
+  const files = filePaths.map((filePath) => ({ filePath, rel: revertPath(cwd, filePath) }));
+  // Throws outside a repository too, where every file would look new and be deleted.
+  await requireOwnCheckout(cwd);
   const head = await runGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"], { allowNonZeroExit: true });
   // Without a HEAD this must be a branch before its first commit; for a broken one Git throws here.
   if (head.exitCode !== 0) await literalGit(cwd, "symbolic-ref", "--quiet", "HEAD");
   const reverts: Revert[] = [];
   for (const file of files) {
-    const type = head.exitCode === 0 ? /^\d+ (\w+)/.exec((await literalGit(cwd, "ls-tree", "HEAD", "--", file.rel)).stdout)?.[1] : undefined;
+    const type = head.exitCode === 0 ? await treeEntry(cwd, "HEAD", file.rel) : undefined;
     reverts.push({ ...file, inHead: type === "blob" || type === "commit", submodule: type === "commit" });
   }
   return reverts;
 }
 
-/** Whether `path` is a real folder with anything but empty folders in it. */
-async function holdsFiles(path: string): Promise<boolean> {
-  if (!(await lstat(path).catch(() => null))?.isDirectory()) return false;
-  return (await readdir(path, { recursive: true, withFileTypes: true })).some((entry) => !entry.isDirectory());
-}
-
 /** Git would clear whatever is in the file's place, so anything there that isn't this file stops it first. */
 async function applyRevert(cwd: string, { filePath, rel, inHead, submodule }: Revert): Promise<void> {
-  const refuse = (why: string) => new Error(`Refusing to revert ${filePath}: ${why}`);
-  const parents: string[] = [];
-  for (let parent = posix.dirname(rel); parent !== "."; parent = posix.dirname(parent)) parents.unshift(parent);
-  for (const parent of parents) {
-    const entry = await lstat(join(cwd, parent)).catch(() => null);
-    if (entry?.isSymbolicLink()) throw refuse(`its path goes through a link, ${parent}`);
-    if (entry && !entry.isDirectory()) throw refuse(`${parent} is no folder any more`);
-  }
-  // A submodule is a folder that HEAD has as one entry; Git resets only that.
-  if (!submodule && await holdsFiles(join(cwd, rel))) throw refuse("it is a folder now");
+  await requireInPlace(cwd, { filePath, rel, submodule, index: inHead });
   if (inHead) {
-    const added = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=A", "-z", "HEAD", "--", rel, ...parents)).stdout.split("\0");
-    const conflict = added.find((name) => name.startsWith(`${rel}/`) || parents.includes(name));
-    if (conflict) throw refuse(`${conflict} is staged in its place`);
     // With `submodule.recurse`, Git would also reset a submodule's own files.
     await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", "HEAD", "--worktree", "--staged", "--", rel);
     return;
