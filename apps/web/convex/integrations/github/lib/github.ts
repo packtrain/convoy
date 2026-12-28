@@ -347,7 +347,11 @@ export async function fetchRequiredChecks(token: string, context: SyncContext, b
   const branch = encodeURIComponent(baseRef);
   const [protection, rules] = await Promise.all([
     githubFetch(`${repoPath(context)}/branches/${branch}`, { token }),
-    githubFetch(`${repoPath(context)}/rules/branches/${branch}?per_page=100`, { token }),
+    githubFetch(`${repoPath(context)}/rules/branches/${branch}?per_page=100`, { token }).catch((error: unknown) => {
+      // "Upgrade to GitHub Pro or make this repository public": a private repository on a free plan has no rulesets.
+      if (error instanceof GithubError && error.status === 403 && /make this repository public/i.test(error.detail ?? "")) return [];
+      throw error;
+    }),
   ]);
   return normalizeRequiredChecks(protection, rules);
 }

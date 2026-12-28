@@ -56,7 +56,7 @@ export async function patchWatch(
   ctx: MutationCtx,
   watchId: Id<"integrationPullRequestWatches">,
   patch: Partial<
-    Pick<Watch, "headSha" | "failedChecks" | "passedReported" | "passedChecks" | "finishOwed" | "conflicts" | "evaluateAt" | "eventDuringRead" | "evaluatedAt" | "readFailures" | "mergeableRecheck" | "seenThrough" | "seenIds" | "commentOnlyWakes" | "autoMerge">
+    Pick<Watch, "headSha" | "failedChecks" | "passedReported" | "passedChecks" | "checksAwaitedSince" | "finishOwed" | "conflicts" | "evaluateAt" | "eventDuringRead" | "evaluatedAt" | "readFailures" | "mergeableRecheck" | "seenThrough" | "seenIds" | "commentOnlyWakes" | "autoMerge">
   >
 ): Promise<void> {
   await ctx.db.patch("integrationPullRequestWatches", watchId, patch);

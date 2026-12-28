@@ -111,6 +111,7 @@ one is reported again.
 | Checks failed | A check on the current head failed or was cancelled, and it was not already reported for this head. Convoy's own Pull request checks are left out: they come from the agent's reports | 1 |
 | Checks passed | Every required check passed on the current head (every check, when none is required). A required check that hasn't reported yet holds it, and so does any check of that name that hasn't passed: GitHub requires every one, such as a run and a status with one name. Checks that already passed when the watch started are not reported. When none is required, a head with more checks than the reported pass covered is reported again once all of them pass: an agent often subscribes before GitHub creates the CI jobs, when only fast checks exist (OS-3255) | 2 |
 | Checks finished | Every check has finished on this head, some still fail, and a failure was seen while checks still ran (at the start or in an evaluation). A rerun keeps it owed, and `rerun-checks` makes it owed. Its list carries every failing check, so the same message has no "Checks failed" section. When none fails any more and "Checks passed" isn't sent in its place, it reads "and none fail" (slice 6) | 2 |
+| No checks | The head has had no check 15 minutes after the watch started or first read that head, and the agent wasn't told for this head. Convoy's own Pull request checks don't count. See [No checks on the head](#no-checks-on-the-head) (OS-3402) | — |
 | Conflicts | The branch starts to conflict with its base. Not tied to the head: a push that leaves the conflict is no news, and a conflict that was resolved and comes back is reported again. While GitHub still computes mergeability, the last answer stands | 2 |
 | Auto-merge off | GitHub's auto-merge was on at the last read and is off now, while the PR is still open. Someone canceled it, or GitHub turned it off after a push from an account without write access; REST doesn't say which, so the message names both and tells the agent to ask the user before turning it on again. Auto-merge turned on after the watch started is no news. Turned on and off again within one 45-second debounce, it is missed: the watch reads state, not the `auto_merge_disabled` payload. News like a check's: it resets the comment-only count (OS-3151) | — |
 | Comments and reviews | A collaborator or an App other than the watch's account commented on the PR's conversation or its code, or submitted a review, after the watch's `seenThrough`. A review with no verdict and no text is left out: its review comments are listed | 3 |
@@ -159,10 +160,14 @@ Look into each item and act on it as your task requires. The watch stays on, so 
   requires (`GET /branches/{base}`, Contents read) plus the checks its
   rulesets require (`GET /rules/branches/{base}`, Metadata read). A check
   counts as required by name. When either read fails (except for a rate
-  limit), the evaluation goes on without "Checks passed". Convoy's own checks count toward
+  limit), the evaluation goes on without "Checks passed". One refusal is an
+  answer: for a private repository on a free plan GitHub refuses the rulesets
+  read with 403 "Upgrade to GitHub Pro or make this repository public", and
+  such a repository has no rulesets, so they require nothing (OS-3402). Convoy's own checks count toward
   "Checks passed", since a pending one holds the merge. The two reads
   happen only while "Checks passed" is still owed for the head, or the head
   has more checks than the reported pass covered, and some check passed.
+  "No checks" reads them too, once it is due.
 - A comment line has the author, the file for a review comment, the
   first 200 characters on one line, quoted as JSON so a quote in the body
   can't end it, and the link, for example
@@ -197,6 +202,29 @@ Look into each item and act on it as your task requires. The watch stays on, so 
   ([agent-sent messages](cli-thread-agent-sent-messages.md)) and the badge
   reads "GitHub", in the history and in the queued strip above the composer
   while the message waits for the CLI.
+
+### No checks on the head
+
+In a repository without CI, "Checks passed" never comes, so the agent would
+wait until someone comments or the PR closes. When a head has no checks for
+15 minutes, the message says "No CI checks were reported on 1a2b3c4 in over
+15 minutes, so don't wait for them."
+
+- When the base branch requires checks that haven't reported, the message
+  names them and says CI is probably stuck or misconfigured. When Convoy
+  can't read which checks are required, it says that instead.
+- No timer of its own. The idle cron reads a quiet watch every 8 to 9
+  minutes, so the message usually comes 16 to 18 minutes after the watch
+  starts. Another evaluation in between can move it to about 24.
+- An event during the read may be the first check, so the follow-up
+  evaluation decides.
+- Checks that come later are reported as usual: "Checks failed" and "Checks
+  passed" don't depend on this message.
+- The thread doesn't count as Running while it waits. A push sets Checks
+  running, and the evaluation 45 seconds later clears it when the head has
+  no checks. The gray eye stays.
+- The extra read of the required checks happens only once the 15 minutes
+  are over.
 
 ## Re-running failed checks (slice 6)
 
@@ -370,7 +398,10 @@ every thread list subscribes to.
   heads. All three, like `mergeableRecheck`, are `true` or absent, so rows
   from slice 1 need no migration. `passedChecks` (OS-3255) is how many
   checks the reported pass covered, without Convoy's own. A row without it
-  keeps its report for the head.
+  keeps its report for the head. `checksAwaitedSince` (OS-3402) is when the
+  watch first saw this head without a check. It is absent once a check came
+  or "No checks" was sent. A watch from before the field gets it on the next
+  push, so it needs no migration.
 - Comments (slice 3): `seenThrough` and `seenIds`, the comments cursor
   (What wakes the agent), and `commentOnlyWakes`, the messages in a row
   that had only comments. All are absent until set, so older rows need no
@@ -464,9 +495,8 @@ thread's own state decides its bucket again.
 - **Settling a thread when its PR merges**, as a project or thread setting.
   It stays an open item on OS-2173. Until then the agent does it on the
   merge message, with the steps the user confirmed (the `convoy` skill).
-- **Checks waiting for a maintainer's approval, merge queue removal, and
-  "no checks reported after 15 minutes".** t3code reports these. Add them
-  when a project needs them.
+- **Checks waiting for a maintainer's approval, and merge queue removal.**
+  t3code reports these. Add them when a project needs them.
 - **Replacing a stale queued message.** When a busy thread already has an
   unclaimed watch message, a newer evaluation queues a second one, even if
   a push made the first one stale.

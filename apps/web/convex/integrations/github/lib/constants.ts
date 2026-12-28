@@ -47,6 +47,8 @@ export const WATCH_IDLE_COMMENTS_MS = 30 * 60_000;
 export const WATCH_IDLE_CRON_MINUTES = 1;
 /** A watch is idle after this long with no finished evaluation. With the cron's minute and a mergeability recheck, news is read within 10 minutes. */
 export const WATCH_IDLE_MS = 8 * 60_000;
+/** A head with no checks for this long is news: its agent may wait for checks that never come. */
+export const WATCH_NO_CHECKS_MS = 15 * 60_000;
 
 export type GithubAppConfig = {
   appId: string;
