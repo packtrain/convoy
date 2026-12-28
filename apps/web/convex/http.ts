@@ -262,6 +262,7 @@ http.route({
         supportsSteering: scalars.supportsSteering,
         steeringCliTypes: scalars.steeringCliTypes,
         force: scalars.force,
+        serviceInstanceId: scalars.serviceInstanceId,
       });
 
       if (isLastUsedAtStale(auth, API_KEY_USAGE_MIN_INTERVAL_MS)) {
@@ -287,6 +288,7 @@ http.route({
             activeSessionCount: data.activeSessionCount,
           }, 409);
         }
+        if (data?.code === "PROJECT_DISCONNECTED") return jsonResponse({ error: data.message, code: data.code }, 409);
       }
       const message = error instanceof Error ? error.message : "Failed to register";
       return jsonError(message, 403);

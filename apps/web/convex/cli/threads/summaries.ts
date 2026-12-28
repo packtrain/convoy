@@ -16,6 +16,7 @@ import {
 } from "../lib/validators";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
 import { getOnlineSessionForProfile } from "../lib/cliSessionsRepo";
+import { getOnDemandEnvironments, isProfileAvailable } from "../lib/environmentsRepo";
 import { getThreadStreamMetadata, listGroupRows, normalizeThreadId, paginateProjectThreads } from "./lib/cliThreadsRepo";
 import { isContainerThread, isThreadDone } from "../lib/watchStatus";
 
@@ -65,7 +66,8 @@ export const getSummary = query({
       getOnlineSessionForProfile(ctx, thread.profileId),
       getThreadStreamMetadata(ctx, thread),
     ]);
-    return toThreadSummary(thread, profile, session, contextWindow);
+    const targetOnline = isProfileAvailable(profile, session !== null, await getOnDemandEnvironments(ctx, [profile]));
+    return toThreadSummary(thread, profile, targetOnline, contextWindow);
   },
 });
 

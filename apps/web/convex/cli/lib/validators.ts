@@ -1,6 +1,7 @@
 import { v, type Infer } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import { AGENT_COLOR_PALETTE } from "@/lib/colors/palette";
+import { withoutRemoteCredentials } from "./normalize";
 import {
   cliThreadWorktreeValidator,
   cliMessageSentByValidator,
@@ -88,6 +89,11 @@ export const cliExecutionWorkspaceValidator = v.object({
 });
 export type CliExecutionWorkspace = Infer<typeof cliExecutionWorkspaceValidator>;
 
+/** A project Convoy Desktop registered: one folder, and its key names one computer and one project (`desktopProfileKey` in the CLI). */
+export function isDesktopProfile(profile: { profileKey?: string; environmentId?: Id<"environments"> }): boolean {
+  return profile.environmentId !== undefined && /^desktop-[0-9a-f]{32}$/.test(profile.profileKey ?? "");
+}
+
 /** Preserve parent snapshots after discovery prunes a worktree. Spec: cli-worktrees.md. */
 export function toExecutionWorkspace(
   thread: Doc<"cliThreads">,
@@ -97,15 +103,20 @@ export function toExecutionWorkspace(
   const worktree = thread.git?.worktree ?? (entry?.kind === "worktree" && entry.parentPathId && entry.branch
     ? { parentPathId: entry.parentPathId, branch: entry.branch, status: "created" as const }
     : undefined);
-  if (!entry && !worktree) {
+  const parent = profile.paths.find((path) => path.id === worktree?.parentPathId && isWorktreeParent(profile.paths, path));
+  // A Desktop project's folder may have moved, so the old path of what it no longer holds can be anyone's
+  // (docs/specs/cli-user-environments.md#a-moved-folder).
+  const oneFolder = isDesktopProfile(profile);
+  const gone = oneFolder ? !parent && (!entry || entry.kind === "worktree") : !entry && !worktree;
+  if (gone) {
     // Spec: docs/specs/cli-multi-repo-projects.md#vanished-repo
     // The nearest configured path holding it: the longest.
     const folder = profile.paths
-      .filter((path) => isConfiguredPath(path) && relativePathInside(path.path, thread.path) !== undefined)
+      .filter((path) => isConfiguredPath(path) && (oneFolder || relativePathInside(path.path, thread.path) !== undefined))
       .reduce<(typeof profile.paths)[number] | undefined>((best, path) => (best && best.path.length >= path.path.length ? best : path), undefined);
     if (folder) return { pathId: folder.id, path: folder.path, previousPath: thread.path, repoRemoved: true };
   }
-  const parent = profile.paths.find((path) => path.id === worktree?.parentPathId && isWorktreeParent(profile.paths, path));
+  const parentRemote = worktree?.parentGitRemoteUrl ?? parent?.gitRemoteUrl;
   const folder = configuredPathOf(profile.paths, thread.pathId);
   const projectFolder = folder && folder !== entry && folderRepos(profile.paths, folder.id).length > 0 ? folder.path : undefined;
   return {
@@ -113,8 +124,9 @@ export function toExecutionWorkspace(
     path: entry?.path ?? thread.path,
     worktree: worktree ? {
       ...worktree,
-      parentPath: worktree.parentPath ?? parent?.path,
-      parentGitRemoteUrl: worktree.parentGitRemoteUrl ?? parent?.gitRemoteUrl,
+      // The live one first: the folder may have moved since the thread saved it, so a Desktop project uses no other.
+      parentPath: parent?.path ?? (oneFolder ? undefined : worktree.parentPath),
+      parentGitRemoteUrl: parentRemote && withoutRemoteCredentials(parentRemote),
     } : undefined,
     previousPath: thread.git?.previousWorkingDirectory,
     movedByAgent: thread.git?.movedByAgent,
@@ -228,7 +240,7 @@ export function toContainerSummary(thread: Doc<"cliThreads">): CliThreadSummary 
 export function toThreadSummary(
   thread: Doc<"cliThreads">,
   profile: Doc<"cliProfiles"> | null,
-  session: Doc<"cliSessions"> | null,
+  targetOnline: boolean,
   contextWindow?: CliThreadContextWindow
 ): CliThreadSummary {
   const { pathString } = resolvePathInfo(thread, profile);
@@ -247,7 +259,7 @@ export function toThreadSummary(
     hasPendingInteraction: thread.hasPendingInteraction ?? false,
     queueHeldAt: thread.queueHeldAt,
     profileName: profile?.name ?? "Unknown",
-    targetOnline: session !== null,
+    targetOnline,
     contextWindow: toContextWindowSummary(contextWindow),
   };
 }

@@ -214,3 +214,27 @@ export async function pollBrowserLogin(
 
   return { status: "expired" };
 }
+
+// ---------- this computer's projects (apps/cli/src/commands/environment/desktop.ts) ----------
+
+export type FolderProblem = "missing" | "unusable" | "replaced" | "overlap";
+export interface DesktopProject {
+  profileKey: string;
+  name: string;
+  folder: string;
+  /** A service status, or "disconnected". */
+  status: string;
+  activeRuns: number;
+  /** "access": the owner may not run threads in the project now. */
+  problem?: FolderProblem | "access";
+}
+
+/** `concurrency`: the threads at once on this computer, and whether its service uses that number yet. A CLI older than that setting sends neither. */
+export function listProjects() {
+  return desktopRequest<{ projects: DesktopProject[]; concurrency?: number; applied?: boolean }>({ op: "projects" });
+}
+
+/** `confirmed` is the `identity` of the folder the user agreed to. Without it this only tells whether it is the folder the project used. */
+export function locateProject(profileKey: string, folder: string, confirmed?: string) {
+  return desktopRequest<{ folder: string; same: boolean; identity: string; saved: boolean }>({ op: "locate", profileKey, folder, ...(confirmed && { confirmed }) });
+}

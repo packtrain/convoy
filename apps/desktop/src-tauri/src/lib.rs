@@ -115,7 +115,7 @@ fn handle_menu_event(app: &AppHandle, id: &str) {
                 _ => open_window(app),
             }
         }
-        "open-folder" => match enrollment::saved().and_then(|c| c.folder).or_else(|| config::work_folder(&connections::own_profiles())) {
+        "open-folder" => match enrollment::saved().and_then(enrollment::Computer::work_folder).or_else(|| config::work_folder(&connections::own_profiles())) {
             Some(folder) if app.opener().open_path(&folder, None::<&str>).is_ok() => {}
             // Not set up yet, or the folder is gone: Settings can fix both.
             _ => open_window(app),

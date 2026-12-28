@@ -23,11 +23,13 @@ import { buildMcpUrl, resolveConvexSiteUrl, toConvexSiteUrl } from "../../lib/ur
 import { AGENT_CREDENTIAL_PREFIX, type ConvoyMcpServer } from "../../lib/constants.js";
 import { getCliVersion } from "../../lib/version.js";
 import { satisfiesVersionRange } from "../sdk/versioning/provider-version.js";
-import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason } from "../../lib/connect-events.js";
+import { EXIT_FATAL, EXIT_SESSION_REPLACED, emitConnectEvent, exitAfterFlush, type ConnectFailureReason, type RunPermits } from "../../lib/connect-events.js";
 
 export interface AgentRunnerOptions {
   drainSignal?: AbortSignal;
   onDrained?: () => void;
+  /** Asked before each turn: why the project can't run in its folder now. Spec: docs/specs/cli-user-environments.md#a-moved-folder */
+  folderProblem?: () => string | undefined;
   convexUrl: string;
   apiKey: string;
   projectId: string;
@@ -38,6 +40,8 @@ export interface AgentRunnerOptions {
   streamFile?: string;
   streamDelayMs?: number;
   maxConcurrentChats?: number;
+  /** Set by a service that limits the runs of all its projects together. */
+  permits?: RunPermits;
   partialStreaming?: boolean;
   /** OS-sandbox agents to the profile's paths (OS-1242). */
   isolated?: boolean;
@@ -63,6 +67,8 @@ export interface AgentRunnerOptions {
   codexAppServer?: boolean;
   /** Runtimes the shared service found logged out, registered as `login: "signed-out"`. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins */
   signedOutClis?: LoginRuntime[];
+  /** The background service that runs this worker: Convoy refuses it once another service holds the environment. */
+  serviceInstanceId?: string;
   /** A team environment's member workspace: organization keys only, and MCP configs checked before each run. */
   team?: boolean;
   /** The project's service account's Space (docs/specs/automations.md#run-as-project). */
@@ -144,6 +150,34 @@ function formatDetectedCli(cli: DetectedCli): string {
   return base;
 }
 
+/** The runtimes a registration advertises, with the ones found logged out marked. */
+export async function detectRegisteredClis(options: Pick<AgentRunnerOptions, "codexProvider" | "codexKeyProviders" | "claudeAuth" | "claudeProviderEnv" | "claudeKeyEnvs" | "antigravityAuth" | "opencodeAuth">,
+  signedOut: readonly LoginRuntime[]): Promise<DetectedCli[]> {
+  const detected = await detectAvailableClis({ codexProvider: options.codexProvider, codexKeyProviders: options.codexKeyProviders, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
+    claudeKeyEnvs: options.claudeKeyEnvs, antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
+  return detected.map((cli) => signedOut.includes(cli.type as LoginRuntime) ? { ...cli, login: "signed-out" as const } : cli);
+}
+
+const REOPEN_MS = 5_000;
+const MAX_REOPEN_MS = 60_000;
+
+/**
+ * Convex answers a subscription again only when something it read changes, so one failed answer would leave this worker
+ * without its work for good. `retry` opens it again soon, later and later while it keeps failing. An older server lacks the query.
+ */
+function keepOpen(open: (retry: (error?: Error) => void) => () => void): { close: () => void; retry: () => void } {
+  let timer: ReturnType<typeof setTimeout> | undefined, delay = 0, failedAt = 0, closed = false;
+  const retry = (error?: Error) => {
+    // A claim may still fail after the session ended.
+    if (closed || timer || error?.message.includes("Could not find public function")) return;
+    delay = Date.now() - failedAt > 2 * MAX_REOPEN_MS ? REOPEN_MS : Math.min(2 * delay, MAX_REOPEN_MS);
+    failedAt = Date.now();
+    timer = setTimeout(() => { timer = undefined; unsubscribe(); unsubscribe = open(retry); }, delay);
+  };
+  let unsubscribe = open(retry);
+  return { retry, close: () => { closed = true; clearTimeout(timer); unsubscribe(); } };
+}
+
 /**
  * Create the main agent runner
  */
@@ -184,6 +218,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   let profileId: string | null = null;
   let messageHandler: MessageHandler | null = null;
   let stopSession: () => Promise<void> = async () => {};
+  let finishWorktreeOps: () => Promise<void> = async () => {};
   let stopPromise: Promise<void> | null = null;
   // Settled during registration, once codex's version is known: the requested
   // transport, downgraded to exec when the installed codex is too old.
@@ -214,8 +249,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
    */
   async function registerAgent(takeOver = force): Promise<void> {
     httpBaseUrl = await resolveConvexSiteUrl(convexUrl);
-    const availableClis: DetectedCli[] = await detectAvailableClis({ codexProvider: options.codexProvider, codexKeyProviders: options.codexKeyProviders, claudeAuth: options.claudeAuth, claudeProviderEnv: options.claudeProviderEnv,
-      claudeKeyEnvs: options.claudeKeyEnvs, antigravityAuth: options.antigravityAuth, opencodeAuth: options.opencodeAuth });
+    const availableClis = await detectRegisteredClis(options, signedOut);
 
     if (!streamFile && availableClis.length === 0) {
       throw new ConnectDiagnosticError(process.env.CONVOY_PROJECT_IDENTITY
@@ -245,8 +279,6 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const effectiveName = connectionName ?? os.hostname();
-    const registeredClis = availableClis.map((cli) =>
-      signedOut.includes(cli.type as LoginRuntime) ? { ...cli, login: "signed-out" } : cli);
 
     const response = await postJsonWithTimeout(
       `${httpBaseUrl}/api/agent/register`,
@@ -259,7 +291,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         appVersion: getCliVersion(),
         profileKey,
         paths: pathsWithRemotes,
-        availableClis: registeredClis,
+        availableClis,
         supportsPartialStreaming: partialStreaming ?? false,
         supportsInteractiveApprovals: true,
         // Legacy boolean kept for older backends; `steeringCliTypes` is the
@@ -269,6 +301,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           ? ["claude-code", "codex", "antigravity"]
           : ["claude-code", "antigravity"],
         force: takeOver,
+        serviceInstanceId: options.serviceInstanceId,
       },
       5000
     ).catch(() => {
@@ -345,6 +378,9 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
 
   /** The sweep deleted a session that slept past VISIBLE_THRESHOLD_MS: register again unless the profile is gone or taken. */
   async function recoverLostSession(): Promise<void> {
+    // The next session gets an unfinished operation again and would run it a second time beside the first.
+    await finishWorktreeOps();
+    if (!running) return;
     const profiles = await client!.query(api.cli.profiles.listByProject, { projectId: projectId as Id<"projects"> });
     if (!running) return;
     if (!profiles.some((profile: { _id: string }) => profile._id === profileId)) return exitReplaced();
@@ -433,7 +469,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   /**
    * Subscribe to pending threads for this profile
    */
-  function subscribeToPendingChats(): () => void {
+  function subscribeToPendingChats(onError: (error: Error) => void): () => void {
     if (!client || !profileId) {
       return () => {};
     }
@@ -449,6 +485,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         },
         onError: (error) => {
           console.error(chalk.red(`[Subscription] ${error.message}`));
+          onError(error);
         },
       }
     );
@@ -458,41 +495,72 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
   function startSession(): () => Promise<void> {
     // Fulfill web-requested worktree ops (rescan/remove) and push the
     // initial worktree scan so synced entries appear in the selector.
-    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!);
-    void worktreeOps.scanAndSync(paths).catch((error) => {
+    let opList: ReturnType<typeof keepOpen> | undefined, precheckList: ReturnType<typeof keepOpen> | undefined;
+    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths, () => opList?.retry(), options.folderProblem);
+    finishWorktreeOps = worktreeOps.drain;
+    // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
+    const canRun = () => {
+      const problem = options.folderProblem?.();
+      if (problem) { console.error(chalk.yellow(`[Folder] ${problem}`)); drain(); }
+      return !problem;
+    };
+    const awaitsReport = options.folderProblem !== undefined;
+    if (!awaitsReport) void worktreeOps.scanAndSync(paths).catch((error) => {
       console.error(chalk.red(`[Worktree] Initial scan failed: ${error instanceof Error ? error.message : String(error)}`));
     });
     // Repos in a multi-repo folder, refreshed before each run too (cli-multi-repo-projects.md#when-it-runs).
+    // Another folder in its place has other repos, and reporting those would drop the project's.
     const syncRepos = (folder: string, syncOptions?: { published?: boolean }) =>
-      (paths.includes(folder) ? worktreeOps.syncRepos(folder, syncOptions) : Promise.resolve([]));
+      (paths.includes(folder) && !options.folderProblem?.() ? worktreeOps.syncRepos(folder, syncOptions) : Promise.resolve([]));
 
-    for (const folder of paths) {
-      void syncRepos(folder).catch((error: unknown) => {
-        console.error(chalk.yellow(`[Repos] Scan of ${folder} failed: ${error instanceof Error ? error.message : String(error)}`));
-      });
+    /**
+     * A Desktop project's folder may have moved, and until this report Convoy only assumes where its repositories and
+     * their worktrees are now. So its work waits for it. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+     */
+    let ended = false;
+    async function report(folder: string): Promise<void> {
+      while (!ended) {
+        try {
+          const repos = await syncRepos(folder, awaitsReport ? { published: true } : undefined);
+          if (awaitsReport && !options.folderProblem?.()) await worktreeOps.scanAndSync(repos.length ? repos.map((repo) => path.join(folder, repo)) : [folder], { isFolder: true });
+          return;
+        } catch (error) {
+          console.error(chalk.yellow(`[Repos] Scan of ${folder} failed: ${error instanceof Error ? error.message : String(error)}`));
+          if (!awaitsReport) return;
+          await new Promise((resolve) => setTimeout(resolve, 5000).unref());
+        }
+      }
     }
-    const unsubscribeWorktreeOps = client!.subscribe(
+    const reported = Promise.all(paths.map(report));
+    const whenReported = (subscribe: () => () => void): (() => void) => {
+      if (!awaitsReport) return subscribe();
+      let unsubscribe: (() => void) | undefined;
+      void reported.then(() => { if (!ended) unsubscribe = subscribe(); });
+      return () => unsubscribe?.();
+    };
+    const unsubscribeWorktreeOps = whenReported(() => (opList = keepOpen((retry) => client!.subscribe(
       api.cli.worktreeOps.listPending,
       { profileId: profileId! as Id<"cliProfiles"> },
       {
         onUpdate: (ops) => {
-          worktreeOps.enqueue(ops);
+          if (ops.length && canRun()) worktreeOps.enqueue(ops);
         },
         onError: (error) => {
           console.error(chalk.red(`[Worktree] ${error.message}`));
+          retry(error);
         },
       }
-    );
+    ))).close);
 
-    const prechecks = createPrecheckProcessor(client!, sessionId!);
-    const unsubscribePrechecks = client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
-      onUpdate: prechecks.enqueue,
-      onError: () => console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")),
-    });
+    const prechecks = createPrecheckProcessor(client!, sessionId!, canRun, paths, () => precheckList?.retry());
+    const unsubscribePrechecks = whenReported(() => (precheckList = keepOpen((retry) => client!.subscribe(api.cli.prechecks.listPending, { profileId: profileId! }, {
+      onUpdate: (ops) => { prechecks.enqueue(ops); },
+      onError: (error) => { console.error(chalk.red("[Precheck] Could not subscribe to pending checks.")); retry(error); },
+    }))).close);
 
     // Route answered approval requests back to parked provider callbacks.
     const interactionRouter = createInteractionRouter();
-    const unsubscribeInteractions = client!.subscribe(
+    const unsubscribeInteractions = keepOpen((retry) => client!.subscribe(
       api.cli.interactionRequests.listAnsweredBySession,
       { sessionId: sessionId! as Id<"cliSessions"> },
       {
@@ -506,9 +574,10 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         },
         onError: (error) => {
           console.error(chalk.red(`[Approvals] ${error.message}`));
+          retry(error);
         },
       }
-    );
+    )).close;
 
     // Create message handler (needs sessionId from registration)
     messageHandler = createMessageHandler(
@@ -535,7 +604,10 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       sessionId!,
       {
         maxConcurrentChats,
+        permits: options.permits,
         interactionRouter,
+        canRun,
+        onClaimFailed: () => pending?.retry(),
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
         resendBranches: worktreeOps.resendBranches,
@@ -545,10 +617,12 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     );
 
     const handler = messageHandler;
-    const drain = () => { void Promise.all([handler.drain(), prechecks.drain()]).then(options.onDrained); };
+    // The last run may take long, and the web app reads its checkout meanwhile.
+    function drain() { void Promise.all([handler.drain(), prechecks.drain()]).then(() => worktreeOps.drain()).then(options.onDrained); }
     if (options.drainSignal?.aborted) drain();
     else options.drainSignal?.addEventListener("abort", drain, { once: true });
-    const unsubscribe = subscribeToPendingChats();
+    let pending: ReturnType<typeof keepOpen> | undefined;
+    const unsubscribe = whenReported(() => (pending = keepOpen(subscribeToPendingChats)).close);
     // Idle worktree cleanup; the backend says whether this environment has it on (docs/specs/cli-worktrees.md#automatic-cleanup).
     const stopCleanup = paths[0]
       ? startWorktreeCleanup({
@@ -561,6 +635,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     let cleanup: Promise<void> | undefined;
     return () => {
       if (cleanup) return cleanup;
+      ended = true;
       options.drainSignal?.removeEventListener("abort", drain);
       cleanup = prechecks.stop();
       stopCleanup();

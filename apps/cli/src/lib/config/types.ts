@@ -95,6 +95,10 @@ export const ProfileSchema = z.object({
   project_mode: z.literal("shared").optional(),
   /** Organization of a shared registration; its identity is computed from it. */
   project_organization: z.string().min(1).optional(),
+  /** A Desktop project's folder, recognized after a move. Spec: docs/specs/cli-user-environments.md#a-moved-folder */
+  folder_id: z.string().max(80).optional(),
+  /** A Desktop project the user disconnected: its mapping stays, and only a reconnect or a setup starts it again. */
+  disconnected: z.boolean().optional(),
 });
 
 export type Profile = z.infer<typeof ProfileSchema>;
@@ -110,6 +114,8 @@ export const PROVIDER_KEY_FIELDS = {
  */
 export const SettingsSchema = z.object({
   default_profile: z.string().optional(),
+  /** Max threads at once across all projects of a computer with Convoy Desktop. */
+  concurrency: z.number().int().min(1).max(50).optional(),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;

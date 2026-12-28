@@ -652,10 +652,10 @@ require the team environment to be live, allowed and connected in the project
 ("This environment isn't connected to this project."). That is one point read
 of the environment, for an environment's session only. `complete`, `fail` and
 `releaseClaim` skip it, but disconnecting ends the session and fails the turn
-first, so nothing is left to finish. They still need `CLI_THREAD`, as on any environment: a member
-who loses it mid-turn loses that turn's result. Claim renewal doesn't check
-it, so the worker runs the turn to its end on the organization's key, as a
-personal environment does; only the result is refused. Only the starter stops a run or answers its questions and
+first, so nothing is left to finish. They don't check `CLI_THREAD` either, as
+on any environment: a member who loses it mid-turn starts no new thread, but
+the turn runs to its end on the organization's key and keeps its result
+([Losing access](cli-user-environments.md#losing-access)). Only the starter stops a run or answers its questions and
 permission prompts; setup-script approvals and reported pull requests use the
 member's key, so they are the starter's. Deleting a Space deletes the machine's
 worker keys for that member and project, and so does minting a new one, so a

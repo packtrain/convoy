@@ -1035,13 +1035,13 @@ describe("threads write commands", () => {
     it("says when the PR isn't attached, and offers no watch the thread would refuse", async () => {
       const opened = async (outcome: { attached: boolean; watchable: boolean }) => {
         getCurrentBranchMock.mockResolvedValueOnce("topic");
-        getGitRemoteUrlMock.mockResolvedValueOnce("https://github.com/contoso/convoy").mockResolvedValueOnce(null);
+        getGitRemoteUrlMock.mockResolvedValueOnce("https://github.com/contoso/convoy").mockResolvedValueOnce("https://github.com/contoso/convoy");
         countUnpushedCommitsMock.mockResolvedValueOnce(null);
         action.mockResolvedValueOnce({ ...result, ...outcome });
         vi.mocked(console.log).mockClear();
         await createPr({ title: "x" });
       };
-      // No push URL of its own: origin pushes where it fetches.
+      // No push URL of its own: Git prints the one it fetches from.
       await opened({ attached: false, watchable: false });
       expect(console.log).toHaveBeenCalledWith(`  It isn't attached to the thread: the thread has another pull request, or the attach failed. ${chalk.dim(result.githubUrl)}`);
       // A workflow lane or a Done thread (CR round 3 #4).
@@ -1066,6 +1066,10 @@ describe("threads write commands", () => {
         await expect(elsewhere).rejects.toThrow("origin pushes to another repository than contoso/convoy, where the pull request opens. Point its push URL there: git remote set-url --push origin <url>");
         await expect(elsewhere).rejects.not.toThrow(/s3cret|maya/);
       }
+      // Git gave no address, which says nothing about where it pushes (CR OS-3156 #4).
+      getCurrentBranchMock.mockResolvedValueOnce("topic");
+      getGitRemoteUrlMock.mockResolvedValueOnce("https://github.com/contoso/convoy").mockResolvedValueOnce(null);
+      await expect(createPr({ title: "x" })).rejects.toThrow("Convoy can't read where origin pushes. Check it with: git remote get-url --push origin");
       expect(action).not.toHaveBeenCalled();
     });
 

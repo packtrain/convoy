@@ -25,7 +25,7 @@ function child() {
   });
 }
 it("exposes the shipped service management commands", () => {
-  expect(serviceCommand.commands.map((command) => command.name())).toEqual(["start", "mode", "status", "pause", "reload", "stop", "enable", "disable", "logs", "bridge", "outcome", "runs"]);
+  expect(serviceCommand.commands.map((command) => command.name())).toEqual(["start", "mode", "status", "set", "pause", "reload", "stop", "enable", "disable", "logs", "bridge", "outcome", "runs"]);
 });
 function onPlatform(value: NodeJS.Platform) { const platform = Object.getOwnPropertyDescriptor(process, "platform")!; Object.defineProperty(process, "platform", { value }); return () => Object.defineProperty(process, "platform", platform); }
 const onLinux = () => onPlatform("linux");

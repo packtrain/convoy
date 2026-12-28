@@ -237,6 +237,27 @@ describe.skipIf(!hasBash)("script runner (OS-1886)", () => {
     }
   }, 30_000);
 
+  // Closest is "reports a script that cannot start", whose process never existed (CR OS-3392 round 2 #3).
+  it("shutdown waits for a script that could not be signaled", async () => {
+    vi.useFakeTimers();
+    try {
+      const child = Object.assign(createFakeChildProcess(2 ** 30), { kill: () => true });
+      const runner = createScriptRunner({ spawnImpl: () => child });
+      const execution = runner.execute(process.cwd(), "x", { cliType: "claude-code", threadId: "t", scriptRequest: { script: "x", timeoutMs: 60_000 } });
+      const first = execution.next();
+      await vi.advanceTimersByTimeAsync(0);
+      child.stdout.write("on\n");
+      await first;
+      child.emit("error", new Error("kill EPERM"));
+      let gone = false;
+      const stopped = Promise.all([execution.return({}), runner.shutdown()]).then(() => { gone = true; });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(gone).toBe(false);
+      child.emit("exit", null, "SIGKILL"); child.emit("close", null, "SIGKILL");
+      await stopped;
+    } finally { vi.useRealTimers(); }
+  });
+
   it("keeps output that arrives between exit and close", async () => {
     const child = createFakeChildProcess(4321);
     const runner = createScriptRunner({ spawnImpl: () => child });

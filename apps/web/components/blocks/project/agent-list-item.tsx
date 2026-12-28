@@ -19,9 +19,10 @@ interface AgentPath {
 }
 
 export interface AgentListItemData {
-  sessionId: Id<"cliSessions">;
+  /** Session fields: absent while an on-demand project sleeps. */
+  sessionId?: Id<"cliSessions">;
   profileId: Id<"cliProfiles">;
-  instanceId: string;
+  instanceId?: string;
   name: string;
   profileKey?: string;
   userName: string;

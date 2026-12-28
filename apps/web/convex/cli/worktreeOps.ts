@@ -12,13 +12,16 @@ import { getCliProfileById } from "./lib/cliProfilesRepo";
 import { getThreadByCheckpointRef } from "./threads/lib/cliThreadsRepo";
 import { isPathInUse } from "./lib/claims";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
+import { isDesktopProfile } from "./lib/validators";
 import { MAX_DOWNLOAD_FILE_BYTES, MAX_REVERT_ALL_FILES } from "./lib/constants";
 import { deleteStorageIfUnreferenced, getStorageSize, isStorageClaimed } from "../lib/storageRepo";
 import {
   deleteWorktreeOp,
+  failMovedWorktreeOps,
   getWorktreeOpById,
   insertWorktreeOp,
   listPendingWorktreeOpsByProfile,
+  namesCurrentFolder,
   updateWorktreeOp,
 } from "./lib/cliWorktreeOpsRepo";
 
@@ -176,12 +179,12 @@ export const enqueue = mutation({
         !thread.git?.legacyCheckpointsUnsafe;
     }
 
-    let parentPath: string | undefined;
+    if (args.kind === "remove") ensure(entry.kind).eq("worktree", errors.WORKTREE_REMOVE_NOT_WORKTREE);
+    // The CLI checks that the folder is still a worktree of this repository.
+    const parentPath = entry.kind === "worktree"
+      ? (await ensure(profile.paths.find((path) => path.id === entry.parentPathId)).notNull(errors.PATH_NOT_FOUND_IN_PROFILE)).path
+      : undefined;
     if (args.kind === "remove") {
-      ensure(entry.kind).eq("worktree", errors.WORKTREE_REMOVE_NOT_WORKTREE);
-      const parent = await ensure(profile.paths.find((path) => path.id === entry.parentPathId)).notNull(errors.PATH_NOT_FOUND_IN_PROFILE);
-      parentPath = parent.path;
-
       const inUse = await isPathInUse(ctx, profile, entry, "path");
       ensure(inUse).isFalse(errors.WORKTREE_REMOVE_IN_USE);
     }
@@ -279,7 +282,18 @@ export const listPending = query({
     }
 
     const pending = await listPendingWorktreeOpsByProfile(ctx, args.profileId);
-    return pending.map(toWorktreeOpItem);
+    // The others are about to fail (`failMovedWorktreeOps`).
+    return (isDesktopProfile(profile) ? pending.filter((op) => namesCurrentFolder(op, profile.paths)) : pending).map(toWorktreeOpItem);
+  },
+});
+
+export const failMoved = internalMutation({
+  args: { profileId: v.id("cliProfiles"), after: v.number() },
+  returns: v.null(),
+  handler: async (ctx, { profileId, after }) => {
+    const profile = await getCliProfileById(ctx, profileId);
+    if (profile) await failMovedWorktreeOps(ctx, profileId, profile.paths, after);
+    return null;
   },
 });
 
@@ -308,8 +322,9 @@ export const complete = mutation({
     }
     const op = await ensure(existing).notNull(errors.WORKTREE_OP_NOT_FOUND);
     ensure(op.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
-    // A finished rescan takes a newer branch list (cli-worktrees.md#a-deleted-base-branch).
-    const isNewerScan = op.kind === "rescan" && op.status === "done" && args.resultJson !== undefined;
+    // A finished rescan takes a newer branch list of the same folder (cli-worktrees.md#a-deleted-base-branch).
+    const isNewerScan = op.kind === "rescan" && op.status === "done" && args.resultJson !== undefined &&
+      namesCurrentFolder(op, (await getCliProfileById(ctx, op.profileId))?.paths ?? []);
     if (!isNewerScan) ensure(op.status).eq("pending", errors.WORKTREE_OP_NOT_PENDING);
 
     // Session ownership proves the op, not the blob: a download op only adopts

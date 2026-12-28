@@ -102,7 +102,7 @@ it("starts a shared service without the launcher or flock, gives two simultaneou
     expect(results.map(result => result.status).sort(), results.map(result => result.stderr).join("\n")).toEqual([0, 1]);
     expect(results.find(result => result.status === 1)!.stderr).toContain("Service already running");
     const status = await serviceRequest(socket, { op: "status" }); current = status.pid;
-    expect(status.mode).toBe("shared");
+    expect([status.mode, status.concurrency]).toEqual(["shared", undefined]);
     if (windows) expect(existsSync(join(home, ".convoy/environment.json"))).toBe(false);
     else expect(readFileSync(join(home, ".convoy/environment.json"), "utf8")).toContain('"shared"');
     const second = await start();
@@ -111,9 +111,24 @@ it("starts a shared service without the launcher or flock, gives two simultaneou
     await serviceRequest(socket, { op: "stop" });
     await vi.waitFor(() => expect(isRunning(status.pid!)).toBe(false), { timeout: 15000 });
     current = undefined;
+    // Its only Desktop project is disconnected, so no worker runs (CR OS-3392 round 2 #9).
+    mkdirSync(join(home, ".config/convoy"), { recursive: true });
+    writeFileSync(join(home, ".config/convoy/config.toml"), `[settings]
+concurrency=3
+[profiles.desktop-${"a".repeat(32)}]
+name="A"
+url="https://127.0.0.1:9"
+api_key="k"
+project_id="p"
+project_mode="shared"
+project_organization="o"
+disconnected=true
+paths=['${join(home, "a")}']
+`);
     const restarted = await start();
     expect(restarted.status, restarted.stderr).toBe(0);
     const again = await serviceRequest(socket, { op: "status" }); current = again.pid;
+    expect([again.concurrency, again.profiles]).toEqual([3, []]);
     expect(again.epoch).not.toBe(status.epoch);
     await serviceRequest(socket, { op: "stop" });
     await vi.waitFor(() => expect(isRunning(again.pid!)).toBe(false), { timeout: 15000 });

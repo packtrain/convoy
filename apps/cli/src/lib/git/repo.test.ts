@@ -30,6 +30,9 @@ describe("getCurrentBranch (real git)", () => {
 
   it("returns the checked-out branch", async () => {
     expect(await getCurrentBranch(repo)).toBe("main");
+    // With a tag of that name, Git abbreviates HEAD to heads/main (CR OS-3392 round 1 #7).
+    await runGit(repo, ["tag", "main"]);
+    expect(await getCurrentBranch(repo)).toBe("main");
   });
 
   it("returns null for detached HEAD", async () => {
@@ -173,9 +176,13 @@ describe("discoverRepositories", () => {
     expect(await listRepositoryPaths(join(root, "app"))).toEqual([join(root, "app")]);
   });
 
-  it("drops credentials from a URL remote", async () => {
-    await repoAt("app", "https://x-access-token:ghp_secret@github.com/acme/app.git");
+  it("drops credentials from a URL remote, and keeps an SSH user", async () => {
+    const app = await repoAt("app", "https://x-access-token:ghp_secret@github.com/acme/app.git");
     expect((await discoverRepositories(root))[0]?.gitRemoteUrl).toBe("https://github.com/acme/app.git");
+    // What a worker and the service send for a configured folder (CR OS-3356 round 2 #1).
+    expect(await getGitRemoteUrl(app)).toBe("https://github.com/acme/app.git");
+    await runGit(app, ["remote", "set-url", "origin", "ssh://git@github.com/acme/app.git"]);
+    expect(await getGitRemoteUrl(app)).toBe("ssh://git@github.com/acme/app.git");
   });
 
   it("reads a multi-repo folder's branches; a repo folder itself is no multi-repo folder (OS-2523)", async () => {

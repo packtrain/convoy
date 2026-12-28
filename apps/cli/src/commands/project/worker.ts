@@ -1,4 +1,4 @@
-import { exitAfterFlush } from "../../lib/connect-events.js";
+import { exitAfterFlush, RunPermits } from "../../lib/connect-events.js";
 import { getCliVersion } from "../../lib/version.js";
 import { extname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -10,14 +10,19 @@ import { AGENT_CREDENTIAL_PREFIX } from "../../lib/constants.js";
 
 /** The `convoy` binary beside this worker, `.js` built or `.ts` from source: the agent's `convoy` must not re-run the worker. */
 const CLI_ENTRY = fileURLToPath(new URL(`../../../bin/convoy${extname(fileURLToPath(import.meta.url))}`, import.meta.url));
-import { runConnect } from "../connect/workflow.js";
+import { reportSharedRuntimes, runConnect } from "../connect/workflow.js";
 import { connectAuth } from "../../lib/config/credentials/resolution.js";
 import { projectIdentity, requireProjectScope, requireVisibleProject, workerConfigSchema, type WorkerConfig } from "./validators.js";
 
 export async function runProjectWorker(inputStream: Readable = process.stdin): Promise<void> {
   const shutdown = new AbortController();
   const drain = new AbortController();
-  const control = (chunk: Buffer) => { if (chunk.includes("D")) drain.abort(); };
+  let permits: RunPermits | undefined;
+  /** "D" is the drain byte, each "R" a run. */
+  const control = (chunk: Buffer) => {
+    if (chunk.includes("D")) drain.abort();
+    for (const byte of chunk) if (byte === 82) permits?.grant();
+  };
   const onEnd = () => shutdown.abort();
   inputStream.once("end", onEnd);
   inputStream.once("error", onEnd);
@@ -59,6 +64,13 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
         projectIdentity(config.convexUrl, config.organizationId, config.projectId, config.executionIdentity) !== config.projectIdentity) {
       throw new Error("Project identity does not match the Linux boundary.");
     }
+    if (config.detectOnly) {
+      if (!shared) throw new Error("Only a shared worker detects runtimes without a session.");
+      // The process exits after this, and its exit hooks end what detection started.
+      const stopped = new Promise<void>((resolve) => shutdown.signal.addEventListener("abort", () => resolve(), { once: true }));
+      await Promise.race([reportSharedRuntimes(connectAuth(config)), stopped]);
+      return;
+    }
     try {
       const client = createConvexClient({ url: config.convexUrl, apiKey: config.apiKey });
       const canceled = new Promise<undefined>(resolve => drain.signal.addEventListener("abort", () => resolve(undefined), { once: true }));
@@ -86,9 +98,10 @@ export async function runProjectWorker(inputStream: Readable = process.stdin): P
       }
     }
     try {
-      const { mode: _mode, executionIdentity, ...rest } = config;
+      const { mode: _mode, detectOnly: _detectOnly, runPermits, executionIdentity, ...rest } = config;
+      if (runPermits) permits = new RunPermits();
       await runConnect({
-        ...connectAuth(rest), ...(executionIdentity && { team: true }), ...(executionIdentity?.kind === "project" && { projectRun: true }), cliEntry: CLI_ENTRY,
+        ...connectAuth(rest), ...(executionIdentity && { team: true }), ...(executionIdentity?.kind === "project" && { projectRun: true }), cliEntry: CLI_ENTRY, permits,
         drainSignal: drain.signal, onDrained: onEnd,
         nonInteractive: true, shutdownSignal: shutdown.signal, ...(shared ? { leaseHolder: "service" as const } : {}),
       });

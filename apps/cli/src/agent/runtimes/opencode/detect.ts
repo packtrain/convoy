@@ -2,10 +2,9 @@ import type { DetectedCli, DetectedCliModel } from "../contracts.js";
 import type { OpencodeAuth } from "../../../lib/config/credentials/validators.js";
 import { connectOpencode, type OpencodeClientLike } from "./client.js";
 import {
-  getOpencodeServer,
+  createOpencodeServerManager,
   isOpencodeVersionSupported,
   opencodeVersion,
-  shutdownOpencodeServer,
   type OpencodeServerHandle,
 } from "./server.js";
 
@@ -92,9 +91,12 @@ export async function loadAdvertisedModels(deps?: {
   shutdownServer?: () => Promise<void>;
   auth?: OpencodeAuth;
 }): Promise<DetectedCliModel[] | undefined> {
-  const getServer = deps?.getServer ?? getOpencodeServer;
+  // Not the runs' server: this one goes without the Convoy plugin and is stopped below.
+  // Spec: docs/specs/cli-opencode-runtime.md
+  const own = createOpencodeServerManager({ plugin: false });
+  const getServer = deps?.getServer ?? own.getServer;
   const connect = deps?.connect ?? connectOpencode;
-  const shutdownServer = deps?.shutdownServer ?? shutdownOpencodeServer;
+  const shutdownServer = deps?.shutdownServer ?? own.shutdown;
   if (deps?.auth?.mode === "disabled") return [];
 
   try {
@@ -122,9 +124,7 @@ export async function loadAdvertisedModels(deps?: {
     return undefined;
   } finally {
     // Detection runs at agent startup for EVERY machine with opencode
-    // installed — including users who never run OpenCode threads. Stop the
-    // server started for this query; the first real OpenCode run restarts
-    // the shared singleton lazily.
+    // installed — including users who never run OpenCode threads.
     await shutdownServer().catch(() => {});
   }
 }

@@ -17,7 +17,7 @@ pub struct Computer {
     name: String,
     profile_key: Option<String>,
     project_id: Option<String>,
-    pub folder: Option<String>,
+    folder: Option<String>,
     agent: String,
     pub destination: String,
 }
@@ -110,6 +110,8 @@ fn request(input: &Value) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Result<Value, String> {
+    // Settings lists the projects on its own whenever it gets the focus, and saves the number when it loses it, so neither may take it.
+    let passive = matches!(input["op"].as_str(), Some("projects" | "concurrency"));
     let result = tauri::async_runtime::spawn_blocking(move || {
         if crate::show_onboarding() && saved().is_some() {
             return Err("This Mac already has a Desktop enrollment. Use a separate macOS account to test a new connection.".into());
@@ -138,11 +140,19 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
     })
     .await
     .map_err(|e| e.to_string())?;
-    let _ = window.set_focus();
+    if !passive {
+        let _ = window.set_focus();
+    }
     result
 }
 
 impl Computer {
+    /// Its project's folder now, else the one it was set up with.
+    pub fn work_folder(self) -> Option<String> {
+        let registered = self.profile_key.as_deref().and_then(config::project_folder);
+        registered.or(self.folder)
+    }
+
     pub fn resume(&self) {
         if let Err(error) =
             request(&json!({"op":"resume", "url":self.url, "environmentId":self.environment_id}))
@@ -174,11 +184,18 @@ impl Computer {
         Row {
             name: self.name.clone(),
             state,
-            runs: worker
-                .and_then(|item| item["activeRuns"].as_u64())
-                .unwrap_or(0) as usize,
+            runs: active_runs(enrollment, worker),
         }
     }
+}
+
+/// The enrollment counts every project's runs. A service before CLI 0.282.0 reports only each worker's.
+fn active_runs(enrollment: Option<&Value>, worker: Option<&Value>) -> usize {
+    [enrollment, worker]
+        .into_iter()
+        .flatten()
+        .find_map(|item| item["activeRuns"].as_u64())
+        .unwrap_or(0) as usize
 }
 
 // The same newline-delimited hello and status as convoy service status. No child process per tick.
@@ -222,6 +239,15 @@ mod tests {
         forget_approval(&path).unwrap();
         assert!(read_approval(&path).is_none());
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    // The tray summary test starts from finished rows, not from the service's status.
+    #[test]
+    fn counts_runs_of_every_project_not_only_the_first() {
+        let worker = json!({"activeRuns": 0});
+        assert_eq!(active_runs(Some(&json!({"activeRuns": 1})), Some(&worker)), 1);
+        assert_eq!(active_runs(Some(&json!({"state": "online"})), Some(&json!({"activeRuns": 2}))), 2);
+        assert_eq!(active_runs(None, None), 0);
     }
 
     // Selection tests do not execute the checkout CLI. This check needs pnpm dependencies.

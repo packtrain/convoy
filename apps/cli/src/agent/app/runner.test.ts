@@ -99,6 +99,7 @@ vi.mock("./worktree-op-processor.js", () => ({
     enqueue: vi.fn(),
     scanAndSync: vi.fn().mockResolvedValue(undefined),
     syncRepos: vi.fn().mockResolvedValue([]),
+    drain: vi.fn().mockResolvedValue(undefined),
   })),
 }));
 
@@ -120,6 +121,7 @@ vi.mock("child_process", () => ({
 import { ConnectDiagnosticError, createAgentRunner, supportsCodexAppServer } from "./runner.js";
 import { disableConnectEvents, enableConnectEvents, exitAfterFlush, EXIT_FATAL, EXIT_SESSION_REPLACED } from "../../lib/connect-events.js";
 import { getFunctionName } from "convex/server";
+import { join } from "node:path";
 
 function okResponse(payload: unknown): Response {
   return {
@@ -180,6 +182,105 @@ describe("agent-runner shutdown lifecycle", () => {
     expect(subscribeMock).not.toHaveBeenCalled();
   });
 
+  // Closest is the one above, which drains before anything runs.
+  it("still answers the web app's worktree requests while its last run finishes (OS-3357)", async () => {
+    const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+    const order: string[] = [];
+    let finishRun!: () => void;
+    const drainOps = vi.fn(async () => { order.push("worktree requests"); });
+    vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync: vi.fn().mockResolvedValue(true), syncRepos: vi.fn().mockResolvedValue([]), drain: drainOps });
+    createMessageHandlerMock.mockReturnValueOnce({ ...createMessageHandlerMock(), drain: () => new Promise<void>(resolve => { finishRun = () => { order.push("run"); resolve(); }; }) });
+    const drain = new AbortController(), drained = vi.fn();
+    const runner = await createAgentRunner({
+      convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"], drainSignal: drain.signal, onDrained: drained,
+    });
+    void runner.run();
+    await vi.waitFor(() => expect(subscribeMock).toHaveBeenCalled());
+    drain.abort();
+    await vi.waitFor(() => expect(finishRun).toBeDefined());
+    await new Promise(resolve => setImmediate(resolve));
+    expect(drainOps).not.toHaveBeenCalled();
+    finishRun();
+    await vi.waitFor(() => expect(drained).toHaveBeenCalled());
+    expect(order).toEqual(["run", "worktree requests"]);
+    await runner.stop();
+  });
+
+  // Closest is the one above, whose repositories the server already knows (CR round 2 #2).
+  it("a Desktop project takes no work before Convoy has its repositories, which may have moved", async () => {
+    vi.useFakeTimers();
+    try {
+      const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+      const syncRepos = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(["api"]);
+      const scanAndSync = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(true);
+      vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync, syncRepos, resendBranches: vi.fn(), drain: vi.fn() });
+      const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"], folderProblem: () => undefined });
+      void runner.run();
+      await vi.waitFor(() => expect(syncRepos).toHaveBeenCalledTimes(1));
+      const subscribed = () => subscribeMock.mock.calls.map(([fn]: unknown[]) => getFunctionName(fn as never));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(scanAndSync).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(5000);
+      // The worktrees too: one beside the old folder may be anyone's now.
+      expect(scanAndSync).toHaveBeenLastCalledWith([join("/tmp/repo", "api")], { isFolder: true });
+      expect(subscribed()).not.toEqual(expect.arrayContaining([expect.stringMatching(/listPending/)]));
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(syncRepos).toHaveBeenLastCalledWith("/tmp/repo", { published: true });
+      expect(subscribed().filter((name) => /listPending/.test(name))).toHaveLength(3);
+      void runner.stop();
+      await vi.advanceTimersByTimeAsync(1000);
+    } finally { vi.useRealTimers(); }
+  });
+
+  // Closest is the one above, whose report is repeated; the lists of waiting work come after it (OS-3359).
+  it("opens its lists of waiting work again after Convoy failed to answer one, or a claim", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"] });
+      void runner.run();
+      await vi.waitFor(() => expect(subscribeMock).toHaveBeenCalledTimes(4));
+      const calls = () => subscribeMock.mock.calls as unknown as [Parameters<typeof getFunctionName>[0], object, { onError: (error: Error) => void }][];
+      const opened = [...calls()];
+      for (const [, , { onError }] of opened) onError(new Error("Function execution timed out"));
+      expect(subscribeMock).toHaveBeenCalledTimes(4);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect([subscribeMock.mock.calls.length, unsubscribeMock.mock.calls.length]).toEqual([8, 4]);
+      expect(calls().slice(4).map(([fn]) => getFunctionName(fn)).sort()).toEqual(opened.map(([fn]) => getFunctionName(fn)).sort());
+      // Again soon after: it waits longer.
+      const { onClaimFailed } = (createMessageHandlerMock.mock.calls as unknown as [unknown, unknown, unknown, { onClaimFailed: () => void }][]).at(-1)![3];
+      onClaimFailed(); onClaimFailed();
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(subscribeMock).toHaveBeenCalledTimes(8);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(calls().slice(8).map(([fn]) => getFunctionName(fn))).toEqual([expect.stringContaining("listPendingThreads")]);
+      // An older server has no such query.
+      calls()[8][2].onError(new Error("Could not find public function for 'cli/threads/lists:listPendingThreads'"));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(subscribeMock).toHaveBeenCalledTimes(9);
+      // A precheck's claim, and the report of a worktree request (CR OS-3359 round 4 #2, #6).
+      mutationMock.mockRejectedValueOnce(new Error("Function execution timed out"));
+      const listed = (name: string) => calls().filter(([fn]) => getFunctionName(fn).includes(name));
+      (listed("prechecks").at(-1)![2] as unknown as { onUpdate: (ops: object[]) => void }).onUpdate([{ _id: "op" }]);
+      const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+      const onReportFailed = vi.mocked(createWorktreeOpProcessor).mock.lastCall![4]!;
+      onReportFailed();
+      // An empty list also comes when access is lost, so it settles no unreported revert (CR OS-3392 round 2 #1).
+      const { enqueue } = vi.mocked(createWorktreeOpProcessor).mock.results.at(-1)!.value;
+      (listed("worktreeOps").at(-1)![2] as unknown as { onUpdate: (ops: object[]) => void }).onUpdate([]);
+      expect(enqueue).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([listed("prechecks").length, listed("worktreeOps").length, subscribeMock.mock.calls.length]).toEqual([3, 3, 11]);
+      onClaimFailed();
+      void runner.stop();
+      await vi.advanceTimersByTimeAsync(60_000);
+      // An answer that comes after the session ended (CR OS-3359 round 4 #5).
+      onReportFailed();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([subscribeMock.mock.calls.length, unsubscribeMock.mock.calls.length]).toEqual([11, 11]);
+    } finally { vi.useRealTimers(); vi.mocked(console.error).mockRestore(); }
+  });
+
   it("prints the claude provider slug for anthropic while registering", async () => {
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const runner = await createAgentRunner({
@@ -207,13 +308,14 @@ describe("agent-runner shutdown lifecycle", () => {
     detectAvailableClisMock.mockResolvedValueOnce([{ type: "claude-code", version: "2.1.52" }, { type: "codex", version: "0.150.0" }]);
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "api_test_123", projectId: "project_123",
-      paths: ["/tmp/repo"], signedOutClis: ["claude-code"] });
+      paths: ["/tmp/repo"], signedOutClis: ["claude-code"], serviceInstanceId: "svc" });
     try {
       const runPromise = runner.run();
       await vi.waitFor(() => expect(createMessageHandlerMock).toHaveBeenCalled());
       const registerCall = fetchMock.mock.calls.find(([url]) => String(url).endsWith("/api/agent/register"));
       const body = JSON.parse(String((registerCall?.[1] as { body: string }).body));
       expect(body.availableClis).toEqual([{ type: "claude-code", version: "2.1.52", login: "signed-out" }, { type: "codex", version: "0.150.0" }]);
+      expect(body.serviceInstanceId).toBe("svc");
       await runner.stop();
       await runPromise;
     } finally {
@@ -627,6 +729,22 @@ describe("agent-runner shutdown lifecycle", () => {
     expect(createMessageHandlerMock.mock.calls.map((call: unknown[]) => call[2])).toEqual(["session_123", "session_456"]);
     expect(events).toContainEqual(expect.objectContaining({ status: "online", sessionId: "session_456" }));
     expect(exitAfterFlush).not.toHaveBeenCalled();
+  });
+
+  // Closest is the one above, where nothing runs in the old session (CR OS-3392 round 1 #6).
+  it("lets the old session's worktree operation end before the next session can see it", async () => {
+    expireOnce(() => okResponse({ sessionId: "session_456", profileId: "profile_123" }));
+    let end!: () => void;
+    const running = new Promise<void>((resolve) => { end = resolve; });
+    const { createWorktreeOpProcessor } = await import("./worktree-op-processor.js");
+    vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync: vi.fn().mockResolvedValue(true), syncRepos: vi.fn().mockResolvedValue([]), drain: () => running });
+    const sessions = () => createMessageHandlerMock.mock.calls.map((call: unknown[]) => call[2]);
+    await runHeartbeat(undefined, async () => {
+      expect(sessions()).toEqual(["session_123"]);
+      end();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(sessions()).toEqual(["session_123", "session_456"]);
+    });
   });
 
   it("exits as replaced when another CLI holds the profile", async () => {

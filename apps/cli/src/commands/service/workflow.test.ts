@@ -10,7 +10,7 @@ import { installedVersion } from "../../lib/version.js";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
-import { isolatedSnapshot, serviceSnapshot, sharedRegistrations, sharedServiceSnapshot } from "./resolution.js";
+import { isolatedSnapshot, serviceSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
 import { ServiceStartupError } from "./errors.js";
 import { isRunning } from "../../__tests__/test-helpers.js";
@@ -76,6 +76,12 @@ describe("shared startup snapshot", () => {
   it("refuses isolated registrations, and the isolated snapshot refuses shared ones", () => {
     const { config, environment } = snapshot();
     expect(() => sharedServiceSnapshot({ profiles: { a: config.profiles.a, b: sharedProfile() } })).toThrow("isolated registrations");
+    // Only a computer with Convoy Desktop limits all runs together, also those of a project added by hand (OS-3392).
+    const desktop = { ...sharedProfile(resolve("/code/c")), project_id: "c" };
+    expect([undefined, false, true].map(disconnected => sharedServiceSnapshot({ profiles: { a: sharedProfile(), ...(disconnected !== undefined && { [`desktop-${"a".repeat(32)}`]: { ...desktop, disconnected } }) } })
+      .map(entry => entry.config.runPermits))).toEqual([[undefined], [true, true], [true]]);
+    const profiles = { [`desktop-${"a".repeat(32)}`]: { ...desktop, disconnected: true } };
+    expect([threadsAtOnce({ profiles: {}, settings: { concurrency: 3 } }), threadsAtOnce({ profiles }), threadsAtOnce({ profiles, settings: { concurrency: 3 } })]).toEqual([undefined, 10, 3]);
     expect(() => serviceSnapshot({ profiles: { ...config.profiles, b: sharedProfile() } }, environment)).toThrow("shared registrations");
   });
   it("rejects relative paths, provider keys and a missing organization", () => {
@@ -87,6 +93,14 @@ describe("shared startup snapshot", () => {
     expect(() => sharedServiceSnapshot({ profiles: { a: sharedProfile(resolve("/code/different")), z: sharedProfile(resolve("/code/original")) } })).toThrow("Invalid service registration");
     expect(() => sharedServiceSnapshot({ profiles: { z: sharedProfile(resolve("/code/original")), a: sharedProfile(resolve("/code/different")) } })).toThrow("Invalid service registration");
     expect(sharedServiceSnapshot({ profiles: { a: sharedProfile(), b: sharedProfile() } }).map(entry => entry.key)).toEqual(["a"]);
+  });
+  // Closest is the one above, whose names are all equal; Convoy Desktop's decides for the project (CR OS-3358 round 2 #4).
+  it.each(["a", "z"])("a second name %s neither replaces Convoy Desktop's registration nor runs a disconnected project", (alias) => {
+    const desktop = `desktop-${"1".repeat(32)}`, old = `desktop-${"0".repeat(32)}`, disconnected = { ...sharedProfile(), disconnected: true };
+    const keys = (profiles: Record<string, ReturnType<typeof sharedProfile>>) => sharedServiceSnapshot({ profiles }).map(entry => entry.key);
+    expect(keys({ [alias]: sharedProfile(), [desktop]: sharedProfile() })).toEqual([desktop]);
+    expect(keys({ [alias]: sharedProfile(), [desktop]: disconnected })).toEqual([]);
+    expect(keys({ [alias]: sharedProfile(), [old]: disconnected, [desktop]: sharedProfile() })).toEqual([desktop]);
   });
   it("carries each shared registration's credential assignment (OS-2248)", () => {
     const identity = projectIdentity("https://example.convex.cloud", "org", "project");

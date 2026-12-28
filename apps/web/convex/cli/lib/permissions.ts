@@ -2,10 +2,12 @@ import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import {
+  apiKeyScopeAllowsProject,
   getPrincipalUserId,
   hasProjectAccess,
   requireAuthorizedProject,
   requireProjectRunGrant,
+  type AuthenticatedAccess,
   type ProjectAccessPrincipal,
   type TeamWorker,
 } from "../../lib/access/permissions";
@@ -14,6 +16,7 @@ import { ensure } from "../../lib/shared/ensure";
 import { checkApiKey } from "../../lib/access/auth";
 import { hashApiKey } from "../../lib/access/apiKeys";
 import { findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
+import { getProjectById } from "../../projects/lib/projectsRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
 import { getVisibleArtifactById } from "../../artifacts/lib/artifactsRepo";
 import { MAX_MESSAGE_ARTIFACTS, type CliMessageArtifact } from "../../lib/contracts/validators";
@@ -34,14 +37,15 @@ export async function requireThreadClaimedBySession(
   principal: ProjectAccessPrincipal,
   threadId: Id<"cliThreads">,
   sessionId: Id<"cliSessions">,
+  /** For the steps of a started turn, which outlives the permission and the profile. */
+  { started = false }: { started?: boolean } = {},
 ) {
   const userId = getPrincipalUserId(principal);
-  const { session, profile } = await requireSessionWithProfile(ctx, principal, sessionId);
   const thread = await ensure(getThreadById(ctx, threadId)).notDeleted(errors.THREAD_NOT_FOUND);
+  const { session, profile } = await (started ? requireRunSession(ctx, principal, thread, sessionId) : requireAuthorizedSession(ctx, principal, thread, sessionId));
   ensure(thread.userId).eq(userId, errors.NOT_AUTHORIZED);
   ensure(thread.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
   await assertThreadClaimedBySession(ctx, thread, sessionId);
-  await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
   await requireTeamConnection(ctx, session, thread.projectId);
   // A project run stops at its next call once its Automation's grants are gone (docs/specs/automations.md#run-as-project).
   if (typeof principal !== "string" && principal.serviceProjectId) await requireProjectRunGrant(ctx, thread, { kind: "run" });
@@ -101,6 +105,38 @@ export async function isProfileOfKey(ctx: Ctx, owner: ProjectAccessPrincipal, pr
 export async function requireSessionOfKey(ctx: Ctx, owner: ProjectAccessPrincipal, sessionId: Id<"cliSessions">): Promise<void> {
   const teamWorker = typeof owner === "string" ? undefined : owner.teamWorker;
   if (teamWorker) ensure((await getSessionById(ctx, sessionId))?.apiKeyId).eq(teamWorker.apiKeyId, errors.NOT_AUTHORIZED);
+}
+
+/**
+ * Who may end a run or ask for it: the thread's owner, with a key that reaches its project, from the key's own session.
+ * Never the project role or the profile: a turn outlives both. Callers check the claim.
+ * Spec: docs/specs/cli-user-environments.md#losing-access
+ */
+export async function requireRunOwner(ctx: Ctx, principal: AuthenticatedAccess, thread: Pick<Doc<"cliThreads">, "userId" | "projectId">, sessionId: Id<"cliSessions">): Promise<void> {
+  await requireSessionOfKey(ctx, principal, sessionId);
+  ensure(thread.userId).eq(principal.userId, errors.NOT_AUTHORIZED);
+  const project = await ensure(getProjectById(ctx, thread.projectId)).notNull(errors.NOT_AUTHORIZED);
+  ensure(apiKeyScopeAllowsProject(principal.apiKeyScope, project)).isTrue(errors.NOT_AUTHORIZED);
+  ensure(principal.serviceProjectId ?? project._id).eq(project._id, errors.NOT_AUTHORIZED);
+}
+
+/**
+ * The session and profile a thread's call comes from. Before the turn starts the owner needs the project permission and
+ * the profile. A started turn outlives both, so it can still make its worktree and read where it runs.
+ */
+export async function requireRunSession(ctx: Ctx, principal: ProjectAccessPrincipal, thread: Doc<"cliThreads">, sessionId: Id<"cliSessions">) {
+  if (typeof principal !== "string" && thread.claimedBySessionId === sessionId && thread.processingState === "streaming") {
+    await requireRunOwner(ctx, principal, thread, sessionId);
+    const session = await ensure(getSessionById(ctx, sessionId)).notNull("Session not found");
+    return { session, profile: await ensure(getCliProfileById(ctx, session.profileId)).notNull(errors.PROFILE_NOT_FOUND) };
+  }
+  return requireAuthorizedSession(ctx, principal, thread, sessionId);
+}
+
+async function requireAuthorizedSession(ctx: Ctx, principal: ProjectAccessPrincipal, thread: Doc<"cliThreads">, sessionId: Id<"cliSessions">) {
+  const found = await requireSessionWithProfile(ctx, principal, sessionId);
+  await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
+  return found;
 }
 
 export async function requireProfileOfKey(ctx: Ctx, owner: ProjectAccessPrincipal, profileId: Id<"cliProfiles">): Promise<void> {

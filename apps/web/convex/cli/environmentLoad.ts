@@ -1,6 +1,6 @@
 import { ConvexError, v } from "convex/values";
 import { query, type QueryCtx } from "../_generated/server";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getAuthenticatedUser } from "../lib/access/auth";
 import { getAccessibleProjectsById, hasOrgPermission, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
@@ -15,13 +15,18 @@ import {
   listSessionsByEnvironment,
   listUsableEnvironments,
 } from "./lib/environmentsRepo";
+import { listOldestOnDemandWork } from "./lib/onDemandWorkRepo";
 import { listPendingThreadsByProfile, listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
 
 // Both queries are read once, never subscribed. Spec: docs/specs/cli-environment-load.md#queries
 
-/** Threads the environment runs, by project, and those waiting for it. By session, not profile: a profile document can be near 1 MiB. */
-async function countThreads(ctx: QueryCtx, environmentId: Id<"environments">) {
-  const sessions = await listSessionsByEnvironment(ctx, environmentId);
+/** Threads the environment runs, by project, and those waiting for it. By session and waiting work, not profile: a profile document can be near 1 MiB. */
+async function countThreads(ctx: QueryCtx, { _id: environmentId, serviceInstanceId }: Doc<"environments">) {
+  const [sessions, work] = await Promise.all([
+    listSessionsByEnvironment(ctx, environmentId),
+    // A sleeping project has no session.
+    serviceInstanceId ? listOldestOnDemandWork(ctx, environmentId, serviceInstanceId) : [],
+  ]);
   const runningByProject = new Map<Id<"projects">, number>();
   let running = 0;
   await Promise.all(sessions.map(async ({ _id, projectId }) => {
@@ -29,7 +34,7 @@ async function countThreads(ctx: QueryCtx, environmentId: Id<"environments">) {
     running += count;
     if (projectId && count > 0) runningByProject.set(projectId, (runningByProject.get(projectId) ?? 0) + count);
   }));
-  const profileIds = [...new Set(sessions.map((session) => session.profileId))];
+  const profileIds = [...new Set([...sessions, ...work].map((row) => row.profileId))];
   const pending = await Promise.all(profileIds.map((profileId) => listPendingThreadsByProfile(ctx, profileId)));
   return { running, runningByProject, queued: pending.flat().filter((thread) => thread.processingState === "idle").length };
 }
@@ -54,7 +59,7 @@ export const listByProject = query({
     const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.CLI_THREAD);
     const environments = await listUsableEnvironments(ctx, user._id, project);
     return Promise.all(environments.map(async (environment) => {
-      const [heartbeat, { running, queued }] = await Promise.all([getEnvironmentHeartbeat(ctx, environment._id), countThreads(ctx, environment._id)]);
+      const [heartbeat, { running, queued }] = await Promise.all([getEnvironmentHeartbeat(ctx, environment._id), countThreads(ctx, environment)]);
       return {
         _id: environment._id, name: environment.name, mode: environment.mode, scope: environment.scope,
         isOnline: environment.isOnline === true, level: environment.loadLevel, running, queued,
@@ -111,7 +116,7 @@ export const get = query({
   handler: async (ctx, args) => {
     const user = await getAuthenticatedUser(ctx);
     const environment = await requireLoadAccess(ctx, user._id, args.environmentId, args.projectId);
-    const [heartbeat, { running, queued, runningByProject }] = await Promise.all([getEnvironmentHeartbeat(ctx, environment._id), countThreads(ctx, environment._id)]);
+    const [heartbeat, { running, queued, runningByProject }] = await Promise.all([getEnvironmentHeartbeat(ctx, environment._id), countThreads(ctx, environment)]);
     const totals = heartbeat?.load && toEnvironmentLoadTotals(heartbeat.load);
     const sampled = heartbeat?.load?.projects ?? [];
     const measured = new Map(sampled.map((row) => [row.projectId, row]));

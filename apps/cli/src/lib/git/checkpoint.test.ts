@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile, readFile, utimes } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm, symlink, writeFile, readFile, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,6 +70,89 @@ describe("checkpoint capture (real git)", () => {
     await writeFile(join(moved, "file.txt"), "after");
     await revertToCheckpoint(moved, "refs/convoy/checkpoints/thread1/move/pre", "file.txt");
     expect(await readFile(join(moved, "file.txt"), "utf8")).toBe("before");
+    // Not in the checkpoint, so they would be deleted (CR OS-3392 round 1 #19).
+    await writeFile(join(repo, "outside.txt"), "");
+    for (const path of ["../outside.txt", ".git"]) await expect(revertToCheckpoint(moved, "refs/convoy/checkpoints/thread1/move/pre", path)).rejects.toThrow(/Refusing to revert/);
+    expect(await readFile(join(repo, "outside.txt"), "utf8")).toBe("");
+  });
+
+  // Closest is the one above, whose path is what it was. A `:` starts Git's own pattern syntax; Windows has no such name.
+  it.skipIf(process.platform === "win32")("reverts exactly the named file, never through a replaced parent folder (CR OS-3392 round 2 #6)", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/exact/pre", read = (name: string) => readFile(join(repo, name), "utf8");
+    await mkdir(join(repo, "dir"));
+    for (const name of ["dir/a.txt", ":!b.txt", "b.txt", "c.txt", "turned"]) await writeFile(join(repo, name), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "exact");
+    for (const name of [":!b.txt", "c.txt"]) await writeFile(join(repo, name), "after");
+    await runGit(repo, ["add", "c.txt"]);
+    await revertToCheckpoint(repo, ref, ":!b.txt");
+    expect([await read(":!b.txt"), await read("c.txt"), (await runGit(repo, ["diff", "--cached", "--name-only"])).stdout.trim()]).toEqual(["before", "after", "c.txt"]);
+
+    await rename(join(repo, "dir"), join(repo, "elsewhere"));
+    await writeFile(join(repo, "elsewhere", "new.txt"), "keep");
+    await symlink(join(repo, "elsewhere"), join(repo, "dir"));
+    for (const name of ["dir/a.txt", "dir/new.txt"]) await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("through a link");
+    expect(await read("elsewhere/new.txt")).toBe("keep");
+    await rm(join(repo, "turned")); await mkdir(join(repo, "turned")); await writeFile(join(repo, "turned", "x"), "keep");
+    await expect(revertToCheckpoint(repo, ref, "turned")).rejects.toThrow("it is a folder now");
+    expect(await read("turned/x")).toBe("keep");
+    // Now only the index has it, or a file that was the folder (CR OS-3392 round 3 #1).
+    await rm(join(repo, "dir")); await writeFile(join(repo, "dir"), "keep");
+    await runGit(repo, ["add", "turned", "dir"]);
+    await rm(join(repo, "turned"), { recursive: true }); await rm(join(repo, "dir"));
+    const staged = async () => (await runGit(repo, ["ls-files", "--stage"])).stdout, before = await staged();
+    for (const name of ["turned", "dir/a.txt", "dir/new.txt"]) await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("staged in its place");
+    expect(await staged()).toBe(before);
+  });
+
+  // Closest is the one above, where the index has a file in the way. Here it only lacks what was there.
+  it("keeps the staged deletion of a folder the file replaced, and of a file its folder replaced (CR OS-3156 #2)", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/swapped/pre";
+    for (const folder of ["conf", "created"]) { await mkdir(join(repo, folder)); await writeFile(join(repo, folder, "old.txt"), ""); }
+    await writeFile(join(repo, "plain"), "");
+    await runGit(repo, ["add", "."]); await runGit(repo, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-m", "before the swap"]);
+    await runGit(repo, ["rm", "-rq", "conf", "created", "plain"]);
+    await mkdir(join(repo, "plain"));
+    const names = ["conf", "plain/new.txt"];
+    for (const name of names) await writeFile(join(repo, name), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "swapped");
+    for (const name of [...names, "created"]) await writeFile(join(repo, name), "after");
+    const staged = async () => (await runGit(repo, ["diff", "--cached", "--name-status"])).stdout, before = await staged();
+    for (const name of [...names, "created"]) { await revertToCheckpoint(repo, ref, name); expect([name, await staged()]).toEqual([name, before]); }
+    expect(await Promise.all(names.map((name) => readFile(join(repo, name), "utf8")))).toEqual(["before", "before"]);
+    await expect(readFile(join(repo, "created"))).rejects.toThrow("ENOENT");
+  });
+
+  // Closest is "reverts a single file", whose index Git can write.
+  it("changes no file when Git can't write the index (CR OS-3156 #3)", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/locked/pre";
+    await writeFile(join(repo, "file.txt"), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "locked");
+    for (const name of ["file.txt", "created.txt"]) await writeFile(join(repo, name), "after");
+    await writeFile(join(repo, ".git", "index.lock"), "");
+    for (const name of ["file.txt", "created.txt"]) {
+      await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("index.lock");
+      expect(await readFile(join(repo, name), "utf8")).toBe("after");
+    }
+    // Nor the index when it can't delete the file: an empty folder is there, and only the index has the content (CR OS-3156 second merge #2).
+    await rm(join(repo, ".git", "index.lock"));
+    await runGit(repo, ["add", "created.txt"]);
+    await rm(join(repo, "created.txt")); await mkdir(join(repo, "created.txt"));
+    await expect(revertToCheckpoint(repo, ref, "created.txt")).rejects.toThrow("it is a folder now");
+    expect((await runGit(repo, ["ls-files", "--stage", "created.txt"])).stdout).toContain("created.txt");
+  });
+
+  // Closest is the exact-name test above, whose checkpoint Git can read (CR OS-3392 round 3 #2).
+  it("deletes no file when Git can't read the checkpoint, or the path was a folder in it", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/broken/pre";
+    await mkdir(join(repo, "sub")); await writeFile(join(repo, "sub/a.txt"), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "broken");
+    await rm(join(repo, "sub"), { recursive: true }); await writeFile(join(repo, "sub"), "keep");
+    await expect(revertToCheckpoint(repo, ref, "sub")).rejects.toThrow("it was a folder then");
+    const tree = (await runGit(repo, ["rev-parse", `${ref}^{tree}`])).stdout.trim();
+    await writeFile(join(repo, "new.txt"), "keep");
+    await rm(join(repo, ".git/objects", tree.slice(0, 2), tree.slice(2)), { force: true });
+    await expect(revertToCheckpoint(repo, ref, "new.txt")).rejects.toThrow();
+    expect([await readFile(join(repo, "sub"), "utf8"), await readFile(join(repo, "new.txt"), "utf8")]).toEqual(["keep", "keep"]);
   });
 
   it("restores a legacy checkpoint only with verified checkout provenance", async () => {
@@ -166,6 +249,26 @@ describe("checkpoint capture (real git)", () => {
     await expect(revertToCheckpoint(repo, "refs/convoy/checkpoints/thread1/nope/pre")).rejects.toThrow(
       "Checkpoint no longer exists"
     );
+  });
+
+  // Closest is the one above, without a submodule; working-tree.test.ts has the same for uncommitted changes (CR OS-3359 round 4 #1).
+  it("keeps the edits inside a submodule when it undoes a run or one of its files", async () => {
+    const git = (cwd: string, ...args: string[]) => runGit(cwd, ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always", ...args]);
+    const source = await mkdtemp(join(tmpdir(), "convoy-submodule-"));
+    try {
+      await git(source, "init", "-q");
+      await writeFile(join(source, "s.txt"), "one\n");
+      await git(source, "add", "."); await git(source, "commit", "-qm", "one");
+      await git(repo, "submodule", "add", "-q", source, "module"); await git(repo, "commit", "-qm", "module");
+      await git(repo, "config", "submodule.recurse", "true");
+      expect(await capturePreRunCheckpoint(repo, "thread1", "sub")).toBe(true);
+      await git(join(repo, "module"), "commit", "-q", "--allow-empty", "-m", "two");
+      for (const file of ["a.txt", undefined]) {
+        await writeFile(join(repo, "module/s.txt"), "edited\n");
+        await revertToCheckpoint(repo, "refs/convoy/checkpoints/thread1/sub/pre", file);
+        expect(await readFile(join(repo, "module/s.txt"), "utf8")).toBe("edited\n");
+      }
+    } finally { await rm(source, { recursive: true, force: true }); }
   });
 
   it("keeps CRLF files exact through a checkpoint, its diff and a revert with core.autocrlf=true", async () => {

@@ -1,8 +1,12 @@
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { failMovedWorktreeOps } from "./cliWorktreeOpsRepo";
+import { deleteOnDemandWorkByProfile } from "./onDemandWorkRepo";
+import { isDesktopProfile } from "./validators";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
-import { toRepoKey } from "./normalize";
+import { forgetDefaultKeyUsageLimits, reloggedRuntimes } from "./keyUsageLimits";
+import { toRepoKey, withoutPathCredentials, withoutRemoteCredentials } from "./normalize";
 import { isConfiguredPath, isInsideRelativePath, isWorktreeParent, type CliWorktreeLastCommit, type OversizedWorktree } from "../../lib/contracts/validators";
 
 type Ctx = QueryCtx | MutationCtx;
@@ -127,6 +131,25 @@ export async function getActiveProfileByIdentity(
     .unique();
 }
 
+/**
+ * The Desktop project's profile while it is disconnected: deleted, and nothing registered under its key since. Only a
+ * set-up request restores it. Spec: docs/specs/cli-user-environments.md#disconnecting-one-project
+ */
+export async function getDisconnectedProfile(
+  ctx: Ctx,
+  identity: { userId: Id<"users">; projectId: Id<"projects">; profileKey?: string; environmentId?: Id<"environments"> }
+): Promise<Doc<"cliProfiles"> | null> {
+  if (!isDesktopProfile(identity) || await getActiveProfileByIdentity(ctx, identity)) return null;
+  const deleted = await ctx.db
+    .query("cliProfiles")
+    .withIndex("by_user_project_profileKey_and_isDeleted", (q) =>
+      q.eq("userId", identity.userId).eq("projectId", identity.projectId).eq("profileKey", identity.profileKey).eq("isDeleted", true)
+    )
+    .order("desc")
+    .first();
+  return deleted?.environmentId === identity.environmentId ? deleted : null;
+}
+
 type InsertProfileProps = {
   userId: Id<"users">;
   projectId: Id<"projects">;
@@ -136,6 +159,7 @@ type InsertProfileProps = {
   paths?: ProfilePathEntry[];
   lastKnownClis?: Doc<"cliProfiles">["lastKnownClis"];
   environmentId?: Id<"environments">;
+  onDemand?: Doc<"cliProfiles">["onDemand"];
 };
 
 /**
@@ -153,6 +177,7 @@ export async function insertCliProfile(ctx: MutationCtx, props: InsertProfilePro
     paths: props.paths ?? [],
     lastKnownClis: props.lastKnownClis?.length ? props.lastKnownClis : undefined,
     environmentId: props.environmentId,
+    onDemand: props.onDemand,
     createdAt: now,
     lastConnectedAt: now,
     isDeleted: false,
@@ -167,6 +192,10 @@ type ProfileReconnectInput = {
   availableClis?: Doc<"cliProfiles">["lastKnownClis"];
   /** Set by a registration on an environment key; never cleared by one on another key. */
   environmentId?: Id<"environments">;
+  /** Set only by a service's publish; a worker's own registration leaves it. */
+  onDemand?: Doc<"cliProfiles">["onDemand"];
+  /** The known usage limits that still hold. Omit to forget all: keys are snapshotted at connect, so a reconnect may bring a replaced one (OS-2974). */
+  keyUsageLimits?: Doc<"cliProfiles">["keyUsageLimits"];
   now: number;
 };
 
@@ -179,12 +208,12 @@ export function buildProfileReconnectPatch(input: ProfileReconnectInput): Partia
   return {
     hostname: input.hostname,
     lastConnectedAt: input.now,
-    // Keys are snapshotted at connect, so a reconnect may bring a replaced one (OS-2974).
-    keyUsageLimits: undefined,
+    keyUsageLimits: input.keyUsageLimits,
     ...(input.paths !== undefined ? { paths: input.paths } : {}),
     // An empty detection (fixture/stream mode) must not wipe the snapshot.
     ...(input.availableClis?.length ? { lastKnownClis: input.availableClis } : {}),
     ...(input.environmentId ? { environmentId: input.environmentId } : {}),
+    ...(input.onDemand ? { onDemand: input.onDemand } : {}),
   };
 }
 
@@ -210,6 +239,11 @@ export async function setProfileLastKnownClis(
 /** Replace the usage limits runs hit on the connection's keys (OS-2974); empty clears the field. */
 export async function setProfileKeyUsageLimits(ctx: MutationCtx, profileId: Id<"cliProfiles">, limits: Doc<"cliProfiles">["keyUsageLimits"]): Promise<void> {
   await ctx.db.patch("cliProfiles", profileId, { keyUsageLimits: limits?.length ? limits : undefined });
+}
+
+/** Clear with undefined once no service starts this profile's worker on demand. */
+export async function setProfileOnDemand(ctx: MutationCtx, profileId: Id<"cliProfiles">, onDemand: Doc<"cliProfiles">["onDemand"]): Promise<void> {
+  await ctx.db.patch("cliProfiles", profileId, { onDemand });
 }
 
 /** Set a profile's display name. */
@@ -257,6 +291,7 @@ export async function softDeleteCliProfile(ctx: MutationCtx, profileId: Id<"cliP
     deletedAt: Date.now(),
     deletedBy,
   });
+  await deleteOnDemandWorkByProfile(ctx, profileId);
 }
 
 /** Build a brand-new path entry, defaulting a missing label to the basename. */
@@ -265,13 +300,28 @@ function newProfilePathEntry(incoming: IncomingPath): ProfilePathEntry {
     id: crypto.randomUUID(),
     path: incoming.path,
     label: incoming.label ?? getBasename(incoming.path),
-    gitRemoteUrl: incoming.gitRemoteUrl,
+    gitRemoteUrl: incoming.gitRemoteUrl && withoutRemoteCredentials(incoming.gitRemoteUrl),
   };
 }
 
 /** Path entries for a freshly created profile from the paths a CLI reports. */
 export function buildInitialProfilePaths(incomingPaths: IncomingPath[]): ProfilePathEntry[] {
   return incomingPaths.map(newProfilePathEntry);
+}
+
+/**
+ * A Desktop project has one folder, so another one is the same folder moved: it keeps its id, and so do the entries
+ * inside it. The worker's scans drop what is not there. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+ */
+function relocateRoot(existingPaths: ProfilePathEntry[], incomingPaths: IncomingPath[]): ProfilePathEntry[] {
+  const [root, ...others] = existingPaths.filter(isConfiguredPath);
+  const next = incomingPaths[0]?.path;
+  if (!root || others.length > 0 || incomingPaths.length !== 1 || next === root.path) return existingPaths;
+  return existingPaths.map((entry) => {
+    if (entry.id === root.id) return { ...entry, path: next, label: getBasename(next) };
+    const inside = entry.path.startsWith(root.path) && /^[\\/]/.test(entry.path.slice(root.path.length));
+    return inside ? { ...entry, path: next + entry.path.slice(root.path.length) } : entry;
+  });
 }
 
 /**
@@ -292,7 +342,7 @@ export function mergeProfilePaths(existingPaths: ProfilePathEntry[], incomingPat
       path: incoming.path,
       label: incoming.label ?? existing.label,
       // The CLI reads `origin` on every report, so none means the path has none now.
-      gitRemoteUrl: incoming.gitRemoteUrl,
+      gitRemoteUrl: incoming.gitRemoteUrl && withoutRemoteCredentials(incoming.gitRemoteUrl),
     };
   });
 
@@ -311,7 +361,7 @@ export function mergeProfilePaths(existingPaths: ProfilePathEntry[], incomingPat
   }
   const keptChildren = existingPaths.filter(survives);
 
-  return [...mergedRegular, ...keptChildren];
+  return [...mergedRegular, ...withoutPathCredentials(keptChildren)];
 }
 
 export type IncomingRepo = { path: string; relativePath: string; gitRemoteUrl?: string; branch?: string };
@@ -345,7 +395,7 @@ export function mergeRepoEntries(
       id: existingByPath.get(repo.path)?.id ?? crypto.randomUUID(),
       path: repo.path,
       label: repo.relativePath,
-      gitRemoteUrl: repo.gitRemoteUrl,
+      gitRemoteUrl: repo.gitRemoteUrl && withoutRemoteCredentials(repo.gitRemoteUrl),
       kind: "repo",
       parentPathId: parent.id,
       branch: repo.branch,
@@ -357,8 +407,8 @@ export function mergeRepoEntries(
   const reposOf = (folder: ProfilePathEntry) =>
     folder.id === parent.id ? repos : existingPaths.filter((entry) => entry.kind === "repo" && entry.parentPathId === folder.id);
   const merged = [...configured, ...configured.flatMap(reposOf)];
-  // A removed repo takes its worktree entries with it.
-  const parentIds = new Set(merged.map((entry) => entry.id));
+  // A removed repo takes its worktree entries with it, and so does a folder that turned out to hold repositories.
+  const parentIds = new Set(merged.filter((entry) => isWorktreeParent(merged, entry)).map((entry) => entry.id));
   return [...merged, ...existingPaths.filter((entry) => isWorktreeEntry(entry) && entry.parentPathId !== undefined && parentIds.has(entry.parentPathId))];
 }
 
@@ -380,21 +430,30 @@ export async function findOrCreateProfile(
     incomingPaths?: IncomingPath[];
     availableClis?: Doc<"cliProfiles">["lastKnownClis"];
     environmentId?: Id<"environments">;
+    onDemand?: Doc<"cliProfiles">["onDemand"];
+    keyUsageLimits?: Doc<"cliProfiles">["keyUsageLimits"];
   }
 ): Promise<Id<"cliProfiles">> {
-  const existing = await getActiveProfileByIdentity(ctx, {
-    userId: args.userId,
-    projectId: args.projectId,
-    profileKey: args.profileKey,
-  });
+  // A reconnected project gets its own profile back, with the threads and path ids that name it.
+  const disconnected = await getDisconnectedProfile(ctx, args);
+  const existing = disconnected ?? await getActiveProfileByIdentity(ctx, args);
+  if (disconnected) await ctx.db.patch("cliProfiles", disconnected._id, { isDeleted: false, deletedAt: undefined, deletedBy: undefined });
 
   if (existing) {
+    const known = isDesktopProfile(existing) && args.incomingPaths ? relocateRoot(existing.paths, args.incomingPaths) : existing.paths;
+    const paths = args.incomingPaths ? mergeProfilePaths(known, args.incomingPaths) : undefined;
     await patchProfileOnReconnect(ctx, existing, {
       hostname: args.hostname,
-      paths: args.incomingPaths ? mergeProfilePaths(existing.paths, args.incomingPaths) : undefined,
+      paths,
       availableClis: args.availableClis,
       environmentId: args.environmentId,
+      onDemand: args.onDemand,
+      // An on-demand worker starts at every turn, so only a changed login makes a limit stale. Its service's publish reports a new key.
+      keyUsageLimits: !args.onDemand && existing.onDemand && existing.environmentId === args.environmentId
+        ? forgetDefaultKeyUsageLimits(existing.keyUsageLimits, reloggedRuntimes(existing.lastKnownClis, args.availableClis ?? []))
+        : args.keyUsageLimits,
     });
+    if (paths && known !== existing.paths) await failMovedWorktreeOps(ctx, existing._id, paths);
     return existing._id;
   }
 
@@ -408,6 +467,7 @@ export async function findOrCreateProfile(
     paths: buildInitialProfilePaths(args.incomingPaths ?? []),
     lastKnownClis: args.availableClis,
     environmentId: args.environmentId,
+    onDemand: args.onDemand,
   });
 }
 

@@ -3,7 +3,8 @@
 import * as React from "react"
 import { Select as SelectPrimitive } from "radix-ui"
 
-import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
+// Relative, because Desktop builds this file too and its `@/` is its own `src`.
+import { useMobileNavCollisionPadding } from "../../lib/mobile/use-mobile-nav-collision-padding"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 

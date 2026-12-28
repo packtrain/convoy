@@ -649,6 +649,18 @@ Closing a log viewer leaves the background service running. Foreground `convoy
 service start` stops on Ctrl+C. Registration changes reconcile automatically. Logs contain normalized
 operational events, not agent transcripts. See the [service walkthrough](https://docs.convoy.build/docs/cli/project-service).
 
+A project set up by Convoy Desktop shows as `sleeping` when it has no work. The
+service starts it when a thread arrives and stops it after 15 idle minutes. A
+computer with Convoy Desktop runs up to 10 threads at once across all projects.
+`convoy service set --concurrency <n>` changes that, from 1 to 50, without a
+restart. A project shows as `queued` while its threads wait for a free place.
+
+When such a project's folder moved, the project shows `no folder` and its messages
+wait. `convoy project locate <profile> <folder>` points it at the folder's new
+place, and `convoy project recreate <profile>` gives it an empty one.
+`convoy project disconnect <profile>` stops running the project on this computer
+and keeps its files; `convoy project reconnect <profile>` undoes that.
+
 Managed OpenAI keys for isolated Codex projects are available through `convoy keys`
 in CLI 0.71.1. See the [provider-key guide](https://docs.convoy.build/docs/cli/provider-keys)
 for assignment, rotation and the required launcher upgrade.

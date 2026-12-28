@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
-import { signalProcessTree } from "../../sdk/runtime/process-group.js";
+import { killProcessGroup, signalProcessTree } from "../../sdk/runtime/process-group.js";
 import type { ResolvedExecutable } from "../../sdk/types.js";
 import type { OpencodeAuth, OpencodeKeys, OpencodeSlot } from "../../../lib/config/credentials/validators.js";
 import { codexAwsHost } from "../codex/auth.js";
@@ -127,7 +127,7 @@ function withAttributionPlugin(content: string | undefined): string | undefined 
   return JSON.stringify({ ...config, plugin: [...(Array.isArray(plugins) ? plugins : []), ATTRIBUTION_PLUGIN] });
 }
 
-function buildOpencodeSubprocessEnv(password: string, auth?: OpencodeAuth): NodeJS.ProcessEnv {
+function buildOpencodeSubprocessEnv(password: string, auth?: OpencodeAuth, plugin = true): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { ...process.env };
   // The API key must never leak into the agent subprocess environment.
   delete env.CONVOY_API_KEY;
@@ -149,7 +149,7 @@ function buildOpencodeSubprocessEnv(password: string, auth?: OpencodeAuth): Node
     });
   }
   // Inline config adds to the user's own config and plugins (docs/specs/agent-attribution.md).
-  env.OPENCODE_CONFIG_CONTENT = withAttributionPlugin(env.OPENCODE_CONFIG_CONTENT);
+  if (plugin) env.OPENCODE_CONFIG_CONTENT = withAttributionPlugin(env.OPENCODE_CONFIG_CONTENT);
   return env;
 }
 
@@ -174,6 +174,9 @@ export async function serverExit(server: OpencodeServerHandle): Promise<string |
   if (!server.exited) await new Promise((resolve) => setTimeout(resolve, 250));
   return server.exited;
 }
+
+/** Ends a server and what it started. Waits for its exit, but not forever. */
+const end = (child: ChildProcess) => killProcessGroup(child, { terminateGraceMs: SHUTDOWN_FORCE_KILL_MS, forceKillGraceMs: SHUTDOWN_FORCE_KILL_MS });
 
 /** The single spawn shape this module uses (narrower than typeof spawn). */
 type SpawnImpl = (
@@ -206,6 +209,8 @@ export function createOpencodeServerManager(deps?: {
   readyTimeoutMs?: number;
   probeUnauthenticated?: (url: string) => Promise<number>;
   managedRefusal?: () => Promise<string | undefined>;
+  /** False for a server that runs no session: with a plugin, OpenCode first installs an npm package. */
+  plugin?: boolean;
 }): OpencodeServerManager {
   // Resolve lazily: tests that mock child_process without a spawn export
   // must be able to import this module (and shut it down) safely.
@@ -220,22 +225,9 @@ export function createOpencodeServerManager(deps?: {
 
   let state: ServerState | null = null;
   let starting: Promise<ServerState> | null = null;
-  let exitHandlerRegistered = false;
-
-  function registerExitHandler(): void {
-    if (exitHandlerRegistered) {
-      return;
-    }
-    exitHandlerRegistered = true;
-    // Detached children survive parent exit; this is the last-resort sync
-    // cleanup for paths that bypass shutdown() (crashes, process.exit).
-    process.once("exit", () => {
-      const child = state?.child;
-      if (child && child.exitCode === null && child.signalCode === null) {
-        void signalProcessTree(child, "SIGKILL");
-      }
-    });
-  }
+  /** The process of `starting`, once there is one. */
+  let launched: ChildProcess | null = null;
+  let stopping = false;
 
   async function startServer(auth?: OpencodeAuth): Promise<ServerState> {
     // Detection and runs both start here, so no untested binary ever gets the keys.
@@ -244,16 +236,23 @@ export function createOpencodeServerManager(deps?: {
     const executable = await resolvePath();
     const port = await findPort();
     const password = randomBytes(32).toString("base64url");
-    const child = spawnImpl(
+    if (stopping) throw new Error("opencode serve was stopped while it started.");
+    const child = launched = spawnImpl(
       executable.command,
       [...executable.args, "serve", "--hostname=127.0.0.1", `--port=${port}`],
       {
-        env: buildOpencodeSubprocessEnv(password, auth),
+        env: buildOpencodeSubprocessEnv(password, auth, deps?.plugin),
         stdio: ["ignore", "pipe", "pipe"],
         // Own process group so shutdown can kill wrapper + native binary.
         detached: !isWindows,
       },
     );
+    // Detached children survive parent exit; this is the last-resort sync cleanup for paths that bypass shutdown()
+    // (crashes, process.exit), and for a server that outlived it.
+    const killOnExit = () => void signalProcessTree(child, "SIGKILL");
+    process.once("exit", killOnExit);
+    child.once("exit", () => process.off("exit", killOnExit));
+    child.on("error", () => { if (child.pid === undefined) process.off("exit", killOnExit); });
 
     const outputTail: string[] = [];
     const recordTail = (line: string): void => {
@@ -279,16 +278,15 @@ export function createOpencodeServerManager(deps?: {
       };
 
       const timer = setTimeout(() => {
-        settle(() => {
-          void signalProcessTree(child, "SIGKILL");
+        settle(() =>
           reject(
             new Error(
               `opencode serve did not report readiness within ${Math.round(readyTimeoutMs / 1000)}s.${
                 outputTail.length > 0 ? ` Output: ${outputTail.join(" | ")}` : ""
               }`,
             ),
-          );
-        });
+          ),
+        );
       }, readyTimeoutMs);
       timer.unref?.();
 
@@ -334,15 +332,14 @@ export function createOpencodeServerManager(deps?: {
     // Fail closed on a build that ignores the password: a sibling project could drive it.
     const status = await probeUnauthenticated(url).catch(() => 0);
     const exited = status ? nextState.handle.exited : await serverExit(nextState.handle);
+    if (stopping) throw new Error("opencode serve was stopped while it started.");
     if (exited) throw new Error(`opencode serve exited before becoming ready (${exited}).`);
     if (status !== 401) {
-      void signalProcessTree(child, "SIGKILL");
       throw new Error(status
         ? `opencode serve answered without its password (HTTP ${status}). Upgrade OpenCode, then reload.`
         : "opencode serve did not answer its health probe. Check the OpenCode install, then reload.");
     }
 
-    registerExitHandler();
     return nextState;
   }
 
@@ -353,8 +350,11 @@ export function createOpencodeServerManager(deps?: {
       }
 
       if (!starting) {
-        starting = startServer(auth).finally(() => {
-          starting = null;
+        starting = startServer(auth).catch(async (error: unknown) => {
+          if (launched) await end(launched);
+          throw error;
+        }).finally(() => {
+          starting = launched = null;
         });
       }
 
@@ -363,28 +363,15 @@ export function createOpencodeServerManager(deps?: {
     },
 
     async shutdown(): Promise<void> {
+      if (starting) {
+        // Its caller stopped waiting, so nobody else would end this server.
+        stopping = true;
+        await Promise.all([launched && end(launched), starting.catch(() => {})]);
+        stopping = false;
+      }
       const current = state;
       state = null;
-      if (!current) {
-        return;
-      }
-      const { child } = current;
-      if (child.exitCode !== null || child.signalCode !== null) {
-        return;
-      }
-
-      await new Promise<void>((resolve) => {
-        const forceKill = setTimeout(() => {
-          void signalProcessTree(child, "SIGKILL");
-        }, SHUTDOWN_FORCE_KILL_MS);
-        forceKill.unref?.();
-
-        child.once("exit", () => {
-          clearTimeout(forceKill);
-          resolve();
-        });
-        void signalProcessTree(child, "SIGTERM");
-      });
+      if (current) await end(current.child);
     },
   };
 }

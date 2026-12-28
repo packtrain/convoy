@@ -22,6 +22,7 @@ export type RegisterBody = {
   supportsSteering?: boolean;
   steeringCliTypes?: string[];
   force?: boolean;
+  serviceInstanceId?: string;
 };
 
 export type ValidatedRegisterScalars = {
@@ -36,6 +37,8 @@ export type ValidatedRegisterScalars = {
   supportsSteering?: boolean;
   steeringCliTypes?: string[];
   force?: boolean;
+  /** The background service that runs this worker. */
+  serviceInstanceId?: string;
 };
 
 export function validateRegisterScalars(
@@ -58,6 +61,9 @@ export function validateRegisterScalars(
   }
   if (body.appVersion !== undefined && typeof body.appVersion !== "string") {
     return { success: false, response: jsonError("appVersion must be a string", 400) };
+  }
+  if (body.serviceInstanceId !== undefined && typeof body.serviceInstanceId !== "string") {
+    return { success: false, response: jsonError("serviceInstanceId must be a string", 400) };
   }
   if (body.force !== undefined && typeof body.force !== "boolean") {
     return { success: false, response: jsonError("force must be a boolean", 400) };
@@ -111,6 +117,7 @@ export function validateRegisterScalars(
       supportsSteering: body.supportsSteering,
       steeringCliTypes: body.steeringCliTypes,
       force: body.force,
+      serviceInstanceId: body.serviceInstanceId,
     },
   };
 }

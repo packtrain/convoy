@@ -188,6 +188,10 @@ describe("cli worktreeOps", () => {
     await s.t.mutation(api.cli.worktreeOps.complete, { opId, sessionId: s.session._id, resultJson: newer, apiKey: s.apiKey });
     expect(await s.asUser.query(api.cli.worktreeOps.get, { opId })).toMatchObject({ status: "done", resultJson: newer });
 
+    // Not from the folder the project had before: its new one has other branches (CR OS-3156 second merge #4).
+    await s.t.run((ctx) => ctx.db.patch("cliProfiles", s.profile._id, { paths: [{ ...s.repoPath, path: "/data/moved" }] }));
+    await expect(s.t.mutation(api.cli.worktreeOps.complete, { opId, sessionId: s.session._id, resultJson, apiKey: s.apiKey })).rejects.toThrow("Worktree operation is no longer pending");
+
     // Another user cannot read the op.
     const stranger = await s.ctx.user();
     const asStranger = s.ctx.asUser(stranger);

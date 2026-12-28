@@ -95,7 +95,8 @@ and retry re-attempts creation.
 ## Creation Semantics (`createWorktree`, apps/cli/src/lib/git/worktrees.ts)
 
 - A worktree already checked out on the branch is **reused** (retry path,
-  and branch-collision behavior).
+  and branch-collision behavior). When its folder was moved by hand and
+  something else is in its place, creation fails instead (OS-3359).
 - An existing local branch without a worktree gets a worktree attached
   (`baseRef` ignored).
 - Otherwise a new branch is created from `baseRef` → repo default branch
@@ -147,6 +148,8 @@ and retry re-attempts creation.
   from `scannedParentPaths` entirely so its entries are never pruned on bad
   data.
 - Rescan also happens after fulfilling any worktree op.
+- An op on a worktree carries its repository in `parentPath`. The CLI fails the op
+  when the two folders no longer share one Git repository.
 
 ## Worktree Ops Channel (`cliWorktreeOps`)
 
@@ -162,7 +165,7 @@ after 1h TTL; 10 min for file ops, whose results carry file contents).
   `revertWorkingTree`, `query` for searches, `cursor` for `gitLog`, and
   `scope: "branch"` for `gitLog` and `worktreeChanges` (dropped for any other kind). `readFile` needs only `filePath`:
   without `postRef` it reads the working tree (OS-2041).
-  The server resolves and snapshots `path` (and `parentPath` for removals) so
+  The server resolves and snapshots `path` (and a worktree's `parentPath`) so
   the CLI stays stateless. Rescan ops dedupe against a pending rescan of the
   same path. Remove ops require a `kind: "worktree"` entry and reject when an
   actively claimed thread points at it. File ops (`readFile`/`diffFile`) and
@@ -366,7 +369,18 @@ CLI (`revertWorkingFile` in `working-tree.ts`) refuses a path that resolves
 outside the checkout, then: a file present in `HEAD` is restored from it in
 both worktree and index (`git restore --source HEAD --worktree --staged`),
 so a deleted or staged file comes back too; a file absent from `HEAD` is
-deleted and its staged entry dropped. Unlike the thread tab's checkpoint
+deleted and its staged entry dropped. In a folder that is no repository
+nothing says what the file was, so the op fails and the file stays (OS-3358).
+The same goes for a folder inside a larger repository, whose `HEAD` has other
+paths, and for a `HEAD` Git can't read. The op also fails, and changes nothing,
+when something else took the file's place, on disk or staged: Git would clear a
+folder there with everything in it. That covers a file that became a folder, a
+folder on its path that became a file, and a path that goes through a link. A
+submodule is one entry: only its staged commit is reset. Its own files, index
+and commit stay as they are, also when the user's Git has `submodule.recurse`
+on; undoing a run and restoring saved worktree changes leave them alone too. A
+path that is Git's own (`.git`, at any depth) is refused (OS-3359).
+Unlike the thread tab's checkpoint
 revert there is nothing to restore from afterwards, which is why the web
 confirms first. A CLI older than 0.78.0 fails the op with the "update
 @useconvoy/cli" error; the web does not hide the action for it.
@@ -381,7 +395,8 @@ File-op TTL and the same in-use guard as `revertWorkingFile`: enqueue rejects
 while a claimed thread runs in the path, whichever thread it is. The CLI
 (`revertWorkingTree` in `working-tree.ts`) checks every path before touching
 any, refusing the whole op if one resolves outside the checkout, then reverts
-each file with the `revertWorkingFile` recipe in list order. A failure midway
+each file with the `revertWorkingFile` recipe: new files first, since one may be
+where a deleted file or its folder was. A failure midway
 leaves earlier files reverted; the error names the file it stopped on. A
 distinct kind: a CLI older than 0.125.0 fails it with the "update
 @useconvoy/cli" error, and the web hides Revert all for it.
@@ -867,8 +882,9 @@ origin off, the notice also counts the default branch's unpushed commits,
 because this change skips the unpushed base warning. The notice stays in the
 draft until the user changes the selection or sends.
 
-`isBaseRefGone` decides, and only from a scan that this composer asked for and
-the machine finished. A list from local storage, an offline machine, or a
+`isBaseRefGone` decides, and only from a scan of the path's current folder that
+this composer asked for and the machine finished. When Desktop finds a moved
+folder again, the composer asks for a new scan. A list from local storage, an offline machine, or a
 failed or pending scan changes nothing. The scan also has to be complete:
 
 - Fewer than 500 local branches and fewer than 499 origin ones. The CLI cuts
@@ -890,13 +906,25 @@ pruned and later recreated on GitHub counts as deleted until the next fetch.
 
 **A failed start forgets the branch** (CLI 0.278.1+). When the fetch says
 `couldn't find remote ref <name>`, the CLI deletes `refs/remotes/origin/<name>`
-and fails with the same error. Any other failure deletes nothing, and a local
-branch is never touched. The fetch runs with `LC_ALL=C`, because git translates
+and fails with the same error. It deletes nothing when another repository took
+the folder's place during the fetch, or when that ref changed meanwhile
+(OS-3156). Any other failure deletes nothing, and a local branch is never touched. The fetch runs with `LC_ALL=C`, because git translates
 that message. After any failed worktree creation, the CLI also answers the
 repository's last rescan again (`resendBranches`), so a composer that is still
 open, such as the one on a task page, falls back too. `complete` accepts a
-second result for a finished rescan only. An older server refuses it, and the
-composer then falls back when it next asks for a scan.
+second result for a finished rescan only, and only for the folder the path still
+has. A worker that disconnects sends such a result first (OS-3156). The composer
+falls back only when it next asks for a scan if:
+
+- an older server refuses the second result;
+- the scan is older than an hour, because Convoy deletes it then. A thread that
+  waits for [one of the computer's runs](cli-user-environments.md#threads-at-once)
+  can take longer;
+- the checkout no longer belongs to the project, for example because a link or
+  another folder took its place. The CLI then reads and sends nothing (OS-3156);
+- the worker started after the scan, so it knows no rescan to answer again. An
+  [on-demand project's](cli-user-environments.md#on-demand-projects) worker exits
+  after 15 idle minutes.
 
 On a personal machine, a local branch with the same name keeps the base
 selected. With Start from origin on, each start from it then fails until the

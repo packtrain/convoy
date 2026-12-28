@@ -5,11 +5,11 @@ on:
   workflow_dispatch:
     inputs:
       profile:
-        description: Smoke (90s), idle or configured-idle (2h), stress (30m) or endurance (5h), plus build time
+        description: Smoke (90s), idle or configured-idle (2h), stress (30m), endurance (5h), managed-smoke (15m) or managed (2h40m, connected projects), plus build time
         required: true
         type: choice
         default: smoke
-        options: [smoke, idle, configured-idle, stress, endurance]
+        options: [smoke, idle, configured-idle, stress, endurance, managed-smoke, managed]
 
 permissions:
   contents: read
@@ -36,7 +36,9 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - name: Check external memory monitor
-        run: python3 -B apps/desktop/scripts/desktop-memory-ci.test.py
+        run: |
+          python3 -B apps/desktop/scripts/desktop-memory-ci.test.py
+          node --test apps/desktop/scripts/desktop-memory-verify.test.mjs
       - name: Test CLI buffering, cancellation and mocked reconnects
         working-directory: apps/cli
         run: pnpm exec vitest run --maxWorkers=2 src/agent/app/{chunk-flush-buffer,script-runner,runner,thread-processor}.test.ts
@@ -53,6 +55,15 @@ jobs:
       - name: Test native supervisor
         run: cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --release --lib
 
+      # Real assistants, pinned so two runs compare. Claude Code talks to a stand-in API, without an account.
+      - name: Prepare connected projects
+        if: startsWith(inputs.profile, 'managed')
+        run: |
+          pnpm cli:build
+          npm install --prefix "$RUNNER_TEMP/assistants" @anthropic-ai/claude-code@2.1.354 opencode-ai@1.19.6
+          echo "MEMORY_CLAUDE=$RUNNER_TEMP/assistants/node_modules/.bin/claude" >> "$GITHUB_ENV"
+          echo "MEMORY_OPENCODE=$RUNNER_TEMP/assistants/node_modules/.bin/opencode" >> "$GITHUB_ENV"
+
       - name: Measure Desktop memory
         timeout-minutes: 310
         env:
@@ -65,6 +76,8 @@ jobs:
           {
             echo '### Desktop memory test'
             echo 'Includes unattributed WebKit helpers. No real deployment or account is used.'
+            cat memory-results/managed-summary.md 2>/dev/null || true
+            echo
             echo '```'
             cat memory-results/status.txt || echo 'Interrupted before completion.'
             for phase in idle workload settled; do
@@ -84,5 +97,6 @@ jobs:
           path: |
             memory-results/*.csv
             memory-results/*.txt
+            memory-results/managed-*
           retention-days: 7
           if-no-files-found: warn

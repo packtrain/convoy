@@ -1,10 +1,10 @@
 import { copyFile, lstat, mkdir, mkdtemp, readdir, realpath, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { canonicalPath } from "../paths.js";
 import { GitCommandError, runGit } from "./exec.js";
 import { CAPTURE_TIMEOUT_MS, IDENT_ARGS } from "./checkpoint.js";
-import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
+import { branchExists, getCheckoutIdentity, getGitDirectoryIdentity, getCurrentBranch, getDefaultBranch, getGitRemoteUrl, isRealChild, isWorkingTreeDirty, nativeGitPath } from "./repo.js";
 import { toRepoKey } from "../../commands/worktree-setups/normalize.js";
 
 export interface ExecutionWorktree {
@@ -21,6 +21,38 @@ export async function workingDirectoryExists(path: string): Promise<boolean> {
     if (error instanceof Error && "code" in error && (error.code === "ENOENT" || error.code === "ENOTDIR")) return false;
     throw error;
   }
+}
+
+/** Whether both folders are checkouts of one repository on this disk. Reads only: either may be someone else's. */
+export async function shareRepository(a: string, b: string): Promise<boolean> {
+  const [first, second] = await Promise.all([a, b].map(async (path) => {
+    const common = await runGit(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"], { allowNonZeroExit: true });
+    return common.exitCode === 0 ? realpath(nativeGitPath(common.stdout)) : undefined;
+  }));
+  return first !== undefined && first === second;
+}
+
+/**
+ * Whether a checkout Convoy listed is still the project's: a repository in one of its `folders` is a real folder there,
+ * and a worktree shares its parent's repository. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+ */
+export async function isProjectCheckout(folders: readonly string[], path: string, parentPath?: string): Promise<boolean> {
+  const repo = parentPath ?? path;
+  const folder = folders.includes(repo) ? undefined : folders.find((item) => !relative(item, repo).startsWith("..") && !isAbsolute(relative(item, repo)));
+  if (folder !== undefined && !(await isRealChild(folder, repo))) return false;
+  if (parentPath === undefined) return true;
+  return isWorktreeOf(path, parentPath);
+}
+
+/** A link in the worktree's place, or on the way there, leads to another checkout: maybe the parent itself. */
+async function isWorktreeOf(path: string, parentPath: string): Promise<boolean> {
+  const isLink = await lstat(path).then((entry) => entry.isSymbolicLink(), () => true);
+  if (isLink || !(await shareRepository(path, parentPath))) return false;
+  const [root, parentRoot] = await Promise.all([path, parentPath].map(async (folder) => {
+    const top = await runGit(folder, ["rev-parse", "--show-toplevel"], { allowNonZeroExit: true });
+    return top.exitCode === 0 ? realpath(nativeGitPath(top.stdout)) : undefined;
+  }));
+  return root === await realpath(path) && root !== parentRoot;
 }
 
 async function repositoryIdentity(path: string): Promise<string> {
@@ -206,6 +238,10 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
   const existing = registered.filter((_, index) => present[index]);
   const match = existing.find((wt) => !wt.isMain && wt.branch === branch);
   if (match) {
+    // Moved by hand, Git still lists its old place, which may be anyone's by now, or another branch's.
+    if (!(await isWorktreeOf(match.path, parentPath)) || await getCurrentBranch(match.path) !== branch) {
+      throw new GitCommandError(`The folder of branch ${branch} is no worktree of this repository any more: ${match.path}`, ["worktree", "add"], null, "");
+    }
     return { path: match.path, reused: true };
   }
 
@@ -231,6 +267,8 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
     // No one answers a prompt on a worker: a missing login fails the fetch, and so the thread start.
     // Agents often send `origin/main`; the fetch needs the remote's branch name.
     baseRef = baseRef.replace(/^origin\//, "");
+    const tracking = `refs/remotes/origin/${baseRef}`;
+    const [known, repository] = await Promise.all([revParse(parentPath, tracking), getCheckoutIdentity(parentPath).catch(() => undefined)]);
     try {
       await runGit(parentPath, ["fetch", "origin", baseRef], {
         timeoutMs: 120_000,
@@ -239,8 +277,10 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
       });
     } catch (error) {
       // Deleted on the remote: forget origin's branch, so the composer stops offering it. Spec: cli-worktrees.md#a-deleted-base-branch
-      if (error instanceof GitCommandError && error.stderr.includes(`couldn't find remote ref ${baseRef}`)) {
-        await runGit(parentPath, ["update-ref", "--no-deref", "-d", `refs/remotes/origin/${baseRef}`]).catch(() => undefined);
+      // Another repository may have taken the folder's place during the fetch, or another fetch brought the branch back.
+      if (known && repository && error instanceof GitCommandError && error.stderr.includes(`couldn't find remote ref ${baseRef}`)
+        && await getCheckoutIdentity(parentPath).catch(() => undefined) === repository) {
+        await runGit(parentPath, ["update-ref", "--no-deref", "-d", tracking, known]).catch(() => undefined);
       }
       throw error;
     }
@@ -443,7 +483,7 @@ export async function restoreSavedChanges(path: string, branch: string): Promise
   if (current !== savedTree) {
     if ((await revParse(path, "HEAD")) !== (await revParse(path, `${saved}^`))) return { kept: "the branch moved since they were saved" };
     if (current !== (await revParse(path, "HEAD^{tree}"))) return { kept: "the worktree already had other changes" };
-    await runGit(path, ["restore", `--source=${saved}`, "--worktree", "--", ":/"], { timeoutMs: CAPTURE_TIMEOUT_MS });
+    await runGit(path, ["restore", "--no-recurse-submodules", `--source=${saved}`, "--worktree", "--", ":/"], { timeoutMs: CAPTURE_TIMEOUT_MS });
     // A file that was staged when saved but is ignored now goes back in the index, or the next cleanup would drop it.
     const added = (await runGit(path, ["diff", "--name-only", "-z", "--diff-filter=A", "HEAD", saved])).stdout.split("\0").filter(Boolean);
     const ignored = added.length > 0

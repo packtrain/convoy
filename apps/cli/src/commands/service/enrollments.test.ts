@@ -1,11 +1,11 @@
 import { ConvexError } from "convex/values";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
-import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, managedTarget, renewWorkerKey, runSetupRequest, setupRoot, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
-import { desktopProfileKey, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
+import { EnrollmentMonitor, SetupRequestWatcher, applyWorkerKey, managedTarget, renewWorkerKey, runSetupRequest, setupRoot, subscribeEnrollment, type HeartbeatSend, type PendingSetup } from "./enrollments.js";
+import { desktopProfileKey, folderIdentity, readLocalEnvironment, saveLocalEnvironment, updateEnrollment } from "../environment/paths.js";
 import { projectIdentity } from "../project/validators.js";
 import type { FailedWorker } from "./validators.js";
 
@@ -113,6 +113,19 @@ it.skipIf(process.platform === "win32")("keeps a confirmed revocation when the r
   expect([monitor.revoked(URL_A), monitor.revoked(URL_B)]).toEqual([false, true]);
 });
 
+// Closest is the test above, whose monitor is never stopped.
+it("a heartbeat that ends after the monitor stopped opens nothing (CR round 2 #4)", async () => {
+  const home = enrolledHome();
+  let answer!: () => void;
+  const answered = new Promise<void>(resolve => { answer = resolve; });
+  const monitor = new EnrollmentMonitor(home, async () => { await answered; return { status: "ok" as const, environmentId: "env", name: "Box", apiKeyId: "id" }; }, instancesFile(home));
+  const onBeat = monitor.onBeat = vi.fn();
+  const beat = monitor.beat();
+  monitor.stop();
+  answer(); await beat;
+  expect(onBeat).not.toHaveBeenCalled();
+});
+
 it("names the accepted service to the next one without writing the identity file", async () => {
   const home = enrolledHome();
   const before = readFileSync(join(home, ".convoy/environment.json"), "utf8");
@@ -192,6 +205,45 @@ it("holds one setup subscription per accepted enrollment and runs each request o
 
   watcher.sync([]);
   expect(closed).toEqual(["key-a", "key-t"]);
+});
+
+// Closest is the watcher test above; it fakes the whole subscription, so it can't see how many connections one opens.
+it("carries set-up requests and on-demand work over one connection per enrollment, and reopens a broken work feed alone (OS-3356)", () => {
+  vi.useFakeTimers();
+  const opened: { args: unknown; options: { onUpdate: (value: unknown) => void; onError?: (error: Error) => void }; stopped: boolean }[] = [];
+  const close = vi.fn(async () => {});
+  const connect = vi.fn(() => ({ close, subscribe: vi.fn((_query: unknown, args: unknown, options: never) => {
+    const subscription = { args, options, stopped: false }; opened.push(subscription);
+    // Convex's client throws on a second unsubscribe (CR round 2 #3).
+    return () => { if (subscription.stopped) throw new Error("numSubscribers"); subscription.stopped = true; };
+  }) }));
+  const onSetups = vi.fn(), onError = vi.fn(), onWork = vi.fn(), onWorkError = vi.fn();
+  const stop = subscribeEnrollment({ instanceId: "svc", onUpdate: onWork, onError: onWorkError }, connect as never)(`${URL_A}/`, "key-a", onSetups, onError);
+  expect(connect).toHaveBeenCalledTimes(1);
+  expect(opened.map(item => item.args)).toEqual([{}, { instanceId: "svc" }]);
+  opened[0].options.onUpdate([pending("r1")]);
+  opened[1].options.onUpdate([{ profileId: "p", queuedAt: 1 }]);
+  expect(onSetups).toHaveBeenCalledWith([pending("r1")]);
+  expect(onWork).toHaveBeenCalledWith("key-a", [{ profileId: "p", queuedAt: 1 }]);
+  // An older backend refuses the work feed; set-up requests keep coming.
+  opened[1].options.onError!(new Error("Could not find public function"));
+  expect(onError).not.toHaveBeenCalled();
+  expect(onWorkError).toHaveBeenCalledWith("key-a", expect.any(Error));
+  expect(opened.map(item => item.stopped)).toEqual([false, true]);
+  vi.advanceTimersByTime(60_000);
+  expect(opened).toHaveLength(3);
+  opened[2].options.onUpdate([]);
+  expect(onWork).toHaveBeenLastCalledWith("key-a", []);
+  // The watcher closes the connection when set-up requests fail, and the work feed goes with it (OS-3357 round 1 #17).
+  opened[0].options.onError!(new Error("setup"));
+  expect(onError).toHaveBeenCalledTimes(1);
+  expect(onWorkError).toHaveBeenCalledTimes(2);
+  opened[2].options.onError!(new Error("boom"));
+  stop();
+  vi.advanceTimersByTime(60_000);
+  expect(opened.map(item => item.stopped)).toEqual([true, true, true]);
+  vi.useRealTimers();
+  expect(close).toHaveBeenCalledTimes(1);
 });
 
 // OS-2782 CR1 #10: on Windows a leading / means the drive root, where other accounts may create folders.
@@ -276,7 +328,7 @@ it("a managed setup registers the folder and key this machine picked, and never 
 it("a managed folder is the project's saved one, else a new one inside Documents/Convoy that is nobody else's", () => {
   const home = realpathSync(enrolledHome()), root = join(home, "Documents", "Convoy");
   const request = (projectId: string, projectName: string) => ({ projectId, projectName }) as unknown as PendingSetup;
-  const saved = (...paths: string[]) => ({ name: "P", url: URL_A, api_key: "key-a", project_id: "p", paths });
+  const saved = (...paths: string[]) => ({ name: "P", url: URL_A, api_key: "key-a", project_id: "p", paths, project_mode: "shared" as const, project_organization: "o" });
   const first = managedTarget("key-a", request("p1", "Sales"), {}, home);
   expect(first).toEqual({ folder: join(root, "Sales"), profileKey: desktopProfileKey(URL_A, "env-a", "p1") });
   // A setup that stopped before registering finds its empty folder again.
@@ -299,11 +351,19 @@ it("a managed folder is the project's saved one, else a new one inside Documents
     expect(managedTarget("key-a", request("p5", name), {}, home).folder).toBe(join(root, folder));
   }
 
+  // Another folder at the saved path is not the project's: renaming the old one away and making a new one keeps its files apart.
+  const mapped = { [first.profileKey]: { ...saved(custom), folder_id: folderIdentity(custom) } };
+  expect(managedTarget("key-a", request("p1", "Sales"), mapped, home).folder).toBe(custom);
+  renameSync(custom, join(home, "Kept")); mkdirSync(custom);
+  expect(() => managedTarget("key-a", request("p1", "Sales"), mapped, home)).toThrow(/another folder/);
+  rmSync(custom, { recursive: true }); renameSync(join(home, "Kept"), custom);
+  expect(managedTarget("key-a", request("p1", "Sales"), mapped, home).folder).toBe(custom);
+
   // A saved folder swapped for a link, or gone, is an error to fix, never a silent new folder.
   rmSync(first.folder, { recursive: true });
-  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/Put it back/);
+  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/convoy project locate/);
   symlinkSync(custom, first.folder, "junction");
-  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/Put it back/);
+  expect(() => managedTarget("key-a", request("p1", "Sales"), profiles, home)).toThrow(/convoy project locate/);
   rmSync(root, { recursive: true }); symlinkSync(custom, root, "junction");
   expect(() => managedTarget("key-a", request("p6", "New"), {}, home)).toThrow(/Documents\/Convoy .* is a link/);
   expect(() => managedTarget("gone", request("p6", "New"), {}, home)).toThrow(/no longer connected/);

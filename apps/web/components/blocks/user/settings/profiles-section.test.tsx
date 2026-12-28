@@ -107,6 +107,16 @@ describe("ProfilesSection", () => {
     expect(screen.getByText("Codex")).toBeDefined();
   });
 
+  // Closest is the test above, whose short key is shown whole.
+  test("shortens the key of a Desktop project, so its name keeps the space (OS-3356)", () => {
+    const profileKey = "desktop-3a60ddcb824a2a07f5c2f4b511087aea";
+    queryState.value = [{ ...profile, profileKey }];
+    render(<ProfilesSection />);
+
+    expect(screen.queryByText(profileKey)).toBeNull();
+    expect(screen.getByText("87aea").title).toBe(profileKey);
+  });
+
   test("puts profiles without accessible location metadata in the unavailable group", () => {
     queryState.value = [{ ...profile, project: undefined, organization: undefined }];
     render(<ProfilesSection />);

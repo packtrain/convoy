@@ -196,6 +196,18 @@ describe("connect command concurrency", () => {
     try { await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce()); }
     finally { finish(); await running; }
   });
+  // Closest is the one above: a service's worker has its own way out (OS-3358).
+  it("in a terminal, leaves once its runs ended without the project's folder", async () => {
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never);
+    const stop = vi.fn().mockResolvedValue(undefined);
+    let drained: (() => void) | undefined;
+    createAgentRunnerMock.mockImplementationOnce(async (options: { onDrained?: () => void }) => { drained = options.onDrained; return { run: vi.fn(async () => drained!()), stop }; });
+    try {
+      await runConnect({ convexUrl: "https://example.com", apiKey: "secret", projectId: "a" });
+      await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
+      expect(stop).toHaveBeenCalledOnce();
+    } finally { exit.mockRestore(); }
+  });
   it("parses positive integer concurrency", () => {
     expect(parseConnectConcurrencyOption("7")).toBe(7);
   });

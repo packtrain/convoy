@@ -67,11 +67,14 @@ export interface WorkspaceSelectorsProps {
 function useBaseRefScan({
   profileId,
   pathId,
+  path,
   enabled,
   open,
 }: {
   profileId: string;
   pathId: string;
+  /** Where the path is now: Desktop can find a moved folder again, and the ID stays. */
+  path: string | undefined;
   /** Profile online, git parent path resolved, selector not disabled. */
   enabled: boolean;
   /** Any dropdown reading the scan is open — refresh on each open. */
@@ -102,15 +105,16 @@ function useBaseRefScan({
 
   // Preload refs in the background on mount/path change, and refresh on each
   // open (deduped server-side against an already-pending rescan).
-  const preloadedPathIdRef = useRef<string | null>(null);
+  const preloadedPathRef = useRef<string | undefined>(undefined);
+  const pathKey = `${pathId} ${path}`;
   useEffect(() => {
     if (!enabled) {
       return;
     }
-    if (!open && preloadedPathIdRef.current === pathId) {
+    if (!open && preloadedPathRef.current === pathKey) {
       return;
     }
-    preloadedPathIdRef.current = pathId;
+    preloadedPathRef.current = pathKey;
 
     let cancelled = false;
     let answered = false;
@@ -132,18 +136,18 @@ function useBaseRefScan({
     return () => {
       cancelled = true;
       // Nobody got this scan, so the next run of the effect asks again.
-      if (!answered) preloadedPathIdRef.current = null;
+      if (!answered) preloadedPathRef.current = undefined;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, enabled, pathId, profileId]);
+  }, [open, enabled, pathKey, profileId]);
 
   useEffect(() => {
-    if (rescanOp?.status === "done") {
+    if (rescanOp?.status === "done" && (rescanOp.pathId !== pathId || rescanOp.path === path)) {
       const refs = parseScannedRefs(rescanOp.resultJson);
       setCachedRefs({ pathId: rescanOp.pathId, refs });
       persistRefs(rescanOp.profileId, rescanOp.pathId, refs);
     }
-  }, [rescanOp]);
+  }, [rescanOp, pathId, path]);
 
   const refs = useMemo(() => (cachedRefs?.pathId === pathId ? cachedRefs.refs : []), [cachedRefs, pathId]);
   // Only surface loading before the first scan; refreshes happen silently.
@@ -152,8 +156,8 @@ function useBaseRefScan({
 
   // Only a scan this composer asked for: a saved list may miss a branch that exists.
   const finishedScan = useMemo(
-    () => (enabled && rescanOp?.status === "done" && rescanOp.profileId === profileId && rescanOp.pathId === pathId ? parseScannedRefs(rescanOp.resultJson) : null),
-    [enabled, rescanOp, profileId, pathId]
+    () => (enabled && rescanOp?.status === "done" && rescanOp.profileId === profileId && rescanOp.pathId === pathId && rescanOp.path === path ? parseScannedRefs(rescanOp.resultJson) : null),
+    [enabled, rescanOp, profileId, pathId, path]
   );
 
   return { refs, refsLoading, currentBranch, finishedScan };
@@ -353,6 +357,7 @@ export function WorkspaceSelectors({
   const { refs: scannedRefs, refsLoading, currentBranch, finishedScan } = useBaseRefScan({
     profileId,
     pathId,
+    path: parentEntry?.path,
     enabled: isProfileOnline && Boolean(parentEntry) && !disabled,
     open: envOpen || branchOpen,
   });

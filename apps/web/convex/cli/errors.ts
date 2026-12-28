@@ -13,6 +13,7 @@ export const errors = {
   PROPOSED_PLAN_APPROVAL_INVALID: "Choose an implementation mode to approve the plan",
   TOO_MANY_BOOTSTRAP_MESSAGES: "Too many assistant messages requested for bootstrap",
   bootstrapChunksExceeded: (max: number) => `Assistant message bootstrap exceeds ${max} chunks`,
+  PROJECT_DISCONNECTED: "This project was disconnected from this computer. Reconnect it in Convoy Desktop or set it up again in Convoy.",
   SESSION_CONFLICT: "Another CLI session is already active for this project.",
   SESSION_OF_OTHER_KEY: "This instance ID belongs to another CLI session. Restart the CLI.",
   API_KEY_REVOKED: "This API key was revoked or has expired.",

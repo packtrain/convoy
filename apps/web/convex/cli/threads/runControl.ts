@@ -6,12 +6,13 @@ import { v } from "convex/values";
 import { getAuthenticatedAccess,
   getAuthenticatedUser,
   getOptionalAuthenticatedAccess, BRIDGE } from "../../lib/access/auth";
-import { checkProjectRunGrant, requireAuthorizedProject, type AuthenticatedAccess } from "../../lib/access/permissions";
+import { checkProjectRunGrant, hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../../lib/access/permissions";
 import { settleGuideRun } from "../../integrations/github/lib/integrationPullRequestGuidesRepo";
 import {
   assertThreadOwnedByUser,
   requireSessionOwnership,
   requireTeamConnection,
+  requireRunOwner,
   requireSessionOfKey,
   requireThreadOwnership,
   requireThreadSender,
@@ -34,6 +35,7 @@ import {
 } from "../../lib/contracts/validators";
 import { isThreadClaimExpired } from "../lib/claims";
 import {
+  STREAM_ACCESS_LOST_REASON,
   STREAM_CANCELLED_BY_USER_REASON,
   STREAM_CLAIM_LEASE_EXPIRED_REASON,
   STREAM_CLAIM_RELEASED_REASON,
@@ -268,10 +270,17 @@ export const heartbeatClaim = mutation({
     // already claimed through an authorized entry point. Project/scope enforcement stays on
     // the claim/start gates rather than re-reading permissions every heartbeat. To re-enable,
     // call `requireAuthorizedProject(ctx, principal,
-    // chat.projectId, ProjectPermission.CLI_THREAD)`.
+    // chat.projectId, ProjectPermission.CLI_THREAD)`. A run that waits for an answer is the exception, below.
 
     const now = Date.now();
     if (chat.claimedBySessionId !== args.sessionId || (await isThreadClaimExpired(ctx, chat, now))) {
+      return false;
+    }
+    // Its owner can no longer answer, so the wait would never end. Spec: docs/specs/cli-user-environments.md#losing-access
+    if (chat.hasPendingInteraction && chat.processingState === "streaming" && !(await hasProjectAccess(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD))) {
+      // The owner's permission is gone, not this key's: one that never reached the project ends nothing.
+      await requireRunOwner(ctx, principal, chat, args.sessionId);
+      await failStreamingChat(ctx, chat, STREAM_ACCESS_LOST_REASON, now);
       return false;
     }
 
@@ -440,12 +449,8 @@ export const releaseClaim = mutation({
   returns: v.boolean(),
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
-
-    await requireSessionOwnership(ctx, principal, args.sessionId);
-
     const chat = await ensure(getThreadById(ctx, args.threadId)).notDeleted(errors.THREAD_NOT_FOUND);
-
-    await requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
+    await requireRunOwner(ctx, principal, chat, args.sessionId);
 
     if (chat.claimedBySessionId !== args.sessionId) {
       return false;
@@ -757,7 +762,8 @@ export const isClaimActiveForSession = query({
     const { user, principal } = auth;
 
     try {
-      await requireSessionOwnership(ctx, principal, args.sessionId);
+      // Not its profile: a disconnected project's turn goes on (cli-user-environments.md#disconnecting-one-project).
+      await requireSessionOfKey(ctx, principal, args.sessionId);
     } catch {
       return false;
     }
@@ -894,8 +900,8 @@ export const acknowledgeStop = mutation({
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
     const thread = await requireThreadOwnership(ctx, principal, args.threadId);
-    await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
-    await requireSessionOwnership(ctx, principal, args.sessionId);
+    // The stop below names the session it waits for.
+    await requireRunOwner(ctx, principal, thread, args.sessionId);
     await mergeThreadStreamMetadata(ctx, thread, ({ stopConfirmation: stop, goal }) => {
       if (!stop || stop.runId !== args.runId || stop.messageId !== args.messageId ||
         stop.sessionId !== args.sessionId || stop.status === "stopped") return undefined;

@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { sep } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { BrowseState, Health, Observation, Row } from "./validators.js";
-import type { ServiceResponse, WorkerState } from "../service/validators.js";
+import { statusLabel, type ServiceResponse, type WorkerState } from "../service/validators.js";
 import { guidance } from "../project/formatters.js";
 import { LOGIN_LABELS, runtimeRows, type RuntimeRow } from "../service/formatters.js";
 import { loginRuntimeLabels, loginRuntimeSchema, type LoginRuntime } from "../project/validators.js";
@@ -63,7 +63,7 @@ const unhealthy = (profile: WorkerState) => Boolean(profile.warning) || ["failed
 /** One line per unhealthy project, with the service's warning. Spec: docs/specs/cli-tui.md#project-warnings */
 export function warningLines(profiles: WorkerState[], profile?: string): string[] {
   return profiles.filter(p => unhealthy(p) && (profile === undefined || p.profile === profile))
-    .map(p => plain(`${p.profile}: ${p.status}${p.warning ? ` · ${p.warning}` : ""}`));
+    .map(p => plain(`${p.profile}: ${statusLabel(p)}${p.warning ? ` · ${p.warning}` : ""}`));
 }
 
 /** Compact service notices; retain the full source for the scrollable details view. */
@@ -83,7 +83,7 @@ export function warningGroups(profiles: WorkerState[], profile?: string) {
     const summary = logins.length && !remaining.trim() ? `Needs sign-in: ${logins.join(", ")}`
       : warning.split(/(?<=[.!?])\s+/)[0] || "No additional details from the service.";
     const details = warning.split(/(?<=\.) (?=(?:Codex|Claude Code|Cursor|OpenCode|Antigravity) is not logged in|Run project login|Run [^.]+ once for all projects)/);
-    return { profile: plain(p.profile), status: p.status, summary, details };
+    return { profile: plain(p.profile), status: statusLabel(p), summary, details };
   });
 }
 
@@ -184,7 +184,7 @@ export function detailLines(state: BrowseState, endpoint: string, clientVersion:
   const projects = observation.profiles.flatMap(profile => {
     const config = inspection?.profiles.find(item => item.profile === profile.profile);
     const settings = config ? `concurrency ${config.concurrency ?? "default"} · OS sandbox ${config.isolated ?? "default"} · streaming ${config.streaming ?? "default"}` : "unknown";
-    return [{ text: plain(`  ${profile.profile}  ${[profile.status, `${profile.activeRuns ?? "unknown"} active`, ...profile.paused ? ["paused"] : [], ...profile.pending ? ["pending config"] : []].join(" · ")}`) },
+    return [{ text: plain(`  ${profile.profile}  ${[statusLabel(profile), `${profile.activeRuns ?? "unknown"} active`, ...profile.paused ? ["paused"] : [], ...profile.pending ? ["pending config"] : []].join(" · ")}`) },
       ...fields([["Project", config?.projectId ?? "unknown"], ["Endpoint", config?.endpoint ?? "unknown"], ["Settings", settings],
         ...reports && !runtimeRows(profile).length ? [["Runtimes", "not reported yet"] as [string, string]] : []], "    ")];
   });

@@ -108,10 +108,9 @@ export function Onboarding({ approval }: { approval?: Account }) {
   async function finish(skip: boolean) {
     if (!account || !work) return;
     let selected = skip ? undefined : project?.selected;
-    let folder: string | undefined;
+    let checked: { folder: string; identity?: string } | undefined;
     if (!skip) {
-      const checked = await desktopRequest<{ folder: string }>({ op: "folder", name, picked });
-      folder = checked.folder;
+      checked = await desktopRequest<{ folder: string; identity?: string }>({ op: "folder", name, picked });
       if (work.needsProject) {
         const id = await createProject(account.enrollment, work);
         const loaded = await loadWorkspace(account.enrollment);
@@ -131,7 +130,7 @@ export function Onboarding({ approval }: { approval?: Account }) {
       agent.name,
       destination,
       work.desktopSetup,
-      selected && folder ? { id: selected._id, folder } : undefined
+      selected && checked ? { id: selected._id, ...checked } : undefined
     );
     setReady({ project: selected, folder: picked, destination, fresh });
     setStep(4);

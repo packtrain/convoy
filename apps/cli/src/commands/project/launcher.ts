@@ -12,7 +12,8 @@ import type { ResolvedExecutable, Spawnable } from "../../agent/sdk/types.js";
 import { RUNTIME_BINARIES } from "../environment/resolution.js";
 import { USER_INSTALLS } from "./formatters.js";
 import { compareVersions } from "../../agent/sdk/versioning/provider-version.js";
-import { launchCapabilities } from "../../lib/config/credentials/resolution.js";
+import type { ConnectEvent } from "../../lib/connect-events.js";
+import { launchAuth, launchCapabilities } from "../../lib/config/credentials/resolution.js";
 import { cliPackageRoot } from "../../lib/version.js";
 import { buildProviderKeyEnv } from "../../lib/config/provider-keys.js";
 import type { LauncherFacts } from "../environment/validators.js";
@@ -172,16 +173,54 @@ export function serviceEnv(): Record<string, string> {
 const WORKER = fileURLToPath(new URL(`./worker.${import.meta.url.endsWith(".ts") ? "ts" : "js"}`, import.meta.url));
 
 /** Shared mode: the service runs the worker itself, with the PATH it was started with. Spec: docs/specs/cli-shared-environments.md#execution */
-export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execArgv = process.execArgv) {
+export function spawnSharedWorker(entry: ServiceProfile, worker = WORKER, execArgv = process.execArgv, detectOnly = false) {
   if (!entry.path || entry.config.mode !== "shared") throw new Error("Not a shared registration.");
   const windows = process.platform === "win32";
   const env: Record<string, string> = windows ? { ...serviceEnv(), ...sharedRuntimeEnv() } : sharedRuntimeEnv();
   if (!windows) for (const name of ["HOME", "PATH", "LANG", "TERM"]) if (process.env[name]) env[name] = process.env[name]!;
   // Windows: the profile, not the service's private folder, where a stray entry would fail the state check.
-  const child = spawn(process.execPath, [...execArgv, worker], { stdio: ["pipe", "pipe", "pipe"], cwd: windows ? homedir() : "/", env, windowsHide: true });
+  // `detect` only tells the two apart in a process list.
+  const child = spawn(process.execPath, [...execArgv, worker, ...(detectOnly ? ["detect"] : [])], { stdio: ["pipe", "pipe", "pipe"], cwd: windows ? homedir() : "/", env, windowsHide: true });
   child.stdin.on("error", () => {});
-  child.stdin.write(`${JSON.stringify({ ...entry.config, paths: [entry.path], projectIdentity: entry.identity })}\n`);
+  child.stdin.write(`${JSON.stringify({ ...entry.config, paths: [entry.path], projectIdentity: entry.identity, ...(detectOnly && { detectOnly }) })}\n`);
   return child;
+}
+
+const DETECT_TIMEOUT_MS = 90_000;
+const DETECT_STOP_MS = 2_000;
+/** Model catalogs make this event far larger than the service's own frames. */
+const DETECT_LIMIT = 8 * 1024 * 1024;
+
+/** The runtimes a shared project would register, and their logins. */
+export type Detection = Omit<Extract<ConnectEvent, { event: "runtimes" }>, "event">;
+
+/**
+ * Asks a short-lived worker that opens no session: the service itself never loads the runtime SDKs. Undefined when it
+ * could not tell. `signal` ends the worker.
+ */
+export async function detectSharedRuntimes(entry: ServiceProfile, signal: AbortSignal, spawnWorker = (item: ServiceProfile) => spawnSharedWorker(item, WORKER, process.execArgv, true)): Promise<Detection | undefined> {
+  if (signal.aborted) return undefined;
+  const child = spawnWorker({ ...entry, config: { ...entry.config, ...launchAuth(entry.identity, entry.auth) } });
+  let output = "";
+  child.stderr.resume();
+  return new Promise((resolve) => {
+    const settle = (detection?: Detection) => { clearTimeout(deadline); signal.removeEventListener("abort", giveUp); child.stdin.end(); resolve(detection); };
+    // The end of its input stops it, with what it started; one that doesn't listen is killed.
+    const giveUp = () => { settle(); setTimeout(() => child.kill("SIGKILL"), DETECT_STOP_MS).unref(); };
+    const deadline = setTimeout(giveUp, DETECT_TIMEOUT_MS);
+    signal.addEventListener("abort", giveUp);
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => { if (output.length > DETECT_LIMIT) return; output += chunk; if (output.length > DETECT_LIMIT) giveUp(); });
+    child.once("error", () => settle());
+    child.once("close", () => {
+      for (const line of output.split("\n")) {
+        try {
+          const { v, event, availableClis, loggedOut, logins } = JSON.parse(line) as Detection & { v?: number; event?: string };
+          if (v === 1 && event === "runtimes" && Array.isArray(availableClis)) return settle({ availableClis, loggedOut, logins });
+        } catch { /* not an event */ }
+      }
+      settle();
+    });
+  });
 }
 
 /** The root launcher owns the lease and watches this control process's pipe. */

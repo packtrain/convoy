@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vites
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
 import { api } from "../../convex/_generated/api.js";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ import type { ConvoyClient } from "../../lib/config/convex-client.js";
 import { lookupRepoPullRequests } from "../../lib/pull-requests.js";
 import { killThreadProcesses, oomKills } from "../sdk/runtime/process-group.js";
 import { hasScriptShell, isRunning } from "../../__tests__/test-helpers.js";
+import { disableConnectEvents, enableConnectEvents, RunPermits } from "../../lib/connect-events.js";
 
 // Setup scripts run in Git Bash on Windows, which MinGit lacks; tests that run one skip there (OS-2985).
 const itBash = it.skipIf(!(await hasScriptShell()));
@@ -1073,6 +1074,30 @@ describe("message-handler", () => {
     }
   });
 
+  // Closest is the one above, whose repo is gone and not replaced (CR OS-3358 round 3 #5).
+  it.each([undefined, { parentPathId: "api", branch: "new-feature", status: "pending" as const }, { parentPathId: "api", branch: "old-feature", status: "created" as const }])("never runs in a repo that became a link to another folder, nor adds a worktree to it (%o)", async (worktree) => {
+    const [folder, elsewhere] = ["linked-project", "elsewhere"].map((name) => join(TEST_ROOT, `${name}-${worktree?.status}`));
+    mkdirSync(folder); mkdirSync(elsewhere); symlinkSync(elsewhere, join(folder, "api"), "junction");
+    const chat = makePendingChat({ workingDirectory: join(folder, "api"), projectFolder: folder, ...(worktree && { worktree: { ...worktree, parentPath: join(folder, "api") } }) });
+    if (worktree?.status === "created") chat.workingDirectory = TEST_ROOT;
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    // The server still has the repo, because the scan didn't reach it.
+    const syncRepos = vi.fn(async () => { throw new Error("offline"); });
+    const mutate = mockMutation.getMockImplementation()!;
+    mockMutation.mockImplementation(async (fn, args) => {
+      const result = await Reflect.apply(mutate, undefined, [fn, args]);
+      return getFunctionName(fn) === "cli/messages:startRunResponse" ? { ...result, workspace: { pathId: "api", path: chat.workingDirectory, projectFolder: folder, worktree: chat.worktree } } : result;
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { syncRepos });
+    handler.enqueueChat(chat);
+    try {
+      await waitFor(() => expect(handler.isProcessing()).toBe(false));
+      expect(syncRepos).toHaveBeenCalledWith(folder, { published: true });
+      expect(mockRunner.execute).not.toHaveBeenCalled();
+      expect(mockMutation.mock.calls.filter(([fn]) => getFunctionName(fn) === "cli/messages:fail").map(([, args]) => args.errorMessage)).toEqual([expect.stringContaining("is a link")]);
+    } finally { await handler.shutdown(); }
+  });
+
   it("reports a missing parent before attempting pending worktree creation", async () => {
     const chat = makePendingChat({ workingDirectory: join(TEST_ROOT, "missing"), worktree: {
       parentPathId: "parent", branch: "new-feature", status: "pending",
@@ -1267,6 +1292,86 @@ describe("message-handler", () => {
       vi.useRealTimers();
       await handler.shutdown();
     }
+  });
+
+  // Closest is "pauses claims under memory pressure" and "drains an outstanding claim": here the service gives the runs.
+  it("with permits a thread runs only once it is given a run, one turn each, and waits in line again for the next (OS-3392)", async () => {
+    const a = makePendingChat({ _id: "a" as PendingChat["_id"] }), b = makePendingChat({ _id: "b" as PendingChat["_id"] });
+    const message = (id: string, thread: PendingChat) => makeUserMessage({ _id: id as UnprocessedUserMessage["_id"], threadId: thread._id as UnprocessedUserMessage["threadId"] });
+    const pending = new Map([["a", [message("a1", a), message("a2", a)]], ["b", [message("b1", b)]]]);
+    let whilePreparing: (() => void) | undefined;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    mockQuery.mockImplementation(async (fn, args) => getFunctionName(fn) === getFunctionName(api.cli.messages.getResumeHandleForThread) ? (whilePreparing?.(), null) : getFunctionName(fn) === getFunctionName(api.cli.messages.listUnprocessedUserMessages) ? pending.get(args.threadId)!.slice(0, 1) : "sessionId" in args ? true : null);
+    mockMutation.mockImplementation(async (_fn, args) => {
+      if ("leaseMs" in args) return true;
+      if ("userMessageIds" in args) { pending.get(args.threadId)!.shift(); return { assistantMessageId: "answer", runId: "run" }; }
+      return null;
+    });
+    const events: string[] = [];
+    enableConnectEvents(line => { const { event, phase, threadId } = JSON.parse(line); if (event === "permit" || phase === "streaming") events.push(threadId ?? phase); });
+    let pressure = 1;
+    const permits = new RunPermits();
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { permits, maxConcurrentChats: 1, memoryPressureLevel: () => pressure });
+    const seen = async (...expected: string[]) => { await vi.waitFor(() => expect(events).toHaveLength(expected.length)); expect(events.splice(0)).toEqual(expected); };
+    try {
+      handler.enqueueChat(a); handler.enqueueChat(b);
+      await seen("ask", "ask");
+      permits.grant();
+      await seen("a", "return", "ask");
+      permits.grant();
+      await seen("b", "return");
+      // Memory got critical, or the drain byte came, after the service gave it.
+      vi.spyOn(console, "warn").mockImplementation(() => {});
+      pressure = 4; permits.grant();
+      await seen("return");
+      pressure = 1; await vi.advanceTimersByTimeAsync(5000);
+      await seen("ask");
+      // Critical only once the turn is prepared: it waits too (CR round 1 #12).
+      whilePreparing = () => { pressure = 4; };
+      permits.grant();
+      await seen("return");
+      whilePreparing = undefined; pressure = 1; await vi.advanceTimersByTimeAsync(5000);
+      await seen("ask");
+      permits.grant();
+      await seen("a", "return");
+      handler.enqueueChat(b);
+      await seen("ask");
+      await handler.drain();
+      permits.grant();
+      await seen("return");
+      expect(mockRunner.execute).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); disableConnectEvents(); await handler.shutdown(); }
+  });
+
+  // Closest is the one above, whose release is answered (CR OS-3392 round 3 #3, #8).
+  it("gives its run back once its assistant is gone, though Convoy never confirms the release; a batch reads the memory once", async () => {
+    let release = () => {};
+    mockMutation.mockImplementation((fn) => getFunctionName(fn) === getFunctionName(api.cli.threads.runControl.releaseClaim) ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve(true));
+    setQueryResponses({ pendingRuns: [[]] });
+    const events: string[] = [];
+    enableConnectEvents(line => { const { event, phase } = JSON.parse(line); events.push(`${event} ${phase}`); });
+    const permits = new RunPermits(), memoryPressureLevel = vi.fn(() => 1);
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { permits, memoryPressureLevel });
+    try {
+      const chat = makePendingChat();
+      handler.syncPendingChats([chat, ...Array.from({ length: 9 }, (_, n) => makePendingChat({ _id: `t${n}` as PendingChat["_id"] }))]);
+      expect([events.splice(0).length, memoryPressureLevel.mock.calls.length]).toEqual([10, 1]);
+      // Canceled while they wait: the service must not read them as queued (CR OS-3156 #7).
+      handler.syncPendingChats([chat]);
+      expect(events.splice(0)).toEqual(Array(9).fill("permit withdraw"));
+      permits.grant();
+      await vi.waitFor(() => expect(events).toEqual(["thread claimed", "thread released", "permit return"]));
+      // Its claim may still stand, so the same thread waits.
+      handler.enqueueChat(chat);
+      expect(events).toHaveLength(3);
+      release();
+      await vi.waitFor(() => expect(events.slice(3)).toEqual(["permit ask"]));
+      // Canceled while its run is on the way: the service counts that request twice, so the next one asks twice (CR OS-3156 second merge #9).
+      handler.syncPendingChats([]);
+      permits.grant();
+      handler.enqueueChat(makePendingChat({ _id: "next" as PendingChat["_id"] }));
+      expect(events.slice(4)).toEqual(["permit withdraw", "permit return", "permit ask", "permit ask"]);
+    } finally { release(); disableConnectEvents(); await handler.shutdown(); }
   });
 
   it("skips a chat when claim fails", async () => {
@@ -1760,6 +1865,28 @@ describe("message-handler", () => {
       expect(runner.execute).toHaveBeenCalledTimes(1);
       expect(runner.shutdown).toHaveBeenCalledTimes(1);
     }
+  });
+
+  // Closest is the one below, whose release succeeds.
+  it("reports a thread as released when the release call fails, so its supervisor stops counting it (OS-3357)", async () => {
+    const lines: string[] = [];
+    enableConnectEvents((line) => { lines.push(line); });
+    try {
+      mockMutation.mockImplementation(async (fn: never) => {
+        if (getFunctionName(fn) === getFunctionName(api.cli.threads.runControl.releaseClaim)) throw new Error("server error");
+        return true;
+      });
+      setQueryResponses({ pendingRuns: [[]] });
+      createMessageHandler(() => mockRunner, mockClient, sessionId).enqueueChat(makePendingChat());
+      let gone = () => {};
+      vi.mocked(mockRunner.shutdown).mockImplementation(() => new Promise((resolve) => { gone = resolve; }));
+      await waitFor(() => expect(lines.join("")).toContain('"claimed"'));
+      // Not before its assistant is gone (CR OS-3392 round 2 #4).
+      await waitFor(() => expect(mockRunner.shutdown).toHaveBeenCalled());
+      expect(lines.join("")).not.toContain('"released"');
+      gone();
+      await waitFor(() => expect(lines.join("")).toContain('"released"'));
+    } finally { disableConnectEvents(); }
   });
 
   it("fails an undetected project runtime and releases its claim without breaking dispatch", async () => {
@@ -2737,6 +2864,20 @@ describe("message-handler", () => {
     expect(callsTo(api.cli.threads.runControl.claimThread)).toHaveLength(1);
   });
 
+  // Closest is the drain below, whose claim is answered; a failed one leaves the thread waiting (OS-3359).
+  it("says when a claim failed, and claims the thread again once it is listed again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockMutation.mockRejectedValueOnce(new Error("Function execution timed out")).mockResolvedValue(false);
+    const onClaimFailed = vi.fn(), chat = makePendingChat({ _id: "chat_claim_failed" as PendingChat["_id"] });
+    const handler = createMessageHandler(() => ({ execute: vi.fn(), abort: vi.fn(), shutdown: vi.fn().mockResolvedValue(undefined) }), mockClient, sessionId, { onClaimFailed });
+    handler.syncPendingChats([chat]);
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    expect([mockMutation.mock.calls.length, onClaimFailed.mock.calls.length]).toEqual([1, 1]);
+    handler.syncPendingChats([chat]);
+    await waitFor(() => expect(handler.isProcessing()).toBe(false));
+    expect([mockMutation.mock.calls.length, onClaimFailed.mock.calls.length]).toEqual([2, 1]);
+  });
+
   // Shutdown aborts active work. An update must let an outstanding claim settle.
   it("drains an outstanding claim without starting another", async () => {
     const gate = createDeferred();
@@ -2753,6 +2894,42 @@ describe("message-handler", () => {
     gate.resolve();
     await drained;
     expect(mockMutation).toHaveBeenCalledTimes(1);
+    await handler.shutdown();
+  });
+
+  // Closest is the drain during a run's preparation below: here nobody asked, the turn itself finds its folder gone (OS-3358).
+  it("checks the folder before every turn; without it the message stays queued and the claim is released", async () => {
+    let usable = true;
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], [makeUserMessage({ _id: "msg_2" as UnprocessedUserMessage["_id"] })], []], continuationIds: [null, null] });
+    const canRun = vi.fn(() => usable);
+    vi.mocked(mockRunner.execute).mockImplementationOnce(async function* () { yield { type: "assistant", data: "one" }; usable = false; return {}; });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId, { canRun });
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => { expect(canRun).toHaveBeenCalledTimes(2); expect(handler.isProcessing()).toBe(false); });
+    const calls = mockMutation.mock.calls.map(([fn]) => getFunctionName(fn));
+    expect(calls.filter(name => name === getFunctionName(api.cli.messages.startRunResponse))).toHaveLength(1);
+    expect(calls.at(-1)).toBe(getFunctionName(api.cli.threads.runControl.releaseClaim));
+  });
+
+  // Closest is "drains an outstanding claim": there the drain comes before the claim, here while the run is prepared (OS-3357 round 1 #5).
+  it("a drain during a run's preparation starts no run and releases the claim", async () => {
+    setQueryResponses({ pendingRuns: [[makeUserMessage()], []], continuationIds: [null] });
+    const answer = mockQuery.getMockImplementation()!;
+    const gate = createDeferred();
+    let preparing = false;
+    mockQuery.mockImplementation(async (fn, args) => {
+      if (getFunctionName(fn) === getFunctionName(api.cli.messages.getResumeHandleForThread)) { preparing = true; await gate.promise; }
+      return answer(fn, args);
+    });
+    const handler = createMessageHandler(() => mockRunner, mockClient, sessionId);
+    handler.enqueueChat(makePendingChat());
+    await waitFor(() => expect(preparing).toBe(true));
+    const drained = handler.drain();
+    gate.resolve();
+    await drained;
+    const called = mockMutation.mock.calls.map(([fn]) => getFunctionName(fn));
+    expect(called).not.toContain(getFunctionName(api.cli.messages.startRunResponse));
+    expect(called).toContain(getFunctionName(api.cli.threads.runControl.releaseClaim));
     await handler.shutdown();
   });
 

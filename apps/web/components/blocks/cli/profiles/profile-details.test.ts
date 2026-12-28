@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { formatRuntimeDetail } from "./profile-details";
+import { formatProfileConnectionStatus, formatRuntimeDetail } from "./profile-details";
+
+describe("formatProfileConnectionStatus", () => {
+  it("reads a sleeping project, which is online without a session, as connected (OS-3356)", () => {
+    const now = Date.now();
+    const sleeping = { isOnline: true, isSleeping: true, lastConnectedAt: now - 120_000 };
+    expect(formatProfileConnectionStatus(sleeping)).toBe("Connected now");
+    expect(formatProfileConnectionStatus({ isOnline: true, sessionStartedAt: now - 120_000 })).toBe("Connected 2 minutes ago");
+    expect(formatProfileConnectionStatus({ isOnline: false, lastConnectedAt: now - 120_000 })).toBe("Last seen 2 minutes ago");
+  });
+});
 
 describe("formatRuntimeDetail", () => {
   it("names a managed Gemini key on Antigravity without a model count (OS-2476)", () => {

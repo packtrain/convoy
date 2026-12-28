@@ -4,6 +4,7 @@ import { authResultSchema, authDescriptorSchema, credentialMutationSchema, type 
 import { environmentModeSchema, type EnvironmentMode } from "../environment/validators.js";
 import type { ConnectFailureReason } from "../../lib/connect-events.js";
 import { z } from "zod";
+import type { OnDemandProjects } from "./on-demand.js";
 
 /** A team Space's minted worker key (`createWorkerKeyByKey`), checked before the service uses it. */
 export const memberKeySchema = z.object({
@@ -67,6 +68,12 @@ export const workerStateSchema = z.object({
   exitCode: z.number().int().optional(),
   identity: z.string().optional(), activeRuns: z.number().int().nonnegative().optional(),
   pending: z.boolean().optional(), paused: z.boolean().optional(),
+  /** With `stopped`: an on-demand project whose worker starts when work arrives. */
+  sleeping: z.boolean().optional(),
+  /** Its threads wait until a run is free, and it has none. */
+  queued: z.boolean().optional(),
+  /** With `stopped`: the project may not start until its folder is repaired, or its owner may run threads in it again. */
+  problem: z.enum(["folder", "access"]).optional(),
   /** Runtimes the launcher detected at the last worker start; kept while paused. Unknown names are dropped; a TUI before CLI 0.158.0 rejects them. */
   runtimes: z.array(z.string().max(80)).max(16)
     .transform(names => names.filter((name): name is LoginRuntime => loginRuntimeSchema.safeParse(name).success)).optional(),
@@ -76,6 +83,10 @@ export const workerStateSchema = z.object({
   warning: z.string().max(256).optional(),
 });
 export type WorkerState = z.infer<typeof workerStateSchema>;
+/** Convoy can run the project: its worker is connected, or sleeps until work arrives. */
+export const isAvailable = (worker: Pick<WorkerState, "status" | "sleeping"> | undefined) => worker?.status === "online" || worker?.sleeping === true;
+/** The status as people read it. */
+export const statusLabel = (worker: Pick<WorkerState, "status" | "sleeping" | "queued" | "problem">) => worker.problem ? `no ${worker.problem}` : worker.queued ? "queued" : worker.sleeping ? "sleeping" : worker.status;
 export const serviceInspectionSchema = z.object({
   nodeVersion: z.string(), mode: environmentModeSchema.optional(),
   profiles: z.array(z.object({
@@ -96,6 +107,8 @@ export function toServiceInspection(entries: ServiceProfile[], mode?: Environmen
 export const enrollmentStatusSchema = z.object({
   url: z.string().max(512), environmentId: z.string().max(100), name: z.string().max(100).optional(),
   state: z.enum(["connecting", "online", "conflict", "deleted"]), hostname: z.string().max(100).optional(),
+  /** Runs of every project this service has on the server. */
+  activeRuns: z.number().int().nonnegative().optional(),
 });
 export type EnrollmentStatus = z.infer<typeof enrollmentStatusSchema>;
 export const responseSchema = z.object({
@@ -108,6 +121,8 @@ export const responseSchema = z.object({
   capabilities: z.array(z.string()).optional(), version: z.string().max(80).optional(),
   registered: z.boolean().optional(), applied: z.boolean().optional(),
   configurationError: z.boolean().optional(),
+  /** With Convoy Desktop: how many threads run at once across all projects. */
+  concurrency: z.number().int().positive().optional(),
   pendingVersion: z.string().max(80).optional(),
   pid: z.number().int().positive().optional(), stopping: z.boolean().optional(),
   mode: environmentModeSchema.optional(),
@@ -145,10 +160,18 @@ export interface ServiceManagement {
   remove?(profile: string, identity: string): void;
   /** Writes `profiles.<key>.concurrency`; null clears it. `identity` refuses another registration under that key. */
   configure?(profile: string, concurrency: number | null, identity?: string): void | Promise<void>;
+  /** How many threads all projects of a Convoy Desktop computer run at once, as the last snapshot read it; undefined for the default. */
+  concurrency?(): number | undefined;
   /** Reported by status and subscribe. */
   enrollments?(): EnrollmentStatus[];
   /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */
   revoked?(entry: ServiceProfile): boolean;
+  /** This service process, which its shared workers name when they register. */
+  instanceId?: string;
+  /** Which registrations sleep until work arrives; without it every worker is always on. */
+  onDemand?: Pick<OnDemandProjects, "state" | "queuedAt" | "detected" | "sync" | "problem" | "recheck" | "onChange">;
+  /** Reads the registrations once, then says why a project can't run in its folder now. */
+  folders?(): (key: string, folder: string) => string | undefined;
   /** Convoy rejected this worker's key: mint a new one when re-enrolling replaced its source. Resolves to a log line, or undefined. */
   renew?(entry: ServiceProfile): Promise<string | undefined>;
   /** The service gave up on a worker; `failed()` lists it. */

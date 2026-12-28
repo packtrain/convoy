@@ -1,29 +1,23 @@
 import { readFile, realpath, rm, stat } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { runGit } from "./exec.js";
 import {
   CAPTURE_TIMEOUT_MS,
   DIFF_ARGS,
   MAX_FILE_OP_BLOB_BYTES,
   capFileOpText,
+  escapes,
+  insidePath,
+  literalGit,
+  requireInPlace,
+  requireOwnCheckout,
+  revertPath,
+  treeEntry,
   withWorkingTreeIndex,
   type FileAtRef,
   type FileDiff,
 } from "./checkpoint.js";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB } from "../storage-upload.js";
-
-function escapes(rel: string): boolean {
-  return !rel || rel.startsWith("..") || isAbsolute(rel);
-}
-
-/** `filePath` relative to `cwd`, or throw when it escapes the checkout lexically. */
-function insidePath(cwd: string, filePath: string, verb: string): string {
-  const rel = relative(resolve(cwd), resolve(cwd, filePath));
-  if (escapes(rel)) {
-    throw new Error(`Refusing to ${verb} a path outside the checkout: ${filePath}`);
-  }
-  return rel;
-}
 
 /**
  * Resolved, existing regular file for a read; also refuses symlinks whose
@@ -91,36 +85,57 @@ export async function diffWorkingTree(cwd: string, base?: string): Promise<FileD
   return { patch: capped.text, truncated: capped.truncated || patch.truncated === true };
 }
 
+interface Revert { filePath: string; rel: string; inHead: boolean; submodule: boolean }
+
+/** Reads only: whether HEAD has each file, once it is sure that Git can say so. */
+async function planReverts(cwd: string, filePaths: readonly string[]): Promise<Revert[]> {
+  const files = filePaths.map((filePath) => ({ filePath, rel: revertPath(cwd, filePath) }));
+  // Throws outside a repository too, where every file would look new and be deleted.
+  await requireOwnCheckout(cwd);
+  const head = await runGit(cwd, ["rev-parse", "--verify", "--quiet", "HEAD"], { allowNonZeroExit: true });
+  // Without a HEAD this must be a branch before its first commit; for a broken one Git throws here.
+  if (head.exitCode !== 0) await literalGit(cwd, "symbolic-ref", "--quiet", "HEAD");
+  const reverts: Revert[] = [];
+  for (const file of files) {
+    const type = head.exitCode === 0 ? await treeEntry(cwd, "HEAD", file.rel) : undefined;
+    reverts.push({ ...file, inHead: type === "blob" || type === "commit", submodule: type === "commit" });
+  }
+  return reverts;
+}
+
+/** Git would clear whatever is in the file's place, so anything there that isn't this file stops it first. */
+async function applyRevert(cwd: string, { filePath, rel, inHead, submodule }: Revert): Promise<void> {
+  await requireInPlace(cwd, { filePath, rel, submodule, index: inHead, deletes: !inHead });
+  if (inHead) {
+    // With `submodule.recurse`, Git would also reset a submodule's own files.
+    await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", "HEAD", "--worktree", "--staged", "--", rel);
+    return;
+  }
+  // First a staged index entry for the new file, if any: when Git can't drop it, the file stays too. Only this entry, not a folder's.
+  await literalGit(cwd, "update-index", "--force-remove", "--", rel);
+  await rm(join(cwd, rel), { force: true });
+}
+
 /**
  * Discard one file's uncommitted changes (OS-2043): a file in HEAD is restored
  * from it, worktree and index; an untracked one is deleted. Not undoable.
  */
 export async function revertWorkingFile(cwd: string, filePath: string): Promise<void> {
-  const rel = insidePath(cwd, filePath, "revert");
-  const inHead = await runGit(cwd, ["cat-file", "-e", `HEAD:${rel}`], { allowNonZeroExit: true });
-  if (inHead.exitCode === 0) {
-    await runGit(cwd, ["restore", "--source", "HEAD", "--worktree", "--staged", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS });
-    return;
-  }
-  await rm(join(cwd, rel), { force: true });
-  // Drop a staged index entry for the new file, if any.
-  await runGit(cwd, ["reset", "--quiet", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS, allowNonZeroExit: true });
+  for (const revert of await planReverts(cwd, [filePath])) await applyRevert(cwd, revert);
 }
 
 /**
- * Discard the uncommitted changes of exactly `filePaths` (OS-2234). Every path
- * is checked before any is touched; then each goes through `revertWorkingFile`.
+ * Discard the uncommitted changes of exactly `filePaths` (OS-2234). Every path is checked before any is touched. New
+ * files go first: one may be where a deleted file was, or its folder.
  */
 export async function revertWorkingTree(cwd: string, filePaths: readonly string[]): Promise<void> {
-  for (const filePath of filePaths) {
-    insidePath(cwd, filePath, "revert");
-  }
-  for (const filePath of filePaths) {
+  const reverts = await planReverts(cwd, filePaths);
+  for (const revert of [...reverts.filter((item) => !item.inHead), ...reverts.filter((item) => item.inHead)]) {
     try {
-      await revertWorkingFile(cwd, filePath);
+      await applyRevert(cwd, revert);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      throw new Error(`Stopped at ${filePath}: ${message}`);
+      throw new Error(`Stopped at ${revert.filePath}: ${message}`);
     }
   }
 }

@@ -10,6 +10,18 @@ import {
 } from "./server.js";
 import type { OpencodeAuth } from "../../../lib/config/credentials/validators.js";
 
+// The fake child's process number may be a real group's: signal the fake only.
+vi.mock("../../sdk/runtime/process-group.js", async (original) => {
+  const actual = await original<typeof import("../../sdk/runtime/process-group.js")>();
+  return {
+    ...actual,
+    signalProcessTree: async (child: ChildProcess, signal: NodeJS.Signals) => { child.kill(signal); },
+    // As a real one, the fake exits only after the signal returned.
+    killProcessGroup: (child: ChildProcess, options: Parameters<typeof actual.killProcessGroup>[1]) =>
+      actual.killProcessGroup(child, { ...options, platform: "linux", killImpl: (_pid, signal) => { queueMicrotask(() => { if (!actual.hasExited(child)) child.kill(signal); }); } }),
+  };
+});
+
 class FakeChild extends EventEmitter {
   stdout = new PassThrough();
   stderr = new PassThrough();
@@ -127,6 +139,128 @@ describe("createOpencodeServerManager", () => {
     expect(await manager.getServer()).toBe(await first);
   });
 
+  // Closest is "starts the server lazily" above; here shutdown comes before the server answers (CR OS-3359 #9, #10).
+  it("stops a server that is still starting, and leaves no exit listener behind", async () => {
+    const listeners = process.listenerCount("exit");
+    const { manager, children, probe } = createManager({ readyTimeoutMs: 5000 });
+    const starting = expect(manager.getServer()).rejects.toThrow("exited before becoming ready");
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    await manager.shutdown();
+    expect(children[0].signalCode).toBe("SIGTERM");
+    await starting;
+    const early = expect(manager.getServer()).rejects.toThrow("stopped while it started");
+    await manager.shutdown();
+    await early;
+    expect(children).toHaveLength(1);
+    // Ready, but its health probe answers only after the shutdown (CR OS-3359 round 2 #7).
+    let answer!: (status: number) => void;
+    probe.mockReturnValueOnce(new Promise<number>((resolve) => { answer = resolve; }));
+    const probed = expect(manager.getServer()).rejects.toThrow("stopped while it started");
+    await vi.waitFor(() => expect(children).toHaveLength(2));
+    children[1].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await vi.waitFor(() => expect(probe).toHaveBeenCalled());
+    const stopped = manager.shutdown();
+    answer(401);
+    await probed; await stopped;
+    // It ends by itself during the probe, or only a while after the kill (CR OS-3359 round 3 #7).
+    for (const own of [true, false]) {
+      const calls = probe.mock.calls.length, count = children.length;
+      probe.mockReturnValueOnce(new Promise<number>((resolve) => { answer = resolve; }));
+      const failed = expect(manager.getServer()).rejects.toThrow(own ? "exited before becoming ready (exit code 1)" : "stopped while it started");
+      await vi.waitFor(() => expect(children).toHaveLength(count + 1));
+      const child = children[count];
+      child.stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+      await vi.waitFor(() => expect(probe).toHaveBeenCalledTimes(calls + 1));
+      if (own) child.exitAs(1, null);
+      else child.kill = () => true;
+      let ended = false;
+      const stopping = own ? undefined : manager.shutdown().then(() => { ended = true; });
+      answer(401);
+      if (own) { await failed; continue; }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(ended).toBe(false);
+      child.exitAs(null, "SIGKILL");
+      await failed; await stopping;
+    }
+    const last = children.length, started = manager.getServer();
+    await vi.waitFor(() => expect(children).toHaveLength(last + 1));
+    children[last].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await started;
+    await manager.shutdown();
+    expect(process.listenerCount("exit")).toBe(listeners);
+  });
+
+  // Closest is the one above, whose server ends in time (CR OS-3392 round 1 #17).
+  it("kills a server that is still ending when the CLI exits", async () => {
+    const { manager, children } = createManager();
+    const listeners = process.listeners("exit"), starting = manager.getServer();
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await starting;
+    const signals: (NodeJS.Signals | undefined)[] = [];
+    children[0].kill = (signal) => { signals.push(signal); return true; };
+    const stopping = manager.shutdown();
+    await vi.waitFor(() => expect(signals).toEqual(["SIGTERM"]));
+    for (const hook of process.listeners("exit").filter((item) => !listeners.includes(item))) (hook as () => void)();
+    expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    children[0].exitAs(null, "SIGKILL");
+    await stopping;
+    expect(process.listeners("exit")).toEqual(listeners);
+  });
+
+  // Closest is the one above; here the server outlives every wait (CR OS-3392 round 2 #8).
+  it("keeps the exit kill for a server that no signal ended, until it is gone", async () => {
+    const { manager, children } = createManager();
+    const listeners = process.listeners("exit"), starting = manager.getServer();
+    await vi.waitFor(() => expect(children).toHaveLength(1));
+    children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+    await starting;
+    const signals: (NodeJS.Signals | undefined)[] = [];
+    children[0].kill = (signal) => { signals.push(signal); return true; };
+    vi.useFakeTimers();
+    try {
+      const stopping = manager.shutdown();
+      await vi.advanceTimersByTimeAsync(20_000);
+      await stopping;
+    } finally { vi.useRealTimers(); }
+    signals.length = 0;
+    for (const hook of process.listeners("exit").filter((item) => !listeners.includes(item))) (hook as () => void)();
+    expect(signals).toEqual(["SIGKILL"]);
+    children[0].exitAs(null, "SIGKILL");
+    expect(process.listeners("exit")).toEqual(listeners);
+  });
+
+  // Closest is the one above, where shutdown ends the start; here the start fails by itself (CR OS-3359 round 4 #8).
+  it("waits for the process of a failed start to end, but not forever", async () => {
+    for (const ready of [true, false]) {
+      const { manager, children } = createManager({ readyTimeoutMs: 50, unauthenticatedStatus: 500 });
+      let failed = false;
+      const starting = expect(manager.getServer().finally(() => { failed = true; })).rejects.toThrow(ready ? "HTTP 500" : "did not report readiness");
+      await vi.waitFor(() => expect(children).toHaveLength(1));
+      const signals: (NodeJS.Signals | undefined)[] = [];
+      children[0].kill = (signal) => { signals.push(signal); return true; };
+      if (ready) children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
+      await vi.waitFor(() => expect(signals).toEqual(["SIGTERM"]));
+      let ended = false;
+      const stopping = manager.shutdown().then(() => { ended = true; });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect([failed, ended]).toEqual([false, false]);
+      children[0].exitAs(null, "SIGTERM");
+      await Promise.all([starting, stopping]);
+    }
+    vi.useFakeTimers();
+    try {
+      const { manager, children } = createManager({ readyTimeoutMs: 50 });
+      const starting = expect(manager.getServer()).rejects.toThrow("did not report readiness");
+      await vi.waitFor(() => expect(children).toHaveLength(1));
+      const signals: (NodeJS.Signals | undefined)[] = [];
+      children[0].kill = (signal) => { signals.push(signal); return true; };
+      await vi.advanceTimersByTimeAsync(20_000);
+      await starting;
+      expect(signals).toEqual(["SIGTERM", "SIGKILL"]);
+    } finally { vi.useRealTimers(); }
+  });
+
   // A dead server's sockets close before its exit is reported.
   it.each([["answers", async (kill: () => void): Promise<number> => { kill(); return 401; }],
     ["fails", async (kill: () => void): Promise<number> => { setImmediate(kill); throw new Error("ECONNRESET"); }],
@@ -195,7 +329,7 @@ describe("createOpencodeServerManager", () => {
     await vi.waitFor(() => expect(children).toHaveLength(1));
     children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
     await expectation;
-    expect(children[0].killedWith).toContain("SIGKILL");
+    expect(children[0].killedWith).toContain("SIGTERM");
   });
 
   it("kills a server that does not answer its health probe", async () => {
@@ -204,7 +338,7 @@ describe("createOpencodeServerManager", () => {
     await vi.waitFor(() => expect(children).toHaveLength(1));
     children[0].stdout.write("opencode server listening on http://127.0.0.1:45000\n");
     await expectation;
-    expect(children[0].killedWith).toContain("SIGKILL");
+    expect(children[0].killedWith).toContain("SIGTERM");
   });
 
   // Detection and runs share this start, so one guard keeps keys off an untested binary (OS-2018 #2).

@@ -100,6 +100,7 @@ import type * as cli_lib_messages_invariants from "../cli/lib/messages/invariant
 import type * as cli_lib_messages_normalize from "../cli/lib/messages/normalize.js";
 import type * as cli_lib_messages_streamWatchdog from "../cli/lib/messages/streamWatchdog.js";
 import type * as cli_lib_normalize from "../cli/lib/normalize.js";
+import type * as cli_lib_onDemandWorkRepo from "../cli/lib/onDemandWorkRepo.js";
 import type * as cli_lib_parkedWindDown from "../cli/lib/parkedWindDown.js";
 import type * as cli_lib_paths from "../cli/lib/paths.js";
 import type * as cli_lib_permissions from "../cli/lib/permissions.js";
@@ -173,6 +174,7 @@ import type * as cli_login from "../cli/login.js";
 import type * as cli_loginHttp from "../cli/loginHttp.js";
 import type * as cli_messageChunks from "../cli/messageChunks.js";
 import type * as cli_messages from "../cli/messages.js";
+import type * as cli_onDemand from "../cli/onDemand.js";
 import type * as cli_prechecks from "../cli/prechecks.js";
 import type * as cli_profiles from "../cli/profiles.js";
 import type * as cli_scheduledMessages from "../cli/scheduledMessages.js";
@@ -590,6 +592,7 @@ declare const fullApi: ApiFromModules<{
   "cli/lib/messages/normalize": typeof cli_lib_messages_normalize;
   "cli/lib/messages/streamWatchdog": typeof cli_lib_messages_streamWatchdog;
   "cli/lib/normalize": typeof cli_lib_normalize;
+  "cli/lib/onDemandWorkRepo": typeof cli_lib_onDemandWorkRepo;
   "cli/lib/parkedWindDown": typeof cli_lib_parkedWindDown;
   "cli/lib/paths": typeof cli_lib_paths;
   "cli/lib/permissions": typeof cli_lib_permissions;
@@ -663,6 +666,7 @@ declare const fullApi: ApiFromModules<{
   "cli/loginHttp": typeof cli_loginHttp;
   "cli/messageChunks": typeof cli_messageChunks;
   "cli/messages": typeof cli_messages;
+  "cli/onDemand": typeof cli_onDemand;
   "cli/prechecks": typeof cli_prechecks;
   "cli/profiles": typeof cli_profiles;
   "cli/scheduledMessages": typeof cli_scheduledMessages;

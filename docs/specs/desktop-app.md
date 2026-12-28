@@ -74,7 +74,8 @@ Quit Convoy
   Its first read is also what makes macOS ask for access to Documents, Desktop
   or Downloads. The check has its own thread, because the read waits for the
   answer.
-- Open Work Folder opens the first folder of the default profile, or of the
+- Open Work Folder opens the folder of the project Desktop was set up with, as
+  `config.toml` has it now. Without one it opens the first folder of the default profile, or of the
   first one in `config.toml` when Desktop doesn't run the default. If there is
   none, or it can't be opened, Settings opens.
 - Menu items are updated in place, and only when the text changes. Replacing the
@@ -100,7 +101,9 @@ profile keys Desktop runs.
 - **Resume** starts the remembered profiles. To have Desktop run another one,
   quit it and add the key to `connections`.
 - New enrollments use the CLI service. The menu reads the enrolled Mac's
-  status and its first project's active run count over the service socket.
+  status and the active runs of all its projects over the service socket, also
+  when the running project is not the one chosen during setup. A service older
+  than CLI 0.282.0 reports only the first project's.
   Pause and Quit apply to Desktop's own connections. The service keeps running.
 - Profiles registered with the [CLI service](cli-service.md) (`project_mode` or
   `project_isolation`) stay out of the legacy profile list.
@@ -199,12 +202,49 @@ webview. Opening it again while it is open focuses it. Closing the last window
 does not quit. It shows setup when Desktop has no enrollment or profile to run.
 It opens automatically only when there is no Desktop enrollment and
 `config.toml` has no profiles. Settings shows the enrolled computer, agent,
-optional folder and login switch.
+projects and login switch.
 
 ### Settings
 
-One page, five settings. They cover the profiles in `connections`, not
-everything in `config.toml`:
+An enrolled computer lists its projects with folder and state (OS-3358). A
+project whose folder is missing or was replaced shows a warning with Locate, which
+opens the native folder picker, and Recreate. Each project has Disconnect, or
+Reconnect once disconnected. Everything but Reconnect asks in the row first and
+says what happens to queued work and files. The project's folder stays in view
+while it asks, because two projects can have the same name. Escape cancels, focus
+returns to the button that asked or to what replaced it, and the confirm button
+ignores a pointer for the first half second, so a double-click can't confirm.
+One row asks at a time. The question closes when a refresh changes the project's
+folder, its problem or whether it is connected; other status changes keep it.
+Errors name no `convoy` command. The list is read when the window opens and gets focus, and every
+5 seconds while the window has focus and a project is working, connecting,
+waiting for a run or failed to start, or [the number below](#threads-at-once)
+isn't in use yet. A failed read doesn't end that. What the actions do is in
+[a moved folder](cli-user-environments.md#a-moved-folder) and
+[disconnecting one project](cli-user-environments.md#disconnecting-one-project).
+
+#### Threads at once
+
+OS-3392. Under the projects, a number field sets how many threads run at the same
+time on this Mac, across all projects: 1 to 50, 10 until someone changes it. Enter
+or leaving the field saves it. Enter keeps the focus there. Escape and an empty
+field go back to the saved number. Another value shows an error and saves
+nothing. After a failed save the row reads the number again, since it can be saved
+without an answer. When it wasn't saved, the row keeps what was typed and says
+which number is still saved; when that read fails too, it says that it may not be
+saved, until a later read has that number. Enter or typing the number again repeats the save, leaving the field
+doesn't. The CLI's own error goes to the webview's console. While the service uses
+another number, because it is older than the setting for example, or doesn't
+answer, the row says
+"Not in use yet", as a status and not as an error, and the page refreshes every
+5 seconds. The number and that state come with the project list,
+so a refresh also shows a change made with `convoy service set`, but never over
+what the user is typing. A CLI older than 0.282.0 sends none, and then
+Settings has no field. What it does is in
+[threads at once](cli-user-environments.md#threads-at-once).
+
+The other settings cover the profiles in `connections`, not everything in
+`config.toml`:
 
 - **Computer name**: see below.
 - **Work folder**: the default profile's first folder. Change replaces that
@@ -218,8 +258,8 @@ everything in `config.toml`:
   web.
 
 Everything else that the old Settings had is in the CLI: provider keys
-(`convoy keys`), extra folders (`convoy paths`), and concurrency, streaming and
-isolation in `config.toml`.
+(`convoy keys`), extra folders (`convoy paths`), and streaming, isolation and a
+project's own concurrency in `config.toml`.
 
 ### Computer name
 
@@ -293,7 +333,11 @@ extended connected idle window. Repeat the same fixed-output runs, early
 cancellations and disconnect/reconnect cycles on both builds. Record counts,
 sampled peak and settled footprint by role and combined after each cycle.
 Check that children exit, settled footprint stops growing and combined idle
-usage is under the proposed 100 MB target. Zero idle workers is OS-3156.
+usage is under the proposed 100 MB target. The `managed` run below measures
+this with connected projects. From CLI 0.282.0 an idle Desktop
+project has no worker
+([on-demand projects](cli-user-environments.md#on-demand-projects)), so wait 15
+minutes after the last run before measuring idle.
 Linux fixture results on OS-3153 do not establish the cause of the Mac crash
 or clear this gate.
 
@@ -333,6 +377,108 @@ to certify the 100 MB target. Missing readings, crashes and timeouts need
 investigation. Inspect the job summary and download the memory artifact for
 phase and PID measurements. Partial results survive a failed test when the
 runner can still upload them. Never upload app logs, command lines or profiles.
+
+### Connected projects (OS-3359)
+
+`managed` measures the same work with 1 and then 50 connected projects.
+`desktop-memory-managed.mjs` starts a local Convex backend with this
+repository's functions, creates an account, and connects the projects through
+Desktop's and the web app's own requests. Desktop then starts the real service,
+which starts real workers and Claude Code. A stand-in on `127.0.0.1` answers
+Claude Code, so no account, secret or remote deployment is involved, and the
+answers are always the same. A local TLS proxy sits between the service and
+the backend: it counts the service's Convex connections and can cut them.
+
+Three cycles, each on both project counts:
+
+1. 20 messages one after the other, each to the next project.
+2. Six messages at once.
+3. Set threads at once to 2 and send three messages, so the third waits. Go back
+   to 10, and it starts. Set 1 while three run: none stops, and a fourth message
+   waits for all of them. Steps 4 and 5 keep the 1.
+4. Cancel a running and a waiting message.
+5. Disconnect a project whose message is waiting, then reconnect it.
+6. Cut every connection for 20 seconds, then send a message.
+7. Wait out the 15-minute idle timeout, then measure for 5 minutes.
+
+The run fails when:
+
+- a message starts twice, never, or before it may, its final answer isn't exactly
+  the expected one, or it starts though it was canceled while it waited;
+- the service opens another connection while every project sleeps, or loses its
+  own;
+- more than 10 threads run at once in the service's own ordered log, or a project
+  ran another number of messages there than it was sent;
+- a worker, an assistant or anything they started is alive after retirement, also
+  when its parent died;
+- Convoy's processes together reach 5 GiB;
+- the service or Desktop exits, or the run takes about twice as long as it should;
+- a cycle has no settled measurement, or settled footprint rises every cycle by
+  more than 10 MiB in total.
+
+The comparison with 100 MB is reported, not enforced. CPU comes from the
+processes' own CPU time over the last settled window. A sample
+without the recorded service or Desktop process counts for no total, one with a
+footprint reading that failed for no footprint, and the table says how many
+there were. The short-lived process that looks for installed assistants counts
+as `cli-detection`, not as a project's worker, and the service's own login check
+every five minutes as `service-login-check`, not as an assistant left behind,
+unless it stays for more than 20 seconds. The
+summary also names the commit, versions, machine and workload, and is written
+when a run fails too.
+
+The fixture follows a thread only until it ends. With every thread of a long run
+open, one change ran all their queries again, and on the hosted runner's three
+cores one took over Convex's one second. When one project count fails or hangs,
+the other is still measured, and the failed one's processes end first.
+
+**Result, 2026-12-28** (commit `7d1de2479d`, hosted M1 with 3 cores and 7 GB).
+
+| | 1 project | 50 projects |
+|---|---|---|
+| Idle memory | 69 MiB, 28 MB under the 100 MB target | 234 MiB, 145 MB over it |
+| Idle CPU, share of one core | 0.38% | 5.66% |
+| Most workers up at once | 1 | 20 |
+| Most threads at once | 6 | 6 |
+
+Idle memory rose from cycle to cycle with neither. Almost all of the idle CPU
+with 50 projects is comparing every project's folder with every other one, twice
+every two seconds. The service holds 222 of the 234 MiB. In the run of the day
+before, only about 22 MiB of it was live data; the rest is memory Node keeps
+after such work. OS-3386 covers both.
+
+All 108 messages per project count ended as expected: 102 answered, 3 canceled
+while they ran and 3 before they started. No worker or assistant was left when idle, and the
+service kept one connection. The limits of 2 and 1 held. Six threads at once is
+the most this test sends together, so ten at once was not reached.
+
+A worker stays for 15 idle minutes, so with 50 projects up to 20 were up at once.
+Convoy's processes together then took about 1.9 GiB at the median, and 3.1 GiB at
+most. One worker takes about 83 MiB. OS-3405 covers that.
+
+The deploy to the local backend gets a clean environment. Convex would prefer a
+`CONVEX_DEPLOYMENT_TOKEN` or deploy key from the shell or `.env.local` to it.
+
+`managed-smoke` runs one short cycle without the idle timeout, so it says
+nothing about settled memory. The combined numbers leave out the backend, the
+stand-in and the monitor. A WebKit helper that started during the run counts,
+because Desktop is the only new app on a hosted runner.
+
+To run it on your own Mac, build first, then set `CONVOY_MEMORY_LOCAL=1`. It
+works in a scratch home under `~/tmp/convoy/desktop-memory` and leaves your
+Convoy setup alone, but close other apps: swap is machine-wide, and a WebKit
+helper another app starts would count. The results are in its `results` folder;
+copy them before you clean up.
+
+```bash
+pnpm install && pnpm cli:build && pnpm desktop:build --bundles app
+CONVOY_MEMORY_LOCAL=1 MEMORY_CLAUDE=$(command -v claude) MEMORY_OPENCODE=$(command -v opencode) \
+  python3 apps/desktop/scripts/desktop-memory-ci.py managed
+rm -rf ~/tmp/convoy/desktop-memory
+```
+
+On arm64 Linux the last build step isn't needed and the same command runs without
+Desktop, to debug the scenario only.
 
 ### Linux comparison (OS-3158)
 

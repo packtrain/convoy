@@ -194,6 +194,19 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     expect(await createWorktree({ parentPath: repo, branch: "feat/x" })).toEqual({ path: created.path, reused: true });
   });
 
+  // Closest is the one above; here someone moved the worktree, and Git still lists its old place (CR OS-3359 round 3 #3).
+  it("reuses no other folder in a moved worktree's place", async () => {
+    const { path } = await createWorktree({ parentPath: repo, branch: "feat/x" });
+    await rename(path, `${path}-moved`);
+    await runGit(root, ["init", path]);
+    await expect(createWorktree({ parentPath: repo, branch: "feat/x" })).rejects.toThrow("no worktree of this repository any more");
+    // Another branch's worktree of the same repository (CR OS-3359 round 4 #3).
+    const other = await createWorktree({ parentPath: repo, branch: "feat/other" });
+    await rm(path, { recursive: true, force: true });
+    await rename(other.path, path);
+    await expect(createWorktree({ parentPath: repo, branch: "feat/x" })).rejects.toThrow("no worktree of this repository any more");
+  });
+
   it("fetches origin's branch when baseRef already names it as origin/<branch>", async () => {
     await runGit(root, ["init", "--bare", "-b", "main", join(root, "origin.git")]);
     await runGit(repo, ["remote", "add", "origin", join(root, "origin.git")]);
@@ -227,6 +240,23 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
       expect(await hash("refs/remotes/origin/feat/base")).toBe("");
       expect(await hash("refs/remotes/origin/main")).not.toBe("");
       expect(await hash("refs/heads/feat/base")).not.toBe("");
+    });
+
+    // Closest is the one above, whose repository stays where it is.
+    it("leaves the repository alone that took the folder's place during the fetch (CR OS-3156 second merge #1)", async () => {
+      await runGit(origin, ["branch", "-D", "feat/base"]);
+      const other = join(root, "other");
+      await runGit(root, ["clone", "-q", repo, other]);
+      const base = await hash("refs/remotes/origin/feat/base");
+      await runGit(other, ["update-ref", "refs/remotes/origin/feat/base", base]);
+      const actual = vi.mocked(runGit).getMockImplementation()!;
+      vi.mocked(runGit).mockImplementation(async (cwd, args, options) => {
+        try { return await actual(cwd, args, options); }
+        finally { if (args[0] === "fetch") { await rename(repo, join(root, "moved")); await rename(other, repo); } }
+      });
+      try { await expect(start("feat/new", "feat/base", true)).rejects.toThrow("couldn't find remote ref"); }
+      finally { vi.mocked(runGit).mockImplementation(actual); }
+      expect(await hash("refs/remotes/origin/feat/base")).toBe(base);
     });
 
     it("forgets nothing when the fetch fails for another reason", async () => {
@@ -540,6 +570,24 @@ describe("worktree cleanup saves and restores changes (real git)", () => {
     await commit(created.path, "the branch moved");
     expect(await restoreSavedChanges(created.path, "feat/again")).toEqual({ kept: expect.stringContaining("moved") });
     expect((await savedRef("feat/again")).exitCode).toBe(0);
+  });
+
+  // Closest is the one above, without a submodule. The user added one to the branch by the time its worktree is back (CR OS-3359 round 4 #1).
+  it("restores without touching the edits inside a submodule", async () => {
+    const sub = join(root, "sub");
+    await runGit(root, ["init", "-q", "-b", "main", sub]);
+    await writeFile(join(sub, "s.txt"), "one\n");
+    await runGit(sub, ["add", "."]); await commit(sub, "one");
+    await git(repo, ["submodule", "add", "-q", sub, "sub"]); await git(repo, ["commit", "-qm", "submodule"]);
+    await git(repo, ["config", "submodule.recurse", "true"]);
+    const created = await createWorktree({ parentPath: repo, branch: "feat/with-sub", baseRef: "main" });
+    await writeFile(join(created.path, "a.txt"), "saved\n");
+    expect(await save(created.path, "feat/with-sub")).toEqual(SAVED);
+    await runGit(created.path, ["restore", "--no-recurse-submodules", "a.txt"]);
+    await git(created.path, ["submodule", "update", "-q", "--init"]);
+    await writeFile(join(created.path, "sub/s.txt"), "edited\n");
+    expect(await restoreSavedChanges(created.path, "feat/with-sub")).toBe("restored");
+    expect([await readFile(join(created.path, "a.txt"), "utf8"), await readFile(join(created.path, "sub/s.txt"), "utf8")]).toEqual(["saved\n", "edited\n"]);
   });
 
   it("keeps a checkout it can't identify as the planned worktree, or one that is locked", async () => {

@@ -4,14 +4,17 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { readConfig } from "../../lib/config/toml.js";
+import { SettingsSchema } from "../../lib/config/types.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
-import { addProject } from "../project/workflow.js";
+import { addProject, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, requestReconnect, setConcurrency } from "../project/workflow.js";
+import { ProjectAddError } from "../project/validators.js";
 import { serviceRequest } from "../service/client.js";
 import { reconcileEnrollments } from "./enroll.js";
+import { isAvailable } from "../service/validators.js";
 import { servicePaths } from "../service/paths.js";
-import { convoyFolder, desktopProfileKey, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
+import { convoyFolder, desktopProfileKey, folderIdentity, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
 import { enrollmentSchema } from "./validators.js";
 
@@ -42,12 +45,18 @@ export function desktopFolder(name: string, picked?: string, home = homedir()) {
   return folder;
 }
 
-const projectSchema = z.object({ id: z.string().min(1), folder: z.string() });
+const projectSchema = z.object({ id: z.string().min(1), folder: z.string(), /** What `folder` answered; an older Desktop sends none. */ identity: z.string().optional() });
 const requestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("check"), url: z.string().url() }),
   z.object({ op: z.literal("folder"), name: z.string(), picked: z.string().optional() }),
   z.object({ op: z.literal("connect"), enrollment: enrollmentSchema.omit({ scope: true }).strict(), project: projectSchema.optional() }),
   z.object({ op: z.literal("resume"), url: z.string().url(), environmentId: z.string() }),
+  z.object({ op: z.literal("projects") }),
+  z.object({ op: z.literal("concurrency"), value: SettingsSchema.shape.concurrency.unwrap() }),
+  z.object({ op: z.literal("locate"), profileKey: z.string(), folder: z.string().min(1), confirmed: z.string().optional() }),
+  z.object({ op: z.literal("recreate"), profileKey: z.string(), confirmed: z.literal(true) }),
+  z.object({ op: z.literal("disconnect"), profileKey: z.string(), confirmed: z.literal(true) }),
+  z.object({ op: z.literal("reconnect"), profileKey: z.string() }),
 ]);
 
 /**
@@ -65,7 +74,24 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   if (!parsed.success) throw new Error("Invalid Desktop request. Update Convoy Desktop and the CLI.");
   const request = parsed.data;
   if (request.op === "check") return desktopPreflight(request.url, home);
-  if (request.op === "folder") return { folder: desktopFolder(request.name, request.picked, home) };
+  // One project of this computer. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+  if (request.op === "projects") return listDesktopProjects(home);
+  if (request.op === "concurrency") return { applied: (await setConcurrency(request.value)).applied };
+  // Desktop's user has no terminal, so its errors name no command.
+  const onOverlap = (text: string) => (error: unknown) => { throw error instanceof ProjectAddError && error.reason === "workspace-overlap" ? new Error(text) : error; };
+  if (request.op === "locate") return locateProject(request.profileKey, request.folder, request.confirmed, home).catch(onOverlap("This folder overlaps another project's. Choose another one."));
+  if (request.op === "recreate") return recreateProject(request.profileKey, home).catch(onOverlap("A new folder would overlap another project's. Locate a folder instead."));
+  if (request.op === "disconnect") { await disconnectProject(request.profileKey, home); return {}; }
+  if (request.op === "reconnect") {
+    await reconnectProject(request.profileKey, home).catch((error: unknown) => {
+      throw desktopProjectProblem(request.profileKey, undefined, home) ? new Error("This project's folder needs a repair first. Locate or recreate it, then reconnect.") : error;
+    });
+    return {};
+  }
+  if (request.op === "folder") {
+    const folder = desktopFolder(request.name, request.picked, home);
+    return { folder, identity: folderIdentity(folder) };
+  }
 
   const socket = servicePaths(home).socket;
   const { url, environmentId } = request.op === "connect" ? request.enrollment : request;
@@ -98,10 +124,14 @@ export async function desktopRequest(input: unknown, home = homedir()) {
       if (!project || !profileKey) return {};
       if (!registered) {
         const folder = desktopFolder("", project.folder, home);
-        await addProject(folder, { mode: "shared", url, apiKey: request.enrollment.apiKey, project: project.id, profileKey, nonInteractive: true },
+        const problem = desktopProjectProblem(profileKey, undefined, home);
+        if (problem) throw new Error(problem.message);
+        await addProject(folder, { mode: "shared", url, apiKey: request.enrollment.apiKey, project: project.id, profileKey, nonInteractive: true, ...(project.identity && { folderId: project.identity }) },
           { ok: false, registered: false, applied: false, retrySafe: true, phase: "validation" });
+        // Choosing a disconnected project again reconnects it. An older backend has no such call and nothing to reconnect.
+        await requestReconnect(request.enrollment, project.id, profileKey).catch((error: unknown) => { if (!String(error).includes("Could not find public function")) throw error; });
         registered = true;
-      } else if (status.profiles?.some(p => p.profile === profileKey && p.status === "online")) return { profileKey };
+      } else if (status.profiles?.some(p => p.profile === profileKey && isAvailable(p))) return { profileKey };
     }
     await delay(500);
   }

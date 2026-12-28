@@ -41,8 +41,10 @@ it. The rules come from t3code's `WorkspaceFolders.ts`:
   a time.
 - `listRepositoryPaths` finds the paths with `stat` and `readdir` only.
   `describeRepositories` then adds each repo's `origin` remote URL and
-  checked-out branch (two git calls per repo). A user and token in a URL remote
-  are dropped, so they are never printed, stored or sent.
+  checked-out branch (two git calls per repo). A user, a token and a query in a
+  URL remote are dropped, so they are never printed, stored or sent; only an SSH
+  user stays. A remote helper's own address (`ext::…`) can hold anything, so the
+  repo counts as having no remote.
 - Relative paths are `/`-separated on every platform.
 - A missing or unreadable folder, at any level, throws. A failed scan never
   reads as "no repos", so it never deletes stored repo entries.
@@ -401,6 +403,8 @@ re-clone gets a new id), the thread moves to the folder:
   "repo removed") and the agent the usual workspace notice.
 - A worktree thread whose repo vanished keeps the worktree recovery rules
   ([worktrees](cli-worktrees.md)).
+- In a Convoy Desktop project both kinds move to its one folder, wherever their
+  stored path was: [a moved folder](cli-user-environments.md#a-moved-folder).
 
 The repo sync that runs before each plain run uses the folder for a repo
 thread too, so a repo removed from disk leaves the list on the next run. A

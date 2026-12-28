@@ -16,9 +16,9 @@ import {
   environmentModeValidator,
 } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
-import { STREAM_PROFILE_DELETED_REASON } from "./lib/constants";
+import { STREAM_ENVIRONMENT_DELETED_REASON, STREAM_PROFILE_DELETED_REASON, STREAM_PROJECT_DISCONNECTED_REASON } from "./lib/constants";
 import { errors } from "./errors";
-import { cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
+import { isDesktopProfile, cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
 import { listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
 import {
   findOrCreateProfile,
@@ -31,22 +31,26 @@ import {
   markProfileReposReported,
   setProfilePathsIfChanged,
 } from "./lib/cliProfilesRepo";
+import { withoutPathCredentials } from "./lib/normalize";
 import {
   getOnlineSessionForProfile,
   getOnlineSessionsByProfiles,
   listOnlineSessionsByUser,
   paginateSessionsByProfile,
 } from "./lib/cliSessionsRepo";
+import { failMovedWorktreeOps } from "./lib/cliWorktreeOpsRepo";
 import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
-import { getEnvironmentById, isConnectedTeamEnvironment, paginateActiveProfilesByEnvironment } from "./lib/environmentsRepo";
-import { deleteProfile, endProfile } from "./lib/profiles/lifecycle";
+import { getEnvironmentById, getOnDemandEnvironments, isConnectedTeamEnvironment, onDemandVersion, paginateActiveProfilesByEnvironment } from "./lib/environmentsRepo";
+import { deleteProfile, endProfile, finishesTurn } from "./lib/profiles/lifecycle";
 import { paginateThreadsByProfile } from "./threads/lib/cliThreadsRepo";
 import { settleGuideRun } from "../integrations/github/lib/integrationPullRequestGuidesRepo";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
+/** How often a disconnected project's session is looked at while its last turn runs. */
+const FINISHING_TURN_RECHECK_MS = 60_000;
 
 // Validator for a single path entry (shared contract includes worktree fields)
 const pathEntryValidator = cliProfilePathEntryValidator;
@@ -62,11 +66,13 @@ const cliProfileItemValidator = v.object({
   lastConnectedAt: v.optional(v.number()),
   isOnline: v.boolean(),
   memoryPressure: v.optional(memoryPressureValidator),
+  // Online without a session: its worker starts when needed (cli-user-environments.md#on-demand-projects).
+  isSleeping: v.optional(v.boolean()),
   sessionStartedAt: v.optional(v.number()),
   availableClis: v.array(availableCliValidator),
   /** Usage limits runs hit on the connection's keys, for the Key and Continue on menus (OS-2974). */
   keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
-  // @useconvoy/cli version reported by the online session, if any.
+  // @useconvoy/cli version reported by the online session, or by the service that starts one on demand.
   appVersion: v.optional(v.string()),
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
   // (cli-user-environments.md#first-use-in-a-project).
@@ -85,6 +91,8 @@ const userProfileItemValidator = v.object({
   createdAt: v.number(),
   lastConnectedAt: v.optional(v.number()),
   isOnline: v.boolean(),
+  // Online without a session: its worker starts when needed (cli-user-environments.md#on-demand-projects).
+  isSleeping: v.optional(v.boolean()),
   sessionStartedAt: v.optional(v.number()),
   appVersion: v.optional(v.string()),
   runtimes: v.array(cliRuntimeSummaryValidator),
@@ -114,6 +122,13 @@ const syncPathsResultValidator = v.array(
     path: v.string(),
   })
 );
+
+/** Online: a session, or a sleeping worker its service starts on demand. */
+function toAvailability(profile: Doc<"cliProfiles">, session: Doc<"cliSessions"> | null | undefined, environments: Awaited<ReturnType<typeof getOnDemandEnvironments>>): { isOnline: boolean; isSleeping?: boolean; appVersion?: string } {
+  if (session) return { isOnline: true, appVersion: session.appVersion };
+  const appVersion = onDemandVersion(profile, environments);
+  return appVersion === undefined ? { isOnline: false } : { isOnline: true, isSleeping: true, appVersion };
+}
 
 /** A profile the caller owns and that is still active, else a thrown guard. */
 async function requireOwnedActiveProfile(ctx: MutationCtx, profileId: Id<"cliProfiles">, userId: Id<"users">): Promise<Doc<"cliProfiles">> {
@@ -218,7 +233,9 @@ export const syncRepos = mutation({
     await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
 
     const merged = mergeRepoEntries(profile.paths, { parentPath: args.path, repos: args.repos.slice(0, MAX_PROFILE_REPOS) });
-    await setProfilePathsIfChanged(ctx, profile, merged);
+    const changed = await setProfilePathsIfChanged(ctx, profile, merged);
+    // After a move the repositories' places were assumed; requests on one that isn't there go with it.
+    if (changed && isDesktopProfile(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
     // A multi-repository project Space reports its clones after it registers; what queued meanwhile runs now.
     if (principal.serviceProjectId) {
       await markProfileReposReported(ctx, profile);
@@ -251,22 +268,22 @@ export const get = query({
     }
 
     const session = await getOnlineSessionForProfile(ctx, profile._id);
+    const environments = await getOnDemandEnvironments(ctx, [profile]);
 
     return {
       _id: profile._id,
       name: profile.name,
       profileKey: profile.profileKey,
       hostname: profile.hostname,
-      paths: profile.paths,
+      paths: withoutPathCredentials(profile.paths),
       createdAt: profile.createdAt,
       lastConnectedAt: profile.lastConnectedAt,
-      isOnline: session !== null,
+      ...toAvailability(profile, session, environments),
       ...(session?.memoryPressure ? { memoryPressure: session.memoryPressure } : {}),
       sessionStartedAt: session?.startedAt,
       availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
       // Owner only: a teammate viewing a shared thread doesn't see the owner's limits.
       keyUsageLimits: profile.userId === user._id ? profile.keyUsageLimits : undefined,
-      appVersion: session?.appVersion,
     };
   },
 });
@@ -297,33 +314,34 @@ export const listByProject = query({
     // The caller's own profiles only: another member's session changes never re-run this (OS-2549).
     const bestSessionByProfileId = await getOnlineSessionsByProfiles(ctx, profiles.map((profile) => profile._id));
     const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
-    const active = (await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id)))).flatMap((environment) => environment && !environment.isDeleted ? [environment] : []);
+    const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
+      .flatMap((environment) => (environment && !environment.isDeleted ? [[environment._id, environment] as const] : [])));
     // A demoted member keeps their profile, and a disconnected project its profiles until cleanup; neither sees a team machine's load.
     const runsThreads = hasAuthorizedProjectPermission(access, ProjectPermission.CLI_THREAD);
-    const environments = new Map(active.map((environment) => {
-      const { _id, name, mode, scope, loadLevel } = environment;
+    const toItemEnvironment = (environment: Doc<"environments">) => {
+      const { name, mode, scope, loadLevel } = environment;
       const seesLoad = scope === "user" || (runsThreads && isConnectedTeamEnvironment(environment, access.project._id));
-      return [_id, { name, mode, scope, ...(seesLoad && { isOnline: environment.isOnline === true, loadLevel }) }];
-    }));
+      return { name, mode, scope, ...(seesLoad && { isOnline: environment.isOnline === true, loadLevel }) };
+    };
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);
+      const environment = profile.environmentId && environments.get(profile.environmentId);
       return {
         _id: profile._id,
         name: profile.name,
         profileKey: profile.profileKey,
         hostname: profile.hostname,
-        paths: profile.paths,
+        paths: withoutPathCredentials(profile.paths),
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
-        isOnline: Boolean(session),
+        ...toAvailability(profile, session, environments),
         ...(session?.memoryPressure ? { memoryPressure: session.memoryPressure } : {}),
         sessionStartedAt: session?.startedAt,
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
         keyUsageLimits: profile.keyUsageLimits,
-        appVersion: session?.appVersion,
         environmentId: profile.environmentId,
-        environment: profile.environmentId ? environments.get(profile.environmentId) : undefined,
+        environment: environment ? toItemEnvironment(environment) : undefined,
       };
     });
   },
@@ -369,6 +387,7 @@ export const listForUser = query({
       }
     }
 
+    const environments = await getOnDemandEnvironments(ctx, profiles);
     const uniqueProjectIds = [...new Set(profiles.map((profile) => profile.projectId))];
     const projectsById = await getAccessibleProjectsById(ctx, user._id, uniqueProjectIds, ProjectPermission.PROJECT_VIEW);
     const uniqueOrganizationIds = [...new Set([...projectsById.values()].map((project) => project.organizationId))];
@@ -389,12 +408,11 @@ export const listForUser = query({
         name: profile.name,
         profileKey: profile.profileKey,
         hostname: profile.hostname,
-        paths: profile.paths,
+        paths: withoutPathCredentials(profile.paths),
         createdAt: profile.createdAt,
         lastConnectedAt: profile.lastConnectedAt,
-        isOnline: Boolean(session),
+        ...toAvailability(profile, session, environments),
         sessionStartedAt: session?.startedAt,
-        appVersion: session?.appVersion,
         runtimes: toRuntimeSummaries(runtimes),
         project: hasLocation
           ? {
@@ -455,23 +473,35 @@ export const cleanupDeletedProfileSessions = internalMutation({
     cursor: v.optional(v.string()),
     // What a turn still held by an offline session fails with; the profile's own Delete by default.
     reason: v.optional(v.string()),
+    // An earlier page has a session whose turn still runs.
+    finishing: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
+    const profile = await getCliProfileById(ctx, args.profileId);
+    // Reconnected meanwhile: its sessions are the new worker's.
+    if (profile && !profile.isDeleted) return null;
     // Delete historical sessions in small batches so profile removal stays bounded.
     const page = await paginateSessionsByProfile(ctx, args.profileId, {
       cursor: args.cursor ?? null,
       numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE,
     });
 
-    await disconnectSessions(ctx, page.page, args.reason ?? STREAM_PROFILE_DELETED_REASON);
+    // Its environment was deleted after this was scheduled: that is why the turn ends now.
+    const environment = profile?.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
+    const reason = environment?.isDeleted ? STREAM_ENVIRONMENT_DELETED_REASON : args.reason ?? STREAM_PROFILE_DELETED_REASON;
+    const finishing = await Promise.all(page.page.map((session) => (profile ? finishesTurn(ctx, profile, session) : false)));
+    await disconnectSessions(ctx, page.page.filter((_, index) => !finishing[index]), reason);
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {
         profileId: args.profileId,
         cursor: page.continueCursor,
         reason: args.reason,
+        finishing: args.finishing || finishing.includes(true),
       });
+    } else if (args.finishing || finishing.includes(true)) {
+      await ctx.scheduler.runAfter(FINISHING_TURN_RECHECK_MS, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: args.profileId, reason: args.reason });
     }
 
     return null;
@@ -530,7 +560,7 @@ export const remove = mutation({
     const user = await getAuthenticatedUser(ctx);
     const profile = await requireOwnedActiveProfile(ctx, args.profileId, user._id);
 
-    await deleteProfile(ctx, profile, user._id, STREAM_PROFILE_DELETED_REASON);
+    await deleteProfile(ctx, profile, user._id, isDesktopProfile(profile) ? STREAM_PROJECT_DISCONNECTED_REASON : STREAM_PROFILE_DELETED_REASON);
 
     return null;
   },

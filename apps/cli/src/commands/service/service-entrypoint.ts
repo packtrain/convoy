@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import { spawn } from "node:child_process";
 import { verifyUpdate } from "./update.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
@@ -9,10 +10,11 @@ import { inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnv
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, LockHeldError, servicePaths } from "./paths.js";
 import { serviceRequest } from "./client.js";
-import { isolatedSnapshot, sharedRegistrations, sharedServiceSnapshot } from "./resolution.js";
-import { configureProject, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
+import { isolatedSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
+import { configureProject, folderWatch, saveFolderIdentities, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
-import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, setupRoot } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, runSetupRequest, setupRoot, subscribeEnrollment } from "./enrollments.js";
+import { OnDemandProjects } from "./on-demand.js";
 import type { ServiceManagement } from "./validators.js";
 import { LoadSampler, type LoadWorker, type SharedProject } from "./load/index.js";
 import { ignoreWorkingDirectoryInCommandSearch } from "../../lib/paths.js";
@@ -36,24 +38,34 @@ async function main() {
     throw new ServiceStartupError(RUNNING);
   }
   let snapshot, management: ServiceManagement;
+  const seen = new Map<string, string>();
   // Both modes heartbeat and run set-up requests; only shared registrations run on the environment key.
   const monitor = new EnrollmentMonitor();
-  const setups = new SetupRequestWatcher();
+  const shared = environmentMode() === "shared";
+  const onDemand = shared ? new OnDemandProjects(monitor.instanceId, () => monitor.accepted()) : undefined;
+  const setups = new SetupRequestWatcher(async (url, apiKey, request, scope) => {
+    const registered = await runSetupRequest(url, apiKey, request, { scope });
+    if (registered) onDemand?.republish(url, request.projectId);
+    return registered;
+  }, subscribeEnrollment(onDemand && { instanceId: monitor.instanceId, onUpdate: (apiKey, work) => onDemand.setWork(apiKey, work), onError: (apiKey, error) => onDemand.workFailed(apiKey, error) }));
   monitor.onBeat = () => setups.sync(monitor.accepted());
   // What the load sampler measures, replaced at every reconcile that accepts its snapshot: isolated workspaces by account.
   let accounts: LoadWorker[] | undefined;
   let registered: SharedProject[] = [];
   let folder = setupRoot();
-  if (environmentMode() === "shared") {
-    const shared = () => {
+  if (shared) {
+    let concurrency: number | undefined;
+    const read = () => {
       const config = readRegistrationConfig();
+      concurrency = threadsAtOnce(config);
       const next = sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys());
       registered = sharedRegistrations(config);
       return next;
     };
-    snapshot = shared();
-    management = { mode: "shared", snapshot: shared,
-      enrollments: () => monitor.status(),
+    snapshot = read();
+    management = { mode: "shared", snapshot: read, concurrency: () => concurrency,
+      folders: folderWatch(homedir(), seen),
+      enrollments: () => monitor.status(), onDemand, instanceId: monitor.instanceId,
       workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
@@ -90,9 +102,14 @@ async function main() {
   monitor.sampleLoad = () => sampler.sample();
   monitor.start();
   process.stdout.write("ready\n");
+  let identities: NodeJS.Timeout | undefined;
+  const saveIdentities = () => { if (!saveFolderIdentities(homedir(), seen)) identities = setTimeout(saveIdentities, 60_000).unref(); };
+  if (shared) saveIdentities();
   await service.done;
+  clearTimeout(identities);
   monitor.stop();
   setups.stop();
+  onDemand?.stop();
   await service.close();
   release();
   const update = service.update();

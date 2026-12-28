@@ -3,16 +3,19 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { confirm } from "@inquirer/prompts";
 import { serviceEndpoint, serviceRequest } from "../service/client.js";
-import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { leasePath, lockHolder, servicePaths, verifyPrivateRecord } from "../service/paths.js";
 import { REGISTRATION_CHANGED, ServiceUnavailableError } from "../service/errors.js";
-import { serviceSnapshot, sharedServiceSnapshot } from "../service/resolution.js";
+import { hasDesktopProject, serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "../service/resolution.js";
 import { chooseEnvironmentMode, environmentMode, managedMounts, refuseSavedOnWindows } from "../environment/resolution.js";
-import type { EnvironmentMode } from "../environment/validators.js";
+import type { Enrollment, EnvironmentMode } from "../environment/validators.js";
+import { createManagedFolder, desktopProfileKey, folderIdentity, folderProblem, isDesktopProfileKey, isSameFolder, readLocalEnvironment, type FolderProblem } from "../environment/paths.js";
+import type { Id } from "../../convex/_generated/dataModel.js";
+import { homedir } from "node:os";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { canonicalPath } from "../../lib/paths.js";
-import type { ProjectRegistration } from "../service/validators.js";
+import { isAvailable, statusLabel, type ProjectRegistration, type ServiceResponse } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { ConvexError } from "convex/values";
@@ -23,8 +26,9 @@ import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOpt
 import { promptApiKey, promptProfileKey, promptUrl } from "../setup/prompts.js";
 import { checkLauncher, inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment, prepareProject, projectRequest, projectShell } from "./launcher.js";
 import { ProjectAddError, assertChildPath, assertManagedPath, assertNoTraversal, assertDeploymentUrl, validateProfileKey, projectIdentity, executionIdentityOf, savedExecutionIdentity, type ExecutionIdentity, registrationIdentity, requireProjectScope, requireVisibleProject, loginRuntimeLabels, type LoginRuntime, type ProjectAccounts, type ProjectEnvironment, type ProjectAddResult, type ProjectCheck } from "./validators.js";
-import { projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
-import { discoverRepositories, type DiscoveredRepo } from "../../lib/git/index.js";
+import { DEFAULT_CONCURRENCY_LABEL, projectChecks, repoLines, sharedProjectChecks, type BackendProbe } from "./formatters.js";
+import { discoverRepositories, listRepositoryPaths, type DiscoveredRepo } from "../../lib/git/index.js";
+import { runGit } from "../../lib/git/exec.js";
 import { authDescriptor } from "../../lib/config/credentials/resolution.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 
@@ -40,6 +44,8 @@ export interface ProjectAddOptions extends ProjectSelectionOptions {
   /** A team workspace's clones, each with its own short-lived token: one at the folder, or each in a subfolder (OS-2687). */
   repositories?: Array<{ url: string; folder: string; token: string }>;
   nonInteractive?: boolean;
+  /** Convoy Desktop: the `folderIdentity` of the folder the user chose before the project existed. */
+  folderId?: string;
   /** Only while the environment's mode is still open; spec: docs/specs/cli-shared-environments.md#choosing-the-mode-on-local-and-ssh-targets */
   mode?: EnvironmentMode;
   /** A team environment's workspace: `apiKey` is its worker key, minted from `environmentKeyId` (cli-team-environments.md#spaces). */
@@ -70,6 +76,8 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
   const target = projectTarget(directory, environment, mounts);
   if (mounts) assertManagedPath(target, mounts, Boolean(options.clone) || existsSync(path.join(target, ".git")));
   if (options.profileKey) validateProfileKey(options.profileKey);
+  // The folder the user or the set-up chose, before anything below takes time.
+  const chosen = shared && options.profileKey && isDesktopProfileKey(options.profileKey) && existsSync(target) ? options.folderId ?? folderIdentity(target) : undefined;
 
   const url = normalizeConvexUrl(options.url ?? await promptUrl());
   assertDeploymentUrl(url);
@@ -101,7 +109,7 @@ export async function addProject(directory: string, options: ProjectAddOptions, 
     if (promptedAfterSelection) validateProfileKey(profileKey);
     const profile: ProjectRegistration["profile"] = {
       name: options.profileName?.trim() || project.name, url, api_key: apiKey, project_id: project._id, paths: [target],
-      ...(shared ? { project_mode: "shared" as const, project_organization: project.organizationId }
+      ...(shared ? { project_mode: "shared" as const, project_organization: project.organizationId, ...(chosen && { folder_id: chosen }) }
         : { project_isolation: { identity, organization_id: project.organizationId,
           ...(options.team && { execution_identity: savedExecutionIdentity(options.team.identity),
             environment_key_id: options.team.environmentKeyId }) } }),
@@ -213,7 +221,7 @@ export async function listProjects(json: boolean): Promise<void> {
     const registration = environment.registrations.find((item) => item.identity === identity);
     const worker = live?.profiles?.find((item) => item.identity === identity || item.profile === key);
     return [{ profile: key, path: profile.paths[0], uid: registration?.uid,
-      status: worker?.status ?? (profile.project_mode ? "stopped" : registrationStatus(registration)), service: Boolean(live),
+      status: profile.disconnected ? "disconnected" : worker ? statusLabel(worker) : (profile.project_mode ? "stopped" : registrationStatus(registration)), service: Boolean(live),
       activeRuns: worker?.activeRuns, pending: worker?.pending, configurationError: live?.configurationError }];
   });
   for (const registration of environment.registrations) {
@@ -279,7 +287,7 @@ export async function loginProject(key: string, runtime: LoginRuntime, interrupt
   await serviceRequest(socket, { op: "reconcile", profile: key, interrupt: true });
   for (const deadline = Date.now() + timeout; ;) {
     const current = (await serviceRequest(socket, { op: "status" })).profiles?.find((profile) => profile.profile === key);
-    if (current?.status === "online") { console.log(`Logged in to ${label}. ${key} is online.`); return; }
+    if (isAvailable(current)) { console.log(`Logged in to ${label}. ${key} is online.`); return; }
     // A runtime notice can arrive while connecting; only a warning on a later status ends the wait.
     if (!current || (current.warning && current.status !== "connecting") || ["failed", "blocked"].includes(current.status) || Date.now() >= deadline) {
       throw new Error(`Logged in to ${label}, but ${key} is ${current?.status ?? "not registered"}${current?.warning ? `: ${current.warning}` : "."} Inspect convoy service status.`);
@@ -317,7 +325,204 @@ async function probeBackend(url: string, apiKey: string): Promise<BackendProbe> 
   }
 }
 
-function validateWorkspaceOverlap(config: ConfigFile, target: string, identity?: string) {
+type ProjectProblem = { reason: FolderProblem | "relocated" | "overlap"; message: string };
+const PROBLEMS: Record<ProjectProblem["reason"], (repair: string) => string> = {
+  missing: repair => `The project folder is missing. Put it back, or ${repair}`,
+  unusable: repair => `The project folder is a link, or this account can't write in it. Correct that, or ${repair}`,
+  replaced: repair => `There is another folder where the project folder was. Put the project's own back, or ${repair}`,
+  overlap: repair => `The project folder overlaps another project's. Move one of them away, or ${repair}`,
+  relocated: () => "The project moved to another folder. Its next run starts there.",
+};
+
+/**
+ * Why a Desktop project can't run in its saved folder now; `folder` is where the caller would run it. The service asks
+ * before each start and the worker before each turn. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+ */
+export function desktopProjectProblem(key: string, folder?: string, home = homedir(), config: Pick<ConfigFile, "profiles"> = readConfig()): ProjectProblem | undefined {
+  if (!isDesktopProfileKey(key)) return undefined;
+  const profile = config.profiles[key];
+  if (!profile?.project_mode) return undefined;
+  const saved = profile.paths[0];
+  let reason: ProjectProblem["reason"] | undefined = folder !== undefined && folder !== saved ? "relocated" : folderProblem(saved, home, profile.folder_id);
+  if (!reason) {
+    try { validateWorkspaceOverlap(config, saved, registrationIdentity(profile)); } catch { reason = "overlap"; }
+  }
+  return reason && problemOf(reason, key, saved);
+}
+
+const problemOf = (reason: ProjectProblem["reason"], key: string, folder: string): ProjectProblem =>
+  ({ reason, message: `${PROBLEMS[reason](`run convoy project locate ${key} <folder>, or convoy project recreate ${key} for an empty one.`)} Folder: ${folder}` });
+
+/** `desktopProjectProblem` for a process that lives on: each call reads config.toml once, and while that is broken the last valid one still counts. */
+export function folderWatch(home = homedir(), seen?: ReadonlyMap<string, string>) {
+  let config: ConfigFile | undefined;
+  return () => {
+    try { config = readConfig(); } catch { /* the service reports it */ }
+    return (key: string, folder: string): string | undefined => {
+      // `seen`: identities that `saveFolderIdentities` couldn't save yet.
+      const unsaved = isDesktopProfileKey(key) && !config?.profiles[key]?.folder_id ? seen?.get(folder) : undefined;
+      if (unsaved && folderProblem(folder, home, unsaved) === "replaced") return problemOf("replaced", key, folder).message;
+      if (config) return desktopProjectProblem(key, folder, home, config)?.message;
+      const broken = isDesktopProfileKey(key) ? folderProblem(folder, home) : undefined;
+      return broken && problemOf(broken, key, folder).message;
+    };
+  };
+}
+
+/**
+ * Registrations from before folder identities get theirs when the service starts. False asks for another try with the
+ * same `seen`: it keeps each folder as it was first found, so one replaced in between is noticed. Never throws.
+ */
+export function saveFolderIdentities(home: string, seen: Map<string, string>): boolean {
+  try {
+    const config = readConfig();
+    const missing = Object.entries(config.profiles).filter(([key, profile]) => isDesktopProfileKey(key) && profile.project_mode && !profile.folder_id);
+    for (const [key, { paths: [folder] }] of missing) {
+      try { if (!seen.has(folder) && !desktopProjectProblem(key, undefined, home, config)) seen.set(folder, folderIdentity(folder)); } catch { /* it went away just now */ }
+    }
+    const found = missing.filter(([, profile]) => seen.has(profile.paths[0]));
+    if (found.length) mutateConfig(({ profiles }) => { for (const [key] of found) if (profiles[key]) profiles[key].folder_id ??= seen.get(profiles[key].paths[0]); });
+    return found.length === missing.length;
+  } catch { return false; /* config.toml is busy or broken */ }
+}
+
+/** The project of a Desktop registration and the enrollment whose key it uses. */
+export function requireDesktopProject(key: string, home = homedir()) {
+  const profile = runnableProfile(key);
+  const enrollment = profile?.project_mode && readLocalEnvironment(home)?.enrollments?.find(item =>
+    item.scope !== "team" && key === desktopProfileKey(item.url, item.environmentId, profile.project_id));
+  if (!profile || !enrollment) throw new Error("Convoy Desktop has no such project on this computer. It may have been removed.");
+  return { profile, enrollment, folder: profile.paths[0] };
+}
+
+/** A running service applies a changed registration within seconds by itself; this only makes it sooner. False when it refused. */
+const applyRegistrations = () => serviceRequest(servicePaths(undefined, false).socket, { op: "reconcile" }).then(() => true, (error: unknown) => error instanceof ServiceUnavailableError);
+
+/** Points the project at `folder`, unless its registration changed since `from` was read. */
+async function mapFolder(key: string, from: string, folder: string, home: string, identity = folderIdentity(folder)) {
+  mutateConfig(config => {
+    const profile = config.profiles[key];
+    const project = profile && registrationIdentity(profile);
+    if (!project || profile.paths[0] !== from) throw new Error(REGISTRATION_CHANGED);
+    if (folderProblem(folder, home, identity)) throw new Error("That folder changed meanwhile. Choose it again.");
+    validateWorkspaceOverlap(config, folder, project);
+    // Other names of the same project share its folder.
+    for (const item of Object.values(config.profiles)) if (registrationIdentity(item) === project) item.paths = [folder];
+    profile.folder_id = identity;
+    sharedServiceSnapshot(config);
+  });
+  await applyRegistrations();
+}
+
+/** Refuses while the saved folder works: a repair never moves a healthy project. */
+export function requireBrokenProject(key: string, home = homedir()) {
+  const project = requireDesktopProject(key, home);
+  const problem = desktopProjectProblem(key, undefined, home);
+  if (!problem) throw new Error(`This project's folder is in place: ${project.folder}`);
+  return { ...project, problem };
+}
+
+/**
+ * The project's folder is now `picked`. Saves only a folder whose `identity` the user confirmed; otherwise it reports
+ * that identity, and whether it is the folder the project used (`same`).
+ */
+export async function locateProject(key: string, picked: string, confirmed?: string, home = homedir()): Promise<{ folder: string; same: boolean; identity: string; saved: boolean }> {
+  const { profile, folder: from } = requireBrokenProject(key, home);
+  const folder = path.resolve(picked);
+  if (folderProblem(folder, home)) throw new Error("Choose an existing folder that is no link and doesn't hold other projects.");
+  const config = readConfig();
+  validateWorkspaceOverlap(config, folder, registrationIdentity(profile));
+  const identity = folderIdentity(folder), same = profile.folder_id !== undefined && isSameFolder(identity, profile.folder_id);
+  if (confirmed !== identity) return { folder, same, identity, saved: false };
+  await repairWorktrees(folder);
+  await mapFolder(key, from, folder, home, identity);
+  return { folder, same, identity, saved: true };
+}
+
+/** Best effort: worktrees beside a repo that moved point at its old place until git repairs them. No file in them changes. */
+async function repairWorktrees(folder: string) {
+  for (const repo of await listRepositoryPaths(folder).catch(() => [])) {
+    const beside = `${repo}-worktrees`;
+    try { await runGit(repo, ["worktree", "repair", ...(existsSync(beside) ? readdirSync(beside).map(name => path.join(beside, name)) : [])]); }
+    catch { /* the other repos still get theirs */ }
+  }
+}
+
+/** A new empty folder for a project whose own is gone: at the saved path when nothing is there, else in Documents/Convoy. */
+export async function recreateProject(key: string, home = homedir()): Promise<{ folder: string }> {
+  const { profile, folder: from, problem } = requireBrokenProject(key, home);
+  let folder = from;
+  try {
+    if (problem.reason !== "missing") throw new Error(problem.message);
+    // Fails when something appeared there, or when its parent is a link or gone too, such as an unplugged disk.
+    if (realpathSync(path.dirname(from)) !== path.dirname(from)) throw new Error(problem.message);
+    mkdirSync(from, { mode: 0o700 });
+  } catch { folder = newManagedFolder(profile.name, readConfig().profiles, home); }
+  await mapFolder(key, from, folder, home);
+  return { folder };
+}
+
+/** `createManagedFolder`, away from every registered folder and its worktrees. */
+export function newManagedFolder(name: string, profiles: ConfigFile["profiles"], home = homedir()): string {
+  const used = new Set(Object.values(profiles).flatMap(profile => profile.paths.flatMap(folder => [folder, `${folder}-worktrees`])));
+  return createManagedFolder(name, folder => used.has(canonicalPath(folder)) || used.has(canonicalPath(`${folder}-worktrees`)), home);
+}
+
+/** Convoy first: it refuses new starts from then on, whatever happens to this process. */
+export async function disconnectProject(key: string, home = homedir()): Promise<void> {
+  const { profile, enrollment } = requireDesktopProject(key, home);
+  await createConvexHttpClient({ url: enrollment.url, apiKey: enrollment.apiKey })
+    .mutation(api.cli.onDemand.disconnectByKey, { apiKey: enrollment.apiKey, projectId: profile.project_id as Id<"projects">, profileKey: key });
+  markDisconnected(key);
+  await applyRegistrations();
+}
+
+export function markDisconnected(key: string) {
+  mutateConfig(({ profiles }) => { if (profiles[key]) profiles[key].disconnected = true; });
+}
+
+/** Asks Convoy to take the project back, then lets the service register it again in its saved folder. */
+export async function reconnectProject(key: string, home = homedir()): Promise<void> {
+  const { profile, enrollment } = requireDesktopProject(key, home);
+  const problem = desktopProjectProblem(key, undefined, home);
+  if (problem) throw new Error(problem.message);
+  await requestReconnect(enrollment, profile.project_id, key);
+  mutateConfig(({ profiles }) => { delete profiles[key]?.disconnected; });
+  await applyRegistrations();
+}
+
+export async function requestReconnect({ url, apiKey }: Pick<Enrollment, "url" | "apiKey">, projectId: string, profileKey: string) {
+  const answer = await createConvexHttpClient({ url, apiKey }).mutation(api.cli.onDemand.reconnectByKey, { apiKey, projectId: projectId as Id<"projects">, profileKey });
+  if (answer === "no_access") throw new Error("You no longer have permission to run threads in this project. Ask a project admin, then reconnect.");
+}
+
+export type DesktopProject = { profileKey: string; name: string; folder: string; status: string; activeRuns: number;
+  /** The folder's, or `access`; the user repairs the first here and asks an admin for the second. */
+  problem?: ProjectProblem["reason"] | "access" };
+
+/** The projects Desktop or a one-click setup registered here, for Desktop's Settings. */
+export async function listDesktopProjects(home = homedir()): Promise<{ projects: DesktopProject[]; concurrency: number; applied: boolean }> {
+  const live = await liveStatus();
+  const enrollments = readLocalEnvironment(home)?.enrollments ?? [];
+  const config = readConfig();
+  const projects = Object.entries(config.profiles).flatMap(([profileKey, profile]) => {
+    if (!enrollments.some(item => item.scope !== "team" && profileKey === desktopProfileKey(item.url, item.environmentId, profile.project_id))) return [];
+    const worker = live?.profiles?.find(item => item.profile === profileKey);
+    const problem = desktopProjectProblem(profileKey, undefined, home, config);
+    return [{ profileKey, name: profile.name, folder: profile.paths[0], activeRuns: worker?.activeRuns ?? 0,
+      status: profile.disconnected ? "disconnected" : worker?.paused ? "paused" : worker ? statusLabel(worker) : "stopped",
+      ...(problem ? { problem: problem.reason } : worker?.problem === "access" && { problem: "access" as const }) }];
+  });
+  return { projects, concurrency: config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS, applied: isLimitApplied(config, live) };
+}
+
+/** Undefined without a service, null for one that gave no answer. */
+const liveStatus = () => serviceRequest(servicePaths(undefined, false).socket, { op: "status" }).catch((error: unknown) => error instanceof ServiceUnavailableError ? undefined : null);
+
+/** Whether the running service, if any, uses the saved number. One that gave no answer, can't read config.toml or is older than the setting doesn't. */
+const isLimitApplied = (config: ConfigFile, live: ServiceResponse | null | undefined) => live === undefined || !hasDesktopProject(config) || live?.concurrency === threadsAtOnce(config);
+
+function validateWorkspaceOverlap(config: Pick<ConfigFile, "profiles">, target: string, identity?: string) {
   for (const [key, entry] of Object.entries(config.profiles)) {
     if (identity && registrationIdentity(entry) === identity) continue;
     for (const root of entry.paths) {
@@ -361,6 +566,13 @@ export function saveProjectRegistration(registration: ProjectRegistration, envir
     mutateConfig((config) => {
       const existing = validateRegistration(config, registration);
       config.profiles[key] = { ...existing, ...profile };
+      // The user chose this project just now. Another folder at a path saved before needs Locate's confirmation.
+      if (isDesktopProfileKey(key)) {
+        const folder_id = existing?.folder_id ?? profile.folder_id ?? folderIdentity(profile.paths[0]);
+        if (!existing?.folder_id && !isSameFolder(folderIdentity(profile.paths[0]), folder_id)) throw new ProjectAddError("path", "That folder changed meanwhile. Set the project up again.");
+        config.profiles[key].folder_id = folder_id;
+        delete config.profiles[key].disconnected;
+      }
       sharedServiceSnapshot(config);
     });
     return;
@@ -419,10 +631,21 @@ export async function setProjectConcurrency(key: string, concurrency: number | n
     configureProject(key, concurrency);
     return undefined;
   });
-  const saved = `Saved concurrency ${concurrency ?? `default (${DEFAULT_MAX_CONCURRENT_CHATS})`} for ${key}.`;
+  const saved = `Saved concurrency ${concurrency ?? DEFAULT_CONCURRENCY_LABEL} for ${key}.`;
   if (!response) return `${saved} It applies when the project next connects.`;
   if (!response.applied) return `${saved} Active runs keep the old limit until convoy service reload --profile ${key} --interrupt.`;
   return interrupt ? `${saved} The project reloaded with it.` : saved;
+}
+
+/** Writes `settings.concurrency`; null clears it. `applied` is false while the running service uses another number; `desktop`, whether the number counts here yet. Spec: docs/specs/cli-user-environments.md#threads-at-once */
+export async function setConcurrency(concurrency: number | null): Promise<{ applied: boolean; desktop: boolean }> {
+  mutateConfig((config) => {
+    const { concurrency: _previous, ...settings } = config.settings ?? {};
+    config.settings = { ...settings, ...(concurrency !== null && { concurrency }) };
+  });
+  await applyRegistrations();
+  const config = readConfig();
+  return { applied: isLimitApplied(config, await liveStatus()), desktop: hasDesktopProject(config) };
 }
 
 export async function readProjectAccounts(key: string, expectedIdentity: string): Promise<ProjectAccounts> {

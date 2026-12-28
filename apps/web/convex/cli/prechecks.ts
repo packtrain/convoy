@@ -87,8 +87,11 @@ async function eligible(
   }
   if (!await isProfileOfKey(ctx, principal, op.profileId) || !await hasProjectAccess(ctx, principal, op.projectId, ProjectPermission.CLI_THREAD)) return null;
   const profile = await getCliProfileById(ctx, op.profileId);
+  const target = profile?.paths.find((entry) => entry.id === op.pathId);
+  // A worktree's repository, which the CLI compares with what is on disk now.
+  const parentPath = target?.kind === "worktree" ? profile?.paths.find((entry) => entry.id === target.parentPathId)?.path : undefined;
   if (!profile || profile.isDeleted || profile.userId !== op.userId || profile.projectId !== op.projectId ||
-    profile.paths.find((entry) => entry.id === op.pathId)?.path !== op.path) {
+    target?.path !== op.path || (target.kind === "worktree" && parentPath === undefined)) {
     await finish(ctx, op, { error: "Precheck target changed or is unavailable" });
     return null;
   }
@@ -97,37 +100,39 @@ async function eligible(
     await finish(ctx, op, { error: "Precheck is no longer authorized or eligible" });
     return null;
   }
-  return op;
+  return { op, parentPath };
 }
 
 export const claim = mutation({
   args: sessionArgs,
-  returns: v.union(v.null(), v.object({ pathId: v.string(), path: v.string(), script: v.string(), checkTimeoutSeconds: v.number(), env: v.record(v.string(), v.string()) })),
+  returns: v.union(v.null(), v.object({ pathId: v.string(), path: v.string(), parentPath: v.optional(v.string()), script: v.string(), checkTimeoutSeconds: v.number(), env: v.record(v.string(), v.string()) })),
   handler: async (ctx, args) => {
-    const op = await eligible(ctx, args, "claim");
-    if (!op) return null;
+    const found = await eligible(ctx, args, "claim");
+    if (!found) return null;
+    const { op, parentPath } = found;
     const checkTimeoutSeconds = op.checkTimeoutSeconds ?? DEFAULT_PRECHECK_SECONDS;
     const expiresAt = Date.now() + checkTimeoutSeconds * 1000 + 60_000;
     await claimPrecheck(ctx, op._id, args.sessionId, expiresAt);
     await ctx.scheduler.runAt(expiresAt, internal.cli.prechecks.expire, { opId: op._id });
-    return { pathId: op.pathId, path: op.path, script: op.script, checkTimeoutSeconds, env: op.env };
+    return { pathId: op.pathId, path: op.path, parentPath, script: op.script, checkTimeoutSeconds, env: op.env };
   },
 });
 
 const failures = {
   bash: "Bash is unavailable",
   stopped: "Precheck stopped before it finished",
+  moved: "The checkout no longer belongs to the project's repository",
 };
 
 export const complete = mutation({
   args: {
     ...sessionArgs,
     exitCode: v.optional(v.number()),
-    error: v.optional(v.union(v.literal("timeout"), v.literal("bash"), v.literal("stopped"))),
+    error: v.optional(v.union(v.literal("timeout"), v.literal("bash"), v.literal("stopped"), v.literal("moved"))),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const op = await eligible(ctx, args, "complete");
+    const op = (await eligible(ctx, args, "complete"))?.op;
     if (!op) return null;
     const { exitCode, error } = args;
     if (error === "timeout") {

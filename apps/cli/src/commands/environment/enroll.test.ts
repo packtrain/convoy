@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALREADY_ENROLLED, TEAM_NEEDS_ISOLATED, enrollLocal, enrollManaged, receiveEnrollment, renewalNotice, unenrollLocal, type RemoveSend } from "./enroll.js";
 import { ServiceUnavailableError } from "../service/errors.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
+import { ProjectAddError } from "../project/validators.js";
 
 const docker = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "[]"));
 vi.mock("./docker.js", () => ({ docker }));
@@ -272,8 +273,10 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
   const status = { enrollments: [{ ...enrollment, state: "online" }], capabilities: [] as string[] };
   serviceRequest.mockImplementation(async () => {
     const profile = add.mock.calls.at(-1)?.[1].profileKey;
-    return { ...status, profiles: profile ? [{ profile, status: "online" }] : [] };
+    return { ...status, profiles: profile ? [availability(profile)] : [] };
   });
+  // Before the first run its worker sleeps, and Desktop's setup is done all the same (OS-3356).
+  let availability = (profile: string): object => ({ profile, status: "stopped", sleeping: true });
   try {
     await expect(desktopRequest({ op: "connect", enrollment }, home)).resolves.toEqual({});
     expect(existsSync(join(home, "Documents"))).toBe(false);
@@ -287,14 +290,64 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     await desktopRequest({ op: "connect", enrollment }, home);
     expect(mutation.mock.calls.map(call => call[1])).toEqual([{ apiKey: "secret" }, { apiKey: "secret" }]);
     const folder = desktopFolder("Sales", undefined, home);
-    const request = { op: "connect", enrollment, project: { id: "sales", folder } };
+    const { identity } = await desktopRequest({ op: "folder", name: "Sales" }, home) as { identity: string };
+    const request = { op: "connect", enrollment, project: { id: "sales", folder, identity } };
     const result = await desktopRequest(request, home);
     expect(result).toMatchObject({ profileKey: expect.stringMatching(/^desktop-/) });
-    expect(add).toHaveBeenCalledWith(folder, expect.objectContaining({ ...result, project: "sales", mode: "shared" }), expect.anything());
+    expect(add).toHaveBeenCalledWith(folder, expect.objectContaining({ ...result, project: "sales", mode: "shared", folderId: identity }), expect.anything());
+    // Choosing a project again reconnects one that was disconnected (OS-3358), but not when its registration was refused.
+    const asked = mutation.mock.calls.length;
+    add.mockRejectedValueOnce(new Error("already belongs"));
+    await expect(desktopRequest(request, home)).rejects.toThrow(/already belongs/);
+    expect(mutation.mock.calls.slice(asked).map(call => call[1]).filter(args => "projectId" in args)).toEqual([]);
+    await desktopRequest(request, home);
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "sales", ...result });
     expect(urls(home)).toEqual([URL_A, URL_B, enrollment.url]);
+    availability = profile => ({ profile, status: "online" });
+    await expect(desktopRequest(request, home)).resolves.toEqual(result);
     await expect(desktopRequest({ ...request, enrollment: { ...enrollment, apiKey: "other" } }, home)).rejects.toThrow(/already using/);
   } finally {
     add.mockRestore();
     serviceRequest.mockReset();
   }
+});
+
+// Closest is the one above: these ops need no enrollment from Desktop, only the project's key (OS-3358).
+it("passes a folder repair or a disconnect on with what the user confirmed, and reconnects a disconnected project before setting it up again", async () => {
+  const home = realpathSync(enrolledHome());
+  const { desktopRequest } = await import("./desktop.js");
+  const workflow = await import("../project/workflow.js");
+  const profileKey = `desktop-${"a".repeat(32)}`;
+  const locate = vi.spyOn(workflow, "locateProject").mockResolvedValue({ folder: "/x", same: false, identity: "7:7", saved: false });
+  const recreate = vi.spyOn(workflow, "recreateProject").mockResolvedValue({ folder: "/x" });
+  const [list, disconnect, reconnect] = [vi.spyOn(workflow, "listDesktopProjects"), vi.spyOn(workflow, "disconnectProject").mockResolvedValue(), vi.spyOn(workflow, "reconnectProject").mockResolvedValue()];
+  try {
+    expect(await desktopRequest({ op: "projects" }, home)).toEqual({ projects: [], concurrency: 10, applied: true });
+    // The computer's own number (OS-3392).
+    expect(await desktopRequest({ op: "concurrency", value: 3 }, home)).toEqual({ applied: true });
+    expect(await desktopRequest({ op: "projects" }, home)).toEqual({ projects: [], concurrency: 3, applied: true });
+    for (const value of [0, 51, 2.5]) await expect(desktopRequest({ op: "concurrency", value }, home)).rejects.toThrow(/Invalid/);
+    expect(await desktopRequest({ op: "locate", profileKey, folder: "/x" }, home)).toEqual({ folder: "/x", same: false, identity: "7:7", saved: false });
+    await desktopRequest({ op: "locate", profileKey, folder: "/x", confirmed: "7:7" }, home);
+    expect(locate.mock.calls).toEqual([[profileKey, "/x", undefined, home], [profileKey, "/x", "7:7", home]]);
+    // Desktop asks first; a request without the answer changes nothing.
+    await expect(desktopRequest({ op: "recreate", profileKey }, home)).rejects.toThrow(/Invalid/);
+    await desktopRequest({ op: "recreate", profileKey, confirmed: true }, home);
+    await desktopRequest({ op: "disconnect", profileKey, confirmed: true }, home);
+    await desktopRequest({ op: "reconnect", profileKey }, home);
+    for (const call of [recreate, disconnect, reconnect]) expect(call.mock.calls).toEqual([[profileKey, home]]);
+    expect(list).toHaveBeenCalledWith(home);
+    // Desktop's user has no terminal, so its errors name no command.
+    locate.mockRejectedValueOnce(new ProjectAddError("workspace-overlap", "This folder overlaps /y. Remove that profile with convoy project remove y."));
+    await expect(desktopRequest({ op: "locate", profileKey, folder: "/y/a" }, home)).rejects.toThrow("This folder overlaps another project's. Choose another one.");
+    recreate.mockRejectedValueOnce(new ProjectAddError("workspace-overlap", "This folder overlaps /y. Remove that profile with convoy project remove y."));
+    await expect(desktopRequest({ op: "recreate", profileKey, confirmed: true }, home)).rejects.toThrow("A new folder would overlap another project's. Locate a folder instead.");
+    // The workflow's own check decides, so a folder that breaks after the list was read gets the same answer.
+    reconnect.mockRejectedValue(new Error("run convoy project locate"));
+    const problem = vi.spyOn(workflow, "desktopProjectProblem").mockReturnValue(undefined);
+    await expect(desktopRequest({ op: "reconnect", profileKey }, home)).rejects.toThrow("run convoy project locate");
+    problem.mockReset().mockReturnValueOnce(undefined).mockReturnValue({ reason: "missing", message: "run convoy project locate" });
+    reconnect.mockImplementation(async () => { workflow.desktopProjectProblem(profileKey); throw new Error("run convoy project locate"); });
+    await expect(desktopRequest({ op: "reconnect", profileKey }, home)).rejects.toThrow("This project's folder needs a repair first. Locate or recreate it, then reconnect.");
+  } finally { vi.restoreAllMocks(); }
 });

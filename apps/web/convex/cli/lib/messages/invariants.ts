@@ -4,6 +4,8 @@ import type { MutationCtx } from "../../../_generated/server";
 import { ensure } from "../../../lib/shared/ensure";
 import { parseAttachedIssue, parseAttachedPullRequest, type AttachedIssue, type AttachedPullRequest } from "../../../lib/contracts/github";
 import { errors } from "../../errors";
+import { getCliProfileById } from "../cliProfilesRepo";
+import { getOnDemandEnvironments, isProfileAvailable } from "../environmentsRepo";
 import { getOnlineSessionForProfile } from "../cliSessionsRepo";
 import type { CliRuntimeSlug } from "../runtimes/contracts";
 import { isHiddenRuntimeCommand } from "../runtimes/registry";
@@ -16,7 +18,9 @@ export async function requireRuntimeCommandRunner(
   // The composer never offers these; MCP and API callers could still send one raw.
   if (args.runtimeCommand && args.cliType && isHiddenRuntimeCommand(args.cliType, args.content)) throw new ConvexError(errors.RUNTIME_COMMAND_HIDDEN);
   if (!args.runtimeCommand || (args.cliType !== "codex" && args.cliType !== "claude-code") || !/^\/usage(?:\s|$)/.test(args.content)) return;
-  await ensure(getOnlineSessionForProfile(ctx, args.profileId)).notNull(errors.USAGE_RUNNER_OFFLINE);
+  if (await getOnlineSessionForProfile(ctx, args.profileId)) return;
+  const profile = await getCliProfileById(ctx, args.profileId);
+  ensure(isProfileAvailable(profile, false, await getOnDemandEnvironments(ctx, [profile]))).isTrue(errors.USAGE_RUNNER_OFFLINE);
 }
 
 /** The PR a create, send, or attach names, parsed; unset stays unset. */

@@ -130,6 +130,8 @@ export function appendTail(tail: string, data: string, max = SCRIPT_OUTPUT_TAIL_
 export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntimeRunner {
   const { spawnImpl } = options;
   let active: SpawnedScript | null = null;
+  /** Resolves when the last script's process is gone, also after the kill gave up on it. */
+  let exited: Promise<unknown> | undefined;
   // Latched for the runner's life: a Stop before the first read or during the Git Bash lookup means the script never starts.
   let stopped = false;
 
@@ -196,8 +198,14 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
       const closeOutput = pump(child.stdout);
       const closeError = pump(child.stderr);
       child.on("error", (error) => {
+        // With a PID this is a failed signal, and the process lives on.
+        if (child.pid !== undefined) return;
         spawnError = error;
         notify();
+      });
+      exited = new Promise<void>((resolve) => {
+        child.once("exit", () => resolve());
+        child.on("error", () => { if (child.pid === undefined) resolve(); });
       });
       // `exit` can fire while stdout/stderr still hold data; `close` means drained.
       child.on("exit", (code, signal) => {
@@ -260,6 +268,7 @@ export function createScriptRunner(options: ScriptRunnerOptions = {}): CliRuntim
     async shutdown(): Promise<void> {
       this.abort();
       await active?.cleanup;
+      await exited;
     },
   };
 }

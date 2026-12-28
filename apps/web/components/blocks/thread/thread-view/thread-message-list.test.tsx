@@ -297,7 +297,10 @@ describe("ThreadMessageList waiting labels", () => {
     expect(screen.getAllByText("Waiting for available memory on Laptop")).toHaveLength(2);
     rerender(<ThreadMessageList {...props} memoryPressure="warning" profileName="Laptop" />);
     expect(screen.getAllByText("Waiting for Claude Code... Low memory on Laptop")).toHaveLength(2);
-    rerender(<ThreadMessageList {...props} memoryPressure="critical" isCliOffline />);
+    // Its Desktop project has no worker yet: one starts now (OS-3357).
+    rerender(<ThreadMessageList {...props} memoryPressure="critical" profileName="Laptop" isCliSleeping />);
+    expect(screen.getAllByText("Queued on Laptop")).toHaveLength(2);
+    rerender(<ThreadMessageList {...props} memoryPressure="critical" isCliSleeping isCliOffline />);
     expect(screen.queryByText("Waiting for Claude Code...")).toBeNull();
     expect(screen.getAllByText("Queued until the CLI reconnects")).toHaveLength(2);
   });

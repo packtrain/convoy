@@ -1,6 +1,31 @@
 import { describe, expect, test } from "vitest";
-import { isRepoKey as cliIsRepoKey, toRepoKey as cliToRepoKey } from "../../../../cli/src/commands/worktree-setups/normalize";
-import { isRepoKey as webIsRepoKey, toCloneRepository, toHttpsCloneUrl, toRepoKey as webToRepoKey } from "./normalize";
+import { isRepoKey as cliIsRepoKey, toRepoKey as cliToRepoKey, withoutRemoteCredentials as cliWithoutRemoteCredentials } from "../../../../cli/src/commands/worktree-setups/normalize";
+import { isRepoKey as webIsRepoKey, toCloneRepository, toHttpsCloneUrl, toRepoKey as webToRepoKey, withoutRemoteCredentials as webWithoutRemoteCredentials } from "./normalize";
+
+// The CLI strips a remote before it sends one, the backend before it stores one: teammates can read it (CR OS-3356).
+describe.each([
+  ["web", webWithoutRemoteCredentials],
+  ["cli", cliWithoutRemoteCredentials],
+])("withoutRemoteCredentials (%s)", (_side, withoutRemoteCredentials) => {
+  test.each([
+    ["https://x-access-token:SECRET@github.com/acme/os.git", "https://github.com/acme/os.git"],
+    ["https://SECRET@github.com/acme/os.git", "https://github.com/acme/os.git"],
+    ["https://me:SEC@RET?#@github.com/acme/os.git", "https://github.com/acme/os.git"],
+    ["https://github.com/acme/os.git?access_token=SECRET", "https://github.com/acme/os.git"],
+    ["https::https://me:SECRET@example.org/acme/os.git", "https::https://example.org/acme/os.git"],
+    ["ssh://git:SECRET@github.com:22/acme/os.git", "ssh://git@github.com:22/acme/os.git"],
+    ["ext::curl -H SECRET https://example.org/acme/os.git", undefined],
+    // A helper's own address can hold anything.
+    ["ext::curl -H SECRET example.org/acme/os.git", undefined],
+    ["ssh://git@github.com/acme/os.git", "ssh://git@github.com/acme/os.git"],
+    ["git@github.com:acme/os.git", "git@github.com:acme/os.git"],
+    ["https://github.com/acme/os.git", "https://github.com/acme/os.git"],
+    ["git@[::1]:acme/os.git", "git@[::1]:acme/os.git"],
+    ["/home/me/os.git", "/home/me/os.git"],
+  ])("%s", (remote, stored) => {
+    expect(withoutRemoteCredentials(remote)).toBe(stored);
+  });
+});
 
 // The CLI ships its own copy to default `convoy worktree-setups [repo]`; both must agree.
 describe.each([

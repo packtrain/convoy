@@ -5,7 +5,8 @@ import { Slot } from "@radix-ui/react-slot"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 import { RemoveScroll } from "react-remove-scroll"
 
-import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
+// Relative, because Desktop builds this file too and its `@/` is its own `src`.
+import { useMobileNavCollisionPadding } from "../../lib/mobile/use-mobile-nav-collision-padding"
 import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 

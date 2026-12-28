@@ -7283,7 +7283,7 @@ describe("cliMessages", () => {
       expect(await readChunkCursor(t, assistantMessage._id)).toBe(1);
     });
 
-    test("complete rejects user without project access", async () => {
+    test("complete ends a claimed turn whose user lost project access", async () => {
       const ctx = createTestContext();
       const { org, project, t } = await ctx.setupProject();
 
@@ -7322,15 +7322,15 @@ describe("cliMessages", () => {
         });
       });
 
-      await expect(
-        asUser2.mutation(api.cli.messages.complete, {
-          messageId: assistantMessage._id,
-          sessionId: session2._id,
-        })
-      ).rejects.toThrow();
+      await asUser2.mutation(api.cli.messages.complete, {
+        messageId: assistantMessage._id,
+        sessionId: session2._id,
+      });
+
+      expect((await t.run((runCtx) => runCtx.db.get("cliMessages", assistantMessage._id)))?.status).toBe("completed");
     });
 
-    test("fail rejects user without project access", async () => {
+    test("fail ends a claimed turn whose user lost project access", async () => {
       const ctx = createTestContext();
       const { org, project, t } = await ctx.setupProject();
 
@@ -7369,13 +7369,13 @@ describe("cliMessages", () => {
         });
       });
 
-      await expect(
-        asUser2.mutation(api.cli.messages.fail, {
-          messageId: assistantMessage._id,
-          sessionId: session2._id,
-          errorMessage: "Something went wrong",
-        })
-      ).rejects.toThrow();
+      await asUser2.mutation(api.cli.messages.fail, {
+        messageId: assistantMessage._id,
+        sessionId: session2._id,
+        errorMessage: "Something went wrong",
+      });
+
+      expect((await t.run((runCtx) => runCtx.db.get("cliMessages", assistantMessage._id)))?.status).toBe("failed");
     });
   });
 

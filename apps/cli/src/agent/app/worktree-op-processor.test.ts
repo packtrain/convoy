@@ -1,5 +1,5 @@
 import { getFunctionName } from "convex/server";
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,6 +33,22 @@ describe("worktree op processor", () => {
       opId: "op_1",
       error: expect.stringMatching(/update @useconvoy\/cli/i),
     });
+  });
+
+  it("drain waits for the running op and leaves a later one to the next worker (OS-3356)", async () => {
+    let answered!: () => void;
+    const mutation = vi.fn(() => new Promise<null>(resolve => { answered = () => resolve(null); }));
+    const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
+    const op = (id: string) => ({ _id: id, profileId: "profile_1", kind: "someFutureKind", pathId: "path_1", path: "/tmp/nowhere", status: "pending", createdAt: 0 }) as unknown as PendingWorktreeOp;
+    processor.enqueue([op("op_1")]);
+    let drained = false;
+    const draining = processor.drain().then(() => { drained = true; });
+    processor.enqueue([op("op_1"), op("op_2")]);
+    await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
+    expect(drained).toBe(false);
+    answered();
+    await draining;
+    expect(mutation).toHaveBeenCalledTimes(1);
   });
 
   describe("downloadFile (OS-2050)", () => {
@@ -102,6 +118,25 @@ describe("worktree op processor", () => {
       expect(mutation.mock.calls[0][1]).toMatchObject({ opId: "op_1" });
       expect(mutation.mock.calls[0][1]).not.toHaveProperty("error");
       expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("a\n");
+    });
+
+    // Closest is the one above, whose report arrives; the session may be another one by then (CR OS-3359 round 4 #2).
+    it("reports a finished revert again instead of repeating it", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const pending = { ...op(repo, ["a.txt"]), _id: "op_unreported" } as PendingWorktreeOp;
+      await writeFile(join(repo, "a.txt"), "changed\n");
+      const failed = vi.fn().mockRejectedValue(new Error("Function execution timed out")), onReportFailed = vi.fn();
+      createWorktreeOpProcessor({ mutation: failed } as never, "session_1", "profile_1", [], onReportFailed).enqueue([pending]);
+      await vi.waitFor(() => expect(onReportFailed).toHaveBeenCalledOnce(), GIT_WAIT);
+      // The revert worked, so nothing says that it failed.
+      expect(failed.mock.calls.map(([, args]) => args)).toEqual([{ opId: "op_unreported", sessionId: "session_1" }]);
+      await writeFile(join(repo, "a.txt"), "later edit\n");
+      const mutation = vi.fn().mockResolvedValue(null);
+      createWorktreeOpProcessor({ mutation } as never, "session_2", "profile_1").enqueue([pending]);
+      await vi.waitFor(() => expect(mutation).toHaveBeenCalled(), GIT_WAIT);
+      expect(mutation.mock.calls.map(([, args]) => args)).toEqual([{ opId: "op_unreported", sessionId: "session_2" }]);
+      expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("later edit\n");
+      vi.mocked(console.error).mockRestore();
     });
 
     it("fails the op without a file list", async () => {
@@ -182,6 +217,60 @@ describe("worktree op processor", () => {
       await runGit(repo, ["branch", "-q", "-D", "gone"]);
       await processor.resendBranches(repo);
       expect(lists()).toEqual([["gone", "main"], ["main"]]);
+
+      // A refused answer isn't kept: a rescan that is still pending reads the branches again (OS-3156).
+      mutation.mockImplementation((_fn, args) => args?.opId ? Promise.reject(new Error("refused")) : Promise.resolve(null));
+      await expect(processor.resendBranches(repo)).rejects.toThrow("refused");
+      await runGit(repo, ["branch", "-q", "later"]);
+      mutation.mockReset().mockResolvedValue(null);
+      processor.enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(lists()).toEqual([["later", "main"]]), GIT_WAIT);
+    });
+
+    // Closest is "drain waits for the running op" above; no op stands for a resend (CR OS-3156 second merge #3, #6).
+    it("a resend waits for the last answer, then sends nothing from a replaced folder; drain waits for it, refused or not", async () => {
+      let problem: string | undefined, answer!: (value?: Error) => void;
+      const mutation = vi.fn((_fn: unknown, args: { opId?: string }) => args.opId ? new Promise<null>((resolve, reject) => { answer = (error) => error ? reject(error) : resolve(null); }) : Promise.resolve(null));
+      const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1", [repo], () => {}, () => problem);
+      const sent = () => mutation.mock.calls.filter(([, args]) => args.opId).length;
+      processor.enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(sent()).toBe(1), GIT_WAIT);
+      const early = processor.resendBranches(repo);
+      problem = "Another folder is in its place.";
+      answer();
+      await early;
+      expect(sent()).toBe(1);
+      mutation.mockClear();
+      // The scan as each run ends too.
+      expect(await processor.scanAndSync([repo])).toBe(false);
+      expect(mutation).not.toHaveBeenCalled();
+
+      problem = undefined;
+      const late = processor.resendBranches(repo).catch((error: Error) => error.message);
+      let drained = false;
+      const draining = processor.drain().then(() => { drained = true; });
+      await vi.waitFor(() => expect(sent()).toBe(1), GIT_WAIT);
+      expect(drained).toBe(false);
+      answer(new Error("refused"));
+      await draining;
+      expect(await late).toBe("refused");
+    });
+
+    // Closest is the one above, whose repository stays the project's.
+    it("doesn't send the branches of another repository a link leads to by now (OS-3156)", async () => {
+      const folder = await realpath(await mkdtemp(join(tmpdir(), "folder-")));
+      const api = join(folder, "api");
+      await runGit(folder, ["clone", "-q", repo, "api"]);
+      const mutation = vi.fn().mockResolvedValue(null);
+      const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1", [folder]);
+      processor.enqueue([op("rescan", { path: api })]);
+      await vi.waitFor(() => expect(mutation.mock.calls.some(([, args]) => args?.opId === "op_1")).toBe(true), GIT_WAIT);
+      mutation.mockClear();
+      await rm(api, { recursive: true, force: true, maxRetries: 20 });
+      await symlink(repo, api, "junction");
+      await processor.resendBranches(api);
+      expect(mutation).not.toHaveBeenCalled();
+      await rm(folder, { recursive: true, force: true, maxRetries: 20 });
     });
 
     describe("worktreeChanges vs main (OS-2596)", () => {
@@ -248,7 +337,30 @@ describe("worktree op processor", () => {
         expect(JSON.parse(changes.resultJson as string).patch).toContain("+edited");
         expect(await readFile(join(repo, "a.txt"), "utf8")).toBe("a\n");
 
-        await runGit(linked, ["checkout", "--", "a.txt"]);
+        // After the project's folder was replaced its worktree may be another checkout: nothing in it changes (OS-3358).
+        const elsewhere = await mkdtemp(join(tmpdir(), "elsewhere-"));
+        const revert = { path: linked, filePath: "a.txt" };
+        expect((await result(op("revertWorkingFile", { ...revert, parentPath: elsewhere }))).error).toMatch(/doesn't belong/);
+        await runGit(elsewhere, ["init", "-q"]);
+        expect((await result(op("revertWorkingFile", { ...revert, parentPath: elsewhere }))).error).toMatch(/doesn't belong/);
+        expect(await readFile(join(linked, "a.txt"), "utf8")).toBe("edited\n");
+        expect(await result(op("revertWorkingFile", { ...revert, parentPath: repo }))).not.toHaveProperty("error");
+        expect(await readFile(join(linked, "a.txt"), "utf8")).toBe("a\n");
+        // A repository in the project's folder that became a link is not the project's either (CR OS-3359 #13).
+        const folder = await realpath(await mkdtemp(join(tmpdir(), "folder-")));
+        await symlink(linked, join(folder, "api"), "junction");
+        await writeFile(join(linked, "a.txt"), "edited\n");
+        for (const pending of [op("revertWorkingFile", { path: join(folder, "api"), filePath: "a.txt" }), op("revertWorkingFile", { path: repo, parentPath: join(folder, "api"), filePath: "a.txt" })]) {
+          const refused = vi.fn().mockResolvedValue(null);
+          createWorktreeOpProcessor({ mutation: refused } as never, "session_1", "profile_1", [folder]).enqueue([pending]);
+          await vi.waitFor(() => expect(refused).toHaveBeenCalledTimes(1), GIT_WAIT);
+          expect(refused.mock.calls[0][1].error).toMatch(/doesn't belong/);
+        }
+        expect(await readFile(join(linked, "a.txt"), "utf8")).toBe("edited\n");
+        await runGit(linked, ["checkout", "-q", "--", "a.txt"]);
+        await rm(elsewhere, { recursive: true, force: true, maxRetries: 20 });
+        await rm(folder, { recursive: true, force: true, maxRetries: 20 });
+
         const mutation = vi.fn().mockResolvedValue(null);
         createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1").enqueue([op("remove", { path: linked, parentPath: repo })]);
         await vi.waitFor(() => expect(mutation).toHaveBeenCalledTimes(2), GIT_WAIT);
@@ -318,6 +430,9 @@ describe("syncRepos (OS-2521)", () => {
     expect(done).toBe(false);
     publish();
     await synced;
+    // Only a list the server has counts: a worker starts nothing before that (OS-3358).
+    const offline = createWorktreeOpProcessor({ mutation: vi.fn().mockRejectedValue(new Error("offline")) } as never, "session_1", "profile_1");
+    await expect(offline.syncRepos(root, { published: true })).rejects.toThrow("offline");
   });
 
   it("scans each repo's worktrees after publishing a changed list, and retries a failed scan", async () => {
@@ -349,6 +464,23 @@ describe("syncRepos (OS-2521)", () => {
     await processor.syncRepos(root, { published: true });
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(names()).toHaveLength(3);
+  });
+
+  // Closest is the one below, whose folder still has a .git (CR OS-3358 round 3).
+  it("a folder that is certainly no repository has no worktrees, when the caller vouches for the folder", async () => {
+    const mutation = vi.fn().mockResolvedValue(null);
+    const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
+    const plain = await mkdtemp(join(tmpdir(), "convoy-plain-"));
+    try {
+      expect(await processor.scanAndSync([plain])).toBe(false);
+      expect(mutation).not.toHaveBeenCalled();
+      expect(await processor.scanAndSync([plain], { isFolder: true })).toBe(true);
+      expect(mutation.mock.lastCall?.[1]).toMatchObject({ scannedParentPaths: [plain], worktrees: [] });
+      // A repository that git can't read keeps its worktrees.
+      await mkdir(join(plain, ".git"));
+      expect(await processor.scanAndSync([plain], { isFolder: true })).toBe(false);
+      expect(mutation).toHaveBeenCalledOnce();
+    } finally { await rm(plain, { recursive: true, force: true, maxRetries: 20 }); }
   });
 
   it("retries a repo whose local worktree scan failed", async () => {

@@ -40,7 +40,8 @@ from the last read.
 - What makes the level busy or overloaded, for example "Memory on the Docker VM
   is the bottleneck."
 - Running and queued threads.
-- One row per set-up project: memory, CPU, running threads. "Outside projects"
+- One row per set-up project: memory, CPU, running threads. A sleeping project
+  uses nothing, so it has no row; its waiting threads count as queued. "Outside projects"
   is the environment's total minus the projects. A long list scrolls inside the
   panel, and long names and values wrap.
 
@@ -140,8 +141,11 @@ Both are one-shot reads (`useConvex().query`), in `cli/environmentLoad.ts`.
 Running is every thread a session of the environment holds, waiting ones
 included. Queued is every thread with a waiting message on a profile of the
 environment that no session holds. The count goes through sessions, because a
-profile document can be near 1 MiB. A worker that has been down for five minutes
-has no session, so threads waiting for it aren't in the queue until it is back.
+profile document can be near 1 MiB. A
+[sleeping project](cli-user-environments.md#on-demand-projects) has no session,
+so its waiting threads are found through its work rows. Any other worker that
+has been down for five minutes has neither, so threads waiting for it aren't in
+the queue until it is back.
 
 Running can be higher than the number a disconnect dialog gives: that one counts
 the threads that will fail, not those waiting for an answer.
@@ -250,8 +254,8 @@ has the command.
 - `environments` gets one write per level change, which re-runs the lists that
   show it.
 - `listByProject` reads, once per opened menu or command: the caller's
-  environments, and for each its heartbeat row, sessions, the threads they hold
-  and the pending threads of their profiles.
+  environments, and for each its heartbeat row, sessions, the threads they hold,
+  one work row per project with work, and the pending threads of those profiles.
 - `get` reads the same for one environment, plus the projects in its sample.
   Each settings row runs it once when it appears and again when its popover
   opens.

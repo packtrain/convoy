@@ -80,13 +80,27 @@ describe("threadless prechecks (worktreeOps.complete has no source or claim dead
     expect(finish.mock.calls[0][2]).toEqual({ error: expect.any(String) });
   });
 
+  // Closest is the remap above; a worktree keeps its own path when its repository moves (CR OS-3359 #12).
+  test("a claim on a worktree names its repository, and fails without one", async () => {
+    for (const parentPath of ["/moved", undefined]) {
+      const { t, args, profile, payload } = await setup();
+      const parent = buildPathEntry({ path: "/moved" });
+      await t.run(({ db }) => db.patch("cliProfiles", profile._id, { paths: [...(parentPath ? [parent] : []), { ...profile.paths[0], kind: "worktree" as const, parentPathId: parent.id }] }));
+      expect(await t.mutation(api.cli.prechecks.claim, args)).toEqual(parentPath ? { ...payload, checkTimeoutSeconds: 60, parentPath } : null);
+      if (!parentPath) continue;
+      await t.mutation(api.cli.prechecks.complete, { ...args, error: "moved" });
+      expect(finish.mock.lastCall![2]).toEqual({ error: expect.stringContaining("no longer belongs") });
+    }
+    expect(finish).toHaveBeenCalledTimes(2);
+  });
+
   test.each([false, true])("expires once without retry (claimed: %s)", async (claimed) => {
     const { t, args } = await setup();
     if (claimed) expect(await t.mutation(api.cli.prechecks.claim, args)).not.toBeNull();
     await vi.advanceTimersByTimeAsync((claimed ? 120_000 : 900_000) + 1000);
     await t.finishInProgressScheduledFunctions();
     expect(finish).toHaveBeenCalledOnce();
-    expect(finish.mock.calls[0][2]).toEqual({ error: expect.any(String) });
+    expect(finish.mock.calls[0][2]).toEqual({ error: claimed ? "The CLI did not report a precheck result in time" : "No CLI claimed the precheck within 15 minutes" });
     expect(await t.mutation(api.cli.prechecks.claim, args)).toBeNull();
     await t.mutation(api.cli.prechecks.complete, { ...args, exitCode: 0 });
     expect(finish).toHaveBeenCalledOnce();

@@ -20,7 +20,7 @@ import { EmptyState } from "@/components/custom/empty-state";
 import { BackendUrlBlock, CommandBlock } from "@/components/blocks/thread/no-profiles-state";
 import { RenameProfileDialog } from "@/components/blocks/thread/rename-profile-dialog";
 import { DeleteProfileDialog } from "@/components/blocks/cli/profiles/delete-profile-dialog";
-import { formatProfileConnectionStatus, ProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
+import { formatProfileConnectionStatus, ProfileDetails, ProfileKeyBadge } from "@/components/blocks/cli/profiles/profile-details";
 import { INTERACTIVE_CONNECT_COMMAND } from "@/lib/threads/setup-commands";
 import { cn } from "@/lib/utils";
 
@@ -129,7 +129,7 @@ function ProfileRow({
               aria-label={profile.isOnline ? "Connected" : "Disconnected"}
             />
             <span className="truncate text-sm font-medium text-foreground">{profile.name}</span>
-            {profile.profileKey ? <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal">{profile.profileKey}</Badge> : null}
+            {profile.profileKey ? <ProfileKeyBadge profileKey={profile.profileKey} /> : null}
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground">
             {profile.hostname ?? "Unknown machine"} · {connectionStatus}

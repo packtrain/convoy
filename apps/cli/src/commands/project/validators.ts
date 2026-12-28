@@ -1,3 +1,4 @@
+import { InvalidArgumentError } from "commander";
 import * as path from "node:path";
 import { createHash } from "node:crypto";
 import { MANAGED_RUNTIME_LABELS, antigravityAuthSchema, claudeAuthSchema, claudeKeysSchema, codexAuthSchema, cursorAuthSchema, keyRuntimeSchema, opencodeAuthSchema } from "../../lib/config/credentials/validators.js";
@@ -24,6 +25,12 @@ export type LoginRuntime = z.infer<typeof loginRuntimeSchema>;
 export const loginRuntimeLabels: Record<LoginRuntime, string> = MANAGED_RUNTIME_LABELS;
 /** Typed `profiles.<key>.concurrency`: a whole number from 1 to 50, else undefined. */
 export const parseConcurrency = (value: string) => /^\d{1,2}$/.test(value) && +value >= 1 && +value <= 50 ? +value : undefined;
+/** The same for an option that also takes `default`. */
+export const parseConcurrencyOption = (value: string) => {
+  const parsed = value === "default" ? value : parseConcurrency(value);
+  if (parsed === undefined) throw new InvalidArgumentError("Use a whole number from 1 to 50, or default.");
+  return parsed;
+};
 /** Each runtime's own login, run as this account in a shared environment. */
 export const LOGIN_COMMANDS: Record<LoginRuntime, string> = {
   codex: "codex login --device-auth", "claude-code": "claude auth login", cursor: "NO_OPEN_BROWSER=1 cursor-agent login", opencode: "opencode auth login",
@@ -147,8 +154,14 @@ export const workerConfigSchema = z.object({
   codexAppServer: z.boolean().optional(), jsonEvents: z.boolean().optional(),
   /** Set by the service for a shared worker it spawns itself. Spec: docs/specs/cli-shared-environments.md#execution */
   mode: z.literal("shared").optional(),
+  /** Report the runtimes this shared worker would register, then exit: no lease, no session. */
+  detectOnly: z.boolean().optional(),
+  /** The service that runs this shared worker; Convoy refuses it once another service holds the environment. */
+  serviceInstanceId: z.string().max(128).optional(),
+  /** The service gives each run (`RunPermits`), because it limits all its projects together. */
+  runPermits: z.boolean().optional(),
 }).strict();
-export const workerLaunchConfigSchema = workerConfigSchema.omit({ paths: true, projectIdentity: true });
+export const workerLaunchConfigSchema = workerConfigSchema.omit({ paths: true, projectIdentity: true, detectOnly: true });
 export type WorkerConfig = z.infer<typeof workerConfigSchema>;
 export type WorkerLaunchConfig = z.infer<typeof workerLaunchConfigSchema>;
 

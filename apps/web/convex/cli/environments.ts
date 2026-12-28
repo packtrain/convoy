@@ -18,10 +18,11 @@ import { environmentLoadLevelValidator, environmentModeValidator, environmentWor
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
-import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, WORKTREE_CLEANUP_MAX_IDLE_DAYS } from "./lib/constants";
+import { ONLINE_THRESHOLD_MS, STREAM_ENVIRONMENT_DELETED_REASON, STREAM_SESSION_REPLACED_REASON, WORKTREE_CLEANUP_MAX_IDLE_DAYS } from "./lib/constants";
 import { errors } from "./errors";
 import { listSetupRequestsByEnvironment, listSetupRequestsByStatus } from "./lib/setupRequestsRepo";
 import { disconnectProjects, endSpaces, removeMemberSpaces as removeMemberSpacesInProject, removeSpace as removeMemberSpace } from "./lib/profiles/lifecycle";
+import { disconnectSession } from "./lib/disconnectSession";
 import { listThreadsClaimedBySession } from "./threads/lib/cliThreadsRepo";
 import {
   allowsProject,
@@ -36,6 +37,7 @@ import {
   listsProject,
   patchEnvironment,
   softDeleteEnvironment,
+  startsProjectsOnDemand,
   touchEnvironmentHeartbeat,
   type TeamEnvironment,
 } from "./lib/environmentsRepo";
@@ -190,6 +192,12 @@ export const enableManagedSetupByKey = mutation({
 /** Spec: docs/specs/cli-user-environments.md#deleting */
 async function deleteEnvironment(ctx: MutationCtx, environment: Doc<"environments">) {
   await endSpaces(ctx, environment, "all", STREAM_ENVIRONMENT_DELETED_REASON);
+  // A disconnected Desktop project has no profile left to end, but its last turn may still run.
+  if (environment.scope === "user") {
+    for (const profileId of new Set((await listSessionsByEnvironment(ctx, environment._id)).map((session) => session.profileId))) {
+      await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId, reason: STREAM_ENVIRONMENT_DELETED_REASON });
+    }
+  }
   await revokeEnrollmentTokens(ctx, environment._id);
   // A team environment whose machine never enrolled has no key; its unused tokens die with it.
   if (environment.apiKeyId) {
@@ -610,6 +618,12 @@ export const heartbeatByKey = mutation({
     const holderLive = heartbeat !== null && heartbeat.lastHeartbeatAt > Date.now() - ONLINE_THRESHOLD_MS;
     if (!sameService && holderLive) return { status: "conflict" as const, hostname: environment.hostname };
 
+    // The earlier service's workers would claim again in their old folders once their computer wakes.
+    if (!sameService && startsProjectsOnDemand(environment)) {
+      for (const session of await listSessionsByEnvironment(ctx, environment._id)) {
+        await disconnectSession(ctx, session._id, STREAM_SESSION_REPLACED_REASON);
+      }
+    }
     await touchEnvironmentHeartbeat(ctx, environment, heartbeat, args.instanceId, args.load);
     await touchLastUsedAtIfStale(ctx, key, API_KEY_USAGE_MIN_INTERVAL_MS);
     return { status: "ok" as const, environmentId: environment._id, name: environment.name, apiKeyId: key._id, acceptsLoad: true as const,

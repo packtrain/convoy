@@ -571,6 +571,8 @@ interface ThreadMessageListProps {
   pendingAssistantLabel?: string;
   /** The thread's CLI profile is offline: pending replies read as queued. */
   isCliOffline?: boolean;
+  /** No worker runs for the thread's project: one starts now (cli-user-environments.md#on-demand-projects). */
+  isCliSleeping?: boolean;
   memoryPressure?: "warning" | "critical";
   latestThreadMessageId?: Id<"cliMessages">;
   userTextById: Map<string, string>;
@@ -689,6 +691,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   hasPendingAssistantPlaceholder = false,
   pendingAssistantLabel = "CLI",
   isCliOffline = false,
+  isCliSleeping,
   memoryPressure,
   latestThreadMessageId,
   userTextById,
@@ -745,6 +748,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   function waitingLabel(runtime: string) {
     if (isCliOffline) return CLI_OFFLINE_PENDING_LABEL;
     const machine = profileName || "the connected Mac";
+    if (isCliSleeping) return `Queued on ${machine}`;
     if (memoryPressure === "critical") return `Waiting for available memory on ${machine}`;
     if (memoryPressure === "warning") return `Waiting for ${runtime}... Low memory on ${machine}`;
     return `Waiting for ${runtime}...`;

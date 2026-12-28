@@ -12,6 +12,7 @@ import {
   diffWorkingTree,
   findBranchFork,
   getDefaultBranch,
+  isRepositoryRoot,
   listBranchRefs,
   listCommits,
   listWorktrees,
@@ -26,6 +27,7 @@ import {
   revertWorkingFile,
   revertWorkingTree,
   searchWorkspaceFiles,
+  isProjectCheckout,
   listRepositoryPaths,
   repoRelativePath,
   type BranchRef,
@@ -46,14 +48,19 @@ export interface WorktreeOpRef {
   onOrigin?: true;
 }
 
+/** `isFolder`: the caller knows these are the project's own folders, so one without a `.git` is no repository, and has no worktrees. */
+export type ScanOptions = { isFolder?: boolean };
+
 export interface WorktreeOpProcessor {
   /** Fulfill newly observed pending ops (deduped per op id). */
   enqueue(ops: PendingWorktreeOp[]): void;
+  /** Take no new op and wait for the running ones, and for branches being sent again. */
+  drain(): Promise<void>;
   /** Scan the given repo paths and sync their worktrees to the profile; false when a path failed to scan. */
-  scanAndSync(parentPaths: string[]): Promise<boolean>;
+  scanAndSync(parentPaths: string[], options?: ScanOptions): Promise<boolean>;
   /** Answers the path's last rescan again with its current branches; an older server refuses. */
   resendBranches(path: string): Promise<void>;
-  /** A configured folder's repos by relative path ([] for a single-repo folder); syncs them in the background, or first with `published`. Throws when the folder can't be scanned. */
+  /** A configured folder's repos by relative path ([] for a single-repo folder); syncs them in the background, or first with `published`, which throws when that fails. Throws when the folder can't be scanned. */
   syncRepos(folder: string, options?: { published?: boolean }): Promise<string[]>;
 }
 
@@ -86,21 +93,31 @@ export function dedupeBranchRefs(refs: BranchRef[], defaultBranch?: string | nul
   return deduped;
 }
 
+type Outcome = { resultJson?: string; error?: string; storageId?: Id<"_storage"> };
+/** Outcomes Convoy doesn't have yet, by op id. Kept across sessions: an op may come back in the next one. */
+const unreported = new Map<string, Outcome>();
+const changesFiles = (kind: string) => kind === "remove" || kind.startsWith("revert");
+
 /**
  * Fulfills web-enqueued worktree ops (rescan refs, remove worktree) and keeps
  * the profile's worktree path entries in sync with disk.
  */
-export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string): WorktreeOpProcessor {
+export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string, folders: readonly string[] = [], onReportFailed: () => void = () => {}, folderProblem?: () => string | undefined): WorktreeOpProcessor {
   const typedSessionId = sessionId as Id<"cliSessions">;
   const typedProfileId = profileId as Id<"cliProfiles">;
-  const inFlightOpIds = new Set<string>();
+  const inFlightOps = new Map<string, Promise<void>>();
+  const resends = new Set<Promise<void>>();
+  let draining = false;
 
-  async function scanAndSync(parentPaths: string[]): Promise<boolean> {
+  async function scanAndSync(parentPaths: string[], options?: ScanOptions): Promise<boolean> {
+    // Another folder in the project's place has other worktrees.
+    if (folderProblem?.()) return false;
     const scans = await Promise.all(
       parentPaths.map(async (parentPath) => {
         try {
           return { parentPath, worktrees: await listWorktrees(parentPath) };
         } catch {
+          if (options?.isFolder && !(await isRepositoryRoot(parentPath).catch(() => true))) return { parentPath, worktrees: [] };
           // Not a git repo, or a transient git failure — exclude the path
           // from the scan entirely so its synced entries are never pruned
           // on bad data.
@@ -171,23 +188,22 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
   async function syncRepos(folder: string, options?: { published?: boolean }): Promise<string[]> {
     const found = await listRepositoryPaths(folder);
     const paths = found.length === 1 && found[0] === folder ? [] : found;
-    const next = (publishes.get(folder) ?? Promise.resolve()).then(() => publishRepos(folder, paths)).catch((error: unknown) => {
+    const next = (publishes.get(folder) ?? Promise.resolve()).then(() => publishRepos(folder, paths));
+    publishes.set(folder, next.catch((error: unknown) => {
       console.error(chalk.yellow(`[Repos] Sync failed for ${folder}: ${error instanceof Error ? error.message : String(error)}`));
-    });
-    publishes.set(folder, next);
+    }));
     if (options?.published) await next;
     return paths.map((path) => repoRelativePath(folder, path));
   }
 
-  async function completeOp(
-    opId: PendingWorktreeOp["_id"],
-    outcome: { resultJson?: string; error?: string; storageId?: Id<"_storage"> }
-  ): Promise<void> {
+  async function completeOp(opId: PendingWorktreeOp["_id"], outcome: Outcome): Promise<void> {
+    unreported.set(opId, outcome);
     await client.mutation(api.cli.worktreeOps.complete, {
       opId,
       sessionId: typedSessionId,
       ...outcome,
     });
+    unreported.delete(opId);
   }
 
   // Per path, the web's last rescan: a composer that is still open keeps reading its answer.
@@ -197,11 +213,18 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     lastRescans.set(op.path, { op, answered });
     return answered;
   }
-  async function resendBranches(path: string): Promise<void> {
+  function resendBranches(path: string): Promise<void> {
+    const resend = sendBranchesAgain(path).finally(() => resends.delete(resend));
+    resends.add(resend);
+    return resend;
+  }
+  async function sendBranchesAgain(path: string): Promise<void> {
     // An answer still on its way may hold the old list, so the new one goes after it.
     await lastRescans.get(path)?.answered.catch(() => undefined);
     const last = lastRescans.get(path);
-    if (last) await answerRescan(last.op);
+    // Unlike in `handleOp`, nothing checked this folder since the rescan, and nothing asks for a refused answer again.
+    if (!last || folderProblem?.() || !(await isProjectCheckout(folders, last.op.path, last.op.parentPath))) return;
+    await answerRescan(last.op).finally(() => unreported.delete(last.op._id));
   }
 
   async function handleRescan(op: PendingWorktreeOp): Promise<void> {
@@ -332,7 +355,12 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
 
   async function handleOp(op: PendingWorktreeOp): Promise<void> {
     try {
-      if (op.kind === "rescan") {
+      const outcome = unreported.get(op._id);
+      if (outcome) return await completeOp(op._id, outcome);
+      // A repository that became a link, or a worktree beside a folder that was replaced, may be anyone's by now. `git worktree remove` checks the worktree itself.
+      if (!(await (op.kind === "remove" ? isProjectCheckout(folders, op.parentPath ?? op.path) : isProjectCheckout(folders, op.path, op.parentPath)))) {
+        await completeOp(op._id, { error: "This checkout doesn't belong to the project's repository any more, so nothing was read or changed." });
+      } else if (op.kind === "rescan") {
         await answerRescan(op);
       } else if (op.kind === "readFile") {
         await handleReadFile(op);
@@ -365,26 +393,36 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(chalk.red(`[Worktree] ${op.kind} failed for ${op.path}: ${message}`));
-      await completeOp(op._id, { error: message }).catch(() => {});
+      // Files it changed stay changed, so only the report is tried again: a repeat would discard newer edits. The rest runs again.
+      if (!changesFiles(op.kind) || !unreported.has(op._id)) await completeOp(op._id, { error: message }).catch(() => {});
+      if (!unreported.has(op._id)) return;
+      if (!changesFiles(op.kind)) unreported.delete(op._id);
+      onReportFailed();
     }
   }
 
   return {
     enqueue(ops: PendingWorktreeOp[]): void {
+      // Left pending: the next worker takes them.
+      if (draining) return;
+      // Gone from the list: reported after all, or expired.
+      for (const opId of unreported.keys()) if (!inFlightOps.has(opId) && !ops.some((op) => op._id === opId)) unreported.delete(opId);
       for (const op of ops) {
         const opId = op._id as string;
-        if (inFlightOpIds.has(opId)) {
+        if (inFlightOps.has(opId)) {
           continue;
         }
-        inFlightOpIds.add(opId);
         // Release the id once the op settles: a completed op leaves
-        // listPending (real dedup), while one whose completion failed gets
-        // re-delivered by the subscription and retried instead of being
-        // permanently skipped. Also keeps the set from growing unbounded.
-        void handleOp(op).finally(() => {
-          inFlightOpIds.delete(opId);
-        });
+        // listPending (real dedup), while one whose completion failed comes
+        // back with the next list (`onReportFailed`).
+        inFlightOps.set(opId, handleOp(op).finally(() => {
+          inFlightOps.delete(opId);
+        }));
       }
+    },
+    async drain(): Promise<void> {
+      draining = true;
+      await Promise.allSettled([...inFlightOps.values(), ...resends]);
     },
     scanAndSync,
     syncRepos,

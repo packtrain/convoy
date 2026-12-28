@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
-import { execFileSync } from "node:child_process";
+import { ChildProcess, execFileSync } from "node:child_process";
 import { constants, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
@@ -20,6 +20,8 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
   return { ...fs, mkdir: vi.fn(fs.mkdir), open: vi.fn(fs.open) };
 });
+
+const spawned = ChildProcess.prototype as unknown as { spawn: (options: object) => number };
 
 // Replays Copilot CLI 1.0.129 ACP shapes recorded for OS-3213 (docs/specs/cli-acp-runtime.md#github-copilot).
 const FAKE_COPILOT = String.raw`
@@ -533,6 +535,28 @@ describe("createAcpRunner (fake Copilot)", () => {
     expect(slow.result).toEqual({ continuationId: "sess-1" });
     expect(slow.chunks.at(-1)!.type).toBe("convoy/acp_prompt_result");
   });
+
+  // The closest tests stop an agent that obeys (CR OS-3392 round 2 #3).
+  it.skipIf(process.platform === "win32")("shutdown waits until the process is gone, also when it could not be signaled", async () => {
+    vi.stubEnv("FAKE_BEHAVIOR", "open-turn");
+    const original = spawned.spawn, children: ChildProcess[] = [];
+    vi.spyOn(spawned, "spawn").mockImplementation(function (this: ChildProcess, options) { children.push(this); return original.call(this, options); });
+    const runner = githubCopilotRuntime.createRunner({ partialStreaming: true });
+    const execution = runner.execute(tmpDir, "Create a.txt", options());
+    while (!((await execution.next()).value as ContentChunk).data.includes("agent_message_chunk")) { /* until it works */ }
+    vi.mocked(spawned.spawn).mockRestore();
+    const child = children.at(-1)!, kill = vi.spyOn(process, "kill").mockReturnValue(true);
+    let gone = false, stopped: Promise<void>;
+    try {
+      for (let n = 0; n < 2; n++) child.emit("error", new Error("kill EPERM"));
+      const ended = execution.return({} as never).catch(() => undefined);
+      stopped = runner.shutdown().then(() => { gone = true; });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(gone).toBe(false);
+      void ended;
+    } finally { kill.mockRestore(); process.kill(child.pid!, "SIGKILL"); }
+    await stopped;
+  }, 15_000);
 
   it("a stop before Copilot starts launches nothing", async () => {
     let release = () => {};
