@@ -779,7 +779,7 @@ describe("ThreadWorkspace", () => {
           return undefined;
         }
         const functionName = getFunctionName(query);
-        if (functionName === "cli/threads/lists:listInlineForks" || functionName === "cli/interactionRequests:listPendingByThread" || functionName === "cli/scheduledMessages:listPending") {
+        if (functionName === "cli/threads/lists:listInlineForks" || functionName === "cli/interactionRequests:listPendingByThread" || functionName === "integrations/approvals:pending" || functionName === "cli/scheduledMessages:listPending") {
           return [];
         }
         if (functionName === "cli/threads/groups:getGroup") {

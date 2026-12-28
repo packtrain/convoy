@@ -1,0 +1,28 @@
+<svg id="discord-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#discord-m{--ink:#515584;--paper:#f9faff;--a:#858df7;--b:#d3d6ff;--c:#6b74df}</style>
+<defs>
+<linearGradient id="discord-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="discord-m-field"><path fill="url(#discord-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="discord-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="discord-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+<path id="discord-m-bubble" d="M118 73C114 55 124 41 143 38L206 27C246 20 258 76 219 85L199 89L184 106L181 92L155 97Q125 103 118 73Z"/>
+</defs>
+<g mask="url(#discord-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#discord-m-dots)" stroke="none" opacity=".13"/>
+<g id="discord-m-art">
+<use href="#discord-m-bubble" x="-8" y="5" fill="var(--a)"/>
+<use href="#discord-m-bubble" x="-8" y="5" fill="url(#discord-m-hatch)" stroke="none"/>
+<path d="M173 97L181 92L184 106L176 111Z" fill="var(--a)"/>
+<use href="#discord-m-bubble" fill="var(--paper)"/>
+<g transform="matrix(1 -.18 0 1 136 69)" stroke="var(--c)" stroke-width="4.5">
+<path d="M0-2V2M9-8V8M18-4V4M27-14V14M36-20V20M45-11V11M54-5V5M63-14V14M72-8V8M81-3V3M90-1V1"/>
+</g>
+<circle cx="213" cy="85" r="14" fill="var(--b)"/>
+<path d="M205 87V84a8 8 0 0 1 16 0V87M207 85v5M219 85v5" stroke-width="2.8"/>
+</g>
+</g>
+</svg>

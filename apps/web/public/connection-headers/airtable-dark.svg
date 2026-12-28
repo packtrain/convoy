@@ -1,0 +1,41 @@
+<svg id="airtable-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#airtable-m{--ink:#625269;--paper:#fffdfb;--a:#7dd6f6;--b:#ffce61;--c:#fb829e;--d:#fce9c4}#airtable-m{--ink:#d0bfd8;--paper:#302939;--a:#268dbc;--b:#d89528;--c:#c15772;--d:#634943}</style>
+<defs>
+<linearGradient id="airtable-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="airtable-m-field"><path fill="url(#airtable-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="airtable-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="airtable-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+
+</defs>
+<g mask="url(#airtable-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#airtable-m-dots)" stroke="none" opacity=".13"/>
+<g id="airtable-m-art">
+<path d="M156 45L190 28L232 50M147 82L181 104L211 91" stroke-width="1" stroke-dasharray="3 4" opacity=".55"/>
+<g transform="matrix(1 -.34 0 1 109 48)">
+<rect x="-4" y="-3" width="59" height="54" rx="6" fill="var(--b)"/>
+<rect width="59" height="54" rx="6" fill="var(--paper)"/>
+<path d="M0 13V6Q0 0 6 0H53Q59 0 59 6V13Z" fill="var(--b)"/>
+<path d="M0 27H59M0 40H59M18 13V54"/>
+<rect x="6" y="17" width="6" height="6" rx="2" fill="var(--c)"/>
+<rect x="6" y="31" width="6" height="6" rx="2" fill="var(--a)"/>
+<rect x="6" y="44" width="6" height="6" rx="2" fill="var(--b)"/>
+<path d="M25 20H37M25 33H37M25 46H49" stroke-width="2"/>
+</g>
+<g transform="matrix(1 .34 0 1 195 41)">
+<rect x="4" y="-4" width="48" height="47" rx="6" fill="var(--a)"/>
+<rect x="4" y="-4" width="48" height="47" rx="6" fill="url(#airtable-m-hatch)"/>
+<rect width="48" height="47" rx="6" fill="var(--paper)"/>
+<path d="M0 13V6Q0 0 6 0H42Q48 0 48 6V13Z" fill="var(--a)"/>
+<rect x="11" y="19" width="28" height="8" rx="4" fill="var(--b)"/>
+<rect x="9" y="33" width="18" height="8" rx="4" fill="var(--c)"/>
+</g>
+<path d="M154 57C174 56 175 70 195 70" stroke-width="4"/>
+<path d="M154 57C174 56 175 70 195 70" stroke-width="1.6" stroke="var(--paper)"/>
+<circle cx="154" cy="57" r="4.5" fill="var(--c)"/><circle cx="195" cy="70" r="4.5" fill="var(--c)"/>
+</g>
+</g>
+</svg>

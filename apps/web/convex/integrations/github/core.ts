@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { internalMutation, mutation, query } from "../../_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import { internal } from "../../_generated/api";
 import { ProjectPermission } from "../../../lib/authz/permissions";
@@ -8,6 +8,7 @@ import { hasAuthorizedProjectPermission, requireAuthorizedProject } from "../../
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "./errors";
 import { PAGE_SIZE, githubInstallUrl, readGithubAppConfig } from "./lib/constants";
+import { installationHealthValidator, toInstallationHealth } from "../../lib/contracts/github";
 import { integrationSetupStatusValidator } from "../../lib/contracts/integrations";
 import { authorizeIntegrationProject } from "./lib/permissions";
 import { connectionValidator, toConnection } from "./lib/validators";
@@ -19,6 +20,7 @@ import {
   hasOtherRepositoryLink,
   listActiveRepositoryLinksForOrganization,
   listActiveRepositoryLinksForProject,
+  listRepositoryLinksForOrganization,
   listRetainedRepositoryLinksForProject,
   paginateRepositoryLinksByProject,
 } from "./lib/integrationRepositoryLinksRepo";
@@ -78,6 +80,44 @@ export const get = query({
       connections,
       setup: ownSetup ? { setupId: ownSetup._id, status: ownSetup.status, expiresAt: ownSetup.expiresAt } : null,
     };
+  },
+});
+
+/** One row per App installation and project, for the organization overview. The caller authorizes. */
+export const listInstallations = internalQuery({
+  args: { organizationId: v.id("organizations") },
+  returns: v.array(
+    v.object({
+      projectId: v.id("projects"),
+      installationId: v.number(),
+      accountLogin: v.string(),
+      connectedBy: v.id("users"),
+      health: installationHealthValidator,
+    })
+  ),
+  handler: async (ctx, args) => {
+    const configured = readGithubAppConfig() !== null;
+    const links = await listRepositoryLinksForOrganization(ctx, args.organizationId);
+    const groups = new Map<string, typeof links>();
+    for (const link of links) {
+      const key = `${link.projectId}:${link.github.installationId}`;
+      groups.set(key, [...(groups.get(key) ?? []), link]);
+    }
+    const active = links.filter((link) => link.status === "active");
+    const repositoryIds = [...new Set(active.map((link) => link.repositoryId))];
+    const repositories = await Promise.all(repositoryIds.map((id) => getRepositoryById(ctx, id)));
+    const syncs = new Map(repositories.flatMap((repository) => (repository ? [[repository._id, repository.syncStatus] as const] : [])));
+    return [...groups.values()].map((group) => {
+      const connected = group.filter((link) => link.status === "active");
+      const first = connected[0] ?? group[0];
+      return {
+        projectId: first.projectId,
+        installationId: first.github.installationId,
+        accountLogin: first.github.accountLogin,
+        connectedBy: first.connectedBy,
+        health: toInstallationHealth(connected.flatMap((link) => syncs.get(link.repositoryId) ?? []), configured),
+      };
+    });
   },
 });
 

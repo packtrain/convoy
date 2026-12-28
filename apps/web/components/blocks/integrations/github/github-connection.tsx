@@ -30,7 +30,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { showConvexErrorToast } from "@/lib/errors";
 import { appRoute, href, useNavigation, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
-import { useLeavingForGithub, YourGithubAccountSection } from "./linked-github-account";
+import { useLeavingForSignIn, YourGithubAccountSection } from "./linked-github-account";
 import { RepositoryPickerDialog } from "./repository-picker-dialog";
 import { repositoryCount, syncErrorText, useIntegrationStatus, type IntegrationStatus } from "./use-integration-status";
 
@@ -54,7 +54,7 @@ type GithubConnectionProps = { projectId: Id<"projects"> | undefined; organizati
 export function useGithubSetup(projectId: Id<"projects"> | undefined, setupId: string | null, leave: () => void, installationId?: number) {
   const status = useIntegrationStatus(projectId, setupId ?? undefined);
   const beginSetup = useMutation(api.integrations.github.setup.beginSetup);
-  const [connecting, setConnecting] = useLeavingForGithub();
+  const [connecting, setConnecting] = useLeavingForSignIn();
   // Set once the picker closes on purpose, so its own setup deletion is not reported as expiry.
   const closedSetup = useRef(false);
   const setupExpired = Boolean(setupId && status && !status.setup);

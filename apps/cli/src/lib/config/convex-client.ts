@@ -19,13 +19,15 @@ const REDACTED = "<redacted>";
 
 // Convex echoes the rejected args — `apiKey` included — in validation errors,
 // so every path that can print one is scrubbed of the key here, at the source.
-function redactor(secret: string) {
+// `secrets` is read on every call: a command may add one it has just been given.
+function redactor(secrets: readonly string[]) {
+  const redact = (text: string) => secrets.reduce((rest, secret) => rest.split(secret).join(REDACTED), text);
   const scrub = (value: unknown): unknown =>
     typeof value === "string"
-      ? value.split(secret).join(REDACTED)
+      ? redact(value)
       : value instanceof Error || value === null || typeof value !== "object"
         ? value
-        : JSON.parse(JSON.stringify(value).split(secret).join(REDACTED));
+        : JSON.parse(redact(JSON.stringify(value)));
 
   const scrubError = (error: unknown): unknown => {
     if (error instanceof Error) {
@@ -63,9 +65,9 @@ export function redactSecrets<T>(value: T, secrets: readonly string[]): T {
  * Create a Convex client wrapper that injects API key into all calls
  */
 export function createConvexClient(options: ConvexClientOptions) {
-  const { scrub, scrubError } = redactor(options.apiKey);
   // Its own key too: an MCP bearer is that key, and a tool row can echo it (OS-3220).
   const secrets = [...(options.secrets ?? []), options.apiKey].filter((secret): secret is string => !!secret);
+  const { scrub, scrubError } = redactor(secrets);
   const print =
     (level: "log" | "warn" | "error") =>
     (...args: unknown[]) =>
@@ -80,7 +82,7 @@ export function createConvexClient(options: ConvexClientOptions) {
      */
     client,
 
-    /** Redacted from every mutation; the flush buffer holds back a delta that may end in one. */
+    /** Redacted from every mutation, log and error; the flush buffer holds back a delta that may end in one. */
     secrets,
 
     /**
@@ -173,7 +175,7 @@ export type ConvoyClient = ReturnType<typeof createConvexClient>;
 
 /** Stateless HTTP transport with the same credential scrubbing as subscriptions. */
 export function createConvexHttpClient(options: ConvexClientOptions, signal?: AbortSignal) {
-  const { scrubError } = redactor(options.apiKey);
+  const { scrubError } = redactor([options.apiKey]);
   const client = new ConvexHttpClient(options.url, {
     logger: false,
     fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.any([AbortSignal.timeout(options.timeoutMs ?? 15000), ...(signal ? [signal] : []), ...(init?.signal ? [init.signal] : [])]) }),

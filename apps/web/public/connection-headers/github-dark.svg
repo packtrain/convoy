@@ -1,0 +1,50 @@
+<svg id="github-b2-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#github-b2-m{--ink:#4d5768;--paper:#f9fafc;--shade:#d5d9e3;--green:#69d8aa;--purple:#ac92fa}#github-b2-m{--ink:#b2bacb;--paper:#262936;--shade:#484f62;--green:#32a77f;--purple:#8061de}</style>
+<defs>
+<linearGradient id="github-b2-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".29" stop-color="white"/><stop offset=".8" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity=".48"/></linearGradient>
+<mask id="github-b2-m-field"><path fill="url(#github-b2-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="github-b2-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+
+<pattern id="github-b2-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".72"/></pattern>
+<path id="github-b2-m-main" d="M-15 157L201 68Q211 64 221 68L364 127"/>
+<path id="github-b2-m-branch" d="M122 101L89 87Q74 81 89 75L155 48Q166 43 178 48L211 62"/>
+<g id="github-b2-m-node">
+<path d="M-10-4V1A10 5 0 0 0 10 1V-4Z" fill="var(--shade)"/>
+<ellipse cy="-4" rx="10" ry="5" fill="var(--paper)"/>
+<ellipse cy="-4" rx="4" ry="2" fill="var(--ink)" stroke="none"/>
+</g>
+<g id="github-b2-m-disk">
+<path d="M-19-7V0A19 9 0 0 0 19 0V-7Z" fill="currentColor"/>
+<path d="M-19-7V0A19 9 0 0 0 19 0V-7Z" fill="url(#github-b2-m-hatch)"/>
+<ellipse cy="-7" rx="19" ry="9" fill="currentColor"/>
+</g>
+</defs>
+<g mask="url(#github-b2-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#github-b2-m-dots)" stroke="none" opacity=".13"/>
+<g id="github-b2-m-art" transform="translate(0 2)">
+<path d="M162 85L204 102Q213 106 223 102L257 88" stroke-width="5"/>
+<path d="M162 85L204 102Q213 106 223 102L257 88" stroke-width="2.6" stroke="var(--shade)"/>
+<use href="#github-b2-m-node" x="213" y="104"/>
+<g stroke-width="7.5"><use href="#github-b2-m-branch" y="1"/><use href="#github-b2-m-branch"/><use href="#github-b2-m-main" y="1"/><use href="#github-b2-m-main"/></g>
+<use href="#github-b2-m-branch" stroke-width="5" stroke="var(--green)"/>
+<use href="#github-b2-m-main" stroke-width="5" stroke="var(--paper)"/>
+<use href="#github-b2-m-node" x="122" y="101"/>
+<use href="#github-b2-m-node" x="162" y="85"/>
+<use href="#github-b2-m-node" x="257" y="83"/>
+<g transform="translate(131 58)">
+<path d="M-13-5V0A13 6 0 0 0 13 0V-5Z" fill="var(--green)"/>
+<ellipse cy="-5" rx="13" ry="6" fill="var(--green)"/>
+<ellipse cy="-5" rx="6" ry="2.7" fill="var(--paper)"/>
+</g>
+<use href="#github-b2-m-disk" x="211" y="67" color="var(--purple)"/>
+<ellipse cx="211" cy="60" rx="10" ry="4.5" fill="var(--paper)"/>
+<path d="M192 52V40M230 52V40" stroke-dasharray="2 3" stroke-width="1"/>
+<use href="#github-b2-m-disk" x="211" y="39" color="var(--purple)"/>
+<path d="M203 32L210 35L219 29" stroke-width="2.8" stroke="white"/>
+</g>
+</g>
+</svg>

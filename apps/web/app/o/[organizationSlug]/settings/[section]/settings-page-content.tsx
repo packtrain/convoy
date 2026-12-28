@@ -10,8 +10,11 @@ import { AgentsSection } from "@/components/blocks/organization/settings/agents/
 import { SlashCommandsSection } from "@/components/blocks/organization/settings/prompts/slash-commands-section";
 import { SkillsSection } from "@/components/blocks/organization/settings/skills/skills-section";
 import { TeamEnvironmentsSection } from "@/components/blocks/organization/settings/environments";
+import { ConnectionOverviewSection, GatewayAccountsSection } from "@/components/blocks/integrations";
 import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
+import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
+import { APP_ENVIRONMENT } from "@/lib/environment/config";
 import {
   appRoute,
   useNavigation,
@@ -25,6 +28,7 @@ export function SettingsPageContent({
   section: OrganizationSettingsSection;
 }) {
   const navigation = useNavigation();
+  const connectionsPreview = useDevSetting("connectionsPreview");
   const { organizationId, organizationSlug } = useCurrentOrgProject();
   const organization = useQuery(api.organizations.core.getById, {
     id: organizationId,
@@ -77,6 +81,13 @@ export function SettingsPageContent({
 
   if (section === "environments") {
     return <TeamEnvironmentsSection organizationId={organizationId} />;
+  }
+
+  if (section === "connections" || section === "gateways") {
+    if (APP_ENVIRONMENT !== "dev" || !connectionsPreview)
+      return <p className="text-sm text-muted-foreground">This page isn’t available here. It needs the Connections preview.</p>;
+    if (section === "connections") return <ConnectionOverviewSection organizationId={organizationId} />;
+    return <GatewayAccountsSection organizationId={organizationId} organizationSlug={organizationSlug} />;
   }
 
   return (

@@ -1,6 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { registry, referenceAccount, referenceFixture, execute } from "./index.ts";
+import {
+  composio,
+  composioFixture,
+  isReadScope,
+  execute,
+  gatewayOperation,
+  gatewayService,
+  gatewayServices,
+  referenceAccount,
+  referenceFixture,
+  registry,
+  toolEffect,
+} from "./index.ts";
 
 test("an in-memory host discovers, refreshes and reads without Convoy", async () => {
   const native = referenceFixture("native");
@@ -94,4 +106,425 @@ test("verify the original bytes before normalizing a fixture", async () => {
     data: { count: 4 },
   });
   assert.equal(await event.verifyAndNormalize(body + " ", signature, key), null);
+});
+
+// Composio's own answers, recorded 26 December 2026. IDs are replaced; secrets and unread fields are left out.
+const live = {
+  paidTool: { slug: "ZOHO_SHEET_FETCH_RECORDS", name: "Fetch records", version: "00000000_00", scopes: [], scope_requirements: null, tags: ["readOnlyHint", "premium_records", "idempotentHint"], no_auth: false, is_deprecated: false },
+  instantTool: { instant: { supported: true }, slug: "GOOGLE_MAPS_AUTOCOMPLETE", name: "Autocomplete Place Predictions", version: "20261204_00", scopes: ["https://www.googleapis.com/auth/cloud-platform"], scope_requirements: null, tags: ["important", "openWorldHint", "readOnlyHint", "Places search & details"], no_auth: false, is_deprecated: false },
+  sessionInfo: {
+    error: {
+      message: "Project API key is not allowed for this endpoint",
+      code: 908,
+      slug: "Auth_ProjectAPIKeyNotAllowed",
+      status: 403,
+      suggested_fix: "Please use a user API key instead.",
+    },
+  },
+  uploadRequest: { id: "00000000-0000-4000-8000-000000000001", key: "project_scope/ok_Org1/pr_Project1/files/abc123.txt", type: "new", metadata: { storage_backend: "s3" } },
+  authConfigs: {
+    items: [
+      ["ac_Sentry1", "sentry", ["org:read", "event:read"]],
+      ["ac_Linear1", "linear", ["read"]],
+    ].map(([id, slug, scopes]) => ({
+      id,
+      name: "Convoy read-only",
+      auth_scheme: "OAUTH2",
+      is_composio_managed: true,
+      credentials: { scopes },
+      status: "ENABLED",
+      toolkit: { slug },
+      type: "default",
+    })),
+    current_page: 1,
+    total_pages: 1,
+    total_items: 2,
+    next_cursor: null,
+  },
+  link: { connected_account_id: "ca_Linear1", redirect_url: "https://connect.composio.dev/link/lk_1" },
+  pendingAccount: {
+    id: "ca_Linear1",
+    toolkit: { slug: "linear" },
+    auth_config: { id: "ac_Linear1", auth_scheme: "OAUTH2", is_composio_managed: true, is_disabled: false },
+    status: "INITIALIZING",
+    status_reason: null,
+    is_disabled: false,
+    requested_scopes: ["read"],
+    requested_user_scopes: [],
+  },
+  linear: (data) => ({
+    data: { composio_execution_message: null, data, errors: null, extensions: null },
+    successful: true,
+    error: null,
+    log_id: "log_1",
+  }),
+  linearIssue: {
+    assignee: { name: "Sam Example" },
+    identifier: "ENG-1",
+    priorityLabel: "Medium",
+    state: { name: "Backlog" },
+    team: { id: "team_eng" },
+    title: "Made-up issue",
+    updatedAt: "2026-12-26T00:00:00.000Z",
+    url: "https://linear.app/example/issue/ENG-1/made-up-issue",
+  },
+  // The same for an unknown number, an unknown team key and an unknown UUID. The explanation is shortened.
+  linearMissing:
+    "Message: Entity not found: Issue | Code: INPUT_ERROR | Path: issue | Locations: line 1 col 24 | Details: Could not find referenced Issue. | EXPLANATION: The provided issue ID parameter (such as id, issueId, or parentId) does not correspond to an existing issue.",
+};
+
+// New: the fixture-backed test below can't show that the fixture answers like Composio. This replays what Composio said.
+test("composio's recorded answers identify a project key and start one sign-in", async () => {
+  const sent = [];
+  const gateway = composio("ak_1", async (url, { method, body }) => {
+    const path = new URL(url).pathname.replace("/api/v3.1", "");
+    sent.push(`${method} ${path}`);
+    if (path === "/files/upload/request") return Response.json(live.uploadRequest);
+    if (path === "/auth_configs" && method === "GET") return Response.json(live.authConfigs);
+    if (path === "/connected_accounts/link") {
+      assert.equal(JSON.parse(body).auth_config_id, "ac_Linear1");
+      return Response.json(live.link, { status: 201 });
+    }
+    if (path === "/connected_accounts/ca_Linear1") return Response.json(live.pendingAccount);
+    return Response.json(live.sessionInfo, { status: 403 });
+  });
+  assert.deepEqual(await gateway.identify(), { id: "pr_Project1", name: "pr_Project1" });
+  assert.deepEqual(await gateway.connect(gatewayServices.linear, "convoy:1", "https://app.test/back"), {
+    accountId: "ca_Linear1",
+    url: "https://connect.composio.dev/link/lk_1",
+  });
+  assert.equal((await gateway.signIn(gatewayServices.linear, "ca_Linear1")).status, "unfinished");
+  assert.equal(sent.includes("POST /auth_configs"), false);
+  // Composio documents this shorter path. A path without exactly one project identifies nobody.
+  for (const [key, id] of [
+    ["projects/pr_1a2b/requests/slack/file.txt", "pr_1a2b"],
+    ["project_scope/ok_Org1/files/abc123.txt", null],
+    ["project_scope/pr_a/pr_b/files/abc123.txt", null],
+    ["project_scope/ok_Org1/files/pr_abc.txt", null],
+  ])
+    assert.equal((await composio("ak_1", async () => Response.json({ key })).identify())?.id ?? null, id);
+  await assert.rejects(composio("ak_1", async () => Response.json({})).identify(), (error) => error.reason === "rejected");
+});
+
+const read = (gateway, id, binding, grant, input) => {
+  const service = gatewayService(id.split(".")[0]);
+  return gateway.read(service, gatewayOperation(service, id), binding, grant, input);
+};
+const team = { identityId: "org_acme", resourceId: "team_eng" };
+
+// New: the recorded sign-in test above runs no tool. This replays what the Linear reads got from a connected account.
+test("composio's recorded Linear answers give the workspace, the reads and a missing issue", async () => {
+  const binding = { accountId: "ca_Linear1", userId: "convoy:1" };
+  const answered = (body) => composio("ak_1", async () => Response.json(body));
+  const { linear } = gatewayServices;
+  assert.equal((await answered({ ...live.pendingAccount, status: "ACTIVE" }).signIn(linear, "ca_Linear1")).status, "ready");
+  const named = { organization: { id: "org_acme", name: "Example" }, teams: { nodes: [{ id: "team_eng", name: "Engineering" }] } };
+  assert.deepEqual(await answered(live.linear(named)).workspace(linear, binding), {
+    identity: { id: "org_acme", name: "Example" },
+    resources: [{ id: "team_eng", name: "Engineering" }],
+  });
+  const summary = {
+    id: "ENG-1",
+    title: "Made-up issue",
+    state: "Backlog",
+    assignee: "Sam Example",
+    priority: "Medium",
+    url: live.linearIssue.url,
+    updatedAt: live.linearIssue.updatedAt,
+  };
+  const listed = live.linear({ team: { id: "team_eng", issues: { nodes: [live.linearIssue] } } });
+  assert.deepEqual(await read(answered(listed), "linear.list_issues", binding, team, {}), { issues: [summary] });
+  const get = (body) => read(answered(body), "linear.get_issue", binding, team, { issue: "ENG-1" });
+  assert.deepEqual(await get(live.linear({ issue: { ...live.linearIssue, description: "" } })), { issue: { ...summary, description: "" } });
+  const refused = (error) => get({ data: { message: error, status_code: 200 }, successful: false, error, log_id: "log_1" });
+  assert.equal(await refused(live.linearMissing), null);
+  // Something else is missing, or something else failed too.
+  for (const error of [
+    live.linearMissing.replace("Path: issue |", "Path: issue.assignee |"),
+    live.linearMissing.replace("not found: Issue", "not found: Issue Label"),
+    `${live.linearMissing} Message: Forbidden | Code: FORBIDDEN | Path: issue`,
+    `Message: Forbidden | Code: FORBIDDEN | Path: issue | Details: ${live.linearMissing}`,
+  ])
+    await assert.rejects(refused(error), (thrown) => thrown.reason === "rejected");
+});
+
+// New: the closest test, the in-memory host, never leaves the process and has no uncertain outcome.
+test("composio tells a refused request from an uncertain one and never repeats it", async () => {
+  const binding = { accountId: "ca_acme_1", userId: "convoy:1" };
+  const answers = [
+    [() => new Response("{}", { status: 401 }), "credential"],
+    [() => new Response("{}", { status: 429 }), "rejected"],
+    [() => new Response("{}", { status: 503 }), "uncertain"],
+    [() => new Response("not json"), "uncertain"],
+    [() => Promise.reject(new TypeError("fetch failed")), "uncertain"],
+    [() => Response.json({ successful: true, data: null }), "rejected"],
+    [() => Response.json({ successful: false, error: "Linear token revoked", data: {} }), "rejected"],
+    [() => Response.json({ successful: false, error: "Entity not found: Issue", data: {} }), null],
+    [() => Response.json({ successful: true, data: JSON.stringify({ data: { issue: null } }) }), null],
+    [() => Response.json({ successful: true, data: "not json" }), "rejected"],
+    [() => Response.json({ successful: true, data: { issue: { team: { id: "team_des" }, title: 1 } } }), null],
+    [() => Response.json({ successful: true, data: { issue: { team: {}, title: 1 } } }), "rejected"],
+    [() => Response.json({ successful: true, data: {} }), "rejected"],
+    [() => Response.json({ successful: true, data: { errors: [{ message: "Rate limited" }], data: { issue: null } } }), "rejected"],
+    [() => Response.json({ successful: true, data: { errors: [{ message: "Entity not found: Issue", path: ["issue"] }], data: null } }), null],
+    // Something else is missing, so it can't pass for a missing issue.
+    [() => Response.json({ successful: false, error: "Entity not found: Connected Account", data: {} }), "rejected"],
+    [() => Response.json({ successful: false, error: "Entity not found: Issue Label", data: {} }), "rejected"],
+    [() => Response.json({ successful: false, error: "Forbidden. Entity not found: Issue", data: {} }), "rejected"],
+    [() => Response.json({ successful: false, error: "Entity not found: Issue - Could not find referenced Issue.", data: {} }), null],
+    [() => Response.json({ successful: true, data: { errors: [{ message: "Forbidden", extensions: { cause: "Entity not found: Issue" } }] } }), "rejected"],
+    [() => Response.json({ successful: true, data: { errors: [{ message: "Entity not found: User", path: ["issue", "assignee"] }] } }), "rejected"],
+  ];
+  for (const [answer, reason] of answers) {
+    let calls = 0;
+    const answered = read(composio("secret-key", async () => (calls++, answer())), "linear.get_issue", binding, team, { issue: "ENG-1" });
+    if (reason) await assert.rejects(answered, (error) => error.reason === reason && !error.message.includes("secret-key"));
+    else assert.equal(await answered, null);
+    assert.equal(calls, 1);
+  }
+});
+
+// New: the closest test covers the reference account, which has no gateway account around it.
+test("each service signs in with its read scopes only and reads only the granted resource", async () => {
+  for (const [id, { scopes, account, resources, granted, foreign }] of Object.entries({
+    linear: {
+      scopes: "read",
+      account: "acme workspace",
+      resources: ["Engineering", "Design"],
+      granted: "ENG-1",
+      foreign: ["DES-1", "NOPE-1"],
+    },
+    sentry: {
+      scopes: "org:read,event:read",
+      account: "acme organization",
+      resources: ["web", "api"],
+      granted: "WEB-1",
+      foreign: ["API-1", "NOPE-1"],
+    },
+  })) {
+    const service = gatewayService(id);
+    const sent = [];
+    const gateway = composio("demo_acme_1", (url, init) => (sent.push([url, init]), composioFixture(url, init)));
+    assert.deepEqual(await gateway.identify(), { id: "pr_acme", name: "pr_acme" });
+    const { accountId } = await gateway.connect(service, "convoy:1", "https://app.test/back");
+    // It reuses the config an earlier sign-in left.
+    assert.equal(sent.some(([url, { method }]) => method === "POST" && url.endsWith("/auth_configs")), false);
+    assert.deepEqual(await gateway.signIn(service, accountId), { status: "ready", scopes: scopes.split(",") });
+    const binding = { accountId, userId: "convoy:1" };
+    const { identity, resources: found } = await gateway.workspace(service, binding);
+    assert.deepEqual([identity.name, found.map((item) => item.name)], [account, resources]);
+    const grant = { identityId: identity.id, resourceId: found[0].id };
+    assert.equal((await read(gateway, `${id}.get_issue`, binding, grant, { issue: granted })).issue.id, granted);
+    for (const issue of foreign) assert.equal(await read(gateway, `${id}.get_issue`, binding, grant, { issue }), null);
+    const { issues } = await read(gateway, `${id}.list_issues`, binding, grant, {});
+    assert.deepEqual(issues.map((issue) => issue.id), [granted, granted.replace("1", "2")]);
+    await assert.rejects(composio("demo_other_1", composioFixture).signIn(service, accountId), (error) => error.reason === "rejected");
+
+    const answer = (body) => composio("k", async () => Response.json(body));
+    const wanted = scopes.split(",");
+    for (const [change, expected] of [
+      [{ requested_scopes: wanted }, "ready"],
+      [{ requested_scopes: [...wanted].reverse() }, "ready"],
+      [{ requested_scopes: [...wanted, "write"] }, "mismatch"],
+      [{ requested_scopes: wanted.slice(1) }, "mismatch"],
+      [{ requested_scopes: ["write", ...wanted.slice(1)] }, "mismatch"],
+      [{ requested_scopes: wanted.map((scope) => [scope]) }, "mismatch"],
+      ...(wanted.length > 1 ? [[{ requested_scopes: [[...wanted].sort().join()] }, "mismatch"]] : []),
+      [{}, "mismatch"],
+      [{ status: "INITIATED" }, "unfinished"],
+      [{ toolkit: { slug: "gmail" }, requested_scopes: wanted }, "unfinished"],
+    ])
+      assert.equal((await answer({ status: "ACTIVE", toolkit: { slug: id }, ...change }).signIn(service, "ca_1")).status, expected);
+    const [recorded] = live.authConfigs.items.filter((item) => item.toolkit.slug === id);
+    for (const [items, expected] of [
+      [[recorded], recorded.id],
+      [[{ ...recorded, credentials: { scopes: [...wanted].reverse() } }], recorded.id],
+      [[{ ...recorded, credentials: { scopes: [...wanted, "write"] } }]],
+      [[{ ...recorded, credentials: { scopes: wanted.slice(1) } }]],
+      [[{ ...recorded, is_composio_managed: false }]],
+      [[{ ...recorded, status: "DISABLED" }]],
+      [[{ ...recorded, name: "Convoy read-only (mine)" }]],
+      [[{ ...recorded, credentials: undefined }]],
+      [[]],
+    ]) {
+      let used, created;
+      await composio("demo_acme_1", (url, init) => {
+        if (init.method === "GET") return Response.json({ ...live.authConfigs, items });
+        const body = JSON.parse(init.body);
+        used = body.auth_config_id ?? used;
+        created = body.auth_config ?? created;
+        return composioFixture(url, init);
+      }).connect(service, "convoy:1", "https://app.test/back");
+      assert.equal(used, expected ?? `ac_acme_new_${id}`);
+      assert.equal(created?.credentials.scopes, expected ? undefined : scopes);
+    }
+    assert.throws(() => gatewayOperation(service, `${id}.list_issues`).parse({ team: "all" }), /no input/);
+    for (const input of [undefined, {}, { issue: "mutation { x }" }, { issue: `${granted}\n` }, { issue: "../projects" }])
+      assert.throws(() => gatewayOperation(service, `${id}.get_issue`).parse(input), /Pass the issue ID/);
+  }
+});
+
+// New: the sign-in test above reads the fixture's well-formed answers; these are the ones a filter or a wrapper gets wrong.
+test("a list never passes on another resource's issues, and only a reviewed operation exists", async () => {
+  const binding = { accountId: "ca_1", userId: "convoy:1" };
+  const site = { identityId: "o1", resourceId: "101" };
+  const row = { shortId: "WEB-1", title: "Broken", project: { id: "101" }, count: "7" };
+  const answered = (data) => composio("k", async () => Response.json({ successful: true, data }));
+  for (const data of [[row], { data: [row] }, { response_data: [row] }, JSON.stringify({ data: [row] })]) {
+    const { issues } = await read(answered(data), "sentry.list_issues", binding, site, {});
+    assert.deepEqual([issues.length, issues[0].id, issues[0].events, issues[0].users], [1, "WEB-1", 7, null]);
+  }
+  // Sentry leaves the short ID out of some issues. Whatever the list calls an issue has to open it.
+  const longest = `${"a".repeat(100)}-4V`;
+  const { issues } = await read(answered([row, { ...row, shortId: null, id: "78539" }, { ...row, shortId: longest }]), "sentry.list_issues", binding, site, {});
+  assert.deepEqual(issues.map((issue) => issue.id), ["WEB-1", "78539", longest]);
+  for (const { id } of issues) assert.deepEqual(gatewayOperation(gatewayServices.sentry, "sentry.get_issue").parse({ issue: id }), { issue: id });
+  const numbered = await read(answered({ ...row, shortId: undefined, id: "78539" }), "sentry.get_issue", binding, site, { issue: "78539" });
+  assert.equal(numbered.issue.id, "78539");
+  for (const data of [[row, { ...row, project: { id: "102" } }], [{ ...row, project: undefined }], { detail: "nope" }])
+    await assert.rejects(read(answered(data), "sentry.list_issues", binding, site, {}), (error) => error.reason === "rejected");
+  await assert.rejects(read(answered({ data: { team: { id: "team_des", issues: { nodes: [] } } } }), "linear.list_issues", binding, team, {}));
+  const linked = (id) => ({ identifier: "ENG-1", title: "Broken", team: id && { id } });
+  const listed = (...nodes) => read(answered({ data: { team: { id: "team_eng", issues: { nodes } } } }), "linear.list_issues", binding, team, {});
+  assert.equal((await listed(linked("team_eng"))).issues.length, 1);
+  for (const id of ["team_des", undefined])
+    await assert.rejects(listed(linked("team_eng"), linked(id)), (error) => error.reason === "rejected");
+  // Every state type Linear closes an issue with.
+  let query;
+  const asked = composio("demo_acme_1", (url, init) => ((query = JSON.parse(init.body).arguments.query_or_mutation), composioFixture(url, init)));
+  await read(asked, "linear.list_issues", { ...binding, accountId: "ca_acme_linear_1" }, team, {});
+  assert.match(query, /nin: \["completed", "canceled", "duplicate"\]/);
+  // A sign-in that reaches several organizations isn't the one Convoy reviewed.
+  await assert.rejects(answered([{ id: "o1", name: "A" }, { id: "o2", name: "B" }]).workspace(gatewayServices.sentry, binding));
+  const refused = composio("k", async () => Response.json({ successful: false, error: "You do not have permission", data: {} }));
+  await assert.rejects(read(refused, "sentry.get_issue", binding, site, { issue: "WEB-1" }), (error) => error.reason === "rejected");
+  const forbidden = composio("k", async () => Response.json({ successful: false, error: "Forbidden. The requested resource does not exist", data: {} }));
+  await assert.rejects(read(forbidden, "sentry.get_issue", binding, site, { issue: "WEB-1" }), (error) => error.reason === "rejected");
+  for (const id of ["constructor", "github", "__proto__"]) assert.equal(gatewayService(id), null);
+  for (const id of ["linear.create_issue", "toString"]) assert.equal(gatewayOperation(gatewayServices.linear, id), null);
+});
+
+// New: the tests above cover reads written for one service, which never look at Composio's marks, versions or scopes.
+test("the catalog offers only services a project can connect, and says what each tool does", async () => {
+  const gateway = composio("demo_acme_1", composioFixture);
+  const row = (slug, change = {}) => ({ slug, name: slug, meta: { categories: [{ name: "crm" }] }, composio_managed_auth_schemes: ["OAUTH2"], ...change });
+  const pages = [[row("salesforce"), row("github"), row("google_maps"), row("composio", { no_auth: true })], [row("keyed", { composio_managed_auth_schemes: [] }), row("open", { composio_managed_auth_schemes: [], no_auth: true, meta: {} })]];
+  const paged = composio("k", async (url) => Response.json(new URL(url).searchParams.get("cursor") ? { items: pages[1], next_cursor: null } : { items: pages[0], next_cursor: "2" }));
+  assert.deepEqual((await paged.catalog()).map(({ slug, category, signIn }) => [slug, category, signIn]), [["salesforce", "Sales & support", true], ["open", "Other", false]]);
+
+  assert.deepEqual((await gateway.offered("notion", "20261201_00", [])).map(({ slug, effect }) => [slug, effect]), [
+    ["NOTION_SEARCH_PAGES", "read"],
+    ["NOTION_GET_PAGE", "read"],
+    ["NOTION_CREATE_PAGE", "write"],
+    ["NOTION_EMPTY_TRASH", "destructive"],
+  ]);
+  // No mark at all says nothing about what a tool does, and a second mark can contradict the first.
+  for (const [tags, effect] of [[[], "write"], [["openWorldHint"], "write"], [["readOnlyHint", "updateHint"], "write"], [["deleteHint", "updateHint"], "destructive"], [["readOnlyHint", "idempotentHint"], "read"]])
+    assert.equal(toolEffect(tags), effect, tags.join());
+  assert.deepEqual(await gateway.offered("notion", "20200101_00", []), []);
+  // An answer for another version than the one asked for is no answer.
+  const ignoring = composio("k", async () => Response.json({ items: [{ slug: "A_B", version: "2", tags: ["readOnlyHint"] }] }));
+  await assert.rejects(ignoring.offered("a", "1", []), (error) => error.reason === "rejected");
+  // Turning a tool on compares two versions, so each list and the version itself have to be about what was asked.
+  const versions = (toolkit, newest) =>
+    composio("k", async (url) => {
+      if (url.includes("/toolkits/")) return Response.json({ slug: toolkit, meta: { version: "2" } });
+      const items = url.includes("toolkit_versions=1") ? [["1", "A_ONE"], ["1", "A_TWO"], ["1", "A_PAID"], ["1", "A_LOST"]] : newest;
+      return Response.json({ items: items.map(([version, slug]) => ({ slug, version, tags: [version === "2" && slug === "A_LOST" ? "destructiveHint" : "readOnlyHint", ...(version === "2" && slug === "A_PAID" ? ["paid"] : [])] })) });
+    }).usable("a", "1", []);
+  const { latest, tools, refusal } = await versions("a", [["2", "A_ONE"], ["2", "A_PAID"], ["2", "A_LOST"]]);
+  assert.deepEqual([latest, tools.map(({ slug, effect }) => [slug, effect])], ["2", [["A_ONE", "read"], ["A_LOST", "destructive"]]]);
+  assert.deepEqual(["A_ONE", "A_TWO", "A_PAID", "A_NEVER"].map(refusal), [null, "gone", "paid", "gone"]);
+  await assert.rejects(versions("a", [["1", "A_ONE"]]), (error) => error.reason === "rejected");
+  await assert.rejects(versions("b", [["2", "A_ONE"]]), (error) => error.reason === "rejected");
+  // A read that this sign-in has no scope for would only fail.
+  assert.deepEqual((await gateway.offered("typeform", "20261201_00", ["forms:read"])).map((tool) => tool.slug), ["TYPEFORM_GET_FORM"]);
+
+  // Composio nests what a tool needs, and some of it applies to certain inputs only.
+  const needing = async (scope_requirements, ...scopes) => {
+    const tools = { items: [{ slug: "A_B", version: "1", tags: ["readOnlyHint"], scope_requirements }] };
+    return (await composio("k", async () => Response.json(tools)).offered("a", "1", scopes)).length === 1;
+  };
+  const either = { all_of: ["base", { any_of: ["x", { all_of: ["y", "z"] }] }, { any_of: ["rare"], when: { "param.id": ["1"] } }] };
+  assert.deepEqual([await needing(either, "base", "x"), await needing(either, "base", "y", "z"), await needing(either, "base", "y"), await needing(either, "x")], [true, true, false, false]);
+
+  const version = "20261201_00";
+  for (const outside of ["github", "nowhere"]) assert.equal(await gateway.plan(outside), null);
+  assert.deepEqual(await gateway.plan("hackernews"), { name: "Hacker News", signIn: false, version, scopes: null, extra: [], readOnly: true, tools: 1, allTools: 1, writes: 0 });
+  assert.deepEqual(await gateway.plan("notion"), { name: "Notion", signIn: true, version, scopes: null, extra: [], readOnly: false, tools: 2, allTools: 2, writes: 2 });
+  assert.deepEqual(await gateway.plan("typeform"), { name: "Typeform", signIn: true, version, scopes: ["forms:read", "offline"], extra: [], readOnly: true, tools: 1, allTools: 2, writes: 1 });
+  // The sign-in with write access is a separate request, never a silent one.
+  assert.deepEqual(await gateway.plan("typeform", true), { name: "Typeform", signIn: true, version, scopes: null, extra: [], readOnly: false, tools: 2, allTools: 2, writes: 1 });
+  // Without its managed sign-in in the answer, nothing says that this one only reads.
+  const silent = composio("k", async (url, init) => {
+    const answer = await composioFixture(url, { ...init, headers: { "x-api-key": "demo_acme_1" } });
+    return url.includes("/toolkits/") ? Response.json({ ...(await answer.json()), composio_managed_auth: undefined }) : answer;
+  });
+  assert.deepEqual(await silent.plan("typeform").then(({ signIn, readOnly, scopes }) => [signIn, readOnly, scopes]), [true, false, null]);
+  // Scopes Composio always adds count as asked for.
+  const extra = composio("k", async (url, init) => {
+    const answer = await composioFixture(url, { ...init, headers: { "x-api-key": "demo_acme_1" } });
+    if (!url.includes("/toolkits/")) return answer;
+    const fields = { auth_config_creation: { optional: [{ name: "optional_scopes", default: "forms.read automation" }] } };
+    return Response.json({ ...(await answer.json()), auth_config_details: [{ fields }] });
+  });
+  assert.deepEqual(await extra.plan("typeform"), { name: "Typeform", signIn: true, version, scopes: ["forms:read", "offline"], extra: ["forms.read", "automation"], readOnly: false, tools: 1, allTools: 2, writes: 1 });
+  for (const scope of ["read:jira-work", "https://www.googleapis.com/auth/contacts.readonly", "channels:history", "User.Read", "read_orders", "offline_access"]) assert.equal(isReadScope(scope), true, scope);
+  for (const scope of ["task:read-write", "Files.ReadWrite", "https://mail.google.com/", "repo", "admin:compliance:read", "bread"]) assert.equal(isReadScope(scope), false, scope);
+});
+
+// New: the closest test, above, only lists tools; this one is about the moment one runs.
+test("a tool runs only while Composio marks it as a free read, or with a person's approval, at the pinned version", async () => {
+  const version = "20261201_00";
+  const slug = "NOTION_GET_PAGE";
+  const tool = { slug, name: "Get page", version, tags: ["readOnlyHint"], input_parameters: {} };
+  /** Answers for the pinned version and for the newest one. */
+  const marks = (pinned, newest = pinned, options) =>
+    composio("k", async (url) => {
+      const answer = url.includes("version=") ? pinned : newest;
+      return typeof answer === "number" ? new Response("{}", { status: answer }) : Response.json({ ...tool, ...answer });
+    }).runnable(slug, version, options);
+  assert.equal((await marks({})).slug, slug);
+  // With write access the worse of the two versions counts, and a price or a missing tool still stops it.
+  const write = { write: true };
+  assert.equal((await marks({ tags: ["createHint"] }, undefined, write)).effect, "write");
+  assert.equal((await marks({ tags: ["createHint"] }, { tags: ["destructiveHint"] }, write)).effect, "destructive");
+  assert.equal((await marks({ tags: [] }, {}, write)).effect, "write");
+  await assert.rejects(marks({ tags: ["createHint", "paid"] }, undefined, write), (error) => error.reason === "paid");
+  await assert.rejects(marks({ tags: ["createHint"] }, 404, write), (error) => error.reason === "gone");
+  for (const [pinned, newest, reason] of [
+    [{ tags: [] }, {}, "unmarked"],
+    [{}, { tags: ["updateHint"] }, "unmarked"],
+    [{}, { tags: ["readOnlyHint", "destructiveHint"] }, "unmarked"],
+    [{ tags: ["readOnlyHint", "paid"] }, {}, "paid"],
+    [{}, { instant: { supported: true } }, "paid"],
+    [404, {}, "gone"],
+    [{}, 404, "gone"],
+    [{ version: "20261220_00" }, {}, "gone"],
+    [{ slug: "NOTION_DELETE_PAGE" }, {}, "gone"],
+    [{}, { slug: "NOTION_SEARCH_PAGES" }, "gone"],
+    // Answers recorded on 27 December 2026. Composio has no single field for a price.
+    [{ ...live.paidTool, slug, version }, {}, "paid"],
+    [{}, { ...live.instantTool, slug }, "paid"],
+    [503, {}, "unchecked"],
+    [{}, 503, "unchecked"],
+    [401, {}, "credential"],
+  ])
+    await assert.rejects(marks(pinned, newest), (error) => error.reason === reason, reason);
+
+  const sent = [];
+  const gateway = composio("demo_acme_1", (url, init) => (sent.push(JSON.parse(init.body ?? "{}")), composioFixture(url, init)));
+  const { data } = await gateway.run({ slug: "HACKERNEWS_GET_USER", version }, { userId: "convoy:1" }, { query: "pg", limit: 2 });
+  assert.deepEqual(data.arguments, { query: "pg", limit: 2 });
+  assert.deepEqual(Object.keys(sent[0]).sort(), ["arguments", "user_id", "version"]);
+  // An answer that doesn't say whether the tool ran leaves that open.
+  for (const answer of [[], {}, { successful: "yes" }])
+    await assert.rejects(composio("k", async () => Response.json(answer)).run({ slug, version }, { userId: "convoy:1" }, {}), (error) => error.reason === "uncertain");
+  // A tool's answer has a lower limit than a list of tools: agents get 60,000 characters of it.
+  const long = composio("k", async () => Response.json({ successful: true, data: "x".repeat(2_500_000) }));
+  await assert.rejects(long.run({ slug, version }, { userId: "convoy:1" }, {}), (error) => error.reason === "large");
+  const longList = composio("k", async () => Response.json({ items: [{ slug: "A_B", version: "1", tags: ["readOnlyHint"], description: "x".repeat(2_500_000) }] }));
+  assert.equal((await longList.offered("a", "1", [])).length, 1);
+  const huge = composio("k", async () => new Response(new ReadableStream({ pull: (stream) => stream.enqueue(new Uint8Array(4_000_000)) })));
+  await assert.rejects(huge.offered("a", "1", []), (error) => error.reason === "large");
 });

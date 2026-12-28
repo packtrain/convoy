@@ -1,0 +1,41 @@
+<svg id="slack-b2-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#slack-b2-m{--ink:#704457;--paper:#fffbfb;--rose:#ef6688;--cyan:#84d6ec;--jade:#90dec4;--gold:#ffd275}</style>
+<defs>
+<linearGradient id="slack-b2-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="slack-b2-m-field"><path fill="url(#slack-b2-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="slack-b2-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="slack-b2-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+<path id="slack-b2-m-note" d="M9 0H57Q66 0 66 9V29Q66 38 57 38H24L12 48V38H9Q0 38 0 29V9Q0 0 9 0Z"/>
+</defs>
+<g mask="url(#slack-b2-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#slack-b2-m-dots)" stroke="none" opacity=".13"/>
+<g id="slack-b2-m-art">
+<g transform="matrix(1 -.41 0 1 113 53)">
+<use href="#slack-b2-m-note" x="-4" y="-4" fill="var(--cyan)"/>
+<path d="M8 44L12 48V37L8 34Z" fill="var(--cyan)"/>
+<use href="#slack-b2-m-note" fill="var(--paper)"/>
+<circle cx="13" cy="13" r="5" fill="var(--cyan)"/>
+<path d="M24 12H48M10 26H33" stroke-width="2"/>
+</g>
+<g transform="matrix(1 .41 0 1 193 42)">
+<path d="M9 0H45Q54 0 54 9V24Q54 33 45 33V41L34 33H9Q0 33 0 24V9Q0 0 9 0Z" fill="var(--jade)"/>
+<path d="M26 11H44M34 18H41" stroke-width="1.8"/>
+</g>
+<g transform="matrix(1 -.41 0 1 148 65)">
+<use href="#slack-b2-m-note" x="-5" y="-5" fill="var(--rose)"/>
+<use href="#slack-b2-m-note" x="-5" y="-5" fill="url(#slack-b2-m-hatch)" stroke="none"/>
+<path d="M7 43L12 48V36L7 33" fill="var(--rose)"/>
+<use href="#slack-b2-m-note" fill="var(--paper)"/>
+<g fill="var(--rose)"><circle cx="18" cy="19" r="4.6"/><circle cx="33" cy="19" r="4.6"/><circle cx="48" cy="19" r="4.6"/></g>
+</g>
+<g transform="matrix(1 -.41 0 1 192 80)">
+<rect width="30" height="18" rx="9" fill="var(--gold)"/>
+<path d="M15 6C10 1 5 8 15 14C25 8 20 1 15 6Z" fill="#fff7f0" stroke="#875548" stroke-width="1"/>
+</g>
+</g>
+</g>
+</svg>

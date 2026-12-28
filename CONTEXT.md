@@ -7,6 +7,10 @@ Convoy is a project management system for organizing project work across task vi
 **Integration**:
 A project's configured connection to an external platform, shared with its members and managed by project admins.
 
+**Gateway account**:
+An organization's credential for an intermediary, such as Composio, through which its projects connect services. Organization admins choose which projects may use it. The service sign-in belongs to the project's connection, never to the account.
+_Avoid_: Integration, provider key
+
 **Connected repository**:
 A repository explicitly selected for pull request browsing through a project's Integration.
 _Avoid_: Working path, Thread worktree

@@ -31,7 +31,9 @@ its badge is a GitHub icon with the word "GitHub", not a link. A usage-limit
 continuation gets the same treatment with a `TimerReset` icon and "Usage limit".
 A [thread subscription](thread-subscriptions.md#the-message-badge) message
 (`kind: "threadSubscription"`) has a `BellRing` icon and "Subscription", and
-its badge opens a menu with Unsubscribe.
+its badge opens a menu with Unsubscribe. A decision on a
+[connector approval](connectors.md#approvals) (`kind: "connectorApproval"`) has a
+`ShieldCheck` icon and "Approval".
 
 ## Bubble background
 

@@ -39,6 +39,15 @@ export async function listActiveRepositoryLinksForOrganization(
     .take(limit);
 }
 
+/** Every project's links, active and retained, in the order they were connected. */
+export async function listRepositoryLinksForOrganization(ctx: Ctx, organizationId: Id<"organizations">): Promise<Doc<"integrationRepositoryLinks">[]> {
+  const links = await ctx.db
+    .query("integrationRepositoryLinks")
+    .withIndex("by_organizationId_and_status", (q) => q.eq("organizationId", organizationId))
+    .collect();
+  return links.sort((a, b) => a.connectedAt - b.connectedAt);
+}
+
 /** The project's retained links, most recently disconnected first. */
 export async function listRetainedRepositoryLinksForProject(
   ctx: Ctx,

@@ -1,0 +1,42 @@
+<svg id="notion-b2-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#notion-b2-m{--ink:#53525b;--paper:#fcfcfc;--mid:#dddee3;--dark:#5c5b64;--sun:#fff}#notion-b2-m{--ink:#c0bec8;--paper:#29292e;--mid:#555460;--dark:#34333f;--sun:#eae9ef}</style>
+<defs>
+<linearGradient id="notion-b2-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="notion-b2-m-field"><path fill="url(#notion-b2-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="notion-b2-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="notion-b2-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+<path id="notion-b2-m-sheet" d="M0 0L56-23H77L139 3L72 31Z"/>
+</defs>
+<g mask="url(#notion-b2-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#notion-b2-m-dots)" stroke="none" opacity=".13"/>
+<g id="notion-b2-m-art">
+<g transform="translate(108 76)">
+<path d="M0 0V3L72 34L139 6V3Z" fill="var(--ink)"/>
+<use href="#notion-b2-m-sheet" fill="var(--mid)"/>
+<use href="#notion-b2-m-sheet" fill="url(#notion-b2-m-hatch)" stroke="none"/>
+</g>
+<g transform="translate(108 64)">
+<path d="M0 0V2L72 33L139 5V3Z" fill="var(--ink)"/>
+<use href="#notion-b2-m-sheet" fill="var(--paper)"/>
+<path d="M98 16L109 11.5" stroke-width="2" opacity=".6"/>
+</g>
+<g transform="translate(108 52)">
+<path d="M0 0V2.5L72 33.5L139 5.5V3Z" fill="var(--ink)"/>
+<use href="#notion-b2-m-sheet" fill="var(--paper)"/>
+<path d="M56-23L66-18L77-23Z" fill="var(--mid)"/>
+<path d="M17 0L42-10" stroke-width="3.2"/>
+<path d="M64 19L103 3M72 23L91 15" stroke-width="1.6"/>
+<g transform="matrix(1 -.41 1 .41 29 3)">
+<path d="M0 0L-3 3V26H44L47 23Z" fill="var(--ink)"/>
+<rect width="47" height="23" fill="var(--mid)" stroke-width="1.35"/>
+<circle cx="33" cy="7" r="4" fill="var(--sun)" stroke="none"/>
+<path d="M0 20L13 5L26 20L33 14L47 23H0Z" fill="var(--dark)" stroke-width="1"/>
+</g>
+</g>
+</g>
+</g>
+</svg>

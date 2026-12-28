@@ -134,9 +134,9 @@ describe("Organization permissions", () => {
     });
   });
 
-  test("only owners and admins manage team environments", () => {
-    expect(hasOrgPermission(OrgRole.ADMIN, OrgPermission.ENVIRONMENTS_MANAGE)).toBe(true);
-    expect(hasOrgPermission(OrgRole.MEMBER, OrgPermission.ENVIRONMENTS_MANAGE)).toBe(false);
+  test.each([OrgPermission.ENVIRONMENTS_MANAGE, OrgPermission.GATEWAYS_MANAGE])("only owners and admins hold %s", (permission) => {
+    expect(hasOrgPermission(OrgRole.ADMIN, permission)).toBe(true);
+    expect(hasOrgPermission(OrgRole.MEMBER, permission)).toBe(false);
   });
 
   test("only project admins connect team environments", () => {
@@ -146,8 +146,8 @@ describe("Organization permissions", () => {
 
   describe("getOrgPermissions", () => {
     test("returns correct permissions for each role", () => {
-      expect(getOrgPermissions(OrgRole.OWNER)).toHaveLength(12);
-      expect(getOrgPermissions(OrgRole.ADMIN)).toHaveLength(11);
+      expect(getOrgPermissions(OrgRole.OWNER)).toHaveLength(13);
+      expect(getOrgPermissions(OrgRole.ADMIN)).toHaveLength(12);
       expect(getOrgPermissions(OrgRole.MEMBER)).toHaveLength(1);
     });
   });

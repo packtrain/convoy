@@ -29,6 +29,9 @@ export const OrgPermission = {
 
   // Team environments: create, enroll, rename and delete (docs/specs/cli-team-environments.md)
   ENVIRONMENTS_MANAGE: "environments:manage",
+
+  // Gateway accounts: credentials and project access (docs/specs/connectors.md#gateway-accounts)
+  GATEWAYS_MANAGE: "gateways:manage",
 } as const;
 
 export type OrgPermission = (typeof OrgPermission)[keyof typeof OrgPermission];
@@ -94,6 +97,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrgRole, readonly OrgPermission[]> = {
     OrgPermission.AGENTS_MANAGE,
     OrgPermission.SKILLS_MANAGE,
     OrgPermission.ENVIRONMENTS_MANAGE,
+    OrgPermission.GATEWAYS_MANAGE,
   ],
   [OrgRole.ADMIN]: [
     OrgPermission.ORG_UPDATE,
@@ -107,6 +111,7 @@ const ORG_ROLE_PERMISSIONS: Record<OrgRole, readonly OrgPermission[]> = {
     OrgPermission.AGENTS_MANAGE,
     OrgPermission.SKILLS_MANAGE,
     OrgPermission.ENVIRONMENTS_MANAGE,
+    OrgPermission.GATEWAYS_MANAGE,
   ],
   [OrgRole.MEMBER]: [OrgPermission.PROJECT_CREATE],
 } as const;

@@ -49,7 +49,7 @@ export type CliUiPartRenderContext = {
   pendingProposedPlan?: PlanDecision["proposedPlan"];
   /** Resolves a steered user message's attachments and artifacts (inline bubbles). */
   getSteeredUserMessage?: (messageId: string) => SteeredUserMessage | undefined;
-  /** The thread's project, for PR chip hover cards in steered bubbles. */
+  /** The thread's project, for connector tools and PR chip hover cards. */
   projectId?: Id<"projects">;
   /** Opens an artifact in the host's sidebar; when omitted, links navigate. */
   onOpenArtifact?: (artifactId: string) => void;

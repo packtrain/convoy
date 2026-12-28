@@ -64,6 +64,14 @@ export async function requireTeamConnection(ctx: Ctx, session: Doc<"cliSessions"
   ensure(isConnectedTeamEnvironment(environment, projectId)).isTrue(errors.TEAM_ENVIRONMENT_NOT_CONNECTED);
 }
 
+/** The thread, if Convoy can queue a message in it for its owner. Null when it or its profile is gone, or the owner lost access. */
+export async function getReachableThread(ctx: Ctx, threadId: Id<"cliThreads">): Promise<Doc<"cliThreads"> | null> {
+  const thread = await getThreadById(ctx, threadId);
+  const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
+  if (!thread || !profile || profile.isDeleted) return null;
+  return (await hasProjectAccess(ctx, { userId: thread.userId, apiKeyScope: null }, thread.projectId, ProjectPermission.CLI_THREAD)) ? thread : null;
+}
+
 export async function getAccessibleThread(
   ctx: Ctx,
   owner: ProjectAccessPrincipal,

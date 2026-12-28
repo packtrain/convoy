@@ -1,0 +1,28 @@
+<svg id="googledrive-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#googledrive-m{--ink:#5a5744;--paper:#fffeef;--a:#ffda66;--b:#ffe89c;--c:#78cfa0;--d:#7eaeff}</style>
+<defs>
+<linearGradient id="googledrive-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="googledrive-m-field"><path fill="url(#googledrive-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="googledrive-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="googledrive-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+
+</defs>
+<g mask="url(#googledrive-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#googledrive-m-dots)" stroke="none" opacity=".13"/>
+<g id="googledrive-m-art">
+<path d="M119 110L110 55Q109 50 114 48L141 37Q145 35.5 149 38L157 43L201 25Q208 22 209 29L216 71Z" fill="var(--a)"/>
+<path d="M117 62L158 48L176 80L124 99Z" fill="var(--d)"/>
+<path d="M130 58L200 30L208 73L138 101Z" fill="var(--paper)"/>
+<path d="M140 60L171 47.5M141 66L158 59" stroke-width="2"/>
+<path d="M122 79.5L210 40.5L214 72L130 106Z" fill="var(--c)"/>
+<path d="M119 110L114 80L141 75Z" fill="var(--a)"/>
+<path d="M119 110L114 80L141 75Z" fill="url(#googledrive-m-hatch)"/>
+<path d="M119 110L134 82Q136 77 142 74.6L225 41Q236 36.5 232 46L220 74Q218 78 213 80L134 112Q124 116 119 110Z" fill="var(--b)"/>
+<path d="M151 78L177 67.5L172 78L146 88.5Z" fill="var(--paper)"/>
+</g>
+</g>
+</svg>

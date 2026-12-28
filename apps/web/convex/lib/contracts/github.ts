@@ -15,6 +15,24 @@ export type LinkedAccountStatus = Infer<typeof linkedAccountStatusValidator>;
 export const repositorySyncStatusValidator = v.union(v.literal("importing"), v.literal("synced"), v.literal("error"));
 export type RepositorySyncStatus = Infer<typeof repositorySyncStatusValidator>;
 
+/** One App installation in one project. `retained`: every repository is disconnected, but its data isn't deleted yet. */
+export const installationHealthValidator = v.union(
+  v.literal("connected"),
+  v.literal("importing"),
+  v.literal("failed"),
+  v.literal("unavailable"),
+  v.literal("retained")
+);
+export type InstallationHealth = Infer<typeof installationHealthValidator>;
+
+/** `active` holds the sync status of each connected repository; `configured` is whether the deployment has a GitHub App. */
+export function toInstallationHealth(active: RepositorySyncStatus[], configured: boolean): InstallationHealth {
+  if (!active.length) return "retained";
+  if (!configured) return "unavailable";
+  if (active.includes("error")) return "failed";
+  return active.includes("importing") ? "importing" : "connected";
+}
+
 export const pullRequestStateValidator = v.union(v.literal("open"), v.literal("closed"), v.literal("merged"));
 export type PullRequestState = Infer<typeof pullRequestStateValidator>;
 

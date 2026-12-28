@@ -27,6 +27,7 @@ import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permis
 import {
   assertThreadOwnedByUser,
   getAccessibleThread,
+  getReachableThread,
   getViewableThreadAccess,
   requireMessageAppendableBySession,
   requireMessageClaimedBySession,
@@ -752,6 +753,13 @@ export const sendForThreadSubscription = internalMutation({
     queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "threadSubscription", threadId: args.childThreadId }),
 });
 
+/** A person's decision on a change the thread's agent asked for (docs/specs/connectors.md#approvals); null like the watch's. */
+export const sendForConnectorApproval = internalMutation({
+  args: { threadId: v.id("cliThreads"), content: v.string() },
+  returns: v.union(v.id("cliMessages"), v.null()),
+  handler: async (ctx, args) => queueAsThreadOwner(ctx, args.threadId, args.content, { kind: "connectorApproval" }),
+});
+
 /** A scheduled message at its send time (docs/specs/scheduled-thread-messages.md); null like the watch's. */
 export const sendForScheduledMessage = internalMutation({
   args: { threadId: v.id("cliThreads"), content: v.string(), sentBy: v.optional(cliScheduledMessageSenderValidator) },
@@ -769,16 +777,8 @@ async function queueAsThreadOwner(
   sentBy: CliMessageSentBy | undefined,
   opts?: { continuesFailedRun: boolean }
 ): Promise<Id<"cliMessages"> | null> {
-  const thread = await getThreadById(ctx, threadId);
-  const profile = thread && !thread.isDeleted ? await getCliProfileById(ctx, thread.profileId) : null;
-  if (
-    !thread ||
-    !profile ||
-    profile.isDeleted ||
-    !(await hasProjectAccess(ctx, { userId: thread.userId, apiKeyScope: null }, thread.projectId, ProjectPermission.CLI_THREAD))
-  ) {
-    return null;
-  }
+  const thread = await getReachableThread(ctx, threadId);
+  if (!thread) return null;
   const now = Date.now();
   const content = rawContent.trim();
   ensure(content.length).gte(1, errors.MESSAGE_CONTENT_REQUIRED);

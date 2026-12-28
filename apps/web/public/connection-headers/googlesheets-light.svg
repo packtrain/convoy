@@ -1,0 +1,29 @@
+<svg id="googlesheets-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#googlesheets-m{--ink:#386451;--paper:#f7fffb;--a:#6cd391;--b:#b2ebc6;--c:#32946c;--d:#e0f3eb}</style>
+<defs>
+<linearGradient id="googlesheets-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="googlesheets-m-field"><path fill="url(#googlesheets-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="googlesheets-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="googlesheets-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+
+</defs>
+<g mask="url(#googlesheets-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#googlesheets-m-dots)" stroke="none" opacity=".13"/>
+<g id="googlesheets-m-art">
+<path d="M106 82L179 52L248 80V85L176 115L106 87Z" fill="var(--c)"/>
+<path d="M106 82L179 52L248 80V85L176 115L106 87Z" fill="url(#googlesheets-m-hatch)"/>
+<path d="M106 82L179 52L248 80L176 110Z" fill="var(--paper)"/>
+<path d="M106 82L179 52L196 59L123 89Z" fill="var(--b)"/>
+<path d="M123 89L196 59M140 96L213 66M158 103L231 73M124 75L194 103M142 67L212 95M160 60L230 88" opacity=".72"/>
+<path d="M141 96L159 89L176 96L158 103Z" fill="var(--a)"/>
+<g transform="translate(158 82)"><path d="M-9-4V-20L0-24L9-20V-4L0 0Z" fill="var(--b)"/><path d="M-9-20L0-16L9-20M0-16V0"/></g>
+<path d="M171 69V45L180 41L189 45V69L180 73Z" fill="var(--a)"/><path d="M171 45L180 49L189 45M180 49V73"/>
+<path d="M193 60V31L202 27L211 31V60L202 64Z" fill="var(--c)"/><path d="M193 31L202 35L211 31M202 35V64"/>
+<path d="M193 31L202 27L211 31L202 35Z" fill="var(--b)"/>
+</g>
+</g>
+</svg>

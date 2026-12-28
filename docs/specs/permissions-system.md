@@ -48,6 +48,7 @@ with no row has no access to that project (OS-1536).
 | `agents:manage` | Create, update, and delete organization Agent templates |
 | `skills:manage` | Create, update, and delete organization Skills |
 | `environments:manage` | Add, enroll, rename, and delete team environments, and list and remove members' Spaces on them ([team environments](cli-team-environments.md)) |
+| `gateways:manage` | Add, rename, and disconnect gateway accounts, replace their keys, and choose which projects use them ([gateway accounts](connectors.md#gateway-accounts)) |
 
 ### Project Permissions (`ProjectPermission`)
 
@@ -90,6 +91,7 @@ with no row has no access to that project (OS-1536).
 | `agents:manage` | X | X | |
 | `skills:manage` | X | X | |
 | `environments:manage` | X | X | |
+| `gateways:manage` | X | X | |
 
 ### Project Role Permissions
 
@@ -148,6 +150,7 @@ authority is org-level and deliberate:
 | --- | --- | --- |
 | List/open every project's management metadata | `projects:manage_all` | Metadata only — see [Listing projects vs. accessing them](#listing-projects-vs-accessing-them) |
 | Add/remove/re-role members on any project | `projects:manage_all` | The recovery path into a memberless project |
+| List every project's connections | `projects:manage_all` | Read-only, and gives no access to them ([organization overview](connectors.md#organization-overview)) |
 | Edit project name, alias, description, color | `projects:manage_all` | Reached from org settings, not from inside the project |
 | Delete a project | `project:delete` | See below |
 | Create a project | `project:create` | Creator is inserted as `project-admin` |

@@ -28,6 +28,7 @@ import { isRecord } from "@/lib/type-guards";
 import { McpElicitationCard } from "./mcp-elicitation-card";
 import { ChangeDiff } from "./message-parts/apply-changes-tool-part";
 import { ToolSurface } from "./message-parts/components/tool-surface";
+import { useThreadApprovals } from "@/components/blocks/integrations";
 import { InteractionRequestStack } from "./interaction-request-stack";
 import { cn } from "@/lib/utils";
 
@@ -629,6 +630,8 @@ export function InteractionRequestCards({
   const pending = useQuery(api.cli.interactionRequests.listPendingByThread, {
     threadId,
   });
+  // These outlive the run that asked, so they aren't interaction requests (docs/specs/connectors.md#approvals).
+  const approvals = useThreadApprovals(threadId);
   const respond = useMutation(api.cli.interactionRequests.respond);
   const [respondingIds, setRespondingIds] = useState<Set<string>>(new Set());
 
@@ -636,7 +639,7 @@ export function InteractionRequestCards({
     ? pending.filter((request) => request.kind !== "plan-approval")
     : [];
 
-  if (cards.length === 0) {
+  if (cards.length + approvals.length === 0) {
     return null;
   }
 
@@ -660,12 +663,12 @@ export function InteractionRequestCards({
     <InteractionRequestStack
       questionHost={questionHost}
       className={className}
-      noun={cards.every(request => request.kind === "question" && parsePayload(request).elicitation !== true) ? "questions" : "requests"}
-      items={cards.map((request, index) => ({
+      noun={approvals.length === 0 && cards.every(request => request.kind === "question" && parsePayload(request).elicitation !== true) ? "questions" : "requests"}
+      items={[...cards.map((request, index) => ({
         id: request.requestId,
         isQuestion: request.kind === "question" && parsePayload(request).elicitation !== true,
         label: requestLabel(request, index),
-        render: (inactive) => {
+        render: (inactive: boolean) => {
           const disabled = inactive || respondingIds.has(request.requestId);
           const payload = parsePayload(request);
           const props = {
@@ -683,7 +686,7 @@ export function InteractionRequestCards({
             <ToolApprovalCard {...props} />
           );
         },
-      }))}
+      })), ...approvals]}
     />
   );
 }
