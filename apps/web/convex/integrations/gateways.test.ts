@@ -1270,14 +1270,14 @@ test("a change waits for its person, then runs once with exactly what they saw",
   expect(approval).toMatchObject({ status: "pending", url: `https://app.test/o/${org.slug}/${project.alias}/approvals/${approvalId}`, next: expect.stringContaining("End your turn") });
   expect(await cards()).toEqual([
     {
-      approvalId, provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, history: { revision: "", entries: [] }, input: page.input, identity: null, signIn: true, told: false, expiresAt: expect.any(Number),
+      approvalId, provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, history: { revision: "", entries: [] }, input: page.input, identity: null, signIn: true, showProject: false, told: false, expiresAt: expect.any(Number),
       tool: { name: "create page", description: "Fixture tool NOTION_CREATE_PAGE.", destructive: false, unset: [{ name: "notify", default: "true" }] },
       names: { connection: expect.stringContaining("notion"), service: "Notion", gateway: "Production", resource: "Whole account", project: `${project.name} (${org.slug}/${project.alias})` },
     },
   ]);
   // The page belongs to the project in its address.
   expect(await asUser.query(approvals.get, { ...at, projectAlias: sandbox.alias, approvalId })).toBeNull();
-  expect(await asUser.query(approvals.get, { ...at, approvalId })).toMatchObject({ thread: { ...at, threadId } });
+  expect(await asUser.query(approvals.get, { ...at, approvalId })).toMatchObject({ showProject: true, thread: { ...at, threadId } });
 
   // Nothing an agent holds can approve: a key isn't accepted, and without the browser's session there is nobody.
   await expect(t.mutation(approvals.decide, { approvalId, approve: true, revision: "" })).rejects.toThrow();
@@ -1650,6 +1650,8 @@ test("a thread's cards show only the changes in projects the person can still us
   const shown = async () => (await cards()).map((card) => card.names.project);
   const [mine, theirs] = [project, other].map((item) => `${item.name} (${org.slug}/${item.alias})`);
   expect(await shown()).toEqual([mine, theirs]);
+  // The card names a project that isn't the thread's own.
+  expect((await cards()).map((card) => card.showProject)).toEqual([false, true]);
   // More than one screen of them, in a project that they lose.
   for (let index = 0; index < 18; index++) await ask({ projectId: other._id, connectionId, input: JSON.stringify({ query: `Page ${index}` }) });
   await t.run(async (ctx) => {

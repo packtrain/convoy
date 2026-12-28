@@ -170,6 +170,8 @@ export const approvalCard = v.object({
   identity: nullableString,
   /** False for a service that needs no account. */
   signIn: v.boolean(),
+  /** Whether to name the project before the details: it isn't the one of the thread that shows the card. Always on the request's page. */
+  showProject: v.boolean(),
   history: changeHistory,
   /** Whether the decision reached the thread whose agent asked. */
   told: v.boolean(),
@@ -177,8 +179,8 @@ export const approvalCard = v.object({
 });
 export type ApprovalCard = Infer<typeof approvalCard>;
 
-export function toApprovalCard({ _id, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory): ApprovalCard {
-  return { approvalId: _id, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, history, told: told ?? false, expiresAt };
+export function toApprovalCard({ _id, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory, showProject: boolean): ApprovalCard {
+  return { approvalId: _id, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
 
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */

@@ -19,8 +19,11 @@ import { actionTitle, ServiceIcon } from "../connectors/use-connector-tool";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
 
-/** Characters that don't show, look like a space or reorder the text around them, and the ⟨ that marks them here. An emoji keeps its color selector. */
-const hidden = /(?!(?<=\p{Extended_Pictographic})\uFE0F|[ \n])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u27E8]/gu;
+/**
+ * Characters that don't show, look like a space or reorder the text around them, and the ⟨ that marks them here. An emoji keeps its color selector.
+ * Also every combining character after four in a row: more than writing needs, and enough of them cover the lines around.
+ */
+const hidden = /(?!(?<=\p{Extended_Pictographic})\uFE0F|[ \n])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u27E8]|(?<=\p{M}{4})\p{M}/gu;
 const spaces = (gap: string) => (gap.length === 1 ? "⟨1 space⟩" : `⟨${gap.length} spaces⟩`);
 /** Text as it is sent, with nothing in it that a person can't see. */
 function visible(text: string) {
@@ -42,7 +45,7 @@ export function changeTitle({ provider, operation, tool, names }: Pick<Approval,
   return `${visibleName(provider ? actionTitle(operation, provider) : tool.name)} in ${names.service}`;
 }
 
-const spelled: Record<string, string> = { id: "ID", ids: "IDs", url: "URL", urls: "URLs" };
+const spelled = new Map([["id", "ID"], ["ids", "IDs"], ["url", "URL"], ["urls", "URLs"]]);
 /** The words of a field's name, or none for one that isn't made of plain words. */
 const nameWords = (name: string) =>
   /^[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)*$/.test(name) ? name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[_-]/) : [];
@@ -50,7 +53,7 @@ const nameWords = (name: string) =>
 /** A readable label for each field. A field without one keeps its real name: two fields must never look the same. */
 function fieldLabels(names: string[]) {
   const labels = names.map((name) => {
-    const label = nameWords(name).map((word) => spelled[word] ?? word).join(" ");
+    const label = nameWords(name).map((word) => spelled.get(word) ?? word).join(" ");
     return label.charAt(0).toUpperCase() + label.slice(1);
   });
   const uses = new Map<string, number>();
@@ -213,8 +216,12 @@ function History({ entries, service, checked, disabled, check }: { entries: Entr
   );
 }
 
-/** How many lines of a long value show at first. The `6lh` below is the same number. */
+/** Keeps text in its own box. The padding leaves room for letters that are taller than their line. */
+const clip = "-my-0.5 min-w-0 overflow-clip py-0.5";
+
+/** How many lines of a long value show at first, and after how many the fade makes them hard to read. The `6lh` and `3lh` below go with these. */
 const LINES = 6;
+const CLEAR_LINES = 4;
 
 /** A long value cut to its first lines, with a button for the rest. Fewer than three hidden lines aren't worth one. `cut` runs when it's cut again. */
 function LongValue({ text, className, labelId, cut }: { text: string; className: string; labelId: string; cut: () => void }) {
@@ -235,7 +242,7 @@ function LongValue({ text, className, labelId, cut }: { text: string; className:
         const range = document.createRange();
         range.setStart(inner.firstChild!, mark);
         range.setEnd(inner.firstChild!, content.indexOf("⟩", mark) + 1);
-        marked = range.getBoundingClientRect().bottom - inner.getBoundingClientRect().top > (LINES + 0.5) * line;
+        marked = range.getBoundingClientRect().bottom - inner.getBoundingClientRect().top > (CLEAR_LINES + 0.5) * line;
       }
       setSize({ lines: Math.round(inner.offsetHeight / line), marked });
     };
@@ -257,7 +264,7 @@ function LongValue({ text, className, labelId, cut }: { text: string; className:
   return (
     <div ref={box}>
       {/* Clipped, not hidden: selecting text could scroll a hidden one, and nothing would say that its start is out of view. */}
-      <p className={cn("min-w-0", className, long && !open && "max-h-[6lh] overflow-clip [mask-image:linear-gradient(black_calc(100%-3lh),transparent)]")}>
+      <p className={cn(clip, className, long && !open && "max-h-[calc(6lh+0.25rem)] [mask-image:linear-gradient(black_calc(100%-3lh),transparent)]")}>
         <span ref={ref} data-value className="block">{text}</span>
       </p>
       {long && (
@@ -281,11 +288,11 @@ function Fields({ input, labels, cut }: { input: [string, unknown][]; labels: Ma
     const mark = textMark(value);
     return (
       <div key={name} data-field={id ? "id" : "text"} className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", id && "flex flex-wrap gap-x-2 text-[11px] text-muted-foreground")}>
-        <p className="min-w-0 text-muted-foreground">
-          <span id={labelId} className={cn(!label && "font-mono")}>{label ?? visible(name)}</span>
+        <p className="min-w-0 overflow-clip text-muted-foreground">
+          <span id={labelId} className={cn(!label && "font-mono")}>{label ?? visibleName(name)}</span>
           {mark && <Badge variant="outline" className="ml-1.5 align-middle">{mark}</Badge>}
         </p>
-        {id ? <p className="min-w-0">{text}</p> : <LongValue text={text} className={typeof value === "string" ? "text-sm" : "font-mono"} labelId={labelId} cut={cut} />}
+        {id ? <p className={clip}>{text}</p> : <LongValue text={text} className={typeof value === "string" ? "text-sm" : "font-mono"} labelId={labelId} cut={cut} />}
       </div>
     );
   });
@@ -333,7 +340,7 @@ function Details({ approval, labels }: { approval: Approval; labels: Map<string,
             <Row label="Default values">
               {defaults.map((field) => (
                 <span key={field.name} className="flex flex-wrap gap-x-2 font-mono whitespace-pre-wrap">
-                  <span className="min-w-0 text-muted-foreground">{visible(field.name)}</span>
+                  <span className="min-w-0 text-muted-foreground">{visibleName(field.name)}</span>
                   <span className="min-w-0">{visible(field.default!)}</span>
                 </span>
               ))}
@@ -342,7 +349,7 @@ function Details({ approval, labels }: { approval: Approval; labels: Map<string,
           {empty.length > 0 && (
             <Row label="Not set">
               <span className="flex flex-wrap gap-1 font-mono whitespace-pre-wrap">
-                {empty.map((field) => <span key={field.name} className="min-w-0 rounded border px-1">{visible(field.name)}</span>)}
+                {empty.map((field) => <span key={field.name} className="min-w-0 rounded border px-1">{visibleName(field.name)}</span>)}
               </span>
             </Row>
           )}
@@ -352,10 +359,15 @@ function Details({ approval, labels }: { approval: Approval; labels: Map<string,
   );
 }
 
-/** Whose account changes. The connection's name and the part of the account only where they say more. */
-function accountLine({ identity, names }: Approval) {
-  const connection = identity === null || ![identity, names.service].includes(names.connection) ? names.connection : null;
-  return [identity, connection, names.resource === wholeAccount.name ? null : names.resource].filter((name) => name !== null).map(visibleName).join(" · ");
+/** Whose account changes, and in which project when that isn't clear. The connection's name and the part of the account only where they say more. */
+function accountLine({ identity, signIn, showProject, names }: Approval) {
+  const connection = visibleName(names.connection);
+  return [
+    ...(identity === null ? [`Connection: ${connection}`, signIn ? "account unknown" : "no account needed"] : [visibleName(identity)]),
+    identity !== null && ![identity, names.service].includes(names.connection) && connection,
+    names.resource !== wholeAccount.name && visibleName(names.resource),
+    showProject && `Project: ${visibleName(names.project)}`,
+  ].filter(Boolean).join(" · ");
 }
 
 export function ApprovalCard({ approval, disabled = false, className, decided }: { approval: Approval; disabled?: boolean; className?: string; decided?: () => void }) {
@@ -391,8 +403,10 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
     <div className={cn("flex min-w-0 flex-col overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs", className)}>
       <div className="mb-2 shrink-0">
         <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          {provider ? <ServiceIcon provider={provider} name={names.service} /> : <ShieldQuestion className="size-4 shrink-0" />}
-          <span className="min-w-0 [overflow-wrap:anywhere]">{changeTitle(approval)}?</span>
+          <div className="flex min-w-0 gap-2">
+            <span className="flex h-5 shrink-0 items-center">{provider ? <ServiceIcon provider={provider} name={names.service} /> : <ShieldQuestion className="size-4" />}</span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{changeTitle(approval)}?</span>
+          </div>
           {tool.destructive && <Badge variant="destructive">Can delete or overwrite</Badge>}
         </div>
         <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">{accountLine(approval)}</p>

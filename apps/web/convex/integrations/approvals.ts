@@ -291,7 +291,9 @@ export const pending = query({
     // One thread can ask for changes in several projects.
     const open = new Set<Id<"projects">>();
     for (const id of new Set(rows.map((row) => row.projectId))) if (await hasProjectAccess(ctx, user._id, id, ProjectPermission.CLI_THREAD)) open.add(id);
-    return Promise.all(rows.filter((row) => open.has(row.projectId)).map(async (row) => toApprovalCard(row, await getHistory(ctx, row))));
+    const shown = rows.filter((row) => open.has(row.projectId));
+    const thread = shown.length > 0 ? await getThreadById(ctx, args.threadId) : null;
+    return Promise.all(shown.map(async (row) => toApprovalCard(row, await getHistory(ctx, row), row.projectId !== thread?.projectId)));
   },
 });
 
@@ -315,7 +317,7 @@ export const get = query({
     const asking = await getOpenThread(ctx, row);
     const from = asking && (await toAddress(ctx, asking.projectId));
     const history = await getHistory(ctx, row);
-    return { ...toApprovalCard(row, history), outdated: row.status === "approved" && row.acknowledged !== history.revision, thread: asking && from && { ...from, threadId: asking._id } };
+    return { ...toApprovalCard(row, history, true), outdated: row.status === "approved" && row.acknowledged !== history.revision, thread: asking && from && { ...from, threadId: asking._id } };
   },
 });
 

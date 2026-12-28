@@ -131,7 +131,7 @@ function Loading() {
         <Skeleton className="size-3.5" />
         <Skeleton className="h-5 w-48" />
       </div>
-      <Skeleton className="mt-0.5 h-4 w-20" />
+      <Skeleton className="mt-0.5 h-4 w-64" />
       <div className="mt-2 space-y-2">
         {["w-1/2", "w-3/4"].map((width) => (
           <div key={width}>

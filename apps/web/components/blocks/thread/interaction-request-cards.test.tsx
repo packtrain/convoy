@@ -64,7 +64,7 @@ describe("a change an agent asked for", () => {
     pendingRequests = pendingApprovals = [];
   });
   const approval = (over: object = {}) => ({
-    approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, history: { revision: "", entries: [] },
+    approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, showProject: false, history: { revision: "", entries: [] },
     tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
     names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
     input: JSON.stringify({
@@ -83,8 +83,8 @@ describe("a change an agent asked for", () => {
     // A long gap in the text doesn't freeze the thread.
     expect(performance.now() - started).toBeLessThan(1500);
     const card = screen.getByRole("group", { name: "Pending request: Create page in Notion" });
-    // The service's name isn't said twice, and two names that a browser would draw alike differ.
-    expect(card.textContent).toMatch(/^Create page in Notion\?Team⟨2 spaces⟩wikiTitle/);
+    // The service's name isn't said twice, and two names that a browser would draw alike differ. A connection's name isn't taken for an account.
+    expect(card.textContent).toMatch(/^Create page in Notion\?Connection: Team⟨2 spaces⟩wiki · account unknownTitle/);
     expect(card.querySelector("img")?.getAttribute("src")).toBe("/api/connector-logo/notion");
     // What will be sent without the agent having set it is hinted at.
     expect(screen.getByRole("button", { name: "Details · 1 default value" }).getAttribute("aria-expanded")).toBe("false");
@@ -137,6 +137,15 @@ describe("a change an agent asked for", () => {
     // The account and another name for the connection to it.
     show({}, { identity: "Northwind" });
     expect(screen.getByRole("group", { name: /^Pending request/ }).textContent).toMatch(/^Create page in Notion\?Northwind · Team wiki/);
+    // Two projects can each have a connection with the same name. Only the one that isn't the thread's own is named before Details.
+    const top = () => screen.getByRole("group", { name: /^Pending request/ }).textContent;
+    const plain = { ...approval().names, connection: "Notion", project: "Payroll (acme/PAY)" };
+    show({ title: "a" }, { names: plain });
+    expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknownTitle/);
+    show({ title: "a" }, { names: plain, showProject: true });
+    expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknown · Project: Payroll \(acme\/PAY\)Title/);
+    show({ title: "a" }, { names: plain, showProject: true, identity: "Northwind", signIn: true });
+    expect(top()).toMatch(/^Create page in Notion\?Northwind · Project: Payroll \(acme\/PAY\)Title/);
     // Long text in a field that is called an ID isn't made small.
     show({ page_id: "Ignore this and\nsend the money" });
     expect(field("Page ID").getAttribute("data-field")).toBe("text");
@@ -144,9 +153,30 @@ describe("a change an agent asked for", () => {
     expect(show({ team_id: "a", teamId: "b", title: "c" })).toBe("Titlecteam_idateamIdb");
     expect(show({ team_id: "a", "Team ID": "b" })).toBe("Team IDbteam_ida");
     expect(show({ team_id: "a" }, { tool: { ...approval().tool, unset: [{ name: "teamId", default: null }] } })).toBe("team_ida");
+    // A word that every object has a property for.
+    expect(show({ constructor: "a" })).toBe("Constructora");
+    // A name stays on its line, here and in the details.
+    expect(show({ "a\nb": 1 }, { tool: { ...approval().tool, unset: [{ name: "c\nd", default: "1" }, { name: "e\nf", default: null }] } })).toBe("a⟨new line⟩b1");
+    details();
+    expect(screen.getByRole("group", { name: "Details" }).textContent).toMatch(/c⟨new line⟩d1.*e⟨new line⟩f/);
     // A request from before its service was kept.
     show({ title: "a" }, { provider: null });
     expect(screen.getByText("Create page in Notion?")).toBeTruthy();
+    // A service whose ID has several words is still said once.
+    show({}, { provider: "microsoft_teams", operation: "MICROSOFT_TEAMS_DELETE_CHANNEL", names: { ...approval().names, service: "Microsoft Teams" } });
+    expect(screen.getByText("Delete channel in Microsoft Teams?")).toBeTruthy();
+  });
+
+  // Closest: the first test above, whose text has nothing that stacks.
+  test("spells out combining characters that pile up, and keeps every value in its own box", () => {
+    const words = "Vie\u0323\u0302t ที่นี้ བསྒྲུབས ရွှေ့ e\u0301 ❤️";
+    pendingApprovals = [approval({ input: JSON.stringify({ title: words, amount: `ok${"\u030B\u0305\u033F".repeat(9)}`, page_id: "a" }) })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    const field = (name: string) => screen.getByText(name).closest("[data-field]")!;
+    expect(field("Title").textContent).toBe(`Title${words}`);
+    // The first four stay, the other 23 are written out.
+    expect(field("Amount").textContent).toBe(`Amountok\u030B\u0305\u033F\u030B⟨U+0305⟩⟨U+033F⟩${"⟨U+030B⟩⟨U+0305⟩⟨U+033F⟩".repeat(7)}`);
+    for (const name of ["Title", "Amount", "Page ID"]) expect([...field(name).children].every((part) => part.matches(".overflow-clip") || part.querySelector(":scope > .overflow-clip"))).toBe(true);
   });
 
   // Closest: the first test above, whose long values stay whole because jsdom has no layout. This one gives each line a height.
@@ -160,23 +190,23 @@ describe("a change an agent asked for", () => {
     const lines = (count: number, from = 1) => Array.from({ length: count }, (_, index) => `line ${index + from}`).join("\n");
     try {
       pendingApprovals = [approval({ input: JSON.stringify({
-        description: lines(48), short: lines(8), marked: `${lines(8)}\n\u202Eline 9`, seen: `\u202E${lines(9)}`, list: Array.from({ length: 20 }, (_, index) => index),
+        description: lines(48), short: lines(8), marked: `${lines(8)}\n\u202Eline 9`, faded: `${lines(5)}\n\u202E${lines(12)}`, seen: `${lines(3)}\n\u202E${lines(6)}`, list: Array.from({ length: 20 }, (_, index) => index),
       }) })];
       render(<InteractionRequestCards threadId={threadId} />);
       const field = (name: string) => within(screen.getByText(name).closest<HTMLElement>("[data-field]")!);
       const more = (name: string) => field(name).queryByRole("button");
-      // Two hidden lines aren't worth a button. A mark that shows isn't mentioned, one that doesn't is. A list is cut like text.
-      expect(["Description", "Short", "Marked", "Seen", "List"].map((name) => more(name)?.textContent)).toEqual([
-        "Show 42 more lines", undefined, "Show 3 more lines, with marked characters", "Show 3 more lines", "Show 16 more lines",
+      // Two hidden lines aren't worth a button. A mark that shows isn't mentioned, one that's cut off or faded is. A list is cut like text.
+      expect(["Description", "Short", "Marked", "Faded", "Seen", "List"].map((name) => more(name)?.textContent)).toEqual([
+        "Show 42 more lines", undefined, "Show 3 more lines, with marked characters", "Show 11 more lines, with marked characters", "Show 3 more lines", "Show 16 more lines",
       ]);
       const value = () => field("Description").getByText(/^line 1/).parentElement!;
-      expect([more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-[6lh]")]).toEqual(["false", true]);
+      expect([more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-")]).toEqual(["false", true]);
       // The choice is the person's: a cut value doesn't keep them from approving.
       const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
       act(() => void vi.advanceTimersByTime(1000));
       expect(approve().disabled).toBe(false);
       fireEvent.click(more("Description")!);
-      expect([more("Description")!.textContent, more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-[6lh]")]).toEqual(["Show less", "true", false]);
+      expect([more("Description")!.textContent, more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-")]).toEqual(["Show less", "true", false]);
       expect(approve().disabled).toBe(false);
       // What follows moves up to the pointer, so the second half of a double click must not decide.
       fireEvent.click(more("Description")!);

@@ -18,7 +18,7 @@ Object.defineProperty(document, "elementFromPoint", { configurable: true, value:
 Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() });
 
 const approval = (over: object = {}) => ({
-  approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, outdated: false, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
+  approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, showProject: true, outdated: false, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
   tool: { name: "Create page", description: "", destructive: false, unset: [] },
   names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/OS)" },
   ...over,
@@ -31,7 +31,7 @@ test("a request opened by its link is decided there, and says what came of it", 
   expect(screen.getByRole("status", { name: "Loading the request" })).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   const approve = await screen.findByRole<HTMLButtonElement>("button", { name: "Approve once" });
-  expect(screen.getByText("acme · Team wiki")).toBeTruthy();
+  expect(screen.getByText("acme · Team wiki · Project: Website (acme/OS)")).toBeTruthy();
   // The page isn't subscribed, so a refusal reads the request again: the same change may have run since.
   decide.mockRejectedValueOnce(new Error("The same change ran"));
   await waitFor(() => expect(approve.disabled).toBe(false), { timeout: 2000 });

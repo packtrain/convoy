@@ -11,10 +11,9 @@ import { ServiceLogo, useLogoLook } from "./service-logo";
 
 /** A tool's ID in plain words, without the service it's for. */
 export function actionTitle(operation: string, provider: string) {
-  const words = operation.toLowerCase().split(/[._-]+/);
+  const [words, service] = [operation, provider].map((id) => id.toLowerCase().split(/[._-]+/));
   // Catalog names can repeat the service after the verb, e.g. LINEAR_LIST_LINEAR_ISSUES.
-  if (words[0] === provider) words.shift();
-  if (words[1] === provider) words.splice(1, 1);
+  for (const at of [0, 1]) if (service.every((word, index) => words[at + index] === word)) words.splice(at, service.length);
   const label = words.join(" ").trim();
   return label ? label.charAt(0).toUpperCase() + label.slice(1) : "Run connector";
 }

@@ -617,21 +617,27 @@ Always visible:
 
 - the service's icon and the change in the words of the [thread's rows](cli-thread-tool-parts.md#project-connector-calls), such as "Create issue in Linear?",
   with a badge for a destructive one. A request from before its service was kept has a plain icon and the tool's own name
-- one line with the account behind the connection. When Convoy doesn't know it, the line has the connection's name. It adds the connection
-  when its name is neither the account's nor the service's, and the resource when it isn't the whole account
+- one line with the account behind the connection, such as "Acme". It adds the connection when its name is neither the account's nor the
+  service's, and the resource when it isn't the whole account. For most services Convoy can't see whose account it is. The line then says
+  "Connection: Linear · account unknown", because the name alone would read like the account. A service without a sign-in has "no account needed"
+- the project at the end of that line, such as "Project: Payroll (acme/PAY)", when it isn't the thread's own. A thread can ask for the same
+  change in several projects, and nothing else would tell those cards apart. The server compares the two. The page of a request has no thread
+  around it, so it always names the project
 - every input, with a readable label such as "Team ID" for `team_id`. The main text comes first: a title, subject, message or description.
   Then come the other fields, and last the plain IDs, smaller and muted. An ID is a number or up to 100 characters without a space, in a field whose name ends in "id", or any UUID.
   Text uses the normal font, any other value a monospace one
 - a field's own name in monospace instead of the label when its label would be the same as another field's label or name, or when the name isn't made of plain words.
   Fields that the agent left out count too
-- a long value, text or list, cut to its first six lines as they are on screen. They fade out, and a button below says how much is hidden, such as "Show 42 more lines".
-  It says "with marked characters" when the hidden part has one of the marks below. The button turns into "Show less". When only one or two lines would be hidden, the whole value shows.
+- a long value, text or list, cut to its first six lines as they are on screen. The last ones fade out, and a button below says how much is hidden, such as "Show 42 more lines".
+  It says "with marked characters" when one of the marks below comes after the fourth line, where the text is hidden or too faint to read. The button turns into "Show less". When only one or two lines would be hidden, the whole value shows.
   **Approve once** stays on while a value is cut, and the line next to it says that the change runs with every value in full
 - marks for what a person can't see. Characters that are invisible, look like a space or change the
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
   line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
   takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one, and
   a line in the gap above the buttons says when there is more below. It never moves them. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
+- at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,
+  because a pile of them covers the lines around it. Each name and value is also clipped to its own box, so it can't paint over the next field or its button
 - a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
   through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
   list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
@@ -647,8 +653,7 @@ Always visible:
 Behind **Details**, which is part of what scrolls:
 
 - the tool's ID and description
-- the connection, the account, the resource, the gateway account and the project with its organization and alias. A thread can ask for a change in
-  another project. For most services Convoy can't see whose account it is, and says so here
+- the connection, the account, the resource, the gateway account and the project with its organization and alias
 - the name that is really sent for each label
 - inputs that the agent left out, under their own names: those with a default show its whole value, the others are
   named. Defaults inside an object aren't listed, because the object's own schema decides if they apply
