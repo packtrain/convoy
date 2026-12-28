@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm, writeFile, readFile, realpath, mkdir, cp, rename, symlink } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
-import { runGit } from "./exec.js";
+import { GitCommandError, runGit } from "./exec.js";
 import { buildDefaultWorktreePath, createWorktree, inspectWorktreeMoveTarget, listWorktrees, parseWorktreeList, removeWorktree, resolveExecutionWorkspace, restoreSavedChanges, saveWorktreeChanges, savedChangesRef, worktreeMatchesSave } from "./worktrees.js";
 import { dedupeBranchRefs } from "../../agent/app/worktree-op-processor.js";
 import { captureRunBaseline, captureRunChanges } from "./checkpoint.js";
@@ -215,6 +217,79 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
     expect(created.baseRef).toBe("origin/main");
   });
 
+  // Closest: "forgets nothing when the fetch fails for another reason" below, whose local remote can't fail these ways.
+  describe("why the base branch couldn't be fetched (OS-3401)", () => {
+    const NETWORK = "Git couldn't reach the remote\nCheck the network connection on this thread's machine, then Retry.\n";
+    const SIGN_IN = "Git has no access to the remote\nSign in to Git on this thread's machine with an account that can read this repository, then Retry.\n";
+    const CONNECTION = "Git has no access to the remote\nCheck this repository's GitHub connection in the project's Integrations settings, then Retry.\n";
+    const SSH_FATAL = "fatal: Could not read from remote repository.";
+    const failure = async (remote: string, team?: boolean) => {
+      await runGit(repo, ["config", "credential.helper", ""]);
+      await runGit(repo, ["remote", "add", "origin", remote]);
+      return createWorktree({ parentPath: repo, branch: "feat/new", baseRef: "main", startFromOrigin: true, team })
+        .then(() => "started", (error: Error) => error.message);
+    };
+    /** Git runs this instead of ssh: it prints what ssh or the host would, and fails. */
+    const sshPrints = (line: string) => runGit(repo, ["config", "core.sshCommand", `echo "${line}" >&2; exit 255;`]);
+
+    it.each([
+      ["ssh: Could not resolve hostname github.com: Name or service not known", NETWORK],
+      ["ssh: connect to host github.com port 22: Connection timed out", NETWORK],
+      ["Connection closed by 140.82.121.4 port 22", NETWORK],
+      ["git@github.com: Permission denied (publickey).", SIGN_IN],
+      ["ERROR: Repository not found.", SIGN_IN],
+    ])("over SSH, reads the line above git's shared fatal one: %s", async (line, copy) => {
+      await sshPrints(line);
+      expect(await failure("git@github.com:packtrain/convoy.git")).toBe(`${copy}${line}\n${SSH_FATAL}`);
+    });
+
+    it("over SSH, keeps git's line for a cause it doesn't know", async () => {
+      await sshPrints("Host key verification failed.");
+      expect(await failure("git@github.com:packtrain/convoy.git")).toBe(SSH_FATAL);
+    });
+
+    it.each([
+      [401, `${SIGN_IN}fatal: could not read Username for '<host>': terminal prompts disabled`],
+      [403, `${SIGN_IN}fatal: unable to access '<host>/convoy.git/': The requested URL returned error: 403`],
+      [404, `${SIGN_IN}fatal: repository '<host>/convoy.git/' not found`],
+      [503, "fatal: unable to access '<host>/convoy.git/': The requested URL returned error: 503"],
+    ])("over HTTP, a %i", async (status, expected) => {
+      const server = createServer((_, response) => response.writeHead(status, status === 401 ? { "WWW-Authenticate": "Basic" } : {}).end());
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      const host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      try {
+        expect(await failure(`${host}/convoy.git`)).toBe(expected.replace("<host>", host));
+      } finally {
+        server.close();
+      }
+    });
+
+    it("over HTTP, a remote nothing answers", async () => {
+      const message = await failure("http://127.0.0.1:1/convoy.git");
+      expect(message.startsWith(`${NETWORK}fatal: unable to access 'http://127.0.0.1:1/convoy.git/': `)).toBe(true);
+    });
+
+    it("points a team environment at its GitHub connection, and only for GitHub", async () => {
+      await sshPrints("ERROR: Repository not found.");
+      expect(await failure("git@github.com:packtrain/convoy.git", true)).toContain(CONNECTION);
+      await runGit(repo, ["remote", "remove", "origin"]);
+      expect(await failure("git@gitlab.com:packtrain/convoy.git", true)).toContain(SIGN_IN);
+    });
+
+    it("names the limit when the fetch runs past it", async () => {
+      const real = vi.mocked(runGit).getMockImplementation()!;
+      vi.mocked(runGit).mockImplementation((cwd, args, options) => args[0] === "fetch"
+        ? Promise.reject(new GitCommandError("git fetch timed out", args, null, "", true))
+        : real(cwd, args, options));
+      try {
+        expect(await failure("git@github.com:packtrain/convoy.git"))
+          .toBe("Fetching the base branch timed out\nGit ran past its 2-minute limit. Retry.\ngit fetch timed out");
+      } finally {
+        vi.mocked(runGit).mockImplementation(real);
+      }
+    });
+  });
+
   describe("a base branch that is only on origin, or gone from it (OS-3372)", () => {
     const commit = (message: string) => runGit(repo, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "--allow-empty", "-m", message]);
     const hash = async (ref: string) => (await runGit(repo, ["rev-parse", "--verify", "--quiet", ref], { allowNonZeroExit: true })).stdout.trim();
@@ -261,7 +336,8 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
 
     it("forgets nothing when the fetch fails for another reason", async () => {
       await runGit(repo, ["remote", "set-url", "origin", join(root, "nowhere.git")]);
-      await expect(start("feat/new", "feat/base", true)).rejects.toThrow();
+      // A cause Convoy doesn't know keeps git's own line (OS-3401).
+      await expect(start("feat/new", "feat/base", true)).rejects.toThrow(/^fatal: '.*nowhere\.git' does not appear to be a git repository$/);
       expect(await hash("refs/remotes/origin/feat/base")).not.toBe("");
     });
 

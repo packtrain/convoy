@@ -664,22 +664,22 @@ describe("message-handler", () => {
   describe("worktree setup scripts (OS-2572)", () => {
     const BRANCH = "feat/setup";
 
-    async function pendingWorktreeChat(worktreeSetup: unknown, messages: UnprocessedUserMessage[] = [makeUserMessage()]) {
+    async function pendingWorktreeChat(worktreeSetup: unknown, messages: UnprocessedUserMessage[] = [makeUserMessage()], worktree: Partial<NonNullable<PendingChat["worktree"]>> = {}) {
       const root = realpathSync.native(mkdtempSync(join(tmpdir(), "convoy-worktree-setup-")));
       attachmentCacheDirs.push(root);
       const parent = join(root, "repo");
       mkdirSync(parent);
       await runGit(parent, ["init", "-b", "main"]);
       await runGit(parent, ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-m", "initial"]);
-      return { root, parent, worktreePath: join(root, "repo-worktrees", "feat-setup"), run: (arm?: () => void, options?: Parameters<typeof createMessageHandler>[3]) => runChat(parent, worktreeSetup, messages, arm, options) };
+      return { root, parent, worktreePath: join(root, "repo-worktrees", "feat-setup"), run: (arm?: () => void, options?: Parameters<typeof createMessageHandler>[3]) => runChat(parent, worktreeSetup, messages, arm, options, worktree) };
     }
 
     let currentHandler: ReturnType<typeof createMessageHandler> | undefined;
 
-    async function runChat(parent: string, worktreeSetup: unknown, messages: UnprocessedUserMessage[], arm?: () => void, options?: Parameters<typeof createMessageHandler>[3]) {
+    async function runChat(parent: string, worktreeSetup: unknown, messages: UnprocessedUserMessage[], arm?: () => void, options?: Parameters<typeof createMessageHandler>[3], worktree: Partial<NonNullable<PendingChat["worktree"]>> = {}) {
       mockMutation.mockClear();
       const chat = makePendingChat({ workingDirectory: parent, worktree: {
-        parentPathId: "parent", parentPath: parent, branch: BRANCH, status: "pending",
+        parentPathId: "parent", parentPath: parent, branch: BRANCH, status: "pending", ...worktree,
       } });
       let workspace = { pathId: chat.pathId, path: parent, worktree: chat.worktree };
       setQueryResponses({ pendingRuns: [messages, []], continuationIds: [null] });
@@ -736,6 +736,15 @@ describe("message-handler", () => {
       rmSync(repo.worktreePath, { recursive: true });
       expect((await repo.run(undefined, { resendBranches })).failure).toBeUndefined();
       expect(resendBranches).toHaveBeenCalledTimes(1);
+    });
+
+    // Closest: the one above, whose worktree never fetches. Git's causes are covered in worktrees.test.ts.
+    it("tells a team run about its GitHub connection when the base can't be fetched, not to sign in (OS-3401)", async () => {
+      const repo = await pendingWorktreeChat(undefined, undefined, { baseRef: "main", startFromOrigin: true });
+      await runGit(repo.parent, ["remote", "add", "origin", "git@github.com:packtrain/convoy.git"]);
+      await runGit(repo.parent, ["config", "core.sshCommand", 'echo "ERROR: Repository not found." >&2; exit 255;']);
+      expect((await repo.run(undefined, { team: true })).failure).toContain("Check this repository's GitHub connection");
+      expect((await repo.run()).failure).toContain("Sign in to Git on this thread's machine");
     });
 
     it("fails an unapproved setup before creating the worktree, with a notice the web links", async () => {

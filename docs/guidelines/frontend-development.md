@@ -50,7 +50,7 @@ Then lay it out:
 - **Use short labels.** "Project folder (?)", not a sentence about home folders. The popover gets one sentence.
 - **Put problems first.** Sort failed, then pending, then ready, and skip rows with nothing to report. A header counts the problems, with failures in `text-destructive`.
 - **Make errors say what to fix.** Name the thing that clashes (profile key, folder) and the next step or command. "Overlaps an existing profile" without saying which one is a bug, not a short message.
-- **Put an error callout's action under its text.** The action aligns right as a visible `outline` button, not a faint ghost one beside the text.
+- **Put an error callout's action under its text.** The action is a visible `outline` button, not a faint ghost one beside the text. In a `DangerCallout` it aligns left with the text; elsewhere it aligns right.
 - **Offer an action everywhere its target shows.** If Settings can rename an environment, another list that offers actions on it renames it too, with the same dialog. A picker is not such a list: it links to Settings.
 
 Check the result in every state: empty, pending, failed and done.
@@ -263,6 +263,10 @@ icon, and the title/description hierarchy; the callsite passes copy, its action
 buttons, and any positioning via `className`. Give the primary action
 `DANGER_CALLOUT_ACTION_CLASS` — solid callout red with a white label and icon.
 Do not hand-roll another red panel.
+
+The text takes the full width and the actions sit below it at the left. Pass
+`inlineActions` only for a banner that floats over the page and has to stay
+short, like "Refresh required": its button moves to the right when there is room.
 
 Its palette lives in the `--danger-callout*` vars and is applied as inline
 styles, not through a `@theme` color namespace: a bespoke namespace failed to

@@ -107,6 +107,7 @@ and retry re-attempts creation.
   `origin/<baseRef>` as last fetched (CLI 0.278.1+, OS-3372). A local branch, tag
   or commit with that name wins.
   The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
+  [Why the fetch failed](#why-the-fetch-failed) lists what the thread then says.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
 - The path it returns is the folder's realpath, the spelling `git worktree
@@ -937,6 +938,33 @@ base ([failed message actions](cli-thread-failed-message-actions.md#failure-card
 create --base-ref`, `convoy workflows start --worktree-base` and the MCP
 `create_thread` tool name their base, and the run fails if it is gone.
 Recurring tasks store no base and use the default branch.
+
+### Why the fetch failed
+
+When Start from origin is on and the fetch fails for a cause the CLI knows, the
+run's error is a title, one line of advice, then git's own words (CLI 0.283.0+,
+OS-3401). The failure card splits it there, so an older web app shows it too.
+`explainFetchError` works the cause out from git's whole error output:
+
+| Cause | Title | Advice |
+|---|---|---|
+| Git ran past its 2 minutes | Fetching the base branch timed out | Retry |
+| No login, a refused one, HTTP 401 or 403, or "repository not found" | Git has no access to the remote | Sign in to Git on the thread's machine with an account that can read the repository, then Retry |
+| Unknown host, refused, dropped or timed out connection | Git couldn't reach the remote | Check the network connection on the thread's machine, then Retry |
+
+- GitHub answers "Repository not found" for a private repository the login
+  can't see, so it counts as missing access.
+- In a team environment, a `github.com` remote's advice is to check the
+  repository's connection in Integrations settings, because git there uses
+  [Convoy's GitHub App](cli-team-environments.md#git-in-a-space). Other hosts
+  keep the sign-in advice.
+- Over SSH, git ends every one of these with `fatal: Could not read from remote
+  repository.` The error then also carries the line above it that named the
+  cause, such as `git@github.com: Permission denied (publickey).`
+- Anything else keeps git's line alone: a deleted base branch (above), a
+  certificate or host key git doesn't trust, a 5xx answer.
+
+The thread never starts from the old local copy instead.
 
 ### Working Directory Selector
 
