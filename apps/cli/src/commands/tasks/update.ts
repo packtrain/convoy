@@ -42,6 +42,8 @@ interface UpdateTaskOptions extends OutputOptions {
   clearTags?: boolean;
   label?: string;
   clearLabel?: boolean;
+  cover?: string;
+  clearCover?: boolean;
   checklist?: string;
   /** False when `--no-checks` is passed. */
   checks?: boolean;
@@ -90,6 +92,8 @@ export const updateTaskCommand = addGlobalOptions(
       .option("--clear-tags", "Clear all tags")
       .option("--label <label>", "Set the task's label (ID or exact name)")
       .option("--clear-label", "Clear the task's label")
+      .option("--cover <attachmentId>", "Show this image attachment of the task as its board card cover")
+      .option("--clear-cover", "Remove the cover (the file stays attached)")
       .option("--checklist <checklist>", "Set the task's checklist (ID or exact name)")
       .option("--no-checks", "Give the task no checks")
   )
@@ -125,6 +129,11 @@ export const updateTaskCommand = addGlobalOptions(
       options.clearLabel === true,
       options.label !== undefined,
       "Cannot use --label and --clear-label together"
+    );
+    validateNoConflict(
+      options.clearCover === true,
+      options.cover !== undefined,
+      "Cannot use --cover and --clear-cover together"
     );
     validateNoConflict(
       options.checks === false,
@@ -180,6 +189,8 @@ export const updateTaskCommand = addGlobalOptions(
       ...(tags !== undefined && { tags }),
       ...(options.clearTags === true && { tags: [] }),
       ...(labelId !== undefined && { labelId }),
+      ...(options.cover !== undefined && { coverAttachmentId: parseId(options.cover, "cover") }),
+      ...(options.clearCover === true && { coverAttachmentId: null }),
     };
 
     if (Object.keys(updates).length === 0 && checklistId === undefined) {

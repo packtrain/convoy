@@ -1,7 +1,7 @@
 /** Per-file attachment cap, checked against the stored blob (OS-1676). Clients import it for their pre-upload check. */
 export const MAX_ATTACHMENT_SIZE_MB = 50;
 export const MAX_ATTACHMENT_SIZE = MAX_ATTACHMENT_SIZE_MB * 1024 * 1024;
-/** Image types a project file may have, with the extension a download gives each (docs/specs/project-files.md). */
+/** Image types a project file (docs/specs/project-files.md) or a task cover (docs/specs/task-covers.md) may have, with the extension a download gives each. */
 export const IMAGE_EXTENSIONS_BY_CONTENT_TYPE: ReadonlyMap<string, string> = new Map([
   ["image/png", "png"],
   ["image/jpeg", "jpg"],

@@ -564,6 +564,8 @@ export function TaskDetailSidebar({
         attachments={attachments}
         uploading={uploading}
         onDeleteAttachment={deleteAttachment}
+        coverAttachmentId={task.cover?.attachmentId}
+        onSetCover={(coverAttachmentId) => onUpdate(task._id, { coverAttachmentId })}
         onAttachFilesClick={() => fileInputRef.current?.click()}
         artifacts={artifacts}
         selectedArtifactId={selectedArtifactId ?? null}
@@ -696,6 +698,7 @@ export function TaskDetailSidebar({
               ? () => taskOperations.bulkArchive?.([task._id])
               : undefined
           }
+          onRemoveCover={task.cover && !isReadOnly ? () => onUpdate(task._id, { coverAttachmentId: null }) : undefined}
           onUpdateStatus={(status) => onUpdate(task._id, { status })}
           projectId={projectId ?? taskListMove.projectId}
           taskListResultsController={taskListMove.resultsController}

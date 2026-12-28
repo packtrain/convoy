@@ -418,6 +418,7 @@ export function KanbanBoard({
                 hiddenTaskTableColumns={hiddenTaskTableColumns}
                 label={cardLabel(card.task)}
                 showDescription={showDescription}
+                showCover
                 onTaskUpdate={onTaskUpdate}
                 onInviteClick={onInviteClick}
                 onAddAgentClick={onAddAgentClick}
@@ -546,6 +547,7 @@ export function KanbanBoard({
             hiddenTaskTableColumns={hiddenTaskTableColumns}
             label={cardLabel(activeItem.task)}
             showDescription={showDescription}
+            showCover
             onTaskUpdate={onTaskUpdate}
             onInviteClick={onInviteClick}
             onAddAgentClick={onAddAgentClick}

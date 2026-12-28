@@ -457,6 +457,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `create_task_comment` | Create a new comment on a task | Sometimes** |
 | `update_task` | Update task fields | Sometimes** |
 | `update_task_link` | Upsert or delete one external link (commit/branch/PR/URL) on a task | Sometimes** |
+| `attach_task_file` | Attach an uploaded file to a task, optionally as its cover | Sometimes** |
 | `replace_in_task_description` | Replace an exact string in a task description's Markdown, merged into the live document | Sometimes** |
 | `move_task` | Move tasks to a new parent or to top-level, next to a task, or into a section | Sometimes** |
 | `move_tasks_to_list` | Move one or more existing tasks into an active project List | Yes* |
@@ -1044,6 +1045,7 @@ Returns the task plus:
 - `externalLinks`: the task's external links (see `update_task_link`); defaults to `[]`
 - `artifacts`: artifact summaries (no content; include `contentType`)
 - `files`: attachment summaries with `url` download links
+- `cover: { attachmentId, url }` when the task has one ([task-covers.md](task-covers.md))
 - `comments`: latest 50 comments (newest first), each with attachment metadata and download URLs
 - `commentsHasMore`: boolean indicating whether older comments exist beyond the returned 50
 - `subtasks`: direct child tasks with basic fields (`_id`, `refId`, `name`, `status`, `priority`, `assignee`, `delegatedToAgent`, `dueDate`, `subtaskCount`). Use `get_task` on a subtask's `_id` to retrieve its full details and nested subtasks.
@@ -1068,7 +1070,7 @@ Returns the task plus:
 Detailed task responses keep user-relevant fields such as `description`, `createdAt`, `updatedAt`, and `tags`, and include both `assignee` (hydrated human owner) and `delegatedToAgent` (hydrated executing agent) projections, but omit backend and UI-only fields such as raw rank, client IDs, deletion internals, creator IDs, avatars, and task type icon/color metadata.
 Artifact and file summaries omit redundant `taskId`; artifact summaries also omit storage-oriented `fileName`. Comment summaries omit redundant `taskId`, author avatar URLs, and UI permissions such as `canEdit` / `canDelete`.
 
-Identifier rules for `get_task`, `get_tasks`, `create_task.parentId`, `create_task_comment.taskId`, `update_task.taskId`, `replace_in_task_description.taskId`, `update_task_link.taskId`, `move_task.taskId`, `move_task.parentId`, `delete_task.taskId`, `list_artifacts.taskId`, and `create_artifact.taskId`:
+Identifier rules for `get_task`, `get_tasks`, `create_task.parentId`, `create_task_comment.taskId`, `update_task.taskId`, `replace_in_task_description.taskId`, `update_task_link.taskId`, `attach_task_file.taskId`, `move_task.taskId`, `move_task.parentId`, `delete_task.taskId`, `list_artifacts.taskId`, and `create_artifact.taskId`:
 
 - Raw task document IDs are accepted directly.
 - Bare refs like `ABC-5` require project context from either:
@@ -1213,9 +1215,11 @@ Creates a task comment and returns the new comment ID.
 | `tags` | string[] | No | Replaces all tags |
 | `label` | string \| null | No | Label ID or exact label name; `null` clears |
 | `checklist` | string \| null | No | Checklist ID or exact name; `null` means no checks. Calls `tasks.core.setChecklist` (`task:update`) before the other fields |
+| `coverAttachmentId` | string \| null | No | Attachment ID of an image on this task (from `get_task`'s `files`) to use as its [cover](task-covers.md); `null` clears it and keeps the file |
 | `recurrence` | object \| null | No | A patch over the stored Recurrence, with `create_task`'s fields: left-out fields keep their value, `{ paused: true }` pauses, `{ paused: false }` resumes, `null` removes the repeat (`tasks.recurrences.core.remove`). Written after the other fields, so a `delegatedToAgentId` in the same call is the composer's agent |
 
-Only specified fields are updated. Each change is logged in the activity trail.
+Only specified fields are updated. Each change is logged in the activity trail,
+except the cover ([task-covers.md](task-covers.md#rules)).
 Assignment follows the split model documented under `create_task`: the legacy
 `assignee` object param is rejected, clearing delegation keeps the owner,
 changing the owner keeps the delegation, and delegating a task with no owner
@@ -1248,6 +1252,27 @@ returns it), with the artifact rules: zero matches, or several
 without `replaceAll`, return `{ ok: false, code, message }` as an MCP tool
 error (`isError: true`) and change nothing. Success returns `{ ok: true }` and
 logs `description_edited`. The CLI twin is `convoy tasks replace-description`.
+
+#### attach_task_file
+
+| Param | Type | Required | Description |
+|-------|------|----------|-------------|
+| `taskId` | string | Yes | Task ID or ref (e.g. `ABC-5`) |
+| `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
+| `fileName` | string | Yes | Name to show, without path separators |
+| `storageId` | string | No | From the upload's response. Left out, the call returns an upload URL |
+| `setAsCover` | boolean | No | Also make the image the task's [cover](task-covers.md) |
+
+Takes two calls:
+
+1. Without `storageId` it returns `{ uploadUrl, next }`. The caller POSTs the
+   bytes to `uploadUrl` with the file's `Content-Type` and gets `{ storageId }`.
+2. With `storageId` it claims the upload for the caller, attaches it and returns
+   `{ attachmentId }`. The size and type come from the stored file. An upload
+   someone else claimed is rejected ([Storage ownership](task-attachments.md#storage-ownership-os-1901)).
+
+A rejected cover attaches nothing, and the caller can retry with the same
+`storageId`. Thread attachments still have no MCP upload.
 
 #### update_task_link
 

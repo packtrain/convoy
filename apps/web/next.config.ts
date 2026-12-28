@@ -22,6 +22,12 @@ const nextConfig: NextConfig = {
     "*.app.convoy.localhost",
     ...(process.env.NEXT_PUBLIC_APP_URL ? [new URL(process.env.NEXT_PUBLIC_APP_URL).hostname] : []),
   ],
+  // Board card covers are resized from Convex storage (docs/specs/task-covers.md#thumbnails).
+  images: {
+    remotePatterns: process.env.NEXT_PUBLIC_CONVEX_URL
+      ? [new URL("/api/storage/**", process.env.NEXT_PUBLIC_CONVEX_URL)]
+      : [],
+  },
   // Inline html attachments load Inter from an opaque-origin frame, which needs CORS
   // (docs/specs/cli-message-attachments.md#inline-html-os-2220).
   async headers() {

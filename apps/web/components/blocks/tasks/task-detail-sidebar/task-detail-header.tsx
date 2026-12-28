@@ -54,6 +54,7 @@ interface TaskDetailHeaderProps {
   onNavigateToParent?: () => void;
   onDuplicate?: () => void;
   onArchive?: () => void;
+  onRemoveCover?: () => void;
   onUpdateStatus?: (status: Status) => void;
   projectId?: Id<"projects">;
   taskListResultsController?: TaskListResultsController;
@@ -80,6 +81,7 @@ export function TaskDetailHeader({
   onNavigateToParent,
   onDuplicate,
   onArchive,
+  onRemoveCover,
   projectId,
   taskListResultsController,
   selectedListRef = null,
@@ -138,6 +140,7 @@ export function TaskDetailHeader({
       onMarkComplete: onToggleComplete,
       onOpenInNewTab: handleOpenInNewTab,
       onCopyLink: handleCopyLink,
+      onRemoveCover,
       onArchive,
       onUnarchive,
       onDelete,
@@ -149,6 +152,7 @@ export function TaskDetailHeader({
       onToggleComplete,
       handleOpenInNewTab,
       handleCopyLink,
+      onRemoveCover,
       onArchive,
       onUnarchive,
       onDelete,

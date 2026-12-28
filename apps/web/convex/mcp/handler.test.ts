@@ -4060,7 +4060,7 @@ describe("handleMcpRequest URL-based default projectId", () => {
     expect(runMutation).not.toHaveBeenCalled();
   });
 
-  test("passes update_task split assignment params through", async () => {
+  test("passes update_task split assignment and cover params through", async () => {
     const { ctx, runQuery, runMutation } = createActionCtx(null);
     runQuery.mockResolvedValueOnce(DEFAULT_TASK);
 
@@ -4074,6 +4074,7 @@ describe("handleMcpRequest URL-based default projectId", () => {
           taskId: "task_123",
           assigneeId: null,
           delegatedToAgentId: "agent_789",
+          coverAttachmentId: null,
         },
       },
     });
@@ -4084,6 +4085,7 @@ describe("handleMcpRequest URL-based default projectId", () => {
       expect.objectContaining({
         assigneeId: null,
         delegatedToAgentId: "agent_789",
+        coverAttachmentId: null,
       })
     );
   });
@@ -5212,6 +5214,37 @@ describe("handleMcpRequest artifact tools", () => {
       apiKey: "sk_user_test",
     });
     expect(response?.result).toMatchObject({ isError: true });
+  });
+
+  // No other tool uploads; the save itself is tested in tasks/attachments.test.ts.
+  test("attach_task_file returns an upload URL, then attaches the upload, as the cover when asked (OS-3380)", async () => {
+    const { ctx, runMutation } = createActionCtx("https://upload.example/1");
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, "sk_user_test", {
+        jsonrpc: "2.0",
+        id: 23.56,
+        method: "tools/call",
+        params: { name: "attach_task_file", arguments: { taskId: "jd7000000000000000000000000000000", fileName: "frame.png", ...args } },
+      });
+
+    const first = await call({});
+    expect(runMutation).toHaveBeenCalledTimes(1);
+    expect(runMutation).toHaveBeenCalledWith(api.tasks.attachments.generateTaskAttachmentUploadUrl, { apiKey: "sk_user_test" });
+    expect(JSON.stringify(first?.result)).toContain("https://upload.example/1");
+
+    runMutation.mockClear();
+    await call({ storageId: "storage_1", setAsCover: true });
+    expect(runMutation).toHaveBeenNthCalledWith(1, api.tasks.attachments.registerPendingUploadedAttachment, {
+      storageId: "storage_1",
+      apiKey: "sk_user_test",
+    });
+    expect(runMutation).toHaveBeenNthCalledWith(2, api.tasks.attachments.saveTaskAttachment, {
+      taskId: "jd7000000000000000000000000000000",
+      storageId: "storage_1",
+      fileName: "frame.png",
+      setAsCover: true,
+      apiKey: "sk_user_test",
+    });
   });
 
   test("replace_in_task_artifact returns MCP tool error for expected content failures", async () => {

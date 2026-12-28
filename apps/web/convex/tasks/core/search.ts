@@ -74,7 +74,12 @@ async function toTaskSelectorResultsPage(
   tasks: Doc<"tasks">[],
   project: Doc<"projects">
 ) {
-  const enrichedTasks = await enrichTasksWithUserDetails(ctx, tasks, project);
+  const enrichedTasks = await enrichTasksWithUserDetails(
+    ctx,
+    // The selector shows no covers, so don't look up their URLs.
+    tasks.map((task) => ({ ...task, cover: undefined })),
+    project
+  );
 
   return enrichedTasks.map((task) => ({
     _id: task._id,

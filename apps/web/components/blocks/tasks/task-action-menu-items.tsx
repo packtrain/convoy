@@ -13,6 +13,7 @@ import {
   CirclePlus,
   Archive,
   ArchiveRestore,
+  ImageMinus,
 } from "lucide-react";
 import { Status, type Task } from "@/lib/tasks/types";
 import { useShowUnfinishedItems } from "@/lib/dev-mode/use-dev-mode";
@@ -52,6 +53,8 @@ export interface TaskActionCallbacks {
   onOpenDetails?: () => void;
   onOpenInNewTab?: () => void;
   onCopyLink?: () => void;
+  /** Set only while the task has a cover (docs/specs/task-covers.md). */
+  onRemoveCover?: () => void;
   onArchive?: () => void;
   onUnarchive?: () => void;
   onDelete?: () => void;
@@ -131,6 +134,13 @@ export function TaskActionMenuItems({
         </Item>
       ) : (
         moveToListItem
+      )}
+
+      {callbacks.onRemoveCover && (
+        <Item onClick={callbacks.onRemoveCover}>
+          <ImageMinus className="mr-2 h-4 w-4" />
+          Remove cover
+        </Item>
       )}
 
       {(callbacks.onDuplicate || showUnfinishedItems) && <Separator />}
