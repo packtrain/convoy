@@ -611,19 +611,27 @@ message there because the thread or its CLI profile is gone (`getReachableThread
 When a request or an approval runs out while it is on screen, the buttons stop. The page doesn't say that nothing ran
 until it has read the request again.
 
-The card shows:
+The card shows what a person decides by, and keeps the technical part closed behind **Details**. The page of a request uses the same card.
 
-- the tool's name, ID and description, and the badge for a destructive one
-- the project with its organization and alias, the connection, the account behind it if Convoy knows it, the resource and
-  the route. A thread can ask for a change in another project. For most services Convoy can't see whose account it is, and says so
-- every input, never cut. Characters that are invisible, look like a space or change the
+Always visible:
+
+- the service's icon and the change in the words of the [thread's rows](cli-thread-tool-parts.md#project-connector-calls), such as "Create issue in Linear?",
+  with a badge for a destructive one. A request from before its service was kept has a plain icon and the tool's own name
+- one line with the account behind the connection. When Convoy doesn't know it, the line has the connection's name. It adds the connection
+  when its name is neither the account's nor the service's, and the resource when it isn't the whole account
+- every input, with a readable label such as "Team ID" for `team_id`. The main text comes first: a title, subject, message or description.
+  Then come the other fields, and last the plain IDs, smaller and muted. An ID is a number or up to 100 characters without a space, in a field whose name ends in "id", or any UUID.
+  Text uses the normal font, any other value a monospace one
+- a field's own name in monospace instead of the label when its label would be the same as another field's label or name, or when the name isn't made of plain words.
+  Fields that the agent left out count too
+- a long value, text or list, cut to its first six lines as they are on screen. They fade out, and a button below says how much is hidden, such as "Show 42 more lines".
+  It says "with marked characters" when the hidden part has one of the marks below. The button turns into "Show less". When only one or two lines would be hidden, the whole value shows.
+  **Approve once** stays on while a value is cut, and the line next to it says that the change runs with every value in full
+- marks for what a person can't see. Characters that are invisible, look like a space or change the
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
   line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
-  takes at most 45% of the window's height. Everything between the title and the buttons scrolls as one, and
-  a line says when there is more below. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
-- inputs that the agent left out: those with a default show its whole value, the others are
-  named. Defaults inside an object aren't listed, because the object's own schema decides
-  if they apply
+  takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one, and
+  a line in the gap above the buttons says when there is more below. It never moves them. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
   through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
   list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
@@ -635,6 +643,21 @@ The card shows:
   to the top, because one that tall would cover both buttons
 - when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
   A press on the old one ends with it, and the new one works after a second. **Decline** always works
+
+Behind **Details**, which is part of what scrolls:
+
+- the tool's ID and description
+- the connection, the account, the resource, the gateway account and the project with its organization and alias. A thread can ask for a change in
+  another project. For most services Convoy can't see whose account it is, and says so here
+- the name that is really sent for each label
+- inputs that the agent left out, under their own names: those with a default show its whole value, the others are
+  named. Defaults inside an object aren't listed, because the object's own schema decides if they apply
+
+"Show more" and **Details** move no button in a thread. "Show less" moves what follows up to the pointer, so **Approve once** and **Decline**
+are off for a second after it, and a double click doesn't decide. It also scrolls the value back into view.
+
+The closed line counts the defaults, such as "Details · 3 default values", so nothing is sent without a hint. What a default does, such as
+notifying people, shows only in Details. On the page of a request the buttons move down, away from the pointer, when either opens.
 
 A request whose input and tool, with its description and defaults, are over 50,000 bytes together is refused, because nobody would read
 it. That is about 50,000 letters in English and 16,000 characters in Chinese. A tool's description is cut at 1,000 characters with an ellipsis.
@@ -663,7 +686,7 @@ call will use. If it was replaced, nothing runs and the approval stays good. Con
 
 | Answer | Outcome | What the agent hears |
 |---|---|---|
-| Composio says it worked | `success` | The result |
+| Composio says it worked | `success` | The result, with the `operation` that ran, because the call named only the approval |
 | The tool reports an error | `provider` | What the service said, and that part of the change may have happened |
 | Composio refuses the call or the key | `provider`, `credential` | Why. The change didn't run |
 | Timeout, no answer, one Convoy can't read or one over 2 MB. Also an error with the service's own status 408 or 5xx | `uncertain` | It may have gone through. Check in the service first |

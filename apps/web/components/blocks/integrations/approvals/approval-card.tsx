@@ -1,17 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { useMutation } from "convex/react";
 import { format } from "date-fns";
-import { Check, ShieldQuestion, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, ShieldQuestion, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { ApprovalCard as Approval } from "@/convex/integrations/lib/validators";
+import { wholeAccount } from "@/convex/lib/contracts/integrations";
 import { findScroller } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { actionTitle, ServiceIcon } from "../connectors/use-connector-tool";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
 
@@ -31,6 +35,41 @@ function visible(text: string) {
 /** A name on one line. A browser draws several spaces as one, and two accounts can differ only in that. */
 export function visibleName(name: string) {
   return visible(name).replace(/ {2,}/g, spaces).replaceAll("\n", "⟨new line⟩");
+}
+
+/** What a request does, in the words of the thread's own rows. One from before its service was kept has the catalog's name for it. */
+export function changeTitle({ provider, operation, tool, names }: Pick<Approval, "provider" | "operation" | "tool" | "names">) {
+  return `${visibleName(provider ? actionTitle(operation, provider) : tool.name)} in ${names.service}`;
+}
+
+const spelled: Record<string, string> = { id: "ID", ids: "IDs", url: "URL", urls: "URLs" };
+/** The words of a field's name, or none for one that isn't made of plain words. */
+const nameWords = (name: string) =>
+  /^[A-Za-z][A-Za-z0-9]*(?:[_-][A-Za-z0-9]+)*$/.test(name) ? name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().split(/[_-]/) : [];
+
+/** A readable label for each field. A field without one keeps its real name: two fields must never look the same. */
+function fieldLabels(names: string[]) {
+  const labels = names.map((name) => {
+    const label = nameWords(name).map((word) => spelled[word] ?? word).join(" ");
+    return label.charAt(0).toUpperCase() + label.slice(1);
+  });
+  const uses = new Map<string, number>();
+  for (const text of [...names, ...labels.filter((label, index) => label !== names[index])]) uses.set(text, (uses.get(text) ?? 0) + 1);
+  return new Map(names.flatMap((name, index) => (labels[index] && uses.get(labels[index]) === 1 ? [[name, labels[index]] as const] : [])));
+}
+
+const mainText = ["title", "subject", "name", "summary", "message", "text", "body", "content", "description", "comment"];
+const uuid = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const idPlace = mainText.length + 1;
+/** Where a field goes: the main text first, in the order a person would write it, and plain IDs last. */
+function fieldPlace([name, value]: [string, unknown]) {
+  const words = nameWords(name);
+  const last = words.at(-1) ?? "";
+  // "Name" alone: a user name or a file name is a detail.
+  const main = typeof value === "string" && (last !== "name" || words.length === 1) ? mainText.indexOf(last) : -1;
+  if (main >= 0) return main;
+  const id = typeof value === "number" ? last === "id" : typeof value === "string" && /^\S{1,100}$/.test(value) && (last === "id" || uuid.test(value));
+  return id ? idPlace : mainText.length;
 }
 
 /** Tells text from the number, list or yes/no it reads like. */
@@ -53,6 +92,8 @@ function useMoreBelow() {
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure(box));
     observer.observe(box);
+    // What's in it grows when the details open.
+    observer.observe(box.firstElementChild!);
     return () => observer.disconnect();
   }, []);
   return { more, ref, measure };
@@ -172,14 +213,82 @@ function History({ entries, service, checked, disabled, check }: { entries: Entr
   );
 }
 
-/** A field's name, and what Convoy says about it in a box of its own: a name can contain any text. */
-function FieldName({ name, note }: { name: string; note?: string | null }) {
+/** How many lines of a long value show at first. The `6lh` below is the same number. */
+const LINES = 6;
+
+/** A long value cut to its first lines, with a button for the rest. Fewer than three hidden lines aren't worth one. `cut` runs when it's cut again. */
+function LongValue({ text, className, labelId, cut }: { text: string; className: string; labelId: string; cut: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [size, setSize] = useState({ lines: 0, marked: false });
+  // The inner element keeps its whole height while the outer one is cut.
+  const ref = useCallback((inner: HTMLElement | null) => {
+    if (!inner) return;
+    const measure = () => {
+      const line = parseFloat(getComputedStyle(inner).lineHeight);
+      // Not on screen, as in a request further down the deck.
+      if (!inner.offsetHeight || !line) return;
+      const content = inner.textContent!;
+      const mark = content.lastIndexOf("⟨");
+      let marked = false;
+      if (mark >= 0) {
+        const range = document.createRange();
+        range.setStart(inner.firstChild!, mark);
+        range.setEnd(inner.firstChild!, content.indexOf("⟩", mark) + 1);
+        marked = range.getBoundingClientRect().bottom - inner.getBoundingClientRect().top > (LINES + 0.5) * line;
+      }
+      setSize({ lines: Math.round(inner.offsetHeight / line), marked });
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, []);
+  const hiddenLines = size.lines - LINES;
+  const long = hiddenLines > 2;
+  function toggle() {
+    flushSync(() => setOpen(!open));
+    if (!open) return;
+    cut();
+    // The rest is gone from above the pointer. Stay at the value.
+    box.current!.scrollIntoView({ block: "nearest" });
+  }
   return (
-    <p className="whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-      <span>{visible(name)}</span>
-      {note && <Badge variant="outline" className="ml-1.5 align-middle">{note}</Badge>}
-    </p>
+    <div ref={box}>
+      {/* Clipped, not hidden: selecting text could scroll a hidden one, and nothing would say that its start is out of view. */}
+      <p className={cn("min-w-0", className, long && !open && "max-h-[6lh] overflow-clip [mask-image:linear-gradient(black_calc(100%-3lh),transparent)]")}>
+        <span ref={ref} data-value className="block">{text}</span>
+      </p>
+      {long && (
+        <button type="button" aria-expanded={open} aria-describedby={labelId} onClick={toggle} className="flex items-center gap-1 rounded py-1 text-left text-xs text-muted-foreground hover:text-foreground">
+          <ChevronDown className={cn("size-3.5 shrink-0", open && "rotate-180")} />
+          {open ? "Show less" : `Show ${hiddenLines} more lines${size.marked ? ", with marked characters" : ""}`}
+        </button>
+      )}
+    </div>
   );
+}
+
+/** What the agent set, as a person would read it in the service. Convoy's own marks are in boxes of their own: a name can contain any text. */
+function Fields({ input, labels, cut }: { input: [string, unknown][]; labels: Map<string, string>; cut: () => void }) {
+  const base = useId();
+  return input.map(([name, value], index) => {
+    const labelId = `${base}${index}`;
+    const text = visible(typeof value === "string" ? value : JSON.stringify(value, null, 2));
+    const id = fieldPlace([name, value]) === idPlace;
+    const label = labels.get(name);
+    const mark = textMark(value);
+    return (
+      <div key={name} data-field={id ? "id" : "text"} className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", id && "flex flex-wrap gap-x-2 text-[11px] text-muted-foreground")}>
+        <p className="min-w-0 text-muted-foreground">
+          <span id={labelId} className={cn(!label && "font-mono")}>{label ?? visible(name)}</span>
+          {mark && <Badge variant="outline" className="ml-1.5 align-middle">{mark}</Badge>}
+        </p>
+        {id ? <p className="min-w-0">{text}</p> : <LongValue text={text} className={typeof value === "string" ? "text-sm" : "font-mono"} labelId={labelId} cut={cut} />}
+      </div>
+    );
+  });
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -191,8 +300,66 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+/** What a person rarely needs to decide. The closed line says how much will be sent that the agent didn't set. */
+function Details({ approval, labels }: { approval: Approval; labels: Map<string, string> }) {
+  const { names, identity, signIn, tool, operation } = approval;
+  const defaults = tool.unset.filter((field) => field.default !== null);
+  const empty = tool.unset.filter((field) => field.default === null);
+  return (
+    <Collapsible>
+      <CollapsibleTrigger className="group flex items-center gap-1 rounded py-1 text-muted-foreground hover:text-foreground">
+        <ChevronRight className="size-3.5 shrink-0 group-data-[state=open]:rotate-90" />
+        {`Details${defaults.length > 0 ? ` · ${defaults.length} default value${defaults.length > 1 ? "s" : ""}` : ""}`}
+      </CollapsibleTrigger>
+      <CollapsibleContent role="group" aria-label="Details">
+        <dl className="mt-1 space-y-1.5">
+          <Row label="Tool ID">
+            <span className="font-mono">{visible(operation)}</span>
+            {tool.description && <span className="block text-muted-foreground">{visible(tool.description)}</span>}
+          </Row>
+          <Row label="Connection">{visibleName(names.connection)}</Row>
+          <Row label="Account">
+            {identity !== null ? visibleName(identity) : signIn ? `Convoy can’t see whose ${names.service} account this is` : `None, ${names.service} needs no sign-in`}
+            {signIn && ` · ${visibleName(names.resource)}`}
+          </Row>
+          <Row label="Sent through">Composio · {visibleName(names.gateway)}</Row>
+          <Row label="Project">{visibleName(names.project)}</Row>
+          {labels.size > 0 && (
+            <Row label="Field names">
+              {[...labels].map(([name, label]) => <span key={name} className="block">{label} <span className="font-mono text-muted-foreground">{name}</span></span>)}
+            </Row>
+          )}
+          {defaults.length > 0 && (
+            <Row label="Default values">
+              {defaults.map((field) => (
+                <span key={field.name} className="flex flex-wrap gap-x-2 font-mono whitespace-pre-wrap">
+                  <span className="min-w-0 text-muted-foreground">{visible(field.name)}</span>
+                  <span className="min-w-0">{visible(field.default!)}</span>
+                </span>
+              ))}
+            </Row>
+          )}
+          {empty.length > 0 && (
+            <Row label="Not set">
+              <span className="flex flex-wrap gap-1 font-mono whitespace-pre-wrap">
+                {empty.map((field) => <span key={field.name} className="min-w-0 rounded border px-1">{visible(field.name)}</span>)}
+              </span>
+            </Row>
+          )}
+        </dl>
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+/** Whose account changes. The connection's name and the part of the account only where they say more. */
+function accountLine({ identity, names }: Approval) {
+  const connection = identity === null || ![identity, names.service].includes(names.connection) ? names.connection : null;
+  return [identity, connection, names.resource === wholeAccount.name ? null : names.resource].filter((name) => name !== null).map(visibleName).join(" · ");
+}
+
 export function ApprovalCard({ approval, disabled = false, className, decided }: { approval: Approval; disabled?: boolean; className?: string; decided?: () => void }) {
-  const { approvalId, names, identity, signIn, tool, operation, history } = approval;
+  const { approvalId, provider, names, tool, history } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const [busy, setBusy] = useState(false);
   // The tick is for one history. It's gone for good when that changes, also if the old one comes back.
@@ -203,11 +370,13 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
   const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
   const locked = !useSettled(disabled ? null : approvalId) || busy || over;
-  const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>);
-  const defaults = tool.unset.filter((field) => field.default !== null);
-  const empty = tool.unset.filter((field) => field.default === null);
+  // Cutting a value moves what follows up to the pointer. A double click there must not decide.
+  const [cuts, setCuts] = useState(0);
+  const still = useSettled(String(cuts));
+  const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>).sort((one, other) => fieldPlace(one) - fieldPlace(other));
+  const labels = fieldLabels([...input.map(([name]) => name), ...tool.unset.map(({ name }) => name)]);
   async function answer(approve: boolean) {
-    if (locked || (approve && !known)) return;
+    if (locked || !still || (approve && !known)) return;
     setBusy(true);
     try {
       await decide({ approvalId, approve, ...(approve ? { revision } : {}) });
@@ -220,61 +389,37 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
   }
   return (
     <div className={cn("flex min-w-0 flex-col overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs", className)}>
-      <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 text-sm font-medium">
-        <ShieldQuestion className="size-4 shrink-0" />
-        <span className="min-w-0 [overflow-wrap:anywhere]">Allow this change in {names.service}?</span>
-        {tool.destructive && <Badge variant="destructive">Can delete or overwrite</Badge>}
+      <div className="mb-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+          {provider ? <ServiceIcon provider={provider} name={names.service} /> : <ShieldQuestion className="size-4 shrink-0" />}
+          <span className="min-w-0 [overflow-wrap:anywhere]">{changeTitle(approval)}?</span>
+          {tool.destructive && <Badge variant="destructive">Can delete or overwrite</Badge>}
+        </div>
+        <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">{accountLine(approval)}</p>
       </div>
       {history.entries.length > 0 && (
         <History key={revision} entries={history.entries} service={names.service} checked={known} disabled={locked} check={(on) => setTick({ revision, on })} />
       )}
       {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too. */}
       <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-32 overflow-y-auto" tabIndex={0}>
-        <dl className="space-y-1">
-          <Row label="Action">
-            <span className="font-medium">{visible(tool.name)}</span> <span className="font-mono text-[11px] text-muted-foreground">{operation}</span>
-            {tool.description && <span className="block text-muted-foreground">{visible(tool.description)}</span>}
-          </Row>
-          <Row label="Connection">{visibleName(names.connection)}</Row>
-          <Row label="Account">
-            {identity !== null ? visibleName(identity) : signIn ? `Convoy can’t see whose ${names.service} account this is` : `None, ${names.service} needs no sign-in`}
-            {signIn && <span className="text-muted-foreground"> · {visibleName(names.resource)}</span>}
-          </Row>
-          <Row label="Sent through">Composio · {visibleName(names.gateway)}</Row>
-          <Row label="Project">{visibleName(names.project)}</Row>
-        </dl>
-        <div role="group" aria-label="What is sent" className="mt-2 divide-y rounded-md border bg-muted/30">
-          {input.length === 0 && <p className="p-2 text-muted-foreground">{defaults.length === 0 ? "Nothing besides the action itself." : "The agent set nothing. The service uses these:"}</p>}
-          {input.map(([name, value]) => (
-            <div key={name} className="p-2">
-              <FieldName name={name} note={textMark(value)} />
-              <pre className="font-mono whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">
-                {visible(typeof value === "string" ? value : JSON.stringify(value, null, 2))}
-              </pre>
-            </div>
-          ))}
-          {defaults.map((field) => (
-            <div key={field.name} className="p-2">
-              <FieldName name={field.name} note="Default, not set by the agent" />
-              <pre className="font-mono whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{visible(field.default!)}</pre>
-            </div>
-          ))}
-          {empty.length > 0 && (
-            <p className="flex flex-wrap items-center gap-1 p-2 whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">
-              Not set: {empty.map((field) => <span key={field.name} className="min-w-0 rounded border px-1">{visible(field.name)}</span>)}
-            </p>
-          )}
+        <div className="space-y-2">
+          <div role="group" aria-label="What is sent" className="space-y-2">
+            {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
+            <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
+          </div>
+          <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
         </div>
       </div>
-      {more && <p className="mt-1 shrink-0 text-muted-foreground">There is more below. Scroll to read all of it.</p>}
-      <div className="mt-3 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={locked || !known} onClick={() => void answer(true)}>
+      <div className="relative mt-5 flex shrink-0 flex-wrap items-center gap-2">
+        {/* In the gap, so it never moves a button to where the other one was. */}
+        {more && <p className="absolute bottom-full left-0 max-w-full truncate pb-0.5 text-muted-foreground">There is more below.</p>}
+        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={locked || !still || !known} onClick={() => void answer(true)}>
           <Check /> Approve once
         </Button>
-        <Button size="sm" variant="outline" disabled={locked} onClick={() => void answer(false)}>
+        <Button size="sm" variant="outline" disabled={locked || !still} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>
-        <span className="text-muted-foreground">{over ? "The time to decide is over." : !known ? "Tick the box at the top first." : "Runs once, within an hour, exactly as shown."}</span>
+        <span className="text-muted-foreground">{over ? "The time to decide is over." : !known ? "Tick the box at the top first." : "Runs once, within an hour, with every value in full."}</span>
       </div>
     </div>
   );

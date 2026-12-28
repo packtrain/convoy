@@ -1270,7 +1270,7 @@ test("a change waits for its person, then runs once with exactly what they saw",
   expect(approval).toMatchObject({ status: "pending", url: `https://app.test/o/${org.slug}/${project.alias}/approvals/${approvalId}`, next: expect.stringContaining("End your turn") });
   expect(await cards()).toEqual([
     {
-      approvalId, operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, history: { revision: "", entries: [] }, input: page.input, identity: null, signIn: true, told: false, expiresAt: expect.any(Number),
+      approvalId, provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, history: { revision: "", entries: [] }, input: page.input, identity: null, signIn: true, told: false, expiresAt: expect.any(Number),
       tool: { name: "create page", description: "Fixture tool NOTION_CREATE_PAGE.", destructive: false, unset: [{ name: "notify", default: "true" }] },
       names: { connection: expect.stringContaining("notion"), service: "Notion", gateway: "Production", resource: "Whole account", project: `${project.name} (${org.slug}/${project.alias})` },
     },
@@ -1311,7 +1311,8 @@ test("a change waits for its person, then runs once with exactly what they saw",
   await expect(other.action(approvals.run, { projectId, approvalId })).rejects.toThrow(errors.approvalMissing);
   // Two attempts at once: one goes through.
   const attempts = await Promise.all([run(approvalId), run(approvalId)]);
-  expect(attempts.filter((answer) => "result" in answer)).toHaveLength(1);
+  // The run says what it ran: the call had only the approval's ID.
+  expect(attempts.filter((answer) => "result" in answer)).toMatchObject([{ connectionId: notion.connectionId, operation: "NOTION_CREATE_PAGE" }]);
   expect(attempts.filter((answer) => "error" in answer)).toHaveLength(1);
   expect(await run(approvalId)).toEqual({ error: errors.approvalUsed });
   expect(calls()).toEqual([JSON.parse(page.input)]);

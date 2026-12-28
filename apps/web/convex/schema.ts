@@ -218,6 +218,8 @@ export default defineSchema({
     // The thread whose agent asked. Absent for a call from outside one.
     threadId: v.optional(v.id("cliThreads")),
     resourceId: v.string(), operation: v.string(), version: v.string(), route: connectionRoute,
+    // The connection's service, for its logo. Requests from before this field don't have it.
+    provider: v.optional(v.string()),
     // The exact input as JSON, and a hash of it with everything it is bound to on the connection.
     input: v.string(), digest: v.string(),
     identity: v.optional(namedResource),

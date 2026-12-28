@@ -38,7 +38,7 @@ import { sha256 } from "./lib/credentials";
 import { getGatewayAccount, rejectGatewayKey } from "./lib/gatewayAccountsRepo";
 import { authorizeChange } from "./lib/permissions";
 import { needsApproval, requireConnected, resolveConnection } from "./lib/resolution";
-import { approvalAsked as asked, approvalCard, approvalPage, approvalState, gatewayKey, toApprovalCard, toolResult, type ApprovalState, type GatewayKey } from "./lib/validators";
+import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, toApprovalCard, type ApprovalState, type GatewayKey } from "./lib/validators";
 
 // A change an agent asks for, one person's decision on it, and its single run (docs/specs/connectors.md#approvals).
 
@@ -232,6 +232,7 @@ export const create = internalMutation({
       ...bound,
       userId,
       threadId,
+      provider: row.provider,
       names,
       status: "pending",
       expiresAt: now + requestLifetimeMs,
@@ -384,8 +385,8 @@ function refusal(cause: unknown): string {
 /** Runs an approved change once, with the input that was shown. It is never sent again, also when nobody knows if it went through. */
 export const run = action({
   args: { ...caller, approvalId },
-  returns: v.union(failure, asked, toolResult),
-  handler: async (ctx, args): Promise<Infer<typeof failure> | Infer<typeof asked> | Infer<typeof toolResult>> => {
+  returns: v.union(failure, asked, changeResult),
+  handler: async (ctx, args): Promise<Infer<typeof failure> | Infer<typeof asked> | Infer<typeof changeResult>> => {
     const opened = await ctx.runMutation(internal.integrations.approvals.open, args);
     if (!("claim" in opened)) return opened;
     const { connectionId, resourceId, operation, version, destructive, key } = opened;
@@ -409,7 +410,7 @@ export const run = action({
     const allowed = await ctx.runMutation(internal.integrations.connectors.finish, {
       projectId: args.projectId, apiKey: args.apiKey, connectionId, resourceId, operation, auditId, approvalId, outcome: answer.outcome, keyVersion: key.keyVersion,
     });
-    if ("found" in answer) return allowed ? { connectionId, resourceId, ...answer.found } : { error: errors.changeWithheld };
+    if ("found" in answer) return allowed ? { connectionId, resourceId, operation, ...answer.found } : { error: errors.changeWithheld };
     // Without access, not what the service said. Everything else here is Convoy's own text.
     return { error: allowed || answer.outcome !== "provider" ? answer.error : errors.changeFailedWithheld };
   },

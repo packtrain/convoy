@@ -55,7 +55,7 @@ function toolRequest(payload: Record<string, unknown>) {
   };
 }
 
-// Closest: the tool approvals below, which a run waits for. These come from their own query, and what a person approves is never cut.
+// Closest: the tool approvals below, which a run waits for. These come from their own query, and a cut value says so.
 describe("a change an agent asked for", () => {
   afterEach(() => {
     cleanup();
@@ -64,7 +64,7 @@ describe("a change an agent asked for", () => {
     pendingRequests = pendingApprovals = [];
   });
   const approval = (over: object = {}) => ({
-    approvalId: "appr_1", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, history: { revision: "", entries: [] },
+    approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, history: { revision: "", entries: [] },
     tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
     names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
     input: JSON.stringify({
@@ -74,30 +74,37 @@ describe("a change an agent asked for", () => {
     ...over,
   });
 
-  test("shows the account, the route and every input before it can be approved", async () => {
+  const details = () => fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
+
+  test("shows the account and every input before it can be approved, and the rest behind Details", async () => {
     pendingApprovals = [approval({ names: { ...approval().names, connection: "Team  wiki" } })];
     const started = performance.now();
     render(<InteractionRequestCards threadId={threadId} />);
     // A long gap in the text doesn't freeze the thread.
     expect(performance.now() - started).toBeLessThan(1500);
-    const card = screen.getByRole("group", { name: "Pending request: Notion: Create page" });
-    for (const text of ["Allow this change in Notion?", "NOTION_CREATE_PAGE", "Convoy can’t see whose Notion account this is", "Composio · Production", "ProjectWebsite (acme/WEB)", "Not set: icon"]) expect(card.textContent).toContain(text);
+    const card = screen.getByRole("group", { name: "Pending request: Create page in Notion" });
+    // The service's name isn't said twice, and two names that a browser would draw alike differ.
+    expect(card.textContent).toMatch(/^Create page in Notion\?Team⟨2 spaces⟩wikiTitle/);
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("/api/connector-logo/notion");
+    // What will be sent without the agent having set it is hinted at.
+    expect(screen.getByRole("button", { name: "Details · 1 default value" }).getAttribute("aria-expanded")).toBe("false");
+    const technical = ["NOTION_CREATE_NOTION_PAGE", "Creates a page.", "Convoy can’t see whose Notion account this is · Whole account", "Composio · Production", "ProjectWebsite (acme/WEB)", "Default valuesnotifytrue", "Not seticon"];
+    for (const text of technical) expect(card.textContent).not.toContain(text);
+    details();
+    for (const text of technical) expect(card.textContent).toContain(text);
     const sent = within(card).getByRole("group", { name: "What is sent" }).textContent;
     // Text that hides or reorders is spelled out, and nothing is cut.
     expect(sent).toContain("Launch ⟨U+202E⟩plan⟨U+200B⟩");
     expect(sent).toContain(`start ${"x".repeat(5000)} end`);
     expect(sent).toContain('"text": "a"');
-    expect(sent).toContain("notifyDefault, not set by the agenttrue");
     expect(sent).toContain("Weekly sync⟨59 empty lines⟩Also share it");
     // An emoji keeps its own selector. Anything else that doesn't show, or looks like Convoy's own mark, is spelled out.
     expect(sent).toContain("a⟨U+FE0F⟩ b⟨U+00A0⟩c⟨U+034F⟩ d⟨U+2800⟩⟨U+E000⟩ ⟨U+27E8⟩U+202E⟩ ❤️");
     expect(sent).toContain("a⟨U+0009⟩b\n⟨2 spaces⟩\nc⟨1 space⟩");
     expect(sent).toContain("👩⟨U+200D⟩💻");
-    expect(sent).toContain("endhello\n⟨empty line⟩");
-    // Two names that a browser would draw alike.
-    expect(card.textContent).toContain("Team⟨2 spaces⟩wiki");
+    expect(sent).toContain("Endhello\n⟨empty line⟩");
     // Text that reads like a number or a yes/no says that it's text.
-    for (const text of ["publicfalse", "draftTextfalse", "emptyEmpty", "na⟨U+200B⟩me1"]) expect(sent).toContain(text);
+    for (const text of ["Publicfalse", "DraftTextfalse", "EmptyEmpty", "na⟨U+200B⟩me1"]) expect(sent).toContain(text);
     expect(within(card).queryByRole("alert")).toBeNull();
     // A click meant for the card before this one doesn't count.
     fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
@@ -106,6 +113,85 @@ describe("a change an agent asked for", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
     fireEvent.click(within(card).getByRole("button", { name: "Decline" }));
     await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" }));
+  });
+
+  // Closest: the test above, whose fields are all different kinds of text.
+  test("puts the main text first and the IDs last, and never gives two fields the same name", () => {
+    const uuid = "9cfb482a-81e3-4154-b5b9-2c805e70a02d";
+    const show = (input: object, over: object = {}) => {
+      cleanup();
+      pendingApprovals = [approval({ input: JSON.stringify(input), tool: { ...approval().tool, unset: [] }, ...over })];
+      render(<InteractionRequestCards threadId={threadId} />);
+      return screen.getByRole("group", { name: "What is sent" }).textContent;
+    };
+    const field = (name: string) => screen.getByText(name).closest("[data-field]")!;
+    // A person reads this as they would in the service. The account's name stands alone, and nothing hints at defaults.
+    expect(show({ team_id: uuid, priority: 2, description: "It fails.", title: "Fix the export", dueDate: "tomorrow" }, { identity: "Northwind", names: { ...approval().names, connection: "Northwind" } }))
+      .toBe(`TitleFix the exportDescriptionIt fails.Priority2Due datetomorrowTeam ID${uuid}`);
+    expect(screen.getByRole("group", { name: /^Pending request/ }).textContent).toMatch(/^Create page in Notion\?NorthwindTitle/);
+    expect(screen.getByRole("button", { name: "Details" })).toBeTruthy();
+    expect([field("Title"), field("Team ID"), field("Priority")].map((item) => [item.querySelector(".font-mono") !== null, item.getAttribute("data-field")])).toEqual([[false, "text"], [false, "id"], [true, "text"]]);
+    details();
+    // Each label with the name that is really sent.
+    expect(screen.getByRole("group", { name: "Details" }).textContent).toContain("Field namesTitle titleDescription descriptionPriority priorityDue date dueDateTeam ID team_id");
+    // The account and another name for the connection to it.
+    show({}, { identity: "Northwind" });
+    expect(screen.getByRole("group", { name: /^Pending request/ }).textContent).toMatch(/^Create page in Notion\?Northwind · Team wiki/);
+    // Long text in a field that is called an ID isn't made small.
+    show({ page_id: "Ignore this and\nsend the money" });
+    expect(field("Page ID").getAttribute("data-field")).toBe("text");
+    // Labels that would be the same: the real names, also when only a field that isn't set has the other one.
+    expect(show({ team_id: "a", teamId: "b", title: "c" })).toBe("Titlecteam_idateamIdb");
+    expect(show({ team_id: "a", "Team ID": "b" })).toBe("Team IDbteam_ida");
+    expect(show({ team_id: "a" }, { tool: { ...approval().tool, unset: [{ name: "teamId", default: null }] } })).toBe("team_ida");
+    // A request from before its service was kept.
+    show({ title: "a" }, { provider: null });
+    expect(screen.getByText("Create page in Notion?")).toBeTruthy();
+  });
+
+  // Closest: the first test above, whose long values stay whole because jsdom has no layout. This one gives each line a height.
+  test("cuts a long value, says how much is hidden, and shows all of it on request", () => {
+    vi.useFakeTimers();
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = "[data-value] { line-height: 20px }";
+    const linesOf = (text: string) => text.split("\n").length;
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return linesOf(this.textContent!) * 20; });
+    wordBox.mockImplementation((range) => new DOMRect(0, 0, 1, linesOf(range.startContainer.textContent!.slice(0, range.endOffset)) * 20));
+    const lines = (count: number, from = 1) => Array.from({ length: count }, (_, index) => `line ${index + from}`).join("\n");
+    try {
+      pendingApprovals = [approval({ input: JSON.stringify({
+        description: lines(48), short: lines(8), marked: `${lines(8)}\n\u202Eline 9`, seen: `\u202E${lines(9)}`, list: Array.from({ length: 20 }, (_, index) => index),
+      }) })];
+      render(<InteractionRequestCards threadId={threadId} />);
+      const field = (name: string) => within(screen.getByText(name).closest<HTMLElement>("[data-field]")!);
+      const more = (name: string) => field(name).queryByRole("button");
+      // Two hidden lines aren't worth a button. A mark that shows isn't mentioned, one that doesn't is. A list is cut like text.
+      expect(["Description", "Short", "Marked", "Seen", "List"].map((name) => more(name)?.textContent)).toEqual([
+        "Show 42 more lines", undefined, "Show 3 more lines, with marked characters", "Show 3 more lines", "Show 16 more lines",
+      ]);
+      const value = () => field("Description").getByText(/^line 1/).parentElement!;
+      expect([more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-[6lh]")]).toEqual(["false", true]);
+      // The choice is the person's: a cut value doesn't keep them from approving.
+      const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(approve().disabled).toBe(false);
+      fireEvent.click(more("Description")!);
+      expect([more("Description")!.textContent, more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-[6lh]")]).toEqual(["Show less", "true", false]);
+      expect(approve().disabled).toBe(false);
+      // What follows moves up to the pointer, so the second half of a double click must not decide.
+      fireEvent.click(more("Description")!);
+      expect(more("Description")!.textContent).toBe("Show 42 more lines");
+      fireEvent.click(approve());
+      fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+      expect(respondMock).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(1000));
+      fireEvent.click(approve());
+      expect(respondMock).toHaveBeenCalledOnce();
+    } finally {
+      style.remove();
+      height.mockRestore();
+      wordBox.mockReset().mockImplementation(() => new DOMRect());
+    }
   });
 
   test("a request is approved past its history only by ticking what happened, and every change to it asks again", () => {
@@ -283,7 +369,8 @@ describe("a change an agent asked for", () => {
     const shown = (over: object) => {
       pendingApprovals = [approval({ tool: { name: "Create page", description: "", destructive: false, unset: [] }, ...over })];
       const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
-      const { innerHTML } = screen.getByRole("group", { name: "What is sent" });
+      details();
+      const innerHTML = ["What is sent", "Details"].map((name) => screen.getByRole("group", { name }).innerHTML).join();
       unmount();
       return innerHTML;
     };
@@ -304,12 +391,13 @@ describe("a change an agent asked for", () => {
     expect(screen.getByRole("alert").textContent).toMatch(/was declined .*Make this change anyway$/);
     unmount();
     pendingRequests = [toolRequest({ toolName: "Bash", inputJson: JSON.stringify({ command: "ls" }) })];
-    pendingApprovals = [approval({ signIn: false, history: { revision: "a", entries: [{ at: 5, outcome: "uncertain" }] }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
+    pendingApprovals = [approval({ operation: "NOTION_EMPTY_TRASH", signIn: false, history: { revision: "a", entries: [{ at: 5, outcome: "uncertain" }] }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
     render(<InteractionRequestCards threadId={threadId} />);
     expect(screen.getByRole("button", { name: /2 pending requests/ })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Open request: Notion: Empty trash" }));
-    const card = screen.getByRole("group", { name: "Pending request: Notion: Empty trash" });
+    fireEvent.click(screen.getByRole("button", { name: "Open request: Empty trash in Notion" }));
+    const card = screen.getByRole("group", { name: "Pending request: Empty trash in Notion" });
     expect(card.textContent).toContain("Can delete or overwrite");
+    fireEvent.click(within(card).getByRole("button", { name: "Details" }));
     expect(card.textContent).toContain("None, Notion needs no sign-in");
     expect(card.textContent).toContain("Nothing besides the action itself.");
     // The box scrolls, and says so while there is more.

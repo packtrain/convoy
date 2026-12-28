@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
-import { ApprovalCard, usePassed, visibleName } from "./approval-card";
+import { ApprovalCard, changeTitle, usePassed, visibleName } from "./approval-card";
 
 /** `attempt` counts the reads. */
 type Loaded = { attempt: number; approvalId: string; approval: Approval | null; error?: string };
@@ -76,7 +76,7 @@ const outcomes: Record<NonNullable<Approval["outcome"]>, string> = {
 function Decided({ approval, reload }: { approval: Approval; reload: () => void }) {
   const decide = useMutation(api.integrations.approvals.decide);
   const [busy, setBusy] = useState(false);
-  const { approvalId, status, outcome, thread, told, names, tool, outdated } = approval;
+  const { approvalId, status, outcome, thread, told, names, outdated } = approval;
   // Over since it was read, so it may have run by now. The next read says so.
   const { passed, during } = usePassed(approval.expiresAt, status === "approved" ? reload : undefined);
   const expired = (passed || outdated) && status === "approved";
@@ -104,7 +104,7 @@ function Decided({ approval, reload }: { approval: Approval; reload: () => void 
       variant="panel"
       icon={status === "declined" || expired ? CircleX : CircleCheck}
       title={status === "declined" ? "Declined" : status === "used" ? "Approved and used" : expired ? "Approval over" : "Approved"}
-      description={`${names.service}: ${tool.name}. ${visibleName(names.connection)}, ${visibleName(names.project)}. ${whatNow()}`}
+      description={`${changeTitle(approval)}. ${visibleName(names.connection)}, ${visibleName(names.project)}. ${whatNow()}`}
       action={
         <div className="flex flex-wrap justify-center gap-2">
           {thread && (
@@ -123,17 +123,25 @@ function Decided({ approval, reload }: { approval: Approval; reload: () => void 
   );
 }
 
-/** The card's own shape: title, five rows, what is sent, two buttons. */
+/** The card's own shape: title and account, what is sent, the closed details, two buttons. */
 function Loading() {
   return (
     <div role="status" aria-label="Loading the request" className="rounded-lg border bg-card p-3">
-      <Skeleton className="mb-3 h-5 w-56" />
-      <div className="space-y-2">
-        {["w-3/4", "w-1/2", "w-2/3", "w-1/2", "w-1/3"].map((width, index) => (
-          <Skeleton key={index} className={`h-4 ${width}`} />
-        ))}
+      <div className="flex items-center gap-2">
+        <Skeleton className="size-3.5" />
+        <Skeleton className="h-5 w-48" />
       </div>
-      <Skeleton className="mt-3 h-32 w-full rounded-md" />
+      <Skeleton className="mt-0.5 h-4 w-20" />
+      <div className="mt-2 space-y-2">
+        {["w-1/2", "w-3/4"].map((width) => (
+          <div key={width}>
+            <Skeleton className="mb-1 h-3.5 w-16" />
+            <Skeleton className={`h-5 ${width}`} />
+          </div>
+        ))}
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-6 w-36" />
+      </div>
       <div className="mt-3 flex gap-2">
         <Skeleton className="h-8 w-28" />
         <Skeleton className="h-8 w-20" />

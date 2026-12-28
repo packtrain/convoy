@@ -135,6 +135,9 @@ export type GatewayImpact = Infer<typeof gatewayImpact>;
 /** A catalog tool's own answer, as JSON. `note` says when it was cut. */
 export const toolResult = v.object({ connectionId: v.id("connectorConnections"), resourceId: v.string(), result: v.string(), note: nullableString });
 
+/** The answer of an approved change. `operation` says which: the call had only the approval's ID. */
+export const changeResult = v.object({ ...toolResult.fields, operation: v.string() });
+
 /** What an agent gets for a change it asked for. `next` says what to do. */
 export const approvalState = v.object({
   approvalId: v.id("connectorApprovals"), status: approvalStatus,
@@ -157,6 +160,8 @@ export type ChangeHistory = Infer<typeof changeHistory>;
 /** One requested change as the person who decides sees it: everything the approval is bound to that can be shown. */
 export const approvalCard = v.object({
   approvalId: v.id("connectorApprovals"), operation: v.string(), status: approvalStatus, outcome: v.union(callOutcome, v.null()),
+  /** The service's ID, for its logo. Null for a request that was made before it was kept. */
+  provider: nullableString,
   tool: approvalTool,
   /** The exact input, as JSON. */
   input: v.string(),
@@ -172,8 +177,8 @@ export const approvalCard = v.object({
 });
 export type ApprovalCard = Infer<typeof approvalCard>;
 
-export function toApprovalCard({ _id, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory): ApprovalCard {
-  return { approvalId: _id, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, history, told: told ?? false, expiresAt };
+export function toApprovalCard({ _id, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory): ApprovalCard {
+  return { approvalId: _id, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, history, told: told ?? false, expiresAt };
 }
 
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
