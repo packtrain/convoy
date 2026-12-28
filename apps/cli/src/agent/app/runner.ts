@@ -496,7 +496,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     // Fulfill web-requested worktree ops (rescan/remove) and push the
     // initial worktree scan so synced entries appear in the selector.
     let opList: ReturnType<typeof keepOpen> | undefined, precheckList: ReturnType<typeof keepOpen> | undefined;
-    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths, () => opList?.retry());
+    const worktreeOps = createWorktreeOpProcessor(client!, sessionId!, profileId!, paths, () => opList?.retry(), options.folderProblem);
     finishWorktreeOps = worktreeOps.drain;
     // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
     const canRun = () => {
@@ -610,7 +610,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         onClaimFailed: () => pending?.retry(),
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
-        resendBranches: async (repo) => { if (!options.folderProblem?.()) await worktreeOps.resendBranches(repo); },
+        resendBranches: worktreeOps.resendBranches,
         team: options.team,
         projectRun: options.projectRun,
       }

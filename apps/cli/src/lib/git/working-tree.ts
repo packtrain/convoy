@@ -105,7 +105,7 @@ async function planReverts(cwd: string, filePaths: readonly string[]): Promise<R
 
 /** Git would clear whatever is in the file's place, so anything there that isn't this file stops it first. */
 async function applyRevert(cwd: string, { filePath, rel, inHead, submodule }: Revert): Promise<void> {
-  await requireInPlace(cwd, { filePath, rel, submodule, index: inHead });
+  await requireInPlace(cwd, { filePath, rel, submodule, index: inHead, deletes: !inHead });
   if (inHead) {
     // With `submodule.recurse`, Git would also reset a submodule's own files.
     await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", "HEAD", "--worktree", "--staged", "--", rel);

@@ -44,6 +44,7 @@ export const EXIT_SESSION_REPLACED = 3;
  * computer. Spec: docs/specs/cli-user-environments.md#threads-at-once
  */
 export class RunPermits {
+  /** Below zero when a thread was canceled while its run was on the way; the service counts the same. */
   private asked = 0;
   /** Starts the next waiting thread; false when none can start. The newest session's handler sets it. */
   start?: () => boolean;
@@ -54,7 +55,7 @@ export class RunPermits {
   withdraw(waiting: number) { for (; this.asked > waiting; this.asked--) emitConnectEvent({ event: "permit", phase: "withdraw" }); }
   /** The service gave one. */
   grant() {
-    this.asked = Math.max(0, this.asked - 1);
+    this.asked--;
     if (!this.start?.()) this.release();
   }
   release() { emitConnectEvent({ event: "permit", phase: "return" }); }

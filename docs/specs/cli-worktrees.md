@@ -882,8 +882,9 @@ origin off, the notice also counts the default branch's unpushed commits,
 because this change skips the unpushed base warning. The notice stays in the
 draft until the user changes the selection or sends.
 
-`isBaseRefGone` decides, and only from a scan that this composer asked for and
-the machine finished. A list from local storage, an offline machine, or a
+`isBaseRefGone` decides, and only from a scan of the path's current folder that
+this composer asked for and the machine finished. When Desktop finds a moved
+folder again, the composer asks for a new scan. A list from local storage, an offline machine, or a
 failed or pending scan changes nothing. The scan also has to be complete:
 
 - Fewer than 500 local branches and fewer than 499 origin ones. The CLI cuts
@@ -905,17 +906,22 @@ pruned and later recreated on GitHub counts as deleted until the next fetch.
 
 **A failed start forgets the branch** (CLI 0.278.1+). When the fetch says
 `couldn't find remote ref <name>`, the CLI deletes `refs/remotes/origin/<name>`
-and fails with the same error. Any other failure deletes nothing, and a local
-branch is never touched. The fetch runs with `LC_ALL=C`, because git translates
+and fails with the same error. It deletes nothing when another repository took
+the folder's place during the fetch, or when that ref changed meanwhile
+(OS-3156). Any other failure deletes nothing, and a local branch is never touched. The fetch runs with `LC_ALL=C`, because git translates
 that message. After any failed worktree creation, the CLI also answers the
 repository's last rescan again (`resendBranches`), so a composer that is still
 open, such as the one on a task page, falls back too. `complete` accepts a
-second result for a finished rescan only. The composer falls back only when it
-next asks for a scan if:
+second result for a finished rescan only, and only for the folder the path still
+has. A worker that disconnects sends such a result first (OS-3156). The composer
+falls back only when it next asks for a scan if:
 
 - an older server refuses the second result;
-- the checkout no longer belongs to the project, for example because a link took
-  its place. The CLI then reads and sends nothing (OS-3156);
+- the scan is older than an hour, because Convoy deletes it then. A thread that
+  waits for [one of the computer's runs](cli-user-environments.md#threads-at-once)
+  can take longer;
+- the checkout no longer belongs to the project, for example because a link or
+  another folder took its place. The CLI then reads and sends nothing (OS-3156);
 - the worker started after the scan, so it knows no rescan to answer again. An
   [on-demand project's](cli-user-environments.md#on-demand-projects) worker exits
   after 15 idle minutes.

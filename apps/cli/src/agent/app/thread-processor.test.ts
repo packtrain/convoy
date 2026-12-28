@@ -1366,6 +1366,11 @@ describe("message-handler", () => {
       expect(events).toHaveLength(3);
       release();
       await vi.waitFor(() => expect(events.slice(3)).toEqual(["permit ask"]));
+      // Canceled while its run is on the way: the service counts that request twice, so the next one asks twice (CR OS-3156 second merge #9).
+      handler.syncPendingChats([]);
+      permits.grant();
+      handler.enqueueChat(makePendingChat({ _id: "next" as PendingChat["_id"] }));
+      expect(events.slice(4)).toEqual(["permit withdraw", "permit return", "permit ask", "permit ask"]);
     } finally { release(); disableConnectEvents(); await handler.shutdown(); }
   });
 

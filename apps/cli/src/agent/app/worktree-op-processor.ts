@@ -54,7 +54,7 @@ export type ScanOptions = { isFolder?: boolean };
 export interface WorktreeOpProcessor {
   /** Fulfill newly observed pending ops (deduped per op id). */
   enqueue(ops: PendingWorktreeOp[]): void;
-  /** Take no new op and wait for the running ones. */
+  /** Take no new op and wait for the running ones, and for branches being sent again. */
   drain(): Promise<void>;
   /** Scan the given repo paths and sync their worktrees to the profile; false when a path failed to scan. */
   scanAndSync(parentPaths: string[], options?: ScanOptions): Promise<boolean>;
@@ -102,13 +102,16 @@ const changesFiles = (kind: string) => kind === "remove" || kind.startsWith("rev
  * Fulfills web-enqueued worktree ops (rescan refs, remove worktree) and keeps
  * the profile's worktree path entries in sync with disk.
  */
-export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string, folders: readonly string[] = [], onReportFailed: () => void = () => {}): WorktreeOpProcessor {
+export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: string, profileId: string, folders: readonly string[] = [], onReportFailed: () => void = () => {}, folderProblem?: () => string | undefined): WorktreeOpProcessor {
   const typedSessionId = sessionId as Id<"cliSessions">;
   const typedProfileId = profileId as Id<"cliProfiles">;
   const inFlightOps = new Map<string, Promise<void>>();
+  const resends = new Set<Promise<void>>();
   let draining = false;
 
   async function scanAndSync(parentPaths: string[], options?: ScanOptions): Promise<boolean> {
+    // Another folder in the project's place has other worktrees.
+    if (folderProblem?.()) return false;
     const scans = await Promise.all(
       parentPaths.map(async (parentPath) => {
         try {
@@ -210,12 +213,17 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     lastRescans.set(op.path, { op, answered });
     return answered;
   }
-  async function resendBranches(path: string): Promise<void> {
+  function resendBranches(path: string): Promise<void> {
+    const resend = sendBranchesAgain(path).finally(() => resends.delete(resend));
+    resends.add(resend);
+    return resend;
+  }
+  async function sendBranchesAgain(path: string): Promise<void> {
     // An answer still on its way may hold the old list, so the new one goes after it.
     await lastRescans.get(path)?.answered.catch(() => undefined);
     const last = lastRescans.get(path);
     // Unlike in `handleOp`, nothing checked this folder since the rescan, and nothing asks for a refused answer again.
-    if (!last || !(await isProjectCheckout(folders, last.op.path, last.op.parentPath))) return;
+    if (!last || folderProblem?.() || !(await isProjectCheckout(folders, last.op.path, last.op.parentPath))) return;
     await answerRescan(last.op).finally(() => unreported.delete(last.op._id));
   }
 
@@ -414,7 +422,7 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     },
     async drain(): Promise<void> {
       draining = true;
-      await Promise.all(inFlightOps.values());
+      await Promise.allSettled([...inFlightOps.values(), ...resends]);
     },
     scanAndSync,
     syncRepos,

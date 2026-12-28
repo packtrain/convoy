@@ -8,9 +8,9 @@ import { DeletedBaseNotice, WorkspaceSelectors } from "./base-ref-selector";
 import type { BaseRefPathEntry } from "@/lib/threads/base-ref-selection";
 import { persistRefs } from "@/lib/threads/base-ref-storage";
 
-const scan = vi.hoisted(() => ({ op: undefined as { status: string; profileId: string; pathId: string; resultJson?: string } | undefined }));
+const scan = vi.hoisted(() => ({ op: undefined as { status: string; profileId: string; pathId: string; path: string; resultJson?: string } | undefined, enqueue: vi.fn(async () => "op_1") }));
 vi.mock("convex/react", () => ({
-  useMutation: () => vi.fn(async () => "op_1"),
+  useMutation: () => scan.enqueue,
   useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : scan.op),
 }));
 
@@ -186,7 +186,7 @@ describe("WorkspaceSelectors", () => {
     const value = { type: "branch", baseRef: GONE, startFromOrigin: false } as const;
     const many = (count: number, remoteOnly: boolean) => Array.from({ length: count }, (_, i) => ({ name: `b${i}`, isCurrent: false, remoteOnly }));
     const finishScan = (refs: object[], status = "done") => {
-      scan.op = { status, profileId: "profile_1", pathId: "path_1", ...(status === "done" ? { resultJson: JSON.stringify({ refs }) } : {}) };
+      scan.op = { status, profileId: "profile_1", pathId: "path_1", path: "/repo", ...(status === "done" ? { resultJson: JSON.stringify({ refs }) } : {}) };
     };
     const renderWith = async (props: Partial<ComponentProps<typeof WorkspaceSelectors>>, wrapper?: typeof StrictMode) => {
       const onChange = vi.fn();
@@ -197,6 +197,20 @@ describe("WorkspaceSelectors", () => {
     test("goes back to the default branch and keeps its name for the notice", async () => {
       finishScan([MAIN]);
       expect(await renderWith({})).toHaveBeenCalledExactlyOnceWith({ ...value, baseRef: undefined, deletedBase: GONE });
+    });
+
+    // The path keeps its ID when Desktop finds the project's folder elsewhere (CR OS-3156 second merge #4).
+    test("asks again once the folder moved, and doesn't trust the old folder's list", async () => {
+      finishScan([MAIN, { name: GONE, isCurrent: false, remoteOnly: true }]);
+      const onChange = vi.fn(), props = { ...BASE_PROPS, isProfileOnline: true, value, onChange };
+      const { rerender } = render(<WorkspaceSelectors {...props} />);
+      await act(async () => {});
+      scan.enqueue.mockClear();
+      finishScan([MAIN]);
+      await act(async () => rerender(<WorkspaceSelectors {...props} paths={[{ ...PATHS[0], path: "/moved" }]} />));
+      expect(scan.enqueue).toHaveBeenCalledTimes(1);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem("convoy.base-ref-refs:profile_1:path_1")).toContain(GONE);
     });
 
     test("still gets the scan when its effect restarts before the machine is asked", async () => {

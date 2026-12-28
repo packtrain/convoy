@@ -133,6 +133,12 @@ describe("checkpoint capture (real git)", () => {
       await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("index.lock");
       expect(await readFile(join(repo, name), "utf8")).toBe("after");
     }
+    // Nor the index when it can't delete the file: an empty folder is there, and only the index has the content (CR OS-3156 second merge #2).
+    await rm(join(repo, ".git", "index.lock"));
+    await runGit(repo, ["add", "created.txt"]);
+    await rm(join(repo, "created.txt")); await mkdir(join(repo, "created.txt"));
+    await expect(revertToCheckpoint(repo, ref, "created.txt")).rejects.toThrow("it is a folder now");
+    expect((await runGit(repo, ["ls-files", "--stage", "created.txt"])).stdout).toContain("created.txt");
   });
 
   // Closest is the exact-name test above, whose checkpoint Git can read (CR OS-3392 round 3 #2).

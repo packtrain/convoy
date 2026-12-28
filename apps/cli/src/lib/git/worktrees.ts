@@ -267,6 +267,8 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
     // No one answers a prompt on a worker: a missing login fails the fetch, and so the thread start.
     // Agents often send `origin/main`; the fetch needs the remote's branch name.
     baseRef = baseRef.replace(/^origin\//, "");
+    const tracking = `refs/remotes/origin/${baseRef}`;
+    const [known, repository] = await Promise.all([revParse(parentPath, tracking), getCheckoutIdentity(parentPath).catch(() => undefined)]);
     try {
       await runGit(parentPath, ["fetch", "origin", baseRef], {
         timeoutMs: 120_000,
@@ -275,8 +277,10 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
       });
     } catch (error) {
       // Deleted on the remote: forget origin's branch, so the composer stops offering it. Spec: cli-worktrees.md#a-deleted-base-branch
-      if (error instanceof GitCommandError && error.stderr.includes(`couldn't find remote ref ${baseRef}`)) {
-        await runGit(parentPath, ["update-ref", "--no-deref", "-d", `refs/remotes/origin/${baseRef}`]).catch(() => undefined);
+      // Another repository may have taken the folder's place during the fetch, or another fetch brought the branch back.
+      if (known && repository && error instanceof GitCommandError && error.stderr.includes(`couldn't find remote ref ${baseRef}`)
+        && await getCheckoutIdentity(parentPath).catch(() => undefined) === repository) {
+        await runGit(parentPath, ["update-ref", "--no-deref", "-d", tracking, known]).catch(() => undefined);
       }
       throw error;
     }

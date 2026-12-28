@@ -746,7 +746,8 @@ lower one stops nothing: no thread starts until fewer run than the new number.
    when the worker's process closed.
 4. When a waiting thread is canceled before it got a run, the worker takes its
    request back (`permit`, phase `withdraw`). A run already on its way comes back
-   as in step 3.
+   as in step 3, or starts the next waiting thread. Both sides then count one
+   request too few until the worker reads that run, so neither stops at zero.
 
 The service never takes a run away, so it can't take one from a thread that just
 started. The code is `grant` in `service/workflow.ts` and `RunPermits` in
@@ -802,7 +803,8 @@ request that was already sent counts as a started turn, and that turn runs. A
 worker that is still there a minute later is ended like at a service stop (stdin
 closes, then TERM, then KILL), when its own project has work waiting, or when it
 holds a run that another project waits for. It must also be offline, or hold a run
-or a claimed thread. This never happens to a turn that started, not even once it
+or a claimed thread. An always-on project's worker that is offline is ended then
+too, whatever waits, because its replacement waits for it. This never happens to a turn that started, not even once it
 ended and its assistant is still shutting down, nor to an online worker that
 finishes a worktree operation. When
 even the KILL fails, the worker's runs stay taken until its process closed. A

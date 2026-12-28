@@ -361,7 +361,7 @@ async function limitedService(keys: string[], limit: number, concurrency?: Recor
   const answered: string[] = [], interrupted: string[] = [], started: string[] = [], overlaps: string[] = [];
   const live = new Map<string, ReturnType<typeof worker>>();
   const always = new Set<string>();
-  const onDemand = { state: (entry: { key: string }) => always.has(entry.key) ? undefined : registered.has(entry.key) ? "ready" as const : "publishing" as const, queuedAt: (entry: { key: string }) => queues.get(entry.key)!.length ? 1 : undefined,
+  const onDemand = { state: (entry: { key: string }) => always.has(entry.key) ? undefined : registered.has(entry.key) ? "ready" as const : "publishing" as const, queuedAt: (entry: { key: string }) => !always.has(entry.key) && queues.get(entry.key)!.length ? 1 : undefined,
     detected: () => undefined, sync: vi.fn(), problem: (_: { key: string }) => undefined as string | undefined, recheck: vi.fn(), onChange: undefined as (() => void) | undefined };
   // `deaf`: it never acts on the drain byte. `stuck`: how far it gets with a message. `status`: what a new one says instead of online.
   const control = { deaf: false, permits: true, stuck: undefined as "claiming" | "claimed" | undefined, invalid: false, limit, status: "online", /** They can claim nothing now. */ offline: new Set<string>() };
@@ -730,6 +730,34 @@ it("a worker that waits for runs is replaced once the service no longer limits t
   s.finish("a1");
   await s.runs("a2");
   expect([s.started, s.interrupted]).toEqual([["a", "a"], []]);
+});
+
+// Closest is the one above, whose turn ends. Convoy lists no work for an always-on project (CR OS-3156 second merge #5).
+it("an always-on project's worker that hangs without its connection is replaced too", async () => {
+  const s = await limitedService(["a"], 1);
+  s.always.add("a"); await s.reconcile();
+  await until(async () => (await s.status("a")).status === "online");
+  s.control.stuck = "claiming";
+  s.send("a", "a1", "a2"); await until(async () => s.running().length === 1);
+  s.live.get("a")!.say({ event: "status", status: "retrying" });
+  Object.assign(s.control, { permits: false, stuck: undefined }); await s.reconcile();
+  await s.later(30_000);
+  expect(s.started).toEqual(["a"]);
+  await s.later(31_000); await s.later(61_000);
+  await s.runs("a1", "a2");
+  expect([s.started, s.interrupted]).toEqual([["a", "a"], []]);
+});
+
+// Closest is the cancel of a waiting thread, whose request no run had answered yet (CR OS-3156 second merge #9).
+it("a thread canceled and replaced while its run is on the way leaves no request behind", async () => {
+  const s = await limitedService(["a", "b"], 1);
+  s.send("b", "b0"); await s.runs("b0"); s.send("a", "a0"); s.finish("b0"); await s.runs("a0"); s.finish("a0");
+  // All before the worker reads the run it was given.
+  s.send("a", "a1"); s.cancel("a", "a1"); s.live.get("a")!.withdraw(); s.send("a", "a2");
+  await s.runs("a2");
+  s.send("b", "b1"); await until(async () => (await s.status("b")).queued === true);
+  s.finish("a2"); await s.runs("b1");
+  expect((await s.status("a")).queued).toBeUndefined();
 });
 
 // Closest is the first, where both can always start.

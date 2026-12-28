@@ -128,19 +128,20 @@ function ProjectsSection() {
         </p>
       )}
     </section>
-    {limit && <ThreadsAtOnceRow {...limit} onSaved={(saved, applied) => { setLimit({ saved, applied }); void load(); }} onReload={load} />}
+    {limit && <ThreadsAtOnceRow limit={limit} onSaved={(saved, applied) => { setLimit({ saved, applied }); void load(); }} onReload={load} />}
   </>;
 }
 
 interface ThreadsAtOnceRowProps {
-  saved: number;
-  applied: boolean;
+  /** A new object with every read that worked. */
+  limit: { saved: number; applied: boolean };
   onSaved: (value: number, applied: boolean) => void;
   onReload: () => Promise<Listing | null>;
 }
 
 /** Spec: docs/specs/desktop-app.md#threads-at-once */
-function ThreadsAtOnceRow({ saved, applied, onSaved, onReload }: ThreadsAtOnceRowProps) {
+function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
+  const { saved, applied } = limit;
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<"range" | "failed" | "unknown" | null>(null);
   const [saving, setSaving] = useState(false);
@@ -149,8 +150,12 @@ function ThreadsAtOnceRow({ saved, applied, onSaved, onReload }: ThreadsAtOnceRo
   const noteId = useId();
   const errorId = useId();
 
-  // A later read shows that it was saved after all.
-  if (error && error !== "range" && Number(draft) === saved) edit(null);
+  // Only a later read shows that it was saved after all: `saved` can be the number typed again before that.
+  const [read, setRead] = useState(limit);
+  if (read !== limit) {
+    setRead(limit);
+    if (error && error !== "range" && Number(draft) === saved) edit(null);
+  }
 
   // Enter and Escape select the number, so the next one replaces it. A new value drops the selection.
   useEffect(() => {
@@ -227,14 +232,12 @@ function ThreadsAtOnceRow({ saved, applied, onSaved, onReload }: ThreadsAtOnceRo
             event.currentTarget.select();
           }}
           onKeyDown={(event) => {
+            // An open project question listens on the window, also while this saves.
+            if (event.key === "Escape") event.stopPropagation();
             if (saving || (event.key !== "Enter" && event.key !== "Escape")) return;
             event.currentTarget.select();
             if (event.key === "Enter") void save();
-            else {
-              // An open project question listens on the window.
-              event.stopPropagation();
-              edit(null);
-            }
+            else edit(null);
           }}
         />
       </div>

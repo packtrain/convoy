@@ -461,7 +461,7 @@ and watches the row; the connected CLI fulfills it from the checkpoint refs.
   created it) → the file is deleted from disk. Same guards as `revertRun`. The path is that one file, never one of
   Git's patterns. As in [discarding changes](cli-worktrees.md), the CLI refuses
   a path that goes through a link, one of Git's own files, a file that is a
-  folder now or was one in the checkpoint, and a file with other changes staged
+  folder now (for a file it would delete, an empty one too) or was one in the checkpoint, and a file with other changes staged
   in its place. It deletes nothing when Git can't read the checkpoint (0.282.0). Deliberately a **distinct op kind**
   (not `revertRun` + `filePath`): a pre-0.20 CLI fails an unknown kind
   cleanly instead of silently reverting the whole run.

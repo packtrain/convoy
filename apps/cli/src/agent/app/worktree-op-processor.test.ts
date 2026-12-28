@@ -227,6 +227,35 @@ describe("worktree op processor", () => {
       await vi.waitFor(() => expect(lists()).toEqual([["later", "main"]]), GIT_WAIT);
     });
 
+    // Closest is "drain waits for the running op" above; no op stands for a resend (CR OS-3156 second merge #3, #6).
+    it("a resend waits for the last answer, then sends nothing from a replaced folder; drain waits for it, refused or not", async () => {
+      let problem: string | undefined, answer!: (value?: Error) => void;
+      const mutation = vi.fn((_fn: unknown, args: { opId?: string }) => args.opId ? new Promise<null>((resolve, reject) => { answer = (error) => error ? reject(error) : resolve(null); }) : Promise.resolve(null));
+      const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1", [repo], () => {}, () => problem);
+      const sent = () => mutation.mock.calls.filter(([, args]) => args.opId).length;
+      processor.enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(sent()).toBe(1), GIT_WAIT);
+      const early = processor.resendBranches(repo);
+      problem = "Another folder is in its place.";
+      answer();
+      await early;
+      expect(sent()).toBe(1);
+      mutation.mockClear();
+      // The scan as each run ends too.
+      expect(await processor.scanAndSync([repo])).toBe(false);
+      expect(mutation).not.toHaveBeenCalled();
+
+      problem = undefined;
+      const late = processor.resendBranches(repo).catch((error: Error) => error.message);
+      let drained = false;
+      const draining = processor.drain().then(() => { drained = true; });
+      await vi.waitFor(() => expect(sent()).toBe(1), GIT_WAIT);
+      expect(drained).toBe(false);
+      answer(new Error("refused"));
+      await draining;
+      expect(await late).toBe("refused");
+    });
+
     // Closest is the one above, whose repository stays the project's.
     it("doesn't send the branches of another repository a link leads to by now (OS-3156)", async () => {
       const folder = await realpath(await mkdtemp(join(tmpdir(), "folder-")));

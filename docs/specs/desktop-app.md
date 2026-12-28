@@ -232,7 +232,7 @@ field go back to the saved number. Another value shows an error and saves
 nothing. After a failed save the row reads the number again, since it can be saved
 without an answer. When it wasn't saved, the row keeps what was typed and says
 which number is still saved; when that read fails too, it says that it may not be
-saved. Enter or typing the number again repeats the save, leaving the field
+saved, until a later read has that number. Enter or typing the number again repeats the save, leaving the field
 doesn't. The CLI's own error goes to the webview's console. While the service uses
 another number, because it is older than the setting for example, or doesn't
 answer, the row says

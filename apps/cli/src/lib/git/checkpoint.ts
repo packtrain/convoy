@@ -414,9 +414,11 @@ export function revertPath(cwd: string, filePath: string): string {
   return rel;
 }
 
+const isFolder = async (path: string) => Boolean((await lstat(path).catch(() => null))?.isDirectory());
+
 /** Whether `path` is a real folder with anything but empty folders in it. */
 async function holdsFiles(path: string): Promise<boolean> {
-  if (!(await lstat(path).catch(() => null))?.isDirectory()) return false;
+  if (!(await isFolder(path))) return false;
   return (await readdir(path, { recursive: true, withFileTypes: true })).some((entry) => !entry.isDirectory());
 }
 
@@ -433,8 +435,8 @@ export async function requireOwnCheckout(cwd: string): Promise<void> {
   }
 }
 
-/** Git would clear whatever is in the file's place, so this refuses anything there that isn't the file. `index`: also what is staged there. */
-export async function requireInPlace(cwd: string, { filePath, rel, submodule, index }: { filePath: string; rel: string; submodule: boolean; index: boolean }): Promise<void> {
+/** Git would clear whatever is in the file's place, so this refuses anything there that isn't the file. `index`: also what is staged there. `deletes`: an empty folder too, since deleting the file would fail on it once the index has changed. */
+export async function requireInPlace(cwd: string, { filePath, rel, submodule, index, deletes }: { filePath: string; rel: string; submodule: boolean; index: boolean; deletes: boolean }): Promise<void> {
   const refuse = (why: string) => new Error(`Refusing to revert ${filePath}: ${why}`);
   const parents: string[] = [];
   for (let parent = posix.dirname(rel); parent !== "."; parent = posix.dirname(parent)) parents.unshift(parent);
@@ -444,7 +446,7 @@ export async function requireInPlace(cwd: string, { filePath, rel, submodule, in
     if (entry && !entry.isDirectory()) throw refuse(`${parent} is no folder any more`);
   }
   // A submodule is a folder that Git has as one entry, and resets only that.
-  if (!submodule && await holdsFiles(join(cwd, rel))) throw refuse("it is a folder now");
+  if (!submodule && await (deletes ? isFolder : holdsFiles)(join(cwd, rel))) throw refuse("it is a folder now");
   if (!index) return;
   const staged = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=d", "-z", "--", rel, ...parents)).stdout.split("\0");
   const conflict = staged.find((name) => name.startsWith(`${rel}/`) || parents.includes(name));
@@ -474,7 +476,7 @@ export async function revertToCheckpoint(
     await requireOwnCheckout(cwd);
     const type = await treeEntry(cwd, ref, rel);
     if (type === "tree") throw new Error(`Refusing to revert ${filePath}: it was a folder then`);
-    await requireInPlace(cwd, { filePath, rel, submodule: type === "commit", index: true });
+    await requireInPlace(cwd, { filePath, rel, submodule: type === "commit", index: true, deletes: !type });
     // The index entry goes back to HEAD, so the change shows as unstaged. First, so a locked index stops the undo before any file changes.
     // Where HEAD has a folder, a reset would also unstage the deletion of its files.
     const deleted = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=D", "-z", "--", rel)).stdout.split("\0");

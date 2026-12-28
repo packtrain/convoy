@@ -46,7 +46,7 @@ export async function runService(
     /** Since when it should have left, and whether it was ended because it didn't. */
     hungSince?: number; ending?: boolean;
     /** The runs its worker waits for and the ones it has (`RunPermits`), and when it was last given one, for turns. */
-    asked: number; given: number; lastGiven: number;
+    /** Below zero when a thread was canceled while its run was on the way (`RunPermits`). */ asked: number; given: number; lastGiven: number;
     /** Its registration is gone or disconnected: it leaves once its run ended. */
     removed?: boolean;
     /** The detection its sleeping state shows. */
@@ -165,7 +165,7 @@ export async function runService(
       next.asked--; next.given++; next.lastGiven = ++grants; next.idleSince = undefined;
       next.child!.stdin?.write("R");
     }
-    for (const { state, asked, given } of all) { if (asked && !given && state.status === "online") state.queued = true; else delete state.queued; }
+    for (const { state, asked, given } of all) { if (asked > 0 && !given && state.status === "online") state.queued = true; else delete state.queued; }
   }
 
   /** Without a child: an always-on worker starts, and an on-demand one when it has work; else it sleeps. */
@@ -198,7 +198,9 @@ export async function runService(
     const now = Date.now(), online = state.status === "online", queued = onDemand.queuedAt(worker.entry) !== undefined;
     // A run that started, or an online worker's worktree operations, may take their time. A hung worker may not, while its work, or another project for its run, waits.
     const holds = worker.given || state.activeRuns, wanted = holds && [...workers.values()].some(waits);
-    const hung = ![...worker.runs.values()].includes(true) && (worker.retiring ? (queued || wanted) && (!online || holds) : wanted && !online);
+    // Convoy lists no work for an always-on project, whose next worker waits for this one all the same.
+    const replaced = !worker.removed && !online && onDemand.state(worker.entry) === undefined;
+    const hung = ![...worker.runs.values()].includes(true) && (worker.retiring ? replaced || (queued || wanted) && (!online || holds) : wanted && !online);
     worker.hungSince = hung ? worker.hungSince ?? now : undefined;
     const late = worker.hungSince !== undefined && now - worker.hungSince >= HUNG_MS;
     if (worker.retiring) {
@@ -287,7 +289,7 @@ export async function runService(
               if (result.success) state.authResult = result.data;
             } else if (event.v === 1 && event.event === "permit") {
               if (event.phase === "ask" && !worker.retiring) worker.asked++;
-              if (event.phase === "withdraw") worker.asked = Math.max(0, worker.asked - 1);
+              if (event.phase === "withdraw") worker.asked--;
               if (event.phase === "return") worker.given = Math.max(0, worker.given - 1);
               grant();
             } else if (event.v === 1 && event.event === "thread" &&

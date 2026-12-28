@@ -322,8 +322,9 @@ export const complete = mutation({
     }
     const op = await ensure(existing).notNull(errors.WORKTREE_OP_NOT_FOUND);
     ensure(op.profileId).eq(session.profileId, errors.SESSION_PROFILE_MISMATCH);
-    // A finished rescan takes a newer branch list (cli-worktrees.md#a-deleted-base-branch).
-    const isNewerScan = op.kind === "rescan" && op.status === "done" && args.resultJson !== undefined;
+    // A finished rescan takes a newer branch list of the same folder (cli-worktrees.md#a-deleted-base-branch).
+    const isNewerScan = op.kind === "rescan" && op.status === "done" && args.resultJson !== undefined &&
+      namesCurrentFolder(op, (await getCliProfileById(ctx, op.profileId))?.paths ?? []);
     if (!isNewerScan) ensure(op.status).eq("pending", errors.WORKTREE_OP_NOT_PENDING);
 
     // Session ownership proves the op, not the blob: a download op only adopts

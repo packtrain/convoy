@@ -215,6 +215,13 @@ describe("revertWorkingFile (real git)", () => {
     await runGit(repo, ["add", "-A"]);
     await rm(join(repo, "tracked.txt"), { recursive: true });
     await expect(revertWorkingFile(repo, "tracked.txt")).rejects.toThrow("staged");
+    // Only the index has the new file, and an empty folder is in its place (CR OS-3156 second merge #2).
+    await writeFile(join(repo, "only-staged"), "keep"); await runGit(repo, ["add", "only-staged"]);
+    await rm(join(repo, "only-staged")); await mkdir(join(repo, "only-staged"));
+    const once = await staged();
+    await expect(revertWorkingFile(repo, "only-staged")).rejects.toThrow("it is a folder now");
+    expect(await staged()).toBe(once);
+    await runGit(repo, ["rm", "-q", "--cached", "only-staged"]);
     // A folder is no file to revert, and keeps what is staged in it.
     await writeFile(join(repo, "dir/f"), "two\n");
     await runGit(repo, ["add", "dir/f"]);

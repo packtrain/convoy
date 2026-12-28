@@ -242,6 +242,23 @@ describe("createWorktree and removeWorktree through an aliased parent (real git)
       expect(await hash("refs/heads/feat/base")).not.toBe("");
     });
 
+    // Closest is the one above, whose repository stays where it is.
+    it("leaves the repository alone that took the folder's place during the fetch (CR OS-3156 second merge #1)", async () => {
+      await runGit(origin, ["branch", "-D", "feat/base"]);
+      const other = join(root, "other");
+      await runGit(root, ["clone", "-q", repo, other]);
+      const base = await hash("refs/remotes/origin/feat/base");
+      await runGit(other, ["update-ref", "refs/remotes/origin/feat/base", base]);
+      const actual = vi.mocked(runGit).getMockImplementation()!;
+      vi.mocked(runGit).mockImplementation(async (cwd, args, options) => {
+        try { return await actual(cwd, args, options); }
+        finally { if (args[0] === "fetch") { await rename(repo, join(root, "moved")); await rename(other, repo); } }
+      });
+      try { await expect(start("feat/new", "feat/base", true)).rejects.toThrow("couldn't find remote ref"); }
+      finally { vi.mocked(runGit).mockImplementation(actual); }
+      expect(await hash("refs/remotes/origin/feat/base")).toBe(base);
+    });
+
     it("forgets nothing when the fetch fails for another reason", async () => {
       await runGit(repo, ["remote", "set-url", "origin", join(root, "nowhere.git")]);
       await expect(start("feat/new", "feat/base", true)).rejects.toThrow();
