@@ -29,11 +29,6 @@ function presence({ isOnline, lastSeenAt }: Environment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-const MODE_MEANING: Record<Environment["mode"], string> = {
-  shared: "Agents run as you and can read your files.",
-  isolated: "Each project runs in its own sandbox.",
-};
-
 /** Problems first, so a failure stays in view. */
 const STATE_ORDER: Record<EnvironmentProject["state"], number> = { failed: 0, pending: 1, ready: 2, none: 3 };
 
@@ -51,7 +46,7 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
   return (
     <div className="border-t border-border px-3 py-2.5 text-xs">
       <div className="mb-2 space-y-0.5 text-muted-foreground">
-        <p className="text-foreground">{MODE_MEANING[environment.mode]}</p>
+        {environment.mode === "isolated" && <p className="text-foreground">Agents can&apos;t open files from your other projects.</p>}
         <p>Environment ID <span className="select-all break-all font-mono text-foreground">{environment._id}</span></p>
         <p>Registered {new Date(environment.createdAt).toLocaleString()}</p>
       </div>

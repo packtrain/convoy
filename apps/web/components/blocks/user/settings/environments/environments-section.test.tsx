@@ -139,7 +139,8 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
   expect(screen.getByText("boom")).toBeTruthy();
   // The spec's wording, as in the dropdown (UX round 1).
   expect(screen.getByText("Waiting for Box")).toBeTruthy();
-  expect(screen.getByText("Agents run as you and can read your files.")).toBeTruthy();
+  // An ordinary machine says nothing about its mode: people expect agents there to reach their files.
+  expect(screen.queryByText(/^Agents/)).toBeNull();
   // No constant availability, or list of projects not set up.
   expect(screen.queryByText(/All my projects/)).toBeNull();
   expect(screen.queryByText(/Delta/)).toBeNull();
@@ -155,7 +156,7 @@ test("the expanded row says so when no project is set up yet (OS-2298)", () => {
   expect(screen.getByText("mmk4e")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
   expect(screen.getByText("environment-mmk4e")).toBeTruthy();
-  expect(screen.getByText("Each project runs in its own sandbox.")).toBeTruthy();
+  expect(screen.getByText("Agents can't open files from your other projects.")).toBeTruthy();
   expect(screen.getByText(/Registered .*2026/)).toBeTruthy();
   expect(screen.getByText("No projects set up yet. Pick Box in a project's working-directory menu to set one up.")).toBeTruthy();
 });

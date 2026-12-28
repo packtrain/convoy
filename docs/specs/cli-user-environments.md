@@ -642,9 +642,10 @@ the user's environments across all organizations.
 
 Each row shows the last five characters of its environment ID beside the name,
 as the working-directory menu does for two machines of one name. Expand it for
-the full ID, the local registration time and what its mode means: "Agents run as
-you and can read your files." when shared, "Each project runs in its own
-sandbox." when isolated. Delete repeats the full ID and includes `--id` in the
+the full ID and the local registration time. An isolated environment also says
+"Agents can't open files from your other projects." A shared one says nothing
+about its mode: it works as people expect their own computer to, and there is
+nothing to decide there. Delete repeats the full ID and includes `--id` in the
 unenroll command so the CLI refuses a different enrollment at the same URL.
 This uses the existing CLI flag and needs no new command.
 
