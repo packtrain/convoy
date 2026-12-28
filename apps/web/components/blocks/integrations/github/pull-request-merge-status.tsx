@@ -230,7 +230,7 @@ export function MergeStatus({
         </Button>
       </PopoverTrigger>
       {overview && rollup && target && plan ? (
-        <PopoverContent align="end" aria-label="Merge status" className="max-h-[70vh] w-96 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-0">
+        <PopoverContent align="end" aria-label="Merge status" className="max-h-[min(70vh,var(--radix-popover-content-available-height))] w-96 max-w-[calc(100vw-2rem)] gap-0 overflow-y-auto p-0">
           <div className="flex items-center justify-between border-b py-2 pr-2 pl-4">
             <p className="text-sm font-medium">Merge status</p>
             <Button variant="ghost" size="icon-sm" aria-label="Refresh from GitHub" title="Refresh from GitHub" onClick={onRefresh}>

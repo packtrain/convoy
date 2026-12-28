@@ -3,6 +3,7 @@
 import { forwardRef } from "react"
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
 import { cn } from "@/lib/editor/tiptap-utils"
+import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
 import "@/components/tiptap-ui-primitive/dropdown-menu/dropdown-menu.scss"
 
 function DropdownMenu({
@@ -63,11 +64,13 @@ const DropdownMenuContent = forwardRef<
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & {
     portal?: boolean
   }
->(({ className, sideOffset = 4, portal = false, ...props }, ref) => {
+>(({ className, sideOffset = 4, portal = false, collisionPadding, ...props }, ref) => {
+  const navCollisionPadding = useMobileNavCollisionPadding(collisionPadding)
   const content = (
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={navCollisionPadding}
       onCloseAutoFocus={(e) => e.preventDefault()}
       className={cn("tiptap-dropdown-menu", className)}
       {...props}

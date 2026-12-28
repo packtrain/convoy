@@ -3,6 +3,7 @@
 import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react"
 
+import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import {
@@ -86,6 +87,11 @@ function ComboboxInput({
   )
 }
 
+/** Mounts as the list opens, which is when the phone's bar is measured. 5 is Base UI's own padding. */
+function ComboboxPositioner({ collisionPadding = 5, ...props }: ComboboxPrimitive.Positioner.Props) {
+  return <ComboboxPrimitive.Positioner {...props} collisionPadding={useMobileNavCollisionPadding(collisionPadding)} />
+}
+
 function ComboboxContent({
   className,
   side = "bottom",
@@ -93,20 +99,22 @@ function ComboboxContent({
   align = "start",
   alignOffset = 0,
   anchor,
+  collisionPadding,
   ...props
 }: ComboboxPrimitive.Popup.Props &
   Pick<
     ComboboxPrimitive.Positioner.Props,
-    "side" | "align" | "sideOffset" | "alignOffset" | "anchor"
+    "side" | "align" | "sideOffset" | "alignOffset" | "anchor" | "collisionPadding"
   >) {
   return (
     <ComboboxPrimitive.Portal>
-      <ComboboxPrimitive.Positioner
+      <ComboboxPositioner
         side={side}
         sideOffset={sideOffset}
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
+        collisionPadding={collisionPadding}
         className="isolate z-50"
       >
         <ComboboxPrimitive.Popup
@@ -115,7 +123,7 @@ function ComboboxContent({
           className={cn("bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 *:data-[slot=input-group]:bg-input/30 *:data-[slot=input-group]:border-input/30 max-h-72 min-w-36 overflow-hidden rounded-lg shadow-md ring-1 duration-100 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-8 *:data-[slot=input-group]:shadow-none group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-(--available-width) min-w-[calc(var(--anchor-width)+--spacing(7))] origin-(--transform-origin) data-[chips=true]:min-w-(--anchor-width)", className )}
           {...props}
         />
-      </ComboboxPrimitive.Positioner>
+      </ComboboxPositioner>
     </ComboboxPrimitive.Portal>
   )
 }
