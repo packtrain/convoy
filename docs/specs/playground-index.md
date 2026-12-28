@@ -9,6 +9,13 @@ Hide Recent during search so each match appears once. Clearing the field or
 pressing Escape in it restores the directory. This is local navigation only,
 so it needs no CLI command.
 
+## Task thread setup
+
+OS-3404. The composer at `/playground/task-thread-setup` accepts a message before
+setup. Send opens the New Thread setup instructions in a dialog. Closing
+the dialog or completing setup keeps the draft for the user to send.
+Comments work independently. Setup and sends are simulated.
+
 ## Assistants
 
 OS-3233, `/playground/assistants`. Open a private conversation by picking

@@ -30,6 +30,7 @@ interface Demo {
 
 const demos: Demo[] = [
   { topic: "threads", slug: "working-directory", title: "Working directory menu", ref: "OS-3341" },
+  { topic: "threads", slug: "task-thread-setup", title: "Task thread setup", ref: "OS-3404" },
   { topic: "threads", slug: "assistants", title: "Assistants", ref: "OS-3233" },
   { topic: "projects", slug: "personal-inbox", title: "Personal inbox & project navigation" },
   { topic: "threads", slug: "inline-forks-path", title: "Inline forks · Follow a fork", ref: "OS-3069" },
