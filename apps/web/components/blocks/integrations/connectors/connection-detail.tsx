@@ -53,6 +53,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
   return (
     <>
       <DetailHeader
+        compact={!!account.access}
         back={back}
         account={account}
         accounts={accounts}
@@ -61,7 +62,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         actions={
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button className="self-start bg-background" variant="outline" size="icon-sm" aria-label="Connection actions" disabled={busy}>
+              <Button className={cn("bg-background", reviewed && "self-start")} variant="outline" size="icon-sm" aria-label="Connection actions" disabled={busy}>
                 <Ellipsis />
               </Button>
             </DropdownMenuTrigger>
@@ -84,7 +85,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         }
       />
       {account.problem && <p className={cn(notice, "mt-5")}>{account.problem}</p>}
-      <Tabs value={tab === "agent" || (account.route && tab === "route") ? tab : first} onValueChange={changeTab} className="mt-5">
+      <Tabs value={tab === "agent" || (account.route && tab === "route") ? tab : first} onValueChange={changeTab} className={reviewed ? "mt-5" : "mt-2"}>
         <TabsList variant="underline">
           {reviewed && <TabsTrigger value="resources">{provider.resourceLabel}</TabsTrigger>}
           <TabsTrigger value="agent">Agent tools</TabsTrigger>

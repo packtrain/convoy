@@ -80,9 +80,10 @@ const tools = command("tools", "Search a connection's tools that are on, or read
         return;
       }
       const account = await connection(client, target);
-      const { tools: offered, ...versions }: { tools: Tool[]; version: string; latest: string; review: string; locked: number } = await client.action(api.integrations.tools.list, target);
+      const { tools: offered, review, ...versions }: { tools: Tool[]; version: string; latest: string; review: string; locked: number } = await client.action(api.integrations.tools.list, target);
       const matching = offered.filter((tool) => matches(options.query, tool.operation, tool.name, tool.description));
-      console.log(JSON.stringify({ ...versions, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation), needsApproval: tool.effect !== "read" || account.writes.includes(tool.operation) })) }, null, 2));
+      // `review` accepts the whole list, so not with a part of it.
+      console.log(JSON.stringify({ ...versions, review: options.query ? undefined : review, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation), needsApproval: tool.effect !== "read" || account.writes.includes(tool.operation) })) }, null, 2));
     });
   });
 
@@ -179,7 +180,7 @@ const access = command("access", "Change one account permission (admin only)")
   .option("--operation <name...>", "One or more reads or tools of a connection that has several. Turn on one that changes data only when the user named it. Needed to turn them on; without it, off means all of them")
   .addOption(new Option("--state <state>", "on and off change the named ones. On a whole-account connection, read-only turns on every tool that only reads and turns off the others, and all turns on every tool. Use all only when the user asked for it").choices(["on", "off", "read-only", "all"]).makeOptionMandatory())
   .option("--tools-version <version>", "Needed to turn on a whole-account connection's tools: the `version` that connectors tools --all printed with them")
-  .option("--review <review>", "Needed for read-only and all: the `review` that connectors tools --all printed")
+  .option("--review <review>", "Needed for read-only and all: the `review` that connectors tools --all printed, without --query")
   .action(async (options, cmd: Command) => {
     await runOneShotCommand(cmd, async ({ client, config }) => {
       const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);

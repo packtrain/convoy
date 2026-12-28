@@ -325,6 +325,18 @@ convoy connectors access --project PROJECT --connection ID --capability agent --
 needs your approval for each run. `locked` counts the ones that this connection's
 read-only sign-in can't use.
 
+To set all tools at once, use `--state read-only` for every tool that only reads, or
+`--state all` for every tool. Read-only turns off the ones that change data. Pass the
+`review` value from the full list to `--review`. With `--query` the list is only a part, so it
+has no `review`. If the tools changed since you listed them, nothing is saved and you list them again:
+
+```bash
+convoy connectors access --project PROJECT --connection ID --capability agent --state read-only --review REVIEW
+convoy connectors access --project PROJECT --connection ID --capability agent --state all --review REVIEW
+```
+
+`--state off` without `--operation` turns off every tool.
+
 Without `--all`, the command searches only the tools that are on. `--operation` prints
 one tool's input as JSON Schema:
 

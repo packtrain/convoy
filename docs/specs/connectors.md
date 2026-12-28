@@ -483,9 +483,24 @@ The tool ID is Composio's own name for it. The audit records it, never the input
 
 ### Tool presets
 
-A card at the top of the Agent tools tab, above the search box, has a dropdown with **None**,
-**Read-only** and **All**. The line in the card says what the current choice means. It covers
-every tool of the connection, also those that a search or the page size hides.
+The compact catalog header shows the account name once, alongside the service and connection
+status. The name switches accounts when several are available. The Agent tools tab shows
+the enabled count for the whole connection and splits it by approval requirement. Tools that
+are on but can't run have their own count.
+Without the catalog, only the enabled count is known.
+
+Search and **Enabled only** filter the list together. Each group can collapse. Its counts
+cover the whole group, including tools outside the current page. Opening a tool shows its
+ID and full description. Both remain searchable. Warnings, destructive badges and approval
+exceptions stay visible on the closed row. A switch saves immediately.
+
+The preset dropdown lists **None**, **Read-only** and **All tools** with icons, descriptions
+and a check beside the current preset. A custom mix has no matching option. Picking a new
+preset opens a confirmation dialog that explains the change for the entire connection,
+including tools hidden by filters and pagination. When it turns on reads, it says that agents
+run them without approval, and names the exception if a tool keeps its approval. Until confirmation, the dropdown and
+switches keep their previous values. Dismissal makes no request. These controls use the
+existing CLI operations. Filtering and confirmation are local to the web page.
 
 | Preset | Picking it | It shows when |
 |---|---|---|
@@ -510,14 +525,15 @@ every tool of the connection, also those that a search or the page size hides.
 - **When All is disabled.** On a connection that can only read, and for a service without tools
   that change data. It stays in the list, with that reason under it.
 - **Without the list** only None works. If tools are on, the dropdown shows "Unknown",
-  because nobody knows if those are all that read.
+  because nobody knows if those are all that read. If the list goes away while the dialog asks
+  about another preset, the dialog closes.
 - **While it saves** the dropdown and all switches are locked and show what will be on. The
   dropdown keeps the keyboard focus.
-- **Keyboard.** A letter typed on the closed dropdown does nothing. Radix would pick the option
-  that starts with it, which saves at once.
+- **Keyboard.** A letter typed on the closed dropdown does nothing. Closing the confirmation
+  returns focus to the dropdown.
 
 `convoy connectors access` has the same presets. `--review` is the value that `tools --all` printed,
-and None is `--state off` without `--operation`:
+which leaves it out with `--query`, because it stands for the whole list. None is `--state off` without `--operation`:
 
     convoy connectors access --project PROJECT --connection ID --capability agent \
       --state read-only --review REVIEW

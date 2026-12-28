@@ -101,7 +101,12 @@ it("connects a service, then finds, turns on and runs its tools", async () => {
 
     const access = { accounts: [{ connectionId, operations: ["HN_USER"], writes: ["HN_USER"], access: { name: "Hacker News" } }] };
     settings(access);
-    action.mockReset().mockResolvedValueOnce({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "", effect: "read" }, { operation: "HN_ITEM", name: "Item", description: "" }] });
+    const listed = { version: "1", latest: "2", review: "1.abc", tools: [{ operation: "HN_USER", name: "User", description: "", effect: "read" }, { operation: "HN_ITEM", name: "Item", description: "" }] };
+    action.mockReset().mockResolvedValueOnce(listed);
+    expect(await run("tools", "--connection", connectionId, "--all")).toMatchObject({ review: "1.abc", tools: [{}, {}] });
+    settings(access);
+    action.mockResolvedValueOnce(listed);
+    // `review` accepts the whole list, so a part of it comes without one.
     expect(await run("tools", "--connection", connectionId, "--all", "--query", "user")).toEqual({ version: "1", latest: "2", tools: [{ operation: "HN_USER", name: "User", description: "", effect: "read", on: true, needsApproval: true }] });
     project();
     action.mockResolvedValueOnce({ total: 1, tools: [{ operation: "HN_USER", description: "" }], input: '{"type":"object"}' });

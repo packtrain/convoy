@@ -243,11 +243,13 @@ export function SearchBox({ label, value, change }: { label: string; value: stri
   );
 }
 export function Switcher({
+  heading = false,
   current,
   items,
   choose,
   add,
 }: {
+  heading?: boolean;
   current: Entry;
   items: Entry[];
   choose: (item: Entry) => void;
@@ -264,7 +266,12 @@ export function Switcher({
       </span>
     );
   const trigger = (
-    <Button variant="outline" size="sm" className="min-w-0 shrink text-foreground" aria-label={`Switch connection: ${current.name}`}>
+    <Button
+      variant={heading ? "ghost" : "outline"}
+      size="sm"
+      className={cn("min-w-0 shrink text-foreground", heading && "px-0 text-lg font-semibold")}
+      aria-label={`Switch connection: ${current.name}`}
+    >
       <span className="truncate">{current.name}</span>
       <ChevronDown />
     </Button>
@@ -337,8 +344,9 @@ export function Switcher({
   );
 }
 
-/** The breadcrumb with its account switcher, then the tinted hero with the service mark and `actions`. */
+/** Catalog connections put the account switcher in the title. */
 export function DetailHeader({
+  compact = false,
   back,
   account,
   accounts,
@@ -346,6 +354,7 @@ export function DetailHeader({
   add,
   actions,
 }: {
+  compact?: boolean;
   back: RouteTarget;
   account: Entry;
   accounts: Entry[];
@@ -354,19 +363,26 @@ export function DetailHeader({
   actions: ReactNode;
 }) {
   const provider = account.service;
+  const identity = account.identity || account.resourceName;
+  const subtitle = [provider.name, compact && identity === account.name ? null : identity].filter(Boolean).join(" · ");
+  const switcher = <Switcher heading={compact} items={accounts} current={account} choose={choose} add={add} />;
   return (
     <>
-      <nav aria-label="Connection" className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
+      <nav aria-label="Connection" className={cn("flex items-center gap-2 text-xs text-muted-foreground", compact ? "mb-3" : "mb-5")}>
         <AppLink className="flex shrink-0 items-center gap-2 hover:text-foreground" href={back}>
           <ArrowLeft className="size-3.5" />
           Connections
         </AppLink>
-        <ChevronRight className="size-3 shrink-0" />
-        <span className="hidden sm:inline">{provider.name}</span>
-        <ChevronRight className="hidden size-3 sm:block" />
-        <Switcher items={accounts} current={account} choose={choose} add={add} />
+        {!compact && (
+          <>
+            <ChevronRight className="size-3 shrink-0" />
+            <span className="hidden sm:inline">{provider.name}</span>
+            <ChevronRight className="hidden size-3 sm:block" />
+            {switcher}
+          </>
+        )}
       </nav>
-      <Hero brand={provider} title={account.name} subtitle={[provider.name, account.identity || account.resourceName].filter(Boolean).join(" · ")} health={account.health} actions={actions} />
+      <Hero brand={provider} title={account.name} subtitle={subtitle} health={account.health} actions={actions} switcher={compact ? switcher : undefined} />
     </>
   );
 }
@@ -399,12 +415,12 @@ function Stripes() {
  * The drawing, or the stripes where the text would touch it. A clipped row holds an invisible copy of the text and a box
  * as wide as the drawing's visible part. Without room for both, the box wraps below, and the stripes above it move into view.
  */
-function HeaderGraphic({ slug, title, subtitle }: { slug: string; title: string; subtitle: string }) {
+function HeaderGraphic({ slug, title, subtitle, compact }: { slug: string; title: string; subtitle: string; compact: boolean }) {
   // A CSS background, so only the file of the app's theme loads, and none on phones.
   const file = (theme: string) => `url(/connection-headers/${slug}-${theme}.svg)`;
   return (
     <div className="@container absolute inset-0 hidden overflow-hidden sm:block">
-      <div className="flex h-full flex-wrap content-start [--drawing:min(334px,50cqw)]">
+      <div className={cn("flex h-full flex-wrap content-start", compact ? "mr-10 [--drawing:min(172px,50cqw)]" : "[--drawing:min(334px,50cqw)]")}>
         {/* Starts where the title does, in the same type as the title and the subtitle. */}
         <div
           data-title={title}
@@ -429,12 +445,14 @@ function HeaderGraphic({ slug, title, subtitle }: { slug: string; title: string;
 
 /** The tinted card at the top of a detail page. */
 export function Hero({
+  switcher,
   brand,
   title,
   subtitle,
   health,
   actions,
 }: {
+  switcher?: ReactNode;
   brand: Brand;
   title: string;
   subtitle: string;
@@ -443,26 +461,25 @@ export function Hero({
 }) {
   const { tint } = useTint(brand);
   const graphic = brand.logo ?? brand.graphic;
+  const compact = !!switcher;
   return (
-      <section className="relative isolate flex items-center gap-3 overflow-hidden rounded-2xl border p-4 sm:gap-5 sm:p-7">
+      <section className={cn("relative isolate flex items-center gap-3 overflow-hidden border", compact ? "rounded-xl px-4 py-3" : "rounded-2xl p-4 sm:gap-5 sm:p-7")}>
         <div
           aria-hidden
           style={tint.style}
           className={cn("pointer-events-none absolute inset-0 -z-10 bg-linear-to-r from-current/10 via-current/3 to-current/10", tint.className)}
         >
-          {graphic && headerGraphics.has(graphic) ? <HeaderGraphic slug={graphic} title={title} subtitle={subtitle} /> : <Stripes />}
+          {graphic && headerGraphics.has(graphic) ? <HeaderGraphic compact={compact} slug={graphic} title={title} subtitle={subtitle} /> : <Stripes />}
         </div>
-        <Mark large provider={brand} />
+        <Mark large={!compact} provider={brand} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight sm:text-2xl" title={title}>
-            {title}
+          <h1 className={cn("truncate text-lg font-semibold tracking-tight", compact ? "flex" : "sm:text-2xl")} title={title}>
+            {switcher ?? title}
           </h1>
-          <p className="mt-0.5 text-muted-foreground">{subtitle}</p>
-          {health && (
-            <div className="mt-2 flex">
-              <Health account={{ health }} />
-            </div>
-          )}
+          <div className={compact ? "flex items-center gap-3 text-xs" : "mt-0.5"}>
+            <p className={cn("text-muted-foreground", compact && "truncate")} title={subtitle}>{subtitle}</p>
+            {health && <div className={cn("flex", !compact && "mt-2")}><Health account={{ health }} /></div>}
+          </div>
         </div>
         {actions}
       </section>
