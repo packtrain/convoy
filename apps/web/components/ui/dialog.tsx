@@ -49,8 +49,7 @@ function DialogContent({
   showCloseButton?: boolean;
   closeButtonClassName?: string;
 }) {
-  // A dialog opened without a DialogTrigger has nothing for Radix to refocus, so focus would drop to the body.
-  const opener = React.useRef<HTMLElement | null>(null);
+  const { rememberOpener, focusOpener } = useOpenerFocus(onCloseAutoFocus);
   return (
     <DialogPortal>
       <DialogOverlay />
@@ -61,15 +60,9 @@ function DialogContent({
           className
         )}
         {...props}
-        onCloseAutoFocus={(event) => {
-          onCloseAutoFocus?.(event);
-          const target = opener.current;
-          if (event.defaultPrevented || !target?.isConnected || target === document.body) return;
-          event.preventDefault();
-          target.focus();
-        }}
+        onCloseAutoFocus={focusOpener}
       >
-        <RememberOpener openerRef={opener} />
+        {rememberOpener}
         {children}
         {showCloseButton && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
@@ -84,9 +77,37 @@ function DialogContent({
   );
 }
 
-/** Notes what had focus as the dialog opened: read during render, before an `autoFocus` child takes it. */
+/**
+ * Returns focus to what opened a dialog. Without a trigger Radix has nothing to refocus, so focus would drop to the
+ * body. `rememberOpener` goes inside the content, which mounts as the dialog opens.
+ */
+function useOpenerFocus(onCloseAutoFocus: ((event: Event) => void) | undefined) {
+  const opener = React.useRef<HTMLElement | null>(null);
+  return {
+    rememberOpener: <RememberOpener openerRef={opener} />,
+    focusOpener: (event: Event) => {
+      onCloseAutoFocus?.(event);
+      const target = opener.current;
+      if (event.defaultPrevented || !target?.isConnected || target === document.body) return;
+      event.preventDefault();
+      target.focus();
+    },
+  };
+}
+
+/** The focused element; for a menu item, which is gone once its menu closes, the menu's trigger (OS-3340). */
+function currentOpener() {
+  if (typeof document === "undefined") return null;
+  let element: Element | null = document.activeElement;
+  for (let menu = element?.closest('[role="menu"]'); menu; menu = element?.closest('[role="menu"]')) {
+    element = document.getElementById(menu.getAttribute("aria-labelledby") ?? "");
+  }
+  return element instanceof HTMLElement ? element : null;
+}
+
+/** Notes the opener during render, before an `autoFocus` child takes focus. */
 function RememberOpener({ openerRef }: { openerRef: React.RefObject<HTMLElement | null> }) {
-  const [element] = React.useState(() => (typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const [element] = React.useState(currentOpener);
   React.useLayoutEffect(() => {
     openerRef.current = element;
   }, [element, openerRef]);
@@ -305,4 +326,5 @@ export {
   DialogTitleBar,
   DialogTrigger,
   TitledDialog,
+  useOpenerFocus,
 };

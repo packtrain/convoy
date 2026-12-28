@@ -53,8 +53,7 @@ function EnvironmentRow({ environment, projectId, actionButton, onConnect, onDis
         <>
           {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Workspaces</Button>}
           <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden /><span className="max-sm:sr-only">Connected</span></span>
-          {/* Not modal: a modal menu still closing under a dialog that goes first leaves the page unclickable. */}
-          <DropdownMenu modal={false}>
+          <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button ref={actionButton} variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`Environment options for ${environment.name}`} aria-busy={checking}>{checking ? <Loader2 className="animate-spin" /> : <MoreHorizontal />}</Button>
             </DropdownMenuTrigger>
