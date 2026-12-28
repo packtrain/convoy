@@ -550,7 +550,9 @@ The sliding context is opt-in, through `collapsible` on `ThreadComposer` and
 `CommentInput`. Only the timeline hosts turn it on: the task sidebar, the PR
 Overview's Activity (`docs/specs/github-integration.md`), and later the GitHub
 issue view. The Runs popover, the thread page, and every other composer keep
-their usual layout.
+their usual layout. So does the thread side with no CLI profile, because a draft
+waiting for setup would keep Add comment covered
+([cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md#task-thread-composer)).
 
 Both keep their existing behavior in full: the comment composer's `Enter` /
 `Shift+Enter`, clipboard-image paste, and attachment-upload timing

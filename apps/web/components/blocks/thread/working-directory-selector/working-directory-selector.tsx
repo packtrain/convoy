@@ -39,6 +39,8 @@ interface WorkingDirectorySelectorProps {
   projectId?: Id<"projects">;
   /** Holds a message until the computer it was sent to is set up (cli-user-environments.md#managed-setup). */
   managedSend?: ManagedSend;
+  /** Called instead of opening the menu when there is nothing to pick (cli-no-profiles-onboarding.md#task-thread-composer). */
+  onSetUp?: () => void;
 }
 
 /** Keys the search leaves to the browser: Tab, which the menu swallows, reaches Manage machines. */
@@ -56,6 +58,7 @@ export function WorkingDirectorySelector({
   disabled = false,
   projectId,
   managedSend,
+  onSetUp,
 }: WorkingDirectorySelectorProps) {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -107,6 +110,8 @@ export function WorkingDirectorySelector({
     returnFocus: focusTrigger,
     onSend: () => { if (asksRepository) openMenu(); },
   });
+  // A computer Convoy Desktop connected is set up from its own row.
+  const setUpInstead = managed.trigger ? undefined : onSetUp;
   const level = currentProfile?.environment?.loadLevel;
   const triggerTitle = managed.trigger?.text ?? describeSelection(currentProfile, pathId);
   const name = current ? [current.name, current.detail].filter(Boolean).join(" ") : placeholder(currentProfile, pathId);
@@ -197,6 +202,7 @@ export function WorkingDirectorySelector({
           disabled && "cursor-default text-muted-foreground/80"
         )}
         aria-disabled={disabled}
+        {...(setUpInstead && { "aria-haspopup": "dialog" as const })}
         onBlur={() => setCardSuppressed(false)}
         title={triggerTitle}
         aria-label={triggerTitle}
@@ -230,7 +236,7 @@ export function WorkingDirectorySelector({
         open={open}
         onOpenChange={(nextOpen) => {
           if (disabled) return;
-          if (nextOpen) openMenu();
+          if (nextOpen) (setUpInstead ?? openMenu)();
           else closeMenu();
         }}
       >

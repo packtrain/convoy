@@ -125,6 +125,10 @@ dot, folder, check mark if it is selected, and the machine at the right edge.
   last-connected timestamps, detected agent runtimes, configured working
   directories and load. Offline runtime data is labeled as last detected.
 
+In the task thread composer, a project with no CLI profile opens the
+[setup dialog](cli-no-profiles-onboarding.md#task-thread-composer) from this
+button instead of the menu.
+
 ### Search and Keys
 
 - Search matches folder, path, machine name, hostname and profile key, and "team"

@@ -1587,6 +1587,7 @@ function ThreadComposerContent({
           profileId={selectorsProps.profileId}
           pathId={selectorsProps.pathId}
           onChange={selectorsProps.onPathChange ?? (() => {})}
+          onSetUp={selectorsProps.onSetUp}
           disabled={controlsDisabled || selectorsProps.lockAgentContext === true}
           projectId={projectId}
           managedSend={{ ref: managedSendRef, send: hasBlockingAttachmentState ? undefined : handleAutoSubmit, scope: managedSendScope }}

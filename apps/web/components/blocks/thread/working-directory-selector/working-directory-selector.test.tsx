@@ -820,6 +820,23 @@ describe("WorkingDirectorySelector on a computer Convoy Desktop connected (OS-31
     vi.mocked(toast.error).mockClear();
   });
 
+  // The menu tests above always have a folder to pick, so they pass no onSetUp.
+  test("with nothing to pick the button asks for setup, but this computer keeps its menu (OS-3404)", () => {
+    const onSetUp = vi.fn();
+    const element = () => <WorkingDirectorySelector profiles={[]} profileId="" pathId="" onChange={vi.fn()} projectId={projectId} onSetUp={onSetUp} />;
+    offered.value = { projectName: "Alpha", environments: [{ ...mac, managed: undefined }] };
+    const view = render(element());
+    expect(screen.getByRole("button", { name: "Select working directory" }).getAttribute("aria-haspopup")).toBe("dialog");
+    act(() => modelSelectorRoot.onOpenChange?.(true));
+    expect(onSetUp).toHaveBeenCalledTimes(1);
+
+    offered.value = { projectName: "Alpha", environments: [mac] };
+    view.rerender(element());
+    expect(screen.getByRole("button", { name: "Set up mac" }).hasAttribute("aria-haspopup")).toBe(false);
+    act(() => modelSelectorRoot.onOpenChange?.(true));
+    expect(onSetUp).toHaveBeenCalledTimes(1);
+  });
+
   /** A composer with one draft: `hold` is its Send, `send` what it does once the computer is ready. */
   function mount(environments: unknown[], profiles: WorkingDirectorySelectorProfile[] = []) {
     const ref: ManagedSend["ref"] = { current: null };

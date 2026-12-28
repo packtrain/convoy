@@ -31,6 +31,7 @@ export interface MockThreadComposerProps {
   textareaDisabled?: boolean;
   submitDisabled?: boolean;
   textareaClassName?: string;
+  collapsible?: boolean;
   workflowSelector?: ReactNode;
   contextWindowUsage?: ContextWindowUsage | null;
   usageLimits?: UsageLimitUsage[];
@@ -43,6 +44,7 @@ export interface MockThreadComposerProps {
     profiles?: Array<{ _id: string }>;
     disabled?: boolean;
     lockAgentContext?: boolean;
+    onSetUp?: () => void;
     onModeChange?: (value: string) => void;
     onCliModelChange?: (value: string) => void;
   };
@@ -202,6 +204,7 @@ export function TaskSidebarThreadComposerMock(
     | "textareaDisabled"
     | "focusRequestKey"
     | "textareaClassName"
+    | "collapsible"
     | "workflowSelector"
   >
 ) {
@@ -221,6 +224,7 @@ export function TaskSidebarThreadComposerMock(
       >
         Submit task thread
       </button>
+      {props.selectorsProps.onSetUp ? <button type="button" onClick={props.selectorsProps.onSetUp}>Set up from the directory button</button> : null}
       <p data-testid="thread-composer-initial-input">{props.initialInput ?? ""}</p>
       <p data-testid="thread-composer-organization-id">
         {props.organizationId ?? ""}
@@ -248,6 +252,9 @@ export function TaskSidebarThreadComposerMock(
       </p>
       <p data-testid="thread-composer-textarea-class">
         {props.textareaClassName ?? ""}
+      </p>
+      <p data-testid="thread-composer-collapsible">
+        {String(Boolean(props.collapsible))}
       </p>
       <p data-testid="thread-composer-focus-request">
         {String(props.focusRequestKey ?? 0)}
