@@ -210,6 +210,8 @@ export interface CreateWorktreeInput {
   startFromOrigin?: boolean;
   /** Extra environment for the fetch: a Space's run context, which its credential helper sends (OS-2687). */
   fetchEnv?: Record<string, string>;
+  /** A team Space, whose GitHub login is Convoy's own. */
+  team?: boolean;
 }
 
 export interface CreateWorktreeResult {
@@ -218,6 +220,31 @@ export interface CreateWorktreeResult {
   reused: boolean;
   /** The ref the new branch was based on (absent when reused/attached). */
   baseRef?: string;
+}
+
+const FETCH_TIMEOUT_MS = 120_000;
+const NO_ACCESS = /could not read (?:Username|Password)|Authentication failed|authentication failures|Permission denied \(|returned error: 40[13]\b|repository .*not found|don't have permission to view it/i;
+const UNREACHABLE = /could(?: not|n't) resolve (?:host|proxy)|ssh: connect to host|failed to connect|couldn't connect|connection (?:time(?:d )?out|refused|reset|closed)|operation timed out|network is unreachable|no route to host|empty reply from server/i;
+
+/**
+ * The failed fetch as title, advice and git's own words, one per line: the failure card's format. An unknown cause
+ * stays as it is. Spec: docs/specs/cli-worktrees.md#why-the-fetch-failed
+ */
+function explainFetchError(error: GitCommandError, githubApp: boolean): GitCommandError {
+  const explain = (title: string, advice: string, line?: string) =>
+    new GitCommandError([title, advice, ...(line ? [line] : []), error.message].join("\n"), error.gitArgs, error.exitCode, error.stderr, error.timedOut);
+  if (error.timedOut) return explain("Fetching the base branch timed out", `Git ran past its ${FETCH_TIMEOUT_MS / 60_000}-minute limit. Retry.`);
+  const lines = error.stderr.split("\n").map((line) => line.trim());
+  // Over SSH every cause ends in this same `fatal:` line; the one that tells them apart is above it.
+  const above = (line: string) => error.message === "fatal: Could not read from remote repository." ? line : undefined;
+  const refused = lines.find((line) => NO_ACCESS.test(line));
+  if (refused) {
+    return explain("Git has no access to the remote", githubApp
+      ? "Check this repository's GitHub connection in the project's Integrations settings, then Retry."
+      : "Sign in to Git on this thread's machine with an account that can read this repository, then Retry.", above(refused));
+  }
+  const unreachable = lines.find((line) => UNREACHABLE.test(line));
+  return unreachable ? explain("Git couldn't reach the remote", "Check the network connection on this thread's machine, then Retry.", above(unreachable)) : error;
 }
 
 /**
@@ -271,18 +298,22 @@ export async function createWorktree(input: CreateWorktreeInput): Promise<Create
     const [known, repository] = await Promise.all([revParse(parentPath, tracking), getCheckoutIdentity(parentPath).catch(() => undefined)]);
     try {
       await runGit(parentPath, ["fetch", "origin", baseRef], {
-        timeoutMs: 120_000,
-        // LC_ALL: git translates its errors, and both the check below and the web's failure card read this one.
+        timeoutMs: FETCH_TIMEOUT_MS,
+        // LC_ALL: git translates its errors, and both the checks below and the web's failure card read them.
         env: { GIT_TERMINAL_PROMPT: "0", LC_ALL: "C", ...input.fetchEnv },
       });
     } catch (error) {
+      if (!(error instanceof GitCommandError)) throw error;
       // Deleted on the remote: forget origin's branch, so the composer stops offering it. Spec: cli-worktrees.md#a-deleted-base-branch
-      // Another repository may have taken the folder's place during the fetch, or another fetch brought the branch back.
-      if (known && repository && error instanceof GitCommandError && error.stderr.includes(`couldn't find remote ref ${baseRef}`)
-        && await getCheckoutIdentity(parentPath).catch(() => undefined) === repository) {
-        await runGit(parentPath, ["update-ref", "--no-deref", "-d", tracking, known]).catch(() => undefined);
+      if (error.stderr.includes(`couldn't find remote ref ${baseRef}`)) {
+        // Another repository may have taken the folder's place during the fetch, or another fetch brought the branch back.
+        if (known && repository && await getCheckoutIdentity(parentPath).catch(() => undefined) === repository) {
+          await runGit(parentPath, ["update-ref", "--no-deref", "-d", tracking, known]).catch(() => undefined);
+        }
+        throw error;
       }
-      throw error;
+      const githubApp = input.team === true && /\bgithub\.com\b/i.test((await getGitRemoteUrl(parentPath)) ?? "");
+      throw explainFetchError(error, githubApp);
     }
     baseRef = `origin/${baseRef}`;
   } else if (!(await revParse(parentPath, `${baseRef}^{commit}`)) && (await revParse(parentPath, `refs/remotes/origin/${baseRef}^{commit}`))) {

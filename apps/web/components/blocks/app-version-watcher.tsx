@@ -35,6 +35,7 @@ async function fetchLatestBuildId(): Promise<string | null> {
 function AppUpdateBanner() {
   return (
     <DangerCallout
+      inlineActions
       className="pointer-events-auto fixed inset-x-4 bottom-4 z-[60] mx-auto max-w-5xl shadow-lg backdrop-blur-sm"
       title="Refresh required"
       description="You are using an older version of Convoy. Refresh to avoid errors."

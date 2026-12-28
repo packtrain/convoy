@@ -21,6 +21,9 @@ surface as the app-refresh banner — no thread-local red styling.
   new thread from another base, because Retry uses the same one. A missing
   local ref reads "… wasn't found on this machine" and also suggests Start from
   origin. See [A deleted base branch](cli-worktrees.md#a-deleted-base-branch).
+- Other failed fetches of a base branch arrive from the CLI already split into a
+  title, advice and git's line. See
+  [Why the fetch failed](cli-worktrees.md#why-the-fetch-failed).
 - A run another thread's agent stopped (`stoppedBy` set, OS-2875) keeps the
   user-stop error text, so the card replaces it: the title reads `Response
   stopped by another thread's agent` and the description links `Open that
@@ -30,6 +33,10 @@ surface as the app-refresh banner — no thread-local red styling.
   agent` and no link. Spec: [cli-thread-cancel-processing.md](cli-thread-cancel-processing.md#stopping-from-the-cli-and-mcp-os-2875).
 - `Retry` is the primary action (`DANGER_CALLOUT_ACTION_CLASS`); `Continue` sits
   beside it as a plain outline button.
+- The text uses the card's full width. The buttons sit below it at the left, in
+  line with the text, at every width, and wrap if needed. The blocked setup
+  script card does the same
+  ([cli-worktrees.md](cli-worktrees.md#approve-from-the-blocked-thread-os-2584)).
 
 ## Continue Behavior
 
@@ -77,10 +84,8 @@ instead of waiting for the reset. Nothing switches keys on its own (decided
   `This machine's Codex sign-in`), naming the key the run failed on. The card
   itself names no key. The menu is the shared Radix dropdown: Enter, Space and
   the arrow keys open it, arrows move between items.
-- Continue, Continue on and Retry sit on the right while the card is at least
-  32rem wide, else below the text, in line with it, wrapping if needed: the
-  card measures itself (a container query), since a thread pane between two
-  sidebars can be narrow on a wide window.
+- Continue, Continue on and Retry share the row below the text ([failure
+  card](#failure-card)).
 - Picking a key sends `Continue where you stopped.` with the failed run's model
   slot on that key (`opus-5-5@work-bedrock`, or the bare slot for Default),
   the failed run's effort, and the active mode. The composer's draft takes the
@@ -112,7 +117,7 @@ it, so it stays available on service connections, which keep no worker stderr
   when present, then `stderr:` and up to the last three stderr lines, with the
   run's key redacted. Other runtimes send none.
 - The card shows it under a collapsed **Diagnostics** disclosure in a
-  full-width row below the title and actions, in monospace on a neutral tool
+  full-width row between the text and the buttons, in monospace on a neutral tool
   surface, as **Permission details** does. Without diagnostics there is no
   disclosure. Read-only viewers see it too, like the error text.
 - A fork copies it with the failure.

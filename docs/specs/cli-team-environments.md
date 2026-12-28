@@ -781,7 +781,9 @@ with the run's context, which exists by then; so do workflow Bash steps. A
 worktree setup script gets `CONVOY_THREAD_CONTEXT` like a runtime, but its own,
 read only ([pushing from a Space](#pushing-from-a-space)). Every
 fetch from a worker sets `GIT_TERMINAL_PROMPT=0`. A failed fetch fails the
-thread start, as before; there is no fallback to the local copy. GitHub
+thread start, as before; there is no fallback to the local copy. The error
+points at the repository's connection in Integrations settings, not at a Git
+sign-in ([why the fetch failed](cli-worktrees.md#why-the-fetch-failed)). GitHub
 refusing the app (suspended, uninstalled) prints "GitHub refused Convoy access
 to &lt;owner&gt;/&lt;name&gt;". A github.com path the helper can't read as a
 repository says so. It reads `owner/name`, with `.git`, a trailing slash or

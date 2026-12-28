@@ -730,6 +730,7 @@ export function createMessageHandler(
                   branch: spec.branch,
                   baseRef: spec.baseRef,
                   startFromOrigin: spec.startFromOrigin,
+                  team: options.team,
                   ...(started.threadContext && { fetchEnv: { [ENV_THREAD_CONTEXT]: started.threadContext } }),
                 }).catch((error: unknown) => {
                   // The failure may have dropped a deleted base branch.
