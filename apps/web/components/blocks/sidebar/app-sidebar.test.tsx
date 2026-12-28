@@ -98,11 +98,15 @@ vi.mock("@/lib/environment/config", () => ({
 
 vi.mock("./nav-lists", () => ({ NavLists: () => <div>Lists</div> }));
 
+vi.mock("./nav-projects", () => ({
+  NavProjects: ({ project }: { project?: { alias: string } | null }) => <button type="button">Switch project {project?.alias}</button>,
+}));
+
 vi.mock("./nav-user", () => ({
-  NavUser: ({ project }: { project?: { alias: string } | null }) => {
+  NavUser: () => {
     const [open, setOpen] = useState(false);
     return <>
-      <button type="button" onClick={() => setOpen(true)}>Profile menu {project?.alias}</button>
+      <button type="button" onClick={() => setOpen(true)}>Profile menu</button>
       {open && <div role="dialog" aria-label="Keyboard shortcuts" />}
     </>;
   },

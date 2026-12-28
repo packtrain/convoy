@@ -636,8 +636,8 @@ already use.
 
 ## Settings
 
-Environments are a section of the user settings dialog, between CLI profiles
-and API keys. Environments belong to a user, not an organization, so the section shows
+Environments are a section of the user settings dialog, in the Agent setup
+group after CLI profiles. Environments belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
 Each row shows the last five characters of its environment ID beside the name,

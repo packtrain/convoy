@@ -6,12 +6,12 @@ OS-2528. Archiving hides a project from navigation. It does not freeze it.
 
 - `projects.isArchived` is the flag. It has existed since the table was
   created, so archiving needs no migration.
-- An archived project leaves the profile menu, every project picker, and the
+- An archived project leaves the project switcher, every project picker, and the
   org home redirect. The sidebar shows it only on its own pages, without
   pinned Lists or pinned artifacts.
 - `projects.core.listByOrganization` still returns archived projects, flagged
   `isArchived`. Callers find the current or selected project in it, so each
-  navigation caller drops archived rows itself: the profile menu and the org
+  navigation caller drops archived rows itself: the project switcher and the org
   home redirect. `tasks.lists.listPinnedForOrganization` serves only the sidebar and
   drops them on the server, through the
   `by_organization_and_isDeleted_and_isArchived` index.

@@ -8,6 +8,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { NavFooter } from "./nav-footer"
 import { NavLists } from "./nav-lists"
 import { NavMain } from "./nav-main"
+import { NavProjects } from "./nav-projects"
 import { NavUser } from "./nav-user"
 import { NavItemsSkeleton } from "./nav-section"
 import { SidebarBrand } from "./sidebar-brand"
@@ -239,8 +240,9 @@ function AppSidebarMain({
 }) {
   return (
     <>
-      <SidebarHeader className="gap-3 py-3.5 group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:gap-2 group-data-[collapsible=icon]:px-2">
+      <SidebarHeader className="gap-3 py-3.5 group-data-[collapsible=icon]:items-center">
         {railMode ? <SidebarStaticBrand /> : <SidebarBrand />}
+        <NavProjects organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
       </SidebarHeader>
       {/* The icon rail lists every pinned List, which can be taller than the screen. */}
       <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
@@ -263,7 +265,7 @@ function AppSidebarMain({
             <NavItemsSkeleton count={3} />
           </div>
         ) : null}
-        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
+        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} />
       </SidebarFooter>
     </>
   );

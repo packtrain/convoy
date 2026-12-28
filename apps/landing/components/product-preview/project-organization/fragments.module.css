@@ -132,5 +132,5 @@
 .listsScene * { box-sizing:border-box; }
 .listsScene button { font-family:inherit; font-size:inherit; line-height:inherit; color:inherit; background:none; border:0; text-align:left; }
 /* Without the Developer group, as in a project with no repository, every List reads before the stage's fade takes over. */
-.listsScene aside > :nth-child(3) { display:none; }
-@media (max-width:640px) { .listsScene { grid-template-columns:minmax(0,1fr); } .listsScene > :last-child { display:none; } }
+.listsScene [data-group="developer"] { display:none; }
+@media (max-width:640px) { .listsScene { grid-template-columns:minmax(0,1fr); } .listsScene > :last-child, .listsScene [data-group="brand"] { display:none; } .listsScene aside { padding-top:10px; } }
