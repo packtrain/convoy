@@ -220,7 +220,8 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
   const confirmTarget = async () => {
     if (!target) return;
     setTargetKey(target.key);
-    composer.setWorkingDirectory(target.profileId, target.pathId);
+    // A sole folder was picked for the user, so the thread starts where any unpicked one would.
+    composer.setWorkingDirectory(target.profileId, targets.length === 1 ? "" : target.pathId);
     setStep("goal");
   };
   const running = setup.threadId !== undefined;

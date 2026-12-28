@@ -217,7 +217,7 @@ function TaskThreadComposerContent({
     isSubmitting ||
     isStarting ||
     isProfilesLoading ||
-    (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId || !resolvedDraftState.pathId));
+    (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId));
 
   // The composer focuses when its focus key changes and only takes focus once
   // enabled, so derive a bump from the enabled state (profiles resolve async

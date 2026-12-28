@@ -1,7 +1,6 @@
 "use client";
 
-import { isConfiguredPath } from "@/convex/lib/contracts/validators";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import dynamic from "next/dynamic";
 import { ChevronDown, ChevronRight, CircleAlert, Clock, Loader2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -19,6 +18,7 @@ import {
 import { ProfileHoverCard } from "@/components/blocks/cli/profiles/profile-hover-card";
 import { toProfileDetails } from "@/components/blocks/cli/profiles/profile-details";
 import type { UserSettingsSectionId } from "@/components/blocks/user/settings";
+import { defaultPathId, isBareFolder, needsRepository } from "@/lib/threads/draft-flow";
 import { cn } from "@/lib/utils";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EnvironmentDot, useRunningThreads } from "@/components/blocks/cli/environment-load";
@@ -81,15 +81,17 @@ export function WorkingDirectorySelector({
   const setup = useEnvironmentSetup(disabled ? undefined : projectId);
   const running = useRunningThreads(projectId, open);
 
-  // A setup submitted here selects its new working directory once the profile registers.
-  const setUpProfile = setup.awaiting ? profiles.find((profile) => profile.environmentId === setup.awaiting) : undefined;
-  const setUpPathId = setUpProfile?.paths.find(isConfiguredPath)?.id;
-  const { settle } = setup;
+  // A setup submitted here selects its machine once it registers, and its repository once that is reported.
+  const setUpProfile = setup.awaiting ? profiles.find((profile) => profile.environmentId === setup.awaiting && profile.paths.length > 0) : undefined;
+  const setUpProfileId = setUpProfile?._id;
+  const setUpPathId = setUpProfile && defaultPathId(setUpProfile);
+  const selectSetUp = useEffectEvent((newProfileId: Id<"cliProfiles">, newPathId: string) => {
+    if (setUpProfile && !isBareFolder(setUpProfile.paths, newPathId)) setup.settle();
+    onChange(newProfileId, newPathId);
+  });
   useEffect(() => {
-    if (disabled || !setUpProfile || !setUpPathId) return;
-    settle();
-    onChange(setUpProfile._id, setUpPathId);
-  }, [disabled, setUpProfile, setUpPathId, settle, onChange]);
+    if (!disabled && setUpProfileId && setUpPathId !== undefined) selectSetUp(setUpProfileId, setUpPathId);
+  }, [disabled, setUpProfileId, setUpPathId]);
 
   const { places, setups, current } = listPlaces(profiles, setup.environments, { profileId, pathId });
   const currentProfile = profiles.find((profile) => profile._id === profileId);
@@ -98,12 +100,27 @@ export function WorkingDirectorySelector({
     setCardSuppressed(true);
     return triggerRef.current;
   };
-  const managed = useManagedSend(setup, { selected: currentProfile && current ? currentProfile : null, composer: managedSend, returnFocus: focusTrigger });
+  const asksRepository = currentProfile !== undefined && needsRepository(currentProfile, pathId);
+  const managed = useManagedSend(setup, {
+    selected: currentProfile && (current || asksRepository) ? currentProfile : null,
+    composer: managedSend,
+    returnFocus: focusTrigger,
+    onSend: () => { if (asksRepository) openMenu(); },
+  });
   const level = currentProfile?.environment?.loadLevel;
   const triggerTitle = managed.trigger?.text ?? describeSelection(currentProfile, pathId);
-  const name = current ? [current.name, current.detail].filter(Boolean).join(" ") : "Select working directory";
+  const name = current ? [current.name, current.detail].filter(Boolean).join(" ") : placeholder(currentProfile, pathId);
   // Without a selected folder, the profile's machine still says where the thread would run.
   const machine = current?.machine ?? (currentProfile && fullMachineName(currentProfile));
+
+  const openMenu = () => {
+    if (triggerRef.current) {
+      const rect = triggerRef.current.getBoundingClientRect();
+      setMenuSide(rect.top > window.innerHeight - rect.bottom ? "top" : "bottom");
+    }
+    setOfflineOpen(null);
+    setOpen(true);
+  };
 
   const closeMenu = () => {
     setOpen(false);
@@ -115,6 +132,8 @@ export function WorkingDirectorySelector({
   const pick = (place: Place) => {
     if (disabled) return;
     managed.release();
+    // The pick wins over the repositories a new machine has yet to report.
+    if (setUpProfile) setup.settle();
     // Picking the checked row again must not leave the worktree a thread was going to run in.
     if (place !== current) onChange(place.profile._id, place.entry.id);
     closeMenu();
@@ -132,7 +151,7 @@ export function WorkingDirectorySelector({
   ].filter((group) => group.places.length + group.setups.length > 0);
   const offline = { places: shownPlaces.filter(({ profile }) => !profile.isOnline), setups: shownSetups.filter(isOffline) };
   const offlineCount = offline.places.length + offline.setups.length;
-  const showOffline = search !== "" || (offlineOpen ?? (groups.length === 0 || current?.profile.isOnline === false));
+  const showOffline = search !== "" || (offlineOpen ?? (groups.length === 0 || currentProfile?.isOnline === false));
 
   const rows = (group: { places: Place[]; setups: SetupPlace[] }) => (
     <>
@@ -211,13 +230,8 @@ export function WorkingDirectorySelector({
         open={open}
         onOpenChange={(nextOpen) => {
           if (disabled) return;
-          if (!nextOpen) return closeMenu();
-          if (triggerRef.current) {
-            const rect = triggerRef.current.getBoundingClientRect();
-            setMenuSide(rect.top > window.innerHeight - rect.bottom ? "top" : "bottom");
-          }
-          setOfflineOpen(null);
-          setOpen(true);
+          if (nextOpen) openMenu();
+          else closeMenu();
         }}
       >
         {currentProfile ? (
@@ -315,11 +329,16 @@ export function WorkingDirectorySelector({
   );
 }
 
+/** What the trigger reads while no folder is selected. */
+function placeholder(profile: WorkingDirectorySelectorProfile | undefined, pathId: string) {
+  return profile && needsRepository(profile, pathId) ? "Choose a repository" : "Select working directory";
+}
+
 /** The whole selection in words, `acme / new-app / feat/x on Sandbox (busy)`: the trigger's title and accessible name. */
 function describeSelection(profile: WorkingDirectorySelectorProfile | undefined, pathId: string) {
-  if (!profile) return "Select working directory";
+  if (!profile) return placeholder(profile, pathId);
   const level = profile.environment?.loadLevel;
   const labels: string[] = [];
   for (let entry = profile.paths.find(({ id }) => id === pathId); entry; entry = profile.paths.find(({ id }) => id === entry?.parentPathId)) labels.unshift(pathName(profile, entry));
-  return `${labels.join(" / ") || "Select working directory"} on ${fullMachineName(profile)}${level && level !== "calm" ? ` (${level})` : ""}`;
+  return `${labels.join(" / ") || placeholder(profile, pathId)} on ${fullMachineName(profile)}${level && level !== "calm" ? ` (${level})` : ""}`;
 }

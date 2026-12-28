@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { buildAddToGroupDraftSeed, resolveNewThreadDraftState } from "./draft-flow";
+import { buildAddToGroupDraftSeed, defaultWorkingDirectory, resolveNewThreadDraftState } from "./draft-flow";
 
 describe("buildAddToGroupDraftSeed", () => {
   const profiles = [
@@ -192,5 +192,32 @@ describe("a draft's runtime the machine doesn't offer (OS-3362)", () => {
     for (const clis of [[...team, { type: "github-copilot" as const, version: "1.0.129" }], [], undefined]) {
       expect(resolve(clis)).toMatchObject({ cliType: "github-copilot", cliModel: "gpt-6-sol" });
     }
+  });
+});
+
+// New case: no test here reads defaultWorkingDirectory; the ones above are given the fallback.
+describe("defaultWorkingDirectory (OS-3393)", () => {
+  const repo = (id: string) => ({ id, kind: "repo" as const, parentPathId: "acme" });
+  const machine = (id: string, scope: "user" | "team" | undefined, ...repos: string[]) => ({
+    _id: id, isOnline: true, environment: scope && { scope }, paths: [{ id: "acme" }, ...repos.map(repo), { id: "wt", kind: "worktree" as const, parentPathId: repos[0] ?? "acme" }],
+  });
+
+  test.each([
+    ["a personal folder with one repository", undefined, ["api"], "api"],
+    ["a team machine with one repository", "team", ["api"], "api"],
+    ["a personal folder with several", "user", ["api", "web"], "acme"],
+    ["a team machine with several", "team", ["api", "web"], ""],
+    ["a folder without repositories", undefined, [], "acme"],
+    ["an empty team machine", "team", [], "acme"],
+  ] as const)("%s", (_case, scope, repos, pathId) => {
+    expect(defaultWorkingDirectory([machine("box", scope, ...repos)])).toEqual({ profileId: "box", pathId });
+  });
+
+  test("stays on the given machine, else the first online one", () => {
+    const profiles = [{ ...machine("off", undefined), isOnline: false }, machine("mac", undefined, "api"), machine("box", "team", "api", "web")];
+    expect(defaultWorkingDirectory(profiles)).toEqual({ profileId: "mac", pathId: "api" });
+    expect(defaultWorkingDirectory(profiles, "box")).toEqual({ profileId: "box", pathId: "" });
+    expect(defaultWorkingDirectory(profiles, "gone")).toEqual({ profileId: "mac", pathId: "api" });
+    expect(defaultWorkingDirectory([])).toEqual({ profileId: "", pathId: "" });
   });
 });

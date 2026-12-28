@@ -61,7 +61,7 @@ export function useSetupComposer({ projectId, organizationId, onCreated, onInput
   const seed = useCallback((text: string) => setDraft({ text, seedCount: seedCount + 1 }), [seedCount, setDraft]);
 
   const state = composer.resolvedDraftState;
-  const disabled = isSubmitting || isLoading || !state.profileId || !state.pathId;
+  const disabled = isSubmitting || isLoading || !state.profileId;
   const composerProps: ComponentProps<typeof ThreadComposer> = {
     organizationId,
     projectId,

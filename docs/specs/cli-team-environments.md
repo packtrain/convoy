@@ -465,7 +465,8 @@ stays on one line. Once set up, a Space's row and the composer's button name its
 repository, not the Space's folder, which is named by the profile key: "ml-models
 · GPU trainer". The tooltip keeps the whole path. A Space with several
 repositories has no "All N repositories" row, since a thread there runs in a
-worktree of one repository.
+worktree of one repository. Until the member picks one, the button says "Choose
+a repository" ([rules](cli-thread-drafts.md#default-working-directory)).
 
 If a request exists, selecting the row closes the picker and opens a dialog
 or a bottom drawer on phones. It shows “Preparing your workspace…” or

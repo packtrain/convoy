@@ -551,6 +551,37 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     expect(onChange).toHaveBeenCalledWith("profile_team", "env_path");
   });
 
+  // New case: the two tests above register a folder whose repositories never arrive.
+  test.each([
+    ["one repository", ["api"], "api"],
+    ["several, which leaves the choice open", ["api", "web"], ""],
+  ])("a new Space selects %s once they are reported, unless another folder was picked meanwhile (OS-3393)", async (_case, repos, pathId) => {
+    const team = { ...environment, _id: "env_team" as Id<"environments">, name: "Build box", mode: "isolated", scope: "team" as const };
+    const space = (...labels: string[]) => ({
+      ...environmentProfile, _id: "profile_team" as Id<"cliProfiles">, environmentId: team._id, environment: { name: "Build box", mode: "isolated" as const, scope: "team" as const },
+      paths: [...environmentProfile.paths, ...labels.map((label) => ({ id: label, path: `/home/me/convoy/os/${label}`, label, kind: "repo" as const, parentPathId: "env_path" }))],
+    });
+    for (const picksAnother of [false, true]) {
+      offered.value = { projectName: "Alpha", environments: [team] };
+      const onChange = vi.fn();
+      const element = (profiles: WorkingDirectorySelectorProfile[], profileId = "profile_1", selected = "path_1") => (
+        // Inline, as some composers pass it: a new function each render must not select again.
+        <WorkingDirectorySelector profiles={[...singleOptionProfiles, ...profiles]} profileId={profileId} pathId={selected} onChange={(...picked) => onChange(...picked)} projectId={projectId} />
+      );
+      const view = render(element([]));
+      await act(async () => { fireEvent.click(screen.getByText("Build box")); });
+      offered.value = { projectName: "Alpha", environments: [] };
+      view.rerender(element([space()]));
+      view.rerender(element([space()], "profile_team", "env_path"));
+      expect(onChange.mock.calls).toEqual([["profile_team", "env_path"]]);
+      if (picksAnother) fireEvent.click(screen.getByText("project"));
+      onChange.mockClear();
+      view.rerender(element([space(...repos)], ...(picksAnother ? ["profile_1", "path_1"] as const : ["profile_team", "env_path"] as const)));
+      expect(onChange.mock.calls).toEqual(picksAnother ? [] : [["profile_team", pathId]]);
+      cleanup();
+    }
+  });
+
   const teamRunner = { ...environment, name: "CI runner", mode: "isolated", scope: "team" };
   const pending = { _id: "r1", status: "pending", profileKey: "os-1" };
   const selector = () => <WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />;
@@ -915,6 +946,18 @@ describe("WorkingDirectorySelector on a computer Convoy Desktop connected (OS-31
     expect(screen.getByRole("button", { name: "Setting up mac…" })).toBeDefined();
     update([], ready);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  // New case: the test below has a folder selected; here only the machine is.
+  test("a computer to set up doesn't take over a team machine that needs a repository (OS-3393)", async () => {
+    const team: WorkingDirectorySelectorProfile = {
+      ...macProfile, _id: "profile_team" as Id<"cliProfiles">, environmentId: "env_team" as Id<"environments">, environment: { name: "Build box", mode: "isolated", scope: "team" },
+      paths: [{ id: "acme", path: "/acme", label: "acme" }, ...["api", "web"].map((label) => ({ id: label, path: `/acme/${label}`, label, kind: "repo" as const, parentPathId: "acme" }))],
+    };
+    const { update, hold } = mount([mac], [team]);
+    update([mac], { profileId: "profile_team", pathId: "" });
+    expect(screen.getByRole("button", { name: "Choose a repository on Build box" })).toBeDefined();
+    expect(await hold()).toBe(false);
   });
 
   test("a selected directory sends as before, whatever computers are offered", async () => {

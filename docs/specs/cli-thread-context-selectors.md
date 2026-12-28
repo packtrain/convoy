@@ -66,6 +66,9 @@ it adds no CLI command.
 - The folder comes first, then a middle dot and its machine: `web · Sandbox`.
   When the folder needs its parent to tell it apart, the trigger shows that too:
   `web in client · Sandbox`.
+- A team machine with several repositories and none selected reads "Choose a
+  repository · Build box" (OS-3393). Any other missing folder reads "Select
+  working directory".
 - The folder label is the same in an editable and a locked selector, so the
   trigger does not change width when sending disables it.
 - A thread in a worktree shows its repository. The branch chip next to it names
@@ -79,8 +82,7 @@ it adds no CLI command.
   Branch labels in the bar truncate the same way.
 - In a narrow composer bar (`@container/composer-bar` below `@lg`), the machine
   is hidden (OS-2144). The trigger is capped at 9rem there, except for the
-  "Select working directory" placeholder, which truncates only when the bar is
-  full.
+  two placeholders, which truncate only when the bar is full.
 
 ### One Row per Place
 
@@ -155,6 +157,21 @@ that says how to fix it:
   On its machine, run `convoy connect --repo <folder>`, then send again."
 - The connection has folders but the selected one is gone: "Pick a folder
   in the connection menu, then send again."
+- A team machine has repositories and none is selected: "Choose a repository,
+  then send again." The menu opens too, on that machine's rows (OS-3393). An
+  older draft that points at the folder holding the repositories gets the same
+  message instead of the server's refusal. Starting a workflow does the same.
+
+The composer stays editable without a folder. Only a missing connection
+disables it.
+
+While a machine is being set up, see
+[Managed setup](cli-user-environments.md#managed-setup). When a setup started
+from the menu ends, its machine is selected at the
+[default working directory](cli-thread-drafts.md#default-working-directory), and
+again once the repositories arrive, unless the user picked another folder. A
+computer that could be set up never replaces "Choose a repository" on the
+trigger.
 
 ### Profile Rename Rules
 
@@ -278,4 +295,6 @@ new-thread composer, no agent selector on follow-ups).
   selected.
 - Working-directory trigger hover/focus opens the selected profile's details
   card without opening the selector, editable or locked.
+- On a team machine with several repositories, a new thread asks for one: the
+  trigger says so, Send opens the menu and the message stays.
 - Single-option triggers show folder and machine, editable or locked.

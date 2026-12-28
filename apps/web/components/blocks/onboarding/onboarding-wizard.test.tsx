@@ -241,6 +241,19 @@ describe("OnboardingWizard", () => {
     expect(mutation(api.users.core.linkSetupThread)).toHaveBeenCalledWith({ threadId: "thread1" });
   });
 
+  // New case: every folder in the tests around it is a plain one.
+  test("a sole folder with one repository starts the thread in it (OS-3393)", async () => {
+    const paths = [{ id: "acme", path: "/acme", label: "acme" }, { id: "api", path: "/acme/api", label: "api", kind: "repo", parentPathId: "acme" }];
+    state.queries.set(getFunctionName(api.cli.profiles.listByProject), [{ ...onlineProfile, paths }]);
+    render(<OnboardingWizard />);
+    fireEvent.click(continueButton());
+    await screen.findByText("Connected: Local Dev");
+    fireEvent.click(continueButton());
+    fireEvent.click(await screen.findByRole("button", { name: "Use example" }));
+    await act(async () => { fireEvent.click(continueButton()); });
+    expect(mutation(api.cli.threads.core.create)).toHaveBeenCalledWith(expect.objectContaining({ profileId: "prof1", pathId: "api" }));
+  });
+
   test("keeps the agent picker and the composer's agent and folder in sync", async () => {
     state.wide = true;
     const laptop = { ...onlineProfile, _id: "prof2", name: "Laptop", paths: [{ id: "repo", path: "/home/ada/other", label: "other" }] };

@@ -17,7 +17,7 @@ import {
   type BaseRefSelection,
 } from "@/lib/threads/base-ref-selection";
 import type { ThreadComposerDraft, ThreadDraftPatch } from "@/lib/threads/draft-storage";
-import { workflowDraftSeed } from "@/lib/threads/draft-flow";
+import { CHOOSE_REPOSITORY_MESSAGE, needsRepository, workflowDraftSeed } from "@/lib/threads/draft-flow";
 
 /** What the composer's workflow pill holds: enough for the trigger label + the start call. */
 export interface ComposerWorkflowSelection {
@@ -179,10 +179,11 @@ export function useWorkflowRunComposer({
       if (startInFlightRef.current) {
         throw new Error("A workflow run start is already in flight");
       }
-      const selectedProfile = profiles.find(
-        (profile) => profile._id === draftState.profileId && profile.paths.some((path) => path.id === draftState.pathId)
-      );
-      if (!selectedProfile) {
+      const selectedProfile = profiles.find((profile) => profile._id === draftState.profileId);
+      if (selectedProfile && needsRepository(selectedProfile, draftState.pathId)) {
+        throw fail(CHOOSE_REPOSITORY_MESSAGE);
+      }
+      if (!selectedProfile?.paths.some((path) => path.id === draftState.pathId)) {
         throw fail("Pick a machine and working directory before starting the workflow.");
       }
 

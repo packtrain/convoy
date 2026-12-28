@@ -295,6 +295,9 @@ script is its repo's (keyed by the repo entry's `gitRemoteUrl`).
   search focused (not on touch, where it would raise the keyboard). After the
   menu closes, the profile hover card stays shut until the pointer leaves the
   trigger or focus moves on, so it doesn't cover the next control.
+- **Default** (OS-3393). A new thread that nobody picked a folder for starts in
+  the folder's only repo. With several it starts in the folder, or asks on a team
+  machine ([rules](cli-thread-drafts.md#default-working-directory)).
 - **Base-ref / worktree selector.** Hidden for a folder with repos, unchanged
   for a repo.
 - **Server.** Thread creation, workflow runs, MCP `create_thread` and `convoy
