@@ -16,6 +16,45 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-28",
+    title: "Cover images on board cards",
+    summary:
+      "Pick an image attached to a task and the board shows it above the title. You can spot a design or a bug by its picture.",
+    image: {
+      src: "/images/changelog/2026-12-28-task-covers.png",
+      alt: "The Lumen Web board with cover images above the titles of four task cards, including a share dialog, a chart and an onboarding checklist",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Right-click an image in a task's Resources and choose Set as cover.",
+          "Agents can set one with `convoy tasks attach --cover` or the `attach_task_file` MCP tool.",
+          "MP3 and other audio attachments play in the same popup as images and videos.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "The project switcher is now at the top of the sidebar. Your settings sections are in the menu under your name.",
+          "You can write to an agent from a task before connecting a machine. Send shows the setup steps and keeps your draft.",
+          "When a new worktree can't fetch its base branch, the thread says why and what to do.",
+          "Agents watching a pull request with no CI checks are told after 15 minutes, so they stop waiting.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed new threads failing because the composer remembered a deleted base branch.",
+          "Fixed pages ignoring clicks after you closed a dialog opened from a menu.",
+          "Fixed menus opening behind the bottom bar on a phone.",
+          "Fixed messages sometimes staying queued until you sent another one.",
+          "Fixed Mermaid diagrams showing as code when the block was marked `Mermaid` or `MERMAID`.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-27",
     title: "See how busy each machine is",
     summary:
