@@ -16,19 +16,58 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
-    date: "2026-12-26",
-    title: "One project in the sidebar",
+    date: "2026-12-27",
+    title: "See how busy each machine is",
     summary:
-      "The sidebar now shows only the project you're working in, with its pages and pinned Lists. Switch to another project from the profile menu.",
+      "Convoy now shows the load on every machine you've enrolled as an environment. Pick a calmer one before you send.",
     image: {
-      src: "/images/changelog/2026-12-26-one-project.png",
-      alt: "The Lumen Web task list with the sidebar showing only that project, and the profile menu open on Lumen Mobile, Lumen Web and New project",
+      src: "/images/changelog/2026-12-27-machine-load.png",
+      alt: "Environments in Profile settings with Studio Mac mini marked Busy, and a popover showing its CPU, memory, disk and running threads by project",
     },
     sections: [
       {
         heading: "New",
         items: [
-          "Click your name at the bottom of the sidebar to switch projects or organizations. From Threads, Artifacts or settings, you land on the same page in the new project.",
+          "Profile settings → Environments shows each machine's CPU, memory, disk and running threads. `convoy environment list` prints the load in your terminal.",
+          "The composer warns you when the selected machine is overloaded, and suggests a less loaded one if you have it.",
+          "Agents can open a pull request under your linked GitHub account with `convoy threads create-pr`.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Resources on a task shows the first 10 attachments and artifacts, with a button for the rest.",
+          "On a phone, Profile settings opens as a sheet with a list of sections.",
+          "Environments show their ID in settings. The command that removes one includes the ID, so it can't remove another.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Cmd+Shift+A doing nothing in the board view. It now opens Archive completed tasks, as in the list.",
+          "Fixed Android Back leaving the page instead of closing an open image or video.",
+          "Fixed new threads picking an agent the selected machine doesn't have.",
+          "Fixed environment setup staying pending when the workspace couldn't start. You now see the error and Retry.",
+        ],
+      },
+    ],
+  },
+  {
+    date: "2026-12-26",
+    title: "Run threads with GitHub Copilot",
+    summary:
+      "Everyone can now pick GitHub Copilot in the composer. It runs on your machine with your own Copilot account.",
+    image: {
+      src: "/images/changelog/2026-12-26-github-copilot.png",
+      alt: "A new thread with the agent menu open on Claude Code, Codex, OpenCode, Cursor, Antigravity and Copilot, with Copilot selected in Ask to approve mode",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Install Copilot with `convoy acp install github-copilot`, then sign in with `convoy acp login github-copilot`.",
+          "Copilot threads run in Act or Ask to approve, on any model your account offers.",
+          "The sidebar shows only the project you're working in. Click your name at the bottom to switch projects or organizations.",
           "Organization settings → Agents offers four examples when you have no agents: Code Reviewer, Bug Triage, Test Writer and Docs Writer.",
         ],
       },
@@ -39,6 +78,12 @@ export const changelog: ChangelogEntry[] = [
           "The unread count and pop-up notifications cover only the current project.",
           "Archive or delete a project from its settings, under Danger zone. The sidebar's project menu is gone.",
           "In `convoy tui`, Enroll and Unenroll are now Register with Convoy and Remove from Convoy.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed Start in, Base branch and Workflow highlighting their first row when you open them, not your selection.",
         ],
       },
     ],

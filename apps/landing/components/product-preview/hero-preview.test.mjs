@@ -104,7 +104,7 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
     await t.test("the sidebar shows one project's rows, like the product", async () => {
       const nav = page.getByRole("complementary", {name:"Example workspace navigation"});
       const labels = (await nav.innerText()).split("\n").map(line=>line.trim()).filter(Boolean);
-      assert.deepEqual(labels, ["Add task", "Watch Tower", "Threads", "Artifacts", "Developer", "Pull Requests", "Issues", "Lists", "Inbox", "Backlog", "Milestone 1", "Milestone 2", "Ideas", "Notifications", "Automations", "Invite members", "Settings", "A", "Alex Morgan", "Northstar"]);
+      assert.deepEqual(labels, ["NS", "Northstar", "Add task", "Watch Tower", "Threads", "Artifacts", "Developer", "Pull Requests", "Issues", "Lists", "Inbox", "Backlog", "Milestone 1", "Milestone 2", "Ideas", "Notifications", "Automations", "Invite members", "Settings", "A", "Alex Morgan", "Northstar"]);
       assert.equal(await nav.getByRole("button", {name:"Threads",exact:true}).getAttribute("aria-current"), "page");
     });
     await t.test("task sidebar includes activity composer and history", async () => {

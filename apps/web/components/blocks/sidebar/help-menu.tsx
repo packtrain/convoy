@@ -3,14 +3,13 @@
 import { ArrowUpRight, BookOpen, CircleHelp, Compass, Keyboard, Megaphone, MessageSquare } from "lucide-react";
 import { SheetMenuItem, SheetMenuSeparator, SheetMenuSub } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { externalRoutes } from "@/lib/navigation";
+import { NAV_SUBMENU_CLASS } from "./nav-menu";
 
 const RESOURCES = [
   { label: "Documentation", icon: BookOpen, url: externalRoutes.docs },
   { label: "Send feedback", icon: MessageSquare, url: externalRoutes.feedback },
   { label: "What's new", icon: Megaphone, url: externalRoutes.changelog },
 ];
-
-export const PROFILE_SUBMENU_CLASS = "max-h-[calc(100svh-1rem)] w-60 overflow-y-auto rounded-xl";
 
 interface HelpMenuProps {
   /** Left out without a project to set up. */
@@ -25,7 +24,7 @@ export function HelpMenu({ onGettingStarted, onShortcuts }: HelpMenuProps) {
       subKey="help"
       title="Help & resources"
       triggerClassName="max-md:min-h-11"
-      contentClassName={PROFILE_SUBMENU_CLASS}
+      contentClassName={NAV_SUBMENU_CLASS}
       trigger={
         <>
           <CircleHelp />

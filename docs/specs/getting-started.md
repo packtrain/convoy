@@ -83,7 +83,7 @@ It includes the renderer and timelines. The reference clips are
 
 ## Help & resources
 
-- A submenu of the [profile menu](app-sidebar.md#profile-menu), under Profile settings.
+- A submenu of the [profile menu](app-sidebar.md#profile-menu), under the settings sections.
   The task list header has no help control.
 - It has Getting started and Keyboard shortcuts, then Documentation, Send
   feedback and What's new in a new tab.

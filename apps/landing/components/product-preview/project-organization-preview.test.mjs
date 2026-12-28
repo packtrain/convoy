@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 test("Project views share tasks, open details and fit both hosts", async (t) => {
  const directory = await mkdtemp(join(tmpdir(),"convoy-project-")); let browser;
  try {
-  await build({stdin:{contents:`import {createRoot} from 'react-dom/client'; import {ProjectOrganizationPreview} from './components/product-preview/project-organization'; import {HeroPreview} from './components/product-preview/hero-preview'; createRoot(document.getElementById('root')).render(location.hash === '#hero' ? <HeroPreview/> : location.hash === '#grouped' ? <div style={{height:900}}><ProjectOrganizationPreview sections={[{name:'Retries',color:'#f59e0b',ids:['NS-139','NS-142']},{name:'Delivery list',color:'#3b82f6',ids:['NS-136']}]}/></div> : location.hash.startsWith('#board-') ? <div style={{height:560}}><ProjectOrganizationPreview initialMode='board' groupBy={location.hash.slice(7)}/></div> : <div style={{height:560}}><ProjectOrganizationPreview/></div>);`,resolveDir:fileURLToPath(new URL("../../",import.meta.url)),loader:"tsx"},bundle:true,outfile:join(directory,"preview.js"),jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}});
+  await build({stdin:{contents:`import {createRoot} from 'react-dom/client'; import {ProjectOrganizationPreview,crops} from './components/product-preview/project-organization'; import {HeroPreview} from './components/product-preview/hero-preview'; createRoot(document.getElementById('root')).render(location.hash === '#hero' ? <HeroPreview/> : location.hash === '#lists' ? <div style={{height:620}}><crops.ListsSidebar/></div> : location.hash === '#grouped' ? <div style={{height:900}}><ProjectOrganizationPreview sections={[{name:'Retries',color:'#f59e0b',ids:['NS-139','NS-142']},{name:'Delivery list',color:'#3b82f6',ids:['NS-136']}]}/></div> : location.hash.startsWith('#board-') ? <div style={{height:560}}><ProjectOrganizationPreview initialMode='board' groupBy={location.hash.slice(7)}/></div> : <div style={{height:560}}><ProjectOrganizationPreview/></div>);`,resolveDir:fileURLToPath(new URL("../../",import.meta.url)),loader:"tsx"},bundle:true,outfile:join(directory,"preview.js"),jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'}});
   await writeFile(join(directory,"index.html"),`<!doctype html><html><style>body{margin:0;padding:12px}*{box-sizing:border-box}${await readFile(join(directory,"preview.css"),"utf8")}</style><div id="root"></div><script>${await readFile(join(directory,"preview.js"),"utf8")}</script></html>`);
   browser=await chromium.launch({headless:true}); const page=await browser.newPage({viewport:{width:1200,height:1000}});
   const errors=[],requests=[];page.on("pageerror",e=>errors.push(e.message));page.on("request",r=>{if(/^https?:/.test(r.url()))requests.push(r.url());});
@@ -238,6 +238,13 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
     assert.equal(await scene.getAttribute('data-project-view'),'board');
     assert.equal(await scene.getByRole('textbox',{name:'Search project tasks'}).inputValue(),'');
     assert.equal(await scene.getByRole('button',{name:/^Open NS-/}).count(),8);
+  });
+  // The hero's sidebar test covers every row; only this crop hides a group.
+  await t.test("The Lists crop leaves out Developer and nothing else",async()=>{
+    await page.goto(`${url}#lists`);await page.reload();
+    const nav=page.getByRole('complementary',{name:'Example workspace navigation'});await nav.waitFor();
+    const labels=(await nav.innerText()).split('\n').map(line=>line.trim()).filter(Boolean);
+    assert.deepEqual(labels.slice(0,8),['NS','Northstar','Add task','Watch Tower','Threads','Artifacts','Lists','Inbox']);
   });
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
  } finally {await browser?.close();await rm(directory,{recursive:true,force:true});}

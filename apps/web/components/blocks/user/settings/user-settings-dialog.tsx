@@ -6,7 +6,7 @@ import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { MOBILE_NAV_BAR_CLEARANCE } from "@/lib/mobile/constants";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, X, Settings, Bell, Bot, Shield, AlertTriangle, Key, Wrench, Server, Palette, Github, HardDrive } from "lucide-react";
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { ConnectedAccountsSection } from "@/components/blocks/integrations";
 import { cn } from "@/lib/utils";
 import { useShowUnfinishedItems } from "@/lib/dev-mode/use-dev-mode";
@@ -18,8 +18,7 @@ import { DeveloperSection } from "./developer-section";
 import { ProfilesSection } from "./profiles-section";
 import { EnvironmentsSection } from "./environments";
 import { NotificationsSection } from "./notifications-section";
-
-export type UserSettingsSectionId = "general" | "appearance" | "agents" | "profiles" | "environments" | "developer" | "api-keys" | "notifications" | "connected-accounts" | "account" | "danger";
+import { UNFINISHED_USER_SETTINGS_GROUP, USER_SETTINGS_GROUPS, type UserSettingsSectionId } from "./user-settings-navigation";
 
 interface UserSettingsDialogProps {
   open: boolean;
@@ -28,31 +27,6 @@ interface UserSettingsDialogProps {
   onSectionChange: (section: UserSettingsSectionId) => void;
 }
 
-const sections = [
-  { id: "general" as const, label: "General", icon: Settings, disabled: false },
-  { id: "appearance" as const, label: "Appearance", icon: Palette, disabled: false },
-  { id: "agents" as const, label: "Agents", icon: Bot, disabled: false },
-  { id: "profiles" as const, label: "CLI profiles", icon: Server, disabled: false },
-  { id: "environments" as const, label: "Environments", icon: HardDrive, disabled: false },
-  { id: "api-keys" as const, label: "API keys", icon: Key, disabled: false },
-  {
-    id: "notifications" as const,
-    label: "Notifications",
-    icon: Bell,
-    disabled: false,
-  },
-  // Behind the GitHub integration developer toggle until it ships.
-  { id: "connected-accounts" as const, label: "Connected accounts", icon: Github, disabled: false },
-  { id: "account" as const, label: "Account", icon: Shield, disabled: true },
-  {
-    id: "danger" as const,
-    label: "Danger zone",
-    icon: AlertTriangle,
-    disabled: true,
-  },
-  { id: "developer" as const, label: "Developer", icon: Wrench, disabled: false },
-];
-
 export function UserSettingsDialog({ open, onOpenChange, section, onSectionChange }: UserSettingsDialogProps) {
   const showUnfinishedItems = useShowUnfinishedItems();
   const isMobile = useIsMobile();
@@ -60,7 +34,7 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
   const [showSection, setShowSection] = useState(true);
   if (!open && !showSection) setShowSection(true);
 
-  const visibleSections = sections.filter((s) => showUnfinishedItems || !s.disabled);
+  const groups = showUnfinishedItems ? [...USER_SETTINGS_GROUPS, UNFINISHED_USER_SETTINGS_GROUP] : USER_SETTINGS_GROUPS;
   const content = (
     <>
       {section === "general" && <GeneralSection />}
@@ -79,7 +53,7 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
     const close = () => onOpenChange(false);
     return (
       <MobileSheet open={open} onClose={close} body="fill"
-        title={showSection ? sections.find((s) => s.id === section)?.label ?? "Settings" : "Settings"}
+        title={showSection ? groups.flatMap((group) => group.items).find((s) => s.id === section)?.label ?? "Settings" : "Settings"}
         description="Manage your personal settings."
       >
         <div className="flex h-[76dvh] min-h-0 flex-col">
@@ -93,14 +67,19 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
           </div>
           <div key={showSection ? section : "list"} className="min-h-0 overflow-y-auto overscroll-contain" style={{ paddingBottom: MOBILE_NAV_BAR_CLEARANCE }}>
             {showSection ? <div className="flex min-w-0 flex-col p-4">{content}</div> : (
-              <nav className="flex flex-col p-2">
-                {visibleSections.map((s) => (
-                  <Button key={s.id} variant="ghost" disabled={s.disabled} className="h-12 justify-start gap-3 px-3"
-                    onClick={() => { onSectionChange(s.id); setShowSection(true); }}>
-                    <s.icon className="size-4 text-muted-foreground" />
-                    {s.label}
-                    <ChevronRight className="ml-auto size-4 text-muted-foreground" />
-                  </Button>
+              <nav className="flex flex-col gap-3 p-2">
+                {groups.map((group) => (
+                  <div key={group.label} role="group" aria-label={group.label} className="flex flex-col">
+                    <div className="px-3 py-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+                    {group.items.map((s) => (
+                      <Button key={s.id} variant="ghost" disabled={s.disabled} className="h-12 justify-start gap-3 px-3"
+                        onClick={() => { onSectionChange(s.id); setShowSection(true); }}>
+                        <s.icon className="size-4 text-muted-foreground" />
+                        {s.label}
+                        <ChevronRight className="ml-auto size-4 text-muted-foreground" />
+                      </Button>
+                    ))}
+                  </div>
                 ))}
               </nav>
             )}
@@ -117,22 +96,23 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
         <DialogDescription className="sr-only">Manage your account, CLI profiles, environments, API keys, and local developer settings.</DialogDescription>
         <div className="flex h-[500px] min-w-0">
           {/* Sidebar */}
-          <nav className="w-52 shrink-0 bg-muted/30 p-2 flex flex-col gap-1">
-            {visibleSections.map((s) => (
-              <Button
-                key={s.id}
-                variant="ghost"
-                onClick={() => !s.disabled && onSectionChange(s.id)}
-                disabled={s.disabled}
-                className={cn(
-                  "h-8 justify-start gap-2 cursor-pointer",
-                  section === s.id && !s.disabled && "bg-accent",
-                  s.id === "danger" && !s.disabled && "text-destructive hover:text-destructive"
-                )}
-              >
-                <s.icon className="size-4" />
-                <span>{s.label}</span>
-              </Button>
+          <nav className="w-52 shrink-0 overflow-y-auto bg-muted/30 p-2 flex flex-col gap-3">
+            {groups.map((group) => (
+              <div key={group.label} role="group" aria-label={group.label} className="flex flex-col gap-1">
+                <div className="px-2.5 py-1 text-xs font-medium text-muted-foreground">{group.label}</div>
+                {group.items.map((s) => (
+                  <Button
+                    key={s.id}
+                    variant="ghost"
+                    onClick={() => onSectionChange(s.id)}
+                    disabled={s.disabled}
+                    className={cn("h-8 justify-start gap-2 cursor-pointer", section === s.id && "bg-accent")}
+                  >
+                    <s.icon className="size-4" />
+                    <span>{s.label}</span>
+                  </Button>
+                ))}
+              </div>
             ))}
           </nav>
 

@@ -6,6 +6,7 @@ import { GettingStartedCard } from "@/components/blocks/getting-started";
 import { NavFooter } from "@/components/blocks/sidebar/nav-footer";
 import { NavLists } from "@/components/blocks/sidebar/nav-lists";
 import { NavMain } from "@/components/blocks/sidebar/nav-main";
+import { NavProjects } from "@/components/blocks/sidebar/nav-projects";
 import { NavUser } from "@/components/blocks/sidebar/nav-user";
 import { NotificationsSubpage } from "@/components/blocks/sidebar/notifications-subpage";
 import { useCurrentProject } from "@/lib/routing/use-current-project";
@@ -34,6 +35,9 @@ export function MobileMenuPanel({
         onClose();
       }
     }}>
+      <div className="p-2">
+        <NavProjects organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
+      </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
         <NavMain project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
         <NavLists project={project} organizationSlug={organizationSlug} />
@@ -52,7 +56,7 @@ export function MobileMenuPanel({
         </div>
       </div>
       <div className="p-2">
-        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} onSettingsClose={onClose} />
+        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} onSettingsClose={onClose} />
       </div>
       {project ? (
         <MobileDrawerPanel open={notificationsDrawerOpen} onClose={() => setNotificationsDrawerOpen(false)}>

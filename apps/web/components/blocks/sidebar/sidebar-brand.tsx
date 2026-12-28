@@ -18,7 +18,8 @@ export function SidebarBrand() {
       </div>
       <SidebarBrandToggle
         ariaLabel="Toggle sidebar"
-        className="group-data-[collapsible=icon]:hidden"
+        // Lines the icon up with the project switcher's chevrons below.
+        className="-mr-1.5 group-data-[collapsible=icon]:hidden"
         onClick={toggleSidebar}
       >
         <PanelLeftIcon className="size-4" />

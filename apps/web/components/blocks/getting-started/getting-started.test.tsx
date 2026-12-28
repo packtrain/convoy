@@ -182,7 +182,7 @@ test("the setup rows are a skeleton until the current setup is known", () => {
 
 test("Help reopens the popup after a dismissal without bringing the card back, and returns focus", async () => {
   results.current[preferences] = { gettingStartedDismissedAt: 1 };
-  render(<><GettingStartedCard {...ids} /><NavUser {...ids} project={undefined} projects={undefined} /></>);
+  render(<><GettingStartedCard {...ids} /><NavUser {...ids} /></>);
   fireEvent.pointerDown(screen.getByRole("button"), { button: 0, ctrlKey: false });
   fireEvent.click(await screen.findByRole("menuitem", { name: "Help & resources" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Getting started" }));

@@ -162,9 +162,9 @@ click-paths and fallback rules stay in the docs.
    teammate stays the owner, and the team tracks who is responsible.
 3. **Lists** (stage): the project sidebar with its Lists beside Milestone 2's
    Table (`crops.ListsSidebar`, reusing the hero's `WorkspaceNavigation`). The
-   sidebar keeps its logo row and leaves out Developer, as in a project with no
+   sidebar keeps its logo row and project switcher and leaves out Developer, as in a project with no
    repository, so every List reads before the fade takes over. A phone shows the
-   sidebar alone. The body sells a clean plan: new requests land in Inbox
+   sidebar alone, without the logo row, as the app's phone menu does. The body sells a clean plan: new requests land in Inbox
    and work that can wait goes to Backlog, so a milestone's List holds only its
    own work. No caption. Cell: the row menu's Move to backlog on an In Review
    task. Lists and sections were one section until OS-2756 review found its

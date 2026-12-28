@@ -28,13 +28,14 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
      ([read-only-viewer-ux.md](read-only-viewer-ux.md#task-create-affordances-slice-3-os-1539)).
   4. **Search** (`Search`) — opens the task search sheet (task-only for v1).
   5. **Menu** (`Menu`) — opens the app menu panel, with the desktop sidebar's
+     [project switcher](app-sidebar.md#project-switcher) at the top, its
      [rows](app-sidebar.md#project-navigation), the Getting started row and the
-     [profile menu](app-sidebar.md#profile-menu), which opens as a `MobileSheet`
-     over it. Add task opens the create-task drawer. The menu closes whenever
+     [profile menu](app-sidebar.md#profile-menu). The switcher and the profile
+     menu open as a `MobileSheet` over it. Add task opens the create-task drawer. The menu closes whenever
      the page changes, a query-only change included. Getting started and the
      sidebar's footer rows sit at the bottom while everything fits, and scroll
      after the Lists when it doesn't, with space above them and no divider. The
-     profile button stays in place. Automations and Invite members have no row
+     switcher and the profile button stay in place. Automations and Invite members have no row
      here. Both pages open from Settings, which is highlighted on either one.
 - Outside a project (org settings, org root), the slots use the sidebar's
   [current project](app-sidebar.md#current-project), falling back to the org
@@ -126,7 +127,7 @@ leaves the bar visible, the popup clears it too.
   does (`isNewThreadComposerTarget`), so task-page "start a thread" links
   land in the composer instead of the list.
   Desktop keeps the sidebar + new-thread index and ignores `?new=1`.
-- **Profile settings** opens from the [profile menu](app-sidebar.md#profile-menu)
+- **User settings** open from the [profile menu](app-sidebar.md#profile-menu)
   as a bottom drawer, on the section picked there. Back lists the sections, the
   same as in the desktop sidebar, and a tap opens one at full width. Closing
   either level dismisses the menu and returns to the app. Onboarding and
