@@ -52,6 +52,16 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
   `useMobileNavBarHidden`; the task views shell wires its detail-surface
   state into it.
 
+## Menus and the bar
+
+The bar sits above menus, so it would cover the end of one that opens low on
+the screen (OS-3381). The shared dropdown and context menus, submenus included,
+measure the bar as they open and stay 8px above it
+(`useMobileNavCollisionPadding`). A menu without enough room below its button
+opens upward. When the bar isn't on screen, as on desktop or in a thread,
+nothing changes. In a sheet or dialog that leaves the bar visible, the menu
+clears it too. Popovers and selects don't do this yet.
+
 ## Page-aware slots
 
 - Pages can register a `MobileNavPageConfig` via `useMobileNavBarPageConfig`:

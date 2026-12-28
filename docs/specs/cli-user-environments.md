@@ -640,6 +640,7 @@ Environments are a section of the user settings dialog, between CLI profiles
 and API keys. Environments belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
+A name cut short shows in full on hover. On a phone it wraps beside its status dot (OS-3381).
 Each row shows the last five characters of its environment ID beside the name,
 as the working-directory menu does for two machines of one name. Expand it for
 the full ID and the local registration time. An isolated environment also says
