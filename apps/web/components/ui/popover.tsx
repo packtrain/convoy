@@ -4,6 +4,7 @@ import * as React from "react"
 import { Popover as PopoverPrimitive, Slot } from "radix-ui"
 import { RemoveScroll } from "react-remove-scroll"
 
+import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
 import { cn } from "@/lib/utils"
 
 /** Surface classes for floating panels that cannot use `PopoverContent`. */
@@ -22,6 +23,11 @@ function PopoverTrigger({
   return <PopoverPrimitive.Trigger data-slot="popover-trigger" {...props} />
 }
 
+/** Mounts as the popover opens, which is when the phone's bar is measured. */
+function PositionedContent({ collisionPadding, ...props }: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+  return <PopoverPrimitive.Content {...props} collisionPadding={useMobileNavCollisionPadding(collisionPadding)} />
+}
+
 function PopoverContent({
   className,
   align = "center",
@@ -32,12 +38,12 @@ function PopoverContent({
     <PopoverPrimitive.Portal>
       {/* Portaled outside any open dialog/drawer, so lift its scroll lock here (OS-2198). */}
       <RemoveScroll as={Slot.Root} noIsolation removeScrollBar={false} allowPinchZoom>
-        <PopoverPrimitive.Content
+        <PositionedContent
           data-slot="popover-content"
           align={align}
           sideOffset={sideOffset}
           className={cn(
-            "bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 flex flex-col gap-2.5 rounded-lg p-2.5 text-sm shadow-md ring-1 duration-100 z-50 w-72 origin-(--radix-popover-content-transform-origin) outline-hidden",
+            "bg-popover text-popover-foreground data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 ring-foreground/10 flex flex-col gap-2.5 rounded-lg p-2.5 text-sm shadow-md ring-1 duration-100 z-50 w-72 max-h-(--radix-popover-content-available-height) overflow-y-auto origin-(--radix-popover-content-transform-origin) outline-hidden",
             className
           )}
           {...props}

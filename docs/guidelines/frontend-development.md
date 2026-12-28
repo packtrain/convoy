@@ -843,6 +843,7 @@ Gate writes with the `useProjectPermissions` flags and follow [read-only-viewer-
 - A status shown only by an icon or color, such as an availability check, needs text for screen readers: an `sr-only` span inside a `role="status"` wrapper.
 - Labels should be connected to inputs through `FormFieldExt`, `FormLabel`, `htmlFor`, or accessible wrapper labels.
 - Validation messages should be associated with the input where practical.
+- A menu item may open a dialog with no extra work (OS-3340). Closing the dialog leaves the page clickable and returns focus to the menu's trigger, submenus included: `DialogContent` and `AlertDialogContent` handle it with `useOpenerFocus`. Don't add `modal={false}` to the menu for this. The one case that needs it is a dialog whose `autoFocus` field isn't its first control, because a modal menu takes the focus back while it closes.
 - Keyboard and pointer behavior should match the control. A clickable label that toggles a checkbox should have `cursor-pointer`.
 
 ## Verification

@@ -51,6 +51,8 @@ export interface WorktreeOpProcessor {
   enqueue(ops: PendingWorktreeOp[]): void;
   /** Scan the given repo paths and sync their worktrees to the profile; false when a path failed to scan. */
   scanAndSync(parentPaths: string[]): Promise<boolean>;
+  /** Answers the path's last rescan again with its current branches; an older server refuses. */
+  resendBranches(path: string): Promise<void>;
   /** A configured folder's repos by relative path ([] for a single-repo folder); syncs them in the background, or first with `published`. Throws when the folder can't be scanned. */
   syncRepos(folder: string, options?: { published?: boolean }): Promise<string[]>;
 }
@@ -188,6 +190,20 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     });
   }
 
+  // Per path, the web's last rescan: a composer that is still open keeps reading its answer.
+  const lastRescans = new Map<string, { op: PendingWorktreeOp; answered: Promise<void> }>();
+  function answerRescan(op: PendingWorktreeOp): Promise<void> {
+    const answered = handleRescan(op);
+    lastRescans.set(op.path, { op, answered });
+    return answered;
+  }
+  async function resendBranches(path: string): Promise<void> {
+    // An answer still on its way may hold the old list, so the new one goes after it.
+    await lastRescans.get(path)?.answered.catch(() => undefined);
+    const last = lastRescans.get(path);
+    if (last) await answerRescan(last.op);
+  }
+
   async function handleRescan(op: PendingWorktreeOp): Promise<void> {
     const [branchRefs, defaultBranch] = await Promise.all([listBranchRefs(op.path), getDefaultBranch(op.path)]);
     const refs = dedupeBranchRefs(branchRefs, defaultBranch);
@@ -317,7 +333,7 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
   async function handleOp(op: PendingWorktreeOp): Promise<void> {
     try {
       if (op.kind === "rescan") {
-        await handleRescan(op);
+        await answerRescan(op);
       } else if (op.kind === "readFile") {
         await handleReadFile(op);
       } else if (op.kind === "diffFile") {
@@ -372,5 +388,6 @@ export function createWorktreeOpProcessor(client: ConvoyClient, sessionId: strin
     },
     scanAndSync,
     syncRepos,
+    resendBranches,
   };
 }

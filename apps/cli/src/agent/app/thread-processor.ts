@@ -80,6 +80,8 @@ export interface MessageHandlerOptions {
   syncRepos?: (folder: string, options?: { published?: boolean }) => Promise<string[]>;
   /** Rescans the parents' worktrees into the profile; called once as each run ends. Spec: docs/specs/cli-worktrees.md#run-end-rescan */
   syncWorktrees?: (parentPaths: string[]) => Promise<unknown>;
+  /** Sends a repository's branches to the composer that last asked for them. Spec: docs/specs/cli-worktrees.md#a-deleted-base-branch */
+  resendBranches?: (path: string) => Promise<void>;
   /** One per script run (OS-1886), so abort stays scoped to its chat; defaults to the real `bash -c` runner. */
   createScriptRunner?: () => CliRuntimeRunner;
   /** A team Space: its agent can't attach to the reply, report Checks or edit agent files yet (cli-team-environments.md#agent-access-to-convoy). */
@@ -700,6 +702,10 @@ export function createMessageHandler(
                   baseRef: spec.baseRef,
                   startFromOrigin: spec.startFromOrigin,
                   ...(started.threadContext && { fetchEnv: { [ENV_THREAD_CONTEXT]: started.threadContext } }),
+                }).catch((error: unknown) => {
+                  // The failure may have dropped a deleted base branch.
+                  void options.resendBranches?.(workingDirectory).catch(() => undefined);
+                  throw error;
                 });
                 // Saved changes belong to the branch: whichever thread brings its worktree back restores them
                 // (docs/specs/cli-worktrees.md#automatic-cleanup). Said now, before setup or resolution can fail.

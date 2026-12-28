@@ -53,6 +53,25 @@ record: the "Mobile nav redesign proposal" artifact on OS-1377.
   `useMobileNavBarHidden`; the task views shell wires its detail-surface
   state into it.
 
+## Menus and the bar
+
+The bar sits above menus and other popups, so it would cover the end of one
+that opens low on the screen (OS-3381). The shared dropdown and context menus
+(submenus included), popover, hover card, combobox and select measure the bar as
+they open and stay 8px above it (`useMobileNavCollisionPadding`). So do the task
+description editor's menus and popovers and the Markdown editor's select. A
+popup without enough room below its button opens upward. When the bar isn't on
+screen, as on desktop or in a thread, nothing changes. In a sheet or dialog that
+leaves the bar visible, the popup clears it too.
+
+- A caller's own `collisionPadding` keeps its other sides.
+- A popover or hover card taller than the space left scrolls. A caller that sets
+  its own `max-h-*` must include the available height.
+- A select normally opens over its trigger, and Radix ignores collision padding
+  there. While the bar is on screen it opens below or above the trigger instead.
+- While the phone's keyboard covers the bar, its space isn't kept free, so a
+  popover with a search field can use everything above the keyboard.
+
 ## Page-aware slots
 
 - Pages can register a `MobileNavPageConfig` via `useMobileNavBarPageConfig`:

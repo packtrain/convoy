@@ -9,6 +9,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { getMutationErrorMessage } from "@/lib/errors";
 import type { ThreadComposerAttachedTask, ThreadComposerSubmitMessage } from "@/components/blocks/thread/thread-composer";
 import {
+  dismissDeletedBase,
   resolveThreadTarget,
   withTaskBranchFallback,
   type BaseRefPathEntry,
@@ -211,6 +212,7 @@ export function useCreateThreadSubmit({
           text: "",
           composerContent: undefined,
           attachments: { pending: false },
+          ...dismissDeletedBase(draftState.baseRef),
           ...(pullRequestGuide ? {} : { cliType: undefined, cliModel: undefined, cliEffort: undefined }),
         });
       } catch (error) {

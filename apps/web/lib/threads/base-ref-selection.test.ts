@@ -38,6 +38,9 @@ describe("sanitizeBaseRefSelection", () => {
         branch: "feat/x",
       })
     ).toEqual({ type: "branch", baseRef: "main", startFromOrigin: true, branch: "feat/x" });
+    // The "was deleted" notice survives leaving the page (OS-3372).
+    const fellBack = { type: "branch", baseRef: undefined, startFromOrigin: false, branch: undefined, deletedBase: "feat/gone" };
+    expect(sanitizeBaseRefSelection(fellBack)).toEqual(fellBack);
   });
 
   it("rejects malformed values", () => {

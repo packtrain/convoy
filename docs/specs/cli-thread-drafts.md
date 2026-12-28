@@ -40,7 +40,9 @@ Each thread draft uses the following shape:
 
 `baseRef` is scoped to the working directory: changing `pathId` clears it,
 and resolution drops selections that reference a removed worktree or a
-worktree of a different parent path.
+worktree of a different parent path. A base branch that was deleted goes back
+to the default branch, with a notice
+([A deleted base branch](cli-worktrees.md#a-deleted-base-branch)).
 
 Task attachment state is intentionally not part of the persisted draft model in v1. Composer task attachments are mounted-local state only and clear on remount/reload.
 

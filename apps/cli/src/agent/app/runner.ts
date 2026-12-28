@@ -538,6 +538,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
         interactionRouter,
         syncRepos,
         syncWorktrees: worktreeOps.scanAndSync,
+        resendBranches: worktreeOps.resendBranches,
         team: options.team,
         projectRun: options.projectRun,
       }

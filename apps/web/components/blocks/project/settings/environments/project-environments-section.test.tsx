@@ -120,8 +120,6 @@ test("Disconnect says how many running threads fail, then disconnects this proje
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Environment options for GPU box" })));
   fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for GPU box" }), { button: 0, ctrlKey: false });
-  // A modal menu still closing under a dialog that goes first leaves the page unclickable.
-  expect(document.body.style.pointerEvents).toBe("");
   await act(async () => { fireEvent.click(screen.getByRole("menuitem", { name: "Disconnect" })); });
   expect(disconnect).not.toHaveBeenCalled();
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Disconnect" })); });

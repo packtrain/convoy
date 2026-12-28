@@ -164,6 +164,7 @@ vi.mock("@/components/blocks/cli/environment-load", async (importOriginal) => ({
 
 vi.mock("@/components/blocks/thread/base-ref-selector", () => ({
   WorkspaceSelectors: () => <div data-testid="workspace-selectors" />,
+  DeletedBaseNotice: () => null,
 }));
 
 vi.mock("@/components/blocks/thread/thread-context-selectors", () => ({
