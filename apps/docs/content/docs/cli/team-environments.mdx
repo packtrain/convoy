@@ -91,7 +91,9 @@ don't need to.
 - `THREAD_CONTEXT_SECRET`, required for team environments. It lets Convoy
   recognize an agent while it works. Without it, agents on a team environment
   can't use git with GitHub or call Convoy. Threads still start, and cloning
-  during setup still works.
+  during setup still works. It also lets a thread show the
+  [approval card](/docs/using/connections#approve-a-change) for a change an agent
+  asks for through a connection, on any machine.
 - `GITHUB_APP_BOT_USER_ID`, optional. It names your GitHub App's bot as the
   author of agents' commits. Without it, commits keep the author configured in
   the workspace, and pushing still works.

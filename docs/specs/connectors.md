@@ -168,6 +168,22 @@ disabled. `connectorAudit` covers the connections. Neither holds keys.
 or `--from-env NAME`, never from an argument. There is no MCP tool: an agent has
 no reason to manage an organization's credential.
 
+### The encryption key
+
+`CONNECTOR_KEYS` encrypts gateway keys. `self-hosted/start.sh` reads the backend's
+value before it deploys anything and never replaces it (OS-3407):
+
+| Backend | `.env` | What the script does |
+|---|---|---|
+| Unset | Unset | Creates a key in `.env` and sets it on the backend |
+| Unset | Set | Sets it on the backend, for example after a restore |
+| Set | Unset | Copies it into `.env`, on one line, because Compose can't read more |
+| Set | Different | Changes neither and says so |
+
+It stops when it can't read the backend's value, since a new key could replace one it
+didn't see. It doesn't touch `COMPOSIO_MODE`. Losing the key costs the stored Composio
+keys, not the connections: **Replace key** brings those back.
+
 ## Organization overview
 
 Organization settings → Connections lists the connections of every project, so an

@@ -165,6 +165,19 @@ agents. It depends on two backend settings:
 Machine setup and how to find the bot's ID:
 [Team environments](https://docs.convoy.build/docs/cli/team-environments#server-settings).
 
+## Connections
+
+[Connections](https://docs.convoy.build/docs/deployment/connections) let projects
+use outside services such as Linear. They are optional.
+
+- `CONNECTOR_KEYS` encrypts the stored Composio keys. `start.sh` creates it once,
+  in `.env` and on the backend. If the backend already has one, the script copies
+  it into `.env`. It never replaces the backend's key: when the two differ, it
+  changes neither and says so. Keep a copy in a secret manager.
+- `COMPOSIO_MODE=live` lets the backend call Composio, which can cost money.
+  `start.sh` never sets or removes it. From this folder:
+  `docker compose run --rm --no-deps -T upgrade npx convex env set COMPOSIO_MODE live`
+
 ## Google sign-in
 
 Convex Auth mode can show "Continue with Google" on the sign-in and sign-up

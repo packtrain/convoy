@@ -1,0 +1,163 @@
+---
+title: Connections
+description: Connect a service such as Linear to a project, choose what agents may do there, and approve each change they ask for.
+---
+
+A connection gives a project's agents access to an outside service. An agent can
+then read an issue in Linear while it works on your task, or ask to create one.
+You choose which tools it may use. Before it changes anything, a person has to
+approve.
+
+## Turn on the preview
+
+Connections are a preview, so their settings are hidden at first. Open the
+**profile menu → Developer** and turn on **Connections preview**. **Project
+settings → Integrations** then becomes **Connections**. Your GitHub
+repositories are listed there too, and you
+[connect them as before](/docs/deployment/github-integration).
+
+The switch works for one browser. Only people who manage connections need it.
+
+If the switch isn't there, or no service can be connected, your Convoy server
+isn't set up for it yet. Whoever runs it follows
+[Set up Connections](/docs/deployment/connections).
+
+## Who can do what
+
+| Step | Who |
+| --- | --- |
+| Add a Composio account and choose which projects use it | Organization owner or admin |
+| Connect a service and choose its tools | Project admin |
+| Approve or decline a change | The person whose agent asked. Viewers can't ask for changes |
+
+Convoy reaches services through [Composio](https://composio.dev). It stores the
+sign-in and may keep a log of each call.
+
+## Connect a service
+
+1. Open **Project settings → Connections** and click **Add connection**.
+2. Pick a service, for example Linear.
+3. If the panel offers a choice, pick the access. **Read only** can never change
+   data. With **Read and change**, agents can also ask for changes.
+4. Click **Connect Linear** and sign in. You return to Convoy when you finish.
+   A service that needs no account skips the sign-in.
+5. Name the connection. For Linear with **Read only**, also choose one team or
+   the whole workspace. **Read and change** always covers the whole workspace.
+6. Click **Create connection**.
+
+Sign in with an account that has access only to what agents need. Except for a
+single Linear team or Sentry project, agents can read everything that account
+can.
+
+Read-only access can't be widened later. **Connect with write access** makes a
+second connection and leaves the first as it is.
+
+The list of services comes from Composio. Sign-in is tested from start to finish
+with Linear. We haven't tested every other service, so try one read before you
+rely on it.
+
+## Choose its tools
+
+Every tool starts off. Open the connection and go to **Agent tools**. The menu
+at the top sets all tools at once:
+
+| Choice | What agents can do |
+| --- | --- |
+| **None** | Nothing |
+| **Read-only** | Use every tool that only reads, without asking |
+| **All tools** | Read without asking, and ask for changes. Each change needs approval |
+
+Or switch single tools on and off in the list. The menu then shows **Custom**. A
+tool that Composio adds later starts off. Tools that can delete or overwrite
+data have a red badge.
+
+A connection to one Linear team or Sentry project is simpler. It has a few
+reads, each with its own switch, and no tools that change data.
+
+## Ask an agent to use it
+
+Ask in plain words, in any thread of the project:
+
+> Read ENG-123 in Linear and fix the bug it describes.
+
+The agent needs the [Convoy CLI](/docs/cli) or the
+[Convoy MCP server](/docs/cli/mcp). It looks up the project's connections, picks
+a tool that is on and runs it. If two connections could fit, tell it which one.
+
+You can run the same commands yourself. List what the project's agents can use:
+
+```bash
+convoy connectors list --project PROJECT
+```
+
+Take the IDs from the answer and run a read:
+
+```bash
+convoy connectors run --project PROJECT --connection ID --resource TEAM_ID \
+  --operation linear.get_issue --input '{"issue":"ENG-123"}'
+```
+
+A connection to a whole account can have many tools. Search the ones that are
+on, then see what input one needs:
+
+```bash
+convoy connectors tools --project PROJECT --connection ID --query "create issue"
+convoy connectors tools --project PROJECT --connection ID --operation TOOL
+```
+
+Run such a tool with `--resource account`. An agent on MCP uses
+[`list_connectors`](/docs/reference/mcp-tools#list_connectors),
+`search_connector_tools` and `run_connector`.
+
+## Approve a change
+
+When an agent wants to change something, nothing happens in the service yet. A
+card in the thread shows which connection it would use and everything it would
+send. Read it, then choose:
+
+- **Approve once.** Convoy tells the agent, which runs the change with exactly
+  what you saw. It runs one time, within an hour.
+- **Decline.** Nothing runs, and the agent is told not to ask again.
+
+A request waits for 24 hours. If the same change ran or was declined in the last
+day, the card says so, and you confirm that you still want it.
+
+An agent working outside a Convoy thread gives you a link to the request
+instead. Tell the agent once you have decided. The link also lets you
+**Withdraw approval** while the change hasn't run.
+
+Sometimes a service doesn't confirm a change. Convoy then says that it doesn't
+know the result and never sends the change again. Check in the service before
+you ask for it once more.
+
+## Limits of the preview
+
+- Agents on a [team environment](/docs/cli/team-environments) can't use
+  connections yet.
+- You can approve only in the browser. The CLI and MCP can't, because an agent
+  could then approve its own request.
+- Each change needs its own approval. You can't approve a tool for good.
+- Convoy doesn't limit how many reads an agent makes. They count against your
+  organization's Composio plan.
+- Services that need your own API key or OAuth app aren't in the list.
+- A project can have 20 connections.
+
+## Stop access
+
+- **One tool:** turn it off under **Agent tools**.
+- **One connection:** open its menu and choose **Disconnect**. Convoy asks
+  Composio to revoke the sign-in. The service may keep the access until it
+  expires, so remove it there too if it should end now.
+- **A whole project:** an organization admin turns the project off in
+  **Organization settings → Gateway accounts**. Its connections show **Blocked**
+  and work again when it is turned back on.
+
+## Next steps
+
+- [CLI commands](/docs/reference/cli-commands#integrations) lists every
+  `convoy connectors` command.
+- [MCP tools](/docs/reference/mcp-tools#list_connectors) describes the tools
+  agents use.
+- [AI threads](/docs/using/ai-threads) explains how to start an agent.
+- [Set up Connections](/docs/deployment/connections) is for whoever runs the
+  Convoy server.

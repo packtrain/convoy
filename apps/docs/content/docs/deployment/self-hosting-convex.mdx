@@ -66,7 +66,14 @@ functions from inside Docker (no Node.js needed on the host), starts pending
 [data migrations](/docs/operations/migrations), starts the web app, and waits
 for the migrations to finish. It also creates `THREAD_CONTEXT_SECRET` in `.env`
 and sets it on the backend, which [team environments](/docs/cli/team-environments)
-need.
+and approval cards in threads need.
+
+[Connections](/docs/deployment/connections) store credentials encrypted with
+`CONNECTOR_KEYS`. The script creates that key once, in `.env` and on the backend.
+If the backend already has one, the script copies it into `.env` and never
+replaces it. Keep a copy of the key in a secret manager. The script doesn't set
+`COMPOSIO_MODE`, which turns calls to outside services on, and leaves it alone if
+you did.
 
 The script doesn't set the [GitHub App variables](/docs/deployment/github-integration#set-the-variables),
 including the optional `GITHUB_APP_BOT_USER_ID` that names your App's bot as the
@@ -130,6 +137,9 @@ npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://convex.invalid"
 # Team environments need it: without it their agents can't use git with GitHub
 # or call Convoy. Also credits an agent's writes to the agent. Set it once:
 npx convex env set THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
+# Only for Connections. Set it once and keep a copy: replacing it makes stored
+# credentials unreadable.
+# npx convex env set CONNECTOR_KEYS "{\"v1\":\"$(openssl rand -base64 32)\"}"
 pnpm convex:deploy   # convex deploy, then starts pending data migrations
 ```
 
@@ -174,7 +184,8 @@ The defaults assume one machine. To serve a team:
 - **Backups**: data lives in the `convex_data` Docker volume (embedded
   SQLite + file storage). Snapshot the volume, or use
   `npx convex export` for a logical export. You own backups now — there is
-  no managed restore.
+  no managed restore. A volume snapshot includes the backend's settings, and so
+  `CONNECTOR_KEYS`. An export doesn't.
 - **Scaling**: the self-hosted image is a single-node build. Vertical
   scaling only; for real load you can move the database to Postgres/MySQL
   (`DATABASE_URL`) and file storage to S3, but the backend itself stays one
@@ -227,4 +238,5 @@ Configure [Email and Resend](/docs/deployment/email-and-resend) if needed.
 `npx convex env set` or in the Convex dashboard, and later runs leave it alone.
 For "Continue with Google", see
 [Google sign-in](/docs/deployment/auth-and-clerk#google-sign-in) and put the
-client ID and secret in `.env`. Then run through the [production checklist](/docs/deployment/production-checklist).
+client ID and secret in `.env`. To let projects use services such as Linear, see
+[Set up Connections](/docs/deployment/connections). Then run through the [production checklist](/docs/deployment/production-checklist).

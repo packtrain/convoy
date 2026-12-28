@@ -1,0 +1,248 @@
+---
+title: Set up Connections
+sidebarTitle: Connections
+description: Set the keys, turn on the preview and add a Composio account, so projects can connect services such as Linear.
+---
+
+Connections let a project connect an outside service, such as Linear, and choose
+what its agents may do there. Convoy reaches those services through
+[Composio](https://composio.dev), which holds the sign-ins.
+
+This page is for whoever runs Convoy. It ends with a project that can connect
+its first service. For what happens after that, see
+[Connections](/docs/using/connections).
+
+Connections are optional, and still a preview. Nothing else in Convoy needs them.
+
+## What you need
+
+- **Access to your Convex deployment**, to set three variables.
+- **Access to the web app's build settings**, to [show the preview](#show-the-preview).
+- **A Composio account.** Create a project there for Convoy only, because its
+  API key reaches everything in that project.
+- **An organization owner or admin in Convoy**, to add the Composio key.
+- **`NEXT_PUBLIC_APP_URL`** on the Convex deployment, set to your app's address.
+  A service's sign-in page sends people back there.
+
+## Server settings
+
+Set these on the Convex deployment, not on your web host. Set only what is
+missing.
+
+| Setting | What it does |
+| --- | --- |
+| `CONNECTOR_KEYS` | Encrypts the Composio API keys that Convoy stores. It is JSON, such as `{"v1":"<base64 of 32 bytes>"}` |
+| `COMPOSIO_MODE` | `live` lets Convoy call Composio. Unset, Convoy sends nothing. Read [the cost warning](#what-it-can-cost) first |
+| `THREAD_CONTEXT_SECRET` | Lets Convoy show an approval card in the thread that asked for a change. Without it, the agent gives you a link instead. [Team environments](/docs/cli/team-environments#server-settings) explains how to set it |
+
+### On Convex Cloud
+
+Run these from `apps/web` in your Convoy checkout. They change your production
+deployment. For another one, replace `--prod` with `--deployment <name>`.
+
+First see what is there. This prints names only, never values:
+
+```bash
+CONVEX_DEPLOY_KEY= npx convex env list --prod --names-only | grep -E 'THREAD_CONTEXT_SECRET|CONNECTOR_KEYS|COMPOSIO_MODE'
+```
+
+The empty `CONVEX_DEPLOY_KEY=` matters if your `.env.local` holds a deploy key.
+Convex would use that key's deployment and ignore `--prod`. If it asks you to
+sign in, run `npx convex login`.
+
+If `CONNECTOR_KEYS` is missing, create it:
+
+```bash
+CONVEX_DEPLOY_KEY= npx convex env set --prod CONNECTOR_KEYS "{\"v1\":\"$(openssl rand -base64 32)\"}"
+```
+
+If it is already there, leave it alone. This command would
+[replace the key](#keep-the-encryption-key).
+
+Then let Convoy call Composio:
+
+```bash
+CONVEX_DEPLOY_KEY= npx convex env set --prod COMPOSIO_MODE live
+```
+
+Each command prints the deployment it changed, so check that it's the one you
+meant.
+
+### On Docker
+
+[`self-hosted/start.sh`](/docs/deployment/self-hosting-convex) creates
+`CONNECTOR_KEYS` and `THREAD_CONTEXT_SECRET`, saves them in `self-hosted/.env`
+and sets them on the backend. If your install is older than these settings, run
+the script again. It never replaces a `CONNECTOR_KEYS` that the backend already
+has.
+
+The script leaves `COMPOSIO_MODE` to you, because calls can cost money. From
+`self-hosted`:
+
+```bash
+docker compose run --rm --no-deps -T upgrade npx convex env set COMPOSIO_MODE live
+```
+
+### Check the settings
+
+Run the first command again. On Docker, from `self-hosted`:
+
+```bash
+docker compose run --rm --no-deps -T upgrade npx convex env list --names-only | grep -E 'THREAD_CONTEXT_SECRET|CONNECTOR_KEYS|COMPOSIO_MODE'
+```
+
+You should see all three names. Convex reads them right away, so they need no
+deploy and no restart.
+
+## What it can cost
+
+`COMPOSIO_MODE` applies to the whole deployment. Once it is `live`, the admins
+of every organization can add a Composio key, and each organization's calls
+count against its own Composio plan. Some plans bill for calls above an
+allowance.
+
+Convoy doesn't limit how many reads an agent makes yet. Don't turn this on for
+organizations whose Composio plan you can't vouch for. Check
+[Composio's pricing](https://composio.dev/pricing) before you start.
+
+Convoy refuses the tools that Composio marks as paid.
+
+To stop all calls, remove the setting:
+
+```bash
+# Convex Cloud, from apps/web
+CONVEX_DEPLOY_KEY= npx convex env remove --prod COMPOSIO_MODE
+# Docker, from self-hosted
+docker compose run --rm --no-deps -T upgrade npx convex env remove COMPOSIO_MODE
+```
+
+Connections stay in the list as **Blocked** and work again when you set it back.
+
+## Show the preview
+
+For now, the Connections pages exist only in a web app built with
+`NEXT_PUBLIC_APP_ENV=dev`. In any other build the switch below is missing, even
+when the server settings are right.
+
+- **Vercel or another host:** set `NEXT_PUBLIC_APP_ENV` to `dev` and deploy
+  again. It is read when the app is built.
+- **Docker:** set `APP_ENV=dev` in `self-hosted/.env` and run `./start.sh`.
+
+Everyone who uses that web app then sees a **Development** card in the sidebar.
+The value doesn't change which database the app uses.
+
+Then turn the preview on in your browser. Open the **profile menu → Developer**
+and switch on **Connections preview**. It works for one browser, so each admin
+who manages connections turns it on in theirs. People who only approve changes
+don't need it.
+
+## Add a Composio account
+
+You must be an organization owner or admin.
+
+1. In Composio, open the settings of the project you made for Convoy and copy
+   its API key. It starts with `ak_`. Keys that start with `ck_` belong to
+   another Composio product, and Convoy refuses them.
+2. In Convoy, open **Organization settings → Gateway accounts** and click **Add
+   gateway account**. Enter a name, such as `Production`, paste the key and
+   click **Add account**.
+3. Under **Project access**, turn on each project that may use the account and
+   click **Save changes**. Every project starts off.
+
+You can also do this in a terminal, which doesn't need the preview. The first
+command asks for the key:
+
+```bash
+convoy gateways add --name Production
+convoy gateways list
+convoy gateways access --account ID --project PROJECT --state on
+```
+
+A project admin can now
+[connect a service](/docs/using/connections#connect-a-service).
+
+## Keep the encryption key
+
+Copy `CONNECTOR_KEYS` to a secret manager as soon as you create it. Keep it
+apart from your database backup: whoever has both can read the stored Composio
+keys. A Convex export doesn't contain it, so you need your copy after a restore.
+
+This copies it to the clipboard on a Mac without showing it:
+
+```bash
+CONVEX_DEPLOY_KEY= npx convex env get --prod CONNECTOR_KEYS | pbcopy
+```
+
+On Docker, copy the line from `self-hosted/.env`. A backup of the Docker volume
+includes the backend's settings, and so the key. Store that backup as carefully
+as the key itself.
+
+If you lose the key or replace it, Convoy can't read the Composio keys it
+stored, and agents can't use any connection. If you can, set the old value
+again. Otherwise an admin of each organization opens **Gateway accounts**, picks
+the account, clicks **Replace key** and enters a key of the same Composio
+project. `convoy gateways rotate --account ID` does the same. The connections then work again. Nobody has to sign in to the services
+again, because Composio holds those sign-ins.
+
+## Change the encryption key
+
+Put a new key in front and keep the old one behind it. Convoy encrypts with the
+first key and still reads what the others encrypted. Give the new key a name you
+haven't used before that isn't a number: `v2`, next time `v3`.
+
+On Convex Cloud, from `apps/web`:
+
+```bash
+keys="$(CONVEX_DEPLOY_KEY= npx convex env get --prod CONNECTOR_KEYS)"
+case "$keys" in
+  '{'*) CONVEX_DEPLOY_KEY= npx convex env set --prod CONNECTOR_KEYS "{\"v2\":\"$(openssl rand -base64 32)\",${keys#\{}" ;;
+  *) echo "CONNECTOR_KEYS wasn't found, so nothing changed." ;;
+esac
+unset keys
+```
+
+On Docker, from `self-hosted`:
+
+```bash
+keys="$(docker compose run --rm --no-deps -T upgrade npx convex env get CONNECTOR_KEYS)"
+case "$keys" in
+  '{'*) docker compose run --rm --no-deps -T upgrade npx convex env set CONNECTOR_KEYS "{\"v2\":\"$(openssl rand -base64 32)\",${keys#\{}" ;;
+  *) echo "CONNECTOR_KEYS wasn't found, so nothing changed." ;;
+esac
+unset keys
+```
+
+Then delete the `CONNECTOR_KEYS` line from `self-hosted/.env` and run
+`./start.sh`, which copies the backend's value back into the file. While the two
+differ, the script changes neither and tells you.
+
+Save the new value in your secret manager.
+
+You can leave the old key in place. Convoy encrypts a Composio key again the
+next time an agent uses a connection through it, so an account nobody uses stays
+on the old one. Before you remove an old key, open **Data → gatewayAccounts** in
+the Convex dashboard and check that no row's `sealed.keyId` names it.
+
+## Troubleshooting
+
+| What you see | What to do |
+| --- | --- |
+| **Developer** has no **Connections preview** | [Build the web app with the preview](#show-the-preview) |
+| "This deployment isn't set up to add accounts or replace keys" | `COMPOSIO_MODE` isn't `live`, or `CONNECTOR_KEYS` is missing or isn't valid. [Check the settings](#check-the-settings) |
+| "Gateway calls are off on this deployment" | Set `COMPOSIO_MODE` to `live` |
+| "Composio didn't accept this API key" | Copy the project API key again. It starts with `ak_` |
+| A gateway account shows **Expired** | Composio refused its key, or the encryption key it was stored with is gone. [Restore the encryption key](#keep-the-encryption-key), or use **Replace key** |
+| "Connector credential unavailable" | Someone replaced the encryption key under the same name, such as `v1`. [Restore the encryption key](#keep-the-encryption-key), or use **Replace key** |
+| After signing in to a service, the browser opens the wrong address | Set `NEXT_PUBLIC_APP_URL` on the Convex deployment to your app's address |
+| An agent gives a link instead of showing an approval card | Set `THREAD_CONTEXT_SECRET`, then send the agent a new message |
+
+## Next steps
+
+- [Connections](/docs/using/connections) shows how to connect a service, choose
+  its tools and approve a change.
+- [CLI commands](/docs/reference/cli-commands#convoy-gateways) lists every
+  `convoy gateways` command.
+- [Backups and rollback](/docs/operations/backups-and-rollback) covers the
+  database.
+- [Environment variables](/docs/reference/environment-variables) shows where
+  each setting belongs.

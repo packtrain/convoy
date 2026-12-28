@@ -25,6 +25,13 @@ export features rather than rolling something Convoy-specific:
 See the official [Convex backup docs](https://docs.convex.dev/) for
 retention settings, export formats, and import flow.
 
+Back up `CONNECTOR_KEYS` separately if you use
+[Connections](/docs/deployment/connections#keep-the-encryption-key). It encrypts
+the Composio keys in the database, and a Convex export doesn't contain it. Keep
+it in a secret manager, apart from the database backup, and set the same value
+again after a restore to another deployment. Without it, admins have to enter
+their Composio keys again.
+
 What you do **not** need to back up:
 
 - `apps/web` and `apps/cli` source — in the repo.

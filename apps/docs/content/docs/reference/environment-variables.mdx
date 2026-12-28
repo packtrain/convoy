@@ -31,6 +31,8 @@ Convoy uses environment variables across three different contexts. Each variable
 | `GITHUB_APP_WEBHOOK_SECRET` | Yes | — | — |
 | `GITHUB_APP_BOT_USER_ID` | Yes | — | — |
 | `THREAD_CONTEXT_SECRET` | Yes | — | — |
+| `CONNECTOR_KEYS` | Yes | — | — |
+| `COMPOSIO_MODE` | Yes | — | — |
 | `CONVEX_DEPLOY_KEY` | — | Yes (if integrated build) | — |
 | `NEXT_PUBLIC_CONVEX_URL` | — | Yes (if separate deploy) | Yes |
 | `NEXT_PUBLIC_AUTH_MODE` | — | Yes | Yes |
@@ -76,7 +78,9 @@ Set these in the Convex dashboard under **Settings → Environment Variables** f
 | `GITHUB_APP_CLIENT_SECRET` | No | The App's OAuth client secret |
 | `GITHUB_APP_WEBHOOK_SECRET` | No | Secret GitHub signs webhook deliveries with |
 | `GITHUB_APP_BOT_USER_ID` | No | The App bot's GitHub user id. With it, commits an agent pushes from a [team environment](/docs/deployment/github-integration#pushes-from-a-team-environment) name the bot as author. It must be the ID of this deployment's own App. Unset, git keeps the workspace's own author. See [how to find it](/docs/cli/team-environments#server-settings) |
-| `THREAD_CONTEXT_SECRET` | No | Any long random string, e.g. `openssl rand -hex 32`. With it, a comment an agent writes from a thread shows the agent for its member. Unset, every write shows the member, and an agent on a team environment can't use git with GitHub or call Convoy. `self-hosted/start.sh` sets it for you. See [Team environments](/docs/cli/team-environments#server-settings) |
+| `THREAD_CONTEXT_SECRET` | No | Any long random string, e.g. `openssl rand -hex 32`. With it, a comment an agent writes from a thread shows the agent for its member. Unset, every write shows the member, and an agent on a team environment can't use git with GitHub or call Convoy, and a change an agent asks for through a [connection](/docs/using/connections#approve-a-change) shows as a link instead of a card in the thread. `self-hosted/start.sh` sets it for you. See [Team environments](/docs/cli/team-environments#server-settings) |
+| `CONNECTOR_KEYS` | For [Connections](/docs/deployment/connections) | Encrypts the Composio API keys Convoy stores. JSON such as `{"v1":"<base64 of 32 bytes>"}`; the first key encrypts and the others still decrypt. Unset, nobody can add a Composio account. Don't replace it: [put a new key in front](/docs/deployment/connections#change-the-encryption-key). `self-hosted/start.sh` creates it for you |
+| `COMPOSIO_MODE` | For [Connections](/docs/deployment/connections) | `live` lets Convoy call Composio, for every organization on the deployment. Unset, Convoy sends nothing. Read [what it can cost](/docs/deployment/connections#what-it-can-cost) first. `self-hosted/start.sh` never sets or removes it |
 
 ## Web Hosting Variables
 
@@ -94,7 +98,7 @@ Set these in your web hosting provider (Vercel, Cloudflare, etc.). They are used
 | `NEXT_PUBLIC_CLERK_SIGN_UP_URL` | Clerk | Sign-up route (typically `/auth/sign-up`) |
 | `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | Clerk | Post-sign-in redirect (typically `/auth/callback`) |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Clerk | Post-sign-up redirect (typically `/auth/callback`) |
-| `NEXT_PUBLIC_APP_ENV` | No | Environment label (`dev`, `staging`, or `production`). Non-production values show a colored indicator card in the sidebar. Defaults to `production` |
+| `NEXT_PUBLIC_APP_ENV` | No | Environment label (`dev`, `staging`, or `production`). Non-production values show a colored indicator card in the sidebar. `dev` also offers the [Connections preview](/docs/deployment/connections#show-the-preview). Defaults to `production` |
 | `NEXT_PUBLIC_APP_BUILD_ID` | No | Frontend build or commit id shown in Settings → Developer. Vercel builds derive this from `VERCEL_GIT_COMMIT_SHA` when unset |
 | `NEXT_PUBLIC_APP_BUILD_TIME` | No | Frontend build timestamp shown in Settings → Developer. The Next.js build fills this automatically when unset |
 | `NEXT_PUBLIC_APP_GIT_REF` | No | Frontend branch/ref shown in Settings → Developer. Vercel builds derive this from `VERCEL_GIT_COMMIT_REF` when unset |
