@@ -11,10 +11,6 @@ export function Select(props: React.ComponentPropsWithoutRef<typeof SelectPrimit
   return <SelectPrimitive.Root data-slot="select" {...props} />;
 }
 
-export function SelectGroup(props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Group>) {
-  return <SelectPrimitive.Group data-slot="select-group" className="p-1" {...props} />;
-}
-
 export function SelectValue(props: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Value>) {
   return <SelectPrimitive.Value data-slot="select-value" {...props} />;
 }
@@ -104,13 +100,6 @@ export function SelectItemText({
       {...props}
     />
   );
-}
-
-export function SelectSeparator({
-  className,
-  ...props
-}: React.ComponentPropsWithoutRef<typeof SelectPrimitive.Separator>) {
-  return <SelectPrimitive.Separator className={cn("my-1 h-px bg-border", className)} {...props} />;
 }
 
 function SelectScrollUpButton({
