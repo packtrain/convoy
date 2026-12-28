@@ -103,7 +103,7 @@ profile keys Desktop runs.
 - New enrollments use the CLI service. The menu reads the enrolled Mac's
   status and the active runs of all its projects over the service socket, also
   when the running project is not the one chosen during setup. A service older
-  than CLI 0.279.0 reports only the first project's.
+  than CLI 0.282.0 reports only the first project's.
   Pause and Quit apply to Desktop's own connections. The service keeps running.
 - Profiles registered with the [CLI service](cli-service.md) (`project_mode` or
   `project_isolation`) stay out of the legacy profile list.
@@ -234,11 +234,12 @@ without an answer. When it wasn't saved, the row keeps what was typed and says
 which number is still saved; when that read fails too, it says that it may not be
 saved. Enter or typing the number again repeats the save, leaving the field
 doesn't. The CLI's own error goes to the webview's console. While the service uses
-another number, because it is older than the setting for example, the row says
+another number, because it is older than the setting for example, or doesn't
+answer, the row says
 "Not in use yet", as a status and not as an error, and the page refreshes every
 5 seconds. The number and that state come with the project list,
 so a refresh also shows a change made with `convoy service set`, but never over
-what the user is typing. A CLI older than 0.281.0 sends none, and then
+what the user is typing. A CLI older than 0.282.0 sends none, and then
 Settings has no field. What it does is in
 [threads at once](cli-user-environments.md#threads-at-once).
 

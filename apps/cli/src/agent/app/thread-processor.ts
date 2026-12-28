@@ -1419,6 +1419,7 @@ export function createMessageHandler(
           deferredChats.delete(threadId);
         }
       }
+      permits?.withdraw(queue.length);
       // One dispatch for all: each reads the memory pressure.
       if (chats.filter(addToQueue).length) dispatchQueue();
     },

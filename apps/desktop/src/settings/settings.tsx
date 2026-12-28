@@ -69,7 +69,7 @@ function ProjectsSection() {
   const section = useRef<HTMLElement>(null);
   const latest = useRef(0);
 
-  // An older answer never replaces a newer one. Returns its own answer, null when it failed.
+  // An older answer never replaces a newer one. Null when it failed or is the older one.
   const load = useCallback(async () => {
     const request = ++latest.current;
     const show = (listed: Listing | null, reason: string | null) => {
@@ -82,7 +82,7 @@ function ProjectsSection() {
       setSettled(request);
     };
     return listProjects().then(
-      (listed) => { show(listed, null); return listed; },
+      (listed) => { show(listed, null); return request === latest.current ? listed : null; },
       (reason: unknown) => { show(null, errorText(reason)); return null; },
     );
   }, []);
@@ -168,6 +168,7 @@ function ThreadsAtOnceRow({ saved, applied, onSaved, onReload }: ThreadsAtOnceRo
     if (text === "") return edit(null);
     if (!/^\d+$/.test(text) || next < 1 || next > 50) return setError("range");
     setError(null);
+    // Also when it equals `saved`: after a read that failed, the computer may have another number.
     setSaving(true);
     try {
       onSaved(next, (await desktopRequest<{ applied: boolean }>({ op: "concurrency", value: next })).applied);
@@ -229,7 +230,11 @@ function ThreadsAtOnceRow({ saved, applied, onSaved, onReload }: ThreadsAtOnceRo
             if (saving || (event.key !== "Enter" && event.key !== "Escape")) return;
             event.currentTarget.select();
             if (event.key === "Enter") void save();
-            else edit(null);
+            else {
+              // An open project question listens on the window.
+              event.stopPropagation();
+              edit(null);
+            }
           }}
         />
       </div>

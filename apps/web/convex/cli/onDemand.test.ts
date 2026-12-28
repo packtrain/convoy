@@ -464,12 +464,12 @@ describe("cli/onDemand work", () => {
     // No worker, so no session leads to them.
     const load = () => s.asUser.query(api.cli.environmentLoad.get, { environmentId: s.environmentId });
     expect(await load()).toMatchObject({ running: 0, queued: 2 });
-    const sessionId = await s.register("w1");
-    await s.claim(threadId, sessionId);
-    expect(await load()).toMatchObject({ running: 1, queued: 1, projects: [{ projectId: s.project._id, running: 1 }] });
     expect(await s.asUser.query(api.cli.threads.summaries.getSummary, { threadId })).toMatchObject({ targetOnline: true });
     expect((await s.asUser.query(api.cli.threads.summaries.listSummaries, { projectId: s.project._id, paginationOpts: { cursor: null, numItems: 5 } })).page[0]).toMatchObject({ targetOnline: true });
     await s.asUser.mutation(api.cli.messages.send, { threadId, content: "/usage", runtimeCommand: true });
+    const sessionId = await s.register("w1");
+    await s.claim(threadId, sessionId);
+    expect(await load()).toMatchObject({ running: 1, queued: 1, projects: [{ projectId: s.project._id, running: 1 }] });
   });
 });
 
@@ -661,7 +661,7 @@ describe("cli/onDemand disconnecting one project (OS-3358)", () => {
   });
 
   // Closest is the turn above; deleting the whole computer keeps its hard stop.
-  test.each(["connected", "disconnected"])("deleting the computer stops the turn of a %s project at once", async (how) => {
+  test.each(["connected", "disconnected", "just disconnected"])("deleting the computer stops the turn of a %s project at once", async (how) => {
     const s = await setup();
     const threadId = await s.send(await s.published());
     const sessionId = await s.register("w1");
@@ -674,8 +674,9 @@ describe("cli/onDemand disconnecting one project (OS-3358)", () => {
         await s.t.finishInProgressScheduledFunctions();
       }
     };
-    if (how === "disconnected") await s.disconnect();
-    await runJobs();
+    if (how !== "connected") await s.disconnect();
+    // Else the disconnect's own cleanup runs after the delete, and must name it (CR OS-3156 #8).
+    if (how !== "just disconnected") await runJobs();
     await s.asUser.mutation(api.cli.environments.remove, { environmentId: s.environmentId });
     await runJobs();
     expect(await s.t.run(({ db }) => db.get("cliMessages", run.assistantMessageId))).toMatchObject({ status: "failed", errorMessage: "Environment deleted" });

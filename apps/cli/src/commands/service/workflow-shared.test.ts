@@ -391,7 +391,7 @@ async function limitedService(keys: string[], limit: number, concurrency?: Recor
     }
     /** One without `RunPermits`, from before Desktop was set up: it takes what waits. */
     const permits = control.permits;
-    const self = { child, ask: () => { if (permits) ask(); else for (let n = queues.get(key)!.length; n && !draining; n--) take(); }, say, exit, runs, deaf: control.deaf, finish(id: string) {
+    const self = { child, withdraw() { asked--; say({ event: "permit", phase: "withdraw" }); }, ask: () => { if (permits) ask(); else for (let n = queues.get(key)!.length; n && !draining; n--) take(); }, say, exit, runs, deaf: control.deaf, finish(id: string) {
       runs.delete(id); answered.push(id);
       for (const phase of ["completed", "released"]) say({ event: "thread", phase, threadId: id });
       say({ event: "permit", phase: "return" });
@@ -447,6 +447,10 @@ it("projects run at the same time up to the limit; a thread over it waits, and e
   expect([(await s.status("a")).queued, await s.activeRuns()]).toEqual([undefined, 2]);
   s.finish("b1");
   await s.runs("a1", "a2");
+  // Canceled while it waits: nothing of b is queued any more (CR OS-3156 #7).
+  s.send("b", "b0"); await until(async () => (await s.status("b")).queued === true);
+  s.cancel("b", "b0"); s.live.get("b")!.withdraw();
+  await until(async () => (await s.status("b")).queued === undefined);
   s.send("b", "b2", "b3");
   await until(async () => (await s.status("b")).queued === true);
   expect(await s.status("b")).toMatchObject({ status: "online", activeRuns: 0 });
@@ -712,6 +716,20 @@ it("a worker from before Desktop finishes what runs and leaves; an always-on pro
   s.finish("a3");
   await until(async () => !s.live.has("a"));
   expect([s.running(), s.interrupted]).toEqual([[], []]);
+});
+
+// Closest is the one above, whose service starts to limit the runs.
+it("a worker that waits for runs is replaced once the service no longer limits them, whatever else changed (CR OS-3156 #1)", async () => {
+  const numbers: Record<string, number> = {};
+  const s = await limitedService(["a"], 1, numbers);
+  s.always.add("a"); await s.reconcile();
+  await until(async () => (await s.status("a")).status === "online");
+  s.send("a", "a1", "a2"); await s.runs("a1");
+  s.control.permits = false; numbers.a = 5; await s.reconcile();
+  await s.runs("a1");
+  s.finish("a1");
+  await s.runs("a2");
+  expect([s.started, s.interrupted]).toEqual([["a", "a"], []]);
 });
 
 // Closest is the first, where both can always start.

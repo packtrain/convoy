@@ -516,10 +516,11 @@ export async function listDesktopProjects(home = homedir()): Promise<{ projects:
   return { projects, concurrency: config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS, applied: isLimitApplied(config, live) };
 }
 
-const liveStatus = () => serviceRequest(servicePaths(undefined, false).socket, { op: "status" }).catch(() => undefined);
+/** Undefined without a service, null for one that gave no answer. */
+const liveStatus = () => serviceRequest(servicePaths(undefined, false).socket, { op: "status" }).catch((error: unknown) => error instanceof ServiceUnavailableError ? undefined : null);
 
-/** Whether the running service, if any, uses the saved number. One that can't read config.toml or is older than the setting doesn't. */
-const isLimitApplied = (config: ConfigFile, live: ServiceResponse | undefined) => !live || !hasDesktopProject(config) || live.concurrency === threadsAtOnce(config);
+/** Whether the running service, if any, uses the saved number. One that gave no answer, can't read config.toml or is older than the setting doesn't. */
+const isLimitApplied = (config: ConfigFile, live: ServiceResponse | null | undefined) => live === undefined || !hasDesktopProject(config) || live?.concurrency === threadsAtOnce(config);
 
 function validateWorkspaceOverlap(config: Pick<ConfigFile, "profiles">, target: string, identity?: string) {
   for (const [key, entry] of Object.entries(config.profiles)) {

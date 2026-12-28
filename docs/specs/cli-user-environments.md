@@ -722,7 +722,7 @@ Known limits:
 
 ### Threads at once
 
-OS-3392, CLI 0.281.0. It replaces the rule that one project runs at a time
+OS-3392, CLI 0.282.0. It replaces the rule that one project runs at a time
 (OS-3357, never released). A computer with Convoy Desktop runs up to 10 threads
 at once, over all projects of its service. Projects run side by side.
 
@@ -744,6 +744,9 @@ lower one stops nothing: no thread starts until fewer run than the new number.
    assistant shut down, also when Convoy hasn't confirmed yet that the thread is
    released, or when there was nothing to start. It also comes back
    when the worker's process closed.
+4. When a waiting thread is canceled before it got a run, the worker takes its
+   request back (`permit`, phase `withdraw`). A run already on its way comes back
+   as in step 3.
 
 The service never takes a run away, so it can't take one from a thread that just
 started. The code is `grant` in `service/workflow.ts` and `RunPermits` in
@@ -771,14 +774,16 @@ environments and for `convoy connect`, each worker has its own limit of 10 as
 before. A worker that started before Desktop was set up asks for nothing. Its
 runs count all the same. It gets the drain byte, also when it has no thread, since
 it may be claiming one. It finishes its runs and starts again with the new rule.
-One whose project was removed meanwhile finishes and stays gone.
+One whose project was removed meanwhile finishes and stays gone. When the last
+Desktop project leaves `config.toml`, the workers that ask for runs finish and
+start again with their own limit in the same way.
 
 **One failed answer.** Convex answers a subscription again only when something
 it read changes. So when a worker's list of waiting threads, worktree requests,
 prechecks or approvals fails once (a query over Convex's one second is enough),
 or a claim gets no answer, the worker opens that list again after 5 seconds, and
 later and later up to a minute while it keeps failing. Every worker does this,
-not only Desktop's (CLI 0.280.1, OS-3359). A claim is a thread's or a
+not only Desktop's (CLI 0.282.0, OS-3359). A claim is a thread's or a
 precheck's. A session that ended opens nothing again.
 
 A worktree request whose result Convoy didn't take is the third case. When it
@@ -786,7 +791,7 @@ changed files (a revert or a removal), the worker keeps the outcome and sends
 only that again, also in its next session: doing it twice would discard what the
 user wrote in between. A request that only reads runs again. A worker that exits
 before Convoy has the outcome forgets it, so the next worker repeats the request.
-Closing that gap needs a claim on the server (CLI 0.280.3).
+Closing that gap needs a claim on the server (CLI 0.282.0).
 
 **Critical memory pressure** still holds back new runs. A worker that is given a
 run then returns it and asks again when the pressure is over.
@@ -875,7 +880,7 @@ service too.
 
 ## A moved folder
 
-OS-3358, CLI 0.280.0. A project that Desktop or a managed setup registered has
+OS-3358, CLI 0.282.0. A project that Desktop or a managed setup registered has
 one folder on the computer. Its mapping is the registration in `config.toml`,
 under a key derived from the server, environment ID and project ID. Renaming the
 project, restarting and reconnecting all keep it. Beside the path it saves
@@ -985,7 +990,7 @@ Known limits:
 
 ## Disconnecting one project
 
-OS-3358, CLI 0.280.0. `convoy project disconnect <profile>`, Desktop's Settings
+OS-3358, CLI 0.282.0. `convoy project disconnect <profile>`, Desktop's Settings
 and Delete on the profile in the web app all end one project's connection to a
 Desktop computer. Its files and its mapping stay. Other projects keep running.
 
@@ -1036,7 +1041,7 @@ ask or withdraw a question check the owner, the claim and the API key's own scop
 lost between the two stops the start and the message stays queued.
 
 A turn that waits for an answer is the exception. Nobody may answer it any more,
-and it would hold the computer's only slot. Its next `heartbeatClaim` ends it as a
+and it would hold one of the computer's runs. Its next `heartbeatClaim` ends it as a
 turn that needs input, whether the question came before or after access was lost.
 That check runs only while a question is open.
 

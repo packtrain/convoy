@@ -449,7 +449,7 @@ worktree branch tracks its base. The command warns when `origin/<branch>`
 lacks local commits. The repository is the one
 `origin` names on github.com, over HTTPS or SSH. When origin's push URL names
 another repository, the command stops: `git push` sent the branch there, not
-to the PR's repository. The base defaults to the
+to the PR's repository. It also stops when it can't read the push URL. The base defaults to the
 repository's default branch, read from GitHub. A head with an owner
 (`fork:branch`) is refused: only the linked repository's branches.
 

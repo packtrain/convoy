@@ -1344,6 +1344,9 @@ describe("message-handler", () => {
       const chat = makePendingChat();
       handler.syncPendingChats([chat, ...Array.from({ length: 9 }, (_, n) => makePendingChat({ _id: `t${n}` as PendingChat["_id"] }))]);
       expect([events.splice(0).length, memoryPressureLevel.mock.calls.length]).toEqual([10, 1]);
+      // Canceled while they wait: the service must not read them as queued (CR OS-3156 #7).
+      handler.syncPendingChats([chat]);
+      expect(events.splice(0)).toEqual(Array(9).fill("permit withdraw"));
       permits.grant();
       await vi.waitFor(() => expect(events).toEqual(["thread claimed", "thread released", "permit return"]));
       // Its claim may still stand, so the same thread waits.

@@ -36,7 +36,8 @@ export const createPullRequestCommand = addGlobalOptions(
       throw new Error(`origin must be a github.com repository${remote ? `; this checkout's is on ${host ?? "a host Convoy can't read"}` : ", and this checkout has none"}.`);
     }
     // `git push` uses the push URL; the PR's head must be the branch it pushed.
-    const pushed = pushRemote ? githubRepositoryOf(pushRemote) : repository;
+    if (!pushRemote) throw new Error("Convoy can't read where origin pushes. Check it with: git remote get-url --push origin");
+    const pushed = githubRepositoryOf(pushRemote);
     if (`${pushed?.owner}/${pushed?.name}`.toLowerCase() !== `${repository.owner}/${repository.name}`.toLowerCase()) {
       throw new Error(`origin pushes to another repository than ${repository.owner}/${repository.name}, where the pull request opens. Point its push URL there: git remote set-url --push origin <url>`);
     }

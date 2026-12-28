@@ -475,15 +475,14 @@ export async function revertToCheckpoint(
     const type = await treeEntry(cwd, ref, rel);
     if (type === "tree") throw new Error(`Refusing to revert ${filePath}: it was a folder then`);
     await requireInPlace(cwd, { filePath, rel, submodule: type === "commit", index: true });
-    if (type) {
-      await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", ref, "--worktree", "--staged", "--", rel);
-    } else {
-      // The run created this file — pre-run state is "absent".
-      await rm(join(cwd, rel), { force: true });
-    }
-    // Leave the user's index at HEAD (changes show as unstaged, not staged);
-    // also drops a staged index entry for a deleted run-created file.
-    await runGit(cwd, ["--literal-pathspecs", "reset", "--quiet", "--", rel], { timeoutMs: CAPTURE_TIMEOUT_MS, allowNonZeroExit: true });
+    // The index entry goes back to HEAD, so the change shows as unstaged. First, so a locked index stops the undo before any file changes.
+    // Where HEAD has a folder, a reset would also unstage the deletion of its files.
+    const deleted = (await literalGit(cwd, "diff", "--cached", "--no-renames", "--name-only", "--diff-filter=D", "-z", "--", rel)).stdout.split("\0");
+    if (deleted.some((name) => name.startsWith(`${rel}/`))) await literalGit(cwd, "update-index", "--force-remove", "--", rel);
+    else await literalGit(cwd, "reset", "--quiet", "--", rel);
+    if (type) await literalGit(cwd, "restore", "--no-recurse-submodules", "--source", ref, "--worktree", "--", rel);
+    // The run created this file — pre-run state is "absent".
+    else await rm(join(cwd, rel), { force: true });
     return;
   }
 
@@ -492,7 +491,7 @@ export async function revertToCheckpoint(
   // …and are removed here.
   await runGit(cwd, ["clean", "-fd", "--", "."], { timeoutMs: CAPTURE_TIMEOUT_MS });
   // Leave the user's index at HEAD (changes show as unstaged, not staged).
-  await runGit(cwd, ["reset", "--quiet", "--", "."], { timeoutMs: CAPTURE_TIMEOUT_MS, allowNonZeroExit: true });
+  await runGit(cwd, ["reset", "--quiet", "--", "."], { timeoutMs: CAPTURE_TIMEOUT_MS });
 }
 
 /** Keep the newest checkpoint refs for a thread, delete the rest. */

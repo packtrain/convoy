@@ -454,14 +454,15 @@ and watches the row; the connected CLI fulfills it from the checkpoint refs.
   index ends at HEAD (changes unstaged). Enqueue rejects while any claimed
   thread runs in the path; the CLI errors when the ref was pruned.
 - `revertFile { preRef, filePath }` (OS-1156) → restore one file to its
-  pre-run state: present in the checkpoint → `git restore --source preRef
-  --worktree --staged -- path`; absent (the run created it) → the file is
-  deleted from disk; either way `git reset --quiet -- path` leaves the index
-  at HEAD. Same guards as `revertRun`. The path is that one file, never one of
+  pre-run state. First `git reset --quiet -- path` puts its index entry at HEAD;
+  when that fails, no file changes. Where a folder was, only the file's own entry
+  goes, so a staged deletion of the folder's files stays. Then, present in the
+  checkpoint → `git restore --source preRef --worktree -- path`; absent (the run
+  created it) → the file is deleted from disk. Same guards as `revertRun`. The path is that one file, never one of
   Git's patterns. As in [discarding changes](cli-worktrees.md), the CLI refuses
   a path that goes through a link, one of Git's own files, a file that is a
   folder now or was one in the checkpoint, and a file with other changes staged
-  in its place. It deletes nothing when Git can't read the checkpoint (0.281.0). Deliberately a **distinct op kind**
+  in its place. It deletes nothing when Git can't read the checkpoint (0.282.0). Deliberately a **distinct op kind**
   (not `revertRun` + `filePath`): a pre-0.20 CLI fails an unknown kind
   cleanly instead of silently reverting the whole run.
 - Results (`{ content | patch, truncated }`) are capped at 700 kB serialized

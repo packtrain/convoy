@@ -16,7 +16,7 @@ import {
   environmentModeValidator,
 } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
-import { STREAM_PROFILE_DELETED_REASON, STREAM_PROJECT_DISCONNECTED_REASON } from "./lib/constants";
+import { STREAM_ENVIRONMENT_DELETED_REASON, STREAM_PROFILE_DELETED_REASON, STREAM_PROJECT_DISCONNECTED_REASON } from "./lib/constants";
 import { errors } from "./errors";
 import { isDesktopProfile, cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
 import { listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
@@ -487,8 +487,11 @@ export const cleanupDeletedProfileSessions = internalMutation({
       numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE,
     });
 
+    // Its environment was deleted after this was scheduled: that is why the turn ends now.
+    const environment = profile?.environmentId ? await getEnvironmentById(ctx, profile.environmentId) : null;
+    const reason = environment?.isDeleted ? STREAM_ENVIRONMENT_DELETED_REASON : args.reason ?? STREAM_PROFILE_DELETED_REASON;
     const finishing = await Promise.all(page.page.map((session) => (profile ? finishesTurn(ctx, profile, session) : false)));
-    await disconnectSessions(ctx, page.page.filter((_, index) => !finishing[index]), args.reason ?? STREAM_PROFILE_DELETED_REASON);
+    await disconnectSessions(ctx, page.page.filter((_, index) => !finishing[index]), reason);
 
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.cli.profiles.cleanupDeletedProfileSessions, {

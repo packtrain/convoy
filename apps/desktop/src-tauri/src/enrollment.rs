@@ -189,7 +189,7 @@ impl Computer {
     }
 }
 
-/// The enrollment counts every project's runs. A service before CLI 0.279.0 reports only each worker's.
+/// The enrollment counts every project's runs. A service before CLI 0.282.0 reports only each worker's.
 fn active_runs(enrollment: Option<&Value>, worker: Option<&Value>) -> usize {
     [enrollment, worker]
         .into_iter()

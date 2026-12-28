@@ -1253,7 +1253,12 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey: aliceSpace.worker.key, bridge: true })).toBeNull();
       expect(await listTypes(aliceSpace.credential)).toEqual([]);
       expect(await listTypes(bobSpace.credential)).not.toEqual([]);
+      // He may run no more threads, but the turn he has keeps its result (CR OS-3156 #6).
+      const next = await ctx.cliThread(bob.user._id, project._id, bobSpace.profileId, { hasPendingUserMessages: true, status: "pending" });
+      await setProjectRole(t, project._id, bob.user._id, "viewer");
+      await expect(t.mutation(api.cli.threads.runControl.claimThread, { threadId: next._id, sessionId: bobSpace.sessionId, leaseMs: 60_000, apiKey: bobSpace.worker.key })).rejects.toThrow();
       await t.mutation(api.cli.messages.complete, { messageId: bobSpace.run.assistantMessageId, sessionId: bobSpace.sessionId, apiKey: bobSpace.worker.key });
+      expect(await t.run((db) => db.db.get("cliMessages", bobSpace.run.assistantMessageId))).toMatchObject({ status: "completed" });
       expect(await asUser.query(api.cli.environments.listSpaces, { environmentId })).toEqual([expect.objectContaining({ userId: bob.user._id })]);
 
       // Still a member: her next use sets the Space up again, in the same folder, and the queued thread stays on the old profile.

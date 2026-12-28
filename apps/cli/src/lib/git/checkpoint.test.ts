@@ -104,7 +104,38 @@ describe("checkpoint capture (real git)", () => {
     expect(await staged()).toBe(before);
   });
 
-  // Closest is the one above, whose checkpoint Git can read (CR OS-3392 round 3 #2).
+  // Closest is the one above, where the index has a file in the way. Here it only lacks what was there.
+  it("keeps the staged deletion of a folder the file replaced, and of a file its folder replaced (CR OS-3156 #2)", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/swapped/pre";
+    for (const folder of ["conf", "created"]) { await mkdir(join(repo, folder)); await writeFile(join(repo, folder, "old.txt"), ""); }
+    await writeFile(join(repo, "plain"), "");
+    await runGit(repo, ["add", "."]); await runGit(repo, ["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-m", "before the swap"]);
+    await runGit(repo, ["rm", "-rq", "conf", "created", "plain"]);
+    await mkdir(join(repo, "plain"));
+    const names = ["conf", "plain/new.txt"];
+    for (const name of names) await writeFile(join(repo, name), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "swapped");
+    for (const name of [...names, "created"]) await writeFile(join(repo, name), "after");
+    const staged = async () => (await runGit(repo, ["diff", "--cached", "--name-status"])).stdout, before = await staged();
+    for (const name of [...names, "created"]) { await revertToCheckpoint(repo, ref, name); expect([name, await staged()]).toEqual([name, before]); }
+    expect(await Promise.all(names.map((name) => readFile(join(repo, name), "utf8")))).toEqual(["before", "before"]);
+    await expect(readFile(join(repo, "created"))).rejects.toThrow("ENOENT");
+  });
+
+  // Closest is "reverts a single file", whose index Git can write.
+  it("changes no file when Git can't write the index (CR OS-3156 #3)", async () => {
+    const ref = "refs/convoy/checkpoints/thread1/locked/pre";
+    await writeFile(join(repo, "file.txt"), "before");
+    await capturePreRunCheckpoint(repo, "thread1", "locked");
+    for (const name of ["file.txt", "created.txt"]) await writeFile(join(repo, name), "after");
+    await writeFile(join(repo, ".git", "index.lock"), "");
+    for (const name of ["file.txt", "created.txt"]) {
+      await expect(revertToCheckpoint(repo, ref, name)).rejects.toThrow("index.lock");
+      expect(await readFile(join(repo, name), "utf8")).toBe("after");
+    }
+  });
+
+  // Closest is the exact-name test above, whose checkpoint Git can read (CR OS-3392 round 3 #2).
   it("deletes no file when Git can't read the checkpoint, or the path was a folder in it", async () => {
     const ref = "refs/convoy/checkpoints/thread1/broken/pre";
     await mkdir(join(repo, "sub")); await writeFile(join(repo, "sub/a.txt"), "before");

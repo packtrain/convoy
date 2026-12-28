@@ -40,7 +40,8 @@ from the last read.
 - What makes the level busy or overloaded, for example "Memory on the Docker VM
   is the bottleneck."
 - Running and queued threads.
-- One row per set-up project: memory, CPU, running threads. "Outside projects"
+- One row per set-up project: memory, CPU, running threads. A sleeping project
+  uses nothing, so it has no row; its waiting threads count as queued. "Outside projects"
   is the environment's total minus the projects. A long list scrolls inside the
   panel, and long names and values wrap.
 

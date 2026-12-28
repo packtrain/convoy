@@ -183,6 +183,9 @@ describe("local project workflow", () => {
     // An older service takes the request and knows no number (CR OS-3392 round 3 #6).
     mocks.service.mockResolvedValueOnce({ applied: true }).mockResolvedValueOnce({ profiles: [] });
     expect(await setConcurrency(null)).toEqual({ applied: false, desktop: true });
+    // It runs but gives no answer, so nobody knows (CR OS-3156 #5).
+    mocks.service.mockResolvedValueOnce({ applied: true }).mockRejectedValueOnce(new Error("timed out"));
+    expect(await setConcurrency(null)).toEqual({ applied: false, desktop: true });
     mocks.service.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ profiles: [], concurrency: 10 });
     expect(await setConcurrency(null)).toEqual({ applied: true, desktop: true });
     expect(mocks.state.config.settings).toEqual({ default_profile: "a" });
@@ -848,6 +851,8 @@ describe("shared project workflow", () => {
         expect.objectContaining({ profileKey: key, folder: sales, status: "disconnected" }), expect.objectContaining({ profileKey: other, status: "stopped" })] });
       mocks.service.mockResolvedValueOnce({ profiles: [{ profile: other, status: "stopped", paused: true }], concurrency: 4 });
       expect(await listDesktopProjects(root)).toMatchObject({ concurrency: 10, applied: false, projects: [{}, { profileKey: other, status: "paused" }] });
+      mocks.service.mockRejectedValueOnce(new Error("timed out"));
+      expect(await listDesktopProjects(root)).toMatchObject({ applied: false, projects: [{}, { status: "stopped" }] });
 
       mocks.mutation.mockResolvedValueOnce("no_access");
       await expect(reconnectProject(key, root)).rejects.toThrow(/permission/);

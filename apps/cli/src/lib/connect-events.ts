@@ -30,8 +30,8 @@ export type ConnectEvent =
       /** `connecting`: each detected runtime's native login. */ logins?: Record<string, "signed-in" | "signed-out" | "unknown"> }
   /** A shared worker started only to detect them (docs/specs/cli-user-environments.md#on-demand-projects). */
   | { event: "runtimes"; availableClis: import("../agent/runtimes/contracts.js").DetectedCli[]; loggedOut: string[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> }
-  /** A worker with `RunPermits`: one more thread waits for a run, or a run it was given is free again. */
-  | { event: "permit"; phase: "ask" | "return" }
+  /** A worker with `RunPermits`: one more thread waits for a run, one no longer does, or a run it was given is free again. */
+  | { event: "permit"; phase: "ask" | "withdraw" | "return" }
   | { event: "thread"; phase: ThreadPhase; threadId: string; runId?: string; error?: string };
 
 /** Exit codes a supervisor can classify (see spec). */
@@ -50,6 +50,8 @@ export class RunPermits {
 
   /** `waiting` threads have no run yet. */
   ask(waiting: number) { for (; this.asked < waiting; this.asked++) emitConnectEvent({ event: "permit", phase: "ask" }); }
+  /** Only `waiting` threads are left, so it needs no run for the others. */
+  withdraw(waiting: number) { for (; this.asked > waiting; this.asked--) emitConnectEvent({ event: "permit", phase: "withdraw" }); }
   /** The service gave one. */
   grant() {
     this.asked = Math.max(0, this.asked - 1);

@@ -213,6 +213,8 @@ export async function runService(
     // Only on a computer with Desktop: elsewhere a removed or changed one goes once it is idle.
     if (worker.removed && worker.entry.config.runPermits) return leave("registration removed");
     if (isUnlimited(worker)) return leave("the service limits its runs now");
+    // It waits for runs that nobody gives any more.
+    if (concurrency === undefined && worker.entry.config.runPermits) return leave("the service no longer limits its runs");
     if (late) return leave("no connection, and another project waits for its run");
     // Undefined for an always-on project.
     if (!onDemand.state(worker.entry)) return;
@@ -285,6 +287,7 @@ export async function runService(
               if (result.success) state.authResult = result.data;
             } else if (event.v === 1 && event.event === "permit") {
               if (event.phase === "ask" && !worker.retiring) worker.asked++;
+              if (event.phase === "withdraw") worker.asked = Math.max(0, worker.asked - 1);
               if (event.phase === "return") worker.given = Math.max(0, worker.given - 1);
               grant();
             } else if (event.v === 1 && event.event === "thread" &&
