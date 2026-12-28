@@ -361,6 +361,16 @@ describe("useWorkflowRunComposer", () => {
     expect(toastErrorMock).toHaveBeenCalled();
   });
 
+  // New case: the test above has no machine at all; this one has a machine that needs a repository (OS-3393).
+  test("a team machine's folder of repositories asks for one instead of starting", async () => {
+    const paths = [{ id: "path-1", path: "/acme", label: "acme" }, ...["api", "web"].map((id) => ({ id, path: `/acme/${id}`, label: id, kind: "repo" as const, parentPathId: "path-1" }))];
+    const { result, select } = setup({ profiles: [{ _id: "profile-1" as Id<"cliProfiles">, environment: { scope: "team" }, paths }] });
+    await select();
+    expect(await startAndCatch(result, submitMessage(PROMPT_TEXT))).not.toBeNull();
+    expect(startRunMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).toHaveBeenCalledWith("Choose a repository, then send again.");
+  });
+
   test("exposes loading while the selected workflow has not resolved", async () => {
     useQueryMock.mockReturnValue(undefined);
     startRunMock.mockResolvedValue({ runId: "run-1", containerThreadId: "thread-1" });

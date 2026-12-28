@@ -137,8 +137,8 @@ When a task is interactively delegated to an automation-enabled agent:
    - a `workspace: "worktree"` preference preselecting a bare new-worktree
      base-ref selection (default branch, auto-derived name),
    - profile/path defaulting per the new-thread composer rules: persisted
-     project draft selection first, otherwise first online profile, otherwise
-     first profile.
+     project draft selection first, otherwise the
+     [default working directory](cli-thread-drafts.md#default-working-directory).
 4. Nothing is sent until the user submits. Sending creates the thread through
    the normal `cliThreads.create` path (slash-command expansion included) with
    `agentWorkSource: "assignment_automation"` — which records the source on the
@@ -197,14 +197,18 @@ When the delegating user's preference for the project is auto
   `agentWorkSource: "assignment_automation"`. Auto-started threads bind the
   agent the same way dialog-created ones do (see `cli-thread-agents.md`).
 - Profile/path resolution reuses the dialog's rules silently: persisted
-  new-thread draft selection → first online profile → first profile.
+  new-thread draft selection → the
+  [default working directory](cli-thread-drafts.md#default-working-directory).
 - Feedback: a success toast ("Thread started for OS-123") with an Open
   action, and the agent-work column badge shows the queued entry immediately.
 
 ### Edge rules
 
 - Zero CLI profiles, unresolvable profile/path, or a failed create → fall
-  back to opening the composer dialog (create failures also toast).
+  back to opening the composer dialog. All but the first also toast.
+- A team machine with several repositories and none picked → the same: the
+  dialog opens with "Choose a repository" on its button and a toast that asks
+  for one (OS-3393). Auto-start never guesses a repository.
 - The machine doesn't offer the agent's saved runtime → open the composer
   dialog, which shows the runtime it would use instead (OS-3362).
 - Profiles exist but none online → create anyway; the thread queues as

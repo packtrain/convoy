@@ -17,7 +17,7 @@ import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
 import { Command as CommandPrimitive } from "cmdk";
 import { Slot } from "radix-ui";
-import { createContext, useContext, useState, type ComponentPropsWithoutRef } from "react";
+import { createContext, useContext, useState, type ComponentProps, type ComponentPropsWithoutRef } from "react";
 
 /** Set on mobile, where the menu opens as a bottom sheet instead (OS-2952). */
 const SheetContext = createContext<{ open: boolean; setOpen: (open: boolean) => void } | null>(null);
@@ -66,6 +66,8 @@ export type ModelSelectorDropdownContentProps = Omit<
   commandKey?: string;
   /** Accessible name of the mobile sheet. */
   sheetTitle?: string;
+  /** False when the caller filters and orders the items itself. */
+  shouldFilter?: boolean;
 };
 
 export const ModelSelectorDropdownContent = ({
@@ -74,6 +76,7 @@ export const ModelSelectorDropdownContent = ({
   defaultHighlight,
   commandKey,
   sheetTitle = "Select an option",
+  shouldFilter,
   ...props
 }: ModelSelectorDropdownContentProps) => {
   const sheet = useContext(SheetContext);
@@ -85,6 +88,7 @@ export const ModelSelectorDropdownContent = ({
           // Touch-sized rows; the sheet scrolls, so the list drops its own cap.
           className="bg-transparent p-2 **:data-[slot=command-input-wrapper]:h-auto **:data-[slot=command-item]:py-2.5 **:data-[slot=command-list]:max-h-none"
           value={defaultHighlight}
+          shouldFilter={shouldFilter}
         >
           {children}
         </Command>
@@ -101,6 +105,7 @@ export const ModelSelectorDropdownContent = ({
         key={commandKey}
         className="**:data-[slot=command-input-wrapper]:h-auto"
         value={defaultHighlight}
+        shouldFilter={shouldFilter}
       >
         {children}
       </Command>
@@ -151,7 +156,7 @@ export const ModelSelectorDropdownGroup = (
 ) => <CommandGroup {...props} />;
 
 export type ModelSelectorDropdownItemProps = Omit<
-  ComponentPropsWithoutRef<typeof CommandItem>,
+  ComponentProps<typeof CommandItem>,
   "key"
 >;
 

@@ -90,11 +90,19 @@ test("a permission denial (role revoked mid-session) toasts friendly copy, not t
   cleanup();
 });
 
+const teamMachine = {
+  _id: "profile_1" as Id<"cliProfiles">, environment: { scope: "team" as const },
+  paths: [{ id: "acme", path: "/acme", label: "acme" }, ...["api", "web"].map((id) => ({ id, path: `/acme/${id}`, label: id, kind: "repo" as const, parentPathId: "acme" }))],
+};
+const teamDraft = { profileId: "profile_1", cliType: "codex", mode: "agent", cliModel: undefined, cliEffort: undefined, baseRef: undefined };
+
 // Closest is the permission-denial test above; that one fails inside create, these before it.
 test.each([
   ["no connection", { draftState: { profileId: "", pathId: "", cliType: "codex", mode: "agent", cliModel: undefined, cliEffort: undefined, baseRef: undefined } }, "Pick a connection to send this message."],
   ["a connection without folders", { profiles: [{ _id: "profile_1" as Id<"cliProfiles">, paths: [] }] }, "This connection has no folder to work in. On its machine, run `convoy connect --repo <folder>`, then send again."],
   ["a folder the connection no longer has", { profiles: [{ _id: "profile_1" as Id<"cliProfiles">, paths: [{ id: "other", path: "/other", label: "other" }] }] }, "Pick a folder in the connection menu, then send again."],
+  ["no repository on a team machine", { profiles: [teamMachine], draftState: { ...teamDraft, pathId: "" } }, "Choose a repository, then send again."],
+  ["the folder that holds a team machine's repositories", { profiles: [teamMachine], draftState: { ...teamDraft, pathId: "acme" } }, "Choose a repository, then send again."],
 ] as const)("sending with %s keeps the message and says how to fix it", async (_case, overrides, message) => {
   vi.clearAllMocks();
   const { result } = setup(overrides as Partial<Parameters<typeof useCreateThreadSubmit>[0]>);

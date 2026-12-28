@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildProjectAgentDraftPatch,
   defaultWorkingDirectory,
+  isBareFolder,
   resolveNewThreadDraftState,
   type ThreadProjectAgentOption,
 } from "@/lib/threads/draft-flow";
@@ -19,7 +20,8 @@ interface NewThreadComposerProfile {
   _id: string;
   isOnline: boolean;
   availableClis?: AvailableCliInfo[];
-  paths: Array<{ id: string; kind?: CliProfilePathEntry["kind"]; parentPathId?: string }>;
+  environment?: { scope?: "user" | "team" };
+  paths: Array<{ id: string; kind?: CliProfilePathEntry["kind"]; parentPathId?: string; gitRemoteUrl?: string }>;
 }
 
 interface UseNewThreadComposerParams {
@@ -50,7 +52,7 @@ export function useNewThreadComposer({
   backfillEnabled = true,
   projectAgents = EMPTY_PROJECT_AGENTS,
 }: UseNewThreadComposerParams) {
-  const { profileId: fallbackProfileId, pathId: fallbackPathId } = defaultWorkingDirectory(profiles);
+  const { profileId: fallbackProfileId, pathId: fallbackPathId } = defaultWorkingDirectory(profiles, draft?.pathId ? undefined : draft?.profileId);
 
   const resolvedDraftState = useMemo(
     () =>
@@ -74,10 +76,11 @@ export function useNewThreadComposer({
       return;
     }
 
-    const hasInvalidPersistedAgentContext =
-      draft?.profileId !== undefined &&
-      draft?.pathId !== undefined &&
-      (draft.profileId !== resolvedDraftState.profileId || draft.pathId !== resolvedDraftState.pathId);
+    const { profileId, pathId } = resolvedDraftState;
+    const paths = profiles.find((profile) => profile._id === profileId)?.paths ?? [];
+    const isPicked = pathId === draft?.pathId || pathId === preselection?.pathId;
+    // A default is saved only once settled, so a new machine's folder gives way to its repositories.
+    const savedPathId = pathId && (isPicked || !isBareFolder(paths, pathId)) ? pathId : undefined;
 
     // Runtime, model and effort are not backfilled: an untouched composer follows the
     // last-used selection. A model or effort pick pins the runtime it was made in.
@@ -85,9 +88,8 @@ export function useNewThreadComposer({
     const shouldBackfillDraft =
       !draft ||
       pinsCliType ||
-      !draft.profileId ||
-      !draft.pathId ||
-      hasInvalidPersistedAgentContext ||
+      draft.profileId !== profileId ||
+      (draft.pathId || undefined) !== savedPathId ||
       !draft.attachments;
 
     if (!shouldBackfillDraft) {
@@ -97,17 +99,16 @@ export function useNewThreadComposer({
     setDraft({
       text: draft?.text ?? "",
       ...(pinsCliType ? { cliType: resolvedDraftState.cliType } : {}),
-      profileId: resolvedDraftState.profileId,
-      pathId: resolvedDraftState.pathId,
+      profileId,
+      pathId: savedPathId,
       attachments: draft?.attachments ?? { pending: false },
     });
   }, [
     backfillEnabled,
     draft,
-    profiles.length,
-    resolvedDraftState.cliType,
-    resolvedDraftState.pathId,
-    resolvedDraftState.profileId,
+    preselection?.pathId,
+    profiles,
+    resolvedDraftState,
     setDraft,
   ]);
 

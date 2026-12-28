@@ -51,7 +51,7 @@ Then lay it out:
 - **Put problems first.** Sort failed, then pending, then ready, and skip rows with nothing to report. A header counts the problems, with failures in `text-destructive`.
 - **Make errors say what to fix.** Name the thing that clashes (profile key, folder) and the next step or command. "Overlaps an existing profile" without saying which one is a bug, not a short message.
 - **Put an error callout's action under its text.** The action aligns right as a visible `outline` button, not a faint ghost one beside the text.
-- **Offer an action everywhere its target shows.** If Settings can rename an environment, the dropdown menu on that environment renames it too, with the same dialog.
+- **Offer an action everywhere its target shows.** If Settings can rename an environment, another list that offers actions on it renames it too, with the same dialog. A picker is not such a list: it links to Settings.
 
 Check the result in every state: empty, pending, failed and done.
 

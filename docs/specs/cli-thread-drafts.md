@@ -110,7 +110,7 @@ For **profile/path** selection:
 
 1. URL preselection (`profileId`, `pathId`) — explicit user action from agent link
 2. Valid persisted draft profile/path
-3. Runtime defaults (online profile/path fallback)
+3. The [default working directory](#default-working-directory)
 
 For **text, cliType, mode, cliModel, cliEffort**:
 
@@ -126,6 +126,7 @@ so choosing a profile that offers the agent brings the pick back. Picking a
 mode, model or effort meanwhile saves it with the agent shown.
 
 The UI must backfill missing persisted fields (including `attachments`) so a prefilled state is retained after navigation.
+A default folder is saved as [described below](#default-working-directory).
 `cliType`, `cliModel` and `cliEffort` are the exception: an untouched draft
 leaves them unset, so the composer follows the remembered selection as it
 changes, including after a follow-up sent in another thread. Mounted composers
@@ -136,6 +137,36 @@ its `cliType`, `cliModel` and `cliEffort`, so a model sticks to a draft only
 while it has content. A PR Guide draft (`pull-request-guide:<userId>`) keeps
 them even when empty: nothing else remembers a Guide run's model, and the
 automatic start runs on it (OS-2414).
+
+### Default Working Directory
+
+OS-3393. When nobody picked a folder, the thread starts on the draft's machine
+if it has one, else on the first online profile, else on the first. On that
+machine it starts in:
+
+| The machine's folder has | Your machine | Team machine |
+|---|---|---|
+| no repositories inside | the folder | the folder |
+| one repository | that repository | that repository |
+| several repositories | the folder | nothing, the user has to choose |
+
+A thread on a team machine runs in a worktree of one repository, so the folder
+that holds several can't be the default there. The composer keeps the machine
+selected and [asks for the repository](cli-thread-context-selectors.md#sending-without-a-working-directory).
+
+`defaultPathId` and `defaultWorkingDirectory` in `lib/threads/draft-flow.ts`
+decide this for every screen: the new-thread composers, assignment
+auto-start, onboarding's sole folder, a finished machine setup and a recurring
+task's "Run on your machine". It is a web default, so it has no CLI command:
+`convoy threads create` takes `--path-id`.
+
+A draft, link, saved default or recurring task that points at a folder keeps it,
+also a folder this rule would no longer choose.
+
+A new machine reports its folder first and the repositories in it seconds later.
+So the composer saves a default folder in the draft only once it is known to be a
+repository or to hold some. Until then the draft holds the machine alone, and
+the composer moves to the repository when it arrives.
 
 ## Existing Thread Resolution Rules
 

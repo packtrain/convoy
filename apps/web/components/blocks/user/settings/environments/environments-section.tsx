@@ -8,7 +8,6 @@ import { formatDistanceToNow } from "date-fns";
 import { ChevronRight, Eraser, HardDrive, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -30,11 +29,6 @@ function presence({ isOnline, lastSeenAt }: Environment) {
   return { online: false, label: `Last seen ${formatDistanceToNow(lastSeenAt, { addSuffix: true })}` };
 }
 
-const MODE_MEANING: Record<Environment["mode"], string> = {
-  shared: "Projects run as this machine's account, with its logins and files.",
-  isolated: "Each project runs as its own sandboxed account.",
-};
-
 /** Problems first, so a failure stays in view. */
 const STATE_ORDER: Record<EnvironmentProject["state"], number> = { failed: 0, pending: 1, ready: 2, none: 3 };
 
@@ -52,6 +46,7 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
   return (
     <div className="border-t border-border px-3 py-2.5 text-xs">
       <div className="mb-2 space-y-0.5 text-muted-foreground">
+        {environment.mode === "isolated" && <p className="text-foreground">Agents can&apos;t open files from your other projects.</p>}
         <p>Environment ID <span className="select-all break-all font-mono text-foreground">{environment._id}</span></p>
         <p>Registered {new Date(environment.createdAt).toLocaleString()}</p>
       </div>
@@ -109,7 +104,6 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
             <EnvironmentDot isOnline={online} level={environment.loadLevel} />
             <span className="truncate text-sm font-medium text-foreground max-sm:break-words max-sm:whitespace-normal">{environment.name}</span>
             <span className="shrink-0 font-mono text-[11px] text-muted-foreground" title={environment._id}>{environment._id.slice(-5)}</span>
-            <Badge variant="secondary" className="h-4 px-1 text-[10px] font-normal capitalize" title={MODE_MEANING[environment.mode]}>{environment.mode}</Badge>
           </span>
           <span className="mt-0.5 block truncate text-xs text-muted-foreground max-sm:break-words max-sm:whitespace-normal">
             {environment.hostname && environment.hostname !== environment.name && `${environment.hostname} · `}
@@ -165,7 +159,7 @@ function EnvironmentsLoading() {
 }
 
 /** Settings → Environments: the user's enrolled machines across organizations. Spec: docs/specs/cli-user-environments.md#settings */
-export function EnvironmentsSection() {
+export function EnvironmentsSection({ onOpenProfiles }: { onOpenProfiles: () => void }) {
   const environments = useQuery(api.cli.environments.listMine, {});
   const [adding, setAdding] = useState(false);
   const [toRename, setToRename] = useState<Environment | null>(null);
@@ -177,6 +171,11 @@ export function EnvironmentsSection() {
       <div>
         <h2 className="text-lg font-semibold">Environments</h2>
         <p className="text-sm text-muted-foreground">Machines you enrolled. Each runs your threads in every organization.</p>
+        {/* The working-directory menu opens this section, and a profile's Rename and Delete live in that one. */}
+        <p className="mt-1 text-sm text-muted-foreground">
+          To rename or delete one project&apos;s connection, open{" "}
+          <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={onOpenProfiles}>CLI profiles</button>.
+        </p>
       </div>
 
       {environments?.length ? (

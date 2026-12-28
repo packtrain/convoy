@@ -54,57 +54,97 @@ selected the first row is highlighted. Hover and arrow keys move it from there.
 
 ## Working Directory Selector
 
+Code: `apps/web/components/blocks/thread/working-directory-selector/`. Its
+`index.ts` exports the selector and its profile type. `places.ts` holds the
+naming and grouping rules below.
+
+The redesign (OS-3341) changes only how the menu shows folders and machines, so
+it adds no CLI command.
+
 ### Trigger Text Rules
 
-- Trigger primary label is always the selected profile name.
-- Trigger secondary label is the selected path label prefixed by `/`.
-- Show the path label whenever a path is selected, editable or locked, so the
+- The folder comes first, then a middle dot and its machine: `web · Sandbox`.
+  When the folder needs its parent to tell it apart, the trigger shows that too:
+  `web in client · Sandbox`.
+- A team machine with several repositories and none selected reads "Choose a
+  repository · Build box" (OS-3393). Any other missing folder reads "Select
+  working directory".
+- The folder label is the same in an editable and a locked selector, so the
   trigger does not change width when sending disables it.
-- The path suffix is capped in width and truncates in the middle, keeping the
-  last characters visible. Worktree labels often share a long prefix
-  (`feat/os-2289-…`) and the end is what tells them apart. Branch labels in
-  the bar (branch chips, base-branch and workspace triggers) truncate the same
-  way.
-- In compact mode, hide the path suffix in the trigger.
-- In a narrow composer bar (`@container/composer-bar` below `@lg`), hide the
-  path suffix too; the trigger's title still names profile and path (OS-2144).
-  The trigger is capped at 9rem there, except for the "Select working
-  directory" placeholder, which truncates only when the bar is full.
+- A thread in a worktree shows its repository. The branch chip next to it names
+  the worktree.
+- The trigger's title and accessible name are the whole path and the machine's
+  full name: `acme / new-app / feat/x on MacBook-Pro.local`, with the load level
+  after it when the machine is busy or overloaded.
+- When the bar is short of room, the machine name shortens before the folder.
+  Both are cut in the middle, so the end stays visible. Worktree labels often
+  share a long prefix (`feat/os-2289-…`) and the end is what tells them apart.
+  Branch labels in the bar truncate the same way.
+- In a narrow composer bar (`@container/composer-bar` below `@lg`), the machine
+  is hidden (OS-2144). The trigger is capped at 9rem there, except for the
+  two placeholders, which truncate only when the bar is full.
 
-### Dropdown Content Rules
+### One Row per Place
+
+A place is one folder or repository on one machine. Each has one line: status
+dot, folder, check mark if it is selected, and the machine at the right edge.
 
 - Selectable profiles are always scoped to the authenticated user. Teammates'
   profiles, machines, paths, and runtime metadata are not returned by the
   project profile query and never appear in composer selectors.
-- Paths are grouped by profile.
-- Keep the status dot, name, key, **Team** badge and actions on one line. A
-  team workspace shows no key, since its folder below repeats it.
-  Truncate the name first. Reserve space for the options or setup button.
-  Show keys up to eight characters in full and longer keys by their last five
-  characters. The details card shows the full key. When a setup row shares
-  a name with another row, show the last five characters of its environment ID.
-  This display change adds no CLI action.
-- Group heading includes a hover/focus options trigger (`...`) when selector is enabled.
-- Hovering or focusing the profile heading for 500ms opens a read-only profile
-  details card. The card shows connection status/timing, hostname/profile key,
-  created/last-connected timestamps, detected agent runtimes, and configured
-  working directories. Offline runtime data is labeled as last detected.
-- The profile options trigger is not part of the details-card trigger. Opening
-  the options menu suppresses the details card; closing the parent selector
-  closes both overlays.
-- Options menu includes:
-  - `Rename` (enabled)
-  - `Delete` (enabled destructive action)
-- Profile options menu renders in an overlay layer so opening it does not resize the parent working-directory dropdown or introduce extra scrollbars there.
-- Do not implement the profile options menu as a nested Radix dropdown inside the working-directory selector overlay; use a separate overlay/menu so the parent selector and profile actions menu do not fight over dismiss/focus behavior.
-- If the profile options menu is rendered as a custom portalled overlay, the parent selector must not block pointer interaction with it. Keep the selector non-modal for this case and ensure the custom menu is explicitly hit-testable, otherwise hover/clicks can fall through to the path rows underneath.
-- Each path item row shows:
-  - path label
-  - truncated absolute path on a muted second line
-- Worktree path entries (`kind: "worktree"`) are never listed as selectable
-  working directories; they are selected through the base-ref selector (see
-  `docs/specs/cli-worktrees.md`). The trigger label still resolves worktree
-  entries for existing threads that point at one.
+- **Groups.** "Your machines", then "Team machines", then offline folders. A menu
+  with a single row has no heading.
+- **Offline.** Folders on offline machines sit under an "Offline (N)" row at the
+  bottom. N counts its rows: folders, and offline machines not set up here. It
+  starts closed, and open when the selected folder is offline or nothing is
+  online. Search looks in it either way.
+- **Machine name.** An environment's name, else the profile's. A container whose
+  name is only its ID shows its profile key. A trailing `.local` or `.mynet` is
+  left out unless two machines would then read the same. The machine shortens
+  before the folder does, and every row ends at the same right edge. The hover
+  card has the full name.
+- **Same folder name twice on one machine.** Each row adds the shortest parent
+  path that tells it apart: `web in client`, `web in internal`. Two containers
+  can hold the same path, so those rows show their profile keys instead.
+- **Repositories.** See [Picking a repo](cli-multi-repo-projects.md#picking-a-repo).
+- **The selected place always has a row**, even when the menu would not offer it,
+  such as a folder that has only one repository. Threads, drafts, defaults and
+  recurring tasks that point at it keep their folder until the user picks
+  another. Picking the row that is already checked changes nothing, so it keeps
+  a thread in its worktree.
+- Worktree path entries (`kind: "worktree"`) are never listed. They are selected
+  through the base-ref selector (see `docs/specs/cli-worktrees.md`).
+- **Overloaded** shows in red before the machine name. The row stays selectable.
+  Numbers are in the hover card, and in the row's accessible description.
+- **Machines not set up here** are rows with the machine's name on the left and
+  "Set up", "Setting up…", "Waiting" or "Setup failed" at the right edge. Two
+  machines with one name show the last five characters of their environment IDs.
+  A machine with a setup under way stays in its group while it is offline.
+- **Hover card.** Hovering a row for 500ms opens a read-only profile details card
+  with connection status and timing, hostname and profile key, created and
+  last-connected timestamps, detected agent runtimes, configured working
+  directories and load. Offline runtime data is labeled as last detected.
+
+### Search and Keys
+
+- Search matches folder, path, machine name, hostname and profile key, and "team"
+  for team machines. Several words must all match. With no match, the menu says
+  "No folders or machines found" and offers **Clear search**.
+- The selector filters the rows itself and turns cmdk's filter off, since cmdk
+  reorders groups by score.
+- The arrow keys move the highlight, Enter picks, Escape closes and returns focus
+  to the trigger. Tab reaches the (?) button and **Manage machines**. The
+  selected row says "selected" to screen readers.
+- In the phone drawer every row is 40px high.
+
+### Manage Machines
+
+**Manage machines**, below the list, opens personal settings on
+[Environments](cli-user-environments.md#settings), where an environment is
+renamed or deleted. One project's profile is renamed or deleted in
+[CLI profiles](user-settings-profiles.md), which Environments links to. The menu
+has no Rename or Delete of its own. The dialog loads on first use, because
+settings imports the composer.
 
 ### Sending Without a Working Directory
 
@@ -117,21 +157,36 @@ that says how to fix it:
   On its machine, run `convoy connect --repo <folder>`, then send again."
 - The connection has folders but the selected one is gone: "Pick a folder
   in the connection menu, then send again."
+- A team machine has repositories and none is selected: "Choose a repository,
+  then send again." The menu opens too, on that machine's rows (OS-3393). An
+  older draft that points at the folder holding the repositories gets the same
+  message instead of the server's refusal. Starting a workflow does the same.
+
+The composer stays editable without a folder. Only a missing connection
+disables it.
+
+While a machine is being set up, see
+[Managed setup](cli-user-environments.md#managed-setup). When a setup started
+from the menu ends, its machine is selected at the
+[default working directory](cli-thread-drafts.md#default-working-directory), and
+again once the repositories arrive, unless the user picked another folder. A
+computer that could be set up never replaces "Choose a repository" on the
+trigger.
 
 ### Profile Rename Rules
 
-- Rename is available from the group options menu only when selector is enabled.
+Rename and Delete are in personal settings → CLI profiles. Rename is also in the
+sidebar's Connected CLIs.
+
 - Rename opens a popup dialog for the selected profile.
 - Saving a non-empty name stores the trimmed value.
 - Saving an empty name resets using fallback order:
   1. profile hostname
   2. profile key
 - If both hostname and profile key are unavailable, save is rejected with a user-facing error.
-- Rename action is hidden in locked contexts (for example thread detail with `lockAgentContext=true`).
 
 ### Profile Delete Rules
 
-- Delete is available from the group options menu only when selector is enabled.
 - Delete opens a destructive confirm dialog for the selected profile.
 - Confirming delete soft-deletes the profile and removes it from active profile/path selectors.
 - Delete does not remove existing threads or messages.
@@ -229,11 +284,17 @@ new-thread composer, no agent selector on follow-ups).
 - Claude submenu can render provider-aware labels like `Sonnet 4.6 (1M)` when the selected online profile reports them.
 - Locked thread-detail selector opens the active runtime's model/effort menu directly and lists no other CLI types.
 - Locked thread-detail keeps the mode selector editable.
-- Working directory group heading shows profile key badge text.
-- Working directory group heading shows options trigger only when unlocked.
-- Profile heading hover/focus opens the details card after 500ms.
+- Every working-directory row, set up or not, ends at the same right edge.
+- Two machines with a folder of the same name, and two same-named machines not
+  set up yet, can be told apart.
+- An offline machine is never first while another is online. "Offline (N)" opens
+  by itself when the selected folder is offline.
+- The "All N repositories" explanation opens on hover, with the arrow keys and
+  from its (?), and covers no row and no link.
+- A thread that points at a folder the menu no longer offers still shows it as
+  selected.
 - Working-directory trigger hover/focus opens the selected profile's details
   card without opening the selector, editable or locked.
-- Profile options menu contains Rename and Delete, with no Info item.
-- Opening the profile options menu does not change the parent selector height or create a new scroll area inside it.
-- Single-option triggers show profile and path label, editable or locked.
+- On a team machine with several repositories, a new thread asks for one: the
+  trigger says so, Send opens the menu and the message stays.
+- Single-option triggers show folder and machine, editable or locked.

@@ -70,7 +70,7 @@ function FolderDetails({ name, path, alias }: { name: string; path: string; alia
           {alias && <span className="shrink-0 text-xs opacity-60">{alias}</span>}
         </span>
         <span title={path} className="mt-0.5 flex text-xs opacity-70">
-          <MiddleTruncate text={path} tailLength={17} className="[&>span:last-child]:shrink-0" />
+          <MiddleTruncate text={path} tailLength={17} />
         </span>
       </span>
     </>

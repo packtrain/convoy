@@ -67,7 +67,7 @@ export function UserSettingsDialog({ open, onOpenChange, section, onSectionChang
       {section === "appearance" && <AppearanceSection />}
       {section === "agents" && <AgentAutomationSection />}
       {section === "profiles" && <ProfilesSection />}
-      {section === "environments" && <EnvironmentsSection />}
+      {section === "environments" && <EnvironmentsSection onOpenProfiles={() => onSectionChange("profiles")} />}
       {section === "developer" && <DeveloperSection />}
       {section === "api-keys" && <ApiKeysSection />}
       {section === "notifications" && <NotificationsSection />}

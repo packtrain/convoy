@@ -856,8 +856,8 @@ never triggers it.
 ### Working Directory Selector
 
 Worktree entries never appear in the working-directory selector list (they
-are selected via the base-ref selector). The trigger label still resolves
-worktree entries for existing threads pointing at one.
+are selected via the base-ref selector). For an existing thread that
+points at one, the trigger shows its repository, and the full path in its title.
 
 ### Thread List Branch Display
 

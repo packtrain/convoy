@@ -431,9 +431,9 @@ back. Threads queued on a removed Space stay queued, as after Remove.
 ## Spaces
 
 A member with `CLI_THREAD` in a connected project sees the environment once,
-in the composer's group of environments not set up here
-(`cli/setupRequests.listOffered`), with a **Team** badge. A status icon
-appears after the name while setup runs, and "Setup failed" if it fails. Every
+under **Team machines** in the composer's working-directory menu
+(`cli/setupRequests.listOffered`), with "Set up" at the right edge. The same
+spot says "Setting up…", "Waiting" or "Setup failed" once setup starts. Every
 starter built on the working-directory selector gets it: the composer, quick
 thread, a task's composer, workflow runs, and the Generate guide and Run checks
 dialogs. Those two buttons open while no profile is online if an online team
@@ -461,10 +461,12 @@ fallback key, and the removed Space's own member and project get the key back
 history is never read whole. Concurrent first uses by one member, and Retry, land
 on the same request: Convex serializes the transactions, and `createTeam`
 returns the existing request (a failed one goes back to pending). The row
-stays on one line. A failed one says "Setup failed" there instead of an icon,
-which is easy to miss beside the running count. With a repository picked, the
-composer's button leaves out the Space's folder ("GPU trainer / ml-models"): it
-repeats the environment's name. The tooltip keeps the whole path.
+stays on one line. Once set up, a Space's row and the composer's button name its
+repository, not the Space's folder, which is named by the profile key: "ml-models
+· GPU trainer". The tooltip keeps the whole path. A Space with several
+repositories has no "All N repositories" row, since a thread there runs in a
+worktree of one repository. Until the member picks one, the button says "Choose
+a repository" ([rules](cli-thread-drafts.md#default-working-directory)).
 
 If a request exists, selecting the row closes the picker and opens a dialog
 or a bottom drawer on phones. It shows “Preparing your workspace…” or

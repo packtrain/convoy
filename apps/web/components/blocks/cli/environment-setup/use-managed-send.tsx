@@ -20,11 +20,13 @@ export type ManagedSend = {
  */
 export function useManagedSend(
   setup: EnvironmentSetup,
-  { selected, composer, returnFocus }: {
+  { selected, composer, returnFocus, onSend }: {
     /** The selected working directory's environment; null when no directory is selected. */
     selected: { environmentId?: Id<"environments"> } | null;
     composer: ManagedSend | undefined;
     returnFocus: () => HTMLElement | null | undefined;
+    /** Send goes ahead, with no computer to wait for. */
+    onSend: () => void;
   },
 ) {
   const [held, setHeld] = useState<{ environmentId: Id<"environments">; scope: string } | null>(null);
@@ -41,6 +43,7 @@ export function useManagedSend(
     hold: () => {
       if (!target) {
         setHeld(null);
+        onSend();
         return false;
       }
       if (target.request?.status === "pending") {

@@ -177,7 +177,7 @@ function AgentAutomationComposerDialogContent({
     [setDraft, syncFileParts]
   );
 
-  const composerDisabled = isSubmitting || isProfilesLoading || !hasProfiles || !resolvedDraftState.profileId || !resolvedDraftState.pathId;
+  const composerDisabled = isSubmitting || isProfilesLoading || !hasProfiles || !resolvedDraftState.profileId;
 
   const handleOpenChange = (open: boolean) => {
     if (!open) {

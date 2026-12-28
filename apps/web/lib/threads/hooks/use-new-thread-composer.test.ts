@@ -93,4 +93,49 @@ describe("useNewThreadComposer", () => {
       .toMatchObject({ cliType: "codex", cliModel: "gpt-6-luna", cliEffort: "high" });
     expect(open().pick((composer) => composer.handleWorkingDirectoryChange("laptop", "laptop_path"))).toMatchObject({ cliType: "github-copilot", cliModel: "gpt-6-sol" });
   });
+
+  // New case: no test above has a machine whose repositories arrive after its folder, or a team machine.
+  describe("a folder nobody picked (OS-3393)", () => {
+    const repo = (id: string) => ({ id, kind: "repo" as const, parentPathId: "acme", gitRemoteUrl: `https://github.com/acme/${id}.git` });
+    const machine = (scope: "user" | "team", ...repos: string[]) => ({ _id: "box", isOnline: true, environment: { scope }, paths: [{ id: "acme" }, ...repos.map(repo)] });
+    const other = { _id: "other", isOnline: true, paths: [{ id: "notes" }] };
+    const open = (profiles: Parameters<typeof useNewThreadComposer>[0]["profiles"], start?: ThreadComposerDraft) => {
+      let stored = start;
+      const setDraft = (patch: ThreadDraftPatch) => { stored = mergeThreadDraft(stored, patch); };
+      const view = renderHook((props: { profiles: typeof profiles }) => useNewThreadComposer({ profiles: props.profiles, draft: stored, setDraft, fallbackCliType: "claude-code" }), { initialProps: { profiles } });
+      const show = (next = profiles) => { view.rerender({ profiles: next }); view.rerender({ profiles: next }); return view.result.current.resolvedDraftState; };
+      return { view, show, stored: () => stored };
+    };
+
+    test("follows a new machine's repositories, which arrive after its folder, then is kept", () => {
+      const { show, stored } = open([machine("user"), other]);
+      expect(show()).toMatchObject({ profileId: "box", pathId: "acme" });
+      expect(stored()).toMatchObject({ profileId: "box", pathId: undefined });
+      // Still on this machine, though another is now first.
+      expect(show([other, machine("user", "api")])).toMatchObject({ profileId: "box", pathId: "api" });
+      expect(stored()?.pathId).toBe("api");
+      expect(show([machine("user", "api", "web")]).pathId).toBe("api");
+    });
+
+    test("is left open on a team machine with several repositories, until one is picked", () => {
+      const { view, show, stored } = open([machine("team", "api", "web")]);
+      expect(show()).toMatchObject({ profileId: "box", pathId: "" });
+      expect(stored()?.pathId).toBeUndefined();
+      act(() => view.result.current.handleWorkingDirectoryChange("box", "web"));
+      expect(show().pathId).toBe("web");
+    });
+
+    test.each(["user", "team"] as const)("a %s draft that already points at the folder keeps it", (scope) => {
+      const { show, stored } = open([machine(scope, "api")], draft({ profileId: "box", pathId: "acme", attachments: { pending: false } }));
+      expect(show().pathId).toBe("acme");
+      expect(stored()?.pathId).toBe("acme");
+    });
+
+    test("a link to a bare folder is a pick, so it is kept", () => {
+      let stored: ThreadComposerDraft | undefined;
+      const setDraft = (patch: ThreadDraftPatch) => { stored = mergeThreadDraft(stored, patch); };
+      renderHook(() => useNewThreadComposer({ profiles: [machine("user"), other], draft: stored, setDraft, fallbackCliType: "claude-code", preselection: { profileId: "other", pathId: "notes" } }));
+      expect(stored).toMatchObject({ profileId: "other", pathId: "notes" });
+    });
+  });
 });
