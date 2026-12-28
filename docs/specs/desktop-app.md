@@ -218,7 +218,8 @@ One row asks at a time. The question closes when a refresh changes the project's
 folder, its problem or whether it is connected; other status changes keep it.
 Errors name no `convoy` command. The list is read when the window opens and gets focus, and every
 5 seconds while the window has focus and a project is working, connecting,
-waiting for a run or failed to start. A failed read doesn't end that. What the actions do is in
+waiting for a run or failed to start, or [the number below](#threads-at-once)
+isn't in use yet. A failed read doesn't end that. What the actions do is in
 [a moved folder](cli-user-environments.md#a-moved-folder) and
 [disconnecting one project](cli-user-environments.md#disconnecting-one-project).
 
@@ -226,12 +227,18 @@ waiting for a run or failed to start. A failed read doesn't end that. What the a
 
 OS-3392. Under the projects, a number field sets how many threads run at the same
 time on this Mac, across all projects: 1 to 50, 10 until someone changes it. Enter
-or leaving the field saves it, and an empty field goes back to the saved number.
-Another value shows an error and saves nothing. While the service uses
-another number, because it is older than the setting for example, the field says
-that its number is saved but not in use. The number and that state come with the project
-list, so a refresh also shows a change made with `convoy service set`, but never
-over what the user is typing. A CLI older than 0.281.0 sends none, and then
+or leaving the field saves it. Enter keeps the focus there. Escape and an empty
+field go back to the saved number. Another value shows an error and saves
+nothing. After a failed save the row reads the number again, since it can be saved
+without an answer. When it wasn't saved, the row keeps what was typed and says
+which number is still saved; when that read fails too, it says that it may not be
+saved. Enter or typing the number again repeats the save, leaving the field
+doesn't. The CLI's own error goes to the webview's console. While the service uses
+another number, because it is older than the setting for example, the row says
+"Not in use yet", as a status and not as an error, and the page refreshes every
+5 seconds. The number and that state come with the project list,
+so a refresh also shows a change made with `convoy service set`, but never over
+what the user is typing. A CLI older than 0.281.0 sends none, and then
 Settings has no field. What it does is in
 [threads at once](cli-user-environments.md#threads-at-once).
 

@@ -56,6 +56,8 @@ function errorText(error: unknown): string {
 const PASSING = ["connecting", "retrying", "queued", "failed"];
 const REFRESH_MS = 5_000;
 
+type Listing = Awaited<ReturnType<typeof listProjects>>;
+
 function ProjectsSection() {
   const [projects, setProjects] = useState<DesktopProject[] | null>(null);
   const [limit, setLimit] = useState<{ saved: number; applied: boolean }>();
@@ -67,10 +69,10 @@ function ProjectsSection() {
   const section = useRef<HTMLElement>(null);
   const latest = useRef(0);
 
-  // An older answer never replaces a newer one.
+  // An older answer never replaces a newer one. Returns its own answer, null when it failed.
   const load = useCallback(async () => {
     const request = ++latest.current;
-    const show = (listed: Awaited<ReturnType<typeof listProjects>> | null, reason: string | null) => {
+    const show = (listed: Listing | null, reason: string | null) => {
       if (request !== latest.current) return;
       if (listed) {
         setProjects(listed.projects);
@@ -79,7 +81,10 @@ function ProjectsSection() {
       setError(reason);
       setSettled(request);
     };
-    await listProjects().then((listed) => show(listed, null), (reason: unknown) => show(null, errorText(reason)));
+    return listProjects().then(
+      (listed) => { show(listed, null); return listed; },
+      (reason: unknown) => { show(null, errorText(reason)); return null; },
+    );
   }, []);
 
   // Someone who just moved a folder in Finder comes back to this window.
@@ -90,12 +95,12 @@ function ProjectsSection() {
     return () => window.removeEventListener("focus", refresh);
   }, [load]);
 
-  // Each answer, a failure too, plans the next one, only while a status is about to change and someone looks.
+  // Each answer, a failure too, plans the next one, only while something is about to change and someone looks.
   useEffect(() => {
-    if (!projects?.some(({ activeRuns, status }) => activeRuns > 0 || PASSING.includes(status))) return;
+    if (limit?.applied !== false && !projects?.some(({ activeRuns, status }) => activeRuns > 0 || PASSING.includes(status))) return;
     const timer = setTimeout(() => { if (document.hasFocus()) void load(); }, REFRESH_MS);
     return () => clearTimeout(timer);
-  }, [projects, settled, load]);
+  }, [projects, limit, settled, load]);
 
   async function checkAgain() {
     if (checking) return;
@@ -123,53 +128,111 @@ function ProjectsSection() {
         </p>
       )}
     </section>
-    {limit && <ThreadsAtOnceRow {...limit} onSaved={(saved, applied) => { setLimit({ saved, applied }); void load(); }} />}
+    {limit && <ThreadsAtOnceRow {...limit} onSaved={(saved, applied) => { setLimit({ saved, applied }); void load(); }} onReload={load} />}
   </>;
 }
 
+interface ThreadsAtOnceRowProps {
+  saved: number;
+  applied: boolean;
+  onSaved: (value: number, applied: boolean) => void;
+  onReload: () => Promise<Listing | null>;
+}
+
 /** Spec: docs/specs/desktop-app.md#threads-at-once */
-function ThreadsAtOnceRow({ saved, applied, onSaved }: { saved: number; applied: boolean; onSaved: (value: number, applied: boolean) => void }) {
+function ThreadsAtOnceRow({ saved, applied, onSaved, onReload }: ThreadsAtOnceRowProps) {
   const [draft, setDraft] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<"range" | "failed" | "unknown" | null>(null);
   const [saving, setSaving] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const helpId = useId();
+  const noteId = useId();
+  const errorId = useId();
+
+  // A later read shows that it was saved after all.
+  if (error && error !== "range" && Number(draft) === saved) edit(null);
+
+  // Enter and Escape select the number, so the next one replaces it. A new value drops the selection.
+  useEffect(() => {
+    if (draft === null && document.activeElement === input.current) input.current?.select();
+  }, [draft, saved]);
+
+  function edit(next: string | null) {
+    setDraft(next);
+    setError(null);
+  }
 
   async function save() {
     if (draft === null || saving) return;
-    const next = Number(draft);
+    const text = draft.trim(), next = Number(text);
+    if (text === "") return edit(null);
+    if (!/^\d+$/.test(text) || next < 1 || next > 50) return setError("range");
     setError(null);
-    if (draft.trim() === "") return setDraft(null);
-    if (!/^\d+$/.test(draft.trim()) || next < 1 || next > 50) return setError("Enter a whole number from 1 to 50.");
-    if (next === saved) return setDraft(null);
     setSaving(true);
     try {
       onSaved(next, (await desktopRequest<{ applied: boolean }>({ op: "concurrency", value: next })).applied);
       setDraft(null);
     } catch (reason) {
-      setError(errorText(reason));
+      console.error(reason);
+      // It can be saved without an answer, so only a read can tell.
+      const now = await onReload();
+      if (now?.concurrency === next) {
+        onSaved(next, now.applied !== false);
+        setDraft(null);
+      } else setError(now ? "failed" : "unknown");
     } finally {
       setSaving(false);
     }
   }
 
+  const errors = {
+    range: "Enter a whole number from 1 to 50.",
+    failed: `Not saved, still ${saved}. Enter it again.`,
+    unknown: "It may not be saved. Enter it again.",
+  };
+
   return (
     <SettingRow
       title="Threads at once"
-      description="How many threads run at the same time on this Mac, across all projects. The others wait until one ends."
-      error={error ?? (applied ? null : "Saved, but not in use yet. If this stays, restart this Mac.")}
+      description={
+        <>
+          <span id={helpId}>1 to 50, across all projects on this Mac.</span>
+          <span id={noteId} role="status">{!applied && !saving && <StatusChip tone="muted" label="Not in use yet. If this stays, restart this Mac." />}</span>
+        </>
+      }
+      error={error && <span id={errorId}>{errors[error]}</span>}
     >
-      <Input
-        aria-label="Threads at once"
-        aria-invalid={error !== null}
-        inputMode="numeric"
-        className="w-16 text-center tabular-nums"
-        value={draft ?? String(saved)}
-        disabled={saving}
-        onChange={(event) => setDraft(event.target.value)}
-        onBlur={() => void save()}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") event.currentTarget.blur();
-        }}
-      />
+      <div className="flex items-center gap-3">
+        <span role="status" className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{saving && <Pending label="Saving…" />}</span>
+        <Input
+          ref={input}
+          aria-label="Threads at once"
+          aria-describedby={`${helpId} ${noteId} ${errorId}`}
+          aria-invalid={error !== null}
+          inputMode="numeric"
+          className="w-16 text-center tabular-nums focus-visible:ring-3 focus-visible:ring-ring/30"
+          value={draft ?? String(saved)}
+          // Not disabled: that would drop the focus.
+          readOnly={saving}
+          // Not onChange: React skips it when the same number is typed again.
+          onInput={(event) => edit(event.currentTarget.value)}
+          // Leaving saves a new number. Only Enter repeats a save that failed.
+          onBlur={() => { if (!error) void save(); }}
+          onMouseDown={(event) => {
+            // The first click selects the number, as Tab does.
+            if (document.activeElement === event.currentTarget) return;
+            event.preventDefault();
+            event.currentTarget.focus();
+            event.currentTarget.select();
+          }}
+          onKeyDown={(event) => {
+            if (saving || (event.key !== "Enter" && event.key !== "Escape")) return;
+            event.currentTarget.select();
+            if (event.key === "Enter") void save();
+            else edit(null);
+          }}
+        />
+      </div>
     </SettingRow>
   );
 }
@@ -189,7 +252,7 @@ const PROBLEMS: Record<NonNullable<DesktopProject["problem"]>, string> = {
 const STATUSES: Record<string, { label: string; tone: StatusTone }> = {
   online: { label: "Ready", tone: "success" },
   sleeping: { label: "Ready", tone: "success" },
-  queued: { label: "Waits for another thread", tone: "muted" },
+  queued: { label: "Waiting to run", tone: "muted" },
   connecting: { label: "Connecting…", tone: "muted" },
   retrying: { label: "Connecting…", tone: "muted" },
   paused: { label: "Paused", tone: "muted" },
@@ -243,7 +306,7 @@ interface ProjectRowProps {
   project: DesktopProject;
   active: boolean;
   onActive: () => void;
-  onChange: () => Promise<void>;
+  onChange: () => Promise<unknown>;
 }
 
 function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
@@ -616,7 +679,7 @@ function SettingRow({
 }: {
   title: string;
   description: ReactNode;
-  error?: string | null;
+  error?: ReactNode;
   children: ReactNode;
 }) {
   return (
