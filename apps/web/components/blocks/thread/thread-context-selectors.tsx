@@ -25,6 +25,8 @@ interface ThreadContextSelectorsProps {
   cliEffort?: string;
   disabled?: boolean;
   onPathChange?: (profileId: string, pathId: string) => void;
+  /** Opens setup from the working-directory button, for a project with no CLI profile. */
+  onSetUp?: () => void;
   onCliTypeChange?: (value: CliTypeSlug) => void;
   onCliModelChange?: (value: CliModel) => void;
   onCliEffortChange?: (value: string) => void;

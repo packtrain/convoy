@@ -31,7 +31,7 @@ export function useCollapsibleComposer({
   const within = useRef(false);
   const open = !enabled || focused || hasDraft;
   useEffect(() => {
-    if (enabled) onOpenChange?.(open);
+    onOpenChange?.(enabled && open);
   }, [enabled, open, onOpenChange]);
 
   const focusHandlers = enabled

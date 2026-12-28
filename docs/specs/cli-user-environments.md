@@ -372,9 +372,10 @@ In the web app:
 - The hold lives in the open composer. After a reload or after leaving the
   page, setup continues and the text stays in the draft, but the user presses
   Send again. A server-side queue would have to store a message with no thread.
-- With no profile in the project, the threads page, Quick thread and the task
-  composer stay usable when such a computer is offered. The no-profiles state
-  is for everyone else.
+- With no profile in the project, the threads page and Quick thread stay usable
+  when such a computer is offered. The no-profiles state is for everyone else.
+  The task composer is always usable, and without such a computer its Send opens
+  the [setup dialog](cli-no-profiles-onboarding.md#task-thread-composer).
 - A new thread starts on a runtime the computer has. If it reported its
   runtimes and Claude Code isn't one, the first one listed is used, unless the
   user picked another.
@@ -675,8 +676,8 @@ setup, one heartbeat mutation per environment per 30 seconds that writes only it
 machines not set up (`listOffered`, a subscription per open composer) is one
 indexed read of the owner's environments, plus the caller's profiles and
 requests in the project; it re-runs when one of those rows changes, which a
-healthy heartbeat never does unless the [load level](cli-environment-load.md#cost) moves. The threads page, Quick thread and the task composer
-read the same query while the project has no profile; Convex shares it with the
+healthy heartbeat never does unless the [load level](cli-environment-load.md#cost) moves. The threads page, Quick thread and the task
+composer's setup dialog read the same query while the project has no profile; Convex shares it with the
 dropdown's. `enableManagedSetupByKey` runs once per Desktop launch and writes only
 the first time. A managed pending request adds no read to the
 service's subscription: the access check already loads its project's name. The popup's defaults are one read when it opens.

@@ -39,10 +39,8 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
   ThreadComposer: TaskSidebarThreadComposerMock,
 }));
 
-const managedComputer = vi.hoisted(() => ({ offered: false }));
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: (...args: unknown[]) => useCliProfilesMock(...args),
-  useManagedComputerOffered: (_projectId: unknown, enabled: boolean) => ({ isLoading: false, offered: enabled && managedComputer.offered }),
 }));
 
 vi.mock("@/lib/threads/hooks/use-new-thread-composer", () => ({
@@ -64,11 +62,9 @@ vi.mock("@/lib/threads/hooks/use-remembered-new-thread-cli-models", () => ({
 const projectId = "project_1" as Id<"projects">;
 const organizationId = "organization_1" as Id<"organizations">;
 
-function renderFooter(
-  // Loose: an override may swap the task subject for a PR, which the props union types as one or the other.
-  overrides?: Record<string, unknown>
-) {
-  return render(
+// Loose: an override may swap the task subject for a PR, which the props union types as one or the other.
+function footer(overrides?: Record<string, unknown>) {
+  return (
     <CurrentOrgProjectProvider
       organizationId={organizationId}
       organizationSlug="contoso"
@@ -95,6 +91,10 @@ function renderFooter(
       />
     </CurrentOrgProjectProvider>
   );
+}
+
+function renderFooter(overrides?: Record<string, unknown>) {
+  return render(footer(overrides));
 }
 
 describe("TaskThreadComposer", () => {
@@ -177,26 +177,41 @@ describe("TaskThreadComposer", () => {
     vi.clearAllMocks();
   });
 
-  test("without CLI profiles, asks to connect a CLI profile", () => {
+  test("without CLI profiles, Send and the directory button open the setup dialog, and closing it or finishing setup keeps the draft (OS-3404)", async () => {
+    const connected = useCliProfilesMock();
     useCliProfilesMock.mockReturnValue({ profiles: [], hasProfiles: false, isLoading: false });
+    const view = renderFooter({ collapsible: true });
+    const send = () => fireEvent.click(screen.getByRole("button", { name: "Submit task thread", hidden: true }));
+    const focusRequest = () => screen.getByTestId("thread-composer-focus-request").textContent;
 
-    renderFooter();
-
-    expect(screen.getByText(/Connect a CLI profile to start a thread from here\./)).toBeTruthy();
-    expect([screen.getByTestId("thread-composer-textarea-disabled").textContent, screen.getByTestId("thread-composer-submit-disabled").textContent]).toEqual(["true", "true"]);
-  });
-
-  test("without CLI profiles, a computer Convoy Desktop connected keeps the composer usable (OS-3155)", () => {
-    useCliProfilesMock.mockReturnValue({ profiles: [], hasProfiles: false, isLoading: false });
-    managedComputer.offered = true;
-    renderFooter();
-    managedComputer.offered = false;
-
-    expect(screen.queryByText(/Connect a CLI profile/)).toBeNull();
     expect([screen.getByTestId("thread-composer-textarea-disabled").textContent, screen.getByTestId("thread-composer-submit-disabled").textContent]).toEqual(["false", "false"]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // The sliding context would cover Add comment as soon as there is a draft.
+    expect(screen.getByTestId("thread-composer-collapsible").textContent).toBe("false");
+
+    send();
+    expect(await screen.findByRole("dialog", { name: "Connect your CLI" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(focusRequest()).toBe("1"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Set up from the directory button" }));
+    await screen.findByRole("dialog", { name: "Connect your CLI" });
+    useCliProfilesMock.mockReturnValue(connected);
+    view.rerender(footer({ collapsible: true }));
+    await waitFor(() => expect(focusRequest()).toBe("2"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Set up from the directory button" })).toBeNull();
+    // Switching layouts here would drop a message held in the working-directory selector.
+    expect(screen.getByTestId("thread-composer-collapsible").textContent).toBe("false");
+    // Nothing went out and the draft was not cleared; the user sends it.
+    expect(createThreadMutationMock).not.toHaveBeenCalled();
+    expect(setDraftMock).not.toHaveBeenCalled();
+    send();
+    await waitFor(() => expect(createThreadMutationMock).toHaveBeenCalledTimes(1));
   });
 
-  // New case: the two tests above have no profile; here only the folder is missing.
+  // New case: the test above has no profile; here only the folder is missing.
   test("stays usable while a machine waits for a repository, so Send can ask for it (OS-3393)", () => {
     const composer = useNewThreadComposerMock();
     useNewThreadComposerMock.mockReturnValue({ ...composer, resolvedDraftState: { ...composer.resolvedDraftState, pathId: "" } });

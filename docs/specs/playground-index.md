@@ -14,7 +14,8 @@ so it needs no CLI command.
 OS-3404. The composer at `/playground/task-thread-setup` accepts a message before
 setup. Send opens the New Thread setup instructions in a dialog. Closing
 the dialog or completing setup keeps the draft for the user to send.
-Comments work independently. Setup and sends are simulated.
+Comments work independently. Setup and sends are simulated. The shipped behavior
+is in [cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md#task-thread-composer).
 
 ## Assistants
 

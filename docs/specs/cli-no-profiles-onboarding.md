@@ -1,6 +1,7 @@
 # CLI No-Profiles Onboarding Specification
 
-This specification defines the thread-page empty state shown when a project has no connected CLI profiles.
+This specification defines the thread-page empty state shown when a project has no connected CLI profiles,
+and the dialog with the same instructions that the task thread composer opens.
 
 ## Trigger
 
@@ -20,6 +21,33 @@ route with no profiles the workspace renders full-width and the **sidebar is
 suppressed** — its list is empty and its New-thread affordance cannot work
 without a profile.
 
+## Task thread composer
+
+OS-3404. `TaskThreadComposer` (task Activity, the Runs popover, and the pull
+request, issue and artifact composers) stays usable with no CLI profile, so the
+user can write the first message right away. There is no setup hint above it.
+
+- Send opens a dialog with the guidance blocks below, the same component the
+  thread page renders. Nothing is sent. This applies to a selected workflow too.
+- **Select working directory** opens the same dialog instead of its menu, which
+  would have nothing to pick.
+- When a computer Convoy Desktop connected is offered, the working-directory
+  button keeps its menu, and Send opens that computer's setup popup instead and
+  sends once it is ready
+  ([Managed setup](cli-user-environments.md#managed-setup)).
+- The dialog closes when the user dismisses it or when their first profile in
+  the project registers. Either way the text and attachments stay in the
+  composer, which takes focus. The user presses Send again.
+- Add comment stays visible and works throughout. In Activity the composer's
+  context bar normally slides over the mode buttons and stays there while a
+  draft exists ([task-timeline.md](task-timeline.md#the-composer)). With no
+  profile it sits below them instead, until the composer is next opened.
+
+Quick thread still disables its composer
+([quick-thread-composer.md](quick-thread-composer.md#composer)).
+
+There is no `convoy` command: the dialog only shows the existing setup commands.
+
 ## Goal
 
 Help users get connected quickly with clear first-time setup paths:
@@ -28,7 +56,7 @@ Help users get connected quickly with clear first-time setup paths:
 
 ## Required Guidance Blocks
 
-The thread page shows one primary command block, then a collapsed "Other ways
+The thread page and the dialog show one primary command block, then a collapsed "Other ways
 to connect" section holding the other two. The section starts closed and opens
 with a chevron toggle.
 

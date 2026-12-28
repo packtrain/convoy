@@ -12,10 +12,11 @@ import {
   type ThreadComposerAttachedTask,
   type ThreadComposerSubmitMessage,
 } from "@/components/blocks/thread/thread-composer";
+import { NoProfilesDialog } from "@/components/blocks/thread/no-profiles-state";
 import { ThreadDraftProvider, useThreadDraft } from "@/components/blocks/thread/thread-draft-provider";
 import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
-import { useCliProfiles, useManagedComputerOffered } from "@/lib/threads/hooks/use-cli-profiles";
+import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useNewThreadComposer } from "@/lib/threads/hooks/use-new-thread-composer";
 import { useWorkflowRunComposer } from "@/lib/threads/hooks/use-workflow-run-composer";
@@ -23,7 +24,6 @@ import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembe
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import { buildHandleThreadComposerAttachmentsChange } from "@/lib/threads/message-attachments";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "@/lib/threads/types";
-import { externalRoutes } from "@/lib/navigation";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
 import type { Task } from "@/lib/tasks/types";
@@ -110,8 +110,14 @@ function TaskThreadComposerContent({
   const [composerInstanceKey, setComposerInstanceKey] = useState(0);
   const organizationId = useOptionalCurrentOrgProject()?.organizationId;
   const { profiles, hasProfiles, isLoading: isProfilesLoading } = useCliProfiles(projectId, { withModelCatalogs: true });
-  // Sending sets the computer up first, so the composer works with no profile.
-  const { offered: setsUpOnSend } = useManagedComputerOffered(projectId, !isProfilesLoading && !hasProfiles);
+  // With no profile, Send opens the setup dialog and keeps the message (docs/specs/cli-no-profiles-onboarding.md#task-thread-composer).
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupCloseCount, setSetupCloseCount] = useState(0);
+  if (setupOpen && hasProfiles) setSetupOpen(false);
+  // The sliding context would cover Add comment while a draft waits for setup. Kept once setup finishes: the switch
+  // would remount the working-directory selector, which holds a message sent to a computer being set up.
+  const [keepsContextInline, setKeepsContextInline] = useState(false);
+  if (!isProfilesLoading && !hasProfiles && !keepsContextInline) setKeepsContextInline(true);
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, { projectId });
   const { draft, setDraft } = useThreadDraft(threadKey);
   const { rememberedCliModels, rememberedCliEfforts, rememberedCliType, rememberCliModel } = useRememberedNewThreadCliModels();
@@ -193,12 +199,17 @@ function TaskThreadComposerContent({
   });
   const handleComposerSubmit = useCallback(
     async (message: ThreadComposerSubmitMessage) => {
+      if (!hasProfiles) {
+        setSetupOpen(true);
+        // Throwing keeps the message in the composer.
+        throw new Error("No CLI profile to run the thread");
+      }
       if (await maybeStartRun(message)) {
         return;
       }
       await handleSubmit(message);
     },
-    [handleSubmit, maybeStartRun]
+    [handleSubmit, hasProfiles, maybeStartRun]
   );
 
   const handleAttachmentsChange = useMemo(
@@ -217,7 +228,7 @@ function TaskThreadComposerContent({
     isSubmitting ||
     isStarting ||
     isProfilesLoading ||
-    (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId));
+    (hasProfiles && !resolvedDraftState.profileId);
 
   // The composer focuses when its focus key changes and only takes focus once
   // enabled, so derive a bump from the enabled state (profiles resolve async
@@ -226,15 +237,17 @@ function TaskThreadComposerContent({
 
   return (
     <div className={cn(bordered && "border-t border-border", className)}>
-      {!hasProfiles && !isProfilesLoading && !setsUpOnSend ? (
-        <p className="px-4 pb-1 pt-3 text-xs text-muted-foreground">
-          Connect a CLI profile to start a thread from here.{" "}
-          <a href={externalRoutes.docsCliSetupAndConnect} target="_blank" rel="noopener noreferrer" className="text-primary underline">
-            Learn how
-          </a>
-          .
-        </p>
-      ) : null}
+      <NoProfilesDialog
+        projectId={projectId}
+        projectAlias={projectAlias}
+        open={setupOpen}
+        onOpenChange={setSetupOpen}
+        onCloseAutoFocus={(event) => {
+          // Back to the message, not the button that opened the dialog.
+          event.preventDefault();
+          setSetupCloseCount((count) => count + 1);
+        }}
+      />
       <ThreadComposer
         organizationId={organizationId}
         projectId={projectId}
@@ -257,11 +270,11 @@ function TaskThreadComposerContent({
         isAttachedPullRequestRemovable={!pullRequest}
         isAttachedIssueRemovable={!issue}
         seedKey={seedCount ? `seed:${seedCount}` : undefined}
-        focusRequestKey={(focusRequestKey ?? 0) + autoFocusBump + seedCount}
+        focusRequestKey={(focusRequestKey ?? 0) + autoFocusBump + seedCount + setupCloseCount}
         textareaDisabled={composerDisabled}
         submitDisabled={composerDisabled || isWorkflowLoading}
         extraSelectorTools={extraSelectorTools}
-        collapsible={collapsible}
+        collapsible={collapsible && !keepsContextInline}
         onOpenChange={onOpenChange}
         containerClassName={composerContainerClassName ?? "p-5"}
         contentClassName="max-w-none"
@@ -288,6 +301,7 @@ function TaskThreadComposerContent({
           baseRef: resolvedDraftState.baseRef,
           onBaseRefChange: handleBaseRefChange,
           onPathChange: handleWorkingDirectoryChange,
+          onSetUp: hasProfiles ? undefined : () => setSetupOpen(true),
           onCliTypeChange: handleCliTypeChange,
           onCliModelChange: handleCliModelChange,
           onCliEffortChange: handleCliEffortChange,

@@ -83,6 +83,8 @@ uses existing thread creation, so it needs no new CLI command.
 - It preattaches the current task and **locks** it, so the attachment cannot be
   removed or replaced from this surface.
 - It creates new threads in place for the current task.
+- With no CLI profile it still takes a message, and Send opens the setup dialog
+  ([cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md#task-thread-composer)).
 - Its draft scope key is `task:<taskId>` (`docs/specs/cli-thread-drafts.md`), so
   a draft survives the composer being swapped out and back within a mounted
   sidebar.

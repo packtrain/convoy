@@ -353,11 +353,11 @@ describe("ThreadComposer", () => {
     expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
-  test("a collapsible composer with a draft stays open without focus", async () => {
+  test("a collapsible composer with a draft stays open without focus, until it stops collapsing (OS-3404)", async () => {
     const onOpenChange = vi.fn();
-    render(
+    const composer = (collapsible: boolean) => (
       <ThreadComposer
-        collapsible
+        collapsible={collapsible}
         onOpenChange={onOpenChange}
         initialInput="Half a thought"
         onSubmit={vi.fn()}
@@ -365,10 +365,15 @@ describe("ThreadComposer", () => {
         selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), hideWorkingDirectory: true }}
       />
     );
+    const view = render(composer(true));
     await screen.findByRole("textbox", { name: "Message" });
 
     expect(onOpenChange).toHaveBeenLastCalledWith(true);
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
+
+    // Nothing slides over the host's header anymore, so it must come back.
+    view.rerender(composer(false));
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
   });
 
   // The draft test above seeds text; a drop lands without focus, so the tray holding its pill must open (OS-3036).
