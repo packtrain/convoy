@@ -102,7 +102,7 @@ function QuickThreadComposer({ projectId, organizationId, onStarted }: QuickThre
   );
 
   const composerDisabled =
-    isSubmitting || isProfilesLoading || (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId || !resolvedDraftState.pathId));
+    isSubmitting || isProfilesLoading || (!setsUpOnSend && (!hasProfiles || !resolvedDraftState.profileId));
 
   return (
     <div

@@ -37,6 +37,7 @@ type Env = {
   readonly CONNECTOR_ENV: string | undefined;
   readonly CONNECTOR_KEYS: string | undefined;
   readonly EMAIL_FROM: string | undefined;
+  readonly GITHUB_APP_BOT_USER_ID: string | undefined;
   readonly GITHUB_APP_CLIENT_ID: string | undefined;
   readonly GITHUB_APP_CLIENT_SECRET: string | undefined;
   readonly GITHUB_APP_ID: string | undefined;

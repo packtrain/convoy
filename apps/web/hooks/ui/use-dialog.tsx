@@ -1,5 +1,4 @@
 import { useState, useCallback } from "react";
-import type { TitledDialogProps } from "@/components/ui/dialog";
 
 export interface UseDialogReturn {
   title?: string;
@@ -10,28 +9,6 @@ export interface UseDialogReturn {
   props: {
     open: boolean;
     onClose: () => void;
-  };
-}
-
-export function useDialog({ title, description, ...props }: TitledDialogProps = {}): UseDialogReturn {
-  const [isOpen, setIsOpen] = useState(false);
-
-  const open = useCallback(() => setIsOpen(true), []);
-  const close = useCallback(() => setIsOpen(false), []);
-
-  return {
-    title,
-    description,
-    isOpen,
-    open,
-    close,
-
-    // For compatibility with shadcn Dialog
-    props: {
-      open: isOpen,
-      onClose: close,
-      ...props,
-    },
   };
 }
 

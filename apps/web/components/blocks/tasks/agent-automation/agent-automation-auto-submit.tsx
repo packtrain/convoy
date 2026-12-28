@@ -9,7 +9,7 @@ import { ThreadDraftProvider, getNewThreadDraftKey, useThreadDraft } from "@/com
 import type { Id } from "@/convex/_generated/dataModel";
 import { appRoute, useNavigation } from "@/lib/navigation";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
-import { buildAutomationDraftSeed, resolveNewThreadDraftState } from "@/lib/threads/draft-flow";
+import { buildAutomationDraftSeed, defaultWorkingDirectory, resolveNewThreadDraftState } from "@/lib/threads/draft-flow";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
 import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembered-new-thread-cli-models";
@@ -63,9 +63,9 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
   // The same seed the composer dialog writes into its draft slot, resolved
   // through the same function — the assigned agent is bound, automation config
   // wins, profile/path follows the persisted new-thread draft, then the
-  // online-profile fallback.
+  // composer's default.
   const resolved = useMemo(() => {
-    const defaultProfile = profiles.find((profile) => profile.isOnline) ?? profiles[0];
+    const fallback = defaultWorkingDirectory(profiles, newThreadDraft?.pathId ? undefined : newThreadDraft?.profileId);
     return resolveNewThreadDraftState({
       profiles,
       draft: {
@@ -78,8 +78,8 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
       },
       preselection: null,
       fallbackCliType: DEFAULT_FALLBACK_CLI_TYPE,
-      fallbackProfileId: defaultProfile?._id ?? "",
-      fallbackPathId: defaultProfile?.paths[0]?.id ?? "",
+      fallbackProfileId: fallback.profileId,
+      fallbackPathId: fallback.pathId,
       rememberedCliModels,
       rememberedCliEfforts,
       rememberedCliType,
@@ -122,7 +122,10 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
     }
     firedRef.current = true;
 
-    if (!hasProfiles || !resolved.profileId || !resolved.pathId) {
+    // Never swaps the agent's saved runtime for another one unasked.
+    const savedCliType = buildAutomationDraftSeed(automation).cliType;
+    const swapsRuntime = savedCliType !== undefined && savedCliType !== resolved.cliType;
+    if (!hasProfiles || !resolved.profileId || swapsRuntime) {
       onFallback();
       return;
     }
@@ -134,19 +137,18 @@ function AutoSubmitRunner({ projectId, organizationSlug, projectAlias, task, age
       taskId: task._id,
       attachedTask,
     }).catch(() => {
-      // useCreateThreadSubmit already toasts the failure; let the user retry
-      // with the composer visible.
+      // useCreateThreadSubmit already toasts the failure, a missing repository
+      // included; let the user retry with the composer visible.
       onFallback();
     });
   }, [
     attachedTask,
-    automation?.prompt?.composerDocument,
-    automation?.prompt?.displayContent,
+    automation,
     handleSubmit,
     hasProfiles,
     isProfilesLoading,
     onFallback,
-    resolved.pathId,
+    resolved.cliType,
     resolved.profileId,
     task._id,
   ]);

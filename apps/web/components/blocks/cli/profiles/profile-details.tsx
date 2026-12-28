@@ -1,6 +1,6 @@
 import { format, formatDistanceToNow } from "date-fns";
 import { AlertTriangle, Bot, CalendarDays, Clock3, FolderGit2, GitBranch, HardDrive, KeyRound, Monitor, SquareTerminal } from "lucide-react";
-import { folderRepos, isConfiguredPath, toRuntimeSummaries, type CliProfilePathEntry, type CliRuntimeSummary } from "@/convex/lib/contracts/validators";
+import { folderRepos, isConfiguredPath, toRuntimeSummaries, type CliProfilePathEntry, type CliRuntimeSummary, type EnvironmentLoadLevel } from "@/convex/lib/contracts/validators";
 import { CLI_SIGNED_OUT_LABEL, isCliSignedOut, isCliType } from "@/lib/cli-runtime-ui/registry";
 import { CLI_TYPE_MAP, type AvailableCliInfo } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
@@ -18,6 +18,8 @@ export type ProfileDetailsData = {
   profileKey?: string;
   hostname?: string;
   isOnline: boolean;
+  /** Its environment's load. */
+  loadLevel?: EnvironmentLoadLevel;
   createdAt?: number;
   lastConnectedAt?: number;
   sessionStartedAt?: number;
@@ -47,7 +49,7 @@ export function toProfileDetails(profile: {
   sessionStartedAt?: number;
   appVersion?: string;
   availableClis?: AvailableCliInfo[];
-  environment?: { name: string };
+  environment?: { name: string; loadLevel?: EnvironmentLoadLevel };
   paths: ProfileDetailsData["paths"];
 }, selectedPathId?: string): ProfileDetailsData {
   return {
@@ -55,6 +57,7 @@ export function toProfileDetails(profile: {
     profileKey: profile.profileKey,
     hostname: profile.hostname,
     isOnline: profile.isOnline,
+    loadLevel: profile.environment?.loadLevel,
     createdAt: profile.createdAt,
     lastConnectedAt: profile.lastConnectedAt,
     sessionStartedAt: profile.sessionStartedAt,

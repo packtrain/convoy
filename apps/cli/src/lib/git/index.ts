@@ -1,4 +1,4 @@
-export { GitCommandError, runGit, spaceGitEnv, type GitResult } from "./exec.js";
+export { GitCommandError, commitAuthorEnv, gitIdentityEnv, runGit, setGitIdentityEnv, spaceGitEnv, type GitResult } from "./exec.js";
 export {
   capturePreRunCheckpoint,
   captureRunBaseline,
@@ -17,7 +17,7 @@ export {
 export { COMMIT_PAGE_SIZE, findBranchFork, listCommits, readCommitPatch, readHeadCommit, type CommitPage, type CommitPatch, type CommitSummary } from "./history.js";
 export { clearWorkspaceFileIndexCache, searchWorkspaceFiles } from "./file-index.js";
 export { diffWorkingTree, readWorkingFile, readWorkingFileBytes, revertWorkingFile, revertWorkingTree } from "./working-tree.js";
-export { branchExists, describeRepositories, discoverRepositories, folderRepoPaths, getCurrentBranch, getOriginHeadBranch, listRepositoryPaths, mapLimited, readRepoBranches, repoRelativePath, getDefaultBranch, getGitRemoteUrl, isRealChild, isRepositoryRoot, isWorkingTreeDirty, listBranchRefs, type BranchRef, type DiscoveredRepo } from "./repo.js";
+export { branchExists, describeRepositories, discoverRepositories, folderRepoPaths, getCurrentBranch, getOriginHeadBranch, listRepositoryPaths, mapLimited, readRepoBranches, repoRelativePath, getDefaultBranch, countUnpushedCommits, getGitRemoteUrl, isRealChild, isRepositoryRoot, isWorkingTreeDirty, listBranchRefs, type BranchRef, type DiscoveredRepo } from "./repo.js";
 export {
   buildDefaultWorktreePath,
   createWorktree,

@@ -39,7 +39,9 @@ cross-project query that powers it.
   profile key, paths, and runtime detection are read-only because the CLI owns
   those values.
 - The row options menu contains `Rename` and `Delete`. Rename and delete use
-  the same mutations and dialogs as the thread working-directory selector.
+  the same mutations and dialogs as the sidebar's Connected CLIs. The
+  working-directory menu has neither: its **Manage machines** opens Environments,
+  which links here.
 - Deleting a profile requires destructive confirmation and removes it from
   active settings and selector queries without altering existing threads.
 

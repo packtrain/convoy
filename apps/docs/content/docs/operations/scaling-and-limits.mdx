@@ -51,6 +51,14 @@ holder. Two workers on two profiles for the same project can process
 two different threads in parallel — they'll never compete for the same
 thread because claims are thread-level and mutually exclusive.
 
+### Sharing one machine across a team
+
+A [team environment](/docs/cli/team-environments) runs a separate workspace, with
+its own concurrency of `10`, for each member and project. There is no limit for
+the whole machine, so size it for the runs you expect at once. It holds at most
+128 workspaces. Convoy shows when it is busy or overloaded but doesn't hold runs
+back. See [Check how busy it is](/docs/cli/team-environments#check-how-busy-it-is).
+
 ### Thread-level sequencing
 
 Within a single thread, assistant responses run sequentially under the

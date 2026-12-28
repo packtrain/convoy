@@ -10,6 +10,9 @@ export const PROFILE_KEY_PATTERN = /^[a-z][a-z0-9_-]{0,79}$/;
 // The offline sweep flips a session offline after this long without a heartbeat (OS-2549).
 export const ONLINE_THRESHOLD_MS = 60 * 1000; // 60 seconds
 
+// A load sample older than this is dropped when a heartbeat brings no new one (docs/specs/cli-environment-load.md#heartbeat).
+export const LOAD_MAX_AGE_MS = 5 * 60 * 1000;
+
 // The offline sweep disconnects (deletes) a session offline this long.
 export const VISIBLE_THRESHOLD_MS = 5 * 60 * 1000; // 5 minutes
 
@@ -95,7 +98,7 @@ export const WORKTREE_CLEANUP_MAX_IDLE_DAYS = 30;
 export const WORKTREE_CLEANUP_DONE_DELAY_MS = 24 * 60 * 60 * 1000;
 /** Free disk space, in percent, under which the oldest idle worktrees go first. */
 export const WORKTREE_CLEANUP_DISK_FREE_PERCENT = 15;
-/** 3 × the project's parallel runs, at the default of 10 until OS-2692 makes that a setting. */
+/** Worktrees one project keeps on an environment, across its profiles. */
 export const WORKTREE_CLEANUP_PROJECT_CAP = 30;
 /** The most uncommitted changes cleanup saves (the CLI mirrors it); a worktree with more stays and is flagged. */
 export const WORKTREE_SAVED_CHANGES_MAX_BYTES = 5 * 1024 * 1024;

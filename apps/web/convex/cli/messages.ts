@@ -176,8 +176,11 @@ import { resolveSlashCommandComposerContent } from "../lib/slashCommands/compose
 import { slashCommandComposerDocumentValidator } from "../lib/contracts/slashCommands";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { isThreadContextEnabled, signThreadContext } from "../lib/access/threadContext";
+import type { ThreadContextPayload } from "../lib/contracts/attribution";
+import { supportsWorktreeSetupContext } from "../../lib/worktrees/cli-version";
 import { getProjectAgentById } from "../agents/lib/projectAgentsRepo";
 import { getEnvironmentById } from "./lib/environmentsRepo";
+import { teamCommitAuthor } from "../integrations/github/credentials";
 
 // Content block validator
 const contentBlockValidator = v.object({
@@ -1918,7 +1921,8 @@ const startRunResponseArgs = {
 
 // Absent when the run creates no worktree or the repo has no setup. Spec: cli-worktrees.md#worktree-setup-scripts.
 const worktreeSetupForRunValidator = v.union(
-  v.object({ status: v.literal("approved"), repoKey: v.string(), script: v.string(), revision: v.number() }),
+  // `threadContext`: the script's own, whose git only reads (cli-team-environments.md#pushing-from-a-space).
+  v.object({ status: v.literal("approved"), repoKey: v.string(), script: v.string(), revision: v.number(), threadContext: v.optional(v.string()) }),
   v.object({ status: v.literal("unapproved"), repoKey: v.string() }),
 );
 
@@ -1928,14 +1932,13 @@ async function resolveWorktreeSetupForRun(
   projectId: Id<"projects">,
   userId: Id<"users">,
   workspace: CliExecutionWorkspace,
-  session: Doc<"cliSessions">,
+  environment: Doc<"environments"> | null,
 ): Promise<Infer<typeof worktreeSetupForRunValidator> | undefined> {
   if (workspace.worktree?.status !== "pending") return undefined;
   const found = await findWorktreeSetupForWorkspace(ctx, projectId, workspace);
   if (!found) return undefined;
   const { repoKey, setup } = found;
   // Approval guards a member's own machine; a team environment's Space runs the script as is (cli-team-environments.md#threads-run-in-worktrees).
-  const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
   if (environment?.scope === "team") return { status: "approved", repoKey, script: setup.script, revision: setup.revision };
   const approval = await findWorktreeSetupApproval(ctx, userId, setup._id);
   return approval?.revision === setup.revision
@@ -1943,25 +1946,25 @@ async function resolveWorktreeSetupForRun(
     : { status: "unapproved", repoKey };
 }
 
-/** The run's signed CLI thread context (docs/specs/agent-attribution.md); at most two point reads, none when attribution is off. */
-async function mintThreadContext(
+/** What the run's CLI thread context signs (docs/specs/agent-attribution.md); at most one point read, none when attribution is off. */
+async function threadContextPayload(
   ctx: MutationCtx,
   run: {
     chat: Doc<"cliThreads">;
     session: Doc<"cliSessions">;
+    environment: Doc<"environments"> | null;
     userId: Id<"users">;
     messageId: Id<"cliMessages">;
     model: string | undefined;
     effort: string | undefined;
     now: number;
   },
-): Promise<string | null> {
+): Promise<ThreadContextPayload | null> {
   if (!isThreadContextEnabled()) return null;
-  const { chat, session } = run;
+  const { chat, session, environment } = run;
   // A deleted agent falls back to the runtime's name rather than a placeholder that would stick.
   const agent = chat.projectAgentId ? await getProjectAgentById(ctx, chat.projectAgentId) : null;
-  const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
-  return signThreadContext({
+  return {
     kind: "thread",
     projectId: chat.projectId,
     threadId: chat._id,
@@ -1973,13 +1976,15 @@ async function mintThreadContext(
     ...(environment ? { environment: { environmentId: environment._id, name: environment.name } } : {}),
     userId: run.userId,
     issuedAt: run.now,
-    // Binds a Space's context to its worker key (cli-team-environments.md#agent-access-to-convoy).
-    ...(environment?.scope === "team" ? { workerKeyId: session.apiKeyId } : {}),
-  });
+    // Binds a Space's context to its worker key (cli-team-environments.md#agent-access-to-convoy), and lets its git push.
+    ...(environment?.scope === "team" ? { workerKeyId: session.apiKeyId, git: "write" as const } : {}),
+  };
 }
 
 const startRunResponseReturns = {
   assistantMessageId: v.id("cliMessages"),
+  // A team run's git author and committer: the App's bot (cli-team-environments.md#commits-in-a-space).
+  commitAuthor: v.optional(v.object({ name: v.string(), email: v.string() })),
   // Absent when attribution is off; the CLI hands it to the agent as CONVOY_THREAD_CONTEXT.
   threadContext: v.optional(v.string()),
   runId: v.string(),
@@ -2130,19 +2135,28 @@ async function startRunResponseHandler(ctx: MutationCtx, args: StartRunResponseA
         pathId: workspace.pathId, path: workspace.path, worktree: undefined, previousWorkingDirectory: chat.path, legacyCheckpointsUnsafe: true,
       });
     }
-    const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace, session);
-    const threadContext = await mintThreadContext(ctx, {
-      chat, session, userId: principal.userId, messageId: assistantMessageId,
+    const environment = session.environmentId ? await getEnvironmentById(ctx, session.environmentId) : null;
+    const worktreeSetup = await resolveWorktreeSetupForRun(ctx, chat.projectId, principal.userId, workspace, environment);
+    const payload = await threadContextPayload(ctx, {
+      chat, session, environment, userId: principal.userId, messageId: assistantMessageId,
       model: resolvedCliModel ?? latestMessage?.cliModel, effort: resolvedCliEffort ?? latestMessage?.cliEffort, now,
     });
+    // The setup script never holds a context that pushes; an older CLI hands it the turn's, so that turn reads only too
+    // (cli-team-environments.md#pushing-from-a-space).
+    const setupRuns = worktreeSetup?.status === "approved";
+    const outdated = setupRuns && environment?.scope === "team" && !supportsWorktreeSetupContext(session.appVersion);
+    const threadContext = payload ? await signThreadContext(outdated ? { ...payload, git: "outdatedCli" } : payload) : null;
+    const setupContext = payload && setupRuns ? await signThreadContext({ ...payload, git: "setup" }) : null;
+    const commitAuthor = environment?.scope === "team" ? teamCommitAuthor() : undefined;
     return {
       assistantMessageId,
       runId,
       workspace,
       ...(threadContext ? { threadContext } : {}),
-      ...(worktreeSetup ? { worktreeSetup } : {}),
+      ...(worktreeSetup ? { worktreeSetup: setupContext ? { ...worktreeSetup, threadContext: setupContext } : worktreeSetup } : {}),
       ...(resolvedCliModel !== undefined ? { resolvedCliModel } : {}),
       ...(resolvedCliEffort !== undefined ? { resolvedCliEffort } : {}),
+      ...(commitAuthor ? { commitAuthor } : {}),
       ...(chat.workflowRunId !== undefined ? { workflowStep: true } : {}),
     };
 }

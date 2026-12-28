@@ -114,7 +114,7 @@ async function authenticateAgent(ctx: QueryCtx | MutationCtx, threadContext: str
   const user = await ctx.db.get("users", key.userId);
   // A project run's agent reaches only the calls that check its grants.
   if (!user || (user.serviceProjectId !== undefined && !projectRun)) return null;
-  const run = { threadId: thread._id, messageId: payload.messageId, attribution: toAttribution(payload) };
+  const run = { threadId: thread._id, messageId: payload.messageId, attribution: toAttribution(payload), ...(payload.git && { git: payload.git }) };
   return {
     user,
     principal: { userId: user._id, apiKeyScope: normalizeApiKeyScope(key), teamWorker: { ...checked.teamWorker, run }, ...serviceOf(user) },

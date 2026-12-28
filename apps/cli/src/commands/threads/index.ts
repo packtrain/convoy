@@ -15,6 +15,7 @@ import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
 import { unsubscribeThreadCommand } from "./unsubscribe.js";
 import { rerunChecksCommand } from "./rerun-checks.js";
+import { createPullRequestCommand } from "./create-pr.js";
 import { listThreadChecksCommand } from "./checks.js";
 import { readGuideCommand } from "./read-guide.js";
 import { submitGuideCommand } from "./submit-guide.js";
@@ -34,6 +35,7 @@ export const threadsCommand = new Command("threads")
   .addCommand(unsubscribeThreadCommand)
   .addCommand(attachTaskToThreadCommand)
   .addCommand(attachPullRequestToThreadCommand)
+  .addCommand(createPullRequestCommand)
   .addCommand(attachIssueToThreadCommand)
   .addCommand(watchPullRequestCommand)
   .addCommand(unwatchPullRequestCommand)

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ProjectAgentListItem } from "@/components/blocks/agents/agent-list-utils";
@@ -69,6 +70,7 @@ vi.mock("@/lib/threads/hooks/use-remembered-new-thread-cli-models", () => ({
 // button that sends the prefilled automation prompt, like the real composer.
 vi.mock("@/components/blocks/thread/thread-composer", () => ({
   ThreadComposer: (props: {
+    submitDisabled?: boolean;
     onSubmit: (message: { text: string; files: never[]; taskId?: Id<"tasks"> }) => void | Promise<void>;
     initialInput?: string;
     initialAttachedTask?: { _id: Id<"tasks"> } | null;
@@ -82,12 +84,13 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
     <div>
       <button
         type="button"
+        disabled={props.submitDisabled}
         onClick={() => {
-          void props.onSubmit({
+          void Promise.resolve(props.onSubmit({
             text: props.initialInput ?? "",
             files: [],
             taskId: props.initialAttachedTask?._id,
-          });
+          })).catch(() => {});
         }}
       >
         Send automation thread
@@ -252,5 +255,15 @@ describe("AgentAutomationComposerDialog", () => {
         agentWorkSource: "assignment_automation",
       })
     );
+  });
+
+  // New case: the test above has a folder to run in; auto-submit opens this dialog when there is none to assume.
+  test("a team machine with several repositories leaves Send on, and Send asks for one (OS-3393)", async () => {
+    const paths = [{ id: "acme", path: "/acme", label: "acme" }, ...["api", "web"].map((label) => ({ id: label, path: `/acme/${label}`, label, kind: "repo", parentPathId: "acme" }))];
+    useCliProfilesMock.mockReturnValue({ profiles: [{ _id: "profile_1", isOnline: true, environment: { scope: "team" }, availableClis: [{ type: "claude-code", version: "2.1.0" }], paths }], hasProfiles: true, isLoading: false });
+    renderDialog();
+    fireEvent.click(await screen.findByRole("button", { name: "Send automation thread" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Choose a repository, then send again."));
+    expect(createThreadMock).not.toHaveBeenCalled();
   });
 });

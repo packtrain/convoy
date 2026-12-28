@@ -3,7 +3,7 @@
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { AttachmentLightbox } from "./attachment-lightbox";
 
 const lightboxSpy = vi.fn();
@@ -57,6 +57,44 @@ vi.mock("yet-another-react-lightbox/plugins/download", () => ({
 describe("AttachmentLightbox", () => {
   afterEach(() => {
     cleanup();
+  });
+
+  // The backdrop test uses a fixed open prop. History needs a close and reopen cycle.
+  test("Back closes the gallery in one step and manual close restores page history", async () => {
+    const page = { thread: "current" };
+    history.replaceState(page, "");
+    const url = location.href;
+    const onClose = vi.fn();
+    const view = (open: boolean) => (
+      <StrictMode>
+        <AttachmentLightbox
+          open={open}
+          initialIndex={0}
+          slides={["a", "b"].map((fileName) => ({
+            fileName, src: fileName, download: { url: fileName, filename: fileName },
+          }))}
+          onClose={() => onClose()}
+          onDownload={vi.fn()}
+        />
+      </StrictMode>
+    );
+    const { rerender } = render(view(true));
+    expect(history.state).not.toEqual(page);
+    expect(location.href).toBe(url);
+    act(() => lightboxSpy.mock.calls.at(-1)?.[0].on.view({ index: 1 }));
+    rerender(view(true));
+    await act(async () => {
+      history.back();
+      await vi.waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    });
+    rerender(view(false));
+    expect(history.state).toEqual(page);
+
+    rerender(view(true));
+    expect(history.state).not.toEqual(page);
+    rerender(view(false));
+    await vi.waitFor(() => expect(history.state).toEqual(page));
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   test("passes slides, faster finite carousel, opaque backdrop, and zoom/video/download plugins to the lightbox", () => {

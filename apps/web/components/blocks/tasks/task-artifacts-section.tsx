@@ -15,6 +15,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
 import {
   Pill,
   PillAction,
@@ -47,6 +48,8 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { TaskAttachment, UploadProgress } from "@/lib/tasks/types";
 import { cn } from "@/lib/utils";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
+
+const RESOURCES_COLLAPSED = 10;
 
 interface TaskArtifactSummary {
   _id: Id<"artifacts">;
@@ -92,6 +95,13 @@ export function TaskArtifactsSection({
   const orderedArtifacts = artifacts
     ? [...artifacts].sort((left, right) => left.createdAt - right.createdAt)
     : [];
+
+  const [showAll, setShowAll] = useState(false);
+  const attachmentCount = attachments?.length ?? 0;
+  const hiddenCount = attachmentCount + orderedArtifacts.length - RESOURCES_COLLAPSED;
+  const limit = showAll ? Infinity : RESOURCES_COLLAPSED;
+  const visibleAttachments = attachments?.slice(0, limit);
+  const visibleArtifacts = orderedArtifacts.slice(0, Math.max(0, limit - attachmentCount));
 
   // Dragging moves the resource, which edits both tasks — archived tasks can't.
   const dragSource =
@@ -220,7 +230,7 @@ export function TaskArtifactsSection({
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          {attachments?.map((attachment) => {
+          {visibleAttachments?.map((attachment) => {
             const Icon = getFileIcon(attachment.contentType);
             return (
               <TooltipExt
@@ -292,7 +302,7 @@ export function TaskArtifactsSection({
             );
           })}
 
-          {orderedArtifacts.map((artifact) => {
+          {visibleArtifacts.map((artifact) => {
             const isSelected = selectedArtifactId === artifact._id;
             const pageHref = artifactPageHref(artifact._id);
             const dragProps = getResourceDragProps(
@@ -388,6 +398,18 @@ export function TaskArtifactsSection({
               </ContextMenu>
             );
           })}
+
+          {hiddenCount > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 cursor-pointer text-muted-foreground"
+              aria-expanded={showAll}
+              onClick={() => setShowAll((shown) => !shown)}
+            >
+              {showAll ? "Show less" : `Show ${hiddenCount} more`}
+            </Button>
+          )}
 
           {!disabled && (
             <TooltipExt content="Create document">

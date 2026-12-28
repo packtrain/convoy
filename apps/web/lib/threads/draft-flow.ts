@@ -1,5 +1,5 @@
 import type { ComposerContent } from "@/convex/lib/contracts/composerContent";
-import type { CliProfilePathEntry } from "@/convex/lib/contracts/validators";
+import { folderRepos, isConfiguredPath, type CliProfilePathEntry } from "@/convex/lib/contracts/validators";
 import { firstPromptStepOf, type WorkflowDefinition } from "@/convex/lib/contracts/workflowDefinition";
 import {
   getAvailableCli,
@@ -11,6 +11,7 @@ import {
   isCliType,
   isSupportedCliEffort,
   isSupportedCliModel,
+  offersCli,
 } from "@/lib/cli-runtime-ui/registry";
 import {
   DEFAULT_FALLBACK_CLI_TYPE,
@@ -27,6 +28,13 @@ interface ProfilePath {
   id: string;
   kind?: CliProfilePathEntry["kind"];
   parentPathId?: string;
+  gitRemoteUrl?: string;
+}
+
+/** What decides where a thread can start on a machine. */
+interface MachineFolders {
+  environment?: { scope?: "user" | "team" };
+  paths: readonly ProfilePath[];
 }
 
 interface DraftProfile {
@@ -189,14 +197,39 @@ function resolveCliEffort({
   return getDefaultCliEffort(cliType);
 }
 
-/** The new-thread composer's default working directory: the first online profile, else the first, at its first path. */
-export function defaultWorkingDirectory(profiles: readonly { _id: string; isOnline: boolean; paths: readonly { id: string }[] }[]): {
-  profileId: string;
-  pathId: string;
-} {
-  const profile = profiles.find((candidate) => candidate.isOnline) ?? profiles[0];
-  return { profileId: profile?._id ?? "", pathId: profile?.paths[0]?.id ?? "" };
+/**
+ * Where a thread starts on a machine when nobody picked a folder: its folder, or that folder's only repository. "" on a
+ * team machine with several, which can't run in the folder. Spec: docs/specs/cli-thread-drafts.md#default-working-directory
+ */
+export function defaultPathId({ environment, paths }: MachineFolders): string {
+  const folder = paths.find(isConfiguredPath);
+  const repos = folderRepos(paths, folder?.id);
+  if (repos.length === 1) return repos[0].id;
+  return repos.length > 1 && environment?.scope === "team" ? "" : (folder?.id ?? "");
 }
+
+/** The given machine, else the first online one, else the first, at its default folder. */
+export function defaultWorkingDirectory(
+  profiles: readonly (MachineFolders & { _id: string; isOnline: boolean })[],
+  profileId?: string
+): { profileId: string; pathId: string } {
+  const profile = profiles.find(({ _id }) => _id === profileId) ?? profiles.find(({ isOnline }) => isOnline) ?? profiles[0];
+  return { profileId: profile?._id ?? "", pathId: profile ? defaultPathId(profile) : "" };
+}
+
+/** A folder with no repository known yet: a new machine reports its repositories seconds after the folder. */
+export function isBareFolder(paths: readonly ProfilePath[], pathId: string): boolean {
+  const entry = paths.find((path) => path.id === pathId);
+  return entry !== undefined && isConfiguredPath(entry) && !entry.gitRemoteUrl && folderRepos(paths, entry.id).length === 0;
+}
+
+/** A team machine with repositories, and none of them selected: the server would refuse the thread. */
+export function needsRepository({ environment, paths }: MachineFolders, pathId: string): boolean {
+  if (environment?.scope !== "team" || !paths.some((path) => path.kind === "repo")) return false;
+  return !paths.some((path) => path.id === pathId) || folderRepos(paths, pathId).length > 0;
+}
+
+export const CHOOSE_REPOSITORY_MESSAGE = "Choose a repository, then send again.";
 
 export function resolveNewThreadDraftState({
   profiles,
@@ -233,8 +266,11 @@ export function resolveNewThreadDraftState({
   const pathId = hasPreselection ? preselection.pathId : hasDraftSelection ? draftPathId : fallbackPathId;
   const selectedProfile = profiles.find((profile) => profile._id === profileId);
 
+  // A runtime the machine doesn't offer goes with its model, effort and mode; the stored draft keeps them for one that does.
+  const selection = draft?.cliType && !offersCli(selectedProfile?.availableClis, draft.cliType) ? undefined : draft;
+
   const cliType = resolveCliType({
-    draftCliType: draft?.cliType,
+    draftCliType: selection?.cliType,
     rememberedCliType,
     canUseRememberedCliType:
       rememberedCliType !== undefined &&
@@ -247,11 +283,11 @@ export function resolveNewThreadDraftState({
   const rememberedCliEffort = rememberedCliEfforts[cliType];
   const canUseRememberedCliModel = selectedProfile !== undefined && getAvailableCli(selectedProfile.availableClis, cliType) !== undefined;
 
-  const mode = hasModeForCli(cliType, draft?.mode) ? draft?.mode : getDefaultMode(cliType);
+  const mode = hasModeForCli(cliType, selection?.mode) ? selection?.mode : getDefaultMode(cliType);
   const cliModel = resolveCliModel({
     cliType,
     availableClis: selectedProfile?.availableClis,
-    draftCliModel: draft?.cliModel,
+    draftCliModel: selection?.cliModel,
     rememberedCliModel,
     canUseRememberedCliModel,
   });
@@ -259,7 +295,7 @@ export function resolveNewThreadDraftState({
     cliType,
     cliModel,
     availableClis: selectedProfile?.availableClis,
-    draftCliEffort: draft?.cliEffort,
+    draftCliEffort: selection?.cliEffort,
     rememberedCliEffort,
     canUseRememberedCliEffort: canUseRememberedCliModel,
   });

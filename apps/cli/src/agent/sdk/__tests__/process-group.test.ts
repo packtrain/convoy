@@ -1,11 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFileSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { once } from "node:events";
 import { describe, expect, it, vi } from "vitest";
 
-import { killProcessGroup, killThreadProcesses, killWindowsTree, parseDarwinPsEnvs, prepareWorkerProcess, signalProcessTree, spawnOutsideJob, windowsCommandLine } from "../runtime/process-group.js";
+import { killProcessGroup, killThreadProcesses, killWindowsTree, oomKills, parseDarwinPsEnvs, prepareWorkerProcess, signalProcessTree, spawnOutsideJob, windowsCommandLine } from "../runtime/process-group.js";
 import { isRunning } from "../../../__tests__/test-helpers.js";
 import { createFakeChildProcess } from "./test-helpers.js";
 
@@ -203,6 +204,18 @@ describe("process group", () => {
     prepareWorkerProcess();
     expect(Number(readFileSync("/proc/self/oom_score_adj", "utf8"))).toBeGreaterThanOrEqual(300);
   });
+});
+
+it("counts the sandbox's own OOM kills, and none where no counter is mounted", () => {
+  const folder = mkdtempSync(join(tmpdir(), "cv-oom-"));
+  try {
+    const events = join(folder, "memory.events");
+    expect(oomKills(events)).toBe(0);
+    writeFileSync(events, "low 0\noom 5\noom_kill 3\noom_group_kill 9\n");
+    expect(oomKills(events)).toBe(3);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 /** Starts a child that spawns a setsid'd sleep (Node's detached) and stays alive. */

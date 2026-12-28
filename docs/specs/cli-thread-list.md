@@ -461,8 +461,7 @@ freshness** below for the rule that guarantees it.
   no longer opens the composer, which the working-directory selector covers.
   Rows use `bg-accent` on hover (`bg-muted` is invisible on `bg-card` in
   dark theme).
-- Online and offline rows use the working-directory picker's format for profile
-  keys. Keys up to eight characters appear in full. Longer keys show their last
+- Online and offline rows show the profile key. Keys up to eight characters appear in full. Longer keys show their last
   five characters. Hovering the badge reveals the full key, and copied connect
   commands always use the full key.
 - Hovering a row opens the shared CLI profile hover card (same card as the
@@ -507,7 +506,8 @@ freshness** below for the rule that guarantees it.
   offline rows, each showing Offline and how long ago it last connected
   (`3h`, `29d`; the full date is in the hover title). Its "..." menu copies
   its `connect --profile` command or
-  deletes the profile. A project with no profiles and nothing online gets
+  deletes the profile. A team workspace's row only deletes, since it connects
+  from the organization's machine. A project with no profiles and nothing online gets
   one setup row instead (see
   [cli-no-profiles-onboarding.md](cli-no-profiles-onboarding.md)). These rows
   take the online rows' shape: `rounded-lg` inside `px-2` in the regular

@@ -177,22 +177,24 @@ profile.
 
 ## First use in a project
 
-The composer's working-directory dropdown lists profiles grouped as today. A
-profile with `environmentId` shows the environment's name and mode as its group
-heading, and renaming the environment renames the heading. `listByProject`
-returns them with the profile, so a locked composer shows them too. The
-selector's trigger, search and options menu use the same name, and so does the
-profile's row in the sidebar's Connected CLIs, online or offline. The menu's
-Rename on such a profile renames the environment, with the dialog Settings
-uses. Its dot
+The composer's working-directory menu has [one row per
+place](cli-thread-context-selectors.md#one-row-per-place). A
+profile with `environmentId` uses the environment's current name as its
+machine name. Team machines have their own group and match a search for
+"team". Personal isolation modes appear in Settings → Environments.
+The composer omits them from labels and search, including offers to set up
+a machine. `listByProject` returns the environment with the profile. The
+selector's trigger and search use the same name, and so does the
+profile's row in the sidebar's Connected CLIs, online or offline. **Manage
+machines** in the menu opens Settings → Environments, which renames it. Its dot
 is the profile's availability, as for any profile: a worker session, or an
 [on-demand project](#on-demand-projects) of an online environment. The profile
 hover card gains an Environment row above Machine. The pill beside
 it that picks between working locally and a worktree stops calling itself
 "Environment" and reads "Worktree".
 
-Below the groups, a group with no heading lists the owner's other
-offered environments, each with its mode and a Set up action. Set up opens a
+"Your machines" also lists the owner's other offered environments, each with
+"Set up" at the right edge. Set up opens a
 popup titled "Set up {project} on {environment}". It asks for the source and
 the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,
@@ -253,6 +255,30 @@ worker key minted from it, creates the profile and deletes the request in the
 same mutation. A request runs once per service
 process unless it failed, so a restarted service runs a still-pending request
 again, and `project add` reuses the registration it already saved.
+
+#### A worker that can't start
+
+OS-3361. `project add` can succeed and the worker still never register. When
+the service gives up on a worker ([retry limit](cli-service.md)), it reports each pending
+request that worker was set up for with `failByKey`, so the web shows the
+error and Retry. One crash that a retry recovers from reports nothing, and
+neither does a worker that already registered. A report that doesn't reach the
+backend is sent again at the next heartbeat round. This holds for personal,
+Desktop and team environments.
+
+The error is fixed text, chosen by the worker's [failure
+reason](cli-service.md#worker-failure-reasons), never its output: "The
+workspace couldn't start. The Linux sandbox did not start. Retry, or run convoy
+project check `<key>` on the machine." With no known reason the middle sentence
+is "Its worker stopped before it connected to Convoy." On a team environment the
+last one says to ask an organization admin to run the check. A computer
+connected by Convoy Desktop may have no `convoy` command, so there it reads
+"Retry once that is fixed."
+
+Retry runs the request again, which starts the failed worker again. If the
+worker comes up after the report, its register deletes the failed request and
+the workspace is ready. An older CLI never reports this, so its request stays
+pending until the user cancels it.
 
 The service runs `project add` in the environment's mode. In isolated mode the
 folder is `<key>` under the launcher's workspace root, which must be absent, and
@@ -333,7 +359,8 @@ In the web app:
 - With no directory selected, or while a setup submitted here is running, the
   dropdown's button shows the state: "Set up {computer}", "Setting up
   {computer}…", "Waiting for {computer}" when offline, or "Setup failed on
-  {computer}". The row in the dropdown has Cancel or Retry.
+  {computer}". Choosing its row in the dropdown opens a dialog with Cancel,
+  or the setup popup with Retry once it failed.
 - Send works before setup is done. It opens the same popup if needed, keeps the
   message in the composer and shows "Sends when {computer} is ready". Once the
   profile registers, the composer selects it and sends the message once, after
@@ -522,16 +549,20 @@ first and `connect` under "Other ways to connect".
 
 The service sends one heartbeat per environment every 30 seconds: the
 `cli/environments.heartbeatByKey` mutation with the environment key and
-`{ instanceId, previousInstanceId? }`, one function call over the Convex HTTP
+`{ instanceId, previousInstanceId?, load? }`, one function call over the Convex HTTP
 client (as the session heartbeat, OS-2551). It answers `ok` with the
-environment's id and name and the environment key's id, `conflict`, `not_found` for a key that isn't an
-environment's, or `unauthorized` for a deleted key.
+environment's id and name, the environment key's id and `acceptsLoad: true`, `conflict`, `not_found` for a key that isn't an
+environment's, or `unauthorized` for a deleted key. `load` is the machine's
+[load sample](cli-environment-load.md#heartbeat), sent once the backend has
+answered `acceptsLoad`.
 
 Liveness follows the session model ([online status](../architecture/cli-bridge.md#online-status)).
 The heartbeat stamps an `environmentHeartbeats` row, which only the conflict
-check and the offline sweep read, so a healthy heartbeat re-runs no
+check, the offline sweep and the one-shot [load queries](cli-environment-load.md#queries)
+read, so a healthy heartbeat re-runs no
 subscription. `environments.isOnline` changes only on the first accepted
-heartbeat, a change of service instance, and the sweep. The existing 30-second
+heartbeat, a change of service instance, and the sweep; `loadLevel` changes with
+the machine's load level. The existing 30-second
 `sweepOfflineSessions` cron also takes environment heartbeat rows older than
 60 seconds, sets `isOnline: false` and `lastSeenAt` to the last heartbeat, and
 deletes the row, so no second cron is needed. Settings shows Online or "Last
@@ -548,7 +579,7 @@ A project that Desktop set up has a worker only while it has work, see
 
 ### On-demand projects
 
-OS-3356, CLI 0.278.0. A worker costs memory for as long as it runs, so a
+OS-3356, CLI 0.282.0. A worker costs memory for as long as it runs, so a
 computer with many projects starts one only for a project with work. Only a
 running worker holds the project's lease, so a `convoy connect` in a terminal
 can still take a sleeping project. A worker that then wakes for work fails with
@@ -818,8 +849,10 @@ worktree revert uses. Under the field it shows the `convoy environment unenroll`
 command, because only unenroll also cleans up the machine. For a managed
 environment it adds `--env <name>`, read from the `<host>/<name>` hostname
 `enroll --env` registers, and says to run it on the host. One mutation then deletes the environment key and the
-worker keys sourced from it, ends the environment's sessions, fails its
-streaming messages with "Environment deleted", and soft-deletes its profiles.
+worker keys sourced from it. Moments later, jobs soft-delete its profiles, end
+their sessions and fail their streaming messages with "Environment deleted". The
+last turn of a project [disconnected](#disconnecting-one-project) before that
+fails too, since its key is gone.
 Files stay on the machine.
 
 On the machine the claim subscription flips first, so a running turn stops
@@ -1024,9 +1057,19 @@ Environments are a section of the user settings dialog, between CLI profiles
 and API keys. Environments belong to a user, not an organization, so the section shows
 the user's environments across all organizations.
 
-Each row shows name, mode, online or last seen, how many projects are set up,
+Each row shows the last five characters of its environment ID beside the name,
+as the working-directory menu does for two machines of one name. Expand it for
+the full ID and the local registration time. An isolated environment also says
+"Agents can't open files from your other projects." A shared one says nothing
+about its mode: it works as people expect their own computer to, and there is
+nothing to decide there. Delete repeats the full ID and includes `--id` in the
+unenroll command so the CLI refuses a different enrollment at the same URL.
+This uses the existing CLI flag and needs no new command.
+
+Each row also shows online or last seen, its
+[load](cli-environment-load.md), how many projects are set up,
 and how many setups failed, in red. The hostname shows only when it differs from
-the name. The mode badge explains the mode on hover. Rename, Worktree cleanup and Delete are in the row menu. Worktree cleanup is off on a user's own environment until they turn it on ([automatic cleanup](cli-worktrees.md#automatic-cleanup)); a row whose worktrees were too large to clean up says how many and how large. Add environment, above the
+the name. A line above the list links to CLI profiles, where one project's profile is renamed or deleted. Rename, Worktree cleanup and Delete are in the row menu. Worktree cleanup is off on a user's own environment until they turn it on ([automatic cleanup](cli-worktrees.md#automatic-cleanup)); a row whose worktrees were too large to clean up says how many and how large. Add environment, above the
 list or in the empty state, opens a dialog with
 `npx @useconvoy/cli environment enroll --url <this backend>` for this machine
 and the same with `--env <name>` for a managed environment.
@@ -1043,12 +1086,12 @@ The service's pending list applies the same rule on every read. Environment keys
 
 New: one `environments` row per machine, one `setupRequests` row per unfinished
 setup, one heartbeat mutation per environment per 30 seconds that writes only its
-`environmentHeartbeats` row, and one subscription per environment on its pending requests
+`environmentHeartbeats` row unless its presence or load level changed, and one subscription per environment on its pending requests
 and one on its projects with work, on the same connection. The dropdown's
-"Not set up" group (`listOffered`, a subscription per open composer) is one
+machines not set up (`listOffered`, a subscription per open composer) is one
 indexed read of the owner's environments, plus the caller's profiles and
 requests in the project; it re-runs when one of those rows changes, which a
-healthy heartbeat never does. The threads page, Quick thread and the task composer
+healthy heartbeat never does unless the [load level](cli-environment-load.md#cost) moves. The threads page, Quick thread and the task composer
 read the same query while the project has no profile; Convex shares it with the
 dropdown's. `enableManagedSetupByKey` runs once per Desktop launch and writes only
 the first time. A managed pending request adds no read to the
@@ -1056,8 +1099,8 @@ service's subscription: the access check already loads its project's name. The p
 Register adds one indexed read of `environments` by key and, on an environment
 key, one of `setupRequests`. Any other key adds a point read of the key and,
 for an environment's worker key, a second `environments` read by its source. `listByProject` reads each distinct environment of
-the caller's profiles once, so it also re-runs on an environment's rename or
-online flip, both rare. The service's pending list checks `CLI_THREAD` once per
+the caller's profiles once, so it also re-runs on an environment's rename,
+online flip or load level change, all rare. The service's pending list checks `CLI_THREAD` once per
 pending request. The service's request subscription also reads the
 environment key, so it re-runs when the key's `lastUsedAt` is stamped, at most
 once per `API_KEY_USAGE_MIN_INTERVAL_MS`. The expanded settings row reads the

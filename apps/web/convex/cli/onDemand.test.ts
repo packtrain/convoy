@@ -456,10 +456,17 @@ describe("cli/onDemand work", () => {
 
   });
 
-  test("a sleeping profile's thread reads as reachable, and /usage may wake it", async () => {
+  test("a sleeping profile's thread reads as reachable and queued, and /usage may wake it", async () => {
     const s = await setup();
     const profileId = await s.published();
     const threadId = await s.send(profileId);
+    await s.send(profileId);
+    // No worker, so no session leads to them.
+    const load = () => s.asUser.query(api.cli.environmentLoad.get, { environmentId: s.environmentId });
+    expect(await load()).toMatchObject({ running: 0, queued: 2 });
+    const sessionId = await s.register("w1");
+    await s.claim(threadId, sessionId);
+    expect(await load()).toMatchObject({ running: 1, queued: 1, projects: [{ projectId: s.project._id, running: 1 }] });
     expect(await s.asUser.query(api.cli.threads.summaries.getSummary, { threadId })).toMatchObject({ targetOnline: true });
     expect((await s.asUser.query(api.cli.threads.summaries.listSummaries, { projectId: s.project._id, paginationOpts: { cursor: null, numItems: 5 } })).page[0]).toMatchObject({ targetOnline: true });
     await s.asUser.mutation(api.cli.messages.send, { threadId, content: "/usage", runtimeCommand: true });
@@ -654,14 +661,23 @@ describe("cli/onDemand disconnecting one project (OS-3358)", () => {
   });
 
   // Closest is the turn above; deleting the whole computer keeps its hard stop.
-  test("deleting the computer stops a turn at once, also one that finishes after its project was disconnected", async () => {
+  test.each(["connected", "disconnected"])("deleting the computer stops the turn of a %s project at once", async (how) => {
     const s = await setup();
     const threadId = await s.send(await s.published());
     const sessionId = await s.register("w1");
     await s.claim(threadId, sessionId);
     const run = await s.start(threadId, sessionId);
-    await s.disconnect();
+    // Far less time than until a finishing turn is looked at again.
+    const runJobs = async () => {
+      for (let pass = 0; pass < 3; pass++) {
+        vi.advanceTimersByTime(1);
+        await s.t.finishInProgressScheduledFunctions();
+      }
+    };
+    if (how === "disconnected") await s.disconnect();
+    await runJobs();
     await s.asUser.mutation(api.cli.environments.remove, { environmentId: s.environmentId });
+    await runJobs();
     expect(await s.t.run(({ db }) => db.get("cliMessages", run.assistantMessageId))).toMatchObject({ status: "failed", errorMessage: "Environment deleted" });
   });
 

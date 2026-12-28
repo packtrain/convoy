@@ -184,9 +184,9 @@ describe("Generate guide without asking (OS-2414)", () => {
   });
 
   // What the Guide composer's draft keeps after a send: its pills, not its text.
-  const remember = (baseRef?: { type: "worktree"; pathId: string }) =>
+  const remember = (baseRef?: { type: "worktree"; pathId: string }, cliType: "codex" | "github-copilot" = "codex") =>
     saveProjectDrafts(buildProjectDraftStorageKey("org", "WEB"), {
-      "pull-request-guide:user_1": { text: "", profileId: "profile_1", pathId: "path_1", cliType: "codex", cliModel: "gpt-6-astra", baseRef, updatedAt: Date.now() },
+      "pull-request-guide:user_1": { text: "", profileId: "profile_1", pathId: "path_1", cliType, cliModel: "gpt-6-astra", baseRef, updatedAt: Date.now() },
     });
 
   const expectComposerInstead = async () => {
@@ -244,6 +244,12 @@ describe("Generate guide without asking (OS-2414)", () => {
     state.preferences = { agentAutoStart: false, guideAutoStart: true };
     state.online = false;
     remember();
+    await expectComposerInstead();
+  });
+
+  test("opens the composer when the remembered machine doesn't offer the remembered runtime (OS-3362)", async () => {
+    state.preferences = { agentAutoStart: false, guideAutoStart: true };
+    remember(undefined, "github-copilot");
     await expectComposerInstead();
   });
 

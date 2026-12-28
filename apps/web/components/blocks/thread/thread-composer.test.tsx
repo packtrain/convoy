@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createRef, useImperativeHandle, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -155,20 +155,14 @@ vi.mock("@/components/blocks/thread/working-directory-selector", () => ({
   },
 }));
 
-vi.mock("@/components/blocks/thread/base-ref-selector", () => ({
-  BaseRefSelector: ({
-    compact,
-    iconOnly,
-  }: {
-    compact?: boolean;
-    iconOnly?: boolean;
-  }) => (
-    <div
-      data-testid="base-ref-selector"
-      data-compact={String(Boolean(compact))}
-      data-icon-only={String(Boolean(iconOnly))}
-    />
+vi.mock("@/components/blocks/cli/environment-load", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/components/blocks/cli/environment-load")>()),
+  OverloadWarning: ({ onChange }: { onChange: (profileId: string, pathId: string) => void }) => (
+    <button type="button" onClick={() => onChange("spare", "path")}>Use Spare box</button>
   ),
+}));
+
+vi.mock("@/components/blocks/thread/base-ref-selector", () => ({
   WorkspaceSelectors: () => <div data-testid="workspace-selectors" />,
 }));
 
@@ -294,6 +288,16 @@ describe("ThreadComposer", () => {
       />
     );
     expect(uiTooltipDelays).toEqual([]);
+  });
+
+  // The overload warning unmounts with its button, which would drop focus to the page.
+  test("switching to the suggested environment moves focus to the editor", async () => {
+    const onPathChange = vi.fn();
+    render(<ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={{ profiles: [], profileId: "", pathId: "", cliType: "claude-code", mode: "agent", cliModel: undefined, onModeChange: vi.fn(), onPathChange }} />);
+    const editor = await screen.findByRole("textbox", { name: "Message" });
+    fireEvent.click(screen.getByRole("button", { name: "Use Spare box" }));
+    expect(onPathChange).toHaveBeenCalledWith("spare", "path");
+    await waitFor(() => expect(document.activeElement).toBe(editor));
   });
 
   // Sending makes the editor non-editable, so the browser drops its focus.
@@ -983,12 +987,10 @@ describe("ThreadComposer", () => {
     );
 
     // One layout everywhere: full-text context controls in the top bar (no
-    // compact variants, no combined icon-only base-ref selector) and labeled
-    // footer selectors.
+    // compact variants) and labeled footer selectors.
     expect(
       screen.getByTestId("working-directory-selector").getAttribute("data-compact")
     ).toBe("false");
-    expect(screen.queryByTestId("base-ref-selector")).toBeNull();
     expect(screen.getByTestId("workspace-selectors")).toBeDefined();
     expect(
       screen.getByTestId("wide-thread-agent-selector").getAttribute("data-compact")
@@ -1189,8 +1191,11 @@ describe("ThreadComposer", () => {
     });
 
     test("middle-truncates a long branch so its end stays visible", () => {
-      render(<ThreadComposer {...props} readOnlyWorkspace={{ kind: "worktree", branch: "feat/os-2289-evidence-tab-with-agent-attached" }} />);
-      expect(screen.getByText("-agent-attached")).toBeDefined();
+      const branch = "feat/os-2289-evidence-tab-with-agent-attached";
+      render(<ThreadComposer {...props} readOnlyWorkspace={{ kind: "worktree", branch }} />);
+      // One run of text; MiddleTruncate's own test cuts it.
+      const chip = screen.getByRole("button", { name: `Copy branch name ${branch}` });
+      expect(within(chip).getByText(branch).parentElement?.className).toContain("overflow-hidden");
     });
 
     test("uses the canonical branch instead of stale worktree path metadata", () => {

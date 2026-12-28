@@ -52,7 +52,7 @@ export function MobileMenuPanel({
         </div>
       </div>
       <div className="p-2">
-        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
+        <NavUser organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} onSettingsClose={onClose} />
       </div>
       {project ? (
         <MobileDrawerPanel open={notificationsDrawerOpen} onClose={() => setNotificationsDrawerOpen(false)}>

@@ -16,6 +16,7 @@ import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import {
   getAvailableCli,
+  offersCli,
   getCliEffortOptions,
   getCliLoginCommand,
   CLI_SIGNED_OUT_LABEL,
@@ -216,8 +217,7 @@ export function CliTypeSelector({
   const isAllowedCliType = (slug: CliTypeSlug) =>
     !allowedCliTypes || allowedCliTypes.includes(slug);
   // An older CLI leaves a runtime it doesn't know pending forever; an empty list means unknown.
-  const isAdvertised = (slug: CliTypeSlug) =>
-    !availableClis?.length || availableClis.some((cli) => cli.type === slug);
+  const isAdvertised = (slug: CliTypeSlug) => offersCli(availableClis, slug);
 
   // Started threads cannot switch CLI, so the selector skips the CLI-type
   // list and opens the active runtime's model/effort menu directly.
@@ -740,19 +740,23 @@ export function CliTypeSelector({
             cliModel !== undefined &&
             splitCliModelKey(combo.cliType, cliModel).model === comboModel &&
             (cliEffort ?? "default") === comboEffort;
-          // Unavailable favorites (model dropped from the registry) render
-          // disabled but keep the star, so the list never grows stale rows
-          // the user can't get rid of. Not Radix `disabled` — that would
-          // swallow pointer events on the unpin star too.
-          const unavailable = !combo.isAvailable;
+          // Unavailable favorites (model dropped from the registry, or a
+          // runtime this machine doesn't offer) render disabled but keep the
+          // star, so the list never grows stale rows the user can't get rid
+          // of. Not Radix `disabled` — that would swallow pointer events on
+          // the unpin star too.
+          const offered = isLockedToCurrent || isAdvertised(combo.cliType);
+          const unavailable = !combo.isAvailable || !offered;
           return (
             <SheetMenuItem
               key={`${combo.cliType}::${combo.cliModel}::${comboEffort}`}
               aria-disabled={unavailable}
               title={
-                unavailable
-                  ? `${modelLabel} is no longer available for ${CLI_TYPE_MAP[combo.cliType]}. Unpin it with the star.`
-                  : undefined
+                !offered
+                  ? `${CLI_TYPE_MAP[combo.cliType]} isn't available on the selected machine.`
+                  : unavailable
+                    ? `${modelLabel} is no longer available for ${CLI_TYPE_MAP[combo.cliType]}. Unpin it with the star.`
+                    : undefined
               }
               className={cn(unavailable && "text-muted-foreground opacity-60")}
               onSelect={preventCloseOnSelect}

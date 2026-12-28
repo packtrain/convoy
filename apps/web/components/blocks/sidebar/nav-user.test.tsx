@@ -28,7 +28,8 @@ vi.mock("@/lib/auth/hooks", () => ({
   useAppUser: () => ({ isLoaded: true, user: { fullName: "Robin Hale", email: "robin@example.com", imageUrl: "" } }),
 }));
 vi.mock("@/components/blocks/user/settings", () => ({
-  UserSettingsDialog: ({ open, section }: { open: boolean; section: string }) => (open ? <div>User settings: {section}</div> : null),
+  UserSettingsDialog: ({ open, onOpenChange, section }: { open: boolean; onOpenChange: (open: boolean) => void; section: string }) =>
+    open ? <div>User settings: {section}<button onClick={() => onOpenChange(false)}>Close settings</button></div> : null,
 }));
 vi.mock("@/components/blocks/organization/organization-dialog", () => ({
   OrganizationDialog: ({ dialog }: { dialog: { isOpen: boolean } }) => (dialog.isOpen ? <div>New organization dialog</div> : null),
@@ -185,6 +186,12 @@ describe("NavUser on a phone", () => {
   });
 
   const drawer = () => screen.findByRole("dialog", { name: "Profile menu" });
+  /** jsdom runs no animations, so end the drawer's closing one by hand. */
+  const endClosing = (sheet: HTMLElement) => {
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    fireEvent(sheet, Object.assign(new Event("animationend"), { animationName: getComputedStyle(sheet).animationName }));
+    vi.unstubAllGlobals();
+  };
 
   test("opens as a drawer, with another organization's projects as its next page", async () => {
     renderNavUser();
@@ -212,13 +219,24 @@ describe("NavUser on a phone", () => {
     expect(menu.getByRole("link", { name: "Documentation" }).getAttribute("target")).toBe("_blank");
     const sheet = await drawer();
     fireEvent.click(menu.getByRole("button", { name: "Keyboard shortcuts" }));
-    // jsdom runs no animations, so end the drawer's closing one by hand.
-    vi.stubGlobal("CSS", { escape: (value: string) => value });
-    fireEvent(sheet, Object.assign(new Event("animationend"), { animationName: getComputedStyle(sheet).animationName }));
-    vi.unstubAllGlobals();
+    endClosing(sheet);
     const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
     expect(screen.queryByRole("dialog", { name: "Profile menu" })).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     await vi.waitFor(() => expect(document.activeElement).toBe(trigger()));
+  });
+
+  // The test above picks a dialog that leaves the app menu open; settings close it (OS-3338).
+  test("a picked settings section opens at once, and closing it closes the app menu", async () => {
+    const closeMenu = vi.fn();
+    renderNavUser({ onSettingsClose: closeMenu });
+    fireEvent.click(trigger());
+    const sheet = await drawer();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Profile settings" }));
+    fireEvent.click(within(sheet).getByRole("button", { name: "Environments" }));
+    endClosing(sheet);
+    expect(await screen.findByText("User settings: environments")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Close settings" }));
+    expect(closeMenu).toHaveBeenCalledOnce();
   });
 });

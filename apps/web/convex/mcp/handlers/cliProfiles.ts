@@ -26,6 +26,7 @@ export const handleListCliProfiles: ToolHandler = async ({ ctx, apiKey, getProje
     name: profile.name,
     hostname: profile.hostname,
     isOnline: profile.isOnline,
+    load: profile.environment?.loadLevel,
     lastConnectedAt: profile.lastConnectedAt,
     appVersion: profile.appVersion,
     availableClis: toRuntimeSummaries(hydrateAvailableClis(profile.availableClis, catalogs, profile._id), {

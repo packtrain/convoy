@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { href, type RouteTarget } from "@/lib/navigation";
 import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 import { getProjectSettingsNavItems } from "./project-settings-navigation";
-import { isSectionPermitted, type SectionId } from "./project-settings-config";
+import { isSectionPermitted, resolveAvailableSectionId, type SectionId } from "./project-settings-config";
 
 vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
 
@@ -61,6 +61,16 @@ describe("getProjectSettingsNavItems", () => {
     const templates = items.find((item) => item.id === "templates");
 
     expect(templates?.disabled).toBe(true);
+  });
+
+  test("shows Environments only with the Team environments setting (OS-3382)", () => {
+    expect(ids(build(DEV_SETTINGS_ALL_DISABLED))).not.toContain("environments");
+    expect(resolveAvailableSectionId("environments", DEV_SETTINGS_ALL_DISABLED)).toBe("general");
+
+    const enabled = { ...DEV_SETTINGS_ALL_DISABLED, teamEnvironments: true };
+    expect(resolveAvailableSectionId("environments", enabled)).toBe("environments");
+    const environments = build(enabled).find((item) => item.id === "environments");
+    expect(environments && !environments.disabled && toHref(environments.href)).toBe("/o/acme/OS/settings/environments");
   });
 
   test("keeps Workflows available when extra project settings are off", () => {

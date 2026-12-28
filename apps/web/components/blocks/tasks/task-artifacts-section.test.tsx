@@ -382,6 +382,52 @@ describe("TaskArtifactsSection", () => {
     expect(artifactPills[2]).toContain("Newest");
   });
 
+  // Closest: the creation-order test above. Its three artifacts stay under the cap, and it covers order only.
+  test("shows the first 10 resources until Show more is clicked", () => {
+    const renderSection = (attachmentCount: number) => (
+      <TaskArtifactsSection
+        attachments={Array.from({ length: attachmentCount }, (_, index) => ({
+          ...baseAttachment,
+          _id: `attachment_${index}`,
+          fileName: `file-${index}.pdf`,
+        }))}
+        uploading={[{ id: "upload_1", fileName: "new.pdf", progress: 0, status: "uploading" }]}
+        onDeleteAttachment={vi.fn()}
+        onAttachFilesClick={vi.fn()}
+        artifacts={[
+          { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 },
+          { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000 },
+        ]}
+        selectedArtifactId={null}
+        onSelectArtifact={vi.fn()}
+        onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
+        onCreateArtifact={vi.fn()}
+      />
+    );
+    const names = () => screen.queryAllByText(/^(file-\d+\.pdf|Plan|Review)$/).map((node) => node.textContent);
+
+    const { rerender } = render(renderSection(8));
+    expect(names()).toHaveLength(10);
+    expect(screen.queryByRole("button", { name: /^Show/ })).toBeNull();
+
+    // The cap counts attachments and artifacts together.
+    rerender(renderSection(9));
+    expect(names()).toHaveLength(10);
+    expect(names()).not.toContain("Review");
+    expect(screen.getByRole("button", { name: "Show 1 more" })).toBeDefined();
+
+    rerender(renderSection(12));
+    expect(names()).toEqual(Array.from({ length: 10 }, (_, index) => `file-${index}.pdf`));
+    // A running upload never hides behind the cap.
+    expect(screen.getByText("new.pdf")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "Show 4 more" }));
+    expect(names()).toHaveLength(14);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show less" }));
+    expect(names()).toHaveLength(10);
+  });
+
   test("clicking non-previewable attachment opens preview-unavailable dialog before download", () => {
     render(
       <TaskArtifactsSection

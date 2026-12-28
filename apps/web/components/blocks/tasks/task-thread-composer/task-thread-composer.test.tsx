@@ -196,6 +196,14 @@ describe("TaskThreadComposer", () => {
     expect([screen.getByTestId("thread-composer-textarea-disabled").textContent, screen.getByTestId("thread-composer-submit-disabled").textContent]).toEqual(["false", "false"]);
   });
 
+  // New case: the two tests above have no profile; here only the folder is missing.
+  test("stays usable while a machine waits for a repository, so Send can ask for it (OS-3393)", () => {
+    const composer = useNewThreadComposerMock();
+    useNewThreadComposerMock.mockReturnValue({ ...composer, resolvedDraftState: { ...composer.resolvedDraftState, pathId: "" } });
+    renderFooter();
+    expect([screen.getByTestId("thread-composer-textarea-disabled").textContent, screen.getByTestId("thread-composer-submit-disabled").textContent]).toEqual(["false", "false"]);
+  });
+
   test("binds composer attachments to the task draft (OS-2141)", () => {
     const attachments = { pending: true, uploaded: [{ filePartId: "part-1", storageId: "storage-1", fileName: "a.png", fileSize: 3, contentType: "image/png" }] };
     useThreadDraftMock.mockReturnValue({

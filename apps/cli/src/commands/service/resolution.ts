@@ -8,6 +8,7 @@ import type { ConfigFile } from "../../lib/config/types.js";
 import { isDesktopProfileKey } from "../environment/paths.js";
 import type { ServiceProfile } from "./validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
+import type { LoadWorker, SharedProject } from "./load/index.js";
 import type { Profile } from "../../lib/config/types.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, projectIdentity, profileKeySchema, type ProjectEnvironment } from "../project/validators.js";
 
@@ -48,6 +49,24 @@ export const hasDesktopProject = (config: ConfigFile) => Object.keys(config.prof
 
 /** Threads at once across all projects; undefined without Convoy Desktop, where each worker has its own limit. */
 export const threadsAtOnce = (config: ConfigFile) => hasDesktopProject(config) ? config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS : undefined;
+
+/**
+ * The snapshot, and every registered workspace's account for its load: a private shell uses the machine while its worker
+ * waits. Both or neither, so a refused edit can't move an account to another project.
+ */
+export function isolatedSnapshot(config: ConfigFile, environment: ProjectEnvironment, credentials?: CredentialData, withheld?: Parameters<typeof serviceSnapshot>[3]): { profiles: ServiceProfile[]; accounts: LoadWorker[] } {
+  const profiles = serviceSnapshot(config, environment, credentials, withheld);
+  const uids = new Map(environment.registrations.map(({ identity, uid }) => [identity, uid]));
+  return { profiles, accounts: Object.values(config.profiles).flatMap(({ url, project_id: projectId, project_isolation: isolation }) => {
+    const uid = isolation && uids.get(isolation.identity);
+    return uid === undefined ? [] : [{ url, projectId, uid }];
+  }) };
+}
+
+/** Every shared registration, for the machine's load: one whose worker waits still has its folder and leftovers there. */
+export function sharedRegistrations(config: ConfigFile): SharedProject[] {
+  return Object.values(config.profiles).flatMap(({ url, project_id: projectId, project_mode: mode, paths: [folder] }) => mode ? [{ url, projectId, folder }] : []);
+}
 
 /** Shared mode: registrations the service runs as this account. Spec: docs/specs/cli-shared-environments.md#execution */
 /** `keys`: backend URL → environment key; null keeps that backend's registrations stopped. */

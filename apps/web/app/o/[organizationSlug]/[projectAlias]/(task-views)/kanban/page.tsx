@@ -5,6 +5,7 @@ import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { BoardGroupBy } from "@/lib/navigation";
+import { useArchiveCompletedTasks } from "../use-archive-completed-tasks";
 import { useProjectTaskViews } from "../project-task-views-context";
 import { useProjectTaskDetailSurface } from "../use-project-task-detail-surface";
 import { BoardSkeleton } from "@/components/blocks/board/board-skeleton";
@@ -12,6 +13,7 @@ import { KanbanBoard, type KanbanCardContextMenuActions } from "./kanban-board";
 import { TaskListMoveProvider } from "@/components/blocks/tasks/task-table/task-list-move-context";
 import { getHiddenTaskTableColumns } from "@/lib/tasks/task-table-columns";
 import { calculateRankBetween } from "@/lib/tasks/rank";
+import { filterTaskByFilters } from "@/lib/tasks/filters";
 import { getChildren } from "@/lib/tasks/tree";
 import type { ReorderPosition, Status, Task, TaskUpdate } from "@/lib/tasks/types";
 import { useAssignableTaskAssignees } from "@/lib/tasks/hooks/use-assignable-task-assignees";
@@ -90,6 +92,7 @@ export default function KanbanPage() {
     openTaskSidebar,
     deleteTaskWithUndo,
     archiveTaskWithUndo,
+    bulkArchiveWithUndo,
   } = useProjectTaskDetailSurface({
     organizationSlug,
     projectAlias,
@@ -222,6 +225,17 @@ export default function KanbanPage() {
     ((usesAxis("assignee") || usesAxis("owner")) && assigneeDirectory.isLoading) ||
     (usesAxis("label") && projectLabels.isLoading) ||
     sectionBoard.isLoading;
+  const filteredBoardTasks = useMemo(
+    () => boardTasks.filter((task) =>
+      filterTaskByFilters(task, statusFilter, assigneeFilter, currentUserId)
+    ),
+    [boardTasks, statusFilter, assigneeFilter, currentUserId]
+  );
+  const archiveCompleted = useArchiveCompletedTasks(
+    filteredBoardTasks,
+    canUpdateTask && !isBoardLoading && !activeTaskResult.isLoading,
+    bulkArchiveWithUndo
+  );
 
   return (
     <TaskListMoveProvider
@@ -275,6 +289,7 @@ export default function KanbanPage() {
           />
         )}
         {detailsSurface}
+        {archiveCompleted.dialog}
       </div>
     </TaskListMoveProvider>
   );

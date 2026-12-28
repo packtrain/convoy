@@ -1,47 +1,65 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { EnvironmentsSection } from "./index";
 
 const useQueryMock = vi.hoisted(() => vi.fn());
 const mutationMock = vi.hoisted(() => vi.fn(async () => null));
-vi.mock("convex/react", () => ({ useQuery: useQueryMock, useMutation: () => mutationMock }));
+const readLoad = vi.hoisted(() => vi.fn<(query: string, args: unknown) => Promise<unknown>>(async () => ({ level: "busy", running: 3, queued: 1, projects: [] })));
+const convex = vi.hoisted(() => ({ query: readLoad }));
+vi.mock("convex/react", () => ({ useConvex: () => convex, useQuery: useQueryMock, useMutation: () => mutationMock }));
 vi.mock("@/convex/_generated/api", () => ({
-  api: { cli: { environments: { listMine: "listMine", rename: "rename", remove: "remove", setWorktreeCleanup: "setWorktreeCleanup" }, setupRequests: { listProjects: "listProjects" } } },
+  api: { cli: { environmentLoad: { get: "getLoad" }, environments: { listMine: "listMine", rename: "rename", remove: "remove", setWorktreeCleanup: "setWorktreeCleanup" }, setupRequests: { listProjects: "listProjects" } } },
 }));
+
+const onOpenProfiles = vi.fn();
 
 afterEach(() => {
   cleanup();
 });
 
-test("presence comes from the stored isOnline, not a client clock (OS-2549)", () => {
+test("presence comes from the stored isOnline, not a client clock (OS-2549); an online row has its load, read once and again on open (OS-2672)", async () => {
   const now = Date.now();
   useQueryMock.mockReturnValue([
-    { _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, lastSeenAt: now - 10 * 60_000, projectCount: 2, failedCount: 0, createdAt: now },
+    { _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, loadLevel: "busy", lastSeenAt: now - 10 * 60_000, projectCount: 2, failedCount: 0, createdAt: now },
     { _id: "e2", name: "Old", hostname: "old", mode: "shared", isOnline: false, lastSeenAt: now - 10 * 60_000, projectCount: 0, failedCount: 0, createdAt: now },
     { _id: "e3", name: "New", hostname: "new", mode: "shared", isOnline: false, projectCount: 0, failedCount: 0, createdAt: now },
   ]);
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(screen.getByText(/box · Online · 2 projects set up/)).toBeTruthy();
   expect(screen.getByText(/old · Last seen 10 minutes ago/)).toBeTruthy();
   expect(screen.getByText(/new · Never connected/)).toBeTruthy();
+  expect(screen.getByText("online, busy")).toBeTruthy();
+  expect(await screen.findByText("Busy · 3 running")).toBeTruthy();
+  expect(readLoad.mock.calls).toEqual([["getLoad", { environmentId: "e1", projectId: undefined }]]);
+  fireEvent.click(screen.getByRole("button", { name: "Load of Box: Busy, 3 running" }));
+  await waitFor(() => expect(readLoad).toHaveBeenCalledTimes(2));
+  expect(screen.getByText("3 running, 1 queued")).toBeTruthy();
 });
 
-test("the row skips a hostname equal to the name, counts failed setups, and explains the mode on its badge (OS-2298)", () => {
-  useQueryMock.mockReturnValue([
-    { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 },
-  ]);
-  render(<EnvironmentsSection />);
+test("the row skips a hostname equal to the name, counts failed setups, and has no mode badge (OS-2298, OS-3341)", async () => {
+  const machine = { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 };
+  useQueryMock.mockReturnValue([machine]);
+  const view = render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(screen.getByText("Online · 1 project set up ·").textContent).toBe("Online · 1 project set up · 2 failed");
+  // No level and no numbers: not the same as calm (UXR slices 6–9.5 round 1).
+  expect(await screen.findByText("Not measured · 3 running")).toBeTruthy();
+  // The first sample changes the level, not the count read earlier (CR UX fixes round 1 #2).
+  useQueryMock.mockReturnValue([{ ...machine, loadLevel: "calm" }]);
+  view.rerender(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
+  expect(screen.getByText("3 running")).toBeTruthy();
   expect(screen.getByText("2 failed").className).toContain("text-destructive");
-  expect(screen.getByText("shared").getAttribute("title")).toBe("Projects run as this machine's account, with its logins and files.");
+  expect(screen.queryByText("shared")).toBeNull();
+  // A project's own connection is renamed and deleted there, not here.
+  fireEvent.click(screen.getByRole("button", { name: "CLI profiles" }));
+  expect(onOpenProfiles).toHaveBeenCalledTimes(1);
 });
 
 test("Cancel drops the rename draft, so reopening shows the saved name (OS-2297)", () => {
   useQueryMock.mockReturnValue([{ _id: "e1", name: "Box", hostname: "box", mode: "shared", projectCount: 0, createdAt: 0 }]);
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   const openRename = () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Box" }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "Rename" }));
@@ -60,7 +78,7 @@ test("Worktree cleanup starts from the saved setting, off on a personal machine,
   }]);
   // The Switch measures itself.
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(screen.getByText(/1 worktree wasn't cleaned up/)).toBeTruthy();
   const open = () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Environment options for Box" }), { button: 0, ctrlKey: false });
@@ -98,7 +116,7 @@ test("Worktree cleanup starts from the saved setting, off on a personal machine,
 
 test("the empty state offers Add environment, which opens the enroll commands", () => {
   useQueryMock.mockReturnValue([]);
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(screen.queryByText(/environment enroll/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
   expect(screen.getByRole("dialog", { name: "Add environment" })).toBeTruthy();
@@ -113,7 +131,7 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
       { projectId: "p3", name: "Gamma", alias: "G", organizationName: "Acme", state: "pending", folder: "~/convoy/g" },
       { projectId: "p4", name: "Delta", alias: "D", organizationName: "Acme", state: "none" },
     ]);
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(useQueryMock).not.toHaveBeenCalledWith("listProjects", expect.anything());
 
   fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
@@ -121,8 +139,9 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
   expect(screen.getByText("boom")).toBeTruthy();
   // The spec's wording, as in the dropdown (UX round 1).
   expect(screen.getByText("Waiting for Box")).toBeTruthy();
-  // No static mode text, constant availability, or list of projects not set up.
-  expect(screen.queryByText(/machine's account/)).toBeNull();
+  // An ordinary machine says nothing about its mode: people expect agents there to reach their files.
+  expect(screen.queryByText(/^Agents/)).toBeNull();
+  // No constant availability, or list of projects not set up.
   expect(screen.queryByText(/All my projects/)).toBeNull();
   expect(screen.queryByText(/Delta/)).toBeNull();
   const items = [...document.querySelectorAll("li")].map((item) => item.firstChild?.textContent);
@@ -131,10 +150,14 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
 
 test("the expanded row says so when no project is set up yet (OS-2298)", () => {
   useQueryMock.mockImplementation((query: string) => query === "listMine"
-    ? [{ _id: "e1", name: "Box", hostname: "box", mode: "shared", isOnline: true, projectCount: 0, failedCount: 0, createdAt: 0 }]
+    ? [{ _id: "environment-mmk4e", name: "Box", hostname: "box", mode: "isolated", isOnline: true, projectCount: 0, failedCount: 0, createdAt: Date.UTC(2026, 10, 20, 12) }]
     : [{ projectId: "p4", name: "Delta", alias: "D", organizationName: "Acme", state: "none" }]);
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
+  expect(screen.getByText("mmk4e")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
+  expect(screen.getByText("environment-mmk4e")).toBeTruthy();
+  expect(screen.getByText("Agents can't open files from your other projects.")).toBeTruthy();
+  expect(screen.getByText(/Registered .*2026/)).toBeTruthy();
   expect(screen.getByText("No projects set up yet. Pick Box in a project's working-directory menu to set one up.")).toBeTruthy();
 });
 
@@ -143,7 +166,7 @@ test("Delete offers the machine's unenroll command, with --env filled in for a m
     { _id: "e1", name: "Box", hostname: "box", mode: "shared", projectCount: 0, createdAt: 0 },
     { _id: "e2", name: "Dev", hostname: "mbp.local/dev-box", mode: "isolated", projectCount: 0, createdAt: 0 },
   ]);
-  render(<EnvironmentsSection />);
+  render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   const unenrollCommands = (name: string) => {
     fireEvent.pointerDown(screen.getByRole("button", { name: `Environment options for ${name}` }), { button: 0, ctrlKey: false });
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
@@ -151,8 +174,8 @@ test("Delete offers the machine's unenroll command, with --env filled in for a m
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     return commands;
   };
-  expect(unenrollCommands("Box")).toEqual([expect.stringMatching(/^npx @useconvoy\/cli environment unenroll --url \S+$/)]);
-  expect(unenrollCommands("Dev")).toEqual([expect.stringMatching(/environment unenroll --url \S+ --env dev-box$/)]);
+  expect(unenrollCommands("Box")).toEqual([expect.stringMatching(/^npx @useconvoy\/cli environment unenroll --url \S+ --id e1$/)]);
+  expect(unenrollCommands("Dev")).toEqual([expect.stringMatching(/environment unenroll --url \S+ --env dev-box --id e2$/)]);
 
   // The typed confirmation takes focus, and Enter confirms once it matches (UXR round 1).
   mutationMock.mockClear();

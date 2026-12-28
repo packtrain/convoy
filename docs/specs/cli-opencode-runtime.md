@@ -22,6 +22,7 @@ Implementation status: fully implemented (backend normalization, interactive exe
 - Attribution (CLI 0.202.0, OS-2703): the `OPENCODE_CONFIG_CONTENT` of the runs' server always lists the Convoy plugin (`plugin.ts`), appended to the user's own inline config and plugins. After the session is created or resumed, the runner writes the run's CLI thread context to the session's metadata (`convoyThreadContext`, `""` for a run without one). The plugin's `shell.env` hook sets `CONVOY_THREAD_CONTEXT` per session, and its `tool.execute.before` hook adds the context to `convoy_*` MCP tool calls. A subagent session reads its parent's. See [agent-attribution.md](agent-attribution.md#the-convoy-cli-supplies-the-mcp-server-on-every-run).
 - Continuation: the OpenCode session id is the provider `continuationId`; follow-up runs prompt the same session. Every chunk carries it (`properties.sessionID`).
 - The run ends when the session status goes `idle` (success) or on `session.error` / prompt failure (failure, continuation id preserved).
+- When the shared server dies mid-run, the run, or a slash command, fails within about 35 seconds and names the exit code or signal (CLI 0.266.0, OS-2679). A server that dies during its start or the managed-key check is named the same way. An error OpenCode itself reported for the turn stays the run's error. The SDK keeps reconnecting to the dead server, so before this the run hung until the 10-minute idle limit.
 
 ### Chunk contract (executor → backend)
 

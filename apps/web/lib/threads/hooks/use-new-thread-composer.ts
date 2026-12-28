@@ -1,10 +1,11 @@
 "use client";
 
 import type { CliProfilePathEntry } from "@/convex/lib/contracts/validators";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildProjectAgentDraftPatch,
   defaultWorkingDirectory,
+  isBareFolder,
   resolveNewThreadDraftState,
   type ThreadProjectAgentOption,
 } from "@/lib/threads/draft-flow";
@@ -19,7 +20,8 @@ interface NewThreadComposerProfile {
   _id: string;
   isOnline: boolean;
   availableClis?: AvailableCliInfo[];
-  paths: Array<{ id: string; kind?: CliProfilePathEntry["kind"]; parentPathId?: string }>;
+  environment?: { scope?: "user" | "team" };
+  paths: Array<{ id: string; kind?: CliProfilePathEntry["kind"]; parentPathId?: string; gitRemoteUrl?: string }>;
 }
 
 interface UseNewThreadComposerParams {
@@ -50,7 +52,7 @@ export function useNewThreadComposer({
   backfillEnabled = true,
   projectAgents = EMPTY_PROJECT_AGENTS,
 }: UseNewThreadComposerParams) {
-  const { profileId: fallbackProfileId, pathId: fallbackPathId } = defaultWorkingDirectory(profiles);
+  const { profileId: fallbackProfileId, pathId: fallbackPathId } = defaultWorkingDirectory(profiles, draft?.pathId ? undefined : draft?.profileId);
 
   const resolvedDraftState = useMemo(
     () =>
@@ -74,10 +76,11 @@ export function useNewThreadComposer({
       return;
     }
 
-    const hasInvalidPersistedAgentContext =
-      draft?.profileId !== undefined &&
-      draft?.pathId !== undefined &&
-      (draft.profileId !== resolvedDraftState.profileId || draft.pathId !== resolvedDraftState.pathId);
+    const { profileId, pathId } = resolvedDraftState;
+    const paths = profiles.find((profile) => profile._id === profileId)?.paths ?? [];
+    const isPicked = pathId === draft?.pathId || pathId === preselection?.pathId;
+    // A default is saved only once settled, so a new machine's folder gives way to its repositories.
+    const savedPathId = pathId && (isPicked || !isBareFolder(paths, pathId)) ? pathId : undefined;
 
     // Runtime, model and effort are not backfilled: an untouched composer follows the
     // last-used selection. A model or effort pick pins the runtime it was made in.
@@ -85,9 +88,8 @@ export function useNewThreadComposer({
     const shouldBackfillDraft =
       !draft ||
       pinsCliType ||
-      !draft.profileId ||
-      !draft.pathId ||
-      hasInvalidPersistedAgentContext ||
+      draft.profileId !== profileId ||
+      (draft.pathId || undefined) !== savedPathId ||
       !draft.attachments;
 
     if (!shouldBackfillDraft) {
@@ -97,17 +99,16 @@ export function useNewThreadComposer({
     setDraft({
       text: draft?.text ?? "",
       ...(pinsCliType ? { cliType: resolvedDraftState.cliType } : {}),
-      profileId: resolvedDraftState.profileId,
-      pathId: resolvedDraftState.pathId,
+      profileId,
+      pathId: savedPathId,
       attachments: draft?.attachments ?? { pending: false },
     });
   }, [
     backfillEnabled,
     draft,
-    profiles.length,
-    resolvedDraftState.cliType,
-    resolvedDraftState.pathId,
-    resolvedDraftState.profileId,
+    preselection?.pathId,
+    profiles,
+    resolvedDraftState,
     setDraft,
   ]);
 
@@ -133,37 +134,50 @@ export function useNewThreadComposer({
     [setDraft]
   );
 
+  // Picks made while the draft's runtime isn't offered here belong to the runtime shown. One click can patch several
+  // fields before the next render, so only its first patch replaces the draft's selection.
+  const replacedDraft = useRef<ThreadComposerDraft | undefined>(undefined);
+  const setSelection = useCallback(
+    (patch: ThreadDraftPatch) => {
+      const { cliType, mode, cliModel, cliEffort } = resolvedDraftState;
+      const replaces = draft?.cliType !== undefined && draft.cliType !== cliType && replacedDraft.current !== draft;
+      replacedDraft.current = draft;
+      setDraft(replaces ? { cliType, mode, cliModel, cliEffort, ...patch } : patch);
+    },
+    [draft, resolvedDraftState, setDraft]
+  );
+
   const handleCliTypeChange = useCallback(
     (cliType: CliTypeSlug) => {
-      setDraft({
+      setSelection({
         cliType,
         mode: getDefaultMode(cliType),
         cliModel: getDefaultCliModel(cliType),
         cliEffort: getDefaultCliEffort(cliType),
       });
     },
-    [setDraft]
+    [setSelection]
   );
 
   const handleModeChange = useCallback(
     (mode: string) => {
-      setDraft({ mode });
+      setSelection({ mode });
     },
-    [setDraft]
+    [setSelection]
   );
 
   const handleCliModelChange = useCallback(
     (cliModel: CliModel) => {
-      setDraft({ cliModel });
+      setSelection({ cliModel });
     },
-    [setDraft]
+    [setSelection]
   );
 
   const handleCliEffortChange = useCallback(
     (cliEffort: string) => {
-      setDraft({ cliEffort });
+      setSelection({ cliEffort });
     },
-    [setDraft]
+    [setSelection]
   );
 
   // Bumped when an agent selection seeds the automation prompt into the

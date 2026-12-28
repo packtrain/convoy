@@ -84,10 +84,12 @@ interface NavUserProps {
   /** Undefined while loading, null without projects. */
   project: NavProject | null | undefined;
   projects: NavProject[] | undefined;
+  /** A phone closes its app menu with the settings opened from it. */
+  onSettingsClose?: () => void;
 }
 
 /** The profile menu: projects, organizations, profile settings and help (docs/specs/app-sidebar.md#profile-menu). */
-export function NavUser({ organizationId, organizationSlug, project, projects }: NavUserProps) {
+export function NavUser({ organizationId, organizationSlug, project, projects, onSettingsClose }: NavUserProps) {
   const { isMobile } = useSidebar();
   const navigation = useNavigation();
   const signOut = useAppSignOut();
@@ -269,7 +271,15 @@ export function NavUser({ organizationId, organizationSlug, project, projects }:
         </SidebarMenuItem>
       </SidebarMenu>
 
-      <UserSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} section={settingsSection} onSectionChange={setSettingsSection} />
+      <UserSettingsDialog
+        open={settingsOpen}
+        onOpenChange={(open) => {
+          setSettingsOpen(open);
+          if (!open) onSettingsClose?.();
+        }}
+        section={settingsSection}
+        onSectionChange={setSettingsSection}
+      />
       <OrganizationDialog dialog={organizationDialog} />
       <ProjectDialog
         organizationId={organizationId}

@@ -557,6 +557,7 @@ export function TaskDetailSidebar({
   const artifactsAndChecks = (
     <>
       <TaskArtifactsSection
+        key={task._id}
         projectId={projectId}
         taskId={task._id}
         taskRefId={task.refId}

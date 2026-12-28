@@ -2,7 +2,10 @@ import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
 import { getOptionalAuthenticatedAccess, type AccessOptions } from "../../../lib/access/auth";
-import { authorizeProjectAccess, type AuthorizedProjectAccess } from "../../../lib/access/permissions";
+import { authorizeProjectAccess, type AgentRun, type AuthorizedProjectAccess } from "../../../lib/access/permissions";
+import type { GitAccess } from "../../../lib/contracts/attribution";
+import { WORKTREE_SETUP_CONTEXT_MIN_CLI_VERSION } from "../../../../lib/worktrees/cli-version";
+import { errors } from "../errors";
 import { findLinkedAccount } from "./integrationLinkedAccountsRepo";
 import { getRepositoryById, normalizeRepositoryId } from "./integrationRepositoriesRepo";
 import { findRepositoryLinkForProjectAndRepository, listActiveRepositoryLinksForProject } from "./integrationRepositoryLinksRepo";
@@ -78,4 +81,20 @@ export async function getReadableRepositoryAccess(
   const id = access ? normalizeRepositoryId(ctx, repositoryId) : null;
   const link = id ? await findRepositoryLinkForProjectAndRepository(ctx, projectId, id) : null;
   return access && link?.status === "active" ? { access, link } : null;
+}
+
+const READ_ONLY_GIT: Record<Exclude<GitAccess, "write">, string> = {
+  setup: errors.PUSH_WORKTREE_SETUP,
+  outdatedCli: errors.pushNeedsCliUpdate(WORKTREE_SETUP_CONTEXT_MIN_CLI_VERSION),
+};
+
+/**
+ * Why a Space's run may not write to GitHub, or null: a member's run whose context grants write, never a setup script
+ * or project run. Gates pushes and `create-pr` alike.
+ */
+export function pushRefusal(run: AgentRun, projectRun: boolean): string | null {
+  if (projectRun) return errors.PUSH_PROJECT_RUN;
+  // Signed before pushing existed, and still live after a deploy.
+  if (!run.git) return errors.PUSH_RUN_PREDATES;
+  return run.git === "write" ? null : READ_ONLY_GIT[run.git];
 }

@@ -67,6 +67,8 @@ export const run = internalMutation({
     linkId: v.optional(v.id("integrationRepositoryLinks")),
     // Who the event was accepted to run as: a queued or continued project run never becomes a member's (CR OS-2921 round 1 #2).
     runAs: v.optional(automationRunAsValidator),
+    // When a replayed event was queued: it never runs on a Space asked for later.
+    queuedAt: v.optional(v.number()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -96,6 +98,7 @@ export const run = internalMutation({
         triggerKind: args.triggerKind,
         subject: { kind, id, linkId },
         runAs: args.runAs ?? automation.runAs,
+        queuedAt: args.queuedAt,
       });
       return null;
     }
@@ -121,6 +124,10 @@ export const run = internalMutation({
     }
     if (ranAsNeither) {
       await record({ outcome: "skipped", reason: "unavailable", missing: "grant" });
+      return null;
+    }
+    if (args.queuedAt !== undefined && args.queuedAt < (project.serviceSpaceRequestedAt ?? 0)) {
+      await record(WORKSPACE_SKIP);
       return null;
     }
     // Rule 6, the round limit: at most 3 times in a row on its own work, and 20 Automations behind one thread.
@@ -187,7 +194,7 @@ export const dispatchQueued = internalMutation({
       }
       await deleteAutomationRun(ctx, row._id);
       removed.set(row.automationId, (removed.get(row.automationId) ?? 0) + 1);
-      if (row.queued) await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: row.automationId, ...row.queued });
+      if (row.queued) await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: row.automationId, ...row.queued, queuedAt: row._creationTime });
     }
     for (const [automationId, count] of removed) {
       const automation = await getAutomationById(ctx, automationId);

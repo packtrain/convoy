@@ -10,12 +10,13 @@ import { inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnv
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, LockHeldError, servicePaths } from "./paths.js";
 import { serviceRequest } from "./client.js";
-import { serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
+import { isolatedSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
 import { configureProject, folderWatch, saveFolderIdentities, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
-import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, runSetupRequest, subscribeEnrollment } from "./enrollments.js";
+import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, runSetupRequest, setupRoot, subscribeEnrollment } from "./enrollments.js";
 import { OnDemandProjects } from "./on-demand.js";
 import type { ServiceManagement } from "./validators.js";
+import { LoadSampler, type LoadWorker, type SharedProject } from "./load/index.js";
 import { ignoreWorkingDirectoryInCommandSearch } from "../../lib/paths.js";
 
 // Closing a readiness reader must not own the daemon lifetime.
@@ -48,13 +49,24 @@ async function main() {
     return registered;
   }, subscribeEnrollment(onDemand && { instanceId: monitor.instanceId, onUpdate: (apiKey, work) => onDemand.setWork(apiKey, work), onError: (apiKey, error) => onDemand.workFailed(apiKey, error) }));
   monitor.onBeat = () => setups.sync(monitor.accepted());
+  // What the load sampler measures, replaced at every reconcile that accepts its snapshot: isolated workspaces by account.
+  let accounts: LoadWorker[] | undefined;
+  let registered: SharedProject[] = [];
+  let folder = setupRoot();
   if (shared) {
     let concurrency: number | undefined;
-    const read = () => { const config = readRegistrationConfig(); concurrency = threadsAtOnce(config); return sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys()); };
+    const read = () => {
+      const config = readRegistrationConfig();
+      concurrency = threadsAtOnce(config);
+      const next = sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys());
+      registered = sharedRegistrations(config);
+      return next;
+    };
     snapshot = read();
     management = { mode: "shared", snapshot: read, concurrency: () => concurrency,
       folders: folderWatch(homedir(), seen),
       enrollments: () => monitor.status(), onDemand, instanceId: monitor.instanceId,
+      workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
@@ -63,14 +75,21 @@ async function main() {
     // Workers on environment-minted keys start after their enrollment's first accepted heartbeat and stop when it is
     // deleted or in use elsewhere, as shared ones do; a manual key's never wait.
     const withheld = () => { const released = monitor.released(); return (url: string, environmentKeyId: string, team: boolean) => !released(url, environmentKeyId, team); };
-    snapshot = serviceSnapshot(readConfig(), inspectProjectEnvironment(), new CredentialStore().read(), withheld());
+    const isolated = (environment: ReturnType<typeof inspectProjectEnvironment>, isWithheld: ReturnType<typeof withheld>) => {
+      const next = isolatedSnapshot(readConfig(), environment, new CredentialStore().read(), isWithheld);
+      accounts = next.accounts;
+      return next.profiles;
+    };
+    const environment = inspectProjectEnvironment();
+    folder = environment.workspace;
+    snapshot = isolated(environment, withheld());
     management = { mode: "isolated",
       snapshot: async () => {
         const isWithheld = withheld();
-        const environment = await inspectProjectEnvironmentAsync();
-        return serviceSnapshot(readConfig(), environment, new CredentialStore().read(), isWithheld);
+        return isolated(await inspectProjectEnvironmentAsync(), isWithheld);
       },
       enrollments: () => monitor.status(),
+      workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => Boolean(readConfig().profiles[entry.key]?.project_isolation?.environment_key_id) && monitor.revoked(entry.config.convexUrl),
       renew: (entry) => renewWorkerKey(entry, url => monitor.current(url)),
       credentials: async (request, accounted) => mutateCredentials(request, await inspectProjectEnvironmentAsync(), undefined, accounted),
@@ -78,6 +97,9 @@ async function main() {
     };
   }
   const service = await runService(paths, snapshot, undefined, undefined, undefined, management);
+  setups.failedWorkers = service.failed;
+  const sampler = new LoadSampler({ folder, shared: () => registered, workers: () => accounts ?? service.running().map(({ entry: { config }, pid }) => ({ url: config.convexUrl, projectId: config.projectId, pid })) });
+  monitor.sampleLoad = () => sampler.sample();
   monitor.start();
   process.stdout.write("ready\n");
   let identities: NodeJS.Timeout | undefined;

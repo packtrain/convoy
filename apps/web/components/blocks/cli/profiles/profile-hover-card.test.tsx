@@ -2,8 +2,8 @@
  * @vitest-environment jsdom
  */
 import { describe, expect, test, vi } from "vitest";
-import { act, render, screen } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import type { ComponentProps, ReactNode } from "react";
 import { ProfileHoverCard } from "./profile-hover-card";
 
 type RootProps = { open?: boolean; onOpenChange?: (open: boolean) => void; openDelay?: number; closeDelay?: number };
@@ -16,9 +16,9 @@ vi.mock("@/components/ui/hover-card", () => ({
     return <div>{children}</div>;
   },
   HoverCardTrigger: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  HoverCardContent: ({ children, side }: { children: ReactNode; side?: string }) => {
+  HoverCardContent: ({ children, side, onTouchMove, onWheel }: ComponentProps<"div"> & { side?: string }) => {
     contentProps.current = { side };
-    return <div>{children}</div>;
+    return <div data-testid="card" onTouchMove={onTouchMove} onWheel={onWheel}>{children}</div>;
   },
 }));
 
@@ -68,6 +68,34 @@ describe("ProfileHoverCard", () => {
       </ProfileHoverCard>
     );
     expect(rootProps.current?.open).toBe(false);
+  });
+
+  // Closest is the delay test above; hover and focus are Radix's, a tap is ours.
+  test("a tap opens it, and a mouse click doesn't (UXR OS-2648 slices 6–9.5 round 1)", () => {
+    render(<ProfileHoverCard profile={{ name: "Tapped", isOnline: true, runtimes: [], paths: [] }}><span>Tapped</span></ProfileHoverCard>);
+    const release = (pointerType: string) => {
+      const trigger = screen.getByLabelText("Details for Tapped");
+      const event = createEvent.pointerUp(trigger);
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      fireEvent(trigger, event);
+    };
+    release("mouse");
+    expect(rootProps.current?.open).toBe(false);
+    release("touch");
+    expect(rootProps.current?.open).toBe(true);
+  });
+
+  // Closest is the tap test above. An open sheet blocks scrolling outside itself from the document, and the card is outside it.
+  test("scrolling inside it never reaches a sheet's scroll lock (UXR OS-2648 slices 6–9.5 round 2)", () => {
+    render(<ProfileHoverCard profile={{ name: "Tall", isOnline: true, runtimes: [], paths: [] }}><span>Tall</span></ProfileHoverCard>);
+    const lock = vi.fn();
+    document.addEventListener("touchmove", lock);
+    document.addEventListener("wheel", lock);
+    fireEvent.touchMove(screen.getByTestId("card"));
+    fireEvent.wheel(screen.getByTestId("card"));
+    document.removeEventListener("touchmove", lock);
+    document.removeEventListener("wheel", lock);
+    expect(lock).not.toHaveBeenCalled();
   });
 
   test("lists a folder's repos under it (OS-2647)", () => {

@@ -79,6 +79,12 @@ nobody, you included. An agent running with your key cannot make a script run,
 but a changed script stops matching everyone's approval: new worktrees for
 that repo fail for each teammate until they approve the new revision.
 
+On a [team environment](/docs/cli/team-environments) that approval doesn't
+apply: the script runs in each member's workspace without asking them. Members
+there run agents on a machine an organization admin set up, each in a separate
+workspace. What that separates, and what it doesn't, is in
+[Team environments → Security](/docs/cli/team-environments#security).
+
 Practical consequences:
 
 - protect credentials that act as your user and review instructions before

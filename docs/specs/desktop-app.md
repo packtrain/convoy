@@ -333,7 +333,7 @@ cancellations and disconnect/reconnect cycles on both builds. Record counts,
 sampled peak and settled footprint by role and combined after each cycle.
 Check that children exit, settled footprint stops growing and combined idle
 usage is under the proposed 100 MB target. The `managed` run below measures
-this with connected projects. From CLI 0.278.0 an idle Desktop
+this with connected projects. From CLI 0.282.0 an idle Desktop
 project has no worker
 ([on-demand projects](cli-user-environments.md#on-demand-projects)), so wait 15
 minutes after the last run before measuring idle.

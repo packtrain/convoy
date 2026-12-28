@@ -6,7 +6,7 @@ import { getAuthenticatedUser, getOptionalAuthenticatedUser } from "../lib/acces
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission, hasProjectPermission } from "../../lib/authz/permissions";
 import type { ProjectRole } from "../../lib/authz/roles";
-import { environmentModeValidator, setupRequestStatusValidator, setupSourceValidator, isConfiguredPath } from "../lib/contracts/validators";
+import { environmentLoadLevelValidator, environmentModeValidator, setupRequestStatusValidator, setupSourceValidator, isConfiguredPath } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveOrganizationById } from "../organizations/lib/organizationsRepo";
 import { getProjectById, stampProjectServiceSpaceRequest } from "../projects/lib/projectsRepo";
@@ -27,9 +27,9 @@ import {
   findEnvironmentByApiKeyId,
   getEnvironmentById,
   isConnectedTeamEnvironment,
-  listActiveEnvironmentsByOrganization,
-  listActiveEnvironmentsByUser,
+  listUsableEnvironments,
   listActiveProfilesByEnvironment,
+  hasOthersRemovedProfileKey,
   type UserEnvironment,
 } from "./lib/environmentsRepo";
 import {
@@ -105,6 +105,7 @@ export const listOffered = query({
         // One confirmation, no folder or key: the machine picks them.
         managed: v.optional(v.literal(true)),
         isOnline: v.boolean(),
+        loadLevel: v.optional(environmentLoadLevelValidator),
         request: v.union(requestValidator, v.null()),
       })
     ),
@@ -114,9 +115,7 @@ export const listOffered = query({
     const access = user ? await authorizeProjectAccess(ctx, user._id, args.projectId, ProjectPermission.CLI_THREAD) : null;
     if (!user || !access) return { projectName: "", projectAlias: "", environments: [] };
     const { name: projectName, alias: projectAlias } = access.project;
-    const teams = (await listActiveEnvironmentsByOrganization(ctx, access.project.organizationId))
-      .filter((environment) => isConnectedTeamEnvironment(environment, access.project._id));
-    const environments = [...await listActiveEnvironmentsByUser(ctx, user._id), ...teams];
+    const environments = await listUsableEnvironments(ctx, user._id, access.project);
     if (environments.length === 0) return { projectName, projectAlias, environments: [] };
     const setUp = new Set((await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId)).map((profile) => profile.environmentId));
     const requests = new Map((await listSetupRequestsByUserAndProject(ctx, user._id, args.projectId)).map((request) => [request.environmentId, request]));
@@ -129,6 +128,7 @@ export const listOffered = query({
         scope: environment.scope,
         ...(environment.scope === "user" && environment.managedSetup && { managed: true as const }),
         isOnline: environment.isOnline === true,
+        loadLevel: environment.loadLevel,
         request: request ? { _id: request._id, status: request.status, error: request.error, profileKey: request.profileKey, folder: request.folder, cloneUrl: request.cloneUrl } : null,
       };
     }) };
@@ -201,12 +201,16 @@ async function chooseProfileKey(ctx: QueryCtx, environment: Doc<"environments">,
   // Profile paths are absolute and the default is `~/`-relative, so compare the tail.
   const taken = (candidate: string) => !PROFILE_KEY_PATTERN.test(candidate) || keys.has(candidate) ||
     (!isolated && folders.some((folder) => folder === `~/convoy/${candidate}` || folder.endsWith(`/convoy/${candidate}`)));
-  if (previous && !taken(previous)) return previous;
-  if (!taken(key)) return key;
+  // Another member's or project's removed Space on this machine keeps its key, even once its alias moves to another project.
+  const free = async (candidate: string) => !taken(candidate) &&
+    !(environment.scope === "team" && await hasOthersRemovedProfileKey(ctx, environment._id, candidate, userId, project._id));
+  if (previous && await free(previous)) return previous;
+  if (await free(key)) return key;
   const organization = await getActiveOrganizationById(ctx, project.organizationId);
-  // Bounded: each taken key or folder blocks at most one suffix.
+  // Bounded: each taken key or folder blocks at most one suffix. ponytail: removed keys can block more; past the bound, the alias key.
   const candidates = [`${organization?.slug.toLowerCase()}-${key}`, ...Array.from({ length: keys.size + folders.length + 1 }, (_, index) => `${key}-${index + 2}`)];
-  return candidates.find((candidate) => !taken(candidate)) ?? key;
+  for (const candidate of candidates) if (await free(candidate)) return candidate;
+  return key;
 }
 
 /**
@@ -377,17 +381,21 @@ export const listPendingByKey = query({
   },
 });
 
-/** The service could not set the project up. Success needs no call: the profile's register deletes the request. */
+/**
+ * The service could not set the project up, or `registered` it but its worker can't stay up: then a Space's key stays, so
+ * a late start still registers. Success needs no call: the profile's register deletes the request.
+ */
 export const failByKey = mutation({
-  args: { apiKey: v.string(), requestId: v.id("setupRequests"), error: v.string() },
+  args: { apiKey: v.string(), requestId: v.id("setupRequests"), error: v.string(), registered: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const environment = await findEnvironmentByKey(ctx, args.apiKey);
     const request = await getSetupRequestById(ctx, args.requestId);
     if (!environment || !request || request.environmentId !== environment._id || request.status !== "pending") return null;
-    if (request.workerKeyId) await deleteApiKey(ctx, request.workerKeyId);
+    const revoked = args.registered ? undefined : request.workerKeyId;
+    if (revoked) await deleteApiKey(ctx, revoked);
     const error = args.error.trim().slice(0, MAX_ERROR_LENGTH) || "Setup failed";
-    await patchSetupRequest(ctx, request._id, { status: "failed", error, workerKeyId: undefined });
+    await patchSetupRequest(ctx, request._id, { status: "failed", error, ...(revoked && { workerKeyId: undefined }) });
     // Project runs that waited for this Space are skipped, saying why (docs/specs/automations.md#run-as-project).
     if (request.executionKind === "project") await ctx.scheduler.runAfter(0, internal.automations.runs.skipQueued, { projectId: request.projectId, error, before: Date.now() });
     return null;

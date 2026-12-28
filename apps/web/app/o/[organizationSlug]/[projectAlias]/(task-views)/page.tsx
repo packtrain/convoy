@@ -1,21 +1,19 @@
 "use client";
 
 import { useTaskGrouping } from "@/components/blocks/task-grouping";
-import { useRef, useCallback, useState, useEffect, useMemo } from "react";
+import { useRef, useCallback, useEffect, useMemo } from "react";
 import { useHotkey } from "@tanstack/react-hotkeys";
 import {
-  ARCHIVE_COMPLETED_TASKS_HOTKEY,
   CREATE_TASK_DIALOG_HOTKEY,
   CREATE_TASK_AT_TOP_HOTKEY,
   isEditableHotkeyTarget,
   MOVE_CLOSED_TASKS_BOTTOM_HOTKEY,
 } from "@/lib/browser/hotkeys";
-import { isClosedStatus } from "@/lib/tasks/status-policy";
 import { getTaskGroupTarget } from "@/lib/tasks/types";
 import { getHiddenTaskTableColumns } from "@/lib/tasks/task-table-columns";
 import { useArchivedTasks } from "@/lib/tasks/hooks/use-archived-tasks";
 import { useTaskTableController } from "@/components/blocks/tasks/task-table/hooks/use-task-table-controller";
-import { ArchiveCompletedDialog } from "@/components/blocks/tasks/archive-completed-dialog";
+import { useArchiveCompletedTasks } from "./use-archive-completed-tasks";
 import { TaskTableSurface } from "@/components/blocks/tasks/task-table-surface";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useCreateTaskDialog } from "@/components/blocks/tasks/create-task-dialog-context";
@@ -146,20 +144,15 @@ export default function ProjectPage() {
     return () => setDetailSurfaceOpen(false);
   }, [isSidebarOpen, setDetailSurfaceOpen]);
 
-  // Archive all completed (Done/Canceled) tasks dialog
-  // Only count top-level tasks (no parentId) - subtasks cannot be archived directly
-  const [showArchiveCompletedDialog, setShowArchiveCompletedDialog] = useState(false);
-  const completedTasks = taskList.filter((t) => !t.parentId && isClosedStatus(t.status));
-  const handleArchiveAllCompleted = useCallback(() => {
-    if (completedTasks.length > 0) {
-      bulkArchiveWithUndo(completedTasks.map((t) => t._id));
-    }
-  }, [bulkArchiveWithUndo, completedTasks]);
+  const { canCreateTask, canUpdateTask } = useProjectPermissions(project._id);
+  const archiveCompleted = useArchiveCompletedTasks(
+    taskList,
+    canUpdateTask && archiveFilter === "active" && !tasksLoading,
+    bulkArchiveWithUndo
+  );
 
   const handleInviteClick = openMembersSettings;
   const handleAddAgentClick = openAiAgentsSettings;
-
-  const { canCreateTask, canUpdateTask } = useProjectPermissions(project._id);
 
   // Table controller (manages selection, keyboard nav, bulk actions, table state)
   const grouping = useTaskGrouping({
@@ -281,25 +274,6 @@ export default function ProjectPage() {
   );
 
   useHotkey(
-    ARCHIVE_COMPLETED_TASKS_HOTKEY,
-    (event) => {
-      if (isEditableShortcutEvent(event)) {
-        return;
-      }
-
-      if (archiveFilter !== "active" || completedTasks.length === 0) {
-        return;
-      }
-
-      event.preventDefault();
-      setShowArchiveCompletedDialog(true);
-    },
-    {
-      enabled: canUpdateTask && !!project && !tasksLoading,
-    }
-  );
-
-  useHotkey(
     MOVE_CLOSED_TASKS_BOTTOM_HOTKEY,
     (event) => {
       if (isEditableShortcutEvent(event)) {
@@ -348,8 +322,8 @@ export default function ProjectPage() {
         onAddAgentClick={handleAddAgentClick}
         showTaskRank={showTaskRank}
         showResourceCount={project.showArtifactsCount ?? true}
-        doneTaskCount={completedTasks.length}
-        onArchiveAllDone={() => setShowArchiveCompletedDialog(true)}
+        doneTaskCount={archiveCompleted.count}
+        onArchiveAllDone={archiveCompleted.openDialog}
         onLoadMore={archiveFilter === "archived" ? archivedResult.loadMore : undefined}
         hasMore={archiveFilter === "archived" ? archivedResult.hasMore : undefined}
         isLoadingMore={
@@ -359,13 +333,7 @@ export default function ProjectPage() {
         maxHeight={isMobile ? "100dvh" : undefined}
       />
 
-      {/* Archive all completed tasks confirmation dialog */}
-      <ArchiveCompletedDialog
-        open={showArchiveCompletedDialog && canUpdateTask}
-        onOpenChange={setShowArchiveCompletedDialog}
-        completedTaskCount={completedTasks.length}
-        onConfirm={handleArchiveAllCompleted}
-      />
+      {archiveCompleted.dialog}
     </>
   );
 }

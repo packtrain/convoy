@@ -766,8 +766,9 @@ Without a check or on bypass, Run now creates an Occurrence immediately.
     calls `runNow` first. A `needsProfile` result opens "Run on your
     machine": the footer of the popup, or a dialog from the menu, with only
     the `WorkingDirectorySelector`. It is prefilled as the new-thread composer
-    prefills (`defaultWorkingDirectory` in `lib/threads/draft-flow.ts`): the
-    first online profile, else the first, at its first path. Asking the
+    prefills ([default working directory](cli-thread-drafts.md#default-working-directory)).
+    On a team machine with several repositories, Run now stays disabled until
+    one is chosen. Asking the
     server first costs no read on the task copy, which does not know the
     Acting user.
 - The new Occurrence becomes the latest one for rule 3, so the next slot is

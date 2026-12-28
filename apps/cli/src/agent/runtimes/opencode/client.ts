@@ -198,7 +198,11 @@ export function connectOpencode(args: {
     },
 
     async subscribeEvents(signal) {
-      const result = await client.event.subscribe(undefined, { signal });
+      const result = await client.event.subscribe(undefined, {
+        signal,
+        // The SDK's retry wait ignores the abort, so a long one would hold up a run whose server died.
+        sseMaxRetryDelay: 3_000,
+      });
       return result.stream;
     },
 

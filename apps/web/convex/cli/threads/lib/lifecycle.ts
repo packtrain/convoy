@@ -23,8 +23,9 @@ import { requireAccessibleCliTask, requireMessageArtifacts } from "../../lib/per
 import { copyMessageChunkRows, insertMessageChunkRows } from "../../lib/chunks/lifecycle";
 import { insertAttachmentRef } from "../../lib/cliMessageAttachmentRefsRepo";
 import { requireThreadOwnership } from "../../lib/permissions";
-import { canForkReply, cliTypeSupportsFirstMessageRuntimeCommand, cliTypeSupportsFork } from "../../lib/runtimes/registry";
+import { CLI_RUNTIME_LABELS, canForkReply, cliTypeSupportsFirstMessageRuntimeCommand, cliTypeSupportsFork, offersCli } from "../../lib/runtimes/registry";
 import { getCliProfileById } from "../../lib/cliProfilesRepo";
+import { getOnlineSessionForProfile } from "../../lib/cliSessionsRepo";
 import { getEnvironmentById } from "../../lib/environmentsRepo";
 import {
   getMessageById,
@@ -98,6 +99,7 @@ async function resolveThreadSelection(
   await requireAuthorizedProject(ctx, principal, profile.projectId, ProjectPermission.CLI_THREAD);
 
   const team = profile.environmentId ? (await getEnvironmentById(ctx, profile.environmentId))?.scope === "team" : false;
+  if (team) await requireOfferedAgent(ctx, profile._id, args.cliType);
   // A Space's thread runs in a new worktree from origin, never on its checkout (cli-team-environments.md#threads-run-in-worktrees).
   const resolvedWorktree = team && pathEntry.kind !== "worktree" ? spaceWorktree(profile.paths, pathEntry, args.worktree, branchSeed) : args.worktree;
   ensure(resolvedWorktree).notEq(null, errors.TEAM_THREAD_NEEDS_WORKTREE);
@@ -159,6 +161,15 @@ async function resolveThreadSelection(
       }),
     },
   };
+}
+
+/**
+ * An online Space's list is what its worker runs until it restarts, so any other agent would only fail there. Offline, or
+ * with none reported, the thread waits as before. Spec: docs/specs/cli-team-environments.md#agents-a-space-offers
+ */
+async function requireOfferedAgent(ctx: MutationCtx, profileId: Id<"cliProfiles">, cliType: Doc<"cliThreads">["cliType"]) {
+  const offered = (await getOnlineSessionForProfile(ctx, profileId))?.availableClis ?? [];
+  ensure(offersCli(offered, cliType)).isTrue(errors.teamAgentUnavailable(CLI_RUNTIME_LABELS[cliType], offered.map((cli) => CLI_RUNTIME_LABELS[cli.type])));
 }
 
 /** The head a checks run reports on: the caller's, while it is still the stored PR's in a connected repository. */

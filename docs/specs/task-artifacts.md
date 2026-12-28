@@ -141,6 +141,10 @@ copy: the artifact leaves the source task.
 - Markdown artifacts have rich-text and source modes; there is no diff mode.
 - Archived tasks render the same artifact panel in read-only mode. The resource pill stays clickable so the panel is reachable; archiving gates only mutations (attach, create, rename, edit, delete), never opening. The server enforces rename and edit too: `updateTaskArtifact` and `replaceInTaskArtifact` refuse an archived task's artifact with "Artifacts on an archived task are read-only" and write nothing, for the web, CLI and MCP alike (OS-2937). Create, move and delete are gated in the UI only ([OS-1763](/o/opensana/OS?task=OS-1763)).
 - The artifact pill is a real link to the full page route (`/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>`), so middle-click, ⌘/ctrl-click and "copy link address" get native browser behavior; a plain left click opens the sidebar panel instead of navigating. Its right-click context menu (long-press on touch) offers "Open in new page" and "Copy ID" (the artifact document ID). Hosts without project route params fall back to a non-link pill with no context menu.
+- Resources shows the first 10 items, counting attachments and artifacts
+  together in display order (attachments first). "Show N more" reveals the rest
+  and "Show less" hides them again. Running and failed uploads always show and
+  don't count toward the 10. The list starts collapsed for each task.
 - Deleting an artifact from the resource list requires confirmation.
 - Artifact pills are drag sources: dragging one onto a task row (project table
   or the detail sidebar's subtasks table) moves the artifact to that task

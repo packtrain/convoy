@@ -1,5 +1,6 @@
 ---
 title: Isolated projects on Linux
+sidebarTitle: Isolated projects
 description: Register multiple projects in one Linux VM, authenticate Codex separately, and test project isolation.
 ---
 
@@ -8,16 +9,20 @@ This is the opt-in mode. By default an environment is
 your account, with no setup. Choose isolated mode when projects on one machine
 must not see each other's files or logins.
 
+To share the machine with your whole organization, follow
+[Team environments](/docs/cli/team-environments) instead. It uses the same
+launcher, but Convoy creates each member's workspace for you, and you don't log
+in or register projects by hand.
+
 Run multiple Convoy projects in one Linux VM with a separate Linux identity,
 workspace and private HOME for each project. Run all commands on this page
-**inside the VM**, except where a step explicitly says to use your PC or source
-checkout. Provision and start the VM yourself; this workflow does not create it.
+**inside the VM**, except where a step explicitly says to use your PC. Provision
+and start the VM yourself; this workflow does not create it.
 
-This is the experimental OS-1958 workflow. Use a build containing `convoy project`
-and the matching backend `apiKeys.core.currentScope` query. An older published
-CLI or backend may not contain these changes. Registration, private shells and
-Codex login have been exercised on a test VM; complete agent/runtime and
-container acceptance is still pending.
+We tested isolated mode from install to pushed code on Debian 12 with Claude
+Code, including the separation between projects, the memory cap and a reboot.
+Other agents and Linux distributions haven't had that full test, so
+[check the boundary](#check-the-project-boundary) before you rely on it.
 
 ## Start a VM if needed
 
@@ -44,25 +49,16 @@ sudo apt-get update
 sudo apt-get install -y python3 bubblewrap sudo git util-linux ca-certificates
 ```
 
-For an unpublished build, run these commands in your **Convoy source checkout**:
+Install the CLI for the whole system, and put it on your `PATH`:
 
 ```bash
-pnpm --filter @useconvoy/cli build
-cd apps/cli
-npm pack --ignore-scripts
-```
-
-Transfer the generated package to the VM using SSH or your VM tool. Back
-**inside the VM**, install that package, substituting its actual path:
-
-```bash
-sudo npm install --prefix /opt/convoy /path/to/useconvoy-cli-VERSION.tgz
+sudo npm install --prefix /opt/convoy @useconvoy/cli
 export PATH="/opt/convoy/node_modules/.bin:$PATH"
 convoy project --help
 ```
 
 Add the PATH export to your normal VM account's shell configuration for future
-terminals. Keep the CLI installation separate from a writable source checkout.
+terminals.
 
 ## Install the project launcher
 
@@ -93,6 +89,12 @@ This installs the restricted launcher, its sudo rule, and
 it detected. A failed check does not stop the installation; it prints the cause
 and the fix. Projects do not start until the check passes. After fixing it,
 reload the projects; no reinstall is needed.
+It also prints the memory cap. On a VM with systemd and cgroup v2, all projects
+together can use the VM's memory minus 4 GB, or 75% of it if that is more. The
+rest is left for the Convoy service, SSH and anything else on the VM. Every
+project start sets the cap again. If the installer prints `No agent memory cap`,
+the VM can't set one and projects run without it.
+
 When updating Convoy, rerun this installer with the same arguments to update
 the installed launcher too. Updating the npm package alone does not replace
 `/usr/local/libexec/convoy-project-launcher`.
@@ -109,9 +111,9 @@ sysctl kernel.apparmor_restrict_unprivileged_userns \
   kernel.unprivileged_userns_clone user.max_user_namespaces
 ```
 
-On our test VM, AppArmor moved bubblewrap into `unprivileged_userns` and denied
-`setpcap` and `uid_map` access. There was no bubblewrap profile. For that case,
-install this application-specific exception:
+On Ubuntu 23.10 and later, AppArmor can move bubblewrap into
+`unprivileged_userns` and deny it `setpcap` and `uid_map` access. If the log shows
+that and the machine has no bubblewrap profile, install this exception for it:
 
 ```bash
 sudo tee /etc/apparmor.d/bwrap >/dev/null <<'PROFILE'
@@ -133,9 +135,9 @@ enabled. Convoy's project UID and filesystem boundary still apply. See
 
 ## Create and register two projects
 
-Project creation requires CLI 0.73.3 or later. Deploy the matching Convoy backend before
-using these commands. Run them as the control user inside your configured VM or
-project-isolation devcontainer, outside any `project shell`.
+Creating a project this way needs CLI 0.73.3 or later. Run these commands as the
+control user inside your configured VM or project-isolation devcontainer,
+outside any `project shell`.
 
 You need an existing Convoy account and organization. In the web app's API Keys
 popup, create a manual unscoped key or an organization-wide key for that organization.
@@ -155,7 +157,6 @@ profile key as the project name and accept an alias suggested from that name.
 Type another value to override either suggestion. Aliases contain 2-5 letters/numbers and
 start with a letter. You can also omit `--create` and pick an existing project
 or Create a new project from the selector. No container rebuild is needed.
-Use fresh folder/profile names if your existing A/B tests already use `a`/`b`.
 
 Convoy uses the broad key only in the control process. It issues a separate key
 restricted to the selected project and stores that key in its registration.
@@ -183,7 +184,7 @@ convoy project add c --profile-key c --create \
   --non-interactive
 ```
 
-With a running service, registration applies without restarting A/B. Otherwise,
+With a running service, registration applies without restarting A or B. Otherwise,
 start it with `convoy service start -b`, or use `convoy connect --profile a` for a
 foreground connection. Authenticate your chosen runtime in each private HOME
 before running tasks, or assign managed provider credentials. The sections below
@@ -221,24 +222,6 @@ lets you revoke the unused key in API Keys. Registration reuses an already saved
 worker key only after the backend validates its source link. If no valid secret
 was saved, a retry can issue a replacement.
 
-### Acceptance on your VM
-
-Create A and B, authenticate a runtime and complete a real agent task in each.
-Confirm distinct project UIDs with `convoy project list`, and repeat the private
-file read/write and worktree checks below. Then add C while A/B remain connected.
-Check `convoy service status` and run a task in C. Finally:
-
-```bash
-convoy project remove c --yes --interrupt
-```
-
-C's remote project, task history, workspace and private state must remain.
-Also try a project-restricted creation key, an expired key, an inaccessible
-organization and a duplicate alias. Each must fail without adding a project.
-A failed HTTPS clone after successful creation must print the ID for recovery.
-These checks require a real Linux environment and runtime credentials; unit
-tests do not certify the runtime isolation matrix.
-
 ## Check the project boundary
 
 Enter A and create a marker:
@@ -265,7 +248,8 @@ exit
 The UIDs should differ. Each project must be able to write its own files.
 B must not be able to read A's marker. `No such file or directory` is expected
 because A's directory is absent from B's filesystem view. Test the reverse
-direction too. This is a smoke check, not proof of the complete isolation model.
+direction too. This is a quick check, not proof that nothing can cross between
+projects. Repeat it through real threads: ask B's agent to read A's marker.
 
 A project shell holds the execution lease. Exit it before connecting that
 project or opening another shell for the same project.
@@ -383,7 +367,7 @@ worker that has not exited.
 
 ## Manage registrations with a running service
 
-With CLI 0.68.0, `project add` connects a new registration through a running service.
+`project add` connects a new registration through a running service.
 `project list --json` includes live status. To remove one service connection, use
 `convoy project remove b --yes --interrupt`; other projects keep running. To log
 a runtime in, run `convoy project login b --runtime codex`; it pauses B, runs the
@@ -433,15 +417,18 @@ Project a
 - **`Project preparation failed inside the Linux boundary`:** check AppArmor
   logs and namespace support first. Keep the retained state and retry the same
   registration after fixing the environment.
+- **A run failed with `Out of memory`:** the VM ran short of memory for
+  agents and the system ended that run. The projects share one memory cap, so
+  the cause can be another project. Retry with fewer runs at once, or give the
+  VM more memory and restart the service.
 - **`git clone failed`:** check the URL. A private repository needs a login
   inside the project shell, or for a web setup a connection to the project in
   Integrations settings. Nothing was kept, so retry with any URL.
 - **`CODEX_HOME ... does not exist`:** the launcher predates CLI 0.110.0.
   Rerun `install.py` with the same arguments; the launcher then creates
   `~/.codex` and `~/.claude` in each project's private HOME.
-- **Missing `apiKeys.core.currentScope`:** install the matching backend
-  feature; the new CLI alone cannot complete registration against an older
-  backend.
+- **An error names `apiKeys.core.currentScope`:** your Convoy backend is older
+  than the CLI. [Upgrade the backend](/docs/operations/upgrading), then retry.
 - **No supported runtime is installed system-wide:** install Codex or Claude
   Code root-owned, for example with the `npm install -g --prefix /usr/local`
   command above, then reload the project. `readlink -f "$(command -v codex)"`
@@ -458,8 +445,9 @@ For the container variant, see [Multiple Convoy projects](/docs/cli/dev-containe
 
 ## Browser testing
 
-Continue with [Browser automation](/docs/cli/browser-automation) to install Chromium in the existing VM and test projects A and B without recreating their registrations.
-
+Convoy doesn't install a browser on a VM. To give agents one, install
+`playwright-cli` and Chromium yourself; see
+[Browser automation](/docs/cli/browser-automation).
 
 ### Renew worker credentials
 
@@ -479,8 +467,8 @@ There is no bulk renewal command or advance expiry warning yet. Service failures
 may report a generic authentication error; inspect the worker's API Keys popover
 for the source status. Normal browser login does not rotate manual setup keys.
 
-To test revocation, delete a disposable setup key and confirm its worker is
-rejected on the next backend request. Narrowing a source to exclude the project
-also blocks access; restoring coverage restores access while both keys remain
-unexpired. Completed work is not undone, and losing backend authorization does
-not forcibly terminate an already running local agent.
+If you delete a setup key, its workers are rejected on their next backend
+request. Narrowing a source to exclude the project also blocks access; restoring
+coverage restores access while both keys remain unexpired. Completed work is not
+undone, and losing backend authorization does not forcibly terminate an already
+running local agent.

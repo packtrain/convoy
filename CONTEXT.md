@@ -422,6 +422,10 @@ _Avoid_: Agent when referring only to the MCP caller
 An isolated place that runs an operating system and executes its owner's CLI threads, such as the user's own machine, a VM, a Docker container or a devcontainer. Its owner enrolls it once.
 _Avoid_: Machine, runner, host; the composer's choice between working locally and a **Thread worktree**
 
+**Load level**:
+How busy an online **Environment** is: calm, busy or overloaded. It is a hint for choosing an Environment and never holds a thread back.
+_Avoid_: Health, status, capacity
+
 **Team environment**:
 An isolated **Environment** an organization owns, so the team's agents can run when members' laptops are offline. Org owners and admins add it and allow projects to use it; its key belongs to the machine, not to a person.
 _Avoid_: Shared environment (shared is a user environment's mode), org machine, runner

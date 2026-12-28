@@ -21,9 +21,10 @@ Two different questions lead to different setups:
 2. **"An agent working on project A shouldn't see project B"** — a
    shared environment alone does not separate projects. Use one isolated
    environment per project or trust domain, or configure separate identities
-   and filesystem views within it. Convoy's experimental
-   [isolated projects on Linux](/docs/cli/isolated-projects) workflow provides
-   the latter; full runtime acceptance is still pending.
+   and filesystem views within it. Convoy's
+   [isolated projects on Linux](/docs/cli/isolated-projects) do the latter. We
+   tested them fully on Debian 12 with Claude Code; check the boundary yourself
+   with other agents, distributions or Docker.
 
 Convoy's [project service](/docs/cli/project-service) offers both answers per
 environment:
@@ -36,6 +37,10 @@ environment:
 Shared mode answers question 1 when the environment itself sits behind a
 boundary, such as the [dev container](/docs/cli/dev-container/use-in-your-project)
 or a VM. Isolated mode answers question 2. The mode is fixed per environment.
+
+A [team environment](/docs/cli/team-environments) uses isolated mode to keep
+people apart as well: each member gets a separate workspace for each project.
+They still share the machine's network and whatever root on it can read.
 
 The practical rule: draw the isolation boundary where your trust
 boundary is, not mechanically per repo. Projects at the same trust

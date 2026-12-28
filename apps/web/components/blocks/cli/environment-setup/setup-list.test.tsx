@@ -9,7 +9,7 @@ import type { EnvironmentSetup, OfferedEnvironment } from "./use-environment-set
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 afterEach(cleanup);
 
-// New file: not-set-up-group.test.tsx covers the dropdown, not the no-profiles list.
+// New file: setup-row.test.tsx covers the dropdown, not the no-profiles list.
 const error = "This project is already registered on this machine as alpha-local. Keep using that profile.";
 const environment = { _id: "e1", name: "Box", mode: "isolated", scope: "user", isOnline: true, request: { _id: "r1", status: "failed", error, profileKey: "alpha" } } as unknown as OfferedEnvironment;
 
@@ -19,6 +19,7 @@ test("a failed row says one short line and keeps the full error behind its alert
   const row = screen.getByRole("listitem");
   expect(row.textContent).toContain("Setup failed");
   expect(row.textContent).not.toContain(error);
+  expect(row.textContent).not.toContain("isolated");
 
   const icon = screen.getByRole("button", { name: "Why setup failed on Box" });
   await act(async () => icon.focus());

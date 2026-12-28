@@ -253,6 +253,14 @@ function teamCopiesOf(data: CredentialData, runtime: ManagedRuntime, candidates:
   return [...new Set([...copies, ...unbound])];
 }
 
+/** Runtimes whose team default names an enabled key: what the service reports to Organization settings (OS-2690). */
+export function teamDefaultRuntimes(data: CredentialData): ManagedRuntime[] {
+  return managedRuntimeSchema.options.filter((runtime) => {
+    const name = data.teamBindings?.[runtime]?.name;
+    return name !== undefined && data.entries[name]?.enabled === true;
+  }).sort();
+}
+
 /**
  * A team workspace starts on the team's default keys (cli-team-environments.md#model-credential), and a retry drops one
  * withdrawn since; an explicit choice on it stays. With none it has no key and refuses runs. Writes nothing when nothing changes.

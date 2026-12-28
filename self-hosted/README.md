@@ -130,7 +130,8 @@ npx convex env set CLERK_JWT_ISSUER_DOMAIN "https://convex.invalid"
 # npx convex env set AUTH_EMAIL_VERIFICATION required
 # npx convex env set RESEND_API_KEY "$RESEND_API_KEY"
 # npx convex env set EMAIL_FROM "$EMAIL_FROM"
-# Credits an agent's writes to its thread; set once, unset turns that off:
+# Team environments need it: without it their agents can't use git with GitHub
+# or call Convoy. Also credits an agent's writes to the agent. Set it once:
 npx convex env set THREAD_CONTEXT_SECRET "$(openssl rand -hex 32)"
 pnpm convex:deploy   # convex deploy, then starts pending data migrations
 
@@ -144,8 +145,25 @@ docker compose up -d --build web
 To let projects browse pull requests, register a GitHub App and set its six
 `GITHUB_APP_*` variables on the backend with `npx convex env set`, as in
 step 3 above. GitHub must reach the backend's HTTP actions URL for webhooks,
-so this needs an install on a reachable host. Steps:
+so this needs an install on a reachable host. `start.sh` doesn't set these. Steps:
 [GitHub integration](https://docs.convoy.build/docs/deployment/github-integration).
+
+## Team environments
+
+A team environment is one Linux machine where every member of a project can run
+agents. It depends on two backend settings:
+
+- `THREAD_CONTEXT_SECRET`: `start.sh` creates it in `.env` and sets it on the
+  backend. Without it, agents there can't use git with GitHub or call Convoy.
+  Change it in `.env`: the script copies that value over one you set with
+  `npx convex env set`.
+- `GITHUB_APP_BOT_USER_ID` (optional): names your GitHub App's bot as the author
+  of agents' commits. `start.sh` doesn't set it. Set it by hand with
+  `npx convex env set`, as in step 3 above. It must be the ID of your own App's
+  bot.
+
+Machine setup and how to find the bot's ID:
+[Team environments](https://docs.convoy.build/docs/cli/team-environments#server-settings).
 
 ## Google sign-in
 

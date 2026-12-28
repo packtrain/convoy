@@ -20,6 +20,7 @@ import {
   toOpencodeQuestionAnswers,
   withOpencodeBuiltinCommands,
 } from "./runner.js";
+import type { OpencodeServerHandle } from "./server.js";
 import { convoyInstructions } from "../agent-instructions.js";
 
 const CONVOY_INSTRUCTIONS = convoyInstructions({ threadId: "thread_test" }, false);
@@ -102,6 +103,7 @@ type FakeClientOptions = {
   defaultModel?: OpencodeModelRef | null;
   /** Effective config's `provider` block for the run directory. */
   providerConfig?: Awaited<ReturnType<OpencodeClientLike["getProviderConfig"]>>;
+  providerConfigError?: Error;
 };
 
 function createFakeClient(events: FakeEvent[], options?: FakeClientOptions): {
@@ -210,6 +212,7 @@ function createFakeClient(events: FakeEvent[], options?: FakeClientOptions): {
       return { all: [], connected: [], defaults: {} };
     },
     async getProviderConfig() {
+      if (options?.providerConfigError) throw options.providerConfigError;
       return options?.providerConfig ?? {};
     },
   };
@@ -1102,18 +1105,22 @@ describe("createOpencodeRunner", () => {
     ]);
   });
 
-  it("fails with the provider message on session.error", async () => {
-    const { runner } = createRunnerWithFakeClient([
+  it("fails with the provider message on session.error, though the shared server ends right after", async () => {
+    const fake = createFakeClient([
       busyEvent(),
       sessionEvent("session.error", {
         sessionID: "ses_1",
         error: { name: "ApiError", data: { message: "quota exceeded" } },
       }),
     ]);
+    const server: OpencodeServerHandle = { url: "http://127.0.0.1:1", password: "pw" };
+    const runner = createOpencodeRunner({ partialStreaming: false }, { getServer: async () => server, connect: () => fake.client });
 
     let error: unknown;
     try {
-      await collectChunks(runner.execute("/tmp/wd", "hi", baseOptions));
+      for await (const chunk of runner.execute("/tmp/wd", "hi", baseOptions)) {
+        if (JSON.stringify(chunk).includes("quota exceeded")) server.exited = "signal SIGKILL";
+      }
     } catch (caught) {
       error = caught;
     }
@@ -1186,6 +1193,49 @@ describe("createOpencodeRunner", () => {
     endStream();
 
     await expect(collecting).rejects.toThrow(/ended before the session went idle/);
+  });
+
+  // The SDK reconnects to a dead server forever, so the stream alone never ends the run.
+  it("fails within a watchdog tick when the shared server is killed, naming the signal", async () => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeClient([busyEvent()]);
+      const server: OpencodeServerHandle = { url: "http://127.0.0.1:1", password: "pw" };
+      const runner = createOpencodeRunner({ partialStreaming: false }, { getServer: async () => server, connect: () => fake.client });
+      const failed = collectChunks(runner.execute("/tmp/wd", "hi", baseOptions)).catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(1_000);
+      server.exited = "signal SIGKILL";
+      await vi.advanceTimersByTimeAsync(31_000);
+      expect(await failed).toMatchObject({ message: "OpenCode server ended before the turn completed (signal SIGKILL).", continuationId: "ses_1" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // The server's sockets can close before its exit is reported.
+  it.each([
+    ["a slash command's request fails first", { runtimeCommand: { command: "review" } }, { commandAsyncError: new TypeError("fetch failed") }],
+    ["its event stream ends first", {}, {}],
+    ["a managed run's config request fails first", { continuationId: "ses_1" }, { providerConfigError: new TypeError("fetch failed") }],
+  ])("names the server's end when %s", async (_, run, clientOptions: FakeClientOptions) => {
+    vi.useFakeTimers();
+    try {
+      const fake = createFakeClient([busyEvent()], clientOptions);
+      const server: OpencodeServerHandle = { url: "http://127.0.0.1:1", password: "pw" };
+      const runner = createOpencodeRunner({ partialStreaming: false, ...(clientOptions.providerConfigError && { opencodeAuth: { mode: "managed", keys: {} } }) },
+        { getServer: async () => server, connect: () => fake.client });
+      const failed = collectChunks(runner.execute("/tmp/wd", "hi", { ...baseOptions, ...run })).catch((error: unknown) => error);
+      const settled = vi.fn();
+      void failed.then(settled);
+      if (!clientOptions.commandAsyncError) fake.endStream();
+      await vi.advanceTimersByTimeAsync(50);
+      server.exited = "signal SIGKILL";
+      await vi.advanceTimersByTimeAsync(200);
+      expect(settled).toHaveBeenCalled();
+      expect(await failed).toMatchObject({ message: "OpenCode server ended before the turn completed (signal SIGKILL).", continuationId: "ses_1" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("advertises the command.list inventory as an convoy.commands chunk", async () => {

@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { formatDistanceToNow } from "date-fns";
-import { TriangleAlert } from "lucide-react";
+import { Trash2, TriangleAlert } from "lucide-react";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -40,15 +41,21 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
   const removeSpace = useMutation(api.cli.environments.removeSpace);
   const { confirming, refocus } = confirm;
   const [removing, setRemoving] = useState(false);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (refocus) removeButton.current?.focus();
+  }, [refocus]);
   // The email tells same-named members apart, on the row and at the confirm; without one, the end of the id does.
   const name = space.userName?.trim() || undefined;
   const email = space.userEmail?.trim() || undefined;
   const id = space.userId.slice(-6);
   const who = email ?? (name ? `${name} (${id})` : `Former member ${id}`);
   const member = space.isProjectAccount ? "Project automations" : name && email ? name : who;
-  const identity = [!space.isProjectAccount && name && email, showProject && space.projectName].filter(Boolean).join(" · ");
+  // Names can repeat across projects; aliases can't, and a gone project's id ends differently.
+  const project = `${space.projectName} (${space.projectAlias ?? space.projectId.slice(-6)})`;
+  const identity = [!space.isProjectAccount && name && email, showProject && project].filter(Boolean).join(" · ");
   const owner = space.isProjectAccount ? "the project's automation workspace" : `${who}'s workspace`;
-  const label = `${owner}${showProject ? ` in ${space.projectName}` : ""}`;
+  const label = `${owner}${showProject ? ` in ${project}` : ""}`;
   const status = stateLabel(space, target.environment.isOnline);
   const skipped = space.oversizedWorktrees;
   const remove = async () => {
@@ -62,8 +69,8 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
     }
   };
   return (
-    <div className="min-w-0 px-3 py-2.5">
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_4rem]">
+    <div role="group" aria-label={label} className="min-w-0 px-3 py-2.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 sm:grid-cols-[minmax(0,1fr)_auto_auto]">
         <div className="min-w-0">
           <p className={cn("text-sm font-medium", confirming ? "[overflow-wrap:anywhere]" : "truncate")} title={member}>{member}</p>
           {identity && <p className={cn("text-xs text-muted-foreground", confirming ? "[overflow-wrap:anywhere]" : "truncate")} title={identity}>{identity}</p>}
@@ -92,9 +99,11 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
             </span>
           )}
         </div>
-        {!confirming && (
-          <Button autoFocus={refocus} variant="ghost" size="sm" className="col-start-2 row-start-1 cursor-pointer sm:col-start-3" aria-label={`Remove ${label}`} onClick={confirm.onConfirm}>Remove</Button>
-        )}
+        <TooltipExt content="Remove workspace">
+          <Button ref={removeButton} variant="ghost" size="icon-sm" className="col-start-2 row-start-1 cursor-pointer text-muted-foreground sm:col-start-3" aria-label="Remove workspace" disabled={confirming} onClick={confirm.onConfirm}>
+            <Trash2 aria-hidden />
+          </Button>
+        </TooltipExt>
       </div>
       {confirming && (
         <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border pt-2">
@@ -107,7 +116,11 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
           </p>
           <span className="flex shrink-0 items-center gap-1.5">
             <Button variant="ghost" size="sm" className="cursor-pointer" autoFocus disabled={removing} onClick={confirm.onCancel}>Cancel</Button>
-            <Button variant="destructive" size="sm" className="cursor-pointer" aria-label={`Confirm removing ${label}`} disabled={removing} onClick={() => void remove()}>Remove</Button>
+            <TooltipExt content="Confirm removal">
+              <Button variant="destructive" size="icon-sm" className="cursor-pointer" aria-label={`Confirm removing ${label}`} disabled={removing} onClick={() => void remove()}>
+                <Trash2 aria-hidden />
+              </Button>
+            </TooltipExt>
           </span>
         </div>
       )}
@@ -125,7 +138,7 @@ function SpacesLoading() {
             <Skeleton className="h-3 w-48 max-w-full" />
           </div>
           <Skeleton className="h-3 w-20" />
-          <Skeleton className="h-7 w-16 shrink-0 rounded-md" />
+          <Skeleton className="size-7 shrink-0 rounded-md" />
         </div>
       ))}
     </div>
@@ -142,7 +155,6 @@ export function SpacesDialog({ onClose, returnFocus, ...target }: SpacesTarget &
   returnFocus?: () => HTMLElement | null | undefined;
 }) {
   const spaces = useQuery(api.cli.environments.listSpaces, { environmentId: target.environment._id, projectId: target.projectId });
-  // One row confirms at a time; after Cancel or Escape, focus goes back once to that row's Remove, which remounts.
   const [confirmingKey, setConfirmingKey] = useState<string | null>(null);
   const [refocusKey, setRefocusKey] = useState<string | null>(null);
   // A confirmation lasts only while its row is listed, so a removed row's never carries over to its replacement.

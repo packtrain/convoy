@@ -87,7 +87,10 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
   over the same profile and path is a new target. The waiting state is one
   line. Its (i) popover says to check the terminal: the CLI needs an
   installed, signed-in coding agent before it connects. Continue needs a
-  target. Continue records that folder, also a sole one picked for the user.
+  target. Continue records that folder. A sole one was picked for the user, so
+  the thread starts at the machine's
+  [default working directory](cli-thread-drafts.md#default-working-directory):
+  the folder's only repository, if it has just one (OS-3393).
   Skip for now ends setup and opens the project.
 
 ## What are you building

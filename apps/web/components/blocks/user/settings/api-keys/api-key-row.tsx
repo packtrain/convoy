@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import type { WorkerKeyStatus } from "@/convex/apiKeys/lib/validators";
 import type { ApiKeyKind } from "@/convex/lib/contracts/validators";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -59,6 +60,7 @@ const WORKER_STATUS_REASON: Record<WorkerKeyStatus, string> = {
 };
 
 export function ApiKeyRow({ apiKey }: ApiKeyRowProps) {
+  const isMobile = useIsMobile();
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const [isEditOpen, setIsEditOpen] = useState(false);
   // Track current time at mount for expiration calculations
@@ -170,7 +172,7 @@ export function ApiKeyRow({ apiKey }: ApiKeyRowProps) {
         <TableCell className="w-20">{getExpiresInText()}</TableCell>
         <TableCell className="w-20">{getLastUsedText()}</TableCell>
         <TableCell className="w-10 pr-2">
-          <DropdownMenu>
+          <DropdownMenu modal={!isMobile}>
             <DropdownMenuTrigger asChild>
               <Button variant="ghost" size="icon" className="size-8" aria-label={`${apiKey.name} actions`}>
                 <MoreHorizontal className="size-4" />

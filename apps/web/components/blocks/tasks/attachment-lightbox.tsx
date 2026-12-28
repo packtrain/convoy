@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useLightboxBack } from "@/hooks/uploads/use-lightbox-back";
+
+import { useEffect, useEffectEvent, useState } from "react";
 import { Download as DownloadIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import Lightbox, {
   isImageSlide,
@@ -95,21 +97,29 @@ export function AttachmentLightbox({
   const index = viewed?.from === initialIndex ? viewed.index : initialIndex;
   const hasCaptions = slides.some((slide) => slide.caption);
 
+  const active = open && !textPreview;
+  const close = () => {
+    setViewed(null);
+    onClose();
+  };
+  const closeFromEvent = useEffectEvent(close);
+
+  useLightboxBack(active, close);
+
   // A native click fires only for a tap, never after a pinch or pan.
   useEffect(() => {
-    if (!open || textPreview) {
+    if (!active) {
       return;
     }
     const onClick = (event: MouseEvent) => {
       const target = event.target;
       if (target instanceof HTMLElement && BACKDROP_CLASSES.some((name) => target.classList.contains(name))) {
-        setViewed(null);
-        onClose();
+        closeFromEvent();
       }
     };
     document.addEventListener("click", onClick);
     return () => document.removeEventListener("click", onClick);
-  }, [open, textPreview, onClose]);
+  }, [active]);
 
   if (textPreview) {
     return <TextAttachmentDialog preview={textPreview} onClose={onClose} />;
@@ -118,10 +128,7 @@ export function AttachmentLightbox({
   return (
     <Lightbox
       open={open}
-      close={() => {
-        setViewed(null);
-        onClose();
-      }}
+      close={close}
       index={index}
       on={{ view: ({ index: viewIndex }) => setViewed({ from: initialIndex, index: viewIndex }) }}
       slides={slides}

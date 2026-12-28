@@ -198,11 +198,16 @@ function OfflineProfileRows({ profiles, user, compactLayout }: { profiles: CliPr
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-52">
-                    <DropdownMenuItem onSelect={() => void copy(command)}>
-                      <Copy />
-                      Copy connect command
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
+                    {/* A team workspace connects from the organization's machine, not the member's. */}
+                    {profile.environment?.scope !== "team" && (
+                      <>
+                        <DropdownMenuItem onSelect={() => void copy(command)}>
+                          <Copy />
+                          Copy connect command
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
                     <DropdownMenuItem variant="destructive" onSelect={() => setProfileToDelete(profile)}>
                       <Trash2 />
                       Delete profile

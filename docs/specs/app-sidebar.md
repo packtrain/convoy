@@ -76,7 +76,9 @@ From the top:
 - Creating a project opens it.
 - On a phone a submenu opens as the drawer's next page, with a Back row.
   Picking a dialog closes the drawer first, then opens the dialog.
-- Closing a dialog opened from the menu returns focus to the trigger.
+- Closing a dialog opened from the menu returns focus to the trigger. On a phone,
+  closing [Profile settings](mobile-bottom-nav.md#per-page-mobile-chrome-moved-out-of-the-bar)
+  closes the app menu too.
 
 ### Switching projects
 

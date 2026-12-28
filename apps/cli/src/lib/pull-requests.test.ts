@@ -9,6 +9,7 @@ const fixture = vi.hoisted(() => ({ bin: undefined as string | undefined }));
 vi.mock("node:child_process", async original => (await import("../__tests__/test-helpers.js")).pinCommands(await original(), ["gh"], () => fixture.bin));
 import {
   detectPullRequestProvider,
+  githubRepositoryOf,
   lookupRepoPullRequests,
   normalizeAzureDevOpsPullRequest,
   normalizeGitHubPullRequest,
@@ -49,6 +50,27 @@ describe("detectPullRequestProvider", () => {
     expect(detectPullRequestProvider("git@bitbucket.org:acme/repo.git")).toBeNull();
     expect(detectPullRequestProvider("https://git.sr.ht/~acme/repo")).toBeNull();
     expect(detectPullRequestProvider("")).toBeNull();
+  });
+});
+
+// `convoy threads create-pr` (OS-2689): beside the provider detection it builds on.
+describe("githubRepositoryOf", () => {
+  test.each([
+    "https://github.com/acme/repo.git",
+    "https://x-access-token@github.com/acme/repo/",
+    "https://github.com:443/acme/repo.git",
+    "ssh://git@github.com/acme/repo.git",
+    "ssh://git@github.com:22/acme/repo",
+    "ssh://git@ssh.github.com:443/acme/repo.git",
+    "git@github.com:acme/repo",
+  ])("%s -> acme/repo", (remote) => {
+    expect(githubRepositoryOf(remote)).toEqual({ owner: "acme", name: "repo" });
+  });
+
+  test("returns null off github.com and for a path that names no repository", () => {
+    expect(githubRepositoryOf("https://github.com/acme")).toBeNull();
+    expect(githubRepositoryOf("https://github.acme-corp.com/acme/repo.git")).toBeNull();
+    expect(githubRepositoryOf("git@gitlab.com:acme/repo.git")).toBeNull();
   });
 });
 

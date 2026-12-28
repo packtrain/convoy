@@ -267,6 +267,35 @@ describe("KanbanPage", () => {
     expect(boardRegion?.className).toContain("overflow-hidden");
   });
 
+  function pressArchiveCompleted() {
+    fireEvent.keyDown(document, { key: "A", code: "KeyA", ctrlKey: true, shiftKey: true });
+  }
+
+  // The list shortcut test mounts ProjectPage, so it cannot catch missing board bindings.
+  test("confirms before archiving completed top-level tasks on the board", () => {
+    activeTaskResult.tasks = [
+      { ...task, status: "Done" },
+      { ...task, _id: "canceled" as Task["_id"], status: "Canceled" },
+      { ...task, _id: "child" as Task["_id"], status: "Done", parentId: task._id },
+      { ...task, _id: "open" as Task["_id"], status: "To Do" },
+    ];
+    const context = useProjectTaskViewsMock();
+    const { rerender } = render(<KanbanPage />);
+    pressArchiveCompleted();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    useProjectTaskViewsMock.mockReturnValue({
+      ...context,
+      navigationState: { ...context.navigationState, statusFilter: "all", assigneeFilter: null },
+    });
+    rerender(<KanbanPage />);
+    pressArchiveCompleted();
+    expect(screen.getByText("Archive 2 completed tasks?")).toBeTruthy();
+    expect(activeTaskResult.bulkArchive).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(activeTaskResult.bulkArchive).toHaveBeenCalledWith(["task-1", "canceled"]);
+  });
+
   test("opens task details from a board card click", () => {
     render(<KanbanPage />);
 
@@ -361,8 +390,17 @@ describe("KanbanPage", () => {
   });
   test("Owner board viewers cannot create, edit or drag cards", () => {
     permissions.role = "viewer";
+    activeTaskResult.tasks = [{ ...task, status: "Done" }];
     const context = useProjectTaskViewsMock();
-    useProjectTaskViewsMock.mockReturnValue({ ...context, navigationState: { ...context.navigationState, boardGroupBy: "owner" } });
+    useProjectTaskViewsMock.mockReturnValue({
+      ...context,
+      navigationState: {
+        ...context.navigationState,
+        boardGroupBy: "owner",
+        statusFilter: "all",
+        assigneeFilter: null,
+      },
+    });
     render(<KanbanPage />);
     const props = kanbanBoardMock.mock.calls.at(-1)?.[0];
     expect(props.onTaskCreate).toBeUndefined();
@@ -372,6 +410,8 @@ describe("KanbanPage", () => {
     expect(props.onTaskMakeSubtask).toBeUndefined();
     expect(props.cardContextMenu?.onOpenDetails).toEqual(expect.any(Function));
     expect(props.cardContextMenu?.readOnly).toBe(true);
+    pressArchiveCompleted();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
 });

@@ -17,13 +17,15 @@ import {
 import { isThreadAttachmentSubmitError } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import type { ThreadMessageAttachmentInput } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import { loadPersistedRefs } from "@/lib/threads/base-ref-storage";
+import { CHOOSE_REPOSITORY_MESSAGE, needsRepository } from "@/lib/threads/draft-flow";
 import type { ThreadDraftPatch } from "@/lib/threads/draft-storage";
 
 type CreateThreadArgs = FunctionArgs<typeof api.cli.threads.core.create>;
 
 /** What blocks a send without a working directory, and the fix (cli-thread-context-selectors.md). */
-function missingWorkingDirectoryMessage(profile: CreateThreadProfile | undefined): string {
+function missingWorkingDirectoryMessage(profile: CreateThreadProfile | undefined, pathId: string): string {
   if (!profile) return "Pick a connection to send this message.";
+  if (needsRepository(profile, pathId)) return CHOOSE_REPOSITORY_MESSAGE;
   if (!profile.paths.some((path) => path.kind !== "worktree")) {
     return "This connection has no folder to work in. On its machine, run `convoy connect --repo <folder>`, then send again.";
   }
@@ -123,9 +125,9 @@ export function useCreateThreadSubmit({
         return;
       }
       const selectedProfile = profiles.find((profile) => profile._id === draftState.profileId);
-      if (!selectedProfile?.paths.some((path) => path.id === draftState.pathId)) {
+      if (!selectedProfile?.paths.some((path) => path.id === draftState.pathId) || needsRepository(selectedProfile, draftState.pathId)) {
         // Rethrown like a failed create, so the composer keeps the message.
-        const message = missingWorkingDirectoryMessage(selectedProfile);
+        const message = missingWorkingDirectoryMessage(selectedProfile, draftState.pathId);
         toast.error(message);
         throw new Error(message);
       }

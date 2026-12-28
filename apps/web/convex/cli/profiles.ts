@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { query, mutation, internalMutation, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { authorizeProjectAccess, getAccessibleProjectsById, requireAuthorizedProject } from "../lib/access/permissions";
+import { authorizeProjectAccess, getAccessibleProjectsById, hasAuthorizedProjectPermission, requireAuthorizedProject } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedAccess, getAuthenticatedUser, BRIDGE } from "../lib/access/auth";
 import {
@@ -12,6 +12,7 @@ import {
   cliProfilePathEntryValidator,
   cliRuntimeSummaryValidator,
   toRuntimeSummaries,
+  environmentLoadLevelValidator,
   environmentModeValidator,
 } from "../lib/contracts/validators";
 import { ensure } from "../lib/shared/ensure";
@@ -42,8 +43,10 @@ import { disconnectSession } from "./lib/disconnectSession";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
 import { MAX_PROFILE_REPOS } from "./lib/constants";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
-import { getEnvironmentById, getOnDemandEnvironments, onDemandVersion } from "./lib/environmentsRepo";
-import { deleteProfile, finishesTurn } from "./lib/profiles/lifecycle";
+import { getEnvironmentById, getOnDemandEnvironments, isConnectedTeamEnvironment, onDemandVersion, paginateActiveProfilesByEnvironment } from "./lib/environmentsRepo";
+import { deleteProfile, endProfile, finishesTurn } from "./lib/profiles/lifecycle";
+import { paginateThreadsByProfile } from "./threads/lib/cliThreadsRepo";
+import { settleGuideRun } from "../integrations/github/lib/integrationPullRequestGuidesRepo";
 
 const PROFILE_SESSION_CLEANUP_BATCH_SIZE = 100;
 /** How often a disconnected project's session is looked at while its last turn runs. */
@@ -74,7 +77,9 @@ const cliProfileItemValidator = v.object({
   // Set when the profile is an environment's setup; the dropdown heads it with the environment
   // (cli-user-environments.md#first-use-in-a-project).
   environmentId: v.optional(v.id("environments")),
-  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator, scope: v.union(v.literal("user"), v.literal("team")) })),
+  environment: v.optional(v.object({ name: v.string(), mode: environmentModeValidator, scope: v.union(v.literal("user"), v.literal("team")),
+    // The machine's own state, for who may see its load; `isOnline` above is this profile's worker.
+    isOnline: v.optional(v.boolean()), loadLevel: v.optional(environmentLoadLevelValidator) })),
 });
 
 const userProfileItemValidator = v.object({
@@ -299,7 +304,7 @@ export const listByProject = query({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, BRIDGE);
 
     // Check project access
-    await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
+    const access = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
 
     const owned = await listActiveProfilesByUserAndProject(ctx, user._id, args.projectId);
     // A team worker key sees only its own Space's profile.
@@ -311,6 +316,13 @@ export const listByProject = query({
     const environmentIds = [...new Set(profiles.flatMap((profile) => (profile.environmentId ? [profile.environmentId] : [])))];
     const environments = new Map((await Promise.all(environmentIds.map((id) => getEnvironmentById(ctx, id))))
       .flatMap((environment) => (environment && !environment.isDeleted ? [[environment._id, environment] as const] : [])));
+    // A demoted member keeps their profile, and a disconnected project its profiles until cleanup; neither sees a team machine's load.
+    const runsThreads = hasAuthorizedProjectPermission(access, ProjectPermission.CLI_THREAD);
+    const toItemEnvironment = (environment: Doc<"environments">) => {
+      const { name, mode, scope, loadLevel } = environment;
+      const seesLoad = scope === "user" || (runsThreads && isConnectedTeamEnvironment(environment, access.project._id));
+      return { name, mode, scope, ...(seesLoad && { isOnline: environment.isOnline === true, loadLevel }) };
+    };
 
     return profiles.map((profile) => {
       const session = bestSessionByProfileId.get(profile._id);
@@ -329,7 +341,7 @@ export const listByProject = query({
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
         keyUsageLimits: profile.keyUsageLimits,
         environmentId: profile.environmentId,
-        environment: environment ? { name: environment.name, mode: environment.mode, scope: environment.scope } : undefined,
+        environment: environment ? toItemEnvironment(environment) : undefined,
       };
     });
   },
@@ -489,6 +501,46 @@ export const cleanupDeletedProfileSessions = internalMutation({
       await ctx.scheduler.runAfter(FINISHING_TURN_RECHECK_MS, internal.cli.profiles.cleanupDeletedProfileSessions, { profileId: args.profileId, reason: args.reason });
     }
 
+    return null;
+  },
+});
+
+/**
+ * Ends the profiles of a disconnected or deleted environment, a few at a time since each can near 1 MiB. Their keys are
+ * gone already (docs/specs/cli-team-environments.md#disconnecting-a-project).
+ */
+export const endEnvironmentProfiles = internalMutation({
+  args: {
+    environmentId: v.id("environments"),
+    // Absent: every project's.
+    projectIds: v.optional(v.array(v.id("projects"))),
+    before: v.number(),
+    reason: v.string(),
+    deletedBy: v.optional(v.id("users")),
+    cursor: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, { cursor, ...args }) => {
+    const page = await paginateActiveProfilesByEnvironment(ctx, args.environmentId, args.before, { cursor: cursor ?? null, numItems: 5 });
+    for (const profile of page.page) {
+      if (!args.projectIds || args.projectIds.includes(profile.projectId)) await endProfile(ctx, profile, args.deletedBy ?? profile.userId, args.reason);
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.cli.profiles.endEnvironmentProfiles, { ...args, cursor: page.continueCursor });
+    return null;
+  },
+});
+
+/**
+ * A project's Space went: its Guides still being written fail, the unclaimed and the waiting ones too, as no worker
+ * takes them up now. Spec: docs/specs/cli-team-environments.md#disconnecting-a-project
+ */
+export const settleDeletedProfileGuides = internalMutation({
+  args: { profileId: v.id("cliProfiles"), reason: v.string(), cursor: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { cursor, ...args }) => {
+    const page = await paginateThreadsByProfile(ctx, args.profileId, { cursor: cursor ?? null, numItems: PROFILE_SESSION_CLEANUP_BATCH_SIZE });
+    for (const thread of page.page) await settleGuideRun(ctx, thread, args.reason);
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.cli.profiles.settleDeletedProfileGuides, { ...args, cursor: page.continueCursor });
     return null;
   },
 });

@@ -660,6 +660,71 @@ way to ACL checks: the folder chain and the store pass the private-record rules,
 and what Convoy creates in the checked folder inherits them. See
 [CLI on native Windows → Managed keys](cli-windows.md#managed-keys).
 
+### Manual acceptance
+
+Moved from the public docs (OS-3375).
+
+1. Assign a shared test key to A/B and complete a small Codex task in each through
+   Convoy. API billing applies to these tasks.
+2. Assign a separate A-only key. Confirm B cannot read the central store or A's
+   private files. Sharing the same key in both projects cannot prove that check.
+3. Rotate during work. Confirm status shows pending, reload A, and confirm B's
+   connection continues. Apply B afterward and test an explicit rollback.
+4. Test a rejected key, disable/unassign and explicit native restoration. Confirm
+   there is no silent switch to subscription billing after failure.
+5. Restart the service and repeat in the devcontainer. Check histories/worktrees
+   and existing private native auth files remain intact.
+
+Local protocol/fixture tests do not certify these real-provider or OS-boundary
+checks. Never paste keys or credential-store contents into task comments.
+
+#### Installing a candidate build
+
+On an Ubuntu VM, install the candidate archive and refresh the launcher
+as follows. The archive must first be copied into the VM; do not run these inside
+a project shell.
+
+```bash
+convoy service stop
+sudo npm install --prefix /opt/convoy ~/useconvoy-cli-<version>.tgz
+sudo npm install -g @openai/codex@0.156.1
+sudo python3 -I \
+  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
+  --control-user ubuntu \
+  --workspace /srv/convoy-workspaces \
+  --package-root /opt/convoy/node_modules/@useconvoy/cli \
+  --node "$(command -v node)"
+convoy --version
+codex --version
+convoy service start --background
+```
+
+Use your actual control account/workspace if different. Rebuild the distributed
+project devcontainer to get the new launcher and pinned Codex. Preserve its control
+and project-state volumes. A template pin can fetch a version only after publication;
+for candidate testing in an existing project-isolation container, install the archive
+and update the template copies too. Otherwise its old post-start installer could
+restore the old launcher on the next restart:
+
+```bash
+convoy service stop
+sudo npm install --prefix /opt/convoy /path/to/useconvoy-cli-<version>.tgz
+sudo npm install -g @openai/codex@0.156.1
+sudo install -m 0644 \
+  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
+  /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/launcher.py \
+  /usr/local/share/convoy-projects/
+sudo python3 -I /usr/local/share/convoy-projects/install.py \
+  --control-user node --workspace /workspace \
+  --package-root /opt/convoy/node_modules/@useconvoy/cli \
+  --node "$(command -v node)"
+convoy service start --background
+```
+
+Use the existing configured workspace and administrator-owned Node path if they
+differ. This applies to a configured project-isolation container, not an ordinary
+unconfigured development container.
+
 ## Managed AWS keys for isolated Codex (OS-2107)
 
 The managed store also holds Mantle and Bedrock Runtime entries, so Codex on an

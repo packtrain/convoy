@@ -13,6 +13,13 @@ export const WORKTREE_HISTORY_MIN_CLI_VERSION = "0.171.0";
 /** First @useconvoy/cli that runs a project's worktree setup script (OS-2572). */
 export const WORKTREE_SETUP_MIN_CLI_VERSION = "0.178.0";
 
+/** First @useconvoy/cli that hands a setup script its own read-only thread context (OS-2688). */
+export const WORKTREE_SETUP_CONTEXT_MIN_CLI_VERSION = "0.263.0";
+
+export function supportsWorktreeSetupContext(appVersion: string | undefined): boolean {
+  return atLeast(appVersion, WORKTREE_SETUP_CONTEXT_MIN_CLI_VERSION);
+}
+
 /** First @useconvoy/cli that walks `gitLog` in the branch scope (OS-2595). */
 export const WORKTREE_BRANCH_HISTORY_MIN_CLI_VERSION = "0.176.0";
 

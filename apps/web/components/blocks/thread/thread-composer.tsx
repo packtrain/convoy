@@ -29,6 +29,7 @@ import { UsageLimitPills } from "@/components/blocks/thread/usage-limit-pill";
 import { GoalButton } from "@/components/blocks/thread/goal";
 import { WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
 import { ThreadAgentSelector } from "@/components/blocks/thread/thread-agent-selector";
+import { OverloadWarning } from "@/components/blocks/cli/environment-load";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { WorkingDirectorySelector } from "@/components/blocks/thread/working-directory-selector";
 import { TaskRefWithType } from "@/components/blocks/tasks/task-ref-with-type";
@@ -1689,6 +1690,21 @@ function ThreadComposerContent({
         <PromptInputProvider key={draftScopeKey} initialInput={initialInput} initialFiles={initialAttachments}>
           {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} attachedArtifacts={attachedArtifacts} setAttachedArtifacts={setAttachedArtifacts} /> : null}
           <ThreadComposerSeedSync seedKey={seedKey} seedText={initialInput} />
+          {/* Not where the composer is stored for a later run, which has no submit. */}
+          {topBar && showTopBarWorkingDirectory && !hideSubmit && !controlsDisabled && !selectorsProps.lockAgentContext && selectorsProps.onPathChange ? (
+            <OverloadWarning
+              projectId={projectId}
+              profiles={selectorsProps.profiles}
+              profileId={selectorsProps.profileId}
+              pathId={selectorsProps.pathId}
+              cliType={selectorsProps.cliType}
+              onChange={(profileId, pathId) => {
+                selectorsProps.onPathChange?.(profileId, pathId);
+                // The warning and its button are gone then.
+                mentionApiRef.current?.focus();
+              }}
+            />
+          ) : null}
           <div className={cn("flex flex-col", collapsible && "relative")}>
             {collapsible ? (
               <ComposerTray open={open} className="rounded-t-xl">

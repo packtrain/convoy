@@ -1,7 +1,7 @@
 ---
 title: A web UI for Claude Code, Codex, OpenCode and Antigravity
 sidebarTitle: AI threads
-description: Run Claude Code, Codex, OpenCode, Cursor, Antigravity or GitHub Copilot on your machine and control them remotely from a web UI. Steer work and share threads with teammates.
+description: Run Claude Code, Codex, OpenCode, Cursor, Antigravity or GitHub Copilot on your machine and control them from a web UI. Steer work and share threads.
 ---
 
 A thread gives a coding agent a web UI. Claude Code, Codex, OpenCode, Cursor,
@@ -21,6 +21,11 @@ To execute work, your project needs one of your compatible CLI profiles
 online. Follow [Install and connect](/docs/cli) to set one up. An offline
 target can hold queued work until you connect it.
 
+If your project has a [team environment](/docs/cli/team-environments), you don't
+need a machine of your own. Pick one under **Team machines** in the
+composer's working-directory menu. Convoy sets up a private workspace for you the first
+time, then selects it. Your organization's keys pay for the runs.
+
 Convoy has runners for Claude Code, Codex, Cursor, OpenCode, Antigravity, and GitHub Copilot. Models,
 approvals, steering, and other controls depend on the runtime and connection.
 See [runtime capabilities](/docs/reference/roadmap) for the current matrix.
@@ -28,7 +33,11 @@ See [runtime capabilities](/docs/reference/roadmap) for the current matrix.
 ## Sending a message
 
 1. Start a thread with `N`, or open one you own.
-2. Select your profile and working directory. Where available, choose an
+2. Pick a folder in the working-directory menu. Each row names the folder and
+   the machine it is on. **All 3 repositories** starts in the folder that holds
+   them, without a worktree. If you don't pick, a folder with one repository
+   starts in that repository. A team machine with several asks you to choose
+   one before you send. Where available, choose an
    existing worktree or request a new one from a branch. The CLI creates a
    requested worktree on the first run.
 3. Choose a runtime and the model, effort, and mode it offers. The mode
@@ -39,6 +48,13 @@ See [runtime capabilities](/docs/reference/roadmap) for the current matrix.
 The web app queues the message. The CLI claims the work, runs the runtime
 in the chosen directory, and streams the response back. Separate worktrees
 let parallel threads edit separate checkouts.
+
+The working-directory menu marks a machine that is busy or overloaded. If you
+picked an overloaded one, the composer warns you before you send and suggests a
+less loaded machine when there is one. You can still send.
+
+Folders on machines that are offline are at the bottom, under **Offline**.
+**Manage machines** opens **Environments** in your settings.
 
 Choose a [project agent](/docs/using/project-agents) for reusable agent
 instructions. [Skills in Convoy](/docs/using/skills) supply procedures an
@@ -88,8 +104,8 @@ install. Ask in your own words:
 - "Every Monday at 9:00 Berlin time, create a triage task." The agent creates a
   recurring task. It starts a thread for each one only if you ask for that.
 
-The agent can do this only where it has permission. Threads in a team Space and
-workflow steps can't start other threads or schedule messages. If you name
+The agent can do this only where it has permission. Threads on a team environment
+and workflow steps can't start other threads or schedule messages. If you name
 another tool, such as your calendar, the agent uses it when it is connected, and
 otherwise tells you it can't.
 

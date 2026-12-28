@@ -10,7 +10,7 @@ import { createInterface } from "node:readline";
 import { createServer } from "node:net";
 import { randomBytes } from "node:crypto";
 import { resolveExecutable } from "../../sdk/adapters/executable-resolution.js";
-import { hasExited, killProcessGroup, signalProcessTree } from "../../sdk/runtime/process-group.js";
+import { killProcessGroup, signalProcessTree } from "../../sdk/runtime/process-group.js";
 import type { ResolvedExecutable } from "../../sdk/types.js";
 import type { OpencodeAuth, OpencodeKeys, OpencodeSlot } from "../../../lib/config/credentials/validators.js";
 import { codexAwsHost } from "../codex/auth.js";
@@ -165,6 +165,14 @@ export interface OpencodeServerHandle {
   url: string;
   /** Basic-auth password of this server instance (user `opencode`). */
   password: string;
+  /** How the server process ended; unset while it runs. */
+  exited?: string;
+}
+
+/** How the server ended, if it did. A dead server's sockets close just before its exit is reported, so this waits a moment. */
+export async function serverExit(server: OpencodeServerHandle): Promise<string | undefined> {
+  if (!server.exited) await new Promise((resolve) => setTimeout(resolve, 250));
+  return server.exited;
 }
 
 /** Ends a server and what it started. Waits for its exit, but not forever. */
@@ -311,23 +319,26 @@ export function createOpencodeServerManager(deps?: {
       });
     });
 
-    // Fail closed on a build that ignores the password: a sibling project could drive it.
-    const status = await probeUnauthenticated(url).catch(() => 0);
-    if (stopping) throw new Error("opencode serve was stopped while it started.");
-    if (hasExited(child)) throw new Error("opencode serve exited while it started.");
-    if (status !== 401) {
-      throw new Error(status
-        ? `opencode serve answered without its password (HTTP ${status}). Upgrade OpenCode, then reload.`
-        : "opencode serve did not answer its health probe. Check the OpenCode install, then reload.");
-    }
-
+    // Listening before the probe, so an exit during it is recorded too.
     const nextState: ServerState = { child, handle: { url, password } };
-    child.once("exit", () => {
+    child.once("exit", (code, signal) => {
+      nextState.handle.exited = code !== null ? `exit code ${code}` : `signal ${signal ?? "unknown"}`;
       // Dead server: clear the singleton so the next run restarts it.
       if (state === nextState) {
         state = null;
       }
     });
+
+    // Fail closed on a build that ignores the password: a sibling project could drive it.
+    const status = await probeUnauthenticated(url).catch(() => 0);
+    const exited = status ? nextState.handle.exited : await serverExit(nextState.handle);
+    if (stopping) throw new Error("opencode serve was stopped while it started.");
+    if (exited) throw new Error(`opencode serve exited before becoming ready (${exited}).`);
+    if (status !== 401) {
+      throw new Error(status
+        ? `opencode serve answered without its password (HTTP ${status}). Upgrade OpenCode, then reload.`
+        : "opencode serve did not answer its health probe. Check the OpenCode install, then reload.");
+    }
 
     return nextState;
   }

@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, render, waitFor } from "@testing-library/react";
+import { toast } from "sonner";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ProjectAgentListItem } from "@/components/blocks/agents/agent-list-utils";
 import type { Task } from "@/lib/tasks/types";
@@ -178,5 +179,34 @@ describe("AgentAutomationAutoSubmit", () => {
     renderAutoSubmit({ agent: { ...agent, automation: { ...agent.automation!, cliType: undefined, cliModel: undefined } } });
     await waitFor(() => expect(createThreadMock).toHaveBeenCalledTimes(1));
     expect(createThreadMock).toHaveBeenCalledWith(expect.objectContaining({ cliType: "github-copilot" }));
+  });
+
+  // New case: both tests above run on a machine that offers the runtime.
+  test("opens the composer when the machine doesn't offer the agent's saved runtime (OS-3362)", async () => {
+    const onFallback = vi.fn();
+    renderAutoSubmit({ onFallback, agent: { ...agent, automation: { ...agent.automation!, cliType: "github-copilot", cliModel: undefined } } });
+    await waitFor(() => expect(onFallback).toHaveBeenCalledTimes(1));
+    expect(createThreadMock).not.toHaveBeenCalled();
+  });
+
+  // New case: the machine above offers no folder choice; a team machine with several repositories needs one.
+  test("opens the composer and says why when a team machine needs a repository (OS-3393)", async () => {
+    const repos = ["api", "web"].map((label) => ({ id: label, path: `/acme/${label}`, label, kind: "repo", parentPathId: "acme" }));
+    const profile = (paths: unknown[]) => ({
+      profiles: [{ _id: "profile_1", isOnline: true, environment: { scope: "team" }, availableClis: [{ type: "claude-code", version: "2.1.0" }], paths: [{ id: "acme", path: "/acme", label: "acme" }, ...paths] }],
+      hasProfiles: true, isLoading: false,
+    });
+    useCliProfilesMock.mockReturnValue(profile(repos));
+    const onFallback = vi.fn();
+    renderAutoSubmit({ onFallback });
+    await waitFor(() => expect(onFallback).toHaveBeenCalledTimes(1));
+    expect(createThreadMock).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith("Choose a repository, then send again.");
+    cleanup();
+
+    // With one, there is nothing to ask.
+    useCliProfilesMock.mockReturnValue(profile(repos.slice(0, 1)));
+    renderAutoSubmit();
+    await waitFor(() => expect(createThreadMock).toHaveBeenCalledWith(expect.objectContaining({ pathId: "api" })));
   });
 });

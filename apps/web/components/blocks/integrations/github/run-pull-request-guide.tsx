@@ -200,7 +200,7 @@ function useOpenThreadToast({ organizationSlug, projectAlias, pullRequest }: Tar
 
 /**
  * Start automatically: sends the composer's remembered choices with a fresh prompt, without showing it.
- * Falls back to the composer when the remembered profile is offline or gone.
+ * Falls back to the composer when the remembered profile is offline or gone, or doesn't offer the remembered runtime.
  */
 function AutoStart(props: LaunchProps & { onFallback: () => void }) {
   return (
@@ -259,7 +259,8 @@ function AutoStartRunner({ viewerId, revision, buildPrompt, guidePrompt, base, o
   useEffect(() => {
     if (firedRef.current || isLoading || projectAgents === undefined) return;
     firedRef.current = true;
-    if (!remembered) {
+    // Never swaps the remembered runtime for another one unasked.
+    if (!remembered || (draft?.cliType && draft.cliType !== draftState.cliType)) {
       onFallback();
       return;
     }
@@ -269,7 +270,7 @@ function AutoStartRunner({ viewerId, revision, buildPrompt, guidePrompt, base, o
       files: [],
       pullRequestUrl: attachedPullRequestUrl(target.pullRequest),
     }).catch(onFallback);
-  }, [base, buildPrompt, handleSubmit, isLoading, onFallback, projectAgents, remembered, revision, target.pullRequest]);
+  }, [base, buildPrompt, draft?.cliType, draftState.cliType, handleSubmit, isLoading, onFallback, projectAgents, remembered, revision, target.pullRequest]);
 
   return null;
 }

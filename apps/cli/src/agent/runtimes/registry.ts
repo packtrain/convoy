@@ -17,7 +17,7 @@ import { opencodeRuntime } from "./opencode/runtime.js";
 import { antigravityRuntime } from "./antigravity/runtime.js";
 import { githubCopilotRuntime } from "./githubCopilot/runtime.js";
 import { RunnerExecutionError } from "./contracts.js";
-import { loginRuntimeLabels } from "../../commands/project/validators.js";
+import { unavailableAgent } from "../../commands/project/formatters.js";
 import { readFile, realpath } from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -34,10 +34,8 @@ const runtimeDefinitions: Record<string, CliRuntimeDefinition> = {
 };
 
 /** The project launcher lists the tested runtimes it found root-owned at launch. */
-function allowedInProject(cliType: string): boolean {
-  return !process.env.CONVOY_PROJECT_IDENTITY ||
-    (process.env.CONVOY_PROJECT_RUNTIMES ?? "").split(",").includes(cliType);
-}
+const projectRuntimes = () => (process.env.CONVOY_PROJECT_RUNTIMES ?? "").split(",").filter(Boolean);
+const allowedInProject = (cliType: string) => !process.env.CONVOY_PROJECT_IDENTITY || projectRuntimes().includes(cliType);
 
 function getRuntimeDefinition(
   cliType: string,
@@ -222,7 +220,7 @@ export function createRunnerForCliType(
   options: CliRuntimeRunnerFactoryOptions,
 ): CliRuntimeRunner | null {
   if (!allowedInProject(cliType)) {
-    return refusingRunner(`${cliType} is not available in this project. Isolated projects run ${Object.values(loginRuntimeLabels).join(", ")} installed root-owned, for example under /usr/local/bin.`);
+    return refusingRunner(unavailableAgent(cliType, projectRuntimes(), options.team ?? false));
   }
   if (options.team && !hasOrganizationKey(cliType, options)) return refusingRunner(TEAM_KEY_REQUIRED);
   const runtime = getRuntimeDefinition(cliType);

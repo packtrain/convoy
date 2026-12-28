@@ -237,6 +237,7 @@ legacy rows.
 - Clicking an image task attachment (`contentType` starts with `image/` and `url` is not null) opens a lightbox preview.
 - Clicking a video task attachment (`contentType` starts with `video/` and `url` is not null) opens the same lightbox preview with native playback controls; the video autoplays inline.
 - Images open at their natural size or shrink to fit. Pinching on a touchscreen or Mac trackpad can enlarge even a small image to four times its natural dimensions. The toolbar uses the same limit. This is a viewer interaction only, so it has no CLI command.
+- In every image and video lightbox, including thread attachments, Android Back and browser Back close the viewer and keep the current page open. Changing slides adds no history steps. After any close action, Back navigates as usual. This browser interaction needs no CLI command.
 - Tapping or clicking the black backdrop closes the lightbox. Lifting fingers after a pinch or pan does not: the close listens for the native `click`, which browsers only fire for a tap. The library's own backdrop close fires on any `pointerup` and stays off.
 - The preview supports finite gallery navigation between all previewable task attachments (images and videos), opening on the clicked attachment.
 - The header pill shows the slide position as `X/N` before the file name, so the viewer knows where they are in the gallery. Every host of the lightbox gets it.

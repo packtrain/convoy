@@ -75,6 +75,8 @@ run, the CLI:
    (see [Worktree setup scripts](#worktree-setup-scripts)). On a team
    environment's Space the script counts as approved: approval guards a
    member's own machine ([team environments](cli-team-environments.md#threads-run-in-worktrees)).
+   The script gets a thread context of its own, whose git token only reads
+   ([pushing from a Space](cli-team-environments.md#pushing-from-a-space)).
 2. Appends an `convoy_notice` chunk ("Creating worktree …") to the
    assistant message (bridge-level chunk type, normalized runtime-agnostically
    to a `runtime-notice` event).
@@ -407,7 +409,7 @@ threads have no run and nothing queued, and one of these holds:
 |---|---|
 | Done | Every thread in it was marked done at least 24 hours ago. For an [Inline fork](cli-thread-fork.md#inline-forks) its last activity counts instead |
 | Idle | No thread in it had activity for the environment's idle days (default 7, 1 to 30) |
-| Project cap | The project has more than 30 worktrees across its profiles on the environment (3 × the default 10 parallel runs, until OS-2692 makes that a setting) |
+| Project cap | The project has more than 30 worktrees across its profiles on the environment |
 | Disk pressure | Under 15% free disk: the profile's worktrees go oldest first, until free space is over 25% |
 
 Cap and disk pressure never take a worktree used in the last hour.
@@ -790,10 +792,6 @@ context bar **above** the input, right after the working-directory selector.
     selection in place, and "＋ Create new branch…" opening the named-branch
     dialog (which preserves the picked `baseRef`). Trigger label: the
     explicit branch name, else `From <base>`, else "Default branch".
-The former **compact combined single-dropdown selector** (`BaseRefSelector`,
-icon-only trigger, two in-place pages) was retired with the single composer
-layout on 2026-07-24 — no composer renders it anymore (the component and its
-tests still exist pending removal).
 
 When the selected path has no detected `gitRemoteUrl`, the composer shows a
 static "Work locally" summary in the context bar instead of the selectors. The
@@ -873,8 +871,8 @@ never triggers it.
 ### Working Directory Selector
 
 Worktree entries never appear in the working-directory selector list (they
-are selected via the base-ref selector). The trigger label still resolves
-worktree entries for existing threads pointing at one.
+are selected via the base-ref selector). For an existing thread that
+points at one, the trigger shows its repository, and the full path in its title.
 
 ### Thread List Branch Display
 

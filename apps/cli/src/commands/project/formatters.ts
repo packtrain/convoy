@@ -1,5 +1,6 @@
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { TESTED_OPENCODE_PACKAGE } from "../../agent/runtimes/opencode/server.js";
+import type { ConnectFailureReason } from "../../lib/connect-events.js";
 import type { DiscoveredRepo } from "../../lib/git/index.js";
 import { LOGIN_COMMANDS, loginRuntimeLabels, loginRuntimeSchema, type LauncherCheck, type LoginRuntime, type ProjectCheck, type SharedCheck } from "./validators.js";
 
@@ -75,9 +76,36 @@ export function failureWarning(event: { reason: unknown; holder?: unknown; runti
       : event.runtimes.length ? guidance.notStarted(event.runtimes, profile) : guidance.missing()} Then run ${reload}`;
     case "project-active": return `Project is in use by ${guidance.holder(typeof event.holder === "string" ? event.holder : "unknown")}. Stop it, then run ${reload}`;
     case "sandbox-failed": return `${guidance.sandbox(profile)} Then run ${reload}`;
+    case "out-of-memory": return `This project's worker ran out of memory. All projects on this machine share one memory limit for agents. If it stays stopped, run ${reload}`;
     case "auth-rejected": return `${guidance.authRejected(profile)} Then run ${reload}`;
     case "backend-unreachable": return `${guidance.unreachable()} Then run ${reload}`;
   }
+}
+
+const START_FAILURES: Record<ConnectFailureReason, string> = {
+  "runtime-missing": "No agent it can run is installed on the machine.",
+  "project-active": "Another process on the machine is using it.",
+  "sandbox-failed": "The Linux sandbox did not start.",
+  "out-of-memory": "Its worker ran out of memory.",
+  "auth-rejected": "Convoy rejected its key.",
+  "backend-unreachable": "The machine could not reach Convoy.",
+};
+export const isConnectFailureReason = (reason: unknown): reason is ConnectFailureReason => typeof reason === "string" && Object.hasOwn(START_FAILURES, reason);
+/** What the web shows when a set-up workspace's worker gives up: fixed text per reason, never worker output. */
+export function startFailure(reason: ConnectFailureReason | undefined, setup: "user" | "team" | "managed", profile: string): string {
+  const check = `convoy project check ${profile} on the machine.`;
+  const next = { user: `Retry, or run ${check}`, team: `Retry, or ask an organization admin to run ${check}`, managed: "Retry once that is fixed." }[setup];
+  return `The workspace couldn't start. ${reason ? START_FAILURES[reason] : "Its worker stopped before it connected to Convoy."} ${next}`;
+}
+
+const isLoginRuntime = (runtime: string): runtime is LoginRuntime => Object.hasOwn(loginRuntimeLabels, runtime);
+/** Why a run fails on an agent this isolated project doesn't offer; `installed` is the launcher's list. */
+export function unavailableAgent(agent: string, installed: string[], team: boolean): string {
+  const runs = installed.filter(isLoginRuntime).map(runtime => loginRuntimeLabels[runtime]).join(", ");
+  const why = isLoginRuntime(agent)
+    ? `${loginRuntimeLabels[agent]} isn't available ${team ? "on this team environment" : "in this isolated project"}. To use it, ${team ? "an organization admin installs" : "install"} it as root, for example under /usr/local/bin.`
+    : `${agent === "github-copilot" ? "GitHub Copilot" : agent} doesn't run ${team ? "on team environments" : "in isolated projects"}.`;
+  return `${why}${runs && ` Start a new thread with an agent this one runs: ${runs}.`}`;
 }
 
 /** Warning kept while online: a runtime the project ignores or one not logged in. */

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
 import { ImageAnnotationsProvider, useThreadImageAnnotation, type AnnotatableThreadImage } from "./annotation-pills";
@@ -87,6 +87,7 @@ test("a thread image opens ready to draw; Add to message says so and stays open;
       <ThreadImages images={[plain("one"), plain("two")]} />
     </ImageAnnotationsProvider>
   );
+  const page = history.state;
   fireEvent.click(screen.getByRole("button", { name: "Open first" }));
   await screen.findByRole("button", { name: /Arrow/ });
   expect(screen.getByText("1/2")).toBeTruthy();
@@ -113,4 +114,7 @@ test("a thread image opens ready to draw; Add to message says so and stays open;
 
   expect(await screen.findByText("2/2")).toBeTruthy();
   expect(screen.getByText("two.png")).toBeTruthy();
+  history.back();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(history.state).toEqual(page);
 });
