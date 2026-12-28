@@ -11,6 +11,7 @@ import type { ThreadComposerAttachedTask, ThreadComposerSubmitMessage } from "@/
 import { appRoute, useNavigation } from "@/lib/navigation";
 import { buildComposerJsonFromPromptContent } from "@/lib/slash-commands/composer";
 import {
+  dismissDeletedBase,
   resolveThreadTarget,
   withTaskBranchFallback,
   type BaseRefPathEntry,
@@ -234,7 +235,7 @@ export function useWorkflowRunComposer({
         seededWorkflowIdRef.current = null;
         seededTextRef.current = null;
         preSeedBaseRefRef.current = null;
-        setDraft({ text: "", composerContent: undefined, seedCount: (draft?.seedCount ?? 0) + 1 });
+        setDraft({ text: "", composerContent: undefined, seedCount: (draft?.seedCount ?? 0) + 1, ...dismissDeletedBase(draftState.baseRef) });
       } catch (error) {
         toast.error(error instanceof ConvexError ? String(error.data) : "Failed to start the workflow");
         throw error;

@@ -43,7 +43,7 @@ import {
   persistStartFromOrigin,
   type ScannedRef,
 } from "@/lib/threads/base-ref-storage";
-import type { BaseRefPathEntry, BaseRefSelection } from "@/lib/threads/base-ref-selection";
+import { isBaseRefGone, type BaseRefPathEntry, type BaseRefSelection } from "@/lib/threads/base-ref-selection";
 import { getErrorMessage } from "@/lib/errors";
 
 export interface WorkspaceSelectorsProps {
@@ -113,6 +113,7 @@ function useBaseRefScan({
     preloadedPathIdRef.current = pathId;
 
     let cancelled = false;
+    let answered = false;
     enqueueOp({
       profileId: profileId as Id<"cliProfiles">,
       kind: "rescan",
@@ -120,6 +121,7 @@ function useBaseRefScan({
     })
       .then((opId) => {
         if (!cancelled) {
+          answered = true;
           setRescanOpId(opId);
         }
       })
@@ -129,6 +131,8 @@ function useBaseRefScan({
       });
     return () => {
       cancelled = true;
+      // Nobody got this scan, so the next run of the effect asks again.
+      if (!answered) preloadedPathIdRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, enabled, pathId, profileId]);
@@ -146,7 +150,13 @@ function useBaseRefScan({
   const refsLoading = enabled && rescanOpId !== null && rescanOp?.status === "pending" && refs.length === 0;
   const currentBranch = refs.find((ref) => ref.isCurrent)?.name;
 
-  return { refs, refsLoading, currentBranch };
+  // Only a scan this composer asked for: a saved list may miss a branch that exists.
+  const finishedScan = useMemo(
+    () => (enabled && rescanOp?.status === "done" && rescanOp.profileId === profileId && rescanOp.pathId === pathId ? parseScannedRefs(rescanOp.resultJson) : null),
+    [enabled, rescanOp, profileId, pathId]
+  );
+
+  return { refs, refsLoading, currentBranch, finishedScan };
 }
 
 /** Two-step-confirm worktree removal rows. */
@@ -294,6 +304,22 @@ function UnpushedBaseDialog({
   );
 }
 
+/** Says that the composer went back to the default branch, and why. Spec: docs/specs/cli-worktrees.md#a-deleted-base-branch */
+export function DeletedBaseNotice({ profileId, pathId, value }: Pick<WorkspaceSelectorsProps, "profileId" | "pathId" | "value">) {
+  if (value?.type !== "branch" || !value.deletedBase) return null;
+  // The fallback asks nothing, so unpushed commits it would copy are named here (OS-2992).
+  const ahead = value.startFromOrigin ? 0 : (loadPersistedRefs(profileId, pathId)?.find((ref) => ref.isDefault)?.ahead ?? 0);
+  return (
+    <div role="status" className="mb-2 flex items-start gap-2 rounded-lg border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-foreground">
+      <GitBranch aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        {value.deletedBase} was deleted. Starting from the default branch
+        {ahead > 0 && `, with its ${ahead} unpushed ${ahead === 1 ? "commit" : "commits"}`}.
+      </span>
+    </div>
+  );
+}
+
 /** A worktree row's cmdk value; the menu's `defaultHighlight` must match it. */
 const worktreeRowValue = (worktree: BaseRefPathEntry) => `worktree ${worktree.branch ?? worktree.label} ${worktree.path}`;
 
@@ -324,7 +350,7 @@ export function WorkspaceSelectors({
   const parentEntry = paths.find((path) => path.id === pathId && isWorktreeParent(paths, path));
   const worktrees = useMemo(() => paths.filter((path) => path.kind === "worktree" && path.parentPathId === pathId), [paths, pathId]);
 
-  const { refs: scannedRefs, refsLoading, currentBranch } = useBaseRefScan({
+  const { refs: scannedRefs, refsLoading, currentBranch, finishedScan } = useBaseRefScan({
     profileId,
     pathId,
     enabled: isProfileOnline && Boolean(parentEntry) && !disabled,
@@ -336,6 +362,10 @@ export function WorkspaceSelectors({
 
   const branchSelection = value?.type === "branch" ? value : undefined;
   const startFromOrigin = worktreeOnly || (branchSelection?.startFromOrigin ?? false);
+  const baseIsGone = !!finishedScan && !!branchSelection && isBaseRefGone(finishedScan, branchSelection, worktreeOnly);
+  useEffect(() => {
+    if (baseIsGone && branchSelection) onChange({ ...branchSelection, baseRef: undefined, deletedBase: branchSelection.baseRef });
+  }, [baseIsGone, branchSelection, onChange]);
   const [pendingUnpushed, setPendingUnpushed] = useState<{ selection: BranchSelection; ref: ScannedRef } | null>(null);
 
   // Every new-worktree change goes through here: it remembers the toggle and

@@ -27,7 +27,7 @@ import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbo
 import { CostIndicator } from "@/components/blocks/thread/cost-indicators";
 import { UsageLimitPills } from "@/components/blocks/thread/usage-limit-pill";
 import { GoalButton } from "@/components/blocks/thread/goal";
-import { WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
+import { DeletedBaseNotice, WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
 import { ThreadAgentSelector } from "@/components/blocks/thread/thread-agent-selector";
 import { OverloadWarning } from "@/components/blocks/cli/environment-load";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
@@ -1704,6 +1704,9 @@ function ThreadComposerContent({
                 mentionApiRef.current?.focus();
               }}
             />
+          ) : null}
+          {topBar && showWorkspaceSelectors ? (
+            <DeletedBaseNotice profileId={selectorsProps.profileId} pathId={selectorsProps.pathId} value={selectorsProps.baseRef} />
           ) : null}
           <div className={cn("flex flex-col", collapsible && "relative")}>
             {collapsible ? (

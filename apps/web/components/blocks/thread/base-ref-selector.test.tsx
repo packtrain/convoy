@@ -1,15 +1,17 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import type { ComponentProps, ReactNode } from "react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { StrictMode, type ComponentProps, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { WorkspaceSelectors } from "./base-ref-selector";
+import { DeletedBaseNotice, WorkspaceSelectors } from "./base-ref-selector";
 import type { BaseRefPathEntry } from "@/lib/threads/base-ref-selection";
+import { persistRefs } from "@/lib/threads/base-ref-storage";
 
+const scan = vi.hoisted(() => ({ op: undefined as { status: string; profileId: string; pathId: string; resultJson?: string } | undefined }));
 vi.mock("convex/react", () => ({
   useMutation: () => vi.fn(async () => "op_1"),
-  useQuery: () => undefined,
+  useQuery: (_query: unknown, args: unknown) => (args === "skip" ? undefined : scan.op),
 }));
 
 // Inline the dropdown primitives so the (normally portal'd, closed) content
@@ -55,6 +57,7 @@ describe("WorkspaceSelectors", () => {
   afterEach(() => {
     cleanup();
     window.localStorage.clear();
+    scan.op = undefined;
   });
 
   test("default selection shows the local environment and the locally checked-out branch", () => {
@@ -174,5 +177,68 @@ describe("WorkspaceSelectors", () => {
     fireEvent.click(screen.getByRole("option", { name: /^main/ }));
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(onChange).toHaveBeenCalledWith({ type: "branch", baseRef: "main", startFromOrigin: true, branch: undefined });
+  });
+
+  // Closest: "a Space offers no Work locally" above, which only reads a cached list; these need a finished scan (OS-3372).
+  describe("a remembered base branch that is gone", () => {
+    const MAIN = { name: "main", isCurrent: true, remoteOnly: false, isDefault: true, onOrigin: true };
+    const GONE = "convoy-test/push";
+    const value = { type: "branch", baseRef: GONE, startFromOrigin: false } as const;
+    const many = (count: number, remoteOnly: boolean) => Array.from({ length: count }, (_, i) => ({ name: `b${i}`, isCurrent: false, remoteOnly }));
+    const finishScan = (refs: object[], status = "done") => {
+      scan.op = { status, profileId: "profile_1", pathId: "path_1", ...(status === "done" ? { resultJson: JSON.stringify({ refs }) } : {}) };
+    };
+    const renderWith = async (props: Partial<ComponentProps<typeof WorkspaceSelectors>>, wrapper?: typeof StrictMode) => {
+      const onChange = vi.fn();
+      await act(async () => render(<WorkspaceSelectors {...BASE_PROPS} isProfileOnline value={value} onChange={onChange} {...props} />, { wrapper }));
+      return onChange;
+    };
+
+    test("goes back to the default branch and keeps its name for the notice", async () => {
+      finishScan([MAIN]);
+      expect(await renderWith({})).toHaveBeenCalledExactlyOnceWith({ ...value, baseRef: undefined, deletedBase: GONE });
+    });
+
+    test("still gets the scan when its effect restarts before the machine is asked", async () => {
+      finishScan([MAIN]);
+      expect(await renderWith({}, StrictMode)).toHaveBeenCalledWith({ ...value, baseRef: undefined, deletedBase: GONE });
+    });
+
+    test("on a Space, a local copy doesn't count: it starts from origin", async () => {
+      finishScan([MAIN, { name: GONE, isCurrent: false, remoteOnly: false }]);
+      expect(await renderWith({ worktreeOnly: true })).toHaveBeenCalledExactlyOnceWith({ ...value, baseRef: undefined, deletedBase: GONE });
+    });
+
+    test.each([
+      ["the machine is offline", [MAIN], { isProfileOnline: false }],
+      ["it was never pushed", [MAIN, { name: GONE, isCurrent: false, remoteOnly: false }], {}],
+      ["only origin has it", [MAIN, { name: GONE, isCurrent: false, remoteOnly: true }], {}],
+      ["the local list is cut at the CLI's cap", [MAIN, ...many(499, false)], {}],
+      ["the origin list is cut at the CLI's cap", [MAIN, ...many(498, true)], {}],
+      ["the CLI is too old to mark what origin has", [{ ...MAIN, onOrigin: undefined }], {}],
+      ["the named branch exists, so the base isn't used", [MAIN, { name: "feat/mine", isCurrent: false, remoteOnly: false }], { value: { ...value, branch: "feat/mine" } }],
+    ] as const)("changes nothing when %s", async (_, refs, props) => {
+      finishScan([...refs]);
+      expect(await renderWith(props)).not.toHaveBeenCalled();
+    });
+
+    test("the notice names the branch, and the default branch's unpushed commits, which no question asked about", () => {
+      const props = { profileId: "profile_2", pathId: "path_1", value: { type: "branch", startFromOrigin: false, deletedBase: GONE } as const };
+      const { rerender } = render(<DeletedBaseNotice {...props} />);
+      expect(screen.getByRole("status").textContent).toBe(`${GONE} was deleted. Starting from the default branch.`);
+      persistRefs("profile_2", "path_1", [{ ...MAIN, onOrigin: true, ahead: 2 }]);
+      rerender(<DeletedBaseNotice {...props} />);
+      expect(screen.getByRole("status").textContent).toBe(`${GONE} was deleted. Starting from the default branch, with its 2 unpushed commits.`);
+      rerender(<DeletedBaseNotice {...props} value={{ ...props.value, startFromOrigin: true }} />);
+      expect(screen.getByRole("status").textContent).toBe(`${GONE} was deleted. Starting from the default branch.`);
+      rerender(<DeletedBaseNotice {...props} value={{ type: "branch", startFromOrigin: false }} />);
+      expect(screen.queryByText(/was deleted/)).toBeNull();
+    });
+
+    test("changes nothing on a saved list while the scan runs", async () => {
+      window.localStorage.setItem("convoy.base-ref-refs:profile_1:path_1", JSON.stringify({ refs: [MAIN] }));
+      finishScan([], "pending");
+      expect(await renderWith({})).not.toHaveBeenCalled();
+    });
   });
 });

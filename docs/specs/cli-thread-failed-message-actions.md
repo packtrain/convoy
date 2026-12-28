@@ -16,6 +16,11 @@ surface as the app-refresh banner — no thread-local red styling.
 - The error text splits on the first newline: line one is the callout title, the
   remainder is the description (line breaks preserved). Empty error text falls
   back to `Message failed`.
+- Git's error for a missing base branch is replaced (OS-3372). A failed fetch
+  reads "Base branch `<name>` wasn't found on the remote" and says to start a
+  new thread from another base, because Retry uses the same one. A missing
+  local ref reads "… wasn't found on this machine" and also suggests Start from
+  origin. See [A deleted base branch](cli-worktrees.md#a-deleted-base-branch).
 - A run another thread's agent stopped (`stoppedBy` set, OS-2875) keeps the
   user-stop error text, so the card replaces it: the title reads `Response
   stopped by another thread's agent` and the description links `Open that

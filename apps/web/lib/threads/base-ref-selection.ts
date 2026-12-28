@@ -1,5 +1,6 @@
 import { isWorktreeParent, type CliProfilePathEntry } from "@/convex/lib/contracts/validators";
 import { isRecord } from "@/lib/type-guards";
+import type { ScannedRef } from "./base-ref-storage";
 import {
   deriveTaskWorktreeBranchName,
   deriveUniqueWorktreeBranchName,
@@ -22,6 +23,8 @@ export type BaseRefSelection =
       startFromOrigin: boolean;
       /** User-provided new-branch name; auto-derived from the message when absent. */
       branch?: string;
+      /** The base this replaced because it was deleted; the composer says so until the next pick or send (OS-3372). */
+      deletedBase?: string;
     };
 
 export interface BaseRefPathEntry {
@@ -58,10 +61,35 @@ export function sanitizeBaseRefSelection(value: unknown): BaseRefSelection | und
       baseRef,
       startFromOrigin: value.startFromOrigin === true,
       branch,
+      ...(typeof value.deletedBase === "string" ? { deletedBase: value.deletedBase } : {}),
     };
   }
 
   return undefined;
+}
+
+/** The draft patch that ends the deleted-branch notice once a message went out. */
+export function dismissDeletedBase(selection: BaseRefSelection | undefined): { baseRef?: BaseRefSelection } {
+  if (selection?.type !== "branch" || !selection.deletedBase) return {};
+  return { baseRef: { ...selection, deletedBase: undefined } };
+}
+
+/** The CLI lists at most this many local and this many origin branches (`MAX_BRANCH_REFS`, apps/cli/src/lib/git/repo.ts). */
+const MAX_LISTED_REFS = 500;
+
+/**
+ * Whether a finished scan proves the selection's base is gone from the machine; an incomplete list proves nothing.
+ * Spec: docs/specs/cli-worktrees.md#a-deleted-base-branch
+ */
+export function isBaseRefGone(refs: ScannedRef[], { baseRef, branch }: { baseRef?: string; branch?: string }, fromOriginOnly: boolean): boolean {
+  if (!baseRef) return false;
+  const local = refs.filter((ref) => !ref.remoteOnly);
+  const origin = refs.filter((ref) => ref.remoteOnly || ref.onOrigin);
+  // `origin/HEAD` takes one of origin's places. No `onOrigin` at all: a CLI before 0.242.0, or nothing fetched.
+  const complete = local.length < MAX_LISTED_REFS && origin.length < MAX_LISTED_REFS - 1 && refs.some((ref) => ref.onOrigin);
+  // A new worktree on a branch that exists attaches to it and never reads the base.
+  const usesBase = !local.some((ref) => ref.name === branch);
+  return complete && usesBase && !(fromOriginOnly ? origin : refs).some((ref) => ref.name === baseRef);
 }
 
 /**

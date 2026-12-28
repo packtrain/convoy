@@ -831,7 +831,7 @@ so unselected rows reserve no trailing check space.
 ### Selection Model (`lib/threads/base-ref-selection.ts`)
 
 `BaseRefSelection = current | worktree(pathId) | branch(baseRef,
-startFromOrigin, branch?)`, persisted on the composer draft (`draft.baseRef`)
+startFromOrigin, branch?, deletedBase?)`, persisted on the composer draft (`draft.baseRef`)
 and scoped to the working directory: changing the working directory clears
 it, and stale selections (worktree removed / different parent) resolve back
 to `current`. `resolveThreadTarget` maps the selection to the
@@ -852,6 +852,47 @@ selection with `startFromOrigin: true`; **Keep local base** applies it as is;
 **Cancel** keeps the previous selection. This covers picking "New worktree",
 picking a base branch, and turning the toggle off. A CLI without `ahead`
 never triggers it.
+
+### A deleted base branch
+
+The composer remembers the base branch with its draft (OS-3372). When that
+branch is gone, the selection goes back to the default branch, keeps its
+branch name and its Start from origin setting, and stores the old base as
+`deletedBase`. A notice above the context bar says "`<name>` was deleted.
+Starting from the default branch." (`DeletedBaseNotice`). With Start from
+origin off, the notice also counts the default branch's unpushed commits,
+because this change skips the unpushed base warning. The notice stays in the
+draft until the user changes the selection or sends.
+
+`isBaseRefGone` decides, and only from a scan that this composer asked for and
+the machine finished. A list from local storage, an offline machine, or a
+failed or pending scan changes nothing. The scan also has to be complete:
+
+- Fewer than 500 local branches and fewer than 499 origin ones. The CLI cuts
+  each list at 500 without saying so, and `origin/HEAD` takes one origin place.
+- At least one ref with `onOrigin`. Without it, the CLI is older than 0.242.0,
+  or the repository has no fetched branches.
+
+On a personal machine the base is gone when neither a local nor an origin
+branch has its name, so a branch that was never pushed stays. In a
+[team Space](cli-team-environments.md#threads-run-in-worktrees) only origin's
+branches count, because every worktree there starts from a fresh fetch. A
+selection whose new branch name already exists keeps its base: that worktree
+attaches to the branch and never reads the base.
+
+**What the scan can't see.** It reads the machine's own refs and doesn't fetch.
+A branch deleted on GitHub stays listed until something on the machine prunes
+it, for example `git fetch --prune` or `git push --delete`. The composer then
+keeps the branch and the start fails. A branch that was pruned and later
+recreated on GitHub counts as deleted until the next fetch.
+
+**When the start fails.** The failure card replaces git's error for a missing
+base ([failed message actions](cli-thread-failed-message-actions.md#failure-card)).
+
+**Starts without a composer never fall back.** Automations, `convoy threads
+create --base-ref`, `convoy workflows start --worktree-base` and the MCP
+`create_thread` tool name their base, and the run fails if it is gone.
+Recurring tasks store no base and use the default branch.
 
 ### Working Directory Selector
 
@@ -1471,6 +1512,9 @@ happens only for older CLIs.
 - Selecting a worktree, then switching the working directory, resets the
   selection to the current checkout.
 - Non-git paths show no base-ref selector.
+- Pick a base branch, delete it with `git push origin --delete`, reload → the
+  base goes back to the default branch and the notice names the deleted one.
+  With the CLI stopped, a reload changes nothing.
 - With a saved setup script for the repo, "New worktree" shows "Running
   worktree setup for `<repo>`…", the script's output, then the agent. The
   script's files (`.mcp.json`) exist in the worktree.

@@ -60,7 +60,8 @@ function isSameBaseRef(
     return (
       previous.baseRef === next.baseRef &&
       previous.startFromOrigin === next.startFromOrigin &&
-      previous.branch === next.branch
+      previous.branch === next.branch &&
+      previous.deletedBase === next.deletedBase
     );
   }
   return true; // both "current"
