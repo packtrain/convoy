@@ -333,6 +333,8 @@ the task detail sidebar onto the Board removes their parent.
 - Cards show the task's label chip in the footer, after the task ref. Hiding the Label column
   hides it on cards too, like priority, assignee and due date. When columns or
   rows group by label, cards skip the chip: the group header already names it.
+- A task with a cover shows it above the title on the Board only
+  ([task-covers.md](task-covers.md#board-card)).
 - Card markup has one button for details: the title's. It covers the title
   text instead of wrapping it, so an Occurrence's repeat icon (its own button)
   sits inline before the text and above it. The card container widens its

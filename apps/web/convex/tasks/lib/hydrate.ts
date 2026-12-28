@@ -18,9 +18,10 @@ export async function enrichTasksWithUserDetails(
 ) {
   const userIds = [...new Set(tasks.map((task) => task.createdBy))];
 
-  const [users, assigneeMap] = await Promise.all([
+  const [users, assigneeMap, coverUrls] = await Promise.all([
     getUsersByIds(ctx, userIds),
     hydrateTaskAssigneeSplits(ctx, tasks),
+    Promise.all(tasks.map((task) => (task.cover ? ctx.storage.getUrl(task.cover.storageId) : null))),
   ]);
   const userMap = new Map(
     users
@@ -30,7 +31,7 @@ export async function enrichTasksWithUserDetails(
 
   const listMap = await loadTaskListMapForTasks(ctx, tasks);
 
-  return tasks.map((task) => {
+  return tasks.map((task, index) => {
     const split = assigneeMap.get(task._id);
     const creator = userMap.get(task.createdBy);
     const taskWithoutInternalFields = stripInternalTaskFields(task);
@@ -48,6 +49,7 @@ export async function enrichTasksWithUserDetails(
       externalLinks: task.externalLinks ?? [],
       attachmentCount: task.attachmentCount ?? 0,
       artifactCount: task.artifactCount ?? 0,
+      ...(task.cover && { cover: { attachmentId: task.cover.attachmentId, url: coverUrls[index] } }),
       assignee: split?.assignee ?? null,
       delegatedToAgent: split?.delegatedToAgent ?? null,
       createdByName: creator?.name ?? null,

@@ -71,6 +71,7 @@ function normalizeTask(task: GetByRefsTaskResult | undefined): Task | undefined 
     agentThreadWork: task.agentThreadWork,
     attachmentCount: task.attachmentCount,
     artifactCount: task.artifactCount,
+    cover: task.cover,
     rank: task.rank,
     parentId: task.parentId ? String(task.parentId) : null,
     createdBy: task.createdBy ? String(task.createdBy) : undefined,

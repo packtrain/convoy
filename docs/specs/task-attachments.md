@@ -4,6 +4,9 @@ This document defines the canonical naming and API contracts for task-level file
 
 Note: markdown task documents are modeled separately as task artifacts (see `docs/specs/task-artifacts.md`), not as attachments.
 
+An image attachment can be the task's cover on the Board. Deleting or moving it
+clears the cover: [task-covers.md](task-covers.md).
+
 ## Canonical Data Model
 
 ### Task Attachments Table
@@ -78,6 +81,9 @@ decision reads every table that points at `_storage`. That lives in one place,
 `taskCommentAttachments`, `cliMessageAttachmentRefs`), `isStorageClaimed` (those
 plus both pending tables), and `deleteStorageIfUnreferenced`. Both families keep
 their own pending table and mutations and call these checks.
+
+`saveTaskAttachment` can leave out `fileSize` and `contentType` (MCP does). They
+then come from the stored file.
 
 Upload flow, per file: `generateTaskAttachmentUploadUrl` (or the comment
 variant) → `POST` the bytes → `registerPendingUploadedAttachment({ storageId })`

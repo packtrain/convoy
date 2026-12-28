@@ -61,7 +61,7 @@ import {
   assigneeIdInputValidator,
 } from "./lib/validators";
 import { buildTaskSearchText } from "./lib/searchText";
-import { assertProjectAllowsStatus } from "./lib/invariants";
+import { assertProjectAllowsStatus, requireTaskCover } from "./lib/invariants";
 import { getAppendRankForList } from "./lib/ranking";
 import { enrichTasksWithUserDetails } from "./lib/hydrate";
 import {
@@ -729,6 +729,7 @@ type TaskUpdateArgs = {
   tags?: string[];
   labelId?: Id<"projectLabels"> | null;
   sectionId?: Id<"taskSections"> | null;
+  cover?: Doc<"tasks">["cover"] | null;
   rank?: string;
   apiKey?: string;
 };
@@ -759,6 +760,7 @@ function buildTaskUpdatePatch(
     tags: args.tags,
     labelId: clearable(args.labelId),
     sectionId: clearable(args.sectionId),
+    cover: clearable(args.cover),
     rank: args.rank,
   });
 
@@ -960,6 +962,7 @@ export const update = mutation({
     tags: v.optional(v.array(v.string())),
     labelId: v.optional(v.union(v.id("projectLabels"), v.null())),
     sectionId: v.optional(v.union(v.id("taskSections"), v.null())),
+    coverAttachmentId: v.optional(v.union(v.id("taskAttachments"), v.null())),
     rank: v.optional(v.string()),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
@@ -976,6 +979,7 @@ export const update = mutation({
       ...args,
       description: await resolveDescriptionWrite(ctx, task._id, args.description),
       assigneeId: resolveMeAssignee(args.assigneeId, user._id),
+      cover: args.coverAttachmentId == null ? args.coverAttachmentId : await requireTaskCover(ctx, task._id, args.coverAttachmentId),
     };
     const currentSplit = getTaskAssigneeSplit(task);
     const splitArgs = applyAutoSetOwner({

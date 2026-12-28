@@ -398,6 +398,7 @@ convoy tasks refs WEB-12 WEB-42 --project WEB --org acme
 convoy tasks refs WEB-12 WEB-42 --project WEB --comments 5
 
 convoy tasks attach WEB-12 ./spec.pdf ./screenshot.png --project WEB
+convoy tasks attach WEB-12 ./frame.png --cover --project WEB
 convoy tasks attachments list WEB-12 --project WEB
 convoy tasks attachments download WEB-12 attachment_abc123 --output ./spec.pdf --json
 convoy tasks attachments delete WEB-12 attachment_abc123 --yes
@@ -440,6 +441,7 @@ Notes:
 - `tasks comments add` creates ordinary task comments from `--message` or `--message-file`; artifact comments remain under `tasks artifacts comments`.
 - `tasks attach` uploads one or more local files to a task; `tasks attachments list/download/delete` manages task file attachments.
 - Multi-file `tasks attach` is best-effort: it prints uploaded attachments and failed files, then exits nonzero if any file failed.
+- `tasks attach --cover` takes one image and shows it on the task's Kanban card; `tasks update --cover <attachmentId>` and `--clear-cover` change or remove it.
 - `task` and `attachment` are aliases for `tasks` and `attachments`.
 - `tasks attachments download` uses `--output <path>` for the local file path; use `--json` for JSON output on that command.
 - `tasks artifacts create` and `tasks artifacts update` support `--content` or `--content-file`; `update` also supports `--clear-content` and `--clear-run-id`.

@@ -146,6 +146,19 @@ Attachments preserve raw files such as screenshots, logs, and design exports.
 Images can be previewed in the app. Uploading an HTML file creates an HTML
 artifact so Convoy can render it as a page.
 
+### Task covers
+
+Show an attached image at the top of a task's Kanban card. Open the task,
+right-click the image under Resources (or open its ⋯ menu), and choose **Set as
+cover**. The card crops the image to a 16:9 frame.
+
+To take it off the card, open the task's ⋯ menu and choose **Remove cover**. The
+file stays attached. From a terminal, upload an image and set it in one step:
+
+```bash
+convoy tasks attach WEB-12 ./frame.png --cover
+```
+
 ### Artifacts
 
 Artifacts are documents attached to a task, such as plans, reviews, and

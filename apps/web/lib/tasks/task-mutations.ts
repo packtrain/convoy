@@ -26,6 +26,7 @@ export function toTaskMutationArgs(
     ...(updates.tags !== undefined && { tags: updates.tags }),
     ...(updates.labelId !== undefined && { labelId: updates.labelId }),
     ...(updates.sectionId !== undefined && { sectionId: updates.sectionId }),
+    ...(updates.coverAttachmentId !== undefined && { coverAttachmentId: updates.coverAttachmentId }),
     ...(updates.rank !== undefined && { rank: updates.rank }),
   };
 }

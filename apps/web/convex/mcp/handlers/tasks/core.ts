@@ -1,4 +1,5 @@
 import { api, internal } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
 import { should, throwInvalidParams } from "../../lib/should";
 import { Priority as PriorityValues } from "@/lib/tasks/priority";
 import {
@@ -16,6 +17,7 @@ import { getTaskUrlBase } from "../../lib/tasks/url";
 import { appRoute } from "../../../../lib/navigation/routes";
 import { href } from "../../../../lib/navigation/target";
 import {
+  parseNullableIdValue,
   parseExternalLinkInput,
   parseRecurrenceInput,
   parseSearchTaskFilters,
@@ -335,6 +337,8 @@ export const handleUpdateTask: ToolHandler = async ({
     labelIdentifier,
     "label"
   );
+  const coverAttachmentId =
+    args.coverAttachmentId === undefined ? undefined : parseNullableIdValue<"taskAttachments">(args.coverAttachmentId, "coverAttachmentId");
   // null means "no checks"; undefined leaves the checklist alone.
   const checklist = should.beNullableString(args, "checklist");
   const checklistId =
@@ -361,6 +365,7 @@ export const handleUpdateTask: ToolHandler = async ({
       ...assigneeSplit,
       ...(tags !== undefined && { tags }),
       ...(labelId !== undefined ? { labelId } : {}),
+      ...(coverAttachmentId !== undefined && { coverAttachmentId }),
       apiKey,
       attributionToken,
     })
@@ -390,6 +395,28 @@ export const handleReplaceInTaskDescription: ToolHandler = async ({ ctx, apiKey,
     return { isError: true, content: [{ type: "text", text: JSON.stringify(result, null, 2) }] } satisfies ToolResult;
   }
   return result;
+};
+
+export const handleAttachTaskFile: ToolHandler = async ({ ctx, apiKey, attributionToken, args, getProjectId }) => {
+  const taskId = await resolveTaskIdOrRef(ctx, apiKey, should.beString(args, "taskId"), "taskId", getProjectId);
+  const fileName = should.beString(args, "fileName");
+  const setAsCover = should.beOptionalBoolean(args, "setAsCover");
+  if (args.storageId === undefined) {
+    const uploadUrl = await ctx.runMutation(api.tasks.attachments.generateTaskAttachmentUploadUrl, { apiKey });
+    return { uploadUrl, next: "POST the file to uploadUrl with its Content-Type, then call attach_task_file again with the storageId it returns." };
+  }
+  const storageId = should.beString(args, "storageId") as Id<"_storage">;
+  // Claims the upload for the caller; the save rejects one that isn't theirs.
+  await ctx.runMutation(api.tasks.attachments.registerPendingUploadedAttachment, { storageId, apiKey });
+  const attachmentId = await ctx.runMutation(api.tasks.attachments.saveTaskAttachment, {
+    taskId,
+    storageId,
+    fileName,
+    ...(setAsCover !== undefined && { setAsCover }),
+    apiKey,
+    attributionToken,
+  });
+  return { attachmentId };
 };
 
 export const handleUpdateTaskLink: ToolHandler = async ({

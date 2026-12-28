@@ -116,6 +116,7 @@ describe("TaskArtifactsSection", () => {
     navigationMocks.params = { organizationSlug: "acme", projectAlias: "OS" };
     vi.clearAllMocks();
     cleanup();
+    vi.unstubAllGlobals();
   });
 
   test("renders empty state", () => {
@@ -556,6 +557,55 @@ describe("TaskArtifactsSection", () => {
       "https://example.com/notes.pdf",
       "notes.pdf"
     );
+  });
+
+  // The artifact menu test above has no attachments, and its items are links.
+  test("sets and removes the cover from an image's right-click and ⋯ menus (OS-3380)", async () => {
+    // Radix positions the ⋯ menu with it; jsdom has none.
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const onSetCover = vi.fn();
+    const renderSection = (disabled: boolean) => (
+      <TaskArtifactsSection
+        attachments={[baseAttachment, baseImageAttachment, secondImageAttachment, { ...baseImageAttachment, _id: "attachment_lost", fileName: "lost.png", url: null }]}
+        uploading={[]}
+        onDeleteAttachment={vi.fn()}
+        coverAttachmentId="attachment_image_2"
+        onSetCover={onSetCover}
+        onAttachFilesClick={vi.fn()}
+        artifacts={[]}
+        selectedArtifactId={null}
+        onSelectArtifact={vi.fn()}
+        onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
+        onCreateArtifact={vi.fn()}
+        disabled={disabled}
+      />
+    );
+    const { rerender } = render(renderSection(false));
+    const pill = (name: RegExp) => screen.getAllByRole("button", { name }).find((button) => button.dataset.slot === "pill-content")!;
+    expect(pill(/second-preview\.png/).textContent).toContain("cover");
+    expect(pill(/^preview\.png/).textContent).not.toContain("cover");
+
+    fireEvent.contextMenu(pill(/^preview\.png/));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Set as cover" }));
+    expect(onSetCover).toHaveBeenLastCalledWith("attachment_image_1");
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Actions for second-preview.png" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove cover" }));
+    expect(onSetCover).toHaveBeenLastCalledWith(null);
+
+    // A file that can't be a cover, or is gone, has no menu.
+    expect(screen.queryByRole("button", { name: "Actions for lost.png" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actions for notes.pdf" })).toBeNull();
+
+    // Read-only: the mark stays, the menus go, one that is already open included.
+    fireEvent.contextMenu(pill(/^preview\.png/));
+    await screen.findByRole("menuitem", { name: "Set as cover" });
+    rerender(renderSection(true));
+    expect(screen.queryByRole("menuitem")).toBeNull();
+    expect(pill(/second-preview\.png/).textContent).toContain("cover");
+    expect(screen.queryByRole("button", { name: /^Actions for/ })).toBeNull();
+    fireEvent.contextMenu(pill(/^preview\.png/));
+    expect(screen.queryByRole("menuitem")).toBeNull();
   });
 
   test("deletes attachment with confirmation", () => {

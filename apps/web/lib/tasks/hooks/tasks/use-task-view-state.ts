@@ -24,6 +24,7 @@ interface TaskRecord {
   agentThreadWork?: Task["agentThreadWork"];
   attachmentCount?: number;
   artifactCount?: number;
+  cover?: Task["cover"];
   rank: Task["rank"];
   parentId?: string | null;
   createdBy?: string;
@@ -69,6 +70,7 @@ export function useMappedTasks<TTaskRecord extends TaskRecord>(
       agentThreadWork: task.agentThreadWork,
       attachmentCount: task.attachmentCount ?? 0,
       artifactCount: task.artifactCount ?? 0,
+      cover: task.cover,
       rank: task.rank,
       parentId: task.parentId ? String(task.parentId) : null,
       createdBy: task.createdBy ? String(task.createdBy) : undefined,

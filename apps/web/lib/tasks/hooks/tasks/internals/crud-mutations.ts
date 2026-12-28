@@ -148,10 +148,16 @@ export function useTaskCrudMutationHandles({
     // eslint-disable-next-line react-hooks/purity -- Date.now() in optimistic update callback is fine
     const now = globalThis.Date.now();
     const resolvedTaskType = args.taskTypeKey !== undefined ? resolveTaskTypeSummary(resolveTaskTypeKey(args.taskTypeKey)) : null;
+    const { coverAttachmentId } = args;
+    // The sidebar that offers the cover has the task's files loaded.
+    const coverFile = coverAttachmentId
+      ? localStore.getQuery(api.tasks.attachments.listTaskAttachmentsByTask, { taskId: args.id })?.find((file) => file._id === coverAttachmentId)
+      : undefined;
     const updatedTasks = currentTasks.map((task) => {
       if (task._id === args.id) {
-        const { id: _id, dueDate, taskTypeKey: _taskTypeKey, assigneeId: _assigneeId, delegatedToAgentId: _delegatedToAgentId, ...rest } = args;
+        const { id: _id, coverAttachmentId: _coverAttachmentId, dueDate, taskTypeKey: _taskTypeKey, assigneeId: _assigneeId, delegatedToAgentId: _delegatedToAgentId, ...rest } = args;
         void _id;
+        void _coverAttachmentId;
         void _taskTypeKey;
         void _assigneeId;
         void _delegatedToAgentId;
@@ -175,6 +181,9 @@ export function useTaskCrudMutationHandles({
           ...(optimisticSplit.assignee !== undefined && { assignee: optimisticSplit.assignee }),
           ...(optimisticSplit.delegatedToAgent !== undefined && { delegatedToAgent: optimisticSplit.delegatedToAgent }),
           ...(resolvedTaskType && { taskType: resolvedTaskType }),
+          ...(coverAttachmentId !== undefined && {
+            cover: coverAttachmentId ? { attachmentId: coverAttachmentId, url: coverFile?.url ?? null } : undefined,
+          }),
           updatedAt: now,
         };
       }

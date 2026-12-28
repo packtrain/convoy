@@ -315,6 +315,40 @@ describe("KanbanCard", () => {
     expect(screen.getByText("Render the shared task model with compact metadata.")).toBeDefined();
   });
 
+  // No existing test renders an image.
+  test("shows the cover only where the host asks for it, and falls back to the plain card when it fails", () => {
+    const task = makeTask({ cover: { attachmentId: "file-1" as Id<"taskAttachments">, url: "https://files.example/a.png" } });
+    const { container, rerender } = render(<KanbanCard task={task} />);
+    expect(container.querySelector("img")).toBeNull();
+
+    rerender(<KanbanCard task={task} showCover />);
+    const image = container.querySelector("img")!;
+    expect(image.getAttribute("loading")).toBe("lazy");
+    // The browser's own image drag would cancel the card's.
+    expect(image.getAttribute("draggable")).toBe("false");
+
+    expect(image.getAttribute("src")).toBe("/_next/image?url=https%3A%2F%2Ffiles.example%2Fa.png&w=640&q=75");
+
+    // No thumbnail (an SVG, or a server that can't reach the file): the original, then nothing.
+    fireEvent.error(image);
+    expect(container.querySelector("img")?.getAttribute("src")).toBe("https://files.example/a.png");
+    fireEvent.error(container.querySelector("img")!);
+    expect(container.querySelector("img")).toBeNull();
+    expect(screen.getByText(task.name)).toBeTruthy();
+
+    // A new cover gets its own attempt.
+    rerender(<KanbanCard task={{ ...task, cover: { ...task.cover!, url: "https://files.example/b.png" } }} showCover />);
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("b.png&w=640");
+
+    // The placeholder icon goes once the image is in, or a transparent one would show it.
+    expect(container.querySelector(".lucide-image")).not.toBeNull();
+    fireEvent.load(container.querySelector("img")!);
+    expect(container.querySelector(".lucide-image")).toBeNull();
+
+    rerender(<KanbanCard task={{ ...task, cover: { ...task.cover!, url: null } }} showCover />);
+    expect(container.querySelector("img")).toBeNull();
+  });
+
   test("shows the label chip in the footer unless the label column is hidden", () => {
     const label = { name: "Frontend", color: "#3b82f6" };
     const { rerender } = render(<KanbanCard task={makeTask()} label={label} />);

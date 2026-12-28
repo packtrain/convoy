@@ -13,7 +13,8 @@ import { threadAttributionArgs } from "../../../lib/constants.js";
 export async function uploadTaskAttachmentFile(
   client: ConvoyClient,
   taskId: Id<"tasks">,
-  filePath: string
+  filePath: string,
+  options: { setAsCover?: boolean } = {}
 ): Promise<{
   attachmentId: Id<"taskAttachments">;
   storageId: Id<"_storage">;
@@ -33,6 +34,10 @@ export async function uploadTaskAttachmentFile(
   const fileName = path.basename(absolutePath);
   const fileSize = fileStat.size;
   const contentType = getContentType(absolutePath);
+  // Before the upload; the server also checks the stored file.
+  if (options.setAsCover && !contentType.startsWith("image/")) {
+    throw new Error(`${filePath} is not an image (png, jpg, gif, webp, avif or svg).`);
+  }
   const spinner = ora(`Uploading ${fileName}`).start();
   let storageId: Id<"_storage"> | undefined;
 
@@ -49,6 +54,8 @@ export async function uploadTaskAttachmentFile(
       fileName,
       fileSize,
       contentType,
+      // Sent only when asked for: servers older than covers reject the argument.
+      ...(options.setAsCover && { setAsCover: true }),
       ...threadAttributionArgs(),
     });
 

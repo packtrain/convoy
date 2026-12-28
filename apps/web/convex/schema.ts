@@ -743,6 +743,9 @@ export default defineSchema({
     // readers treat them as 0.
     attachmentCount: v.optional(v.number()),
     artifactCount: v.optional(v.number()),
+    // The image attachment on its board card (docs/specs/task-covers.md).
+    // `storageId` is copied so a board read needs no attachment row.
+    cover: v.optional(v.object({ attachmentId: v.id("taskAttachments"), storageId: v.id("_storage") })),
     rank: v.string(),
     createdBy: v.id("users"),
     // Set when an agent created it for `createdBy` (docs/specs/agent-attribution.md).
