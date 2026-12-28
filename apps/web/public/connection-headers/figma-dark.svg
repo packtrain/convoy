@@ -1,0 +1,33 @@
+<svg id="figma-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#figma-m{--ink:#545067;--paper:#fffcff;--a:#a388ef;--b:#62c4f6;--c:#ff876e;--d:#7bdbab}#figma-m{--ink:#cec3e3;--paper:#2b293b;--a:#8560d8;--b:#328cc3;--c:#e26552;--d:#36ac79}</style>
+<defs>
+<linearGradient id="figma-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="figma-m-field"><path fill="url(#figma-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="figma-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="figma-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+
+</defs>
+<g mask="url(#figma-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#figma-m-dots)" stroke="none" opacity=".13"/>
+<g id="figma-m-art">
+<g transform="matrix(1 -.32 0 1 125 56)">
+<path d="M-4-4H83V52H-4Z" fill="var(--b)"/>
+<path d="M-4-4H83V52H-4Z" fill="url(#figma-m-hatch)"/>
+<rect width="86" height="55" fill="var(--paper)"/>
+<path d="M0 43C32-12 60 74 86 8L86 55H0Z" fill="var(--a)" fill-opacity=".38" stroke="none"/>
+<path d="M0 43C32-12 60 74 86 8" stroke-width="2.5" stroke="var(--a)"/>
+<path d="M0 43L32-12M86 8L60 74" stroke-width="1"/>
+<circle cx="32" cy="-12" r="4" fill="var(--d)"/>
+<circle cx="60" cy="74" r="4" fill="var(--c)"/>
+<rect x="-4" y="39" width="8" height="8" fill="var(--paper)"/>
+<rect x="82" y="4" width="8" height="8" fill="var(--paper)"/>
+</g>
+<path d="M179 66L219 77L205 83L198 100Z" fill="var(--c)"/>
+<path d="M243 41L238 65L230 56L219 56Z" fill="var(--b)"/>
+</g>
+</g>
+</svg>

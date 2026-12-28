@@ -20,6 +20,7 @@ import { LEGACY_ARTIFACT_TOOL_NAMES, type LegacyArtifactToolName } from "./lib/a
 export type ToolName =
   | "list_projects"
   | "list_connectors"
+  | "search_connector_tools"
   | "run_connector"
   | "list_task_types"
   | "list_task_lists"
@@ -553,18 +554,32 @@ export function getToolDefinitions(
     },
     {
       name: "list_connectors",
-      description: "List project connection IDs, permitted resource IDs and read operations. Ask which account to use when ambiguous.",
+      description: "List project connection IDs, permitted resource IDs and operations. The ones in writes change data and need a person's approval for each run. Ask which account to use when ambiguous.",
       inputSchema: { type: "object", properties: { projectId: projectIdProperty } },
     },
     {
+      name: "search_connector_tools",
+      description: "For a connection whose usage in list_connectors says to search: find the tools that are on, best match first and at most 20, or pass operation to get one tool's input as JSON Schema.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty, connectionId: { type: "string" },
+          query: { type: "string", description: "Words to look for in names and descriptions. Leave out to list all." },
+          operation: { type: "string", description: "One tool's exact name, to read its input." },
+        },
+        required: ["connectionId"],
+      },
+    },
+    {
       name: "run_connector",
-      description: "Run a project connector read using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials.",
+      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data doesn't run at once: the answer is an approval request, and its `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once.",
       inputSchema: {
         type: "object",
         properties: {
           projectId: projectIdProperty, connectionId: { type: "string" }, resourceId: { type: "string" }, operation: { type: "string" },
+          input: { type: "object", description: "What the operation needs. Its `usage` in list_connectors says; for a searched tool, its input schema does." },
+          approvalId: { type: "string", description: "Runs one approved change, exactly as it was approved. Leave out everything else but projectId." },
         },
-        required: ["connectionId", "resourceId", "operation"],
       },
     },
     {

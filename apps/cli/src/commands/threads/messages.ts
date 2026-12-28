@@ -41,6 +41,7 @@ const SENDER_LABELS: Record<string, string | undefined> = {
   apiError: "API-error continuation",
   automation: "from an automation",
   threadSubscription: "from a subscription",
+  connectorApproval: "from an approval",
 } satisfies Record<NonNullable<MessageSummary["sentBy"]>["kind"], string>;
 
 function formatMessage(message: MessageSummary): string {

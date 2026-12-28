@@ -99,14 +99,29 @@ via MCP. Returns `{ listId }`.
 
 ### `list_connectors`
 
-Lists named connections, resource IDs and read operations for `projectId` or
-the configured project. The local reference provider is for test deployments only.
+Lists named connections, resource IDs and operations for `projectId` or
+the configured project. A connection to a whole account can have many tools. The
+list then has the first 20, and `operationCount` says how many are on. The operations in
+`writes` change data and need approval for each run.
+
+### `search_connector_tools`
+
+Finds tools that are on for a connection to a whole account. Pass `connectionId` and
+`query`, and get up to 20 names with descriptions. Pass `operation` instead to
+get one tool's input as JSON Schema. Read it before the first `run_connector` call.
 
 ### `run_connector`
 
 Pass `connectionId`, `resourceId` and `operation` from `list_connectors` and
-optionally `projectId`. Ask which account to use if several match. Keep the
+optionally `projectId`. Some operations need `input`, an object such
+as `{"issue": "ENG-123"}`. `usage` in `list_connectors` or the tool's input schema says which.
+A `note` in the answer means that Convoy cut a long result. Ask which account to use if several match. Keep the
 same IDs on a scheduled run. Never send provider credentials.
+
+An operation that changes data doesn't run at once. The answer has an `approval` with an
+`approvalId`, a `url` and `next`, which says what to do. The user approves the change in Convoy.
+No tool can. Then pass `approvalId`, with only `projectId` next to it, to run the change once
+with the approved input.
 
 ### `list_task_labels`
 

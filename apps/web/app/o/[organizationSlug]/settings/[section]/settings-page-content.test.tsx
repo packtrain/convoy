@@ -8,6 +8,10 @@ import { SettingsPageContent } from "./settings-page-content";
 const replaceMock = vi.hoisted(() => vi.fn());
 const useQueryMock = vi.hoisted(() => vi.fn());
 
+const devSettings = vi.hoisted(() => ({ connectionsPreview: true }));
+
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
+vi.mock("@/lib/dev-mode/use-dev-mode", () => ({ useDevSetting: (id: keyof typeof devSettings) => devSettings[id] }));
 vi.mock("convex/react", () => ({
   useQuery: useQueryMock,
 }));
@@ -88,6 +92,15 @@ vi.mock("@/components/blocks/organization/settings/agents/agents-section", () =>
   ),
 }));
 
+vi.mock("@/components/blocks/integrations", () => ({
+  ConnectionOverviewSection: ({ organizationId }: { organizationId: string }) => <div>Connections content for {organizationId}</div>,
+  GatewayAccountsSection: ({ organizationId, organizationSlug }: { organizationId: string; organizationSlug: string }) => (
+    <div>
+      Gateways content for {organizationId} / {organizationSlug}
+    </div>
+  ),
+}));
+
 vi.mock("@/components/blocks/organization/settings/danger-section", () => ({
   DangerSection: () => <div>Danger Zone content</div>,
 }));
@@ -152,5 +165,25 @@ describe("SettingsPageContent", () => {
     expect(screen.queryByText("Members content without header")).toBeNull();
     expect(screen.queryByText("General content without header")).toBeNull();
     expect(screen.queryByText("Danger Zone content")).toBeNull();
+  });
+
+  // Closest: the agents test above; every section has its own branch.
+  test.each([
+    ["gateways", "Gateways content for org_1 / acme"],
+    ["connections", "Connections content for org_1"],
+  ] as const)("renders %s only with the Connections preview", (section, content) => {
+    useQueryMock.mockReturnValue({ _id: "org_1", name: "Acme", slug: "acme" });
+    devSettings.connectionsPreview = true;
+
+    render(<SettingsPageContent section={section} />);
+
+    expect(screen.getByText(content)).toBeDefined();
+    expect(screen.queryByText("General content without header")).toBeNull();
+    cleanup();
+    devSettings.connectionsPreview = false;
+    render(<SettingsPageContent section={section} />);
+    expect(screen.queryByText(content)).toBeNull();
+    expect(screen.queryByText("Danger Zone content")).toBeNull();
+    expect(screen.getByText(/isn’t available here/)).toBeDefined();
   });
 });

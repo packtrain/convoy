@@ -1,0 +1,32 @@
+<svg id="stripe-m" xmlns="http://www.w3.org/2000/svg" width="334" height="138" viewBox="0 0 334 138" fill="none">
+<style>#stripe-m{--ink:#51457b;--paper:#faf9ff;--a:#9d8bfd;--b:#d4cfff;--c:#7058f2;--d:#7cd7ed}#stripe-m{--ink:#c6bdf3;--paper:#292540;--a:#8270e6;--b:#494271;--c:#9f89ff;--d:#3f9ec7}</style>
+<defs>
+<linearGradient id="stripe-m-fade"><stop stop-color="white" stop-opacity="0"/><stop offset=".31" stop-color="white"/></linearGradient>
+<mask id="stripe-m-field"><path fill="url(#stripe-m-fade)" d="M0 0H334V138H0Z"/></mask>
+<pattern id="stripe-m-dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r=".72" fill="var(--ink)"/></pattern>
+<pattern id="stripe-m-hatch" width="4" height="4" patternUnits="userSpaceOnUse"><path d="M-1 1l2-2M0 4l4-4M3 5l2-2" stroke="var(--ink)" stroke-width=".7"/></pattern>
+
+</defs>
+<g mask="url(#stripe-m-field)" stroke="var(--ink)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.25">
+<g opacity=".105" stroke-width=".8">
+<path d="M-4 80L204-6M-4 145L354-3M114 151L357 51M0 29L294 151M79-9L355 105M213-7L352 50"/>
+<path d="M80-4V145M269-5V150M0 113L286-5M34-4L360 131M170 155L354 79" stroke-dasharray="3 5"/>
+</g>
+<path d="M53 58L176 7L227 28L104 79ZM177 125L299 74L362 100L249 147Z" fill="url(#stripe-m-dots)" stroke="none" opacity=".13"/>
+<g id="stripe-m-art">
+<path d="M111 60C111 47 129 47 151 56L153 67C131 57 120 58 113 67Z" fill="var(--b)"/>
+<path d="M211 50C234 33 246 30 247 42L244 52C241 44 232 53 211 69Z" fill="var(--b)"/>
+<path d="M105 83C132 95 152 130 215 88C232 77 240 75 250 77C224 82 210 119 165 118C135 117 117 97 105 83Z" fill="var(--d)"/>
+<g transform="matrix(1 -.36 0 1 137 52)">
+<rect x="-5" y="-4" width="77" height="49" rx="8" fill="var(--a)"/>
+<rect x="-5" y="-4" width="77" height="49" rx="8" fill="url(#stripe-m-hatch)"/>
+<rect width="77" height="49" rx="8" fill="var(--paper)"/>
+<rect x="10" y="11" width="17" height="13" rx="3" fill="var(--b)"/>
+<path d="M10 17H27M17 11V24"/>
+<path d="M11 32H22M29 32H40M47 32H59" stroke-width="2.5"/>
+<path d="M54 13Q58 17 54 21M59 10Q66 17 59 24" stroke-width="2" stroke="var(--c)"/>
+</g>
+<path d="M112 57C109 72 135 95 168 88C209 79 246 25 247 42C250 64 202 97 170 103C132 110 101 75 112 57Z" fill="var(--a)"/>
+</g>
+</g>
+</svg>

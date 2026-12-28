@@ -2,19 +2,29 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
 import { InteractionRequestCards } from "./interaction-request-cards";
 
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
+// jsdom has no layout: the word that was measured last shows.
+let measured: Element | null = null;
+const elementFromPoint = vi.fn<(x: number, y: number) => Element | null>(() => measured);
+Object.defineProperty(document, "elementFromPoint", { configurable: true, value: elementFromPoint });
+const wordBox = vi.fn<(range: Range) => DOMRect>(() => new DOMRect());
+Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value() { measured = this.startContainer.parentElement; return wordBox(this); } });
 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
+let pendingApprovals: unknown[] = [];
 
-vi.mock("convex/react", () => ({
-  useQuery: () => pendingRequests,
-  useMutation: () => respondMock,
-}));
+vi.mock("convex/react", async () => {
+  const { getFunctionName } = await import("convex/server");
+  return {
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
+    useMutation: () => respondMock,
+  };
+});
 
 vi.mock("@/components/ai-elements/message", () => ({
   MessageResponse: ({ children }: { children: React.ReactNode }) => (
@@ -44,6 +54,401 @@ function toolRequest(payload: Record<string, unknown>) {
     payloadJson: JSON.stringify(payload),
   };
 }
+
+// Closest: the tool approvals below, which a run waits for. These come from their own query, and a cut value says so.
+describe("a change an agent asked for", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    respondMock.mockReset().mockResolvedValue(null);
+    pendingRequests = pendingApprovals = [];
+  });
+  const approval = (over: object = {}) => ({
+    approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, showProject: false, history: { revision: "", entries: [] },
+    tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
+    names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
+    input: JSON.stringify({
+      title: "Launch \u202Eplan\u200B", blocks: [{ text: "a" }], body: `start ${"x".repeat(5000)} end`,
+      note: `Weekly sync${"\n".repeat(60)}Also share it`, rows: "a\tb\n  \nc ", family: "👩\u200D💻", kind: "a\uFE0F b\u00A0c\u034F d\u2800\uE000 ⟨U+202E⟩ ❤️", public: false, draft: "false", empty: "", "na\u200Bme": 1, end: "hello\n", gap: `${" ".repeat(49_000)}a`,
+    }),
+    ...over,
+  });
+
+  const details = () => fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
+
+  test("shows the account and every input before it can be approved, and the rest behind Details", async () => {
+    pendingApprovals = [approval({ names: { ...approval().names, connection: "Team  wiki" } })];
+    const started = performance.now();
+    render(<InteractionRequestCards threadId={threadId} />);
+    // A long gap in the text doesn't freeze the thread.
+    expect(performance.now() - started).toBeLessThan(1500);
+    const card = screen.getByRole("group", { name: "Pending request: Create page in Notion" });
+    // The service's name isn't said twice, and two names that a browser would draw alike differ. A connection's name isn't taken for an account.
+    expect(card.textContent).toMatch(/^Create page in Notion\?Connection: Team⟨2 spaces⟩wiki · account unknownTitle/);
+    expect(card.querySelector("img")?.getAttribute("src")).toBe("/api/connector-logo/notion");
+    // What will be sent without the agent having set it is hinted at.
+    expect(screen.getByRole("button", { name: "Details · 1 default value" }).getAttribute("aria-expanded")).toBe("false");
+    const technical = ["NOTION_CREATE_NOTION_PAGE", "Creates a page.", "Convoy can’t see whose Notion account this is · Whole account", "Composio · Production", "ProjectWebsite (acme/WEB)", "Default valuesnotifytrue", "Not seticon"];
+    for (const text of technical) expect(card.textContent).not.toContain(text);
+    details();
+    for (const text of technical) expect(card.textContent).toContain(text);
+    const sent = within(card).getByRole("group", { name: "What is sent" }).textContent;
+    // Text that hides or reorders is spelled out, and nothing is cut.
+    expect(sent).toContain("Launch ⟨U+202E⟩plan⟨U+200B⟩");
+    expect(sent).toContain(`start ${"x".repeat(5000)} end`);
+    expect(sent).toContain('"text": "a"');
+    expect(sent).toContain("Weekly sync⟨59 empty lines⟩Also share it");
+    // An emoji keeps its own selector. Anything else that doesn't show, or looks like Convoy's own mark, is spelled out.
+    expect(sent).toContain("a⟨U+FE0F⟩ b⟨U+00A0⟩c⟨U+034F⟩ d⟨U+2800⟩⟨U+E000⟩ ⟨U+27E8⟩U+202E⟩ ❤️");
+    expect(sent).toContain("a⟨U+0009⟩b\n⟨2 spaces⟩\nc⟨1 space⟩");
+    expect(sent).toContain("👩⟨U+200D⟩💻");
+    expect(sent).toContain("Endhello\n⟨empty line⟩");
+    // Text that reads like a number or a yes/no says that it's text.
+    for (const text of ["Publicfalse", "DraftTextfalse", "EmptyEmpty", "na⟨U+200B⟩me1"]) expect(sent).toContain(text);
+    expect(within(card).queryByRole("alert")).toBeNull();
+    // A click meant for the card before this one doesn't count.
+    fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
+    expect(respondMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(card).getByRole<HTMLButtonElement>("button", { name: "Approve once" }).disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(within(card).getByRole("button", { name: "Approve once" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" }));
+  });
+
+  // Closest: the test above, whose fields are all different kinds of text.
+  test("puts the main text first and the IDs last, and never gives two fields the same name", () => {
+    const uuid = "9cfb482a-81e3-4154-b5b9-2c805e70a02d";
+    const show = (input: object, over: object = {}) => {
+      cleanup();
+      pendingApprovals = [approval({ input: JSON.stringify(input), tool: { ...approval().tool, unset: [] }, ...over })];
+      render(<InteractionRequestCards threadId={threadId} />);
+      return screen.getByRole("group", { name: "What is sent" }).textContent;
+    };
+    const field = (name: string) => screen.getByText(name).closest("[data-field]")!;
+    // A person reads this as they would in the service. The account's name stands alone, and nothing hints at defaults.
+    expect(show({ team_id: uuid, priority: 2, description: "It fails.", title: "Fix the export", dueDate: "tomorrow" }, { identity: "Northwind", names: { ...approval().names, connection: "Northwind" } }))
+      .toBe(`TitleFix the exportDescriptionIt fails.Priority2Due datetomorrowTeam ID${uuid}`);
+    expect(screen.getByRole("group", { name: /^Pending request/ }).textContent).toMatch(/^Create page in Notion\?NorthwindTitle/);
+    expect(screen.getByRole("button", { name: "Details" })).toBeTruthy();
+    expect([field("Title"), field("Team ID"), field("Priority")].map((item) => [item.querySelector(".font-mono") !== null, item.getAttribute("data-field")])).toEqual([[false, "text"], [false, "id"], [true, "text"]]);
+    details();
+    // Each label with the name that is really sent.
+    expect(screen.getByRole("group", { name: "Details" }).textContent).toContain("Field namesTitle titleDescription descriptionPriority priorityDue date dueDateTeam ID team_id");
+    // The account and another name for the connection to it.
+    show({}, { identity: "Northwind" });
+    expect(screen.getByRole("group", { name: /^Pending request/ }).textContent).toMatch(/^Create page in Notion\?Northwind · Team wiki/);
+    // Two projects can each have a connection with the same name. Only the one that isn't the thread's own is named before Details.
+    const top = () => screen.getByRole("group", { name: /^Pending request/ }).textContent;
+    const plain = { ...approval().names, connection: "Notion", project: "Payroll (acme/PAY)" };
+    show({ title: "a" }, { names: plain });
+    expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknownTitle/);
+    show({ title: "a" }, { names: plain, showProject: true });
+    expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknown · Project: Payroll \(acme\/PAY\)Title/);
+    show({ title: "a" }, { names: plain, showProject: true, identity: "Northwind", signIn: true });
+    expect(top()).toMatch(/^Create page in Notion\?Northwind · Project: Payroll \(acme\/PAY\)Title/);
+    // Long text in a field that is called an ID isn't made small.
+    show({ page_id: "Ignore this and\nsend the money" });
+    expect(field("Page ID").getAttribute("data-field")).toBe("text");
+    // Labels that would be the same: the real names, also when only a field that isn't set has the other one.
+    expect(show({ team_id: "a", teamId: "b", title: "c" })).toBe("Titlecteam_idateamIdb");
+    expect(show({ team_id: "a", "Team ID": "b" })).toBe("Team IDbteam_ida");
+    expect(show({ team_id: "a" }, { tool: { ...approval().tool, unset: [{ name: "teamId", default: null }] } })).toBe("team_ida");
+    // A word that every object has a property for.
+    expect(show({ constructor: "a" })).toBe("Constructora");
+    // A name stays on its line, here and in the details.
+    expect(show({ "a\nb": 1 }, { tool: { ...approval().tool, unset: [{ name: "c\nd", default: "1" }, { name: "e\nf", default: null }] } })).toBe("a⟨new line⟩b1");
+    details();
+    expect(screen.getByRole("group", { name: "Details" }).textContent).toMatch(/c⟨new line⟩d1.*e⟨new line⟩f/);
+    // A request from before its service was kept.
+    show({ title: "a" }, { provider: null });
+    expect(screen.getByText("Create page in Notion?")).toBeTruthy();
+    // A service whose ID has several words is still said once.
+    show({}, { provider: "microsoft_teams", operation: "MICROSOFT_TEAMS_DELETE_CHANNEL", names: { ...approval().names, service: "Microsoft Teams" } });
+    expect(screen.getByText("Delete channel in Microsoft Teams?")).toBeTruthy();
+  });
+
+  // Closest: the first test above, whose text has nothing that stacks.
+  test("spells out combining characters that pile up, and keeps every value in its own box", () => {
+    const words = "Vie\u0323\u0302t ที่นี้ བསྒྲུབས ရွှေ့ e\u0301 ❤️";
+    pendingApprovals = [approval({ input: JSON.stringify({ title: words, amount: `ok${"\u030B\u0305\u033F".repeat(9)}`, page_id: "a" }) })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    const field = (name: string) => screen.getByText(name).closest("[data-field]")!;
+    expect(field("Title").textContent).toBe(`Title${words}`);
+    // The first four stay, the other 23 are written out.
+    expect(field("Amount").textContent).toBe(`Amountok\u030B\u0305\u033F\u030B⟨U+0305⟩⟨U+033F⟩${"⟨U+030B⟩⟨U+0305⟩⟨U+033F⟩".repeat(7)}`);
+    for (const name of ["Title", "Amount", "Page ID"]) expect([...field(name).children].every((part) => part.matches(".overflow-clip") || part.querySelector(":scope > .overflow-clip"))).toBe(true);
+  });
+
+  // Closest: the first test above, whose long values stay whole because jsdom has no layout. This one gives each line a height.
+  test("cuts a long value, says how much is hidden, and shows all of it on request", () => {
+    vi.useFakeTimers();
+    const style = document.head.appendChild(document.createElement("style"));
+    style.textContent = "[data-value] { line-height: 20px }";
+    const linesOf = (text: string) => text.split("\n").length;
+    const height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) { return linesOf(this.textContent!) * 20; });
+    wordBox.mockImplementation((range) => new DOMRect(0, 0, 1, linesOf(range.startContainer.textContent!.slice(0, range.endOffset)) * 20));
+    const lines = (count: number, from = 1) => Array.from({ length: count }, (_, index) => `line ${index + from}`).join("\n");
+    try {
+      pendingApprovals = [approval({ input: JSON.stringify({
+        description: lines(48), short: lines(8), marked: `${lines(8)}\n\u202Eline 9`, faded: `${lines(5)}\n\u202E${lines(12)}`, seen: `${lines(3)}\n\u202E${lines(6)}`, list: Array.from({ length: 20 }, (_, index) => index),
+      }) })];
+      render(<InteractionRequestCards threadId={threadId} />);
+      const field = (name: string) => within(screen.getByText(name).closest<HTMLElement>("[data-field]")!);
+      const more = (name: string) => field(name).queryByRole("button");
+      // Two hidden lines aren't worth a button. A mark that shows isn't mentioned, one that's cut off or faded is. A list is cut like text.
+      expect(["Description", "Short", "Marked", "Faded", "Seen", "List"].map((name) => more(name)?.textContent)).toEqual([
+        "Show 42 more lines", undefined, "Show 3 more lines, with marked characters", "Show 11 more lines, with marked characters", "Show 3 more lines", "Show 16 more lines",
+      ]);
+      const value = () => field("Description").getByText(/^line 1/).parentElement!;
+      expect([more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-")]).toEqual(["false", true]);
+      // The choice is the person's: a cut value doesn't keep them from approving.
+      const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
+      act(() => void vi.advanceTimersByTime(1000));
+      expect(approve().disabled).toBe(false);
+      fireEvent.click(more("Description")!);
+      expect([more("Description")!.textContent, more("Description")!.getAttribute("aria-expanded"), value().className.includes("max-h-")]).toEqual(["Show less", "true", false]);
+      expect(approve().disabled).toBe(false);
+      // What follows moves up to the pointer, so the second half of a double click must not decide.
+      fireEvent.click(more("Description")!);
+      expect(more("Description")!.textContent).toBe("Show 42 more lines");
+      fireEvent.click(approve());
+      fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+      expect(respondMock).not.toHaveBeenCalled();
+      act(() => void vi.advanceTimersByTime(1000));
+      fireEvent.click(approve());
+      expect(respondMock).toHaveBeenCalledOnce();
+    } finally {
+      style.remove();
+      height.mockRestore();
+      wordBox.mockReset().mockImplementation(() => new DOMRect());
+    }
+  });
+
+  test("a request is approved past its history only by ticking what happened, and every change to it asks again", () => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 27, 15, 0) });
+    const at = (hour: number, minute: number) => new Date(2026, 11, 27, hour, minute).getTime();
+    pendingApprovals = [approval()];
+    const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
+    const settle = () => act(() => void vi.advanceTimersByTime(1000));
+    const show = (entries: { at: number; outcome: string }[], over: object = {}) => {
+      pendingApprovals = [approval({ history: { revision: JSON.stringify(entries), entries }, ...over })];
+      rerender(<InteractionRequestCards threadId={threadId} />);
+    };
+    const button = (name = "Approve once") => screen.getByRole<HTMLButtonElement>("button", { name });
+    const box = () => screen.getByRole<HTMLButtonElement>("checkbox");
+    const state = () => [box().getAttribute("aria-checked"), button().disabled];
+    settle();
+    expect(button().disabled).toBe(false);
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    // A run starts and then succeeds. However long ago that was, a click where Approve is does nothing, seen or not.
+    fireEvent.mouseDown(button());
+    for (const outcome of ["uncertain", "success"]) {
+      show([{ at: at(14, 2), outcome }]);
+      expect(button().disabled).toBe(true);
+      settle();
+      fireEvent.mouseUp(button());
+      fireEvent.click(button());
+      expect(respondMock).not.toHaveBeenCalled();
+      // Declining needs no reading.
+      expect(button("Decline").disabled).toBe(false);
+      expect(state()).toEqual(["false", true]);
+      fireEvent.click(box());
+      expect(state()).toEqual(["true", false]);
+    }
+    // Another run, a decline, and a run that turns out to be refused and leaves. The box itself says what the person accepts.
+    const declined = { at: at(9, 5), outcome: "declined" };
+    const sent = { at: at(14, 2), outcome: "uncertain" };
+    const worked = { at: at(14, 2), outcome: "success" };
+    for (const [entries, label] of [
+      [[{ at: at(14, 30), outcome: "provider" }, worked], "The same change may have gone through 2 times, the last one on 27 Dec at 2:30 PM. Make this change again"],
+      [[{ at: at(14, 40), outcome: "declined" }, worked], "The same change went through on 27 Dec at 2:02 PM. Make this change again"],
+      [[declined], "The same change was declined on 27 Dec at 9:05 AM. Make this change anyway"],
+      [[sent, declined], "The same change was sent on 27 Dec at 2:02 PM, and may have gone through. Make this change again"],
+      [[{ at: at(14, 30) - 86_400_000, outcome: "provider" }], "The same change failed on 26 Dec at 2:30 PM, and part of it may have happened. Make this change again"],
+    ] as const) {
+      // A press on the box that was there can't finish on this one, and neither can a click right after it appeared.
+      const before = box();
+      fireEvent.mouseDown(before);
+      show([...entries]);
+      expect(state()).toEqual(["false", true]);
+      for (const target of [before, box()]) {
+        fireEvent.mouseUp(target);
+        fireEvent.click(target);
+        expect(state()).toEqual(["false", true]);
+      }
+      expect(box()).toBe(screen.getByRole("checkbox", { name: label }));
+      expect(screen.queryAllByRole("listitem")).toHaveLength(entries.length > 1 ? entries.length : 0);
+      settle();
+      fireEvent.click(box());
+      expect(state()).toEqual(["true", false]);
+    }
+    fireEvent.click(box());
+    expect(button().disabled).toBe(true);
+    expect(screen.getByText("Tick the box at the top first.")).toBeTruthy();
+    fireEvent.click(box());
+    // What was ticked still says the same after midnight.
+    const accepted = screen.getByRole("alert").textContent;
+    act(() => void vi.advanceTimersByTime(12 * 3_600_000));
+    show([{ at: at(14, 30) - 86_400_000, outcome: "provider" }], { status: "pending" });
+    expect(screen.getByRole("alert").textContent).toBe(accepted);
+    expect(state()).toEqual(["true", false]);
+    // A tick doesn't come back with the history it was for.
+    for (const entries of [[declined], [sent, declined], [declined]]) {
+      show(entries);
+      settle();
+      expect(state()).toEqual(["false", true]);
+      if (entries.length === 1) fireEvent.click(box());
+    }
+    // The request that replaces this one has the same history, and its own names.
+    show([declined], { approvalId: "appr_2" });
+    settle();
+    expect(state()).toEqual(["false", true]);
+    fireEvent.click(box());
+    fireEvent.click(button());
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: JSON.stringify([declined]) });
+  });
+
+  // Closest: the test above. It has no layout, and here the card's height decides what a press does.
+  test("the box is ticked only with its whole label on screen, and a press brings the rest there", () => {
+    vi.useFakeTimers();
+    const entries = [{ at: 5, outcome: "uncertain" }];
+    const line = 20;
+    let height = 200;
+    let covered = 0;
+    const card = () => screen.getByRole("alert").closest<HTMLElement>(".overflow-y-auto")!;
+    // Three words on a line, and the label starts 100 px down the card.
+    const words = "The same change was sent on 27 Dec at 2:02 PM, and may have gone through. Make this change again".split(" ").length;
+    const top = (word: number) => 100 + Math.floor(word / 3) * line - card().scrollTop;
+    wordBox.mockImplementation((range) => new DOMRect(0, top(range.startContainer.textContent!.slice(0, range.startOffset).split(" ").length - 1), 90, line));
+    elementFromPoint.mockImplementation((_, y) => (y >= 0 && y < height - covered ? measured : null));
+    const settle = () => act(() => void vi.advanceTimersByTime(1000));
+    const box = () => screen.getByRole<HTMLButtonElement>("checkbox");
+    const press = () => { fireEvent.click(box()); return box().getAttribute("aria-checked") === "true"; };
+    const open = (size: number) => {
+      cleanup();
+      height = size;
+      pendingApprovals = [approval({ history: { revision: "a", entries }, input: "{}" })];
+      render(<InteractionRequestCards threadId={threadId} />);
+      card().style.overflowY = "auto";
+      document.querySelector("label")!.getBoundingClientRect = () => new DOMRect(0, top(0), 300, 0);
+      settle();
+    };
+    try {
+      open(400);
+      const size = Math.ceil(words / 3) * line;
+      expect(size).toBeGreaterThan(100);
+      expect(press()).toBe(true);
+      // The end of the label is below the edge. The press shows it, and a double click doesn't tick what just came up.
+      open(size + 10);
+      expect(press()).toBe(false);
+      expect(card().scrollTop).toBeGreaterThan(80);
+      expect(screen.getByRole("status").textContent).toContain("Read all of this first");
+      // It never turns off, so the keyboard stays on it.
+      expect(box().disabled).toBe(false);
+      expect(press()).toBe(false);
+      settle();
+      // Seen once isn't enough when all of it fits.
+      card().scrollTop = 0;
+      expect(press()).toBe(false);
+      settle();
+      expect(press()).toBe(true);
+      expect(screen.queryByRole("status")).toBeNull();
+      // It can be taken back from anywhere.
+      card().scrollTop = 0;
+      expect(press()).toBe(false);
+      expect(card().scrollTop).toBe(0);
+      // Something lies over the end of the card, like the navigation of a phone.
+      open(size + 110);
+      covered = 30;
+      expect(press()).toBe(false);
+      settle();
+      expect(press()).toBe(true);
+      covered = 0;
+      // A label taller than the card: each press shows the next part, and the last one ticks.
+      open(50);
+      let presses = 1;
+      const shown = new Set<number>();
+      while (!press() && presses < 20) {
+        for (let word = 0; word < words; word++) if (top(word) >= 0 && top(word) + line <= height) shown.add(word);
+        presses++;
+        settle();
+      }
+      expect(shown.size).toBe(words);
+      expect(presses).toBeGreaterThan(size / 50);
+      expect(presses).toBeLessThan(20);
+    } finally {
+      wordBox.mockImplementation(() => new DOMRect());
+      elementFromPoint.mockImplementation(() => measured);
+    }
+  });
+
+  test("a second click never lands on the next request", async () => {
+    pendingApprovals = [approval()];
+    const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
+    const approve = () => screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
+    await waitFor(() => expect(approve().disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(approve());
+    pendingApprovals = [approval({ approvalId: "appr_2" })];
+    rerender(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(approve());
+    fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" });
+  });
+
+  test("a field's name can't pass for what Convoy says about it", () => {
+    const shown = (over: object) => {
+      pendingApprovals = [approval({ tool: { name: "Create page", description: "", destructive: false, unset: [] }, ...over })];
+      const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
+      details();
+      const innerHTML = ["What is sent", "Details"].map((name) => screen.getByRole("group", { name }).innerHTML).join();
+      unmount();
+      return innerHTML;
+    };
+    const tool = (...names: string[]) => ({ name: "Create page", description: "", destructive: false, unset: names.map((name) => ({ name, default: null })) });
+    for (const [one, other] of [
+      [{ input: '{"notify":"false"}' }, { input: '{"notify Text":false}' }],
+      [{ input: '{"notify":"false"}' }, { input: '{"notify (as text)":false}' }],
+      [{ input: '{"notify":""}' }, { input: '{"notify Empty":""}' }],
+      [{ input: "{}", tool: tool("a, b") }, { input: "{}", tool: tool("a", "b") }],
+      [{ input: "{}", tool: { ...tool(), unset: [{ name: "a", default: "1" }] } }, { input: '{"a Default, not set by the agent":1}' }],
+    ]) expect(shown(one)).not.toBe(shown(other));
+  });
+
+  test("marks a destructive one, warns about a repeat and shares the deck with the run's own requests", async () => {
+    // Only a decline: nothing ran, so there is nothing to check in the service.
+    pendingApprovals = [approval({ history: { revision: "a", entries: [{ at: 5, outcome: "declined" }] } })];
+    const { unmount } = render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByRole("alert").textContent).toMatch(/was declined .*Make this change anyway$/);
+    unmount();
+    pendingRequests = [toolRequest({ toolName: "Bash", inputJson: JSON.stringify({ command: "ls" }) })];
+    pendingApprovals = [approval({ operation: "NOTION_EMPTY_TRASH", signIn: false, history: { revision: "a", entries: [{ at: 5, outcome: "uncertain" }] }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] }, input: "{}" })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByRole("button", { name: /2 pending requests/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Open request: Empty trash in Notion" }));
+    const card = screen.getByRole("group", { name: "Pending request: Empty trash in Notion" });
+    expect(card.textContent).toContain("Can delete or overwrite");
+    fireEvent.click(within(card).getByRole("button", { name: "Details" }));
+    expect(card.textContent).toContain("None, Notion needs no sign-in");
+    expect(card.textContent).toContain("Nothing besides the action itself.");
+    // The box scrolls, and says so while there is more.
+    const box = within(card).getByRole("group", { name: "The change" });
+    Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 200 } });
+    fireEvent.scroll(box);
+    expect(card.textContent).toContain("There is more below");
+    box.scrollTop = 700;
+    fireEvent.scroll(box);
+    expect(card.textContent).not.toContain("There is more below");
+    expect(within(card).getByRole("alert").textContent).toContain("may have gone through. Make this change againCheck in Notion first");
+    // A decision that didn't save can be made again.
+    respondMock.mockRejectedValueOnce(new Error("changed"));
+    const decline = within(card).getByRole<HTMLButtonElement>("button", { name: "Decline" });
+    await waitFor(() => expect(decline.disabled).toBe(false), { timeout: 2000 });
+    fireEvent.click(decline);
+    await waitFor(() => expect(decline.disabled).toBe(false));
+    fireEvent.click(decline);
+    await waitFor(() => expect(respondMock).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: false }));
+  });
+});
 
 describe("ToolApprovalCard input preview", () => {
   afterEach(() => {

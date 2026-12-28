@@ -28,11 +28,11 @@ Projects own named service connections, their resources and their permissions.
 The organization overview of those connections stays read-only. Personal
 identities stay private.
 
-Organizations own gateway accounts. Organization admins manage credentials,
-project access and spending caps in separate gateway settings. This lets
-projects use one billing account while each project authorizes its own
-services. Convoy enforces [gateway access and spending](0024-connection-routes.md#gateway-access-and-spending)
-outside the portable package.
+Organizations own gateway accounts. Organization admins manage credentials
+and project access in separate gateway settings. This lets projects use one
+billing account while each project authorizes its own services. Convoy enforces
+[gateway access](0024-connection-routes.md#gateway-access-v1) outside the
+portable package. Spending caps are a [V2 proposal](0024-connection-routes.md#gateway-spending-v2-os-3306).
 
 Convoy owns one directory, account switcher and detail shell. Providers supply
 their own content in Convoy. Neither UI nor transport policy belongs in the
@@ -54,8 +54,10 @@ operations but leave forms, schedules and delivery to the host. The community
 Its webmasters scope covers writes. Ask for read-only scopes for reports.
 HubSpot's `deal-stage-updated` poller handles stage entry even if the deal
 has since moved. Preserve event identity and distinguish entry from current
-state. Never share polling cursors across accounts. No code, assets, runtime
-or license dependency came from either project.
+state. The `linear` piece's `issue-get`, `issues-list` and `issues-search` actions
+return whole records. Ours return fixed fields and check the granted team.
+There is no Sentry piece. Never share polling cursors across accounts. No code, assets, runtime
+or license dependency came from any of these.
 
 GitHub setup derives its AES-GCM key from the GitHub client secret. Rotating
 that secret must not disable unrelated accounts. Use dedicated versioned keys

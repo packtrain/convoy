@@ -29,11 +29,14 @@ export default async function OrganizationSettingsPage({
           organizationSlug={organizationSlug}
           activeSection={section}
         />
-        <SettingsPageHeader
-          title={ORGANIZATION_SETTINGS_SECTION_LABELS[section]}
-          description={ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS[section]}
-          className="mb-8 hidden md:block"
-        />
+        {/* Gateway accounts swaps its title for the account's own header. */}
+        {section !== "gateways" && (
+          <SettingsPageHeader
+            title={ORGANIZATION_SETTINGS_SECTION_LABELS[section]}
+            description={ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS[section]}
+            className="mb-8 hidden md:block"
+          />
+        )}
         <SettingsPageContent section={section} />
       </SettingsPageContainer>
     </main>

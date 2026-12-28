@@ -1,9 +1,10 @@
 # Project connectors
 
-For planned gateway support, follow [ADR 0024](../adr/0024-connection-routes.md).
-Discovery groups methods by service. Settings list named connections. A gateway
-account alone grants no service access. The reference connector and GitHub
-flows below do not require a gateway.
+Gateway-backed connections follow [ADR 0024](../adr/0024-connection-routes.md)
+and are described under [Gateway accounts](#gateway-accounts) and
+[Composio](#composio). Discovery groups methods by service. Settings list named
+connections. A gateway account alone grants no service access. The reference
+connector and GitHub flows do not require a gateway.
 
 ## Project settings (V3)
 
@@ -17,8 +18,9 @@ to the directory in this browser. Turning it off also hides connection details
 on direct links without changing grants or agent access.
 
 List named connections, not providers, in one list with no heading: every
-connection belongs to the project, and there are no organization-level ones. Search and filters survive the round
-trip through `?connection=ID`. A stale or foreign ID never opens a substitute.
+connection belongs to the project, and there are no organization-level ones. The search survives the round
+trip through `?connection=ID`. It is the only way to narrow the list: a filter on
+permissions was removed, and an old link with `?filter=` opens the full list. A stale or foreign ID never opens a substitute.
 Switch between accounts of the same service from the breadcrumb, keeping
 the supported tab. Use a popover on desktop and a bottom drawer on phones.
 Keep the desktop service list at its V3 height even with few results. On
@@ -26,41 +28,51 @@ phones, open service selection, setup and site selection in bottom drawers.
 GitHub's repository picker is the exception: the GitHub page shares it, so it
 stays a dialog bounded to the viewport, with a scrolling list.
 Offer Add connection in an empty project, after a search misses and on an
-unavailable link. Keep Clear filters and Back to connections as recovery actions.
+unavailable link. Keep Clear search and Back to connections as recovery actions.
 Inside each empty-state panel, place up to two service shortcuts below the actions. GitHub
-starts its repository setup (below). Reference opens setup directly when available.
-Show authentication type for the fixture: it has no remote account identity
-or health probe. Automatic OAuth refresh is not an expired account. Show
-read failures and recovery instructions, not invented health or usage.
+starts its repository setup (below). Linear and Sentry open their connect panel.
+The other services come from [the catalog](#the-catalog).
+Automatic OAuth refresh is not an expired account. Show read failures and recovery
+instructions, not invented health or usage.
 
-In a development or test deployment, a project admin opens Settings → Connections,
-names a reference account, chooses simulated OAuth or an API key and grants one
-or both discovered resources. OAuth has North and South. The API key fixture
-has South only. Names are unique within a project ignoring case.
-Renames leave grants untouched. Resource edits must match the selection at
-the time the form opened. Reopen the form after a conflict.
-The form locks its fields while a save is pending.
+### The reference connector
+
+The app never shows the reference connector: not in Add connection or the shortcuts,
+and not as a row in a project or in the organization overview. A link to one of its
+connections opens Connection unavailable. It is a backend fixture for tests, and
+`REFERENCE_CONNECTOR_URL` also gates [Composio's fixture mode](#price-and-data-handling).
+`convoy connectors` still lists its connections. A hidden connection counts toward
+the project's 20 and keeps its name taken.
+
+On a development or test deployment, `connectors.add` creates a reference account
+with simulated OAuth or an API key and grants one or both discovered resources.
+OAuth has North and South. The API key fixture has South only.
+
+### Grants and permissions
+
+Names are unique within a project ignoring case. Renames leave grants untouched. Resource edits must match the selection the
+caller last read.
 Editing a grant or rotating a credential keeps its connection ID. Disconnect
 deletes the credential and grant. Reusing the name never restores an old binding.
 Organization and personal owners cannot grant access yet.
 
 Native viewing and agent reads start off, including on rows with no permission
 fields. Project admins use `convoy connectors permissions --project PROJECT`
-or Settings to inspect accounts. `convoy connectors access --project PROJECT
+to inspect accounts. `convoy connectors access --project PROJECT
 --connection ID --capability agent --state on` changes one permission at a
-time. Use `native` for viewing and `off` to revoke. Native reads require an
+time. A gateway connection also needs `--operation` ([the catalog](#the-catalog)). Use `native` for viewing and `off` to revoke. Native reads require an
 admin's browser session. Agent reads require project view access and explicit
-permission. Both recheck the same resource grant on every read. Revocation
-removes the account from agent discovery without changing native access.
+permission. Both recheck the same resource grant on every read. No settings page
+offers native viewing or credential rotation today. Revocation removes the account from agent discovery without changing native access.
 The native-only fixture has no actions, the tools-only fixture has no native
 view, and only the hybrid declares events. Events are never enabled here.
 
 `convoy connectors list` and `list_connectors` show only the project's permitted
-resources and read operations. `convoy connectors run --connection ID --resource north
+resources and operations. `writes` names the operations that [need approval](#approvals). `convoy connectors run --connection ID --resource north
 --operation read` and `run_connector` use IDs, never display names. Save all three
 arguments and the project ID for scheduled runs. Every invocation checks current
 project permissions and the current grant. Multiple connections require a choice.
-Only the settings UI manages credentials. This keeps secrets and privileged setup
+Only the settings UI manages a connection's credentials. This keeps secrets and privileged setup
 out of shell history, tool arguments and agent transcripts.
 
 The local provider generates disposable credentials server-side. It starts OAuth
@@ -79,18 +91,844 @@ deletion removes up to 20 accounts immediately and purges audit rows in batches
 of 100. A scheduled mutation continues the purge if a full batch was removed.
 See [connector setup and recovery](../agents/connectors.md).
 
+## Gateway accounts
+
+A gateway account is an organization's credential for an intermediary, Composio
+today. Organization owners and admins (`gateways:manage`) manage it in
+Organization settings → Gateway accounts or with `convoy gateways`. An API key
+limited to projects can't. The page shows with the Connections preview, in the
+same development builds.
+
+- **Add** takes a name and an API key. Names are unique in the organization,
+  ignoring case. Convoy asks Composio which project the key opens and stores that
+  project's ID, the encrypted key and its last four characters. It refuses a
+  project that is already connected. No project starts enabled.
+- **Replace key** checks the new key against the stored ID and refuses a key to
+  another Composio project. Connections and project access don't change. A new or
+  replacement key is stored only if `COMPOSIO_MODE` is still the mode it was
+  checked in.
+- **The project ID** (`pr_…`) comes from the storage path that Composio returns to
+  a request for an upload link (`POST /files/upload/request`). Convoy never
+  uploads the file. Composio's own identity call refuses project keys, and no
+  field in its API reference gives a project key this ID. A Convoy-named auth
+  config was the other candidate, but after someone deletes it the same project
+  could be added twice and a new key couldn't be checked. The path has two costs:
+  - Its format isn't guaranteed, and the documented example already differs from
+    the real one. A path without exactly one project ID refuses the key, so a
+    change stops adding and replacing keys but never mixes up two projects.
+  - Each check leaves an entry in the Composio project's file list, for a file
+    that was never uploaded. The API has no call to delete it.
+- The account page shows the project ID, because a project key can't read the
+  project's name.
+- **Project access** turns single projects on and off. A save sends only the
+  projects the admin toggled, so it can't restore access another admin removed.
+  Each project shows its alias, since names can repeat. Deleting a project
+  removes its access.
+  A save with a new key applies the key, name and access together or not at all.
+- **Disconnect** deletes the key and keeps the row, so blocked connections can
+  still name their route. It is final: adding the same key again makes a new
+  account and unblocks nothing. The service sign-ins stay at the gateway until
+  someone removes them there, and the confirmation says so.
+
+A connection is usable while its account has a key the gateway accepts and its
+project is enabled. Convoy derives that on every read of the connection, so
+revoking writes nothing to the connections and other projects are unaffected. A
+connection shows Blocked when its project lost access, its account was
+disconnected, gateway calls are off, or the account was added in the other
+`COMPOSIO_MODE`. It says which, and for the last one that the account was added in
+test mode or in live mode. It shows Expired until an
+admin replaces the key when the gateway rejected it, on a read or a sign-in, or
+when the deployment no longer has the encryption key it was stored with. The
+account shows the same health in organization settings. Neither state can get
+more access until it works again. Without a valid current encryption key nobody
+can add an account or replace a key, and Convoy sends no key to the gateway to
+check it. Keys stored earlier still work. Blocked and Expired
+connections leave agent discovery and make no upstream call.
+
+Before a project is turned off or an account is disconnected, settings and CLI
+show the affected connections and the Automations that name them, active and
+paused apart. An Automation names a connection when its Action contains the
+connection ID, as [the recipe](../agents/connectors.md) asks. Convoy doesn't
+guess from grants or past runs. Settings can't confirm before the list has
+loaded. Without `--yes` the CLI prints it and stops; with `--yes` the result
+includes it. Both ask for one project at a time, because a single project's
+Automations can come close to what one Convex transaction may read. The change
+sends the connections the admin saw. If any other one would stop, the server
+refuses the whole save and the admin reviews the new list. The CLI reads the list
+again with `--yes`, so it accepts whatever uses the account at that moment. This check covers
+connections, not Automations.
+
+Every call names the organization, and the server refuses an account that
+belongs to another one.
+
+Every change is in `gatewayAudit` with its actor and the projects it enabled or
+disabled. `connectorAudit` covers the connections. Neither holds keys.
+
+`convoy gateways add` and `rotate` read the key from a masked prompt, `--stdin`
+or `--from-env NAME`, never from an argument. There is no MCP tool: an agent has
+no reason to manage an organization's credential.
+
+## Organization overview
+
+Organization settings → Connections lists the connections of every project, so an
+admin can find the ones that stopped working (OS-3135). It is read-only and gives no
+access: the admin doesn't have to be a member of a project to see its rows, and
+still can't open one there. The page shows with the Connections preview, in the same
+development builds.
+
+Each row is one connection in one project:
+
+| Shown | Source |
+|---|---|
+| Name and service | The connection. For GitHub, the App installation's account |
+| Project | Name and alias, since names repeat |
+| Connected by | `connectedBy`, set when the connection is created. For GitHub, whoever connected the oldest repository that is still connected. "Not recorded" on connections made before OS-3135 |
+| Route | "Composio · Production", or Direct |
+| Status | The same rules as the project's page |
+
+Rows are never merged. Two accounts of one service are two rows, and so is one
+GitHub installation in two projects. Those two share a `connectionId`, so
+`project.projectId` and `connectionId` identify a row together. A blocked connection keeps its row and route.
+Gateway accounts are not rows. They have their own page.
+
+`connectors.overview` returns nothing else: no verified identity of the external
+account, resource, repository, permission, credential or key hint. A name can still
+reveal the account. The connect panel suggests the workspace's name, and a GitHub row
+is named after the installation's account. That is fine for an admin who has to
+recognize the connection, and who could join the project anyway. `service` names the
+service of a row from the catalog, so the page can show its name and logo. It leaves out
+connections with a personal or organization owner, and members' own GitHub accounts.
+Archived projects are included, because their connections still work.
+
+It needs `projects:manage_all`, which owners and admins hold, and checks it on every
+request. A member, a project admin, an API key limited to projects and an admin of
+another organization all get the same refusal.
+
+The page reads the list once when it opens. It isn't a subscription, because every
+repository sync in the organization would run the query again. Losing the role hides
+a list that is already on screen. Search covers name, service, project, route and
+person. Project, service and status filters add up. On phones the filters open as
+sheets. Wherever the page is too narrow for columns, also on a tablet beside the
+sidebar, each row stacks its route and person under the name.
+
+`convoy connectors overview --org ORG` prints the same rows. Its `health` keeps apart
+what the page shows as Blocked: `blocked` (the project lost access), `disconnected`
+(the gateway account is gone), `off`, and `addedInTest` or `addedInLive` (the
+account belongs to the other `COMPOSIO_MODE`). `retained` is a GitHub installation with no
+connected repository left. There is no MCP tool: reviewing an organization is an
+admin's job, and an agent that is asked to do it has the CLI.
+
+OS-3320 adds when a connection was last used.
+
+## Composio
+
+A project admin picks a service in Add connection. One panel shows
+**Connect via** as one line, such as "Composio · Production", in the field and in its
+list. With one account enabled for the project, it is shown without a choice and
+used. With several, none is preselected and the admin has to choose. There is no
+Native entry until a native adapter for the service exists. With no enabled
+account the panel says to ask an organization admin and names no account. It
+shows the route, the scopes the sign-in asks for and who handles the data. For a
+service from the catalog it shows [what agents can reach](#scopes) instead of scopes.
+**Connect SERVICE** goes straight to sign-in through the selected account. An
+account on screen that loses its access, picked or the only one, is never
+replaced for the admin. Cancel returns to the page and search the panel opened on. After a
+sign-in the search is gone: the return address passes through
+Composio, so it doesn't carry them.
+
+1. Convoy creates a setup that lasts 30 minutes, belongs to that admin and is
+   bound to that account and service. It asks Composio for a sign-in link that
+   requests only [the planned scopes](#scopes). It reuses the
+   "Convoy read-only" auth config in the Composio project if that has exactly
+   those scopes, and otherwise creates one. A sign-in that leaves the scopes to
+   Composio uses an auth config named "Convoy". Where both exist, the admin
+   [chooses](#scopes) before the sign-in.
+2. The return address is built on the server. It names the service and account and
+   carries a secret that only the browser finishing the sign-in receives. The
+   secret works for that admin until the setup ends. Without the secret, an admin
+   could send the link to someone else and connect that person's account.
+3. On return, Convoy asks Composio about the exact authorization the setup
+   started, never the ID in the URL, then reads the workspace and what it can
+   grant. The service in the address has to be the setup's own. A cancelled or
+   incomplete return reopens the panel on the same account. A sign-in that
+   Composio reports with a scope missing or added is refused.
+4. The setup must belong to the project on screen, since a project alias in the
+   return address can be reassigned. The admin reviews the verified workspace,
+   names the connection, picks one Linear team or Sentry project and turns on
+   reads, one by one or with **All tools**. All start off. A connection to
+   [the whole account](#tools-from-the-catalog) is saved first and gets its tools after.
+
+A service that needs no account skips steps 2 and 3. The setup is ready at once.
+
+Setup and saving both check that the account still has access to the project, so
+access revoked during a sign-in stops it. A project with 20 connections can't
+start one.
+
+When a connection in this project already reaches the same external account, the
+review names it with its route, and the admin has to confirm before creating
+another. The match uses the service and the account's own ID, never a name. The
+two connections share nothing: each has its own sign-in, resource and reads. The
+server doesn't enforce the confirmation, because a second connection gives nobody
+more access than its own grant.
+
+`convoy connectors connect --service SERVICE` does the same. A service that needs no
+account is connected at once. For any other one it prints the warnings and the sign-in
+link, and the project's admin finishes in the browser where they are signed in to Convoy.
+`--write` asks for the sign-in that can also change data. There is
+no MCP tool, because agents don't decide what a project connects.
+
+Each row in Connections shows its route, such as
+"Composio · Production", with the granted team or project's name under it, such as
+"Engineering". A long name is cut to one line. A row with several resources, or
+one whose name Convoy doesn't have, shows the count instead, such as "1 team". On
+phones only the route shows. A service without an account shows "No sign-in". The Connection tab adds where data goes. Only admins
+see the route. Agents see the service, workspace and granted resource.
+
+### Refreshing the list
+
+A connection to the whole account has no list, so it has no Refresh. The list of teams
+or projects, up to 100, is read at setup and again when a project
+admin presses **Refresh** beside it or runs `convoy connectors refresh --project PROJECT
+--connection ID`. Convoy never refreshes it on its own.
+
+A refresh uses the connection's own sign-in and reads the workspace once: one Composio
+call for Linear, two for Sentry. It saves the new list with its names, and the
+workspace's name. The connection's ID and name, the allowed team or project and the
+reads stay as they are.
+
+- **The allowed one is gone from the list.** The grant stays, and the page says so
+  until the admin chooses another one. Until then its name isn't known, so the row
+  shows the count and agents see its ID. The command returns it in `missing`.
+- **The list is full.** With 100 entries, one that isn't listed may still exist. The
+  allowed one then stays in the list with its last known name, without a notice.
+- **The sign-in opens another account.** Convoy compares the account's own ID, refuses
+  and saves nothing.
+
+It runs in the same three steps as [a read](#the-reads). The last one saves only if the
+caller is still a project admin, the connection exists, the project may still use the
+gateway account and its key wasn't replaced meanwhile. A failed call keeps the old list, and Convoy
+doesn't repeat it. The button is off while a refresh runs and while the connection
+isn't Connected. `connectorAudit` records each refresh as `refresh:resources` with its
+outcome and no names. There is no MCP tool, because agents don't manage grants.
+
+### Disconnecting
+
+An abandoned setup and a disconnected connection delete the authorization at
+Composio and ask it to revoke the service's token. This is best effort: a failure
+is logged and the connection is already gone in Convoy. Convoy skips it when the
+gateway account is disconnected or calls are off, and it fails when the key
+expired. The confirmation says when to remove the sign-in in Composio by hand.
+
+Composio revokes in the background and can't for every service. Linear has a
+revocation endpoint. Sentry's documentation names none, and its access tokens last
+30 days, so a deleted authorization may stay valid at Sentry that long. The
+confirmation says to remove the access there too.
+
+### The catalog
+
+Add connection lists every Composio service that has a sign-in Composio manages or
+needs no account. On 26 December 2026 that was 196 services, 38 of them without an
+account. The rule before OS-3364 was to offer only services written into Convoy.
+[ADR 0024](../adr/0024-connection-routes.md#what-a-connection-allows) has the
+decision that replaced it.
+
+Left out:
+
+- Services that need the customer's own API key or OAuth app, until OS-3365. The
+  picker doesn't show them.
+- GitHub, because Convoy has its own App. Google Maps, because Composio bills its
+  calls from the first one on every plan. Composio's own Test app.
+- Composio itself, which its catalog lists as a service. Its tools are marked read-only
+  but describe every connection in the gateway account, so a project could look at
+  another project's.
+
+`catalog.list` reads Composio's list in six pages and stores what the picker needs in
+`gatewayCatalogs`, one row per gateway account. The row belongs to the account
+and not to the deployment, because a Composio project can have private services that
+another organization must not see. A project with several accounts gets the services
+of all of them. One that an account doesn't have is refused in its panel. When an
+account's list can't be read or refreshed, the services that are known still show, with a
+notice and **Try again**.
+The picker loads the list once when it opens and filters in the browser, so typing costs nothing. The browser keeps its copy
+for a day too, so a list on screen can be up to two days old. The first admin who opens it after a
+day refreshes it. When that fails, the stored list stays. Disconnecting the
+gateway account deletes the row.
+
+Search matches name, category, description and Composio's own categories. Convoy maps
+those to ten categories of its own. Linear and Sentry appear once, as Convoy's own
+entries.
+
+Two kinds of connection come out of it:
+
+| | Granted resource | Tools |
+|---|---|---|
+| Linear, one team | The team | `linear.get_issue`, `linear.list_issues` |
+| Sentry, one project | The project | `sentry.get_issue`, `sentry.list_issues` |
+| Any service, whole account | `account` | [Composio's own tools](#tools-from-the-catalog) |
+
+Linear and Sentry offer both when the connection is made. **Whole workspace** or
+**Whole organization** is its own option under the teams or projects. An existing
+connection to one team never gets the other tools and can't be switched, because
+Composio's tools take any team the account can see and Convoy can't check their
+answers. An admin who wants them makes a second connection and gets the same warning
+as for any other service.
+
+### Scopes
+
+Convoy asks for read-only scopes where the service has them. No API says what a scope
+allows, so `isReadScope` decides by name and counts anything unclear as write access.
+Convoy uses the read-only scopes when they are enough for at least half of the tools that
+only read and that the full sign-in could use. Otherwise it leaves the scopes to Composio, and the
+panel says that no read-only sign-in covers most of the tools.
+
+The rule decides against read-only scopes for nine services (checked 27 December
+2026). For most of them the read-only scopes miss what the service is for: Gmail's
+can't read mail and Excel's can't open a workbook. Dynamics 365, Facebook, Harvest,
+Intercom and Reddit Ads are similar. Microsoft Teams (18 of 58 tools) and Google Super
+(62 of 177) are the two where an admin could reasonably want the smaller sign-in.
+
+On 26 December 2026, 48 services had a read-only sign-in and 109 didn't. HubSpot is
+in between: Composio adds write scopes to every sign-in, so Convoy treats it as not
+read-only.
+
+Where a service has a read-only sign-in, the panel asks what agents need. **Read only**
+is selected. **Read and change** leaves the scopes to Composio. If Composio's scopes change
+between the panel and the click so that **Read only** would ask for a scope that wasn't
+there before, or Composio adds one to every sign-in, the sign-in doesn't start and the panel reads them again. Linear and
+Sentry have fixed scopes, and their sign-in has to come back with exactly those. If Composio adds another one to
+every sign-in, theirs never starts for **Read only**, from the panel or the CLI, and the error names what was added. A read-only connection
+is never widened. Its Tools tab says how many more tools change data, and **Connect with
+write access** opens the panel with **Read and change** selected. That makes a second
+connection, with its own sign-in and every tool off.
+
+For Linear and Sentry a sign-in that can change data covers the whole workspace or
+organization only. Their connections to one team or project use reads that Convoy wrote,
+and Convoy can't hold a change to that team. The server refuses the combination.
+
+Before the sign-in the panel says:
+
+- Agents can read everything this account can. Use a separate account with limited
+  access.
+- When the sign-in isn't read-only, that the account's access can also change data, and
+  that a person has to approve each change before Convoy runs it.
+
+For Linear and Sentry the panel says it about the whole workspace or organization. After
+the sign-in Convoy knows whose workspace it is only for those two. For any other
+service the review step says that Convoy can't see which account was used.
+
+A read-only sign-in has to come back with exactly the scopes Convoy asked for. For
+another one Convoy can't tell, so it accepts what Composio reports.
+
+### Tools from the catalog
+
+A connection to a whole account can use Composio's own tools for that service.
+
+- **What is offered.** Every tool except one that Composio charges for (`paid`,
+  `premium` or an Instant tool), a deprecated one and one whose scopes the sign-in
+  doesn't have. The page counts the last kind when they change data.
+- **What a tool does.** Composio's marks decide, and Convoy relies on them. A tool only reads
+  when it has `readOnlyHint` and no mark that says it creates, updates or deletes. One with
+  `destructiveHint` is destructive. Every other tool changes data, also one without
+  marks. When the connection's version and the newest one disagree, the riskier answer
+  counts.
+- **Two groups.** Tools that only read run on their own. Tools that change data
+  [need approval](#approvals) for each run, and destructive ones carry the badge "Can
+  delete or overwrite". `connectorConnections.writes` holds the second group. A tool stays in
+  it until an admin turns it off, so a change of its mark can't skip the approval.
+- **Turning on by name.** Every tool starts off. A project admin turns tools on by name, up to
+  1,000 at once. The server (`tools.allow`) checks that the admin saw the connection's
+  current version, and each name in that version and in the newest one. The page also sends which group it
+  showed the tools in, and a tool that changed sides since has to be reviewed again. Turning off a name
+  that isn't on fails and changes nothing, so a typing error doesn't look like a revocation.
+- **Presets.** A dropdown above the list [changes all tools at once](#tool-presets).
+- **Running.** Before each run Convoy reads the tool twice, at the connection's version
+  and in the newest one. If a tool that was turned on as a read isn't marked read-only in
+  either, the tool now costs money, or the newest version doesn't have it, Convoy refuses
+  the call and says why. An admin can turn the first kind off and on again, and it then
+  needs approval. On a connection that only reads, that takes a new sign-in. The same goes
+  for an answer about another tool or version. If Composio doesn't answer, nothing runs.
+- **Input.** Convoy checks the input against the tool's JSON Schema and refuses unknown
+  top-level fields, before the call. 11 of 11,951 schemas can't be converted. For those only the
+  field names are checked and Composio checks the rest.
+- **Output.** An agent gets the answer as JSON text, cut at 60,000 characters with a
+  `note` that says so. CLI and MCP print it without indentation, which could make it
+  several times longer. An answer over 2 MB is refused.
+
+The settings page lists the tools that are on and can't run anymore with the reason,
+above the others. The reason comes from the two lists and not from a request per tool.
+An admin can only turn those off. When the list can't be loaded, the
+page shows the names of the tools that are on, and they can still go off.
+
+Agents don't get every tool's description in `list_connectors`. A connection with
+more than 20 tools on lists the first 20 and `operationCount`. `search_connector_tools`
+and `convoy connectors tools` search the ones that are on, return at most 20 and give the input schema of one tool.
+They leave out what a run would refuse, and show the riskier effect of the two versions:
+
+    convoy connectors tools --project PROJECT --connection ID --query "user profile"
+    convoy connectors tools --project PROJECT --connection ID --operation HACKERNEWS_GET_USER
+    convoy connectors run --project PROJECT --connection ID --resource account \
+      --operation HACKERNEWS_GET_USER --input '{"username":"pg"}'
+
+Project admins browse and switch tools with:
+
+    convoy connectors services --project PROJECT --query news
+    convoy connectors tools --project PROJECT --connection ID --all
+    convoy connectors access --project PROJECT --connection ID --capability agent \
+      --operation HACKERNEWS_GET_USER --state on --tools-version VERSION
+
+`--tools-version` is the `version` that `tools --all` printed, so a command can't turn on
+a tool in a version that the admin didn't see.
+
+The tool ID is Composio's own name for it. The audit records it, never the input.
+
+### Tool presets
+
+The compact catalog header shows the account name once, alongside the service and connection
+status. The name switches accounts when several are available. The Agent tools tab shows
+the enabled count for the whole connection and splits it by approval requirement. Tools that
+are on but can't run have their own count.
+Without the catalog, only the enabled count is known.
+
+Search and **Enabled only** filter the list together. Each group can collapse. Its counts
+cover the whole group, including tools outside the current page. Opening a tool shows its
+ID and full description. Both remain searchable. Warnings, destructive badges and approval
+exceptions stay visible on the closed row. A switch saves immediately.
+
+The preset dropdown lists **None**, **Read-only** and **All tools** with icons, descriptions
+and a check beside the current preset. A custom mix has no matching option. Picking a new
+preset opens a confirmation dialog that explains the change for the entire connection,
+including tools hidden by filters and pagination. When it turns on reads, it says that agents
+run them without approval, and names the exception if a tool keeps its approval. Until confirmation, the dropdown and
+switches keep their previous values. Dismissal makes no request. These controls use the
+existing CLI operations. Filtering and confirmation are local to the web page.
+
+| Preset | Picking it | It shows when |
+|---|---|---|
+| None | Turns every tool off, also one that can't run right now, because its mark could come back | No tool is on |
+| Read-only | Turns on every tool on offer that only reads, and turns off every tool that changes data | All of the first kind are on, and none of the second |
+| All | Turns on every tool on offer in both groups. Each change still needs its approval | All of them are on |
+| Custom | Not in the list, so nobody can pick it | Any other mix is on |
+
+- **Never stored.** The page works it out from the tools that are on. A tool that
+  Composio adds later starts off, so the control then shows Custom.
+- **One save.** The server (`tools.preset`) works out the tools itself, and one transaction turns
+  some on and others off. The page sends only `review`, which stands for the version, the tools
+  on offer and what each one does. If any of that is different by then, nothing is saved and
+  the page reads the list again. No names are sent, so the limit of 1,000 doesn't apply. The
+  largest service had 1,539 tools in December 2026.
+- **A tool that was turned on as a change and only reads by now.** Read-only leaves it on, and it
+  keeps needing approval, because nobody chose to let agents run it alone. It stays in the group of tools
+  that change data, and its row says how to change that: turn it off, then on again. If its mark
+  changes back, it still needs approval, and the control shows Custom.
+- **A tool that was turned on as a read and changes data now.** It doesn't run, so it doesn't count as
+  on for All. Picking All turns it on as a change, and Read-only turns it off.
+- **When All is disabled.** On a connection that can only read, and for a service without tools
+  that change data. It stays in the list, with that reason under it.
+- **Without the list** only None works. If tools are on, the dropdown shows "Unknown",
+  because nobody knows if those are all that read. If the list goes away while the dialog asks
+  about another preset, the dialog closes.
+- **While it saves** the dropdown and all switches are locked and show what will be on. The
+  dropdown keeps the keyboard focus.
+- **Keyboard.** A letter typed on the closed dropdown does nothing. Closing the confirmation
+  returns focus to the dropdown.
+
+`convoy connectors access` has the same presets. `--review` is the value that `tools --all` printed,
+which leaves it out with `--query`, because it stands for the whole list. None is `--state off` without `--operation`:
+
+    convoy connectors access --project PROJECT --connection ID --capability agent \
+      --state read-only --review REVIEW
+
+`--state all` does the same with every tool. Agents use it only when the user asked for it.
+
+### Tool versions
+
+A connection keeps the toolkit version that was the newest when it was made. Composio
+doesn't change a published version, so a tool can't start to behave differently
+without an admin.
+
+When a newer version exists, the Tools tab offers **Review update** and
+`convoy connectors update-tools` prints the same: which of the tools that are on changed their
+description or input, which ones that version doesn't offer and why, and how many are
+new. A read that the new version doesn't mark as read-only counts as one it doesn't offer.
+Accepting moves the connection. It turns the second group off and leaves the new
+ones off. Approvals that wait or were given for the old version stop working. A tool that Composio only deprecates runs until then. Accepting sends the
+`review` value of what the admin saw, which stands for the connection, both versions,
+the tools that were on and every change shown. If any of it is different by then, the
+admin has to look again. Convoy never updates
+on its own.
+
+Linear and Sentry's own reads don't use this. Their versions are pinned in code.
+
+### Approvals
+
+An agent can only ask for a change. A person sees exactly what would be sent and
+approves it, and then it runs once (OS-3208). This covers every catalog tool that
+doesn't only read. Prices are not part of it, because Convoy runs free tools only. OS-3308
+adds the quoted cost.
+
+1. The agent calls the tool as it would call a read, with `convoy connectors run` or
+   `run_connector`. Convoy checks the grant, asks Composio about the tool and checks
+   the input against its schema. It then stores a request in `connectorApprovals`
+   and answers with its ID, a link and what to do next. Nothing is sent to the service.
+2. The person decides in Convoy.
+3. The agent runs it with `convoy connectors run --project PROJECT --approval ID`, or
+   `run_connector` with only `projectId` and `approvalId`. The call sends the stored input. It
+   can't carry another one: the CLI and MCP refuse every other field next to the ID.
+
+#### Who approves
+
+Only the person whose agent asked, and only in a browser session. The CLI and MCP act with the
+user's own access, so an approval they could give is one an agent could give itself.
+`approvals.decide` takes no API key, and there is no command or MCP tool for it. That
+is the one part of this feature without a CLI command. The person needs the project permission
+to use threads, both when the agent asks and when they decide. Viewers have neither.
+
+An agent that drives a browser signed in as that person could still click the button. Convoy can't
+tell the two apart. This includes a deployment with the agent browser login, when the API key
+belongs to the same test user. Test approvals with two users there.
+
+**Decline** also takes back an approval that wasn't used yet. The page shows **Withdraw
+approval** for that, and the message in the thread links to it.
+
+#### Where they decide
+
+- **In a thread.** The card shows in that thread, in the same place as the questions
+  and permissions of a run. `approvals.pending` is a subscription on the open thread that
+  reads at most 20 requests, all that a person can have open in one thread, each with the at most 10 of the same change. It leaves out those of projects the person lost. It needs `THREAD_CONTEXT_SECRET`, without which Convoy doesn't
+  know the thread and the agent gets a link. The buttons work a second after the card
+  shows, so a double click on one request doesn't land on the next. The decision sends a message to the thread, with the badge
+  "Approval", which wakes the agent. It ends its turn after asking and doesn't wait
+  or poll.
+- **Outside a thread.** The agent gives the user the link,
+  `/o/ORG/PROJECT/approvals/ID`. The page reads the request once, and again after each
+  decision and when its time runs out while the page is open. It opens only under its own project. The person tells their agent afterwards, and also when the
+  message couldn't reach the thread. The link works for a request from a thread too, for example on a
+  phone.
+
+The message names the request by its ID. The link back to the thread shows only while the
+person can open that thread. The agent gets the link instead of being told to wait when they can't open its thread, or when Convoy can't queue a
+message there because the thread or its CLI profile is gone (`getReachableThread`, which the message queue uses too).
+When a request or an approval runs out while it is on screen, the buttons stop. The page doesn't say that nothing ran
+until it has read the request again.
+
+The card shows what a person decides by, and keeps the technical part closed behind **Details**. The page of a request uses the same card.
+
+Always visible:
+
+- the service's icon and the change in the words of the [thread's rows](cli-thread-tool-parts.md#project-connector-calls), such as "Create issue in Linear?",
+  with a badge for a destructive one. A request from before its service was kept has a plain icon and the tool's own name
+- one line with the account behind the connection, such as "Acme". It adds the connection when its name is neither the account's nor the
+  service's, and the resource when it isn't the whole account. For most services Convoy can't see whose account it is. The line then says
+  "Connection: Linear · account unknown", because the name alone would read like the account. A service without a sign-in has "no account needed"
+- the project at the end of that line, such as "Project: Payroll (acme/PAY)", when it isn't the thread's own. A thread can ask for the same
+  change in several projects, and nothing else would tell those cards apart. The server compares the two. The page of a request has no thread
+  around it, so it always names the project
+- every input, with a readable label such as "Team ID" for `team_id`. The main text comes first: a title, subject, message or description.
+  Then come the other fields, and last the plain IDs, smaller and muted. An ID is a number or up to 100 characters without a space, in a field whose name ends in "id", or any UUID.
+  Text uses the normal font, any other value a monospace one
+- a field's own name in monospace instead of the label when its label would be the same as another field's label or name, or when the name isn't made of plain words.
+  Fields that the agent left out count too
+- a long value, text or list, cut to its first six lines as they are on screen. The last ones fade out, and a button below says how much is hidden, such as "Show 42 more lines".
+  It says "with marked characters" when one of the marks below comes after the fourth line, where the text is hidden or too faint to read. The button turns into "Show less". When only one or two lines would be hidden, the whole value shows.
+  **Approve once** stays on while a value is cut, and the line next to it says that the change runs with every value in full
+- marks for what a person can't see. Characters that are invisible, look like a space or change the
+  reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
+  line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
+  takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one, and
+  a line in the gap above the buttons says when there is more below. It never moves them. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
+- at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,
+  because a pile of them covers the lines around it. Each name and value is also clipped to its own box, so it can't paint over the next field or its button
+- a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
+  through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
+  list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
+  ticks it, and a line next to it says so
+- a press on that checkbox ticks it only when every word of its label is on screen with nothing over it, such as the navigation bar of a phone.
+  Otherwise the press scrolls the label into view, asks the person to read it, and the next press works after a second. The checkbox is never
+  turned off for this, so it works the same with a mouse, a finger, the keyboard and a screen reader. With large text or a high zoom the
+  label can be taller than the card. Each press then shows the next part, and it ticks once every part was on screen. The label doesn't stick
+  to the top, because one that tall would cover both buttons
+- when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
+  A press on the old one ends with it, and the new one works after a second. **Decline** always works
+
+Behind **Details**, which is part of what scrolls:
+
+- the tool's ID and description
+- the connection, the account, the resource, the gateway account and the project with its organization and alias
+- the name that is really sent for each label
+- inputs that the agent left out, under their own names: those with a default show its whole value, the others are
+  named. Defaults inside an object aren't listed, because the object's own schema decides if they apply
+
+"Show more" and **Details** move no button in a thread. "Show less" moves what follows up to the pointer, so **Approve once** and **Decline**
+are off for a second after it, and a double click doesn't decide. It also scrolls the value back into view.
+
+The closed line counts the defaults, such as "Details · 3 default values", so nothing is sent without a hint. What a default does, such as
+notifying people, shows only in Details. On the page of a request the buttons move down, away from the pointer, when either opens.
+
+A request whose input and tool, with its description and defaults, are over 50,000 bytes together is refused, because nobody would read
+it. That is about 50,000 letters in English and 16,000 characters in Chinese. A tool's description is cut at 1,000 characters with an ellipsis.
+The limit counts bytes because `approvals.pending` reads up to 220 stored requests, 20 cards with a history of 10 each and the 20 themselves.
+At this size they are 11 MB, and Convex stops a query at 16 MB.
+
+#### What an approval is bound to
+
+The project, the person, the connection, the account behind it, the gateway
+account and the sign-in there, the operation, the resource, the tools version and the
+input. The server compares all of them when the person approves, before it asks
+Composio about the tool, and again in the transaction that marks the approval used.
+Any difference refuses it. The person can't approve after the connection, project, organization, gateway account or resource got another name or alias,
+because they decide by those names. A new name after the decision ends nothing, whether the agent runs the approval or asks again first: they decided with the right one, and the approval holds the account's ID. For most services the connection's name is all that tells two accounts apart. A connection made again to the same account is another
+connection, so its old approvals are dead. The same checks cover the person's project
+access, the project's access to the gateway account and whether the tool is still on.
+A tool that became destructive after the request needs a new one. Asking again after such a
+refusal deletes the old request and shows the person a new card.
+
+#### One run
+
+The transaction that starts the call sets the status to `used` and the outcome to
+`uncertain`. Two attempts at once can't both pass it. The outcome changes only when
+Composio answers. The transaction also checks that the gateway account still has the key that the
+call will use. If it was replaced, nothing runs and the approval stays good. Convoy never sends a change twice, whatever the answer.
+
+| Answer | Outcome | What the agent hears |
+|---|---|---|
+| Composio says it worked | `success` | The result, with the `operation` that ran, because the call named only the approval |
+| The tool reports an error | `provider` | What the service said, and that part of the change may have happened |
+| Composio refuses the call or the key | `provider`, `credential` | Why. The change didn't run |
+| Timeout, no answer, one Convoy can't read or one over 2 MB. Also an error with the service's own status 408 or 5xx | `uncertain` | It may have gone through. Check in the service first |
+| The grant, the person's access or the project's access to the gateway account ended during the call, or its key was refused. Replacing the key ends none of them | as above | Whether it went through, or that it failed and part of it may have happened. What the service said is withheld |
+
+Composio documents 408, 502 and 503 for a service that is slow or down. It doesn't say
+which failures it returns as an answer with `successful: false` instead, so Convoy never
+calls such a change undone.
+
+#### The history of a change
+
+The same change is the same operation, resource and input on the same connection, whoever asks for it. Its history is
+read from the stored requests each time, by `getHistory` alone. No request keeps a copy of what happened to another one.
+
+- It holds every run of the last day that succeeded, failed, or is unclear or still going, and the last decline.
+  A failed run may have done part of the change.
+- A run that was refused before it was sent isn't part of it, and hides nothing.
+- Its revision is made of all its entries with their outcomes, so it changes when one is added, removed or gets another
+  outcome. It covers the earlier declines too.
+
+The card and the page show the history. `decide` takes the revision that the person accepted, refuses an approval with
+another one and stores it on the request. The transaction that starts a run computes it again. If it isn't the stored one,
+nothing runs, and the agent hears that the person has to decide again. It asks again, which makes a new request with the whole history.
+
+An approval that was out of date counts again, within its hour, when the history goes back to the one it was given with. That happens when
+the other run turns out to be refused before it was sent. It's safe, because its person knew of every run that may have gone through.
+
+So nothing runs unless its person knew of every run that may have gone through, in whatever order the requests were
+decided, started and answered. A decline counts as well: declining the same change elsewhere ends an approval that wasn't used yet.
+
+#### Loops and repeats
+
+- Asking again for the same change in the same thread returns the request that is
+  already open. Field order in the input makes no difference.
+- One person can have 20 open requests per project, and 20 per thread. The next one is refused.
+- One exact change can have 10 requests in a day, from everyone together. That also keeps its history whole:
+  the server never reads only a part of it. A request that never ran and is replaced by a new one of the same person in the same thread
+  doesn't count, for example an approval that expired unused. It has nothing to add to the history.
+- The same change from another thread is a new request.
+- A declined request answers that the agent mustn't ask again.
+
+#### How long they last
+
+A request waits for 24 hours. After approval it has to run within an hour, and within
+those 24 hours. It is deleted with its input a day after it was asked for, decided or run,
+whichever came last. An approval lasts an hour at most, so what it has to know of is never deleted before it. `connectorAudit` keeps the steps:
+`request:TOOL`, `approve:TOOL`, `decline:TOOL`, and `TOOL` for a run with its outcome.
+It holds no input and no answer. Deleting a project deletes its requests.
+
+#### For another caller
+
+A native write, such as Slack in 3.4 of the epic, can use the table, the card, the page,
+`decide` and the claim. The rest knows gateways only, so Slack has to change this:
+
+- `route` and `version` are required in `connectorApprovals`. A native connection has neither.
+- `requireBound` compares them. A native write needs its own check of what it is bound to.
+- `open` returns a gateway key. A native write needs its own credential.
+- `askApproval` and `run` ask Composio about the tool and call it there.
+
+### Icons and headers
+
+GitHub, Linear and Sentry keep the icons drawn for them. Every other service gets its
+icon, color, description and header from the catalog and its logo, without a file per
+service, except for the header graphics below.
+
+- **Loading.** `/api/connector-logo/SLUG` on Convoy's own server fetches the logo from
+  Composio's logo host. The browser asks nobody else and keeps the answer for a day. The
+  server keeps nothing: Next.js would read a file of any size for its own copy.
+- **SVG.** A logo is always an `<img>`, never markup in the page, and the route sends
+  a policy that stops scripts and requests if someone opens the file directly.
+- **Color.** The browser draws the logo on a 48-pixel canvas and takes its most common
+  color. The tint keeps the hue and gets a lightness that reads on light and on dark.
+  A black, white or gray logo gives a gray tint.
+- **Contrast.** A black logo is inverted in dark mode and a white one in light mode. A
+  logo with colors whose outline would disappear gets a white or a dark tile. A logo
+  that fills its square is shown edge to edge like an app icon.
+- **Missing.** A logo that is missing or doesn't load becomes the service's first
+  letter in a color that depends on its name.
+- **Header graphic.** 24 well-known services, GitHub, Linear and Sentry included, show
+  their own drawing in place of the stripes. Each has a light and a dark file in
+  `apps/web/public/connection-headers`, named after its Composio slug, and the app's
+  theme picks one. Phones show neither the drawing nor the stripes. When the title or
+  subtitle would touch the visible part of the drawing, the header shows the stripes
+  instead; CSS alone decides this from the text's width and the header's.
+
+### The reads
+
+| Read | Input | Returns |
+|---|---|---|
+| `linear.get_issue` | `{"issue":"ENG-123"}` | Title, description, state, assignee, priority, link, last update |
+| `linear.list_issues` | None | The team's 50 open issues updated last, without descriptions |
+| `sentry.get_issue` | `{"issue":"WEB-4V"}` | Title, error message, file and function, level, status, counts, dates, link |
+| `sentry.list_issues` | None | The project's 25 unresolved issues seen last, with the same fields |
+
+These are Convoy's own reads for a connection to one team or one project. The
+connection stores the ones an admin turned on by name. One added in a later Convoy
+version is off on every existing connection. An unknown name refuses the whole change.
+Turning them off without a name turns all of them off:
+
+    convoy connectors access --project PROJECT --connection ID \
+      --capability agent --operation sentry.get_issue sentry.list_issues --state on
+
+**All tools** turns every read in the list on or off in one save, and shows as on only
+while all of them are. A connection with no read on leaves agent discovery. A blocked
+or expired connection can only lose reads.
+
+`gatewayServices` in `packages/integrations` declares them: the Composio toolkit and
+version, the scopes (Linear `read`, Sentry `org:read` and `event:read`), how to verify
+the workspace, and the reads. Activepieces' Linear actions were read for comparison at
+the revision in [ADR 0023](../adr/0023-portable-connectors.md#provider-references). It
+has no Sentry piece. No code was copied.
+
+An agent lists what is open, picks one and reads it, or picks up a task that names
+an issue. `usage` in `convoy connectors list` describes each read that is on.
+
+    convoy connectors run --project PROJECT --connection ID --resource TEAM_ID \
+      --operation linear.get_issue --input '{"issue":"ENG-123"}'
+
+Convoy checks that an issue belongs to the granted team or project and otherwise
+answers as if it didn't exist. A list that contains an issue of another team or
+project is refused whole, since the filter didn't apply. Only the service's own
+error for a missing issue counts as missing. Any other refusal says that the
+request was refused. Sentry has one text for everything it can't find, so a
+deleted organization or project also reads as a missing issue.
+
+Each read is one call to one Composio tool, pinned to a reviewed version. Linear
+reads send a fixed query through `LINEAR_RUN_QUERY_OR_MUTATION`, because the
+dedicated issue tool doesn't document a team ID to check. The query is never taken
+from input, and the token can only read. Sentry reads use
+`SENTRY_GET_ORGANIZATION_ISSUE_DETAILS` and `SENTRY_LIST_AN_ORGANIZATIONS_ISSUES`.
+Stack traces need a second call, so they are left out.
+
+A read, and a tool from the catalog, runs in three steps: check and record it, call
+Composio, then check again and record the outcome. A grant or read that is off when the call returns withholds
+the result. One removed and restored meanwhile doesn't. The first step records
+`uncertain`, so a crash or timeout stays uncertain. Convoy never retries it. No
+lock is held during the call, so two projects can read through one account at
+the same time.
+
+`api.integrations.connectors.execute` runs every connector read. The older `run`
+mutation stays for published CLIs. It can't call a network, so it answers a
+gateway connection with a request to update and records it as denied.
+
+### Price and data handling
+
+Reviewed 26 December 2026 against Composio's pricing, terms and API reference.
+
+- **Price:** the Hobby plan includes 100,000 calls a month and stops there. Pro
+  bills calls past the same allowance, from $0.0003. On Pro, calls through an OAuth app that
+  Composio manages are also billed after 20,000 a month: $0.01 each for some services
+  (Salesforce, YouTube, LinkedIn), $0.002 for others (Gmail, Slack, Jira) and $0.0005
+  for the rest. Convoy can't tell the plan
+  from the API, so the price is unknown until an operator vouches for it.
+- **Never run:** tools that Composio marks as paid or premium, Instant tools, which it
+  bills per use, and Google Maps. No setting turns them on. A service without an account
+  can move to Instant later. Its tools then stop with that reason.
+- **Checks:** each run of a tool from the catalog adds two metadata reads. Composio
+  doesn't count those as calls.
+- **Custody:** Composio stores the services' tokens and, for up to a year, the
+  arguments and results of each call, unless Zero Data Retention is on. That
+  includes an issue outside the granted team or project, which Convoy fetches
+  before it can check where it belongs. Composio doesn't train on any of it. The connect panel says
+  that data passes through Composio.
+- **Key:** a project API key. Consumer keys (`ck_`) belong to a different
+  product and are refused. The key reaches everything in its Composio project,
+  so use a project made for Convoy.
+
+**`live` is verified for Linear, for services without an account, and for the others
+only up to the sign-in.** Checked on 26 December 2026 with a real project key.
+
+For the marks and versions that the safety rules use, checked on 27 December 2026
+through metadata reads:
+
+- A request with a version returns that version, and one without returns the newest. For
+  an unknown version, a single tool answers 404 and a list is empty.
+- A tool that costs extra has the tag `paid` (41 tools) or `premium_records` (3), or
+  `instant.supported` (17). Composio documents no single field for a price, so a new
+  kind of mark would pass. `packages/integrations/test.mjs` replays one of each of the
+  last two.
+
+For the catalog: the list with its logos, the tools of Notion and Hacker News, and one
+read through Hacker News, which needs no account. Sign-in links came back for Notion
+and Typeform. Nobody has finished one of those yet, so the scopes that an account from
+the catalog reports are only covered by fixtures.
+
+For both services:
+
+- the project ID, the same on repeated calls
+- the pinned tool versions exist and both services have Composio-managed sign-in
+- a sign-in link on `connect.composio.dev`, with one auth config per service
+  after several sign-ins
+- `requested_scopes` on an account whose sign-in isn't finished
+- revoking such an account
+
+For Linear, with a connected workspace that has one team:
+
+- a finished sign-in and its return address, and `requested_scopes` on the active
+  account
+- the workspace, `linear.list_issues` and `linear.get_issue`, the reads through
+  `convoy connectors run`
+- an unknown issue number, team key and UUID each answer as a missing issue.
+  Composio rewrites Linear's error as one line, "Message: … | Code: … | Path: …",
+  and Convoy reads the message and the path from it. Any other error is a refusal.
+
+The sanitized answers are replayed in `packages/integrations/test.mjs`. Not
+checked yet:
+
+- an issue in another Linear team, which needs a workspace with two teams
+- revoking a finished sign-in
+- for Sentry: a finished sign-in, the shape of tool output, the not-found message,
+  and whether an organization in the EU region is reachable
+
+Record one sanitized response per call and replay it before relying on `live` for
+Sentry reads. Expect its not-found message to differ from the documented one, as
+Linear's did.
+
+`COMPOSIO_MODE` controls dispatch. Unset, nothing is dispatched and settings can
+still disconnect. `live` calls Composio, and by setting it the operator confirms
+that the Composio plans of every organization on the deployment don't bill per
+call. Convoy has no read limit yet, so don't set it where organizations the
+operator can't vouch for add their own accounts. OS-3306 covers spending. An
+account works only in the mode it was added in. The other mode shows its
+connections as Blocked and never calls or revokes for it. `fixture` answers from
+a local fixture and works only where the reference connector does. Its keys look
+like `demo_acme_1234`, and the middle part stands for the Composio project.
+
 ## GitHub
 
 Each GitHub App installation with repository links in the project is one
 directory row (OS-3200). The links are the source of truth: no connector
 account, credential copy or new grant. The row ID is `github-<installationId>`,
 so a stale or foreign ID opens Connection unavailable, never another account.
-The row shows the account login, "App installation", the active repository
-count and health: Connected, Importing, Sync failed, Unavailable when the
+The row shows the account login, "App installation", the active repository's
+`owner/name` or, with several, their count ("3 repositories"), and health: Connected, Importing, Sync failed, Unavailable when the
 deployment has no GitHub App, or Disconnected once every link is retained.
 Search matches every listed repository name, retained ones included. GitHub
-rows count as native viewing on while a repository is connected and have no
-agent reads.
+rows have no agent reads.
 
 The detail page uses the shared breadcrumb, switcher and tinted hero. It lists
 the installation's repositories first: active and retained links with Sync
@@ -99,13 +937,13 @@ Its sync line and Manage on GitHub link follow the list. The sync line counts
 only importing repositories, and says so when a first import failed. The ···
 menu disconnects every repository of this installation only. Show Issues and
 Your GitHub account sit below. The personal account never affects sync, and
-linking it returns to this page with the directory's search and filter.
+linking it returns to this page with the directory's search.
 Without the App, the page explains that an operator must restore it and keeps
 only the Convoy-side actions: disconnect and Delete now. Sync again, the synced
 check, Add repositories and Your GitHub account need the App and are hidden.
 
 Project admins start `beginSetup` with a `returnTo`: the page they are on,
-search and filter included. `beginSetup` keeps it only when it is an app path.
+search included. `beginSetup` keeps it only when it is an app path.
 The callback reopens that page with `?setup=ID`, and the picker closes back to
 it. Add repositories returns to the installation's page. Its picker asks GitHub
 for that installation's repositories only (`installationId`) and changes only its

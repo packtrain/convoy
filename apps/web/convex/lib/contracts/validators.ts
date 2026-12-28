@@ -641,7 +641,9 @@ export const cliMessageSentByValidator = v.union(
   // The first message of a thread an Automation started (docs/specs/automations.md#the-first-message).
   v.object({ kind: v.literal("automation"), automationId: v.id("automations") }),
   // A status change of a thread this one subscribed to; `threadId` is that thread (docs/specs/thread-subscriptions.md).
-  v.object({ kind: v.literal("threadSubscription"), threadId: v.id("cliThreads") })
+  v.object({ kind: v.literal("threadSubscription"), threadId: v.id("cliThreads") }),
+  // A person decided on a change this thread's agent asked for (docs/specs/connectors.md#approvals).
+  v.object({ kind: v.literal("connectorApproval") })
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 

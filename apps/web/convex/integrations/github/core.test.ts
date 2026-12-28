@@ -1,7 +1,9 @@
 /// <reference types="vite/client" />
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "../../_generated/api";
-import { authorizedSetup, connectedProject, drain, fakeIssue, fakePullRequest, listTitles, stubGithubAppEnv } from "../../../convex-testing/github";
+import type { Id } from "../../_generated/dataModel";
+import type { RepositorySyncStatus } from "../../lib/contracts/github";
+import { authorizedSetup, connectedProject, drain, fakeIssue, fakePullRequest, linkGithubAccount, listTitles, stubGithubAppEnv } from "../../../convex-testing/github";
 import { RETENTION_MS } from "./lib/integrationRepositoryLinksRepo";
 import { errors } from "./errors";
 
@@ -29,6 +31,45 @@ describe("integrations.core", () => {
     const { project, asUser } = await connectedProject();
     vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----");
     expect((await asUser.query(api.integrations.github.core.get, { projectId: project._id }))?.configured).toBe(false);
+  });
+
+  // Closest: the App test above and gateways.test.ts's overview, whose fixture has no GitHub App.
+  test("the organization overview has one row per project and installation, without repositories or personal accounts", async () => {
+    const { ctx, org, project, asUser, user, github, repositoryLinkId, repositoryId, t } = await connectedProject();
+    const other = await ctx.project(org._id, user._id, { alias: "OTHER" });
+    await linkGithubAccount(asUser, github, org._id, { id: 501, login: "maya-private" });
+    const repository = (await t.run((run) => run.db.get("integrationRepositories", repositoryId)))!;
+    const link = (await t.run((run) => run.db.get("integrationRepositoryLinks", repositoryLinkId)))!;
+    const { organizationId, provider, host, owner, isPrivate, htmlUrl } = repository;
+    async function connect(projectId: Id<"projects">, installationId: number, accountLogin: string, syncStatus: RepositorySyncStatus) {
+      await t.run(async (run) => {
+        const added = await run.db.insert("integrationRepositories", { organizationId, provider, host, owner, isPrivate, htmlUrl, providerRepositoryId: 2, name: `repo-${syncStatus}`, syncStatus });
+        const { generation, connectedBy, connectedAt } = link;
+        await run.db.insert("integrationRepositoryLinks", { organizationId, projectId, repositoryId: added, provider, github: { installationId, accountLogin }, status: "active", generation, connectedBy, connectedAt });
+      });
+    }
+    // Installation 77 in a second project, and a second installation in the first.
+    await connect(other._id, 77, "acme", "importing");
+    await connect(project._id, 88, "beta", "synced");
+    const overview = () => asUser.query(api.integrations.connectors.overview, { organizationId });
+    const health = async () => Object.fromEntries((await overview()).map((row) => [`${row.project.alias} ${row.connectionId}`, row.health]));
+    const [first, second, elsewhere] = [`${project.alias} github-77`, `${project.alias} github-88`, "OTHER github-77"];
+    const rows = await overview();
+    expect(rows).toHaveLength(3);
+    expect(rows.find((row) => row.project.projectId === project._id && row.connectionId === "github-77")).toMatchObject({ provider: "github", name: "acme", route: null, connectedBy: { name: user.name } });
+    expect(await health()).toEqual({ [first]: "connected", [second]: "connected", [elsewhere]: "importing" });
+    expect(JSON.stringify(rows)).not.toMatch(/repo-|maya-private/);
+
+    // Another repository of the installation joins its project's row, and its failure is that row's alone.
+    await connect(project._id, 77, "acme", "error");
+    expect(await health()).toEqual({ [first]: "failed", [second]: "connected", [elsewhere]: "importing" });
+    vi.stubEnv("GITHUB_APP_PRIVATE_KEY", "");
+    expect(new Set(Object.values(await health()))).toEqual(new Set(["unavailable"]));
+    await t.run(async (run) => {
+      for (const row of await run.db.query("integrationRepositoryLinks").collect())
+        if (row.projectId === other._id) await run.db.patch("integrationRepositoryLinks", row._id, { status: "disconnected" });
+    });
+    expect(await health()).toEqual({ [first]: "unavailable", [second]: "unavailable", [elsewhere]: "retained" });
   });
 
   test("disconnect hides the project's PRs and keeps the retained metadata for reconnect", async () => {

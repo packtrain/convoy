@@ -79,6 +79,8 @@ export const ORGANIZATION_SETTINGS_SECTIONS = [
   "agents",
   "skills",
   "environments",
+  "connections",
+  "gateways",
 ] as const;
 
 export type OrganizationSettingsSection =
@@ -92,6 +94,8 @@ export const ORGANIZATION_SETTINGS_SECTION_LABELS = {
   agents: "Agents",
   skills: "Skills",
   environments: "Environments",
+  connections: "Connections",
+  gateways: "Gateway accounts",
 } satisfies Record<OrganizationSettingsSection, string>;
 
 /** Shown under the page title by the settings shell. */
@@ -103,6 +107,8 @@ export const ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS = {
   agents: "Agent templates you can copy into any project in this organization.",
   skills: "Skill templates to install into projects. Agents only see installed skills.",
   environments: "Machines the organization owns, where the team's agents run when laptops are offline.",
+  connections: "Every project’s connections, read-only. Project admins manage them in project settings.",
+  gateways: "Accounts that projects can connect services through.",
 } satisfies Record<OrganizationSettingsSection, string>;
 
 const ORGANIZATION_SETTINGS_SECTION_SET = new Set<string>(
@@ -184,6 +190,9 @@ export const appRoute = {
     organizationSlug: string,
     section: OrganizationSettingsSection
   ) => routeTarget(`/o/${organizationSlug}/settings/${section}`),
+  /** `account` is a gateway account's ID, or `new` (docs/specs/connectors.md#gateway-accounts). */
+  organizationGateways: (organizationSlug: string, account?: string) =>
+    withQuery(`/o/${organizationSlug}/settings/gateways`, { account }),
   organizationPrompts: (organizationSlug: string) =>
     routeTarget(`/o/${organizationSlug}/settings/prompts`),
   organizationPromptNew: (organizationSlug: string) =>
@@ -251,13 +260,16 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/new`),
   projectWorkflowDetail: (organizationSlug: string, projectAlias: string, workflowId: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/${workflowId}`),
-  /** `setup` reopens a GitHub repository setup after its OAuth return (docs/specs/connectors.md#github). */
+  /** `setup` reopens a sign-in after its return: GitHub's, or `service`'s (docs/specs/connectors.md#composio). `access` is `write` to start with write access picked. */
   projectConnections: (
     organizationSlug: string,
     projectAlias: string,
-    params: { connection?: string; tab?: string; q?: string; filter?: string; setup?: string } = {}
+    params: { connection?: string; tab?: string; q?: string; setup?: string; state?: string; service?: string; gateway?: string; access?: string } = {}
   ) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations`, params),
+  /** One change an agent asked for, for a person to decide on (docs/specs/connectors.md#approvals). */
+  connectorApproval: (organizationSlug: string, projectAlias: string, approvalId: string) =>
+    routeTarget(`/o/${organizationSlug}/${projectAlias}/approvals/${approvalId}`),
   /** The GitHub page under Integrations; `setupId` reopens an in-progress connection (docs/specs/github-integration.md). */
   projectGithubIntegration: (organizationSlug: string, projectAlias: string, setupId?: string) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/integrations/github`, { setup: setupId }),

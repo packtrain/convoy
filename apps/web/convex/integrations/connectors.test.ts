@@ -64,7 +64,7 @@ test.each(["oauth", "apiKey"] as const)("a bad new key preserves %s credentials 
   expect(await stored()).toEqual(original);
   vi.stubEnv("CONNECTOR_KEYS", JSON.stringify({ second, first }));
   expect(await asUser.mutation(connectors.run, read)).toMatchObject({ count: 7 });
-  expect((await stored())?.sealed.keyId).toBe("second");
+  expect((await stored())?.sealed?.keyId).toBe("second");
 });
 
 test("failed reads commit safe audit outcomes without recording attacker input", async () => {
@@ -156,7 +156,7 @@ test("project grants pin scheduled reads, rotate credentials and disconnect inde
   expect(JSON.stringify(before)).not.toContain("refreshToken");
   expect(await asUser.mutation(connectors.run, saved)).toEqual({ connectionId, resourceId: "north", count: 12 });
   const refreshed = await stored();
-  expect(new Uint8Array(refreshed!.sealed.ciphertext)).not.toEqual(new Uint8Array(before!.sealed.ciphertext));
+  expect(new Uint8Array(refreshed!.sealed!.ciphertext)).not.toEqual(new Uint8Array(before!.sealed!.ciphertext));
   await asUser.mutation(connectors.edit, { projectId, connectionId, name: "Renamed" });
   const { key } = await teammate.mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 * 30 });
   expect(await context.mcpCall(key, "list_connectors", { projectId })).toMatchObject([{ connectionId, name: "Renamed" }, { connectionId: beta }]);
@@ -169,18 +169,18 @@ test("project grants pin scheduled reads, rotate credentials and disconnect inde
   expect(await asUser.mutation(connectors.view, site)).toMatchObject({ count: 12 });
   await expect(teammate.mutation(connectors.view, site)).rejects.toThrow();
   await asUser.mutation(connectors.setAccess, enable);
-  expect(new Uint8Array((await stored())!.sealed.ciphertext)).toEqual(new Uint8Array(refreshed!.sealed.ciphertext));
+  expect(new Uint8Array((await stored())!.sealed!.ciphertext)).toEqual(new Uint8Array(refreshed!.sealed!.ciphertext));
   vi.stubEnv("CONNECTOR_KEYS", JSON.stringify({ second }));
   expect(await asUser.mutation(connectors.run, saved)).toMatchObject({ error: expect.stringContaining("credential") });
   vi.stubEnv("CONNECTOR_KEYS", JSON.stringify({ second, first }));
   await asUser.mutation(connectors.run, saved);
-  expect((await stored())?.sealed.keyId).toBe("second");
+  expect((await stored())?.sealed?.keyId).toBe("second");
   const oldKey = await t.run(ctx => ctx.db.get("connectorConnections", beta));
-  const old = await openCredential(oldKey!.sealed, `reference:${projectId}:${beta}`);
-  await expect(openCredential(oldKey!.sealed, `reference:${projectId}:${connectionId}`)).rejects.toThrow("credential");
+  const old = await openCredential(oldKey!.sealed!, `reference:${projectId}:${beta}`);
+  await expect(openCredential(oldKey!.sealed!, `reference:${projectId}:${connectionId}`)).rejects.toThrow("credential");
   await asUser.mutation(connectors.rotate, { projectId, connectionId: beta });
   const rotated = await t.run(ctx => ctx.db.get("connectorConnections", beta));
-  const replacement = await openCredential(rotated!.sealed, `reference:${projectId}:${beta}`);
+  const replacement = await openCredential(rotated!.sealed!, `reference:${projectId}:${beta}`);
   expect(replacement.credential.token).not.toEqual(old.credential.token);
   const list = await asUser.query(connectors.list, { projectId });
   expect(list.map(item => item.name)).toEqual(["Renamed", "Beta"]);
