@@ -102,6 +102,9 @@ and retry re-attempts creation.
   (`origin/HEAD`) → `HEAD`. With `startFromOrigin`, the CLI fetches and bases
   on `origin/<baseRef>`; fetch failure fails creation (retryable). A `baseRef`
   of `origin/<branch>` is read as `<branch>`, since agents often send it that way.
+  Without `startFromOrigin`, a `baseRef` that names nothing local falls back to
+  `origin/<baseRef>` as last fetched (CLI 0.278.1+, OS-3372). A local branch, tag
+  or commit with that name wins.
   The fetch never prompts (`GIT_TERMINAL_PROMPT=0`): a missing login fails it.
 - Location (v1, not configurable): sibling folder
   `<repoDirname>/<repoName>-worktrees/<branch-with-slashes-as-dashes>`.
@@ -882,9 +885,22 @@ attaches to the branch and never reads the base.
 
 **What the scan can't see.** It reads the machine's own refs and doesn't fetch.
 A branch deleted on GitHub stays listed until something on the machine prunes
-it, for example `git fetch --prune` or `git push --delete`. The composer then
-keeps the branch and the start fails. A branch that was pruned and later
-recreated on GitHub counts as deleted until the next fetch.
+it, for example `git fetch --prune` or a failed start (below). A branch that was
+pruned and later recreated on GitHub counts as deleted until the next fetch.
+
+**A failed start forgets the branch** (CLI 0.278.1+). When the fetch says
+`couldn't find remote ref <name>`, the CLI deletes `refs/remotes/origin/<name>`
+and fails with the same error. Any other failure deletes nothing, and a local
+branch is never touched. The fetch runs with `LC_ALL=C`, because git translates
+that message. After any failed worktree creation, the CLI also answers the
+repository's last rescan again (`resendBranches`), so a composer that is still
+open, such as the one on a task page, falls back too. `complete` accepts a
+second result for a finished rescan only. An older server refuses it, and the
+composer then falls back when it next asks for a scan.
+
+On a personal machine, a local branch with the same name keeps the base
+selected. With Start from origin on, each start from it then fails until the
+user turns that off or picks another base.
 
 **When the start fails.** The failure card replaces git's error for a missing
 base ([failed message actions](cli-thread-failed-message-actions.md#failure-card)).

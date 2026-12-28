@@ -183,6 +183,11 @@ describe("cli worktreeOps", () => {
     const op = await s.asUser.query(api.cli.worktreeOps.get, { opId });
     expect(op).toMatchObject({ status: "done", resultJson });
 
+    // The CLI sends a newer list once a failed start drops a deleted branch (OS-3372).
+    const newer = JSON.stringify({ refs: [] });
+    await s.t.mutation(api.cli.worktreeOps.complete, { opId, sessionId: s.session._id, resultJson: newer, apiKey: s.apiKey });
+    expect(await s.asUser.query(api.cli.worktreeOps.get, { opId })).toMatchObject({ status: "done", resultJson: newer });
+
     // Another user cannot read the op.
     const stranger = await s.ctx.user();
     const asStranger = s.ctx.asUser(stranger);

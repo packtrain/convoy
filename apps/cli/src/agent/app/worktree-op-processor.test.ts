@@ -169,6 +169,21 @@ describe("worktree op processor", () => {
       expect(refs.find((ref) => ref.name === "feature")).toEqual({ name: "feature", isCurrent: false, remoteOnly: false });
     });
 
+    it("sends the path's last rescan again with the branches it has now, and nothing for a path nobody scanned (OS-3372)", async () => {
+      await runGit(repo, ["branch", "-q", "gone"]);
+      const mutation = vi.fn().mockResolvedValue(null);
+      const processor = createWorktreeOpProcessor({ mutation } as never, "session_1", "profile_1");
+      const lists = () => mutation.mock.calls.filter(([, args]) => args?.opId === "op_1").map(([, args]) => (JSON.parse(args.resultJson) as { refs: { name: string }[] }).refs.map((ref) => ref.name).sort());
+      await processor.resendBranches(repo);
+      expect(mutation).not.toHaveBeenCalled();
+
+      processor.enqueue([op("rescan", {})]);
+      await vi.waitFor(() => expect(lists()).toEqual([["gone", "main"]]), GIT_WAIT);
+      await runGit(repo, ["branch", "-q", "-D", "gone"]);
+      await processor.resendBranches(repo);
+      expect(lists()).toEqual([["gone", "main"], ["main"]]);
+    });
+
     describe("worktreeChanges vs main (OS-2596)", () => {
       const commitFile = async (file: string, content: string, message: string) => {
         await writeFile(join(repo, file), content);
