@@ -17,6 +17,7 @@ vi.mock("yet-another-react-lightbox", () => ({
   isImageSlide: (slide: unknown): slide is { src: string; alt?: string } =>
     typeof slide === "object" &&
     slide !== null &&
+    !("type" in slide) &&
     "src" in slide &&
     typeof slide.src === "string",
   default: (props: {
@@ -309,6 +310,12 @@ describe("AttachmentLightbox", () => {
               filename: "image.png",
             },
           },
+          {
+            type: "audio",
+            src: "https://example.com/pip.mp3",
+            fileName: "pip.mp3",
+            download: { url: "https://example.com/pip.mp3", filename: "pip.mp3" },
+          },
         ]}
         onClose={vi.fn()}
         onDownload={onDownload}
@@ -328,6 +335,9 @@ describe("AttachmentLightbox", () => {
       slide: { src: "https://example.com/image.png", alt: "image.png" },
     });
     expect(onDownload).toHaveBeenCalledWith(1);
+
+    props.download.download({ slide: { type: "audio", src: "https://example.com/pip.mp3" } });
+    expect(onDownload).toHaveBeenCalledWith(2);
   });
 
   test("closes on a backdrop click, not on the library's pointerup, so a pinch doesn't close it", () => {

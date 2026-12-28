@@ -313,6 +313,20 @@ describe("ResponseAttachments", () => {
     expect(downloadFileMock).not.toHaveBeenCalled();
   });
 
+  // The MP4 test above reads a video source, which an audio slide doesn't have.
+  test.each(["application/octet-stream", "audio/mpeg"])("opens a %s MP3 in the lightbox on click", async (contentType) => {
+    const attachments = [file("s1", "pip.mp3", contentType), file("s2", "gus.mp3", contentType)];
+    queryMock.mockResolvedValue(urlsFor(attachments));
+    render(<ResponseAttachments messageId="msg_1" attachments={attachments} />);
+    const card = screen.getByRole("button", { name: /gus\.mp3/ });
+    expect(card.querySelector(".lucide-play")).not.toBeNull();
+    fireEvent.click(card);
+
+    expect((await screen.findByTestId("selected-slide")).textContent).toBe("gus.mp3");
+    expect(screen.getByTestId("slide-count").textContent).toBe("2");
+    expect(downloadFileMock).not.toHaveBeenCalled();
+  });
+
   test("a markdown file opens the text preview instead of downloading", async () => {
     const attachments = [file("s1", "plan.md", "text/markdown")];
     queryMock.mockResolvedValue(urlsFor(attachments));

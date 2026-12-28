@@ -3,9 +3,11 @@
 import { useCallback, useMemo, useState } from "react";
 import type { AttachmentLightboxSlide } from "@/components/blocks/tasks/attachment-lightbox";
 import {
+  isPreviewableAudioAttachment,
   isPreviewableImageAttachment,
   isPreviewableTextAttachment,
   isPreviewableVideoAttachment,
+  resolveContentType,
 } from "@/lib/tasks/files";
 
 interface PreviewableAttachment {
@@ -20,13 +22,6 @@ interface PreviewableAttachment {
 interface UseAttachmentPreviewOptions<T extends PreviewableAttachment> {
   attachments: T[];
   onDownload: (attachment: T) => void | Promise<void>;
-}
-
-function isPreviewableMedia(contentType: string, url: string | null): boolean {
-  return (
-    isPreviewableImageAttachment(contentType, url) ||
-    isPreviewableVideoAttachment(contentType, url)
-  );
 }
 
 function isPreviewableText<T extends PreviewableAttachment>(
@@ -45,7 +40,12 @@ function isPreviewableText<T extends PreviewableAttachment>(
 function isPreviewableAttachment<T extends PreviewableAttachment>(
   attachment: T
 ): attachment is T & { url: string } {
-  return isPreviewableMedia(attachment.contentType, attachment.url);
+  const contentType = resolveContentType(attachment.contentType, attachment.fileName);
+  return (
+    isPreviewableImageAttachment(contentType, attachment.url) ||
+    isPreviewableVideoAttachment(contentType, attachment.url) ||
+    isPreviewableAudioAttachment(contentType, attachment.url)
+  );
 }
 
 function isSamePreviewAttachment<T extends PreviewableAttachment>(
@@ -62,11 +62,22 @@ function toLightboxSlide<T extends PreviewableAttachment & { url: string }>(
     url: attachment.url,
     filename: attachment.fileName,
   };
+  const contentType = resolveContentType(attachment.contentType, attachment.fileName);
 
-  if (isPreviewableVideoAttachment(attachment.contentType, attachment.url)) {
+  if (isPreviewableVideoAttachment(contentType, attachment.url)) {
     return {
       type: "video",
-      sources: [{ src: attachment.url, type: attachment.contentType }],
+      sources: [{ src: attachment.url, type: contentType }],
+      fileName: attachment.fileName,
+      caption: attachment.caption,
+      download,
+    };
+  }
+
+  if (isPreviewableAudioAttachment(contentType, attachment.url)) {
+    return {
+      type: "audio",
+      src: attachment.url,
       fileName: attachment.fileName,
       caption: attachment.caption,
       download,
@@ -91,10 +102,7 @@ export function useAttachmentPreview<T extends PreviewableAttachment>({
     previewTarget && isPreviewableText(previewTarget) ? previewTarget : null;
 
   const tryOpenPreview = useCallback((attachment: T) => {
-    if (
-      !isPreviewableMedia(attachment.contentType, attachment.url) &&
-      !isPreviewableText(attachment)
-    ) {
+    if (!isPreviewableAttachment(attachment) && !isPreviewableText(attachment)) {
       return false;
     }
 

@@ -450,6 +450,28 @@ describe("TaskArtifactsSection", () => {
     expect(downloadFile).not.toHaveBeenCalled();
   });
 
+  // The PDF test above asserts the download dialog, which audio must not open.
+  test("clicking audio attachment opens the preview instead of offering a download", () => {
+    render(
+      <TaskArtifactsSection
+        attachments={[{ ...baseAttachment, fileName: "voice.mp3", contentType: "audio/mpeg", url: "https://example.com/voice.mp3" }]}
+        uploading={[]}
+        onDeleteAttachment={vi.fn()}
+        onAttachFilesClick={vi.fn()}
+        artifacts={[]}
+        selectedArtifactId={null}
+        onSelectArtifact={vi.fn()}
+        onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
+        onCreateArtifact={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^voice\.mp3$/i }));
+
+    expect(screen.getByTestId("selected-slide-type").textContent).toBe("audio");
+    expect(screen.queryByRole("heading", { name: /preview unavailable/i })).toBeNull();
+  });
+
   test("clicking image attachment opens a gallery on the clicked image", () => {
     render(
       <TaskArtifactsSection

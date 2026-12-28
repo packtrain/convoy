@@ -60,7 +60,14 @@ import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
 import { getEffortStepFromEvent, PLAN_MODE_TOGGLE_SHORTCUT, THREAD_ATTACH_FILES_SHORTCUT } from "@/lib/browser/hotkeys";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
 import type { ContextWindowUsage, UsageLimitUsage } from "@/lib/cli-stream-ui";
-import { downloadFile, getFileIcon, isPreviewableImageAttachment, isPreviewableTextAttachment } from "@/lib/tasks/files";
+import {
+  downloadFile,
+  getFileIcon,
+  isPreviewableAudioAttachment,
+  isPreviewableImageAttachment,
+  isPreviewableTextAttachment,
+  resolveContentType,
+} from "@/lib/tasks/files";
 import type { TaskSelectorOption } from "@/lib/tasks/task-selector";
 import { getPlanModeToggleTarget, getSteppedCliEffort } from "@/lib/threads/types";
 import { cn } from "@/lib/utils";
@@ -396,7 +403,8 @@ interface AttachmentDisplayItem {
 
 function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   const fileName = file.filename ?? "attachment";
-  const contentType = pending?.contentType ?? (typeof file.mediaType === "string" ? file.mediaType : "application/octet-stream");
+  const storedType = pending?.contentType ?? (typeof file.mediaType === "string" ? file.mediaType : "application/octet-stream");
+  const contentType = resolveContentType(storedType, fileName);
   const Icon = getFileIcon(contentType);
   const isUploading = pending?.status === "uploading";
   const isError = pending?.status === "error";
@@ -404,6 +412,7 @@ function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   // Text needs a known size; a part without an upload row has none.
   const canPreview =
     isPreviewableImageAttachment(contentType, url) ||
+    isPreviewableAudioAttachment(contentType, url) ||
     (pending !== undefined && isPreviewableTextAttachment(contentType, url, pending.fileSize));
 
   return {

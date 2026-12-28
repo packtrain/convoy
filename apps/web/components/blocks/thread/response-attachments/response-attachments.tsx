@@ -14,7 +14,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { AttachmentDisplay, ImageAnnotation, ImageDimensions } from "@/convex/lib/contracts/validators";
 import { useThreadImageAnnotation } from "@/components/blocks/thread/image-annotations";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
-import { downloadFile, getFileIcon } from "@/lib/tasks/files";
+import { downloadFile, getFileIcon, resolveContentType } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
 import { InlineHtmlAttachment } from "./inline-html-attachment";
 
@@ -153,10 +153,7 @@ export function ResponseAttachments({
     () =>
       attachments.map((attachment) => {
         const resolvedUrls = urls?.get(attachment.storageId);
-        // Older CLI versions uploaded MP4s as generic binary files.
-        const contentType = attachment.contentType === "application/octet-stream" && /\.mp4$/i.test(attachment.fileName)
-          ? "video/mp4"
-          : attachment.contentType;
+        const contentType = resolveContentType(attachment.contentType, attachment.fileName);
         return { ...attachment, contentType, url: resolvedUrls?.url ?? null, originalUrl: resolvedUrls?.originalUrl };
       }),
     [attachments, urls]
@@ -231,7 +228,7 @@ export function ResponseAttachments({
       key={attachment.storageId}
       fileName={attachment.fileName}
       fileSize={attachment.fileSize}
-      icon={attachment.contentType.startsWith("video/") ? Play : getFileIcon(attachment.contentType)}
+      icon={/^(audio|video)\//.test(attachment.contentType) ? Play : getFileIcon(attachment.contentType)}
       state={state ?? (isBusy(attachment) ? "loading" : "idle")}
       onClick={() => handleFileClick(attachment)}
     />

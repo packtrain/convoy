@@ -563,7 +563,8 @@ does not repeat". `--limit` takes a whole number from 1.
 - Shows a spinner per file while upload/save is in progress.
 - Content type is inferred from common file extensions and defaults to
   `application/octet-stream`. Text and source extensions map to text types so
-  the web app can [preview them](task-attachments.md#text-attachment-preview-os-2133).
+  the web app can [preview them](task-attachments.md#text-attachment-preview-os-2133),
+  and audio extensions map to audio types so it can [play them](task-attachments.md#audio-preview).
 - JSON output returns `{ taskId, attachments, failures }`; each uploaded
   attachment includes `attachmentId`, `storageId`, `fileName`, `fileSize`, and
   `contentType`, and each failure includes `file` and `error`.

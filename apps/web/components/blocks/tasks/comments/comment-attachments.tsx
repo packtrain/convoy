@@ -11,7 +11,7 @@ import {
   PillIcon,
   PillText,
 } from "@/components/ui/pill";
-import { getFileIcon, formatFileSize, downloadFile } from "@/lib/tasks/files";
+import { getFileIcon, formatFileSize, downloadFile, resolveContentType } from "@/lib/tasks/files";
 import type { TaskCommentAttachment } from "@/lib/tasks/types";
 import { useAttachmentPreview } from "@/hooks/uploads/use-attachment-preview";
 
@@ -53,7 +53,7 @@ export function CommentAttachments({ attachments }: CommentAttachmentsProps) {
   return (
     <div className="flex flex-wrap gap-1.5">
       {attachments.map((attachment) => {
-        const Icon = getFileIcon(attachment.contentType);
+        const Icon = getFileIcon(resolveContentType(attachment.contentType, attachment.fileName));
         const isDownloading = downloadingId === attachment._id;
 
         return (

@@ -49,7 +49,7 @@ import {
   setResourceDragPayload,
   type ResourceDragKind,
 } from "@/lib/tasks/resource-drag";
-import { formatFileSize, getFileIcon, downloadFile } from "@/lib/tasks/files";
+import { formatFileSize, getFileIcon, downloadFile, resolveContentType } from "@/lib/tasks/files";
 import type { Id } from "@/convex/_generated/dataModel";
 import { IMAGE_EXTENSIONS_BY_CONTENT_TYPE } from "@/convex/lib/constants";
 import type { TaskAttachment, UploadProgress } from "@/lib/tasks/types";
@@ -244,7 +244,7 @@ export function TaskArtifactsSection({
       ) : (
         <div className="flex flex-wrap gap-2">
           {visibleAttachments?.map((attachment) => {
-            const Icon = getFileIcon(attachment.contentType);
+            const Icon = getFileIcon(resolveContentType(attachment.contentType, attachment.fileName));
             const isCover = attachment._id === coverAttachmentId;
             // A cover whose file is gone can still be removed.
             const canSetCover =

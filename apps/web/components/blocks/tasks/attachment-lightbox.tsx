@@ -7,12 +7,14 @@ import { Download as DownloadIcon, X, ZoomIn, ZoomOut } from "lucide-react";
 import Lightbox, {
   isImageSlide,
   type Slide,
+  type SlideAudio,
   type SlideImage,
   type SlideVideo,
 } from "yet-another-react-lightbox";
 import Zoom from "yet-another-react-lightbox/plugins/zoom";
 import Video from "yet-another-react-lightbox/plugins/video";
 import DownloadPlugin from "yet-another-react-lightbox/plugins/download";
+import { AudioSlide } from "@/components/blocks/tasks/audio-slide";
 import {
   TextAttachmentDialog,
   type TextAttachmentPreview,
@@ -36,7 +38,7 @@ interface AttachmentSlideMeta {
   };
 }
 
-export type AttachmentLightboxSlide = (SlideImage | SlideVideo) &
+export type AttachmentLightboxSlide = (SlideImage | SlideVideo | SlideAudio) &
   AttachmentSlideMeta;
 
 interface AttachmentLightboxProps {
@@ -45,7 +47,7 @@ interface AttachmentLightboxProps {
   initialIndex: number;
   onClose: () => void;
   onDownload: (index: number) => void;
-  /** A text file opens in a dialog instead of the image/video lightbox. */
+  /** A text file opens in a dialog instead of the lightbox. */
   textPreview?: TextAttachmentPreview | null;
 }
 
@@ -54,7 +56,7 @@ function isVideoSlide(slide: Slide): slide is SlideVideo {
 }
 
 function getSlideSrc(slide: Slide): string | null {
-  if (isImageSlide(slide)) {
+  if (isImageSlide(slide) || slide.type === "audio") {
     return slide.src;
   }
   if (isVideoSlide(slide)) {
@@ -164,6 +166,7 @@ export function AttachmentLightbox({
         },
       }}
       render={{
+        slide: ({ slide, offset }) => (slide.type === "audio" ? <AudioSlide key={slide.src} slide={slide} offset={offset} /> : undefined),
         iconClose: () => <X className="size-5" strokeWidth={1.75} />,
         iconDownload: () => <DownloadIcon className="size-5" strokeWidth={1.75} />,
         iconZoomIn: () => <ZoomIn className="size-5" strokeWidth={1.75} />,
