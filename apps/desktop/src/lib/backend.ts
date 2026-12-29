@@ -25,7 +25,7 @@ export interface ProfileInfo {
 export interface ConfigInfo {
   profiles: ProfileInfo[];
   approval?: { enrollment: Enrollment; origin: string } | null;
-  computer?: { name: string; folder?: string; agent: string } | null;
+  computer?: { url: string; environmentId: string; destination: string; name: string; folder?: string; agent: string } | null;
   /** Whose first folder is the work folder. */
   primaryProfile?: string | null;
 }

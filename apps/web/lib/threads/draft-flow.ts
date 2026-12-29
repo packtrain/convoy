@@ -38,6 +38,7 @@ interface MachineFolders {
 }
 
 interface DraftProfile {
+  preferredAgent?: AvailableCliInfo["type"];
   _id: string;
   isOnline: boolean;
   availableClis?: AvailableCliInfo[];
@@ -270,7 +271,7 @@ export function resolveNewThreadDraftState({
   const selection = draft?.cliType && !offersCli(selectedProfile?.availableClis, draft.cliType) ? undefined : draft;
 
   const cliType = resolveCliType({
-    draftCliType: selection?.cliType,
+    draftCliType: selection?.cliType ?? (selectedProfile?.preferredAgent && getAvailableCli(selectedProfile.availableClis, selectedProfile.preferredAgent) ? selectedProfile.preferredAgent : undefined),
     rememberedCliType,
     canUseRememberedCliType:
       rememberedCliType !== undefined &&

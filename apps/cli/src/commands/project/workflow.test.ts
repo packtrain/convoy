@@ -747,6 +747,11 @@ describe("shared project workflow", () => {
       rmSync(moved, { recursive: true });
       await locateProject(key, fresh, folderIdentity(fresh), root);
       expect([saved().paths, saved().folder_id, problem()]).toEqual([[fresh], folderIdentity(fresh), undefined]);
+      // Settings can change a healthy folder only while the path the user saw still matches.
+      mkdirSync(sales);
+      await expect(locateProject(key, sales, folderIdentity(sales), root, moved)).rejects.toThrow();
+      expect(await locateProject(key, sales, folderIdentity(sales), root, fresh)).toMatchObject({ saved: true });
+      expect(saved().paths).toEqual([sales]);
     });
 
     it("gone or replaced, it is created again empty, and no file is overwritten", async () => {

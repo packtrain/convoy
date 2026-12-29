@@ -145,6 +145,7 @@ fn run_captured(
 }
 
 pub fn capture(command: &mut Command, timeout: Duration, keep_tail: bool, input: Option<Vec<u8>>) -> std::io::Result<Output> {
+    let stdout_limit = if input.is_some() { 512 * 1024 } else { 4096 };
     let mut child = command
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
@@ -202,10 +203,11 @@ pub fn capture(command: &mut Command, timeout: Duration, keep_tail: bool, input:
                 Ok(size) => size,
             };
             let bytes = &mut captured[index];
+            let limit = if index == 0 { stdout_limit } else { buffer.len() };
             if keep_tail {
-                bytes.drain(..(bytes.len() + size).saturating_sub(buffer.len()));
+                bytes.drain(..(bytes.len() + size).saturating_sub(limit));
             }
-            bytes.extend_from_slice(&buffer[..size.min(buffer.len() - bytes.len())]);
+            bytes.extend_from_slice(&buffer[..size.min(limit - bytes.len())]);
         }
     };
     let [stdout, stderr] = captured;
@@ -231,6 +233,9 @@ fn installer_retains_only_a_bounded_tail() {
     let probe = run_captured(&mut command, timeout, false).unwrap();
     assert_eq!(probe.stdout.len(), 4096);
     assert!(probe.stdout.starts_with(b"1.0"));
+    let response = capture(&mut command, timeout, true, Some(vec![])).unwrap();
+    assert!(response.stdout.len() > 4096);
+    assert!(response.stdout.ends_with(b"last error"));
 }
 
 // The bounded-tail case closes its pipes on exit. This shell leaves a writer behind.

@@ -331,7 +331,10 @@ The computer picks the folder in this order:
    onboarding uses. The registration in `config.toml` is the saved mapping, so
    the folder confirmed during onboarding, custom or not, is reused after a
    restart and after the project is renamed.
-2. A new folder in `~/Documents/Convoy`, named after the project with path
+2. A new folder in the location chosen in [Desktop Settings](desktop-app.md#settings),
+   initially `~/Documents/Convoy`. The web confirmation reads a display copy
+   of the location. Only the Mac chooses the path, using its local setting.
+   The folder is named after the project with path
    separators, control characters and leading dots replaced. If that name is a
    link, has files, or belongs to another project, the computer tries `-2`, `-3`
    and so on. An empty folder left by an interrupted setup is reused.
@@ -930,9 +933,13 @@ projects and overlapping ones are refused. Locate then runs `git worktree repair
 in the folder's repositories, because worktrees beside a moved repository still
 point at its old place.
 
+**Change folder** in Settings uses the same identity check and confirmation
+on a working folder. It refuses the change if the current path differs from
+the one the user saw. The CLI's Locate still requires a broken mapping.
+
 **Recreate** (`convoy project recreate <profile>`) makes a new empty folder at
 the saved path. If something is there, or its parent is gone, the new folder goes
-to Documents/Convoy like a managed setup's. The confirmation says that queued
+to the default location like a managed setup's. The confirmation says that queued
 work resumes without the old files. No existing file is touched.
 
 Both refuse while the saved folder is in order. They change the mapping under

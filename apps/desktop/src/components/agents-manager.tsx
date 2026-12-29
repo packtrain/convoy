@@ -4,18 +4,13 @@ import { Spinner } from "@/components/ui/spinner";
 import { CommandLine } from "@/components/command-line";
 import { InsetPanel } from "@/components/inset-panel";
 import { StatusChip } from "@/components/status-chip";
-import { detectAgents, installAgent, type AgentKind, type AgentStatus } from "@/lib/backend";
+import { agents } from "../../../web/components/custom/desktop-onboarding";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { desktopRequest, detectAgents, installAgent, type AgentKind, type AgentStatus } from "@/lib/backend";
 import { AGENT_CATALOG, type AgentMeta } from "@/lib/agent-catalog";
 
-/**
- * Detect/install/sign-in rows for the agent CLI catalog, shared by onboarding and
- * settings.
- *
- * Per-row lifecycle: missing → installing → (signin | failed) → ready. "signin" trusts
- * the user's word via "Check again" — most CLIs have no reliable auth-status probe, so the
- * first run surfaces auth errors instead.
- */
-type RowPhase = "missing" | "installing" | "signin" | "failed" | "ready";
+type Login = Record<string, { login: "signed-in" | "signed-out" | "unknown" }>;
+type RowPhase = "missing" | "unknown" | "installing" | "signin" | "failed" | "ready";
 
 interface RowState {
   phase: RowPhase;
@@ -28,17 +23,18 @@ export function AgentsManager({ onReadyCountChange }: { onReadyCountChange?: (co
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
 
-  const applyDetection = useCallback((statuses: AgentStatus[], previous: Record<AgentKind, RowState> | null) => {
+  const applyDetection = useCallback((statuses: AgentStatus[], login: Login, previous: Record<AgentKind, RowState> | null) => {
     const next = {} as Record<AgentKind, RowState>;
     for (const meta of AGENT_CATALOG) {
       const status = statuses.find((entry) => entry.kind === meta.kind);
       const prior = previous?.[meta.kind];
-      if (status?.installed) {
-        // Keep an explicit sign-in gate if we were the ones who just installed it.
-        next[meta.kind] =
-          prior?.phase === "signin"
-            ? { phase: "signin", version: status.version }
-            : { phase: "ready", version: status.version };
+      if (prior?.phase === "installing") next[meta.kind] = prior;
+      else if (status?.installed) {
+        const result = login[meta.kind]?.login;
+        next[meta.kind] = {
+          phase: result === "signed-in" ? "ready" : result === "signed-out" ? "signin" : "unknown",
+          version: status.version,
+        };
       } else {
         next[meta.kind] = prior?.phase === "failed" ? prior : { phase: "missing" };
       }
@@ -51,8 +47,8 @@ export function AgentsManager({ onReadyCountChange }: { onReadyCountChange?: (co
       setScanning(true);
       if (announce) setScanMessage("Scanning…");
       try {
-        const statuses = await detectAgents();
-        setRows((previous) => applyDetection(statuses, previous));
+        const [statuses, login] = await Promise.all([detectAgents(), desktopRequest<Login>({ op: "agents" }).catch(() => ({}))]);
+        setRows((previous) => applyDetection(statuses, login, previous));
         if (announce) setScanMessage(null);
       } catch (error) {
         setScanMessage(error instanceof Error ? error.message : String(error));
@@ -92,27 +88,29 @@ export function AgentsManager({ onReadyCountChange }: { onReadyCountChange?: (co
 
   return (
     <div className="flex w-full flex-col">
-      {!rows ? (
+      {!rows && scanning ? (
         <div className="flex items-center gap-2.5 text-[13px] text-muted-foreground">
           <Spinner /> Scanning for installed agents…
         </div>
       ) : (
-        <div className="flex flex-col gap-2.5">
-          {AGENT_CATALOG.map((meta) => (
-            <AgentRow
-              key={meta.kind}
-              meta={meta}
-              row={rows[meta.kind]}
-              onInstall={() => void install(meta)}
-              onSignedIn={() => setRow(meta.kind, { phase: "ready", version: rows[meta.kind].version })}
-            />
-          ))}
+        <div className="group-card divide-y">
+          {rows &&
+            AGENT_CATALOG.map((meta) => (
+              <AgentRow
+                key={meta.kind}
+                meta={meta}
+                row={rows[meta.kind]}
+                onInstall={() => void install(meta)}
+                onSignedIn={() => void scan(true)}
+                scanning={scanning}
+              />
+            ))}
         </div>
       )}
 
       <div className="mt-4 flex items-center gap-3">
         <Button variant="quiet" size="sm" disabled={scanning} onClick={() => void scan(true)}>
-          Scan again
+          Check again
         </Button>
         <span className="text-[12.5px] text-muted-foreground">
           {scanMessage ?? (
@@ -130,18 +128,21 @@ function AgentRow({
   meta,
   row,
   onInstall,
+  scanning,
   onSignedIn,
 }: {
   meta: AgentMeta;
   row: RowState;
   onInstall: () => void;
+  scanning: boolean;
   onSignedIn: () => void;
 }) {
+  const agent = agents.find((a) => a.kind === meta.kind);
   return (
-    <div className="rounded-lg border border-border transition-colors hover:border-border-strong">
+    <div>
       <div className="flex items-center gap-3 px-4 py-3">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-card text-[11.5px] font-bold text-muted-foreground">
-          {meta.initials}
+          {agent ? <agent.icon width={24} height={24} /> : meta.initials}
         </div>
         <div className="min-w-0 flex-1">
           <div className="text-[13.5px] font-semibold">{meta.title}</div>
@@ -149,7 +150,14 @@ function AgentRow({
             {row.version ? row.version : row.phase === "missing" ? "Not installed" : null}
           </div>
         </div>
-        {row.phase === "ready" ? (
+        {agent && (
+          <Button size="sm" variant="ghost" onClick={() => void openUrl(agent.guide)}>
+            Setup guide
+          </Button>
+        )}
+        {row.phase === "unknown" ? (
+          <StatusChip tone="muted" label="Sign-in unknown" />
+        ) : row.phase === "ready" ? (
           <StatusChip tone="success" label="Ready" />
         ) : row.phase === "signin" ? (
           <StatusChip tone="warning" label="Sign-in required" />
@@ -158,20 +166,18 @@ function AgentRow({
             <Spinner className="size-3" /> Installing…
           </span>
         ) : (
-          <Button variant="quiet" size="sm" onClick={onInstall}>
+          <Button variant="quiet" size="sm" disabled={scanning} onClick={onInstall}>
             {row.phase === "failed" ? "Retry" : "Install"}
           </Button>
         )}
       </div>
 
-      {row.phase === "signin" ? (
+      {row.phase === "signin" || row.phase === "unknown" ? (
         <InsetPanel className={PANEL_INSET}>
           <div className="text-[12.5px] font-semibold text-warning">Sign in to {meta.title}</div>
-          <div className="text-[12.5px] text-muted-foreground">
-            Agents use your own account. {meta.loginHint}
-          </div>
+          <div className="text-[12.5px] text-muted-foreground">Agents use your own account. {meta.loginHint}</div>
           <CommandLine command={meta.loginCommand} />
-          <Button variant="quiet" size="sm" onClick={onSignedIn}>
+          <Button variant="quiet" size="sm" disabled={scanning} onClick={onSignedIn}>
             Check again
           </Button>
         </InsetPanel>
@@ -195,7 +201,7 @@ function AgentRow({
               When it finishes, sign in: <span className="font-mono text-foreground/80">{meta.loginCommand}</span>
             </li>
             <li>
-              Come back and hit <span className="font-medium text-foreground">Scan again</span>.
+              Come back and hit <span className="font-medium text-foreground">Check again</span>.
             </li>
           </ol>
         </InsetPanel>

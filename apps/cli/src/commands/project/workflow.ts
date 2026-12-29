@@ -426,8 +426,9 @@ export function requireBrokenProject(key: string, home = homedir()) {
  * The project's folder is now `picked`. Saves only a folder whose `identity` the user confirmed; otherwise it reports
  * that identity, and whether it is the folder the project used (`same`).
  */
-export async function locateProject(key: string, picked: string, confirmed?: string, home = homedir()): Promise<{ folder: string; same: boolean; identity: string; saved: boolean }> {
-  const { profile, folder: from } = requireBrokenProject(key, home);
+export async function locateProject(key: string, picked: string, confirmed?: string, home = homedir(), previous?: string): Promise<{ folder: string; same: boolean; identity: string; saved: boolean }> {
+  const { profile, folder: from } = previous === undefined ? requireBrokenProject(key, home) : requireDesktopProject(key, home);
+  if (previous !== undefined && previous !== from) throw new Error(REGISTRATION_CHANGED);
   const folder = path.resolve(picked);
   if (folderProblem(folder, home)) throw new Error("Choose an existing folder that is no link and doesn't hold other projects.");
   const config = readConfig();

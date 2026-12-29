@@ -92,7 +92,7 @@ function WorkingFolderIcon() {
 
 type Option = { id: string; label: string };
 
-function Picker({ id, label, options, value, onChange }: {
+export function Picker({ id, label, options, value, onChange }: {
   id: string;
   label: string;
   options: Option[];

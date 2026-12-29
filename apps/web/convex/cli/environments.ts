@@ -8,7 +8,8 @@ import { hasOrgPermission, hasProjectAccess, requireAuthorizedProject, requireOr
 import { isThreadContextEnabled } from "../lib/access/threadContext";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getProjectById, getProjectsByIds } from "../projects/lib/projectsRepo";
-import { getUsersByIds } from "../users/lib/usersRepo";
+import { getMessageById } from "./lib/cliMessagesRepo";
+import { getUserById, getUsersByIds } from "../users/lib/usersRepo";
 import { generateEnrollmentToken } from "./lib/login/codes";
 import { CLI_LOGIN_CLEANUP_GRACE_MS, TEAM_ENROLLMENT_TOKEN_TTL_MS } from "./lib/login/constants";
 import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnrollmentRequests } from "./lib/login/requestsRepo";
@@ -173,6 +174,54 @@ export const removeByKey = mutation({
     if (!environment) return { status: "not_found" as const };
     await deleteEnvironment(ctx, environment);
     return { status: "ok" as const };
+  },
+});
+
+async function desktopEnvironment(ctx: QueryCtx, apiKey: string) {
+  const key = await findValidAgentKey(ctx, apiKey);
+  const environment = key && await findEnvironmentByApiKeyId(ctx, key._id);
+  if (environment?.scope !== "user" || environment.mode !== "shared") throw new ConvexError(errors.ENVIRONMENT_NOT_FOUND);
+  return environment;
+}
+
+export const updateDesktopByKey = mutation({
+  args: { apiKey: v.string(), name: v.optional(v.string()), location: v.optional(v.string()), preferredAgent: v.optional(cliTypeValidator) },
+  returns: v.null(),
+  handler: async (ctx, { apiKey, name, location, preferredAgent }) => {
+    const environment = await desktopEnvironment(ctx, apiKey);
+    if (name !== undefined) await patchEnvironment(ctx, environment._id, { name: normalizeName(name) });
+    if (location !== undefined) {
+      ensure(location.length).lte(4096, errors.ENVIRONMENT_NAME_TOO_LONG);
+      await patchEnvironment(ctx, environment._id, { desktopLocation: location });
+    }
+    if (preferredAgent) await patchEnvironment(ctx, environment._id, { preferredAgent });
+    return null;
+  },
+});
+
+export const desktopByKey = query({
+  args: { apiKey: v.string() },
+  returns: v.object({
+    name: v.string(), email: v.optional(v.string()), preferredAgent: v.optional(cliTypeValidator),
+    runs: v.array(v.object({
+      threadId: v.id("cliThreads"), projectId: v.id("projects"), title: v.string(),
+      agent: cliTypeValidator, started: v.number(), runId: v.optional(v.string()),
+    })),
+  }),
+  handler: async (ctx, { apiKey }) => {
+    const environment = await desktopEnvironment(ctx, apiKey);
+    const user = await getUserById(ctx, environment.userId);
+    const runs = [];
+    for (const session of await listSessionsByEnvironment(ctx, environment._id)) {
+      for (const thread of await listThreadsClaimedBySession(ctx, session._id)) {
+        if (!failsOnDisconnect(thread) || thread.userId !== environment.userId || !thread.activeAssistantMessageId) continue;
+        const message = await getMessageById(ctx, thread.activeAssistantMessageId);
+        if (message?.status !== "streaming") continue;
+        runs.push({ threadId: thread._id, projectId: thread.projectId, title: thread.title,
+          agent: thread.cliType, started: message._creationTime, runId: message.runId });
+      }
+    }
+    return { name: environment.name, email: user?.email, preferredAgent: environment.preferredAgent, runs };
   },
 });
 

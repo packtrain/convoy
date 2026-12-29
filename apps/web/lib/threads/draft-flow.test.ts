@@ -150,9 +150,9 @@ describe("resolveNewThreadDraftState runtime (OS-3244)", () => {
 
 // New case: the closest, the runtime tests above, have the fallback runtime installed.
 test("a computer without the fallback runtime starts on one it has (OS-3155)", () => {
-  const resolve = (availableClis: { type: "codex" | "claude-code"; version: string }[] | undefined, cliType?: "claude-code") =>
+  const resolve = (availableClis: { type: "codex" | "claude-code"; version: string }[] | undefined, cliType?: "claude-code", preferredAgent?: "codex") =>
     resolveNewThreadDraftState({
-      profiles: [{ _id: "profile-1", isOnline: true, availableClis, paths: [{ id: "path-1" }] }],
+      profiles: [{ _id: "profile-1", isOnline: true, availableClis, preferredAgent, paths: [{ id: "path-1" }] }],
       draft: { text: "", updatedAt: 0, cliType },
       preselection: null,
       fallbackCliType: "claude-code",
@@ -162,6 +162,10 @@ test("a computer without the fallback runtime starts on one it has (OS-3155)", (
     }).cliType;
   expect(resolve([{ type: "codex", version: "0.179.0" }])).toBe("codex");
   expect(resolve([{ type: "codex", version: "0.179.0" }, { type: "claude-code", version: "2.1.0" }])).toBe("claude-code");
+  const both = [{ type: "codex" as const, version: "1" }, { type: "claude-code" as const, version: "2" }];
+  expect(resolve(both, undefined, "codex")).toBe("codex");
+  expect(resolve(both, "claude-code", "codex")).toBe("claude-code");
+  expect(resolve([both[1]], undefined, "codex")).toBe("claude-code");
   // Offline before it reported anything: unchanged. A draft's pick it doesn't have is no different (OS-3362).
   expect(resolve(undefined)).toBe("claude-code");
   expect(resolve([{ type: "codex", version: "0.179.0" }], "claude-code")).toBe("codex");
