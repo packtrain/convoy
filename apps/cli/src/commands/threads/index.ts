@@ -13,7 +13,9 @@ import { attachPullRequestToThreadCommand } from "./attach-pr.js";
 import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
+import { subscribeThreadCommand } from "./subscribe.js";
 import { unsubscribeThreadCommand } from "./unsubscribe.js";
+import { answerThreadCommand } from "./answer.js";
 import { rerunChecksCommand } from "./rerun-checks.js";
 import { createPullRequestCommand } from "./create-pr.js";
 import { listThreadChecksCommand } from "./checks.js";
@@ -32,7 +34,9 @@ export const threadsCommand = new Command("threads")
   .addCommand(unscheduleMessageCommand)
   .addCommand(markThreadDoneCommand)
   .addCommand(stopThreadCommand)
+  .addCommand(subscribeThreadCommand)
   .addCommand(unsubscribeThreadCommand)
+  .addCommand(answerThreadCommand)
   .addCommand(attachTaskToThreadCommand)
   .addCommand(attachPullRequestToThreadCommand)
   .addCommand(createPullRequestCommand)

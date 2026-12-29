@@ -13,7 +13,7 @@ import { withThreadAttachments } from "../../lib/thread-attachments.js";
 import { parseScopedTaskRef } from "../tasks/parsers.js";
 import { resolveTaskIdOrRef } from "../tasks/resolve.js";
 import type { ThreadRow } from "./formatters.js";
-import { CLI_TYPES, parseCliType } from "./parsers.js";
+import { CLI_TYPES, parseCliType, parseSubscribe, SUBSCRIPTION_EVENTS } from "./parsers.js";
 import { resolveSpawnTarget } from "./spawn-target.js";
 
 interface CreateThreadOptions extends OutputOptions {
@@ -33,21 +33,6 @@ interface CreateThreadOptions extends OutputOptions {
   baseRef?: string;
   fromOrigin?: boolean;
   subscribe?: boolean | string;
-}
-
-const SUBSCRIPTION_EVENTS = ["finished", "failed", "stopped"] as const;
-type SubscriptionEvent = (typeof SUBSCRIPTION_EVENTS)[number];
-
-/** `--subscribe` alone means every event; a value names some, comma-separated (docs/specs/thread-subscriptions.md). */
-export function parseSubscribe(value: boolean | string | undefined): SubscriptionEvent[] | undefined {
-  if (value === undefined || value === false) return undefined;
-  if (value === true) return [...SUBSCRIPTION_EVENTS];
-  const events = value.split(",").map((event) => event.trim()).filter(Boolean);
-  const unknown = events.filter((event) => !(SUBSCRIPTION_EVENTS as readonly string[]).includes(event));
-  if (events.length === 0 || unknown.length > 0) {
-    throw new Error(`--subscribe takes ${SUBSCRIPTION_EVENTS.join(", ")}, comma-separated, or no value for all of them.`);
-  }
-  return events as SubscriptionEvent[];
 }
 
 export const createThreadCommand = addGlobalOptions(
@@ -90,7 +75,7 @@ export const createThreadCommand = addGlobalOptions(
     if (!options.worktreeBranch && (options.baseRef !== undefined || options.fromOrigin)) {
       throw new Error("--base-ref and --from-origin need --worktree-branch.");
     }
-    const subscribe = parseSubscribe(options.subscribe);
+    const subscribe = parseSubscribe("--subscribe", options.subscribe);
 
     // Resolved lazily and memoized: with --source the target's project comes from
     // the source thread, so an unconfigured default must not fail the call — but a

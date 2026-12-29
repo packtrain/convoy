@@ -1486,7 +1486,10 @@ export default defineSchema({
     // honest (the index has no `userId`). Not a resolvability guarantee: the spawner can be
     // soft-deleted later, so readers must tolerate a dangling pointer.
     spawnedByThreadId: v.optional(v.id("cliThreads")),
-    // Threads told about this one's status changes (docs/specs/thread-subscriptions.md). Set at creation by the spawner.
+    // The thread whose run created this one, from its signed context, not from a named source. Only it may subscribe
+    // later (docs/specs/thread-subscriptions.md#subscribing-later). Absent for a person's create.
+    createdByThreadId: v.optional(v.id("cliThreads")),
+    // Threads told about this one's status changes (docs/specs/thread-subscriptions.md). Set by its creator.
     subscribers: v.optional(v.array(threadSubscriberValidator)),
     // Parent run this thread was branched from (OS-1397). Set once at creation;
     // `threadId` may dangle after the parent is deleted. Spec: cli-thread-fork.md.
@@ -1868,6 +1871,10 @@ export default defineSchema({
     status: cliInteractionStatusValidator,
     responseJson: v.optional(v.string()),
     answeredAt: v.optional(v.number()),
+    // The thread whose agent answered; absent when a person did (docs/specs/thread-subscriptions.md#answering).
+    answeredByThreadId: v.optional(v.id("cliThreads")),
+    // Subscribers this question was sent to, so subscribing again never repeats it.
+    sentToThreadIds: v.optional(v.array(v.id("cliThreads"))),
     cancelledReason: v.optional(v.string()),
     // Tied to the thread claim lease (not the 60s session heartbeat).
     expiresAt: v.number(),
@@ -1875,7 +1882,7 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_thread_and_status_and_expiresAt", ["threadId", "status", "expiresAt"])
-    .index("by_session_and_status", ["sessionId", "status"])
+    .index("by_session_and_status_and_answeredAt", ["sessionId", "status", "answeredAt"])
     .index("by_thread_and_requestId", ["threadId", "requestId"]),
 
   cliPrechecks: defineTable({

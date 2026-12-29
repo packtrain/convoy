@@ -1,12 +1,13 @@
 # Thread subscriptions
 
 A thread that spawns another thread can subscribe to its status changes.
-When the spawned thread finishes, fails, or is stopped, Convoy sends a
-message into the subscribed thread. A coordinator can then keep going
-without a person relaying what happened.
+When the spawned thread finishes, fails, is stopped, or asks a question,
+Convoy sends a message into the subscribed thread. A coordinator can then keep
+going without a person relaying what happened. A thread can also
+[answer another thread's question](#answering), subscribed or not.
 
-Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
-2–4 are planned.
+Tracking: OS-3031. Status: slices 1 (finished, failed, stopped) and 2
+(questions, OS-3179) are built. Slices 3 and 4 are planned.
 
 ## Words
 
@@ -16,8 +17,8 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
 
 ## Subscribing
 
-- Subscribing happens only when the child is created, by the agent that
-  creates it.
+- Only the agent that creates the child can subscribe: when it creates it, or
+  [later](#subscribing-later).
   - `convoy threads create --subscribe` subscribes to every event.
     `--subscribe finished,failed` subscribes to the named ones.
   - MCP `create_thread` takes `subscribe`, an array of event names.
@@ -30,8 +31,8 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
   `CONVOY_THREAD_CONTEXT`; MCP calls from the `X-Convoy-Thread-Context`
   header, or `_convoyThreadContext` on opencode. `--source` keeps its own job,
   the target the child inherits: when it names a container or another
-  thread, the subscriber is still the caller's thread. Slice 2's `answer`
-  check uses the same identity.
+  thread, the subscriber is still the caller's thread. [Answering](#answering)
+  uses the same identity.
 - **Fail closed.** Attribution accepts a bad token and credits the write
   without it; a subscription does not. With no valid `kind: "thread"` context
   the create fails and no thread is created. The `mcpClient` token the MCP
@@ -56,12 +57,63 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
   Subscribing reads the thread row the context names and the child's
   `subscribers`, never the streaming message, so ADR 0017's reason to keep
   run state out of writes does not apply.
-- Events in slice 1: `finished`, `failed`, `stopped`. An unknown name is
-  refused. `question` comes in slice 2.
+- Events: `finished`, `failed`, `stopped`, `question`. An unknown name is
+  refused.
 - `cliThreads.subscribers` holds the list: one entry per subscriber, with its
   `threadId`, `events`, `failures` (the failed runs in a row) and `endsAt`
   (the cutoff, below). Creation writes one entry. More subscribers later need
   no migration.
+
+### Subscribing later
+
+`convoy threads subscribe <threadId> [--events <list>]` subscribes the caller's
+thread to a child it started without `--subscribe`, or that it unsubscribed
+from. Without `--events` it picks every event.
+
+- The checks are the ones above, plus: the caller's thread must have created the
+  child. `cliThreads.createdByThreadId` records that at creation, from the signed
+  context. It isn't `spawnedByThreadId`, which holds the thread or group the
+  create named as its source. A child created by a person, or before this field
+  existed, has none and can't be subscribed to.
+- Only the creator may subscribe, so a child never subscribes to its parent. Two
+  threads subscribed to each other would start each other's runs forever.
+- It replaces the thread's entry: the new event list, no failures, no cutoff.
+  Its `startsAt` is the time of the call. An event emitted before that is not
+  sent, even when its delivery was already scheduled. One emitted in the same
+  millisecond is sent: an extra message is better than a lost one.
+- With `question` picked, Convoy sends a question that is already open right
+  away. Without this, a coordinator that subscribes late never hears about it.
+- No MCP tool: subscribing needs a Convoy thread's signed context, and such a
+  thread has a shell with `convoy` in it.
+
+## Which waits are questions
+
+`cliInteractionRequests` holds every prompt a run waits on.
+`parseAgentQuestions` (`cli/lib/waitingInput.ts`) decides which of them another
+thread's agent may see and answer. The rest stay with a person:
+
+- **Tool approvals** (`kind: "tool-approval"`).
+- **Plan approvals** (`kind: "plan-approval"`), until slice 3.
+- **MCP elicitations** (`elicitation: true`). Their `kind` is `question`, but
+  Codex asks for MCP tool approval through them, and a URL one can be a
+  sign-in.
+- **A request with a secret field** (`isSecret`). The answer would pass through
+  a transcript.
+- **Questions that share a key.** A runtime reads each answer by the question's
+  ID, else its text, so two questions with the same text and no IDs would both
+  get the last answer.
+- **A question that repeats an option label.** An answer names its option by
+  label, and Antigravity cancels one that fits two options.
+- **A question with no text**, or a payload Convoy can't read.
+
+Two more waits send nothing:
+
+- A question the run doesn't stop for (`isBlocking: false`, Codex's async ones)
+  emits no `thread.waiting_input`. It can still be answered by its request ID, but
+  `openQuestions` leaves it out.
+- A run that ended awaiting input, like a Codex plan proposal or Antigravity's
+  `ask_question`, has no request. Its answer is the next message
+  (`convoy threads send`).
 
 ## What Convoy sends
 
@@ -69,6 +121,7 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
 |---|---|---|
 | `finished` | `thread.completed` | `Thread "<title>" (<id>) finished.` and its last reply |
 | `failed` | `thread.failed`, not a stop | `Thread "<title>" (<id>) failed: <error>` and its last reply |
+| `question` | `thread.waiting_input` with an `interactionRequestId` | `Thread "<title>" (<id>) asked a question and waits for the answer.`, the questions with their options, and the `convoy threads answer` command with the request ID |
 | `stopped` | `thread.failed` from a stop | `Thread "<title>" (<id>) was stopped by the user.`, `… by thread "<title>" (<id>).`, or `… was stopped.` |
 
 - A stop is "by the user" only when a person pressed Stop in the app: the
@@ -85,6 +138,11 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
   characters. When it was cut, the message says so and points to the thread
   in Convoy, also when the tail held no text. `convoy threads messages` has
   the same cap, so it can't show more.
+- A question message says to leave the question to the user, unless the user
+  asked the subscriber to answer on their behalf. The rule is only there and in
+  the MCP tool's description, not in the `convoy` skill.
+- The question text is cut at 4,000 characters, and the message then points to
+  `convoy threads get`. Option previews are left out.
 - A failed run retried before its delivery ran is gone, with its error and
   reply: the message says the run was retried before Convoy read it. The
   retried run reports its own outcome.
@@ -104,8 +162,8 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
 ## Delivery
 
 - `threadSubscriptionsFanout` (`cli/threads/subscriptions.ts`) is registered
-  on the event bus next to notifications, for `thread.completed` and
-  `thread.failed`. It reads the child, and for each entry that wants the event
+  on the event bus next to notifications, for `thread.completed`,
+  `thread.failed` and `thread.waiting_input`. It reads the child, and for each entry that wants the event
   it schedules one `deliver` mutation. The fifth failure is scheduled even
   when failures weren't picked, since it carries the ending. An event emitted
   after an entry's cutoff (below) is never scheduled.
@@ -119,6 +177,10 @@ Tracking: OS-3031. Status: slice 1 built (finished, failed, stopped). Slices
 - Before it queues, `deliver` checks that the child and the subscriber exist
   and are not deleted, and that the entry is still on the child. A deleted
   subscriber removes the entry.
+- For a question it also checks that the exact request is still pending, its
+  lease hasn't expired, its CLI is online, and an agent may answer it. The request's
+  `sentToThreadIds` then records the subscriber in the same transaction, so
+  subscribing again, or racing the event, never sends it twice.
 - The message goes through the Pull request watch's path
   (`queueAsThreadOwner`): it runs as the subscriber's owner on the
   subscriber's last-used model. An idle subscriber becomes pending, and a busy
@@ -145,6 +207,36 @@ The bubble uses the foreign background
   queued strip's badge is static too.
 - Unsubscribing twice changes nothing, so older messages keep the item
   without a read per badge.
+
+## Answering
+
+`convoy threads answer <threadId> --request <requestId> --answer <text>` and MCP
+`answer_thread_question` answer one open question, and the child's run goes on.
+The user can ask a stronger model in another thread to look into a question and
+answer it.
+
+- **No subscription is needed.** The caller is a live thread of the child's
+  owner, named by the signed thread context as in
+  [Subscribing](#subscribing), and its key must reach the child's project.
+  With no valid context the answer is refused. Unsubscribing doesn't take the
+  ability away. A thread can't answer its own question.
+- **The exact request.** The request must belong to that thread, be a
+  [question an agent may answer](#which-waits-are-questions), and still be
+  pending. Its CLI must be online, since nothing else reads the answer
+  ([interactive approvals](cli-interactive-approvals.md#signaling-table-cliinteractionrequests)).
+  A second answer is refused, not ignored: the agent must know its answer
+  wasn't used.
+- **Finding it.** The subscription message has the request ID. For everyone
+  else, `convoy threads get` and MCP `get_thread` add `openQuestions` while the
+  run waits on a question: `requestId`, `askedAt`, and the `questions`.
+- **One answer per question, in order.** An answer is an option's label exactly
+  as written, labels joined with ", " when the question takes several, or free
+  text. Convoy stores it untrimmed, since two labels can differ by a space. When
+  the runtime takes only its own options (`isOther: false`), any other text is
+  refused, because the CLI would drop it. The stored `responseJson` has the
+  question card's shape.
+- **Who answered.** `cliInteractionRequests.answeredByThreadId` holds the
+  answering thread; it is absent when a person answered. No screen shows it yet.
 
 ## When a subscription ends
 
@@ -195,6 +287,13 @@ The bubble uses the foreign background
   owner's project access, the run's message and up to 40 chunk rows; writes of the queued
   message, its chunk, and the subscriber's thread row (as any send). The
   child's row is written only when an entry is removed.
+- A question: one read of the child per blocking prompt in any thread. For a
+  subscribed child, each delivery adds a read and a write of the request and a
+  read of its session.
+- An answer: reads of the child, the caller's thread, the request, its session
+  and the thread's pending requests; writes of the request and the child.
+- `threads get` and `get_thread` run one more query, only while the thread waits
+  on a prompt.
 - No new subscriptions or queries on the client: the badge reads nothing.
 
 ## Slices
@@ -204,13 +303,10 @@ The bubble uses the foreign background
    `cliThreads.subscribers`, the bus handler, stop attribution on the event,
    the badge, the failure limit, and unsubscribe from the CLI, MCP, and the
    badge.
-2. **Questions.** Classify each wait before forwarding it; include the
-   question text and request ID. `convoy threads answer <threadId> --request
-   <requestId>` and an MCP tool answer that exact pending request, only for
-   a thread subscribed to the child's questions, known by its thread context
-   as above. A tool approval is never an
-   answerable question. The message tells the subscriber to leave the
-   question to the user unless the user asked it to answer for them.
+2. **Questions.** Built (OS-3179). The `question` event, `convoy threads
+   subscribe`, `convoy threads answer` and MCP `answer_thread_question`, and
+   `openQuestions` on `threads get`. Any thread of the owner may answer, which
+   replaces the first plan's rule that only a subscriber could.
 3. **Plan approvals.** `convoy threads answer --approve-plan`, and plan
    feedback through `convoy threads send`.
 4. **Never started.** A child still pending 10 minutes after creation reports

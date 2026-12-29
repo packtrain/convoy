@@ -7829,7 +7829,7 @@ describe("handleMcpRequest create_thread", () => {
 
     runQuery.mockClear();
     runMutation.mockClear();
-    for (const args of [{ sourceThreadId: "thread_source", subscribe: ["question"] }, { sourceThreadId: "thread_source", subscribe: [] }]) {
+    for (const args of [{ sourceThreadId: "thread_source", subscribe: ["started"] }, { sourceThreadId: "thread_source", subscribe: [] }]) {
       expect((await call(args))?.error?.code).toBe(-32602);
     }
     expect(runQuery).not.toHaveBeenCalled();

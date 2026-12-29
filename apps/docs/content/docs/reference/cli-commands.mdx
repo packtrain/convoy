@@ -1449,7 +1449,9 @@ need the flag, and an older CLI cannot request it, so upgrade first.
 ### `convoy threads get <threadId>`
 
 Get one thread: its status, runtime, target profile with online state, working
-path, context window usage, and queue state. Given a group's container ID, prints the group's metadata
+path, context window usage, and queue state. While your thread waits on a
+question an agent may answer, it also prints the question, its options and the
+request ID for [`convoy threads answer`](#convoy-threads-answer-threadid). Given a group's container ID, prints the group's metadata
 (kind, child count, group status, origin thread) instead of a runtime target.
 
 ### `convoy threads messages <threadId>`
@@ -1572,6 +1574,39 @@ run then names your thread, and the owner gets a notification. A thread group or
 is rejected; stop a member thread, or use `convoy workflows runs cancel`. JSON
 output is `{ "threadId": "..." }`.
 
+### `convoy threads subscribe <threadId>`
+
+```bash
+convoy threads subscribe <threadId>
+convoy threads subscribe <threadId> --events question,failed
+```
+
+Subscribes your own thread to a thread it started, as `convoy threads create
+--subscribe` does at creation. Run it from an agent's run in a Convoy thread.
+`--events` takes `finished`, `failed`, `stopped` and `question`, comma-separated;
+without it you get all of them, and it replaces an earlier list. With `question`,
+a question that is already open is sent right away. JSON output is
+`{ "threadId": "...", "subscribed": ["question"] }`.
+
+### `convoy threads answer <threadId>`
+
+```bash
+convoy threads answer <threadId> --request <requestId> --answer "Postgres"
+convoy threads answer <threadId> --request <requestId> --answer "Postgres" --answer "Redis"
+```
+
+Answers a question another of your threads is waiting on, and its run continues.
+Run it from an agent's run in a Convoy thread; Convoy records that thread as the
+one that answered. You don't need to be subscribed. The request ID is in the
+subscription message and in `convoy threads get <threadId>`.
+
+Pass `--answer` once per question, in order: an option's label, several labels
+joined with `, ` when the question takes more than one, or your own text. Tool
+approvals, plan approvals, forms from an MCP server and secrets are refused:
+only a person can answer those. It also fails when the question was already
+answered or its run ended. JSON output is
+`{ "threadId": "...", "requestId": "...", "answered": true }`.
+
 ### `convoy threads unsubscribe <threadId>`
 
 ```bash
@@ -1580,7 +1615,7 @@ convoy threads unsubscribe <threadId> --json
 ```
 
 Stops the status messages you asked for with `convoy threads create
---subscribe`. `<threadId>` is the thread you subscribed to, not your own.
+--subscribe` or `convoy threads subscribe`. `<threadId>` is the thread you subscribed to, not your own.
 Neither thread stops, and messages already queued stay. Prints
 `✓ Unsubscribed`, or `No subscription to stop`. JSON output is
 `{ "threadId": "...", "unsubscribed": true }`.

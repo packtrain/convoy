@@ -1238,6 +1238,10 @@ from the last snapshot the runtime reported; absent until there is one).
 machine; an offline target just means work stays queued until that CLI
 connects.
 
+While your own thread waits on a question an agent may answer, it also returns
+`openQuestions`: each request's `requestId`, `askedAt` and `questions`. Answer
+one with [`answer_thread_question`](#answer_thread_question).
+
 For a **thread group or workflow run** container, returns `kind`,
 `childCount`, `aggregateStatus` (`idle`, `running`, `needs_attention`,
 or `failed`), and `originThreadId` — and no target, because a container
@@ -1359,7 +1363,7 @@ machine and checkout.
 | `runtimeCommand` | `boolean` | No | Open the thread by running `content` as the target agent's own slash command instead of sending it as a prompt. |
 | `projectAgentId` | `string` | No | Project agent to run the thread as, from [`list_project_agents`](#list_project_agents). |
 | `worktree` | `object` | No | Run in a fresh git worktree: `{ parentPathId, branch, baseRef?, startFromOrigin? }`. |
-| `subscribe` | `string[]` | No | Subscribe your own thread to these status changes of the new thread: `finished`, `failed`, `stopped`. Convoy messages your thread on each of its runs: a finished or failed run with its last reply, a stop with who stopped it. It ends when you call `unsubscribe_thread`, or after 5 failed runs in a row. Convoy knows your thread from your run's signed context, so this works only from a Convoy thread's run. |
+| `subscribe` | `string[]` | No | Subscribe your own thread to these status changes of the new thread: `finished`, `failed`, `stopped`, `question`. Convoy messages your thread on each of its runs: a finished or failed run with its last reply, a stop with who stopped it, a question with its text and request ID. It ends when you call `unsubscribe_thread`, or after 5 failed runs in a row. Convoy knows your thread from your run's signed context, so this works only from a Convoy thread's run. |
 
 With `sourceThreadId`, the target — `profileId`, `pathId`, `cliType` — is
 inherited from that thread. Without a source, all three are required.
@@ -1573,6 +1577,24 @@ Stop the status messages a `create_thread` `subscribe` asked for. Requires
 `threadId`, the thread you subscribed to, not your own. Neither thread stops,
 and messages already queued stay. Unsubscribing again changes nothing. Returns
 `{ threadId, unsubscribed }`; `unsubscribed` is false when there was nothing to stop.
+
+---
+
+### `answer_thread_question`
+
+Answer a question another of your threads is waiting on, so its run continues.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `threadId` | `string` | Yes | The thread that asked, not your own. |
+| `requestId` | `string` | Yes | The pending request, from the subscription message or `get_thread`'s `openQuestions`. |
+| `answers` | `string[]` | Yes | One answer per question, in order: an option's label, several labels joined with `, ` when the question takes more than one, or your own text unless `allowsOther` is false. |
+
+No subscription is needed. Convoy records the answering thread from your run's
+signed context, so this works only from a Convoy thread's run. Tool approvals,
+plan approvals, forms from an MCP server and secrets are refused: only a person
+can answer those. It also fails when the question was already answered or its run
+ended. Returns `{ threadId, requestId, answered: true }`.
 
 ---
 

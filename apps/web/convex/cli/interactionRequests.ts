@@ -1,4 +1,4 @@
-import { mutation, query, type MutationCtx } from "../_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess,
@@ -13,7 +13,10 @@ import {
   cliInteractionKindValidator,
   cliInteractionStatusValidator,
 } from "../lib/contracts/validators";
-import { getAccessibleThreadAccess, requireRunOwner } from "./lib/permissions";
+import { getAccessibleThread, getAccessibleThreadAccess, requireRunOwner, requireThreadOwnership, resolveCallerThread } from "./lib/permissions";
+import { attributionTokenArgs, isThreadContextEnabled } from "../lib/access/threadContext";
+import { openQuestionValidator } from "./lib/validators";
+import { agentQuestionKey, isBlockingInteraction, isOptionSelection, parseAgentQuestions } from "./lib/waitingInput";
 import { assertThreadClaimedBySession } from "./lib/claims";
 import { getSessionById } from "./lib/cliSessionsRepo";
 import { getThreadById, getThreadClaimLeaseExpiresAt, setThreadHasPendingInteraction } from "./threads/lib/cliThreadsRepo";
@@ -21,6 +24,7 @@ import { emitEvent } from "../lib/events";
 import {
   getInteractionRequestByRequestId,
   insertInteractionRequest,
+  isInteractionRequestReceivable,
   listInteractionRequestsBySessionAndStatus,
   listInteractionRequestsByThreadAndStatus,
   listLivePendingInteractionRequests,
@@ -85,16 +89,6 @@ export async function cancelPendingInteractionRequestsForThread(
   );
   await setThreadHasPendingInteraction(ctx, threadId, false);
   return pending.filter(request => isBlockingInteraction(request.payloadJson)).length;
-}
-
-function isBlockingInteraction(payloadJson: string): boolean {
-  try {
-    const payload: unknown = JSON.parse(payloadJson);
-    return typeof payload !== "object" || payload === null ||
-      !("isBlocking" in payload) || payload.isBlocking !== false;
-  } catch {
-    return true;
-  }
 }
 
 /** Clear the thread's pending-interaction flag once no pending requests remain. */
@@ -179,17 +173,7 @@ export const create = mutation({
       return existing._id;
     }
 
-    if (isBlockingInteraction(args.payloadJson)) {
-      await setThreadHasPendingInteraction(ctx, args.threadId, true);
-      // Only blocking prompts put the run in the waiting-input bucket.
-      await emitEvent(ctx, {
-        type: "thread.waiting_input",
-        projectId: chat.projectId,
-        subject: { kind: "thread", id: args.threadId },
-        payload: { messageId: args.messageId },
-      });
-    }
-    return await insertInteractionRequest(ctx, {
+    const interactionRequestId = await insertInteractionRequest(ctx, {
       threadId: args.threadId,
       messageId: args.messageId,
       sessionId: args.sessionId,
@@ -202,8 +186,30 @@ export const create = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    if (isBlockingInteraction(args.payloadJson)) {
+      await setThreadHasPendingInteraction(ctx, args.threadId, true);
+      // Only blocking prompts put the run in the waiting-input bucket.
+      await emitEvent(ctx, {
+        type: "thread.waiting_input",
+        projectId: chat.projectId,
+        subject: { kind: "thread", id: args.threadId },
+        payload: { messageId: args.messageId, interactionRequestId },
+      });
+    }
+    return interactionRequestId;
   },
 });
+
+/** The one write that answers a request, for a person's card and another thread's agent alike. */
+async function recordAnswer(
+  ctx: MutationCtx,
+  request: Doc<"cliInteractionRequests">,
+  answer: { responseJson: string; answeredByThreadId?: Id<"cliThreads"> },
+  now: number
+): Promise<void> {
+  await updateInteractionRequest(ctx, request._id, { status: "answered", answeredAt: now, ...answer }, now);
+  await syncThreadPendingInteractionFlag(ctx, request.threadId);
+}
 
 /**
  * Web: answer a pending request. Only the thread owner may respond; only a
@@ -241,14 +247,48 @@ export const respond = mutation({
     ensure(request.status).eq("pending", errors.INTERACTION_REQUEST_NOT_PENDING);
     ensure(request.expiresAt > now).isTrue(errors.INTERACTION_REQUEST_EXPIRED);
 
-    await updateInteractionRequest(
-      ctx,
-      request._id,
-      { status: "answered", responseJson: args.responseJson, answeredAt: now },
-      now
-    );
-    await syncThreadPendingInteractionFlag(ctx, args.threadId);
+    await recordAnswer(ctx, request, { responseJson: args.responseJson }, now);
+    return null;
+  },
+});
 
+/**
+ * Another thread's agent answers one open question (docs/specs/thread-subscriptions.md#answering). The answering
+ * thread comes from the signed context, never an argument. `answers` holds one text per question, in order.
+ */
+export const answer = mutation({
+  args: {
+    threadId: v.id("cliThreads"),
+    requestId: v.string(),
+    answers: v.array(v.string()),
+    ...attributionTokenArgs,
+    apiKey: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
+    const thread = await requireThreadOwnership(ctx, principal, args.threadId);
+    await requireAuthorizedProject(ctx, principal, thread.projectId, ProjectPermission.CLI_THREAD);
+    ensure(isThreadContextEnabled()).isTrue(errors.ANSWER_CONTEXT_DISABLED);
+    const caller = await ensure(resolveCallerThread(ctx, principal, args.attributionToken)).notDeleted(errors.ANSWER_NEEDS_THREAD_CONTEXT);
+    ensure(caller.userId).eq(thread.userId, errors.ANSWER_NEEDS_THREAD_CONTEXT);
+    ensure(caller._id).notEq(thread._id, errors.ANSWER_OWN_QUESTION);
+
+    const request = await ensure(getInteractionRequestByRequestId(ctx, thread._id, args.requestId)).notNull(errors.INTERACTION_REQUEST_NOT_FOUND);
+    const questions = await ensure(parseAgentQuestions(request)).notNull(errors.ANSWER_NEEDS_PERSON);
+    const now = Date.now();
+    ensure(request.status === "pending" && request.expiresAt > now).isTrue(errors.QUESTION_CLOSED);
+    ensure(await isInteractionRequestReceivable(ctx, request)).isTrue(errors.QUESTION_OFFLINE);
+
+    ensure(args.answers.length).eq(questions.length, errors.ANSWER_COUNT_MISMATCH);
+    questions.forEach((question, index) => {
+      ensure(args.answers[index].trim() !== "").isTrue(errors.ANSWER_BLANK);
+      const takesAnyText = question.allowsOther || question.options.length === 0;
+      ensure(takesAnyText || isOptionSelection(question, args.answers[index])).isTrue(errors.ANSWER_NOT_AN_OPTION);
+    });
+    // The question card's response shape. Never trimmed: runtimes match labels exactly, spaces included.
+    const responseJson = JSON.stringify({ answers: Object.fromEntries(questions.map((question, index) => [agentQuestionKey(question), args.answers[index]])) });
+    await recordAnswer(ctx, request, { responseJson, answeredByThreadId: caller._id }, now);
     return null;
   },
 });
@@ -293,6 +333,32 @@ export const cancel = mutation({
   },
 });
 
+/** The thread's pending requests an answer would still reach; lease-expired rows are dead even if no lifecycle hook ran yet. */
+async function listAnswerableRequests(ctx: QueryCtx, threadId: Id<"cliThreads">): Promise<Doc<"cliInteractionRequests">[]> {
+  const pending = await listLivePendingInteractionRequests(ctx, threadId, Date.now());
+  // One read per session, usually exactly one.
+  const onePerSession = [...new Map(pending.map((request) => [request.sessionId, request])).values()];
+  const receivable = await Promise.all(onePerSession.map((request) => isInteractionRequestReceivable(ctx, request)));
+  const liveSessionIds = new Set(onePerSession.filter((_, index) => receivable[index]).map((request) => request.sessionId));
+  return pending.filter((request) => liveSessionIds.has(request.sessionId));
+}
+
+/** The open questions another thread's agent can answer, for `convoy threads get` and MCP `get_thread`. The owner's threads only. */
+export const listOpenQuestions = query({
+  args: { threadId: v.id("cliThreads"), apiKey: v.optional(v.string()) },
+  returns: v.array(openQuestionValidator),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
+    const thread = auth && (await getAccessibleThread(ctx, auth.principal, args.threadId));
+    if (!thread || !(await hasProjectAccess(ctx, auth.principal, thread.projectId, ProjectPermission.CLI_THREAD))) return [];
+    return (await listAnswerableRequests(ctx, thread._id)).flatMap((request) => {
+      // The run doesn't wait on a nonblocking one, so it is not listed.
+      const questions = isBlockingInteraction(request.payloadJson) ? parseAgentQuestions(request) : null;
+      return questions ? [{ requestId: request.requestId, askedAt: request.createdAt, questions }] : [];
+    });
+  },
+});
+
 /** Web: pending interaction requests for a thread (reactive card source). */
 export const listPendingByThread = query({
   args: {
@@ -319,38 +385,7 @@ export const listPendingByThread = query({
       return [];
     }
 
-    // Lease-expired requests are dead even if no lifecycle hook ran yet.
-    const now = Date.now();
-    const pending = await listLivePendingInteractionRequests(
-      ctx,
-      args.threadId,
-      now
-    );
-    if (pending.length === 0) {
-      return [];
-    }
-
-    // A row whose CLI died is equally dead, and the lease outlives the process by up to its
-    // full duration (OS-1463): answering it writes into a row nobody is subscribed to, so the
-    // click appears to do nothing and the run only fails minutes later. Session liveness is
-    // the real signal, so rows whose claiming session went offline are dropped. One `db.get`
-    // per distinct session (usually exactly one).
-    const sessionOnlineById = new Map<Id<"cliSessions">, boolean>();
-    await Promise.all(
-      [...new Set(pending.map((request) => request.sessionId))].map(
-        async (sessionId) => {
-          const session = await getSessionById(ctx, sessionId);
-          sessionOnlineById.set(
-            sessionId,
-            session?.isOnline === true
-          );
-        }
-      )
-    );
-
-    return pending
-      .filter((request) => sessionOnlineById.get(request.sessionId) === true)
-      .map(toInteractionRequestItem);
+    return (await listAnswerableRequests(ctx, args.threadId)).map(toInteractionRequestItem);
   },
 });
 

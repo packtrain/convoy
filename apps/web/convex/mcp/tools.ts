@@ -96,6 +96,7 @@ export type ToolName =
   | "mark_thread_done"
   | "stop_thread"
   | "unsubscribe_thread"
+  | "answer_thread_question"
   | "attach_task_to_thread"
   | "attach_pull_request_to_thread"
   | "attach_issue_to_thread"
@@ -2147,7 +2148,8 @@ export function getToolDefinitions(
         "your spawn target; a thread in a group also returns parentThreadId. " +
         "A thread group or workflow run returns container metadata instead (kind, childCount, " +
         "aggregateStatus, originThreadId), has no target, and cannot be messaged — pass its ID to " +
-        "list_threads for the members.",
+        "list_threads for the members. When your own thread waits on a question an agent may answer, openQuestions lists " +
+        "each request's requestId, askedAt and questions; answer with answer_thread_question.",
       inputSchema: {
         type: "object",
         properties: {
@@ -2338,9 +2340,9 @@ export function getToolDefinitions(
             type: "array",
             items: { type: "string", enum: [...THREAD_SUBSCRIPTION_EVENTS] },
             description:
-              "Subscribe your own thread to these status changes of the new thread: finished, failed, stopped; pass all three " +
-              "for every event. Convoy then messages your thread on each of its runs: a finished or failed run with its last " +
-              "reply, a stop with who stopped it (not your own stops). It ends when you call unsubscribe_thread, or after 5 " +
+              "Subscribe your own thread to these status changes of the new thread: finished, failed, stopped, question; pass all " +
+              "four for every event. Convoy then messages your thread on each of its runs: a finished or failed run with its last " +
+              "reply, a stop with who stopped it (not your own stops), a question with its text and request ID. It ends when you call unsubscribe_thread, or after 5 " +
               "failed runs in a row. Convoy knows your thread from your run's signed context, so this works only from a " +
               "Convoy thread's run, not from sourceThreadId.",
           },
@@ -2524,6 +2526,31 @@ export function getToolDefinitions(
           threadId: { type: "string", description: "The subscribed-to thread's ID." },
         },
         required: ["threadId"],
+      },
+    },
+    {
+      name: "answer_thread_question",
+      description:
+        "Answer a question another of the user's threads is waiting on, so its run continues. Only when the user asked you to " +
+        "answer on their behalf; otherwise leave it to them. Get requestId and the questions from the subscription message or " +
+        "get_thread's openQuestions. No subscription is needed. Tool approvals, plan approvals, MCP server forms and secrets " +
+        "are refused: only a person can answer those. Convoy records your thread, known from your run's signed context, as the " +
+        "one that answered, so this works only from a Convoy thread's run. Fails when the question was already answered or its " +
+        "run ended. Returns { threadId, requestId, answered: true }.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          threadId: { type: "string", description: "The thread that asked, not your own." },
+          requestId: { type: "string", description: "The exact pending request." },
+          answers: {
+            type: "array",
+            items: { type: "string" },
+            description:
+              "One answer per question, in the order asked: an option's label exactly as written, several labels joined with " +
+              "', ' when the question takes more than one, or your own text unless allowsOther is false.",
+          },
+        },
+        required: ["threadId", "requestId", "answers"],
       },
     },
     {

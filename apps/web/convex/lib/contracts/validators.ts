@@ -648,17 +648,19 @@ export const cliMessageSentByValidator = v.union(
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 
 /** What a subscriber hears about (docs/specs/thread-subscriptions.md). */
-export const THREAD_SUBSCRIPTION_EVENTS = ["finished", "failed", "stopped"] as const;
+export const THREAD_SUBSCRIPTION_EVENTS = ["finished", "failed", "stopped", "question"] as const;
 export const threadSubscriptionEventValidator = v.union(...THREAD_SUBSCRIPTION_EVENTS.map((event) => v.literal(event)));
 export type ThreadSubscriptionEvent = Infer<typeof threadSubscriptionEventValidator>;
 /**
  * One entry of `cliThreads.subscribers`. `failures` is the child's failed runs in a row, counted as each run settles;
  * `endsAt` is the fifth failure's emit time, which freezes the cutoff (docs/specs/thread-subscriptions.md#when-a-subscription-ends).
+ * `startsAt` is set by a subscription made after creation: events emitted before it are not sent.
  */
 export const threadSubscriberValidator = v.object({
   threadId: v.id("cliThreads"),
   events: v.array(threadSubscriptionEventValidator),
   failures: v.optional(v.number()),
+  startsAt: v.optional(v.number()),
   endsAt: v.optional(v.number()),
 });
 export type ThreadSubscriber = Infer<typeof threadSubscriberValidator>;

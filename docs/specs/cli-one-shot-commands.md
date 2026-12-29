@@ -78,7 +78,9 @@ Commands covered:
 - `convoy threads create-pr <threadId> --title <text> [--body <text> | --body-file <path>] [--base <branch>] [--draft]`
 - `convoy threads watch-pr <threadId> [<pullRequest>]`
 - `convoy threads unwatch-pr <threadId>`
+- `convoy threads subscribe <threadId> [--events <list>]`
 - `convoy threads unsubscribe <threadId>`
+- `convoy threads answer <threadId> --request <requestId> --answer <text> ...`
 - `convoy threads submit-guide <threadId> <file|->` or `--failed --note <why>`
 - `convoy threads read-guide <threadId> [--base]`
 - `convoy threads checks <threadId>`
@@ -926,7 +928,7 @@ does not repeat". `--limit` takes a whole number from 1.
   `--path-id`. To use an existing worktree, pass its `--path-id` instead.
 - `--subscribe` subscribes the caller's own thread to the new thread's status
   changes (OS-3031): every event without a value, or a comma-separated list of
-  `finished`, `failed`, `stopped`; an unknown name fails before any call. It is
+  `finished`, `failed`, `stopped`, `question`; an unknown name fails before any call. It is
   sent as `subscribe` on either create path. The server names the subscriber
   from `CONVOY_THREAD_CONTEXT`, not `--source`, and refuses a create without
   one. Text output adds `Subscribed: <events>`, JSON adds `subscribed`. Rules:
@@ -1097,6 +1099,25 @@ another repository than the fetch URL, or both body options, and warns on stderr
 Prints `✓ Opened owner/repo#N: <head> into <base>` and the PR's Convoy link.
 Rules: [github-integration.md → Creating a PR from
 Convoy](github-integration.md#creating-a-pr-from-convoy).
+
+### `threads subscribe`
+
+`convoy threads subscribe <threadId> [--events <list>] [--json]` calls
+`api.cli.threads.subscriptions.subscribe` with `CONVOY_THREAD_CONTEXT`, which
+names the subscriber. `<threadId>` is a thread the caller started. `--events`
+takes `finished`, `failed`, `stopped` and `question`, comma-separated, and
+defaults to all. Prints `✓ Subscribed: <events>`; JSON output is
+`{ threadId, subscribed }`. Rules:
+[thread-subscriptions.md](thread-subscriptions.md#subscribing-later).
+
+### `threads answer`
+
+`convoy threads answer <threadId> --request <requestId> --answer <text> ...
+[--json]` calls `api.cli.interactionRequests.answer` with
+`CONVOY_THREAD_CONTEXT`, which names the answering thread. `--answer` repeats
+once per question, in order. Prints `✓ Answered`; JSON output is
+`{ threadId, requestId, answered: true }`. Rules:
+[thread-subscriptions.md](thread-subscriptions.md#answering).
 
 ### `threads unsubscribe`
 

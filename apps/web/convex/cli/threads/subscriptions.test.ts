@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
+import { withoutSystemFields } from "convex-helpers";
 import { createTestContext, setupFakeTimers } from "../../../convex-testing";
 import { MAX_SUBSCRIPTION_FAILURES } from "./lib/cliThreadsRepo";
 
@@ -20,7 +21,7 @@ async function setup() {
   const spawner = await ctx.cliThread(user._id, project._id, profile._id, { status: "completed", pathId: "path-1", title: "Coordinator" });
   // The run's signed context names the caller (docs/specs/thread-subscriptions.md#subscribing).
   const { token } = await ctx.threadContext(user._id, project._id, spawner._id);
-  const spawn = (subscribe?: ("finished" | "failed" | "stopped")[], options: { source?: Id<"cliThreads">; attributionToken?: string } = {}) => {
+  const spawn = (subscribe?: ("finished" | "failed" | "stopped" | "question")[], options: { source?: Id<"cliThreads">; attributionToken?: string } = {}) => {
     const source = options.source ?? spawner._id;
     return asUser.mutation(api.cli.threads.groups.addThreadToGroup, {
       sourceThreadId: source, spawnedByThreadId: source, attributionToken: "attributionToken" in options ? options.attributionToken : token,
@@ -103,6 +104,18 @@ describe("subscribing at creation (OS-3031)", () => {
     const other = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, { status: "completed", pathId: "path-1" });
     const { threadId } = await s.spawn(["finished", "failed", "finished"], { source: other._id });
     expect((await getThread(s, threadId))?.subscribers).toEqual([{ threadId: s.spawner._id, events: ["finished", "failed"] }]);
+    // Later on, too: only the creator, however the source was named (a group here).
+    const group = (await getThread(s, threadId))?.parentThreadId;
+    const { threadId: grouped } = await s.asUser.mutation(api.cli.threads.groups.addThreadToGroup, {
+      sourceThreadId: other._id, expectedContainerId: group, spawnedByThreadId: group, attributionToken: s.token, ...childArgs(s.profile._id),
+    });
+    const { token: sourceToken } = await s.ctx.threadContext(s.user._id, s.project._id, other._id);
+    for (const child of [threadId, grouped]) {
+      const subscribe = (attributionToken: string) => s.t.mutation(api.cli.threads.subscriptions.subscribe, { threadId: child, events: ["question"], attributionToken, apiKey: s.apiKey });
+      await expect(subscribe(sourceToken)).rejects.toThrow("Only the thread that started that thread can subscribe to it");
+      await subscribe(s.token);
+      expect((await getThread(s, child))?.subscribers).toEqual([expect.objectContaining({ threadId: s.spawner._id, events: ["question"] })]);
+    }
     const { threadId: plain } = await s.spawn();
     expect((await getThread(s, plain))?.subscribers).toBeUndefined();
     // No --source at all: a plain create subscribes the caller too.
@@ -334,6 +347,38 @@ describe("delivery (OS-3031)", () => {
     await expect(s.ctx.asUser(stranger).mutation(api.cli.threads.subscriptions.unsubscribe, { threadId })).rejects.toThrow();
   });
 
+  test("subscribing again doesn't revive events from before it: a delivery already scheduled, or one ingested late", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["finished"]);
+    const subscribe = () => s.t.mutation(api.cli.threads.subscriptions.subscribe, { threadId, events: ["finished", "failed"], attributionToken: s.token, apiKey: s.apiKey });
+    const first = await startRun(s, threadId, "Old.");
+    await s.t.mutation(api.cli.messages.complete, { messageId: first._id, sessionId: s.session._id, apiKey: s.apiKey });
+    vi.advanceTimersByTime(1);
+    await s.t.finishInProgressScheduledFunctions();
+    await s.asUser.mutation(api.cli.threads.subscriptions.unsubscribe, { threadId });
+    await subscribe();
+    await drain(s.t);
+    await s.asUser.mutation(api.cli.threads.subscriptions.unsubscribe, { threadId });
+    await failRun(s, threadId, { drain: false });
+    vi.setSystemTime(Date.now() + 5);
+    await subscribe();
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+    // A finished run clears the failure streak, not the start.
+    await failRun(s, threadId);
+    await finishRun(s, threadId, "New.");
+    expect(firstLines(await subscriptionMessages(s, s.spawner._id))).toEqual([expect.stringContaining("failed: Process exited"), expect.stringContaining("finished.")]);
+    expect((await getThread(s, threadId))?.subscribers).toEqual([{ threadId: s.spawner._id, events: ["finished", "failed"], startsAt: expect.any(Number) }]);
+  });
+
+  test("a deleted caller is not recorded as the creator", async () => {
+    const s = await setup();
+    await s.t.run((c) => c.db.patch("cliThreads", s.spawner._id, { isDeleted: true, deletedAt: Date.now() }));
+    const threadId = await s.asUser.mutation(api.cli.threads.core.create, { ...childArgs(s.profile._id), attributionToken: s.token });
+    const child = await getThread(s, threadId);
+    expect([child?.createdByThreadId, child?.spawnedByThreadId]).toEqual([undefined, undefined]);
+  });
+
   test("a deleted subscriber ends the subscription; a deleted child sends nothing", async () => {
     const s = await setup();
     const { threadId } = await s.spawn(["finished", "failed"]);
@@ -347,5 +392,257 @@ describe("delivery (OS-3031)", () => {
     await fresh.asUser.mutation(api.cli.threads.core.remove, { threadId: child.threadId });
     await drain(fresh.t);
     expect(await subscriptionMessages(fresh, fresh.spawner._id)).toEqual([]);
+  });
+});
+
+const DATABASE = { question: "Which database?", header: "DB", options: [{ label: "Postgres", description: "Already in use" }, { label: "SQLite" }] };
+
+/** The child's run waits on a request, as the CLI registers one. */
+async function ask(s: Setup, threadId: Id<"cliThreads">, requestId: string, options: { kind?: "question" | "tool-approval" | "plan-approval"; payload?: Record<string, unknown> } = {}) {
+  const message = await startRun(s, threadId);
+  await s.t.mutation(api.cli.interactionRequests.create, {
+    threadId, messageId: message._id, sessionId: s.session._id, requestId, kind: options.kind ?? "question",
+    payloadJson: JSON.stringify(options.payload ?? { toolName: "AskUserQuestion", questions: [DATABASE] }), expiresAt: Date.now() + 60_000, apiKey: s.apiKey,
+  });
+  return message;
+}
+
+const getRequest = (s: Setup, threadId: Id<"cliThreads">, requestId: string) =>
+  s.t.run((c) => c.db.query("cliInteractionRequests").withIndex("by_thread_and_requestId", (q) => q.eq("threadId", threadId).eq("requestId", requestId)).unique());
+
+// The delivery tests above settle a run; a question needs a live one with a request row.
+describe("questions (OS-3179)", () => {
+  test("a question reaches the subscriber with its text, its request ID, and the rule to leave it to the user", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    await ask(s, threadId, "req-1");
+    await drain(s.t);
+    const [message, ...more] = await subscriptionMessages(s, s.spawner._id);
+    expect(more).toEqual([]);
+    expect(message?.sentBy).toEqual({ kind: "threadSubscription", threadId });
+    expect(message?.text).toContain(`Thread "Fix the login bug" (${threadId}) asked a question and waits for the answer.`);
+    expect(message?.text).toContain("[DB] Which database? (pick one, or write your own)\n- Postgres: Already in use\n- SQLite");
+    expect(message?.text).toContain("Leave this question to the user");
+    expect(message?.text).toContain(`convoy threads answer ${threadId} --request req-1 --answer "<answer>"`);
+  });
+
+  test("headers tell apart questions with the same text", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    await ask(s, threadId, "req-1", { payload: { questions: [{ ...DATABASE, id: "a", header: "Prod" }, { ...DATABASE, id: "b", header: "Test" }] } });
+    await drain(s.t);
+    const [message] = await subscriptionMessages(s, s.spawner._id);
+    expect(message?.text).toContain("1. [Prod] Which database?");
+    expect(message?.text).toContain("2. [Test] Which database?");
+    expect(message?.text).toContain('--answer "<answer 1>" --answer "<answer 2>"');
+  });
+
+  test("a subscriber that didn't pick questions gets none", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["finished", "failed", "stopped"]);
+    await ask(s, threadId, "req-1");
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+  });
+
+  test("what only a person may answer is never sent, listed or answered", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    const requests = {
+      tool: { kind: "tool-approval", payload: { toolName: "Bash", questions: [DATABASE] } },
+      plan: { kind: "plan-approval", payload: { plan: "Rewrite it" } },
+      // Codex asks for MCP tool approval through an elicitation, whose kind is "question".
+      elicitation: { kind: "question", payload: { elicitation: true, mode: "form", message: "Allow this tool?", questions: [DATABASE] } },
+      secret: { kind: "question", payload: { questions: [DATABASE, { ...DATABASE, isSecret: true }] } },
+      // The runtime keys answers by ID, else text, so these two would share one.
+      ambiguous: { kind: "question", payload: { questions: [DATABASE, { ...DATABASE, header: "Test DB" }] } },
+      // Antigravity cancels a label two of its options share.
+      sameLabels: { kind: "question", payload: { questions: [{ ...DATABASE, isOther: false, options: [{ label: "Same" }, { label: "Same" }] }] } },
+    } as const;
+    for (const [requestId, request] of Object.entries(requests)) {
+      await ask(s, threadId, requestId, request);
+      await expect(s.t.mutation(api.cli.interactionRequests.answer, { threadId, requestId, answers: ["Postgres"], attributionToken: s.token, apiKey: s.apiKey }))
+        .rejects.toThrow("Only a person can answer this request");
+      expect((await getRequest(s, threadId, requestId))?.status).toBe("pending");
+    }
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+    expect(await s.t.query(api.cli.interactionRequests.listOpenQuestions, { threadId, apiKey: s.apiKey })).toEqual([]);
+  });
+
+  test("a question answered before its delivery runs is not sent", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    await ask(s, threadId, "req-1");
+    await s.asUser.mutation(api.cli.interactionRequests.respond, { threadId, requestId: "req-1", responseJson: "{}" });
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+  });
+
+  test("subscribing later sends the open question once, however often the thread subscribes", async () => {
+    const s = await setup();
+    // No --source: the signed context alone names the spawner.
+    const threadId = await s.asUser.mutation(api.cli.threads.core.create, { ...childArgs(s.profile._id), attributionToken: s.token });
+    await ask(s, threadId, "req-1");
+    await drain(s.t);
+    const subscribe = (events: ("finished" | "question")[]) =>
+      s.t.mutation(api.cli.threads.subscriptions.subscribe, { threadId, events, attributionToken: s.token, apiKey: s.apiKey });
+    await subscribe(["finished"]);
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+
+    await subscribe(["question"]);
+    await subscribe(["question"]);
+    await drain(s.t);
+    await s.asUser.mutation(api.cli.threads.subscriptions.unsubscribe, { threadId });
+    await subscribe(["question"]);
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toHaveLength(1);
+    expect((await getThread(s, threadId))?.subscribers).toEqual([{ threadId: s.spawner._id, events: ["question"], startsAt: expect.any(Number) }]);
+  });
+
+  test("a question whose CLI is offline is not sent, from the event or a late subscription, and a later one still sends it", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    const setOnline = (isOnline: boolean) => s.t.run((c) => c.db.patch("cliSessions", s.session._id, { isOnline }));
+    const subscribe = () => s.t.mutation(api.cli.threads.subscriptions.subscribe, { threadId, events: ["question"], attributionToken: s.token, apiKey: s.apiKey });
+    await ask(s, threadId, "req-1");
+    await setOnline(false);
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+    await subscribe();
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+    await setOnline(true);
+    await subscribe();
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toHaveLength(1);
+  });
+
+  test("the suggested command quotes a provider's request ID", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    await ask(s, threadId, "a b'; $(id)");
+    await drain(s.t);
+    const [message] = await subscriptionMessages(s, s.spawner._id);
+    expect(message?.text).toContain(`--request 'a b'\\''; $(id)' --answer`);
+  });
+
+  test("only the thread that started it can subscribe later", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn();
+    const other = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id);
+    const { token } = await s.ctx.threadContext(s.user._id, s.project._id, other._id);
+    const subscribe = (attributionToken?: string) => s.t.mutation(api.cli.threads.subscriptions.subscribe, { threadId, events: ["question"], attributionToken, apiKey: s.apiKey });
+    await expect(subscribe(token)).rejects.toThrow("Only the thread that started that thread can subscribe to it");
+    await expect(subscribe()).rejects.toThrow("Subscribe from an agent's run in a Convoy thread");
+    expect((await getThread(s, threadId))?.subscribers).toBeUndefined();
+  });
+});
+
+describe("answering another thread's question (OS-3179)", () => {
+  async function asked(questions: Record<string, unknown>[] = [DATABASE]) {
+    const s = await setup();
+    const { threadId } = await s.spawn();
+    await ask(s, threadId, "req-1", { payload: { questions } });
+    // Not the spawner and not subscribed: any thread of the same member may answer.
+    const expert = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, { title: "Expert" });
+    const { token } = await s.ctx.threadContext(s.user._id, s.project._id, expert._id);
+    const answer = (answers: string[], options: { attributionToken?: string; requestId?: string } = {}) =>
+      s.t.mutation(api.cli.interactionRequests.answer, {
+        threadId, requestId: options.requestId ?? "req-1", answers, attributionToken: "attributionToken" in options ? options.attributionToken : token, apiKey: s.apiKey,
+      });
+    return { ...s, threadId, expert, expertToken: token, answer };
+  }
+
+  test("over MCP: an unsubscribed thread reads the open question, answers it, and is recorded; the CLI gets the card's response shape", async () => {
+    const s = await asked([DATABASE, { id: "q2", question: "Which cache?", options: [], isOther: true }]);
+    const thread = await s.ctx.mcpCall(s.apiKey, "get_thread", { threadId: s.threadId }) as { openQuestions: { requestId: string; questions: { question: string }[] }[] };
+    expect(thread.openQuestions.map((row) => [row.requestId, row.questions.map((q) => q.question)])).toEqual([["req-1", ["Which database?", "Which cache?"]]]);
+
+    await s.ctx.mcpCall(s.apiKey, "answer_thread_question", { threadId: s.threadId, requestId: "req-1", answers: ["Postgres", " Redis "] }, s.expertToken);
+    const [row] = await s.t.query(api.cli.interactionRequests.listAnsweredBySession, { sessionId: s.session._id, apiKey: s.apiKey });
+    expect(JSON.parse(row?.responseJson ?? "")).toEqual({ answers: { "Which database?": "Postgres", q2: " Redis " } });
+    expect((await getRequest(s, s.threadId, "req-1"))?.answeredByThreadId).toBe(s.expert._id);
+    expect((await getThread(s, s.threadId))?.hasPendingInteraction).toBe(false);
+    expect(await s.ctx.mcpCall(s.apiKey, "get_thread", { threadId: s.threadId })).not.toHaveProperty("openQuestions");
+    await expect(s.answer(["SQLite", "None"])).rejects.toThrow("This question is no longer open");
+  });
+
+  test("over MCP: the request ID is matched exactly, spaces included; an async question isn't listed while an approval waits", async () => {
+    const s = await asked();
+    await ask(s, s.threadId, " req-1 ");
+    await ask(s, s.threadId, "async", { payload: { isBlocking: false, questions: [DATABASE] } });
+    await ask(s, s.threadId, "approval", { kind: "tool-approval", payload: { toolName: "Bash" } });
+    await s.ctx.mcpCall(s.apiKey, "answer_thread_question", { threadId: s.threadId, requestId: " req-1 ", answers: ["Postgres"] }, s.expertToken);
+    expect((await getRequest(s, s.threadId, " req-1 "))?.status).toBe("answered");
+    expect((await getRequest(s, s.threadId, "req-1"))?.status).toBe("pending");
+    const thread = await s.ctx.mcpCall(s.apiKey, "get_thread", { threadId: s.threadId }) as { openQuestions: { requestId: string }[] };
+    expect(thread.openQuestions.map((row) => row.requestId)).toEqual(["req-1"]);
+  });
+
+  test("unsubscribing stops later questions but not answering", async () => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["question"]);
+    await s.asUser.mutation(api.cli.threads.subscriptions.unsubscribe, { threadId });
+    await ask(s, threadId, "req-1");
+    await drain(s.t);
+    expect(await subscriptionMessages(s, s.spawner._id)).toEqual([]);
+    await s.t.mutation(api.cli.interactionRequests.answer, { threadId, requestId: "req-1", answers: ["Postgres"], attributionToken: s.token, apiKey: s.apiKey });
+    expect((await getRequest(s, threadId, "req-1"))?.answeredByThreadId).toBe(s.spawner._id);
+  });
+
+  test("the caller must be a live thread of the owner, and not the one that asked", async () => {
+    const s = await asked();
+    const needsContext = /Answer from an agent's run in a Convoy thread/;
+    await expect(s.answer(["Postgres"], { attributionToken: undefined })).rejects.toThrow(needsContext);
+    await expect(s.answer(["Postgres"], { attributionToken: "forged.token" })).rejects.toThrow(needsContext);
+    const { token: own } = await s.ctx.threadContext(s.user._id, s.project._id, s.threadId);
+    await expect(s.answer(["Postgres"], { attributionToken: own })).rejects.toThrow("A thread can't answer its own question");
+    const stranger = await s.ctx.user();
+    await expect(s.ctx.asUser(stranger).mutation(api.cli.interactionRequests.answer, { threadId: s.threadId, requestId: "req-1", answers: ["Postgres"], attributionToken: s.expertToken })).rejects.toThrow("Not authorized");
+    await s.t.run((c) => c.db.patch("cliThreads", s.expert._id, { isDeleted: true, deletedAt: Date.now() }));
+    await expect(s.answer(["Postgres"])).rejects.toThrow(needsContext);
+    expect((await getRequest(s, s.threadId, "req-1"))?.status).toBe("pending");
+  });
+
+  test("an option is matched exactly as written, spaces included; equal texts with their own IDs stay apart", async () => {
+    const question = { question: "Which database?", isOther: false, options: [{ label: " Postgres " }, { label: "Postgres" }] };
+    const s = await asked([{ ...question, id: "a" }, { ...question, id: "b" }]);
+    await s.answer([" Postgres ", "Postgres"]);
+    expect(JSON.parse((await getRequest(s, s.threadId, "req-1"))?.responseJson ?? "")).toEqual({ answers: { a: " Postgres ", b: "Postgres" } });
+  });
+
+  test("several labels are matched as written, commas and spaces included; a restricted question refuses anything else", async () => {
+    const s = await asked([{ question: "Which ones?", multiSelect: true, isOther: false, options: [{ label: " A" }, { label: "A" }, { label: "B, C" }] }]);
+    await expect(s.answer(["A, NoSQL"])).rejects.toThrow("only its own option labels");
+    await s.answer([" A, B, C"]);
+    expect(JSON.parse((await getRequest(s, s.threadId, "req-1"))?.responseJson ?? "")).toEqual({ answers: { "Which ones?": " A, B, C" } });
+  });
+
+  test("the CLI gets the answer to a request older than the 200 it was already sent", async () => {
+    const s = await asked();
+    const request = await getRequest(s, s.threadId, "req-1");
+    if (!request) throw new Error("no request");
+    const row = withoutSystemFields(request);
+    await s.t.run(async (c) => {
+      for (let i = 0; i < 200; i++) await c.db.insert("cliInteractionRequests", { ...row, requestId: `later-${i}`, status: "answered", responseJson: "{}", answeredAt: Date.now() - 1000 });
+    });
+    await s.answer(["Postgres"]);
+    const sent = await s.t.query(api.cli.interactionRequests.listAnsweredBySession, { sessionId: s.session._id, apiKey: s.apiKey });
+    expect(sent[0]?.requestId).toBe("req-1");
+  });
+
+  test("a bad request ID, answer list or option is refused, and so is an answer nobody would receive", async () => {
+    const s = await asked([{ ...DATABASE, isOther: false }]);
+    await expect(s.answer(["Postgres"], { requestId: "req-2" })).rejects.toThrow("Interaction request not found");
+    await expect(s.answer([])).rejects.toThrow("Pass exactly one answer per question");
+    await expect(s.answer(["  "])).rejects.toThrow("An answer must not be blank");
+    await expect(s.answer(["MySQL"])).rejects.toThrow("only its own option labels");
+    await s.t.run((c) => c.db.patch("cliSessions", s.session._id, { isOnline: false }));
+    await expect(s.answer(["Postgres"])).rejects.toThrow("That thread's agent is offline");
+    await s.t.run((c) => c.db.patch("cliSessions", s.session._id, { isOnline: true }));
+    vi.advanceTimersByTime(61_000);
+    await expect(s.answer(["Postgres"])).rejects.toThrow("This question is no longer open");
   });
 });

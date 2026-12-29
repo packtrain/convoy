@@ -8,7 +8,7 @@ import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { cliThreadStatusValidator, threadSubscriptionEventValidator } from "../../lib/contracts/validators";
 import { attachedPullRequestValidator } from "../../lib/contracts/github";
-import { getViewableThread } from "../lib/permissions";
+import { getViewableThread, resolveCallerThread } from "../lib/permissions";
 import { getCliProfileById } from "../lib/cliProfilesRepo";
 import {
   getThreadById,
@@ -17,7 +17,7 @@ import {
 } from "./lib/cliThreadsRepo";
 import { hasUnreadThreadActivity, isThreadDone, requiresThreadAttention } from "../lib/watchStatus";
 import { createThreadArgs } from "./lib/validators";
-import { createThreadCore, resolveCallerThread, resolveGroupContainer, spawnedAutomationRounds } from "./lib/lifecycle";
+import { createThreadCore, resolveGroupContainer, spawnedAutomationRounds } from "./lib/lifecycle";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
 
 /**
@@ -73,7 +73,8 @@ export const addThreadToGroup = mutation({
     const { threadId } = await createThreadCore(ctx, access, threadArgs, {
       parentThreadId: containerId,
       spawnedByThreadId: args.spawnedByThreadId,
-      ...(subscribe ? { subscribe: { events: subscribe, caller } } : {}),
+      caller,
+      subscribe,
       // A spawn that names its group came from the member it resolved to.
       automationRounds: spawnedAutomationRounds(caller, spawner?.kind === "group" ? source : spawner),
     });

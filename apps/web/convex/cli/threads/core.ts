@@ -6,7 +6,7 @@ import { getAuthenticatedAccess, getAuthenticatedUser, getOptionalAuthenticatedU
 import { getUserById } from "../../users/lib/usersRepo";
 import { resolveTaskSummaries } from "../../lib/contracts/taskSummaries";
 import { requireAuthorizedProject } from "../../lib/access/permissions";
-import { getViewableThread, getViewableThreadAccess, requireAccessibleCliTask, requireThreadOwnership } from "../lib/permissions";
+import { getViewableThread, getViewableThreadAccess, requireAccessibleCliTask, requireThreadOwnership, resolveCallerThread } from "../lib/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { ProjectPermission } from "../../../lib/authz/permissions";
@@ -61,7 +61,7 @@ import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "../../../lib/navigation/routes";
 import { href } from "../../../lib/navigation/target";
-import { createEmptyThreadCore, createThreadCore, forkThreadCore, resolveCallerThread, spawnedAutomationRounds } from "./lib/lifecycle";
+import { createEmptyThreadCore, createThreadCore, forkThreadCore, spawnedAutomationRounds } from "./lib/lifecycle";
 import { attributionTokenArgs } from "../../lib/access/threadContext";
 import { deriveInlineForkTitle, normalizeChatTitle } from "./lib/naming";
 import { assertChecklistInProject } from "../../checks/lib/checklistsRepo";
@@ -88,7 +88,8 @@ export const create = mutation({
     const caller = await resolveCallerThread(ctx, access.principal, attributionToken);
     const { threadId } = await createThreadCore(ctx, access, threadArgs, {
       automationRounds: spawnedAutomationRounds(caller),
-      ...(subscribe ? { subscribe: { events: subscribe, caller } } : {}),
+      caller,
+      subscribe,
     });
     return threadId;
   },

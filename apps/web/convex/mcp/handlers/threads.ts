@@ -23,8 +23,10 @@ export const handleGetThread: ToolHandler = async ({ ctx, apiKey, args }) => {
   if (!thread) {
     throwInvalidParams("Thread not found");
   }
-
-  return thread;
+  if (!thread.hasPendingInteraction) return thread;
+  // Empty for an approval, and for a teammate's shared thread (docs/specs/thread-subscriptions.md#answering).
+  const openQuestions = await ctx.runQuery(api.cli.interactionRequests.listOpenQuestions, { threadId, apiKey });
+  return openQuestions.length > 0 ? { ...thread, openQuestions } : thread;
 };
 
 /**
@@ -196,6 +198,16 @@ export const handleUnsubscribeThread: ToolHandler = async ({ ctx, apiKey, args }
   const threadId = should.beId<"cliThreads">(args, "threadId");
   const unsubscribed = await ctx.runMutation(api.cli.threads.subscriptions.unsubscribe, { threadId, apiKey });
   return { threadId, unsubscribed };
+};
+
+/** Answer another thread's open question as the caller's thread, which the request's context names (docs/specs/thread-subscriptions.md#answering). */
+export const handleAnswerThreadQuestion: ToolHandler = async ({ ctx, apiKey, args, attributionToken }) => {
+  const threadId = should.beId<"cliThreads">(args, "threadId");
+  const requestId = should.beString(args, "requestId");
+  const answers = should.beOptionalStringArray(args, "answers");
+  if (!answers?.length) throwInvalidParams("answers must hold one answer per question");
+  await ctx.runMutation(api.cli.interactionRequests.answer, { threadId, requestId, answers, ...(attributionToken ? { attributionToken } : {}), apiKey });
+  return { threadId, requestId, answered: true };
 };
 
 function beOptionalNonBlank(args: Record<string, unknown>, key: string): string | undefined {
