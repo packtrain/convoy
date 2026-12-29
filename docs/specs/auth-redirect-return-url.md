@@ -29,6 +29,10 @@ Defines how authentication redirects preserve the user's intended in-app destina
   Callers that select the auth variant explicitly have already applied the
   timeout and render the error state immediately.
 - After successful sign-in and onboarding sync, `/auth/callback` redirects to that `redirect_url`.
+- The callback reads `redirect_url` from the URL when it acts, not from its first
+  render, which still sees the page it came from. From a sign-in link that points
+  at the callback, that value is the callback itself, and the page would wait
+  forever.
   A user with open first-run setup goes to `/onboarding` instead when
   `redirect_url` is missing or only `/`, `/o` or `/o/`
   ([onboarding.md](onboarding.md#who-sees-it)).
