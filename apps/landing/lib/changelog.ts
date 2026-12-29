@@ -16,6 +16,31 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-29",
+    title: "Open pull requests beside the thread",
+    summary:
+      "Click a pull request in a thread and it opens in the sidebar. You can read the changes without leaving the conversation.",
+    image: {
+      src: "/images/changelog/2026-12-29-pull-request-sidebar.png",
+      alt: "A thread listing two pull requests ready for review, with the first one, about webhook retries, open in a sidebar tab beside the conversation",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "It works from pull request previews in messages, the badge above the composer and the badges in the thread list. Connect the repository to the project first.",
+          "An agent can subscribe to a thread it started and get a message when that thread asks a question.",
+          "Tell the agent to answer for you, and the other thread continues. Approvals and secrets still wait for a person.",
+          "Ask an agent to rename its thread, or do it yourself with `convoy threads rename`.",
+        ],
+      },
+      {
+        heading: "Fixes",
+        items: ["Fixed the conversation jumping sideways when you opened a thread with the sidebar open."],
+      },
+    ],
+  },
+  {
     date: "2026-12-28",
     title: "Cover images on board cards",
     summary:
