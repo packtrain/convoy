@@ -176,6 +176,10 @@ export const approvalCard = v.object({
   signIn: v.boolean(),
   /** Whether to name the project before the details: it isn't the one of the thread that shows the card. Always on the request's page. */
   showProject: v.boolean(),
+  /** What the person could allow from here on, besides this one change: the tool in this thread, or in the project for its admins. */
+  offers: v.object({ thread: v.boolean(), always: v.boolean() }),
+  /** For `tools.allow`. */
+  projectId: v.id("projects"), connectionId: v.id("connectorConnections"), version: v.string(),
   history: changeHistory,
   /** Whether the decision reached the thread whose agent asked. */
   told: v.boolean(),
@@ -183,9 +187,17 @@ export const approvalCard = v.object({
 });
 export type ApprovalCard = Infer<typeof approvalCard>;
 
-export function toApprovalCard({ _id, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory, showProject: boolean): ApprovalCard {
-  return { approvalId: _id, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
+export function toApprovalCard({ _id, projectId, connectionId, version, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory, showProject: boolean, offers: ApprovalCard["offers"]): ApprovalCard {
+  return { approvalId: _id, projectId, connectionId, version, offers, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
+
+/** One tool that runs without asking in a thread, because its person said so there. */
+export const threadAllowed = v.object({
+  grantId: v.id("connectorThreadGrants"), provider: v.string(), operation: v.string(),
+  /** The tool's name, and those of its service and connection. */
+  name: v.string(), service: v.string(), connection: v.string(),
+});
+export type ThreadAllowed = Infer<typeof threadAllowed>;
 
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({

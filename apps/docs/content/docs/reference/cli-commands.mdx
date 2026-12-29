@@ -324,8 +324,8 @@ convoy connectors access --project PROJECT --connection ID --capability agent --
 ```
 
 `effect` says what a tool does: `read`, `write` or `destructive`. One that changes data
-needs your approval for each run, unless a project admin always allows it. `needsApproval` and `always` show
-which it is. Only the web app can change it: see
+needs your approval for each run, unless a project admin always allows it or you allowed it in the thread. `needsApproval` and `always` show
+which it is. That doesn't include what you allowed in a thread. Only the web app can change it: see
 [Let changes run without asking](/docs/using/connections#let-changes-run-without-asking). `locked` counts the ones that this connection's
 read-only sign-in can't use.
 

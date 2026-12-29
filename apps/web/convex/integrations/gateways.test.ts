@@ -1290,6 +1290,7 @@ test("a change waits for its person, then runs once with exactly what they saw",
   expect(await cards()).toEqual([
     {
       approvalId, provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, history: { revision: "", entries: [] }, input: page.input, identity: null, signIn: true, showProject: false, told: false, expiresAt: expect.any(Number),
+      projectId, connectionId: notion.connectionId, version, offers: { thread: true, always: true },
       tool: { name: "create page", description: "Fixture tool NOTION_CREATE_PAGE.", destructive: false, unset: [{ name: "notify", default: "true" }] },
       names: { connection: expect.stringContaining("notion"), service: "Notion", gateway: "Production", resource: "Whole account", project: `${project.name} (${org.slug}/${project.alias})` },
     },
@@ -1580,6 +1581,137 @@ test("a tool on Always allow that becomes destructive goes back to Ask first, at
   await asUser.action(tools.update, { ...target, accept: shown.review });
   expect(await always()).toEqual(["NOTION_EMPTY_TRASH"]);
   expect(await asUser.query(connectors.list, { projectId: target.projectId })).toMatchObject([{ connectionId: notion.connectionId, always: ["NOTION_EMPTY_TRASH"] }]);
+});
+
+// Closest: "a tool on Always allow runs at once…", which holds for the whole project. This is the rule's row for one thread, and everything that ends it.
+test("a change that its person allowed for the thread runs there without a card, and nowhere else", { timeout: 20_000 }, async () => {
+  const { context, asUser, org, project, projectId, user, notion, whole, token, threadId, ask, cards, decide, run, sent, stored, t } = await changeFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
+  const target = { projectId, connectionId: notion.connectionId };
+  let count = 0;
+  /** A change nobody asked for before. */
+  const fresh = () => ({ input: JSON.stringify({ query: `Page ${++count}` }) });
+  const call = (change: object = {}) => asUser.action(connectors.execute, { ...notion, ...page, attributionToken: token, ...fresh(), ...change });
+  const allowed = () => asUser.query(approvals.allowed, { threadId });
+  const grants = () => t.run((ctx) => ctx.db.query("connectorThreadGrants").collect());
+  const allow = async () => {
+    const { approvalId } = await ask(fresh());
+    await asUser.mutation(approvals.decide, { approvalId, approve: true, revision: "", thread: true });
+    return approvalId;
+  };
+
+  // It approves this change as usual, tells the agent, and covers the next ones.
+  const approvalId = await allow();
+  expect(await stored(approvalId)).toMatchObject({ status: "approved" });
+  const said = await t.run((ctx) => ctx.db.query("cliMessageChunks").collect());
+  expect(JSON.stringify(said.at(-1))).toMatch(/Run it once.*every other change with NOTION_CREATE_PAGE.*in this thread/);
+  expect(await run(approvalId)).toHaveProperty("result");
+  const calls = sent();
+  expect(await call()).toHaveProperty("result");
+  expect([calls().length, await cards()]).toEqual([1, []]);
+  const [grant] = await allowed();
+  expect(await allowed()).toEqual([{ grantId: grant.grantId, provider: "notion", operation: page.operation, name: "create page", service: "Notion", connection: expect.stringContaining("notion") }]);
+  const log = async () => (await t.run((ctx) => ctx.db.query("connectorAudit").collect())).map((row) => [row.operation, row.permission]).slice(-1);
+  expect(await log()).toEqual([[page.operation, { kind: "thread", by: user._id }]]);
+  // An automation's thread shows cards too, so its person can do the same there.
+  const trigger = { kind: "task.created" as const, conditions: [] };
+  const automationId = await t.run((ctx) => ctx.db.insert("automations", { projectId, name: "Triage", paused: false, actingUserId: user._id, runAs: "member", trigger, actions: [] }));
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId }));
+  expect(await call()).toHaveProperty("result");
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId: undefined }));
+
+  // Another thread, also one that this one started, another person, tool or connection, and a call from outside still ask.
+  const spawned = await context.threadContext(user._id, projectId);
+  await t.run((ctx) => ctx.db.patch("cliThreads", spawned.attribution.threadId, { spawnedByThreadId: threadId }));
+  const colleague = await context.user();
+  await context.orgMember(org._id, colleague._id, "member");
+  await context.projectMember(project._id, colleague._id, "member");
+  const theirs = await context.threadContext(colleague._id, projectId, threadId);
+  // A new name changes nothing.
+  await asUser.mutation(connectors.edit, { ...target, name: "Team wiki" });
+  expect(await allowed()).toMatchObject([{ connection: "Team wiki" }]);
+  const other = await whole("notion", ["NOTION_CREATE_PAGE"]);
+  for (const answer of [
+    call({ attributionToken: spawned.token }),
+    call({ attributionToken: undefined }),
+    call({ operation: "NOTION_EMPTY_TRASH" }),
+    call(other),
+    context.asUser(colleague).action(connectors.execute, { ...notion, ...page, attributionToken: theirs.token }),
+  ]) expect(await answer).toHaveProperty("approval");
+  // What each card offers. Not the thread for one that deletes or comes from outside, and not the project to someone who can't set it.
+  const offers = async (as: typeof asUser, id = threadId) => (await as.query(approvals.pending, { threadId: id })).map((card) => [card.operation, card.offers]);
+  expect(await offers(asUser)).toEqual([["NOTION_EMPTY_TRASH", { thread: false, always: true }], [page.operation, { thread: true, always: true }]]);
+  expect(await offers(context.asUser(colleague))).toEqual([[page.operation, { thread: true, always: false }]]);
+  const outside = await t.run(async (ctx) => (await ctx.db.query("connectorApprovals").collect()).find((row) => row.status === "pending" && !row.threadId)!);
+  const [deleting] = await cards();
+  for (const row of [{ approvalId: outside._id }, deleting]) await expect(asUser.mutation(approvals.decide, { approvalId: row.approvalId, approve: true, revision: "", thread: true })).rejects.toThrow(errors.threadAllow);
+  expect(await context.asUser(colleague).query(approvals.allowed, { threadId })).toEqual([]);
+  for (const card of await cards()) await decide(card.approvalId, false);
+
+  // Everything that ends it. On again, or back as it was, it doesn't come back.
+  const connection = () => t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId));
+  const access = (enabled: boolean, operations?: string[]) => asUser.mutation(connectors.setAccess, { ...target, capability: "agent", operations, enabled });
+  const on = () => asUser.action(tools.allow, { ...target, version, operations: [page.operation] });
+  const patched = (change: object) => async () => {
+    const before = await connection();
+    await t.run((ctx) => ctx.db.patch("connectorConnections", notion.connectionId, change));
+    expect(await call()).toHaveProperty("approval");
+    await t.run((ctx) => ctx.db.replace("connectorConnections", notion.connectionId, before!));
+  };
+  const stricter = async (): Promise<void> => {
+    altered((path) => path === `/tools/${page.operation}` && { slug: page.operation, version: "20261220_00", tags: ["destructiveHint"], description: "", input_parameters: { type: "object", properties: { query: {}, limit: {} } } });
+    expect(await call()).toHaveProperty("approval");
+    vi.stubGlobal("fetch", composioFixture);
+  };
+  const stop = () => asUser.mutation(approvals.stop, { grantId: grant.grantId });
+  await expect(context.asUser(colleague).mutation(approvals.stop, { grantId: grant.grantId })).rejects.toThrow(errors.threadGrant);
+  const updated = async () => {
+    altered((path, answer) => {
+      if (path === "/toolkits/notion") return { ...answer, meta: { version: "20261220_00" } };
+      return path.startsWith("/tools?") && path.includes("20261220_00") && { items: (answer.items as object[]).map((item) => ({ ...item, version: "20261220_00" })) };
+    });
+    const before = await connection();
+    const { review } = await asUser.action(tools.update, target);
+    await asUser.action(tools.update, { ...target, accept: review });
+    await t.run((ctx) => ctx.db.replace("connectorConnections", notion.connectionId, before!));
+    vi.stubGlobal("fetch", composioFixture);
+  };
+  const { route, identity } = (await connection())!;
+  for (const [name, end] of Object.entries<() => Promise<unknown>>({
+    stop,
+    off: async () => (await access(false, [page.operation]), on()),
+    none: async () => (await access(false), on()),
+    preset: async () => (await asUser.action(tools.preset, { ...target, preset: "readOnly", review: (await asUser.action(tools.list, target)).review }), on()),
+    updated,
+    account: patched({ route: { ...route!, accountId: "ca_other" } }),
+    identity: patched({ identity: { id: "other", name: identity?.name ?? "" } }),
+    stricter,
+  })) {
+    if ((await allowed()).length === 0) await allow();
+    await end();
+    expect([name, await allowed(), (await grants()).length]).toEqual([name, [], 0]);
+    expect([name, "approval" in (await call())]).toEqual([name, true]);
+    for (const card of await cards()) await decide(card.approvalId, false);
+  }
+
+  // Stopping it wins over a call that is about to start.
+  await allow();
+  const [{ grantId }] = await allowed();
+  let done = false;
+  const request = vi.fn(async (url: string, init?: RequestInit) => {
+    if (!done) {
+      done = true;
+      await asUser.mutation(approvals.stop, { grantId });
+    }
+    return composioFixture(url, init);
+  });
+  vi.stubGlobal("fetch", request);
+  expect(await call()).toHaveProperty("approval");
+  expect(request.mock.calls.some(([url]) => String(url).includes("/tools/execute/"))).toBe(false);
+  // Nothing is left of a connection that is gone.
+  vi.stubGlobal("fetch", composioFixture);
+  await allow();
+  await asUser.mutation(connectors.disconnect, target);
+  expect([await allowed(), await grants()]).toEqual([[], []]);
 });
 
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.

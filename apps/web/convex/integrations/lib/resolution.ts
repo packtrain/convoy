@@ -87,9 +87,22 @@ export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provid
   return row.access ? [...(row.operations ?? []), ...(row.writes ?? [])] : allowedReads(row).map(({ id }) => id);
 }
 
-/** How the tool is marked now, and whether the caller has to ask whatever the project allows. */
-type Calling = { destructive: boolean; asks: boolean };
-type Decision = { kind: "off" | "read" | "ask" } | { kind: "always"; by: Id<"users"> };
+type Target = Pick<Doc<"connectorThreadGrants">, "version" | "route" | "identity">;
+
+/** Whether both send to the same account, through the same sign-in, with the same version of the tool. */
+export function sameTarget(a: Target, b: Target) {
+  return (
+    a.route.gatewayAccountId === b.route.gatewayAccountId &&
+    a.route.accountId === b.route.accountId &&
+    a.route.userId === b.route.userId &&
+    a.version === b.version &&
+    a.identity?.id === b.identity?.id
+  );
+}
+
+/** How the tool is marked now, whether the caller has to ask whatever the project allows, and what its person allowed in its thread. */
+type Calling = { destructive: boolean; asks: boolean; grant: Doc<"connectorThreadGrants"> | null };
+type Decision = { kind: "off" | "read" | "ask" } | { kind: "always" | "thread"; by: Id<"users"> };
 
 /**
  * Whether a call is refused, runs or asks: the only place that says so (docs/specs/connectors.md#ask-run-or-refuse).
@@ -99,7 +112,13 @@ export function decideCall(row: Doc<"connectorConnections">, operation: string, 
   if (!allowedOperations(row).includes(operation)) return { kind: "off" };
   if (!row.writes?.includes(operation)) return { kind: "read" };
   const always = from && !from.asks ? row.always?.find((item) => coversTool(item, operation, from.destructive)) : undefined;
-  return always ? { kind: "always", by: always.by } : { kind: "ask" };
+  if (always) return { kind: "always", by: always.by };
+  return from?.grant && holds(row, from.grant, from.destructive) ? { kind: "thread", by: from.grant.userId } : { kind: "ask" };
+}
+
+/** Whether what was allowed in a thread still is. It never covers a tool that can delete. */
+export function holds({ route, access, identity }: Doc<"connectorConnections">, grant: Doc<"connectorThreadGrants">, destructive: boolean) {
+  return !destructive && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
 }
 
 /**
@@ -108,10 +127,11 @@ export function decideCall(row: Doc<"connectorConnections">, operation: string, 
  */
 export async function alwaysAsks(ctx: QueryCtx, token: string | undefined, attribution: Attribution | undefined) {
   if (!isThreadContextEnabled() || (token && !attribution)) return true;
-  if (attribution?.kind !== "thread") return false;
-  const thread = await getThreadById(ctx, attribution.threadId);
-  return !thread || thread.automationId !== undefined;
+  return attribution?.kind === "thread" && startedByAutomation(await getThreadById(ctx, attribution.threadId));
 }
+
+/** Also for a thread that is gone: nobody knows then. */
+export const startedByAutomation = (thread: Doc<"cliThreads"> | null) => !thread || thread.automationId !== undefined;
 
 /** False for a sign-in that asked only for reading. Its connection never gets a tool that changes data. */
 export function canWrite({ readOnly, scopes, limited }: NonNullable<Doc<"connectorConnections">["access"]>) {

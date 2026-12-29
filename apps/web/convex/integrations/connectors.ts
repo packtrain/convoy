@@ -30,6 +30,7 @@ import { requestChange } from "./approvals";
 import { errors } from "./errors";
 import { composioMode, fixturesEnabled, gatewayBinding, gatewayFailures, inputProblem, openComposio, toToolResult, type ComposioClient } from "./lib/composio";
 import { getApproval, purgeApprovalsBatch, updateApproval } from "./lib/connectorApprovalsRepo";
+import { endGrants } from "./lib/connectorThreadGrantsRepo";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
 import { removeConnection } from "./lib/lifecycle";
@@ -161,7 +162,7 @@ export const settings = query({
 
 /** A service can have hundreds of tools, so the list names a few and says how to find the rest. */
 const listedOperations = 20;
-const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema. The ones in writes change data: running one asks a person to approve that exact call, and says how to run it after. The ones also in always run at once, except in a thread that an automation started: there they ask too.`;
+const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema. The ones in writes change data: running one asks a person to approve that exact call, and says how to run it after. The ones also in always run at once, except in a thread that an automation started: there they ask too. One that the user allowed in this thread also runs at once.`;
 
 export const list = query({
   args: agent,
@@ -290,7 +291,9 @@ export const setAccess = mutation({
     if (args.enabled) await requireConnected(ctx, row, project);
     if (row.route) {
       ensure(args.capability).eq("agent", errors.unsupported);
-      await updateConnection(ctx, row._id, changeReads(row, args.enabled, args.operations));
+      const changed = changeReads(row, args.enabled, args.operations);
+      await updateConnection(ctx, row._id, changed);
+      await endGrants(ctx, row._id, changed.writes);
     } else {
       ensure(args.operations === undefined).isTrue(errors.unsupported);
       ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
@@ -309,7 +312,7 @@ export const setAccess = mutation({
 });
 
 /** Without names, reads can only go off: turning on "all of them" would grant ones the admin never saw. */
-function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operations?: string[]) {
+function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operations?: string[]): Pick<Doc<"connectorConnections">, "operations" | "writes" | "always"> {
   if (enabled) ensure(!row.access).isTrue(errors.allowTools);
   if (enabled) ensure(!!operations?.length).isTrue(errors.operation);
   const without = (ids: string[] = []) => ids.filter((id) => operations && !operations.includes(id));

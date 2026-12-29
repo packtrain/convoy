@@ -86,8 +86,8 @@ the browser. The CLI and MCP show the setting and can't change it.
 
 A few things still ask or stop:
 
-- A thread that an automation started asks for every change, because nobody may
-  be watching it.
+- A thread that an automation started asks for changes, because nobody may
+  be watching it. You can still [allow a tool in that thread](#approve-a-change).
 - If a new version of a tool can delete or overwrite data, it goes back to
   **Ask first**.
 - The exact same change runs at most 10 times a day.
@@ -142,7 +142,19 @@ send. Read it, then choose:
 
 - **Approve once.** Convoy tells the agent, which runs the change with exactly
   what you saw. It runs one time, within an hour.
+- **Allow in this thread.** The same, and the agent's next changes with this tool
+  run in this thread without asking you.
+- **Always allow in this project.** For project admins. The same, and the tool is
+  set to [**Always allow**](#let-changes-run-without-asking) for every agent in
+  the project.
 - **Decline.** Nothing runs, and the agent is told not to ask again.
+
+**Allow in this thread** covers one tool on one connection, and only for you. It
+doesn't pass to other threads, also not to ones that this thread starts. A line
+above the message box shows what you allowed. Select **Stop** there to be asked
+again. It also ends when the tool is turned off or updated, or when the
+connection or its account changes. Tools that can delete or overwrite data don't
+have this choice, and neither does a request from outside a thread.
 
 A request waits for 24 hours. If the same change ran or was declined in the last
 day, the card says so, and you confirm that you still want it.
@@ -159,10 +171,10 @@ you ask for it once more.
 
 - Agents on a [team environment](/docs/cli/team-environments) can't use
   connections yet.
-- You can approve and use **Always allow** only in the browser. The CLI and MCP
+- You can approve a change or allow a tool only in the browser. The CLI and MCP
   can't, because an agent could then approve its own request.
-- Convoy doesn't limit how many different changes an agent makes with a tool on
-  **Always allow**.
+- Convoy doesn't limit how many different changes an agent makes with a tool
+  that you allowed in a thread or that is on **Always allow**.
 - Convoy doesn't limit how many reads an agent makes. They count against your
   organization's Composio plan.
 - Services that need your own API key or OAuth app aren't in the list.

@@ -33,14 +33,15 @@ import {
   requestLifetimeMs,
   updateApproval,
 } from "./lib/connectorApprovalsRepo";
-import { audit, updateConnection } from "./lib/connectorConnectionsRepo";
+import { audit, getConnection, updateConnection } from "./lib/connectorConnectionsRepo";
+import { deleteGrant, getGrant, getThreadGrant, insertGrant, listThreadGrants } from "./lib/connectorThreadGrantsRepo";
 import { sha256 } from "./lib/credentials";
 import { getGatewayAccount, rejectGatewayKey } from "./lib/gatewayAccountsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
-import { alwaysAsks, decideCall, requireConnected, resolveConnection } from "./lib/resolution";
-import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, toApprovalCard, toolResult, type ApprovalState, type GatewayKey } from "./lib/validators";
+import { alwaysAsks, decideCall, granted, holds, requireConnected, resolveConnection, sameTarget, startedByAutomation } from "./lib/resolution";
+import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, threadAllowed, toApprovalCard, toolResult, type ApprovalCard, type ApprovalState, type GatewayKey, type ThreadAllowed } from "./lib/validators";
 
-// A change an agent asks for: one person's decision on it and its single run, or a run that the project allows (docs/specs/connectors.md#approvals).
+// A change an agent asks for: one person's decision on it and its single run, or a run that the project or its person allowed before (docs/specs/connectors.md#approvals).
 
 const approvalId = v.id("connectorApprovals");
 const connectionId = v.id("connectorConnections");
@@ -79,19 +80,6 @@ async function toNames(ctx: QueryCtx, project: Doc<"projects">, row: Doc<"connec
 }
 
 const sameNames = (a: Names, b: Names) => (Object.keys(a) as (keyof Names)[]).every((key) => a[key] === b[key]);
-
-type Target = Pick<Bound, "version" | "route" | "identity">;
-
-/** Whether both send to the same account, through the same sign-in, with the same version of the tool. */
-function sameTarget(a: Target, b: Target) {
-  return (
-    a.route.gatewayAccountId === b.route.gatewayAccountId &&
-    a.route.accountId === b.route.accountId &&
-    a.route.userId === b.route.userId &&
-    a.version === b.version &&
-    a.identity?.id === b.identity?.id
-  );
-}
 
 /** The same value has the same text, whatever order its fields came in. */
 function canonical(value: unknown): unknown {
@@ -144,7 +132,7 @@ async function toState(ctx: QueryCtx, row: Doc<"connectorApprovals">, project: D
 
 type Ask = Caller & Bound & { input: string; key: GatewayKey };
 
-/** Checks the call with the gateway. Then it runs if the project allows it, and otherwise the person sees it. */
+/** Checks the call with the gateway. Then it runs if that is allowed already, and otherwise the person sees it. */
 export async function requestChange(ctx: ActionCtx, { key, input, ...bound }: Ask): Promise<Infer<typeof asked> | Infer<typeof failure> | Infer<typeof toolResult>> {
   const { projectId, apiKey, attributionToken, connectionId, resourceId, operation, version } = bound;
   const target = { projectId, apiKey, attributionToken, connectionId, operation: `request:${operation}` };
@@ -215,7 +203,7 @@ export const refuse = internalMutation({
 });
 
 /**
- * What comes of a checked call: the person's card, or a claim that lets it run now, as the project allows. In one transaction, so a tool that
+ * What comes of a checked call: the person's card, or a claim that lets it run now. In one transaction, so a tool that
  * was turned off or back to asking meanwhile doesn't run. `keyVersion` is the key the call will use.
  */
 export const create = internalMutation({
@@ -234,7 +222,9 @@ export const create = internalMutation({
     const threadId = attribution?.kind === "thread" ? attribution.threadId : undefined;
     const entry = { projectId, connectionId, userId, attribution, resourceId };
     const { destructive } = bound.tool;
-    const decision = decideCall(row, operation, { destructive, asks: await alwaysAsks(ctx, attributionToken, attribution) });
+    const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
+    const decision = decideCall(row, operation, { destructive, asks: await alwaysAsks(ctx, attributionToken, attribution), grant });
+    if (grant && !holds(row, grant, destructive)) await deleteGrant(ctx, grant._id);
     // It became destructive since an admin allowed it, so an admin has to say so again.
     if (row.always?.some((item) => item.operation === operation && !coversTool(item, operation, destructive))) {
       await updateConnection(ctx, row._id, { always: row.always.filter((item) => item.operation !== operation) });
@@ -258,12 +248,12 @@ export const create = internalMutation({
     for (const item of own) await deleteApproval(ctx, item._id);
     ensure(same.length - own.length).lt(changeLimit, errors.approvalRepeated);
     const fields = { ...bound, userId, threadId, provider: row.provider, names };
-    if (decision.kind === "always") {
+    if (decision.kind === "always" || decision.kind === "thread") {
       ensure((await getGatewayAccount(ctx, bound.route.gatewayAccountId))?.keyVersion).eq(keyVersion, errors.keyReplaced);
       // As a claimed approval: in the history of its change from here on, and uncertain until `finish` says otherwise.
       const id = await insertApproval(ctx, { ...fields, status: "used", outcome: "uncertain", changedAt: now, expiresAt: now });
       await ctx.scheduler.runAfter(requestLifetimeMs, internal.integrations.approvals.expire, { approvalId: id });
-      return { approvalId: id, auditId: await audit(ctx, { ...entry, operation, outcome: "uncertain", permission: { kind: "always", by: decision.by } }) };
+      return { approvalId: id, auditId: await audit(ctx, { ...entry, operation, outcome: "uncertain", permission: decision }) };
     }
     ensure((await listPersonPending(ctx, projectId, userId)).length).lt(pendingLimit, errors.approvalLimit);
     if (threadId) ensure((await listThreadPending(ctx, threadId, userId)).length).lt(pendingLimit, errors.approvalLimit);
@@ -276,10 +266,10 @@ export const create = internalMutation({
 
 /**
  * The person's decision, so it takes no API key (`requirePerson`). `revision` is the history that the person acknowledged, which an approval
- * needs. Declining also takes back an approval that wasn't used yet.
+ * needs. Declining also takes back an approval that wasn't used yet. `thread` also allows the tool's next changes in the thread that asked.
  */
 export const decide = mutation({
-  args: { approvalId, approve: v.boolean(), revision: v.optional(v.string()) },
+  args: { approvalId, approve: v.boolean(), revision: v.optional(v.string()), thread: v.optional(v.boolean()) },
   returns: v.null(),
   handler: async (ctx, args) => {
     const user = await requirePerson(ctx);
@@ -297,12 +287,22 @@ export const decide = mutation({
       ensure((await getHistory(ctx, row)).revision === args.revision).isTrue(errors.approvalSeen);
     }
     await updateApproval(ctx, row._id, { status, acknowledged: args.approve ? args.revision : undefined, changedAt: now, expiresAt: Math.min(row.expiresAt, now + approvalLifetimeMs) });
-    const { projectId, connectionId, resourceId, operation, threadId } = row;
-    await audit(ctx, { projectId, connectionId, userId: user._id, resourceId, operation: `${args.approve ? "approve" : "decline"}:${operation}` });
+    const { projectId, connectionId, resourceId, operation, threadId, version, route, identity, tool } = row;
+    const entry = { projectId, connectionId, userId: user._id, resourceId };
+    await audit(ctx, { ...entry, operation: `${args.approve ? "approve" : "decline"}:${operation}` });
+    if (args.thread) {
+      ensure(args.approve && !tool.destructive).isTrue(errors.threadAllow);
+      const key = { threadId: await ensure(threadId ?? null).notNull(errors.threadAllow), userId: user._id, connectionId, operation };
+      const old = await getThreadGrant(ctx, key);
+      if (old) await deleteGrant(ctx, old._id);
+      await insertGrant(ctx, { ...key, name: tool.name, version, route, identity });
+      await audit(ctx, { ...entry, operation: `thread:${operation}` });
+    }
     if (threadId) {
       const run = `Run it once with ${howToRun(row)}, unless you already did. The approval lasts up to an hour. The request: ${await toUrl(ctx, row, project)}`;
       const no = row.status === "approved" ? `I took back my approval ${row._id} for ${operation}.` : `I declined the change ${row._id} that you asked for with ${operation}.`;
-      const content = args.approve ? `I approved the change you asked for with ${operation}. ${run}` : `${no} It didn't run. Don't ask for it again unless I say so.`;
+      const next = args.thread ? ` I also allowed every other change with ${operation} on connection ${connectionId} in this thread. Call it as usual, and it runs at once.` : "";
+      const content = args.approve ? `I approved the change you asked for with ${operation}. ${run}${next}` : `${no} It didn't run. Don't ask for it again unless I say so.`;
       const sent = await ctx.runMutation(internal.cli.messages.sendForConnectorApproval, { threadId, content });
       await updateApproval(ctx, row._id, { told: sent ? true : undefined });
     }
@@ -323,7 +323,59 @@ export const pending = query({
     for (const id of new Set(rows.map((row) => row.projectId))) if (await hasProjectAccess(ctx, user._id, id, ProjectPermission.CLI_THREAD)) open.add(id);
     const shown = rows.filter((row) => open.has(row.projectId));
     const thread = shown.length > 0 ? await getThreadById(ctx, args.threadId) : null;
-    return Promise.all(shown.map(async (row) => toApprovalCard(row, await getHistory(ctx, row), row.projectId !== thread?.projectId)));
+    const offers = offersOf(ctx, user._id);
+    return Promise.all(shown.map(async (row) => toApprovalCard(row, await getHistory(ctx, row), row.projectId !== thread?.projectId, await offers(row))));
+  },
+});
+
+/** What a card offers besides deciding once, for several cards of one person. The server checks each again when it is chosen. */
+function offersOf(ctx: QueryCtx, userId: Id<"users">) {
+  // Cards often share these, and a connection's list of tools can be long.
+  const once = <Key, Value>(read: (key: Key) => Promise<Value>) => {
+    const reads = new Map<Key, Promise<Value>>();
+    return (key: Key) => reads.get(key) ?? reads.set(key, read(key)).get(key)!;
+  };
+  const connection = once((id: Id<"connectorConnections">) => getConnection(ctx, id));
+  const thread = once((id: Id<"cliThreads">) => getThreadById(ctx, id));
+  const admin = once((id: Id<"projects">) => hasProjectAccess(ctx, userId, id, ProjectPermission.PROJECT_UPDATE));
+  return async ({ projectId, connectionId, operation, threadId, tool: { destructive } }: Doc<"connectorApprovals">): Promise<ApprovalCard["offers"]> => {
+    const row = await connection(connectionId);
+    if (!row || !granted(row, projectId)) return { thread: false, always: false };
+    const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
+    const asks = threadId ? startedByAutomation(await thread(threadId)) : false;
+    const wouldAsk = (from: { asks: boolean; grant: typeof grant }) => decideCall(row, operation, { destructive, ...from }).kind === "ask";
+    return { thread: !!threadId && !destructive && wouldAsk({ asks, grant }), always: (await admin(projectId)) && wouldAsk({ asks: false, grant: null }) };
+  };
+}
+
+/** What the person allowed in the open thread, as long as it holds. */
+export const allowed = query({
+  args: { threadId: v.id("cliThreads") },
+  returns: v.array(threadAllowed),
+  handler: async (ctx, args) => {
+    const user = await getOptionalAuthenticatedUser(ctx);
+    if (!user) return [];
+    const found = (await listThreadGrants(ctx, args.threadId, user._id)).map(async (grant): Promise<ThreadAllowed[]> => {
+      const row = await getConnection(ctx, grant.connectionId);
+      if (!row?.access || decideCall(row, grant.operation, { destructive: false, asks: true, grant }).kind !== "thread") return [];
+      return [{ grantId: grant._id, provider: row.provider, operation: grant.operation, name: grant.name, service: row.access.name, connection: row.name }];
+    });
+    return (await Promise.all(found)).flat();
+  },
+});
+
+/** Ends what a person allowed in a thread. The next change asks. */
+export const stop = mutation({
+  args: { grantId: v.id("connectorThreadGrants") },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const user = await requirePerson(ctx);
+    const grant = await ensure(getGrant(ctx, args.grantId)).notNull(errors.threadGrant);
+    ensure(grant.userId).eq(user._id, errors.threadGrant);
+    await deleteGrant(ctx, grant._id);
+    const row = await getConnection(ctx, grant.connectionId);
+    if (row) await audit(ctx, { projectId: row.projectId, connectionId: row._id, userId: user._id, operation: `stop:${grant.operation}` });
+    return null;
   },
 });
 
@@ -347,7 +399,7 @@ export const get = query({
     const asking = await getOpenThread(ctx, row);
     const from = asking && (await toAddress(ctx, asking.projectId));
     const history = await getHistory(ctx, row);
-    return { ...toApprovalCard(row, history, true), outdated: row.status === "approved" && row.acknowledged !== history.revision, thread: asking && from && { ...from, threadId: asking._id } };
+    return { ...toApprovalCard(row, history, true, await offersOf(ctx, user._id)(row)), outdated: row.status === "approved" && row.acknowledged !== history.revision, thread: asking && from && { ...from, threadId: asking._id } };
   },
 });
 

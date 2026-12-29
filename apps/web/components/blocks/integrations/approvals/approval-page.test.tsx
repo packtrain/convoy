@@ -6,7 +6,7 @@ import { ApprovalPage } from "./approval-page";
 
 const { query, decide } = vi.hoisted(() => ({ query: vi.fn(), decide: vi.fn() }));
 const convex = { query };
-vi.mock("convex/react", () => ({ useConvex: () => convex, useMutation: () => decide }));
+vi.mock("convex/react", () => ({ useConvex: () => convex, useMutation: () => decide, useAction: () => vi.fn() }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({}),
   usePathname: () => "/o/acme/OS/approvals/appr_1",
@@ -18,6 +18,7 @@ Object.defineProperty(document, "elementFromPoint", { configurable: true, value:
 Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() });
 
 const approval = (over: object = {}) => ({
+  projectId: "p", connectionId: "c", version: "v1", offers: { thread: false, always: false },
   approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, showProject: true, outdated: false, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
   tool: { name: "Create page", description: "", destructive: false, unset: [] },
   names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/OS)" },

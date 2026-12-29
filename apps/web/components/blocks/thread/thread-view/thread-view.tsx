@@ -44,6 +44,7 @@ import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMe
 import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
 import { isParkedAskUserQuestion } from "@/lib/ai-tools/ask-user-question";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
+import { ThreadAllowances } from "@/components/blocks/integrations";
 import { InteractionRequestCards } from "@/components/blocks/thread/interaction-request-cards";
 import { automatedSender } from "@/components/blocks/thread/message-sent-by-badge";
 import { WorkflowWaitCard } from "@/components/blocks/workflows/workflow-wait-card";
@@ -1141,6 +1142,7 @@ export function ThreadView({
             onSendNow={isQueueHeld ? handleSendHeldQueue : undefined}
             className={stripClassName}
           />
+          <ThreadAllowances threadId={threadId} className={stripClassName} />
           {/* `min-w-0`: these rows sit outside the conversation scroller, so
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}

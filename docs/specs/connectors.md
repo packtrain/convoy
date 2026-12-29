@@ -505,8 +505,9 @@ transaction that sends it and the approvals all use it. The first row that fits 
 | Call | What happens |
 |---|---|
 | The tool is off | Refused |
-| The thread was started by an automation, or Convoy can't tell | Asks |
+| The thread was started by an automation, or Convoy can't tell | Skips Always allow. The rows after it decide |
 | The tool is on Always allow | Runs |
+| The person [allowed the tool in this thread](#allow-in-this-thread) | Runs, also in a thread that an automation started |
 | Anything else | Asks |
 
 A tool that only reads is off or runs, as before.
@@ -534,10 +535,37 @@ A tool that only reads is off or runs, as before.
 - **A tool that becomes destructive** goes back to Ask first, unless the admin allowed it knowing that it can delete. Convoy notices
   this when a call reads the tool's marks and when an admin accepts a new version. **Review update** names those tools first.
 - **The audit.** `always:TOOL` and `ask:TOOL` record each change of the setting. The entry of each run has `permission`: `once` for an
-  approval or `always` for this setting, and who gave it. The audit isn't deleted with the requests.
+  approval, `always` for this setting or `thread` for [a thread's](#allow-in-this-thread), and who gave it. The audit isn't deleted with the requests.
 
 The confirmation says: "Agents in this project will make these changes in Acme without asking anyone." It adds that
 threads an automation starts still ask, and warns about a tool that can delete or overwrite data.
+
+### Allow in this thread
+
+The card of a change has **Allow in this thread** next to **Approve once** (OS-3399). It approves this change, and
+the tool's next changes in the thread run without a card.
+
+- **Who.** Whoever may approve the card, in the browser only. It is `approvals.decide` with `thread: true`, so it has the same
+  check (`requirePerson`) and no CLI command: an agent could allow itself.
+- **What it covers.** One tool on one connection, in one thread, for the calls of the person who allowed it. A row in
+  `connectorThreadGrants` holds that with the account, the sign-in and the tool's version. The run itself works
+  [like one that the project allows](#ask-run-or-refuse), with the same history and limit.
+- **Where it isn't offered.** For a tool that can delete or overwrite data, and for a request from outside a thread. The server refuses both.
+- **What ends it.** The person stops it, the tool is turned off, the connection or its account changes, the
+  connection takes a new version of the tools, or the tool becomes destructive. All of them delete the row or
+  leave it without effect, and turning the tool on again doesn't bring it back.
+- **Other threads.** It never passes to a thread that this one starts, forks or groups with, because the row names one thread.
+- **An automation's thread.** One that runs as Me shows cards, so its person can allow a tool there. It ends with that thread. The next run has its own.
+- **Other open cards** of the same tool stay open, because each shows a change that nobody decided on yet.
+- **Where it shows.** A line above the message box names each tool, its service and its connection, with **Stop**
+  (`approvals.allowed` and `approvals.stop`). Only the person who allowed it sees it. The next change after Stop asks.
+- **The agent** is told in the message about the approval, so it calls the tool as usual.
+- **The audit** has `thread:TOOL` and `stop:TOOL`.
+
+A project admin also gets **Always allow in this project**. It opens the confirmation of
+[Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
+approved. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
+started the choice shows too, and the confirmation says that those threads keep asking.
 
 ### Tool presets
 
@@ -552,7 +580,7 @@ cover the whole group, including tools outside the current page. Opening a tool 
 ID and full description. Both remain searchable. Warnings, destructive badges and approval
 exceptions stay visible on the closed row. A tool that only reads has a switch. One that changes data has a dropdown with
 **Off**, **Ask first** and **Always allow**. Both save immediately, except that Always allow asks for
-[a confirmation](#ask-run-or-refuse) first.
+[a confirmation](#ask-run-or-refuse) first. All the dropdowns have one width. Only Off is muted, and Always allow has the lightning of the preset dropdown.
 
 The preset dropdown lists **None**, **Read-only**, **All tools, ask first** and **All tools, always allow** with icons, descriptions
 and a check beside the current preset. A custom mix has no matching option. Picking a new
@@ -624,7 +652,7 @@ Linear and Sentry's own reads don't use this. Their versions are pinned in code.
 
 For a tool on Ask first, an agent can only ask for a change. A person sees exactly what would be sent and
 approves it, and then it runs once (OS-3208). This covers every catalog tool that
-doesn't only read and that no admin [always allows](#ask-run-or-refuse). Prices are not part of it, because Convoy runs free tools only. OS-3308
+doesn't only read, unless an admin [always allows](#ask-run-or-refuse) it or its person [allowed it in the thread](#allow-in-this-thread). Prices are not part of it, because Convoy runs free tools only. OS-3308
 adds the quoted cost.
 
 1. The agent calls the tool as it would call a read, with `convoy connectors run` or
@@ -710,6 +738,9 @@ Always visible:
   to the top, because one that tall would cover both buttons
 - when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
   A press on the old one ends with it, and the new one works after a second. **Decline** always works
+
+Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) where they are
+offered, and **Decline**. Every rule above for **Approve once** holds for those two as well.
 
 Behind **Details**, which is part of what scrolls:
 

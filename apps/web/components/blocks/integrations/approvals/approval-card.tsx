@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { useMutation } from "convex/react";
+import { useAction, useMutation } from "convex/react";
 import { format } from "date-fns";
 import { Check, ChevronDown, ChevronRight, ShieldQuestion, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { AlwaysAllowDialog } from "../connectors/always-allow-dialog";
 import { actionTitle, ServiceIcon } from "../connectors/use-connector-tool";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
@@ -41,7 +42,7 @@ export function visibleName(name: string) {
 }
 
 /** What a request does, in the words of the thread's own rows. One from before its service was kept has the catalog's name for it. */
-export function changeTitle({ provider, operation, tool, names }: Pick<Approval, "provider" | "operation" | "tool" | "names">) {
+export function changeTitle({ provider, operation, tool, names }: Pick<Approval, "provider" | "operation"> & { tool: Pick<Approval["tool"], "name">; names: Pick<Approval["names"], "service"> }) {
   return `${visibleName(provider ? actionTitle(operation, provider) : tool.name)} in ${names.service}`;
 }
 
@@ -371,8 +372,10 @@ function accountLine({ identity, signIn, showProject, names }: Approval) {
 }
 
 export function ApprovalCard({ approval, disabled = false, className, decided }: { approval: Approval; disabled?: boolean; className?: string; decided?: () => void }) {
-  const { approvalId, provider, names, tool, history } = approval;
+  const { approvalId, provider, operation, names, tool, history, offers } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
+  const allow = useAction(api.integrations.tools.allow);
+  const [allowing, setAllowing] = useState(false);
   const [busy, setBusy] = useState(false);
   // The tick is for one history. It's gone for good when that changes, also if the old one comes back.
   const { revision } = history;
@@ -387,11 +390,15 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
   const still = useSettled(String(cuts));
   const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>).sort((one, other) => fieldPlace(one) - fieldPlace(other));
   const labels = fieldLabels([...input.map(([name]) => name), ...tool.unset.map(({ name }) => name)]);
-  async function answer(approve: boolean) {
-    if (locked || !still || (approve && !known)) return;
+  const off = locked || !still || !known;
+  /** `scope` also allows the tool's next changes, in the project before this one is approved. */
+  async function answer(approve: boolean, scope?: "thread" | "project") {
+    if (approve ? off : locked || !still) return;
     setBusy(true);
     try {
-      await decide({ approvalId, approve, ...(approve ? { revision } : {}) });
+      const { projectId, connectionId, version } = approval;
+      if (scope === "project") await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive });
+      await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" ? { thread: true } : {}) });
     } catch (error) {
       showConvexErrorToast(error, "Could not save your decision");
       setBusy(false);
@@ -427,14 +434,33 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
       <div className="relative mt-5 flex shrink-0 flex-wrap items-center gap-2">
         {/* In the gap, so it never moves a button to where the other one was. */}
         {more && <p className="absolute bottom-full left-0 max-w-full truncate pb-0.5 text-muted-foreground">There is more below.</p>}
-        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={locked || !still || !known} onClick={() => void answer(true)}>
+        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
           <Check /> Approve once
         </Button>
+        {offers.thread && (
+          <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(true, "thread")}>
+            Allow in this thread
+          </Button>
+        )}
+        {offers.always && (
+          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing(true)}>
+            Always allow in this project
+          </Button>
+        )}
         <Button size="sm" variant="outline" disabled={locked || !still} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>
-        <span className="text-muted-foreground">{over ? "The time to decide is over." : !known ? "Tick the box at the top first." : "Runs once, within an hour, with every value in full."}</span>
+        <span className="text-muted-foreground">{over ? "The time to decide is over." : !known ? "Tick the box at the top first." : `Runs once, within an hour, with every value in full.${offers.thread ? ` “Allow in this thread” also runs the next “${visibleName(provider ? actionTitle(operation, provider) : tool.name)}” changes without asking.` : ""}`}</span>
       </div>
+      {allowing && (
+        <AlwaysAllowDialog
+          connection={visibleName(names.connection)}
+          tool={{ name: visibleName(tool.name), destructive: tool.destructive }}
+          note="This also approves the change on this card."
+          confirm={() => void answer(true, "project")}
+          cancel={() => setAllowing(false)}
+        />
+      )}
     </div>
   );
 }

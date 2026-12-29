@@ -4,6 +4,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { ThreadAllowances } from "@/components/blocks/integrations";
 import { InteractionRequestCards } from "./interaction-request-cards";
 
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
@@ -17,12 +18,15 @@ Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
 let pendingApprovals: unknown[] = [];
+let allowedTools: unknown[] = [];
+const allowMock = vi.fn().mockResolvedValue(null);
 
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn) === "integrations/approvals:allowed" ? allowedTools : getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
     useMutation: () => respondMock,
+    useAction: () => allowMock,
   };
 });
 
@@ -61,9 +65,11 @@ describe("a change an agent asked for", () => {
     cleanup();
     vi.useRealTimers();
     respondMock.mockReset().mockResolvedValue(null);
-    pendingRequests = pendingApprovals = [];
+    allowMock.mockReset().mockResolvedValue(null);
+    pendingRequests = pendingApprovals = allowedTools = [];
   });
   const approval = (over: object = {}) => ({
+    projectId: "project_1", connectionId: "conn_1", version: "v1", offers: { thread: false, always: false },
     approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, showProject: false, history: { revision: "", entries: [] },
     tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
     names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
@@ -393,6 +399,73 @@ describe("a change an agent asked for", () => {
     fireEvent.click(approve());
     fireEvent.click(screen.getByRole("button", { name: "Decline" }));
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "" });
+  });
+
+  // Closest: "a second click never lands on the next request", whose card has only the two decisions.
+  test("offers to allow the tool in this thread, and to an admin in the project, as the server says", async () => {
+    const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+    const ready = (name = "Approve once") => waitFor(() => expect(button(name).disabled).toBe(false), { timeout: 2000 });
+    const footer = () => screen.getAllByRole("button").map((item) => item.textContent!.trim()).filter((name) => /^(Approve|Allow|Always|Decline)/.test(name));
+    pendingApprovals = [approval()];
+    const { rerender, unmount } = render(<InteractionRequestCards threadId={threadId} />);
+    expect(footer()).toEqual(["Approve once", "Decline"]);
+    const show = (over: object) => {
+      pendingApprovals = [approval(over)];
+      rerender(<InteractionRequestCards threadId={threadId} />);
+    };
+    show({ offers: { thread: true, always: false } });
+    expect(footer()).toEqual(["Approve once", "Allow in this thread", "Decline"]);
+    expect(screen.getByText(/also runs the next “Create page” changes without asking/)).toBeTruthy();
+    await ready();
+    await act(async () => fireEvent.click(button("Allow in this thread")));
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", thread: true });
+
+    // For the project it asks first, sets the tool, and then approves this change.
+    respondMock.mockClear();
+    show({ approvalId: "appr_2", offers: { thread: true, always: true } });
+    expect(footer()).toEqual(["Approve once", "Allow in this thread", "Always allow in this project", "Decline"]);
+    await ready();
+    fireEvent.click(button("Always allow in this project"));
+    const dialog = () => within(screen.getByRole("dialog", { name: "Always allow “Create page”?" }));
+    expect(dialog().getByText(/^Agents in this project will make these changes in Team wiki without asking anyone/)).toBeTruthy();
+    expect(dialog().getByText(/also approves the change on this card/)).toBeTruthy();
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
+    // Without the setting, nothing is approved either.
+    allowMock.mockRejectedValueOnce(new Error("changed"));
+    fireEvent.click(button("Always allow in this project"));
+    await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
+    expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([1, 0]);
+    fireEvent.click(button("Always allow in this project"));
+    await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
+    expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false });
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: "" });
+    unmount();
+
+    // What happened before has to be accepted for each of them.
+    pendingApprovals = [approval({ offers: { thread: true, always: true }, history: { revision: "a", entries: [{ at: 5, outcome: "success" }] } })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    await ready("Decline");
+    expect(["Approve once", "Allow in this thread", "Always allow in this project"].map((name) => button(name).disabled)).toEqual([true, true, true]);
+    cleanup();
+    pendingApprovals = [approval({ offers: { thread: false, always: true }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] } })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    await ready();
+    fireEvent.click(button("Always allow in this project"));
+    expect(screen.getByText("This tool can delete or overwrite data.")).toBeTruthy();
+    await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Always allow" })));
+    expect(allowMock).toHaveBeenLastCalledWith(expect.objectContaining({ permission: "always", destructive: true }));
+  });
+
+  test("the thread says what is allowed in it, and stops it", async () => {
+    const { container, rerender } = render(<ThreadAllowances threadId={threadId} />);
+    expect(container.textContent).toBe("");
+    const tool = { grantId: "grant_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", name: "Create page", service: "Notion", connection: "Team wiki" };
+    allowedTools = [tool, { ...tool, grantId: "grant_2", connection: "Notion" }];
+    rerender(<ThreadAllowances threadId={threadId} />);
+    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Create page in Notion · Team wiki is allowed in this threadStop", "Create page in Notion is allowed in this threadStop"]);
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop allowing Create page in Notion · Team wiki" })));
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ grantId: "grant_1" });
   });
 
   test("a field's name can't pass for what Convoy says about it", () => {

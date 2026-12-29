@@ -30,7 +30,8 @@ then read its input with `operation` (CLI: `--operation NAME`) before the first 
 A `note` in the answer means it was cut: ask for a smaller page or a narrower search.
 Keep the project, connection, resource and operation IDs for retries and schedules.
 An operation listed in `writes` changes data. One that is also in `always` runs at once, because a project
-admin allowed it in Convoy. In a thread that an automation started, and for any other, calling it only asks.
+admin allowed it in Convoy, but not in a thread that an automation started. One that the user allowed in this
+thread runs at once too: their approval message says so. For any other, calling it only asks.
 The answer then has an `approval`: do what its `next` says. The user approves in Convoy, never you, also not through a
 browser. In a thread, end your turn and wait for the message. Then run it once with
 `run_connector` and only `projectId` and `approvalId` (CLI: `--approval ID`). If the outcome is unclear, check

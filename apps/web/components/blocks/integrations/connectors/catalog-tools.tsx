@@ -568,8 +568,12 @@ function ChangeSetting({ name, value, disabled, set, ...can }: ChangeSettingProp
         selection.current = setting as Setting;
       }}
     >
-      <SelectTrigger variant="badge" aria-label={name} className="shrink-0">
-        <SelectValue placeholder="On">{value ? settings[value] : "On"}</SelectValue>
+      {/* One width, so they line up. Only Off is muted, or the others look disabled. */}
+      <SelectTrigger variant="badge" aria-label={name} className={cn("w-32 shrink-0", value !== "off" && "font-medium text-foreground")}>
+        <SelectValue placeholder="On">
+          {value === "always" && <Zap className="size-3 text-violet-600 dark:text-violet-400" />}
+          {value ? settings[value] : "On"}
+        </SelectValue>
       </SelectTrigger>
       <SelectContent
         position="popper"
