@@ -798,6 +798,8 @@ export type ThreadInsert = {
   pullRequestGuide?: { headSha: string };
   /** The Automation that started it, and its Background thread toggle (docs/specs/automations.md#the-thread). */
   automationId?: Id<"automations">;
+  /** The automation's `ruleNumber` it started from. Set only here at creation. */
+  automationRule?: number;
   /** The Automations behind it (docs/specs/automations.md#the-round-limit). Set only here at creation. */
   automationRounds?: AutomationRounds;
   /** The Recurrence that started it; with `background`, a Recurring task background thread. */
@@ -890,6 +892,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     // Stamped from the markers because Retry clears `pullRequestGuide` later (OS-2513).
     isBackground: thread.inlineForkOf ? "inlineFork" : thread.pullRequestGuide || thread.pullRequestChecks || thread.background ? true : undefined,
     automationId: thread.automationId,
+    automationRule: thread.automationRule,
     automationRounds: thread.automationRounds,
     recurrenceId: thread.recurrenceId,
     projectAgentId: thread.projectAgentId,

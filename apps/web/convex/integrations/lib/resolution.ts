@@ -2,13 +2,16 @@ import { gatewayOperation, gatewayService } from "@convoy/integrations";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import { getAutomationById } from "../../automations/lib/automationsRepo";
 import { getThreadById, listUserThreadsByProcessingState } from "../../cli/threads/lib/cliThreadsRepo";
 import { isThreadContextEnabled, readThreadContext } from "../../lib/access/threadContext";
 import type { Attribution } from "../../lib/contracts/attribution";
+import { usesIntegrations } from "../../lib/contracts/automations";
 import { coversTool } from "../../lib/contracts/integrations";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { composioMode } from "./composio";
+import { getAutomationTool } from "./connectorAutomationToolsRepo";
 import { getConnection } from "./connectorConnectionsRepo";
 import { hasKey } from "./credentials";
 import { getGatewayAccount } from "./gatewayAccountsRepo";
@@ -87,22 +90,22 @@ export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provid
   return row.access ? [...(row.operations ?? []), ...(row.writes ?? [])] : allowedReads(row).map(({ id }) => id);
 }
 
-type Target = Pick<Doc<"connectorThreadGrants">, "version" | "route" | "identity">;
+type Account = Pick<Doc<"connectorThreadGrants">, "route" | "identity">;
+type Target = Account & { version: string };
 
-/** Whether both send to the same account, through the same sign-in, with the same version of the tool. */
-export function sameTarget(a: Target, b: Target) {
-  return (
-    a.route.gatewayAccountId === b.route.gatewayAccountId &&
-    a.route.accountId === b.route.accountId &&
-    a.route.userId === b.route.userId &&
-    a.version === b.version &&
-    a.identity?.id === b.identity?.id
-  );
-}
+/** Whether both send to the same account, through the same sign-in. */
+const sameAccount = (a: Account, b: Account) =>
+  a.route.gatewayAccountId === b.route.gatewayAccountId && a.route.accountId === b.route.accountId && a.route.userId === b.route.userId && a.identity?.id === b.identity?.id;
 
-/** How the tool is marked now, whether the caller has to ask whatever the project allows, and what its person allowed in its thread. */
-type Calling = { destructive: boolean; asks: boolean; grant: Doc<"connectorThreadGrants"> | null };
-type Decision = { kind: "off" | "read" | "ask" } | { kind: "always" | "thread"; by: Id<"users"> };
+/** The same account and the same version of the tool. */
+export const sameTarget = (a: Target, b: Target) => a.version === b.version && sameAccount(a, b);
+
+/**
+ * How the tool is marked now, whether the caller has to ask whatever the project allows, its row on the list of the automation that started its
+ * thread, and what its person allowed in the thread.
+ */
+type Calling = { destructive: boolean; asks: boolean; listed: Doc<"connectorAutomationTools"> | null; grant: Doc<"connectorThreadGrants"> | null };
+type Decision = { kind: "off" | "read" | "ask" } | { kind: "always" | "automation" | "thread"; by: Id<"users"> };
 
 /**
  * Whether a call is refused, runs or asks: the only place that says so (docs/specs/connectors.md#ask-run-or-refuse).
@@ -113,12 +116,29 @@ export function decideCall(row: Doc<"connectorConnections">, operation: string, 
   if (!row.writes?.includes(operation)) return { kind: "read" };
   const always = from && !from.asks ? row.always?.find((item) => coversTool(item, operation, from.destructive)) : undefined;
   if (always) return { kind: "always", by: always.by };
+  if (from?.listed && onList(row, from.listed, from.destructive)) return { kind: "automation", by: from.listed.by };
   return from?.grant && holds(row, from.grant, from.destructive) ? { kind: "thread", by: from.grant.userId } : { kind: "ask" };
 }
 
 /** Whether what was allowed in a thread still is. It never covers a tool that can delete. */
 export function holds({ route, access, identity }: Doc<"connectorConnections">, grant: Doc<"connectorThreadGrants">, destructive: boolean) {
   return !destructive && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
+}
+
+/** Whether what is on an automation's list still is. It covers a tool that can delete only if the admin knew that. */
+export function onList({ route, identity, writes }: Doc<"connectorConnections">, tool: Doc<"connectorAutomationTools">, destructive: boolean) {
+  return !!route && !!writes?.includes(tool.operation) && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
+}
+
+/**
+ * The tool's row on the list of the automation that started the thread. Null for a thread that started from a rule no admin saw, for one that isn't
+ * the caller's, and while the list is paused (docs/specs/connectors.md#when-the-automation-changes).
+ */
+export async function listedTool(ctx: QueryCtx, thread: Doc<"cliThreads"> | null, call: Pick<Doc<"connectorApprovals">, "userId" | "connectionId" | "operation">) {
+  if (!thread?.automationId || thread.automationRule === undefined || thread.userId !== call.userId) return null;
+  const automation = await getAutomationById(ctx, thread.automationId);
+  if (!automation?.tools || automation.tools.paused || thread.automationRule < automation.tools.from || !usesIntegrations(automation)) return null;
+  return getAutomationTool(ctx, { ...call, automationId: automation._id });
 }
 
 /** More than anyone runs at once. */

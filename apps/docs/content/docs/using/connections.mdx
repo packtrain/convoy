@@ -26,7 +26,7 @@ Whoever runs it follows [Set up Connections](/docs/deployment/connections).
 | Step | Who |
 | --- | --- |
 | Add a Composio account and choose which projects use it | Organization owner or admin |
-| Connect a service, choose its tools, and let changes run without asking | Project admin |
+| Connect a service, choose its tools, and let changes run without asking, for the project or for one automation | Project admin |
 | Approve or decline a change | The person whose agent asked. Viewers can't ask for changes |
 
 Convoy reaches services through [Composio](https://composio.dev). It stores the
@@ -87,7 +87,9 @@ the browser. The CLI and MCP show the setting and can't change it.
 A few things still ask or stop:
 
 - A thread that an automation started asks for changes, because nobody may
-  be watching it. You can still [allow a tool in that thread](#approve-a-change).
+  be watching it. A project admin can
+  [allow tools for that automation](#let-an-automation-make-changes), and you can still
+  [allow a tool in that thread](#approve-a-change).
 - While such a thread runs for you, your own calls from a terminal or another
   MCP client ask too. They don't say which thread they come from, so Convoy
   can't tell them apart.
@@ -101,6 +103,30 @@ again. That second try doesn't ask you either.
 
 To end it, set the tool to **Ask first** or **Off**. That counts from the next
 change on.
+
+## Let an automation make changes
+
+An automation can start a thread while nobody is there to approve a change. A
+project admin can choose the tools that its threads use without asking:
+
+1. Open **Project settings → Automations** and pick the automation, or create
+   one. It has to start a thread and run as **Me**.
+2. Under **Integrations**, click **Add integration** and pick a connection.
+3. Check the tools and click **Done**. Only tools that change data and are on in
+   the connection are listed. A red badge marks one that can delete or overwrite
+   data.
+4. Click **Save**.
+
+This covers only the threads that this automation starts, not threads that those
+start. The project's setting is still the limit: a tool that is **Off** never
+runs. If someone outside your team can set the automation off, for example by
+opening an issue, what they write can steer these changes.
+
+When someone who isn't a project admin changes what the automation does, its
+threads ask again until a project admin opens it and clicks **Confirm**. A new
+name doesn't count, and neither does pausing it. A tool leaves the list when it
+is turned off or becomes able to delete data, or when the connection's account
+changes.
 
 ## Ask an agent to use it
 

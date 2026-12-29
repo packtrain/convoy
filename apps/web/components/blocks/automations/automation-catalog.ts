@@ -209,6 +209,7 @@ export function automationProblem(automation: {
   lastRun?: AutomationLastRun;
   actingUser: { name: string };
   goneList?: "create_task" | "condition";
+  toolsPaused?: true;
 }): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
   if (automation.goneList === "create_task") return missingText("list");
@@ -219,5 +220,6 @@ export function automationProblem(automation: {
   if (lastRun?.reason === "precheck_failed") return "The last precheck failed";
   if (lastRun?.reason === "failed") return "The last run failed";
   if (lastRun?.reason === "round_limit") return "Round limit reached";
+  if (automation.toolsPaused) return "An admin has to confirm its integrations";
   return null;
 }

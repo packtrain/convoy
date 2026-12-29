@@ -3,7 +3,7 @@ import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
@@ -191,13 +191,23 @@ export function toApprovalCard({ _id, projectId, connectionId, version, provider
   return { approvalId: _id, projectId, connectionId, version, offers, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
 
+/** What an automation's threads use without asking, by tool. */
+export const automationToolList = v.object({
+  /** What saving or confirming the list needs, to know that the admin saw this one. */
+  review: v.string(),
+  /** Someone who isn't an admin changed the automation, so nothing on the list counts until an admin confirms it. */
+  paused: v.boolean(),
+  tools: v.array(chosenTool.extend({ connection: v.string(), provider: v.string(), service: v.string() })),
+});
+export type AutomationToolList = Infer<typeof automationToolList>;
+
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({
   ...approvalCard.fields,
   /** Approved with another history than the change has now, so it can't run. */
   outdated: v.boolean(),
-  /** Declined, but the project's setting or what its person allowed in the thread runs the same change without a card. */
-  stillRuns: v.union(v.literal("always"), v.literal("thread"), v.null()),
+  /** Declined, but the project's setting, the automation's list or what its person allowed in the thread runs the same change without a card. */
+  stillRuns: v.union(v.literal("always"), v.literal("automation"), v.literal("thread"), v.null()),
   thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
 });
 export type ApprovalPage = Infer<typeof approvalPage>;

@@ -701,6 +701,7 @@ export async function startAutomationThread(
   return ctx.runMutation(internal.cli.threads.core.createForAutomation, {
     userId: run.as.userId,
     automationId: automation._id,
+    automationRule: automation.ruleNumber ?? 0,
     background: action.kind === "start_thread" ? action.background : true,
     automationRounds: run.rounds,
     profileId: run.as.profileId,

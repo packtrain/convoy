@@ -507,6 +507,7 @@ transaction that sends it and the approvals all use it. The first row that fits 
 | The tool is off | Refused |
 | The thread was started by an automation, or [could have been](#which-thread-calls) | Skips Always allow. The rows after it decide |
 | The tool is on Always allow | Runs |
+| The tool is [on the list of the automation](#allow-for-an-automation) that started the thread | Runs |
 | The person [allowed the tool in this thread](#allow-in-this-thread) | Runs, also in a thread that an automation started |
 | Anything else | Asks |
 
@@ -532,7 +533,7 @@ A tool that only reads is off or runs, as before.
 - **A tool that becomes destructive** goes back to Ask first, unless the admin allowed it knowing that it can delete. Convoy notices
   this when a call reads the tool's marks and when an admin accepts a new version. **Review update** names those tools first.
 - **The audit.** `always:TOOL` and `ask:TOOL` record each change of the setting. The entry of each run has `permission`: `once` for an
-  approval, `always` for this setting or `thread` for [a thread's](#allow-in-this-thread), and who gave it. The audit isn't deleted with the requests.
+  approval, `always` for this setting, `automation` for [an automation's list](#allow-for-an-automation) or `thread` for [a thread's](#allow-in-this-thread), and who gave it. The audit isn't deleted with the requests.
 
 The confirmation says: "Agents in this project will make these changes in Acme without asking anyone." It adds that
 threads an automation starts still ask, and warns about a tool that can delete or overwrite data.
@@ -591,6 +592,59 @@ A project admin also gets **Always allow in this project**. It opens the confirm
 approved. If only the approval fails, the message says that the tool is on Always allow and the change wasn't approved. When the card changed
 behind the open confirmation, confirming does nothing and says why. A changed history counts for as long as the confirmation is open, because it covers the warning. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
 started the choice shows too, and the confirmation says that those threads keep asking.
+
+### Allow for an automation
+
+A project admin picks the tools that an automation's threads use without asking (OS-3400). The automation's page has them
+under **Integrations**, after **Do**. Only an automation that starts a thread and runs as **Me** has the section
+(`usesIntegrations` in `lib/contracts/automations.ts`).
+
+- **What it covers.** One tool on one connection per row of `connectorAutomationTools`, for every thread this automation starts.
+  A row holds the account and the sign-in, but not the tool's version, because the list has to outlive an update. An automation can have 200.
+- **The project setting is the limit.** A tool that is off is refused, whatever the list says. A tool on the list that is
+  set to Ask first runs in these threads only.
+- **Which thread.** The one that a valid thread context names, if this automation started it and it's the caller's own. A call without a
+  context, or with a damaged one, asks. So does a thread that the automation's thread starts, forks or groups with.
+- **Who.** A project admin in the browser. `automations.create` and `update` take `tools`, and with it they refuse an API key
+  (`requirePerson`). An agent acts with its user's access and could otherwise allow itself.
+- **What the admin saw.** `automationTools.get` gives a `review`, made of the number of the automation's rule and the rows on its list.
+  Saving sends it back, and the server refuses another one. So an edit by someone else while the page is open allows nothing.
+- **A tool that can delete or overwrite** has a red badge in the picker and on the page. The row stores that the admin knew. A tool that becomes
+  destructive later is no longer covered. The next call takes it off the list and asks.
+- **What ends it.** The tool is turned off, the connection is disconnected or gets another account, or the automation is deleted, starts no thread anymore
+  or runs as Project. Turning the tool on again doesn't bring it back. Allowing it again is a new row.
+- **The run** works [like one that the project allows](#ask-run-or-refuse): the same history, the limit of 10 identical changes a day, and an error
+  for an unclear result.
+- **Allow in this thread** keeps working for a tool that isn't on the list.
+- **The audit** has `automation:TOOL` and `unautomation:TOOL`, and `automationId` on both and on each run that used the list.
+
+The section names tools that change data only, since the threads read what the project allows. An issue Trigger has one line under the list, because someone outside the
+team can write an issue. Everyone who sees the automation sees the list. The picker loads the tools' marks from the gateway when it opens.
+
+No command changes the list, for the reason above.
+
+#### When the automation changes
+
+An admin allowed the tools for what the automation did at that moment. When a member who isn't a project admin changes that, the
+list pauses: its threads ask until an admin clicks **Confirm** on the automation's page. The settings list shows "An admin has to confirm its integrations".
+
+| Change | Pauses |
+|---|---|
+| Trigger, conditions, outside authors | Yes |
+| Any setting of an Action: prompt, runtime, model, mode, CLI profile, path, workspace, Project agent, Background thread, Bash precheck, and for Create a task its List, type and label | Yes |
+| Run as, and the Acting user, who is whoever saved last | Yes |
+| Name, pause, resume | No |
+| A save that changes none of these | No |
+| Any of them by a project admin, also through their agent | No. The user decided that |
+
+`automations.update` compares both versions of all these fields together, so a new field of an Action counts without anyone listing it. Each
+difference raises `ruleNumber`. A thread keeps the number it started from in `cliThreads.automationRule`.
+
+- A thread from before the last confirmation or save of the list asks, because no admin saw the rule it started from.
+  `automations.tools.from` holds the first number that counts.
+- Confirming keeps the list as it is. Saving another list confirms too.
+- An admin's own edit doesn't confirm a paused list, because they may not have seen what the other person changed.
+- A thread from before OS-3400 has no number and asks.
 
 ### Tool presets
 
@@ -677,7 +731,7 @@ Linear and Sentry's own reads don't use this. Their versions are pinned in code.
 
 For a tool on Ask first, an agent can only ask for a change. A person sees exactly what would be sent and
 approves it, and then it runs once (OS-3208). This covers every catalog tool that
-doesn't only read, unless an admin [always allows](#ask-run-or-refuse) it or its person [allowed it in the thread](#allow-in-this-thread). Prices are not part of it, because Convoy runs free tools only. OS-3308
+doesn't only read, unless an admin [always allows](#ask-run-or-refuse) it or its person [allowed it in the thread](#allow-in-this-thread), or it's [on its automation's list](#allow-for-an-automation). Prices are not part of it, because Convoy runs free tools only. OS-3308
 adds the quoted cost.
 
 1. The agent calls the tool as it would call a read, with `convoy connectors run` or

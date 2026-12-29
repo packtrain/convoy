@@ -131,6 +131,8 @@ so nothing needs a migration.
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
 | `lastRun` | When, the outcome, and the skip reason, for the row in the list |
+| `ruleNumber` | Counts the changes to the Trigger, the Actions, Run as and the Acting user. Absent means 0. A new name doesn't count |
+| `tools` | Set while its threads have tools to [use without asking](connectors.md#allow-for-an-automation): the first `ruleNumber` they count for, and `paused` while [an admin has to confirm](connectors.md#when-the-automation-changes) |
 
 - One index, on project, Trigger kind, and paused. An event reads by all
   three. The settings list reads by project.
@@ -160,6 +162,7 @@ Fields on existing tables:
 | Table | Field | For |
 |---|---|---|
 | `cliThreads` | `automationId` | The Automation that started the thread: the "Automation" badge and the link back |
+| `cliThreads` | `automationRule` | The Automation's `ruleNumber` when it started the thread |
 | `cliThreads` | `automationRounds` | [The round limit](#the-round-limit): a list of Automation and count, at most 20 entries, written once at creation |
 | `cliThreads` | index `by_project_executionBranch_deleted` | [The round limit](#the-round-limit): a pull request event's thread, the newest on its branch |
 | `cliMessages` | `sentBy` kind `automation` | The first message's badge |
@@ -681,6 +684,7 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
 | Create an Automation, or save its Trigger or Actions | `CLI_THREAD`, the permission starting a thread needs |
 | Pause, resume, rename, delete | The Acting user, or `PROJECT_UPDATE` |
 | Change Runs per hour | `PROJECT_UPDATE` |
+| Choose the tools its threads [use without asking](connectors.md#allow-for-an-automation), or confirm them after a change | `PROJECT_UPDATE`, in the browser |
 
 When a run starts a thread, `createThreadCore` checks the Acting user's
 project permission and profile ownership again, as it does for a workflow
@@ -1557,6 +1561,11 @@ the other conditions ("and 2 more conditions pass").
   no value yet adds no words to the description.
   Changing the Trigger drops the conditions it does not have and falls back
   to Start a thread when the Action no longer fits.
+- **Integrations:** the tools its threads [use without asking](connectors.md#allow-for-an-automation),
+  one row per connection with Edit and Remove. **Add integration** lists the connected ones and opens
+  their tools that change data. Save stores the list with the rest of the form. The section shows only with a
+  thread and Run as Me. Other members see it read-only. A paused list has a warning in this section, with **Confirm** for a
+  project admin.
 - **Run as:** the Acting user's avatar and name, or Project. Project is
   enabled with Generate a PR Guide for a viewer with `PROJECT_UPDATE`;
   otherwise it is disabled with the reason. Save refuses it when no team
@@ -1601,6 +1610,7 @@ Backend:
 | `convex/integrations/github/` | Emitting pull request and issue events from `commitSync`, the issue read and the Tracked issue import for an Automation run (`trackedIssues.ts` `readIssueForAutomation`, `trackForAutomation`), the review-thread read for Generate a PR Guide (`guides.ts` `readReviewThreadsForAutomation`), and from slice 7 the checks evaluation |
 | `convex/cli/threads/core.ts` | `createForAutomation`, the threads domain's entry for an Automation, and the thread's rounds |
 | `convex/cli/threads/groups.ts` | An agent's spawned thread copies its spawner's rounds |
+| `convex/integrations/automationTools.ts` | The list of tools its threads use without asking. `create`, `update` and `confirmTools` call its `save`, and it calls back `openTools` |
 | `convex/tasks/` | `core.ts` `createForAutomation`, the internal entry that creates a task for an Automation |
 
 Domains call each other through `internal` callables. Reads of another
@@ -1625,6 +1635,8 @@ UI: `components/blocks/automations/`, whose `index.ts` exports
   use too;
 - the message bubble's badge for the new `sentBy` kind, and the Background
   threads view's badge, in the thread module;
+- `AutomationTools` in `components/blocks/integrations/automations/`, the
+  Integrations section's content;
 - from slice 6, the Guide prompt builder under `apps/web/lib/`.
 
 CLI: `apps/cli/src/commands/automations/`.

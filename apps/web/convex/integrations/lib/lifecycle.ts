@@ -1,6 +1,7 @@
 import { internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
+import { endAutomationTools } from "./connectorAutomationToolsRepo";
 import { deleteConnection } from "./connectorConnectionsRepo";
 import { deleteConnectorSetup } from "./connectorSetupsRepo";
 import { endGrants } from "./connectorThreadGrantsRepo";
@@ -13,10 +14,11 @@ async function revoke(ctx: MutationCtx, { gatewayAccountId, accountId }: Upstrea
   await ctx.scheduler.runAfter(0, internal.integrations.setups.revoke, { gatewayAccountId, accountId });
 }
 
-/** Deletes the connection, what threads were allowed on it, and the authorization it had at a gateway. */
+/** Deletes the connection, what threads and automations were allowed on it, and the authorization it had at a gateway. */
 export async function removeConnection(ctx: MutationCtx, row: Doc<"connectorConnections">) {
   await deleteConnection(ctx, row._id);
   await endGrants(ctx, row._id);
+  await endAutomationTools(ctx, row._id);
   if (row.route) await revoke(ctx, row.route);
 }
 

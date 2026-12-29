@@ -34,12 +34,13 @@ import {
   requestLifetimeMs,
   updateApproval,
 } from "./lib/connectorApprovalsRepo";
+import { deleteAutomationTool } from "./lib/connectorAutomationToolsRepo";
 import { audit, getConnection, updateConnection } from "./lib/connectorConnectionsRepo";
 import { deleteGrant, getThreadGrant, insertGrant } from "./lib/connectorThreadGrantsRepo";
 import { sha256 } from "./lib/credentials";
 import { getGatewayAccount, rejectGatewayKey } from "./lib/gatewayAccountsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
-import { alwaysAsks, decideCall, granted, holds, requireConnected, resolveConnection, sameTarget, startedByAutomation } from "./lib/resolution";
+import { alwaysAsks, decideCall, granted, holds, listedTool, onList, requireConnected, resolveConnection, sameTarget, startedByAutomation } from "./lib/resolution";
 import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, toApprovalCard, toolResult, type ApprovalCard, type ApprovalState, type GatewayKey } from "./lib/validators";
 
 // A change an agent asks for: one person's decision on it and its single run, or a run that the project or its person allowed before (docs/specs/connectors.md#approvals).
@@ -224,8 +225,13 @@ export const create = internalMutation({
     const entry = { projectId, connectionId, userId, attribution, resourceId };
     const { destructive } = bound.tool;
     const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
-    const decision = decideCall(row, operation, { destructive, asks: await alwaysAsks(ctx, userId, attributionToken, attribution), grant });
+    const listed = threadId ? await listedTool(ctx, await getThreadById(ctx, threadId), { userId, connectionId, operation }) : null;
+    const decision = decideCall(row, operation, { destructive, asks: await alwaysAsks(ctx, userId, attributionToken, attribution), listed, grant });
     if (grant && !holds(row, grant, destructive)) await deleteGrant(ctx, grant._id);
+    if (listed && !onList(row, listed, destructive)) {
+      await deleteAutomationTool(ctx, listed._id);
+      await audit(ctx, { ...entry, operation: `unautomation:${operation}`, automationId: listed.automationId });
+    }
     // It became destructive since an admin allowed it, so an admin has to say so again.
     if (row.always?.some((item) => item.operation === operation && !coversTool(item, operation, destructive))) {
       await updateConnection(ctx, row._id, { always: row.always.filter((item) => item.operation !== operation) });
@@ -249,12 +255,12 @@ export const create = internalMutation({
     for (const item of own) await deleteApproval(ctx, item._id);
     ensure(same.length - own.length).lt(changeLimit, errors.approvalRepeated);
     const fields = { ...bound, userId, threadId, provider: row.provider, names };
-    if (decision.kind === "always" || decision.kind === "thread") {
+    if ("by" in decision) {
       ensure((await getGatewayAccount(ctx, bound.route.gatewayAccountId))?.keyVersion).eq(keyVersion, errors.keyReplaced);
       // As a claimed approval: in the history of its change from here on, and uncertain until `finish` says otherwise.
       const id = await insertApproval(ctx, { ...fields, status: "used", outcome: "uncertain", changedAt: now, expiresAt: now });
       await ctx.scheduler.runAfter(requestLifetimeMs, internal.integrations.approvals.expire, { approvalId: id });
-      return { approvalId: id, auditId: await audit(ctx, { ...entry, operation, outcome: "uncertain", permission: decision }) };
+      return { approvalId: id, auditId: await audit(ctx, { ...entry, operation, outcome: "uncertain", permission: decision, automationId: decision.kind === "automation" ? listed?.automationId : undefined }) };
     }
     ensure((await listPersonPending(ctx, projectId, userId)).length).lt(pendingLimit, errors.approvalLimit);
     if (threadId) ensure((await listThreadPending(ctx, threadId, userId)).length).lt(pendingLimit, errors.approvalLimit);
@@ -293,7 +299,7 @@ export const decide = mutation({
       const connection = await requireBound(ctx, project, row);
       ensure(sameNames(row.names, await toNames(ctx, project, connection, row))).isTrue(errors.approvalStale);
       const asks = row.threadId ? startedByAutomation(await getThreadById(ctx, row.threadId)) : false;
-      const always = decideCall(connection, row.operation, { destructive: row.tool.destructive, asks, grant: null }).kind === "always";
+      const always = decideCall(connection, row.operation, { destructive: row.tool.destructive, asks, listed: null, grant: null }).kind === "always";
       decision = args.thread ? "thread" : always ? "always" : "approved";
       ensure((await getHistory(ctx, row)).revision === args.revision).isTrue(errors.approvalSeen);
     }
@@ -359,9 +365,11 @@ function offersOf(ctx: QueryCtx, userId: Id<"users">) {
     const row = await connection(connectionId);
     if (!row || !granted(row, projectId)) return { thread: false, always: false };
     const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
-    const asks = threadId ? startedByAutomation(await thread(threadId)) : false;
-    const wouldAsk = (from: { asks: boolean; grant: typeof grant }) => decideCall(row, operation, { destructive, ...from }).kind === "ask";
-    return { thread: !!threadId && !destructive && wouldAsk({ asks, grant }), always: (await admin(projectId)) && wouldAsk({ asks: false, grant: null }) };
+    const from = threadId ? await thread(threadId) : null;
+    const asks = threadId ? startedByAutomation(from) : false;
+    const listed = await listedTool(ctx, from, { userId, connectionId, operation });
+    const asksWith = (calling: Pick<Parameters<typeof decideCall>[2] & object, "asks" | "listed" | "grant">) => decideCall(row, operation, { destructive, ...calling }).kind === "ask";
+    return { thread: !!threadId && !destructive && asksWith({ asks, listed, grant }), always: (await admin(projectId)) && asksWith({ asks: false, listed: null, grant: null }) };
   };
 }
 
@@ -375,10 +383,12 @@ async function toAddress(ctx: QueryCtx, projectId: Id<"projects">) {
 async function stillRuns(ctx: QueryCtx, { status, projectId, connectionId, operation, threadId, userId, tool: { destructive } }: Doc<"connectorApprovals">) {
   const row = status === "declined" ? await getConnection(ctx, connectionId) : null;
   if (!row || !granted(row, projectId)) return null;
-  const asks = threadId ? startedByAutomation(await getThreadById(ctx, threadId)) : false;
+  const thread = threadId ? await getThreadById(ctx, threadId) : null;
+  const asks = threadId ? startedByAutomation(thread) : false;
+  const listed = await listedTool(ctx, thread, { userId, connectionId, operation });
   const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
-  const { kind } = decideCall(row, operation, { destructive, asks, grant });
-  return kind === "always" || kind === "thread" ? kind : null;
+  const decision = decideCall(row, operation, { destructive, asks, listed, grant });
+  return "by" in decision ? decision.kind : null;
 }
 
 /** One request on its project's page. Null when it's gone, someone else's or another project's. */

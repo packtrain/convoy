@@ -12,6 +12,8 @@ const live = vi.hoisted(() => ({ canUseThreads: true, canEditProject: true, work
 const updateMock = vi.hoisted(() => vi.fn());
 const createMock = vi.hoisted(() => vi.fn());
 const setPausedMock = vi.hoisted(() => vi.fn());
+const confirmMock = vi.hoisted(() => vi.fn());
+const integrations = vi.hoisted(() => ({ list: null as unknown, settings: { accounts: [] as unknown[] }, tools: vi.fn() }));
 const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
 const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false, taskOptions: "ok" as "ok" | "pending" | "failed" }));
 const convexClient = vi.hoisted(() => ({
@@ -38,14 +40,20 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
-      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", projectWorkspace: live.workspace, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
-  useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "create" ? createMock : ref === "setPaused" ? setPausedMock : vi.fn()),
+      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", projectWorkspace: live.workspace, toolList: integrations.list, connections: integrations.settings, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
+  useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "create" ? createMock : ref === "setPaused" ? setPausedMock : ref === "confirmTools" ? confirmMock : vi.fn()),
+  useAction: () => integrations.tools,
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
     projects: { core: { getByAlias: "project" } },
     users: { core: { current: "viewer" } },
-    integrations: { github: { guides: { getPrompt: "guidePrompt" } } },
+    integrations: {
+      github: { guides: { getPrompt: "guidePrompt" } },
+      automationTools: { get: "toolList" },
+      connectors: { settings: "connections" },
+      tools: { list: "tools" },
+    },
     agents: { projectAgents: { listByProject: "agents" } },
     automations: {
       core: {
@@ -56,6 +64,7 @@ vi.mock("@/convex/_generated/api", () => ({
         update: "update",
         remove: "remove",
         setPaused: "setPaused",
+        confirmTools: "confirmTools",
         conditionOptions: "conditionOptions",
         issueConditionOptions: "issueConditionOptions",
         taskConditionOptions: "taskConditionOptions",
@@ -692,6 +701,86 @@ describe("AutomationSettingsPage", () => {
           { field: "title", operator: "contains", values: ["login"] },
         ],
       },
+    });
+  });
+
+  describe("Integrations", () => {
+    const linear = { connectionId: "conn_1", connection: "Acme", provider: "linear", service: "Linear" };
+    const create = { ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "Create issue", destructive: false };
+    const remove = { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "Delete issue", destructive: true };
+    const sent = ({ connectionId, operation, name, destructive }: typeof create) => ({ connectionId, operation, name, destructive });
+    const on = { connectionId: "conn_1", name: "Acme", provider: "linear", service: "Linear", health: "connected", writes: [create.operation, remove.operation] };
+    const offered = [
+      { operation: create.operation, name: create.name, effect: "write", problem: null },
+      { operation: remove.operation, name: remove.name, effect: "destructive", problem: null },
+      // A read, and one that is off.
+      { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", effect: "read", problem: null },
+      { operation: "LINEAR_CREATE_LINEAR_LABEL", name: "Create label", effect: "write", problem: null },
+    ];
+    const show = (list: object = { review: "3.a", paused: false, tools: [create] }) => {
+      live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
+      integrations.list = list;
+      integrations.settings = { accounts: [on, { ...on, connectionId: "conn_2", name: "Reads only", writes: [] }, { ...on, connectionId: "conn_3", name: "Blocked", health: "blocked" }] };
+      integrations.tools.mockResolvedValue({ tools: offered });
+      return render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    };
+
+    test("an admin picks from the tools that change data and are on, and Save sends the list with what the page showed", async () => {
+      show({ review: "3", paused: false, tools: [] });
+      expect(screen.queryByText(/outsiders write/)).toBeNull();
+      fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
+      // Not one with only reads, and not one that doesn't work.
+      expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Acme"]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Acme" }));
+      expect((await screen.findAllByRole("checkbox", { name: /issue|label/i })).map((box) => box.closest("label")!.textContent)).toEqual(["Create issue", "Delete issueCan delete or overwrite"]);
+      fireEvent.click(screen.getByRole("checkbox", { name: /Create/ }));
+      fireEvent.click(screen.getByRole("checkbox", { name: /Delete/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(screen.getByText("Create issue, Delete issue")).toBeTruthy();
+      expect(screen.getByText("Can delete or overwrite")).toBeTruthy();
+      expect(screen.getByText(/outsiders write/)).toBeTruthy();
+      // The one integration there is has its row, so there is none to add.
+      expect(screen.queryByRole("button", { name: "Add integration" })).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3", tools: [sent(create), sent(remove)] });
+    });
+
+    test("removing an integration saves the rest, and a save without a change to the list leaves it out", () => {
+      show();
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", name: "Renamed" });
+      cleanup();
+      show();
+      fireEvent.click(screen.getByRole("button", { name: "Remove Acme" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a", tools: [] });
+    });
+
+    test("a paused list says why, and only an admin confirms it, for what the form opened with", async () => {
+      const paused = { review: "4.a", paused: true, tools: [create] };
+      const page = show(paused);
+      // Someone changes it again behind the open page.
+      integrations.list = { ...paused, review: "5.a" };
+      page.rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "4.a" }));
+      cleanup();
+      live.canEditProject = false;
+      show(paused);
+      expect(screen.getByText(/until a project admin confirms it/)).toBeTruthy();
+      expect(screen.getByText("Create issue")).toBeTruthy();
+      for (const name of ["Confirm", "Add integration", "Edit Acme", "Remove Acme"]) expect(screen.queryByRole("button", { name })).toBeNull();
+      live.canEditProject = true;
+    });
+
+    test("only an automation that starts a thread has the section", () => {
+      live.automation = { ...stored, actions: [{ kind: "generate_pr_guide", composer }] };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      expect(screen.queryByText("Integrations")).toBeNull();
+      cleanup();
+      show();
+      expect(screen.getByText("Integrations")).toBeTruthy();
     });
   });
 

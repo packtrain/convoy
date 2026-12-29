@@ -16,6 +16,7 @@ import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadC
 import { ensure } from "../lib/shared/ensure";
 import { listActiveProjectsByOrganization } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
+import { endAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import {
   audit,
   getAudit,
@@ -162,7 +163,7 @@ export const settings = query({
 
 /** A service can have hundreds of tools, so the list names a few and says how to find the rest. */
 const listedOperations = 20;
-const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema. The ones in writes change data: running one asks a person to approve that exact call, and says how to run it after. The ones also in always run at once, except in a thread that an automation started: there they ask too. One that the user allowed in this thread also runs at once.`;
+const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema. The ones in writes change data: running one asks a person to approve that exact call, and says how to run it after. The ones also in always run at once, except in a thread that an automation started: there they ask too, unless a project admin allowed the tool for that automation. One that the user allowed in this thread also runs at once.`;
 
 export const list = query({
   args: agent,
@@ -294,6 +295,7 @@ export const setAccess = mutation({
       const changed = changeReads(row, args.enabled, args.operations);
       await updateConnection(ctx, row._id, changed);
       await endGrants(ctx, row._id, changed.writes);
+      await endAutomationTools(ctx, row._id, changed.writes);
     } else {
       ensure(args.operations === undefined).isTrue(errors.unsupported);
       ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
