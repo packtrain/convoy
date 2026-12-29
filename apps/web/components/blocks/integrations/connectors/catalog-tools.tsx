@@ -1,11 +1,12 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ToolInfo, ToolProblem } from "@/convex/integrations/lib/validators";
-import { Ban, ChevronRight, Eye, Layers } from "lucide-react";
+import { coversTool, type ToolPermission } from "@/convex/lib/contracts/integrations";
+import { Ban, ChevronRight, Eye, Layers, Zap } from "lucide-react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { AlwaysAllowDialog } from "./always-allow-dialog";
 import { card, Notice, SearchBox, signsIn, type Account } from "./presentation";
 
 type Listed = FunctionReturnType<typeof api.integrations.tools.list>;
@@ -23,7 +25,7 @@ type Changes = FunctionReturnType<typeof api.integrations.tools.update>;
 type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> };
 
 const problems: Record<ToolProblem, string> = {
-  unmarked: "Composio doesn’t mark this tool as read-only anymore, so it doesn’t run. Turn it off, then on again to let agents ask for it.",
+  unmarked: "Composio doesn’t mark this tool as read-only anymore, so it doesn’t run. Choose Ask first to let agents ask for it.",
   paid: "Composio charges for this tool now, so it doesn’t run.",
   gone: "The newest version of these tools doesn’t have this one, so it doesn’t run.",
   dropped: "Composio is retiring this tool, or it needs access that this sign-in doesn’t have.",
@@ -33,12 +35,18 @@ const asked = "Only reads now, but it still needs approval, because it was turne
 const presets = {
   none: { icon: Ban, name: "None", means: "Agents can’t use any tool." },
   readOnly: { icon: Eye, name: "Read-only", means: "Allow all read-only tools." },
-  all: { icon: Layers, name: "All tools", means: "Each change needs approval." },
+  ask: { icon: Layers, name: "All tools, ask first", means: "Each change needs approval." },
+  always: { icon: Zap, name: "All tools, always allow", means: "Changes run without approval. Tools that can delete ask first, unless you include them." },
 };
 /** Any other mix, so nobody can pick it. */
-const custom = { name: "Custom", means: "Your own mix, from the switches below." };
+const custom = { name: "Custom", means: "Your own mix, from the settings below." };
 const unknown = { name: "Unknown", means: "The list of tools isn’t there, so you can only turn all of them off." };
 type Preset = keyof typeof presets;
+const isAll = (preset: Preset | null): preset is ToolPermission => preset === "ask" || preset === "always";
+/** What a tool that changes data does when an agent calls it. */
+const settings = { off: "Off", ask: "Ask first", always: "Always allow" };
+type Setting = keyof typeof settings;
+const hidden = " This includes tools hidden by filters.";
 /** How many rows one page adds. */
 const page = 50;
 
@@ -81,7 +89,7 @@ export function CatalogTools({ projectId, account, widen }: { projectId: Id<"pro
   // Without the gateway, only the names of the tools that are on are known. They can still go off.
   const known: Tool[] =
     listed?.tools ??
-    account.operations.map((operation) => ({ operation, name: operation, description: "", effect: account.writes.includes(operation) ? "write" : "read", problem: null, offered: true }));
+    account.operations.map((operation) => ({ operation, name: operation, description: "", effect: account.writes.includes(operation) ? "write" : "read", problem: null, offered: true, always: false }));
   const tools = [...known].sort((a, b) => Number(first.includes(b.operation)) - Number(first.includes(a.operation)));
   return (
     <>
@@ -102,6 +110,9 @@ export function CatalogTools({ projectId, account, widen }: { projectId: Id<"pro
 
 type ListProps = { target: Target; account: Account; tools: Tool[]; listed: Listed | null; reload: () => void; widen?: () => void };
 
+/** The settings that a save leads to, as on the connection. */
+type Next = { on: string[]; writes: string[]; always: string[]; preset?: Preset };
+
 /** Without `listed` the tools can only go off. */
 function ToolList({ target, account, tools, listed, reload, widen }: ListProps) {
   const allow = useAction(api.integrations.tools.allow);
@@ -110,14 +121,22 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   const [query, search] = useState("");
   const [enabledOnly, setEnabledOnly] = useState(false);
   const [pending, setPending] = useState<Preset | null>(null);
+  /** The one tool that an admin wants to run without asking. */
+  const [allowing, setAllowing] = useState<Tool | null>(null);
+  if (allowing && !listed) setAllowing(null);
   // Without the list only None can be confirmed.
   if (pending && pending !== "none" && !listed) setPending(null);
+  // Once a list says that a tool can delete, only an admin who knew that allowed it.
+  const deletes = new Set(tools.filter((tool) => tool.effect === "destructive").map(({ operation }) => operation));
+  const allowed = account.always.filter((item) => !listed || coversTool(item, item.operation, deletes.has(item.operation))).map(({ operation }) => operation);
   /** What was on before a save, and what will be. */
-  const [saving, setSaving] = useState<{ from: string[]; on: string[]; preset?: Preset; done?: boolean } | null>(null);
+  const [saving, setSaving] = useState<(Next & { from: string[]; done?: boolean }) | null>(null);
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
   // An action answers before the page hears of its change, so what was on would show again in between.
-  if (saving?.done && (account.operations !== saving.from || (saving.on.length === saving.from.length && saving.on.every((id) => saving.from.includes(id))))) setSaving(null);
+  if (saving?.done && (account.operations !== saving.from || (same(saving.on, saving.from) && same(saving.always, allowed)))) setSaving(null);
   const on = new Set(saving?.on ?? account.operations);
   const isOn = (id: string) => on.has(id);
+  const always = new Set(saving?.always ?? allowed);
 
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (tool: Tool) => {
@@ -127,7 +146,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
     return words.every((word) => text.includes(word));
   };
   // A tool enabled as a change keeps its approval requirement even if it now only reads.
-  const writes = new Set(account.writes);
+  const writes = new Set(saving?.writes ?? account.writes);
   const isRead = (tool: ToolInfo) => tool.effect === "read" && !writes.has(tool.operation);
   const reads = tools.filter(isRead);
   const changes = tools.filter((tool) => !isRead(tool));
@@ -135,7 +154,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   const visibleReads = reads.filter(matches);
   const visibleChanges = changes.filter(matches);
 
-  async function save(next: { on: string[]; preset?: Preset }, run: () => Promise<unknown>) {
+  async function save(next: Next, run: () => Promise<unknown>) {
     const started = { ...next, from: account.operations };
     setSaving(started);
     try {
@@ -148,23 +167,43 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
       if (listed) reload();
     }
   }
-  const change = (tool: Tool, enabled: boolean) => {
-    const operations = [tool.operation];
-    return save({ on: enabled ? [...on, tool.operation] : [...on].filter((id) => id !== tool.operation) }, () =>
-      enabled
-        ? allow({ ...target, version: account.access!.version, changes: !isRead(tool), operations })
-        : access({ ...target, capability: "agent", operations, enabled })
-    );
+  /** `ask` and `always` are for a tool that changes data. A read is on or off. */
+  const change = (tool: Tool, setting: Setting | "on") => {
+    const { operation, effect } = tool;
+    const operations = [operation];
+    const without = (ids: Set<string>) => [...ids].filter((id) => id !== operation);
+    const changing = setting === "ask" || setting === "always";
+    const next = {
+      on: setting === "off" ? without(on) : [...without(on), operation],
+      writes: changing ? [...without(writes), operation] : without(writes),
+      always: setting === "always" ? [...always, operation] : without(always),
+    };
+    return save(next, () => {
+      if (setting === "off") return access({ ...target, capability: "agent", operations, enabled: false });
+      const enable = { ...target, version: account.access!.version, changes: !isRead(tool), operations };
+      if (setting === "on") return allow(enable);
+      return allow({ ...enable, permission: setting, ...(setting === "always" && effect === "destructive" && { destructive: true }) });
+    });
   };
+  const set = (tool: Tool, setting: Setting | "on") => (setting === "always" ? setAllowing(tool) : void change(tool, setting));
   const covered = pending && pending !== "none"
-    ? tools.filter((tool) => (tool.offered || isOn(tool.operation)) && (pending === "all" || tool.effect === "read"))
+    ? tools.filter((tool) => (tool.offered || isOn(tool.operation)) && (isAll(pending) || tool.effect === "read"))
     : [];
-  function confirm() {
+  const deleting = covered.filter((tool) => tool.effect === "destructive").length;
+  function confirm(destructive = false) {
     if (!pending) return;
     setPending(null);
-    void save({ on: covered.map((tool) => tool.operation), preset: pending }, () =>
-      pending === "none" ? access({ ...target, capability: "agent", enabled: false }) : choose({ ...target, preset: pending, review: listed!.review })
-    );
+    const next = {
+      on: covered.map((tool) => tool.operation),
+      writes: covered.filter((tool) => !isRead(tool)).map((tool) => tool.operation),
+      always: pending === "always" ? covered.filter((tool) => !isRead(tool) && (destructive || tool.effect !== "destructive")).map((tool) => tool.operation) : [],
+    };
+    void save({ ...next, preset: pending }, () => {
+      if (pending === "none") return access({ ...target, capability: "agent", enabled: false });
+      const chosen = { ...target, review: listed!.review };
+      if (pending === "readOnly") return choose({ ...chosen, preset: pending });
+      return choose({ ...chosen, preset: "all", permission: pending, ...(pending === "always" && { destructive }) });
+    });
   }
   const { limited, readOnly, scopes } = account.access!;
   const canWrite = !limited && (!readOnly || scopes.length === 0);
@@ -175,8 +214,8 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
 
   // One with a problem is on, but doesn't run.
   const stopped = tools.filter((tool) => isOn(tool.operation) && problemOf(tool));
-  const running = on.size - stopped.length;
-  const runningReads = enabledReads - stopped.filter(isRead).length;
+  const running = tools.filter((tool) => isOn(tool.operation) && !problemOf(tool));
+  const alone = running.filter((tool) => isRead(tool) || always.has(tool.operation)).length;
   const [readers, changers] = [tools.filter((tool) => tool.effect === "read"), tools.filter((tool) => tool.effect !== "read")];
   const complete = (own: Tool[]) => own.every((tool) => !tool.offered || (isOn(tool.operation) && !problemOf(tool)));
   function current(): Preset | "custom" | null {
@@ -184,11 +223,16 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
     if (on.size === 0) return "none";
     if (!listed) return null;
     if (complete(readers) && !changers.some((tool) => isOn(tool.operation))) return "readOnly";
-    return canWrite && complete(tools) ? "all" : "custom";
+    if (!canWrite || !complete(tools)) return "custom";
+    // Those that delete are the admin's own choice.
+    const mild = changes.filter((tool) => isOn(tool.operation) && tool.effect !== "destructive");
+    if (always.size === 0) return "ask";
+    return mild.every((tool) => always.has(tool.operation)) ? "always" : "custom";
   }
   const noChanges = !listed ? null : !canWrite ? "This sign-in can only read." : changers.length === 0 ? "No tool here changes data." : null;
+  const filtered = enabledOnly || !!words.length;
   const locked = (enabled: boolean) => saving !== null || (!listed && !enabled);
-  const shared = { isOn, problemOf, wasChange: (id: string) => writes.has(id), canWrite, locked, change: (tool: Tool, enabled: boolean) => void change(tool, enabled) };
+  const shared = { isOn, problemOf, wasChange: (id: string) => writes.has(id), isAlways: (id: string) => always.has(id), canWrite, locked, set };
   return (
     <section className="mt-5">
       {listed && listed.latest !== listed.version && <Update target={target} listed={listed} />}
@@ -199,21 +243,38 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
           </h2>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {on.size
-              ? `${runningReads} without approval · ${running - runningReads} requiring approval${stopped.length ? ` · ${stopped.length} can’t run` : ""}`
+              ? `${alone} without approval · ${running.length - alone} requiring approval${stopped.length ? ` · ${stopped.length} can’t run` : ""}`
               : "Agents can’t use this connection."}
           </p>
         </div>
         <Presets current={current()} noChanges={noChanges} locked={locked} pick={setPending} />
       </div>
-      {pending && (
+      {allowing && (
+        <AlwaysAllowDialog
+          connection={account.name}
+          tool={{ name: allowing.name, destructive: allowing.effect === "destructive" }}
+          confirm={() => void change(allowing, "always")}
+          cancel={() => setAllowing(null)}
+        />
+      )}
+      {pending === "always" && (
+        <AlwaysAllowDialog
+          connection={account.name}
+          deleting={deleting}
+          note={`Agents can also read all data available to ${account.name}.${filtered ? hidden : ""}`}
+          confirm={confirm}
+          cancel={() => setPending(null)}
+        />
+      )}
+      {pending && pending !== "always" && (
         <PresetConfirmation
           preset={pending}
           on={on}
           covered={covered}
           account={account.name}
           keepsApproval={covered.some((tool) => tool.effect === "read" && writes.has(tool.operation))}
-          filtered={enabledOnly || !!words.length}
-          confirm={confirm}
+          filtered={filtered}
+          confirm={() => confirm()}
           cancel={() => setPending(null)}
         />
       )}
@@ -279,7 +340,7 @@ function toolCount(n: number) {
 }
 
 type ConfirmationProps = {
-  preset: Preset;
+  preset: Exclude<Preset, "always">;
   on: Set<string>;
   covered: Tool[];
   account: string;
@@ -318,7 +379,7 @@ function PresetConfirmation({ preset, on, covered, account, keepsApproval, filte
       size="md"
       dialogContentClassName="[overflow-wrap:anywhere]"
       title={title}
-      description={filtered ? `${text} This includes tools hidden by filters.` : text}
+      description={filtered ? text + hidden : text}
       onClose={cancel}
       confirm={{ label: action, onClick: confirm }}
     />
@@ -384,7 +445,7 @@ function Presets({ current, noChanges, locked, pick }: PresetsProps) {
               <SelectItem
                 key={preset}
                 value={preset}
-                disabled={locked(preset === "none") || (preset === "all" && !!noChanges)}
+                disabled={locked(preset === "none") || (isAll(preset) && !!noChanges)}
                 className="rounded-lg py-1.5 pl-2 data-[disabled]:text-muted-foreground data-[disabled]:opacity-100"
               >
                 <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background text-violet-600 dark:text-violet-400">
@@ -392,7 +453,7 @@ function Presets({ current, noChanges, locked, pick }: PresetsProps) {
                 </span>
                 <span>
                   <span className="block font-medium">{name}</span>
-                  <span className="block text-xs text-muted-foreground">{(preset === "all" && noChanges) || means}</span>
+                  <span className="block text-xs text-muted-foreground">{(isAll(preset) && noChanges) || means}</span>
                 </span>
               </SelectItem>
             );
@@ -411,15 +472,17 @@ type GroupProps = {
   isOn: (id: string) => boolean;
   problemOf: (tool: Tool) => ToolProblem | null;
   wasChange: (id: string) => boolean;
+  isAlways: (id: string) => boolean;
   canWrite: boolean;
   locked: (enabled: boolean) => boolean;
-  change: (tool: Tool, enabled: boolean) => void;
+  set: (tool: Tool, setting: Setting | "on") => void;
 };
 
 const disclosure = "size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90";
 
-function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, canWrite, locked, change }: GroupProps) {
+function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, isAlways, canWrite, locked, set }: GroupProps) {
   const [shown, show] = useState(page);
+  const alone = tools.filter((tool) => isAlways(tool.operation)).length;
   const visible = tools.slice(0, shown);
   return (
     <Collapsible defaultOpen className="mb-4" role="group" aria-label={read ? "Tools that only read" : "Tools that change data"}>
@@ -427,7 +490,7 @@ function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, ca
         <ChevronRight className={disclosure} />
         <span className="flex flex-1 flex-wrap items-center gap-x-2">
           <span className="font-medium">{read ? "Read-only" : "Changes"}</span>
-          <span className="text-xs text-muted-foreground">{read ? "No approval needed" : "Each change needs approval"}</span>
+          <span className="text-xs text-muted-foreground">{read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval"}</span>
         </span>
         <span className="text-xs whitespace-nowrap text-muted-foreground">{enabled} of {total} on</span>
       </CollapsibleTrigger>
@@ -436,16 +499,31 @@ function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, ca
           {visible.map((tool) => {
             const checked = isOn(tool.operation);
             const problem = problemOf(tool);
+            const needsApproval = wasChange(tool.operation) && !isAlways(tool.operation);
+            const disabled = locked(checked) || (!!problem && !checked);
+            const { name, operation } = tool;
+            const offered = !locked(false) && canWrite && tool.offered && (!problem || problem === "unmarked");
             return (
               <ToolRow
                 key={tool.operation}
                 tool={tool}
-                checked={checked}
-                disabled={locked(checked) || (!!problem && !checked)}
                 warning={problem === "unmarked" && !canWrite ? readsOnly : problem && problems[problem]}
-                needsApproval={tool.effect === "read" && wasChange(tool.operation)}
-                change={(next) => change(tool, next)}
-              />
+                needsApproval={tool.effect === "read" && needsApproval}
+              >
+                {read ? (
+                  <Switch aria-label={name} checked={checked} disabled={disabled} onCheckedChange={(next) => set(tool, next ? "on" : "off")} />
+                ) : (
+                  <ChangeSetting
+                    name={name}
+                    // One that is on as a read, and changes data now, does neither.
+                    value={!checked ? "off" : !wasChange(operation) ? null : isAlways(operation) ? "always" : "ask"}
+                    disabled={disabled}
+                    always={offered}
+                    ask={offered || (!locked(false) && wasChange(operation))}
+                    set={(setting) => set(tool, setting)}
+                  />
+                )}
+              </ToolRow>
             );
           })}
         </ul>
@@ -461,14 +539,57 @@ function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, ca
 
 type ToolRowProps = {
   tool: Tool;
-  checked: boolean;
-  disabled: boolean;
   warning: string | null;
   needsApproval: boolean;
-  change: (next: boolean) => void;
+  /** The control at the end. */
+  children: ReactNode;
 };
 
-function ToolRow({ tool, checked, disabled, warning, needsApproval, change }: ToolRowProps) {
+type ChangeSettingProps = {
+  name: string;
+  /** Null for one that is on but neither asks nor runs. */
+  value: Setting | null;
+  disabled: boolean;
+  /** Whether it can go there. One that isn't on offer anymore can still go back to asking. */
+  ask: boolean;
+  always: boolean;
+  set: (setting: Setting) => void;
+};
+
+/** What a tool that changes data does: nothing, ask each time, or run. */
+function ChangeSetting({ name, value, disabled, set, ...can }: ChangeSettingProps) {
+  // Only after the select returned the focus, because Always allow opens a dialog.
+  const selection = useRef<Setting | null>(null);
+  return (
+    <Select
+      value={value ?? ""}
+      disabled={disabled}
+      onValueChange={(setting) => {
+        selection.current = setting as Setting;
+      }}
+    >
+      <SelectTrigger variant="badge" aria-label={name} className="shrink-0">
+        <SelectValue placeholder="On">{value ? settings[value] : "On"}</SelectValue>
+      </SelectTrigger>
+      <SelectContent
+        position="popper"
+        align="end"
+        onCloseAutoFocus={() => {
+          if (selection.current) set(selection.current);
+          selection.current = null;
+        }}
+      >
+        {(Object.keys(settings) as Setting[]).map((setting) => (
+          <SelectItem key={setting} value={setting} disabled={setting !== "off" && !can[setting]}>
+            {settings[setting]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+function ToolRow({ tool, warning, needsApproval, children }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
   const { name, operation, description, effect } = tool;
   const details = name !== operation || !!description;
@@ -488,7 +609,7 @@ function ToolRow({ tool, checked, disabled, warning, needsApproval, change }: To
             {effect === "destructive" && <Badge variant="destructive" className="whitespace-normal">Can delete or overwrite</Badge>}
           </span>
         </button>
-        <Switch aria-label={name} checked={checked} disabled={disabled} onCheckedChange={change} />
+        {children}
       </div>
       {(warning || needsApproval) && (
         <p className={cn("pb-3 pl-6 text-xs", warning ? "text-warning" : "text-muted-foreground")}>{warning ?? asked}</p>
@@ -548,6 +669,7 @@ function Update({ target, listed }: { target: Target; listed: Listed }) {
           <div className="max-h-[50dvh] space-y-4 overflow-y-auto pt-2 text-sm">
             <p className="text-muted-foreground">{`${changes.version} → ${changes.latest}`}</p>
             <ToolNames title="Turned off, because this version doesn’t offer them" tools={changes.removed} />
+            <ToolNames title="Back to Ask first, because they can delete or overwrite data now" tools={changes.changed.filter(({ operation }) => changes.asking.includes(operation))} />
             <ToolNames title="Still on, and works or is described differently" tools={changes.changed} />
             <p className="text-muted-foreground">
               {changes.removed.length + changes.changed.length === 0 && "The tools that are on work the same. "}

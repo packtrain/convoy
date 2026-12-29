@@ -102,13 +102,13 @@ via MCP. Returns `{ listId }`.
 Lists named connections, resource IDs and operations for `projectId` or
 the configured project. A connection to a whole account can have many tools. The
 list then has the first 20, and `operationCount` says how many are on. The operations in
-`writes` change data and need approval for each run.
+`writes` change data and need approval for each run, except the ones also in `always`.
 
 ### `search_connector_tools`
 
 Finds tools that are on for a connection to a whole account. Pass `connectionId` and
 `query`, and get up to 20 names with descriptions. Pass `operation` instead to
-get one tool's input as JSON Schema. Read it before the first `run_connector` call.
+get one tool's input as JSON Schema. `always` is true for a tool that changes data without asking. Read it before the first `run_connector` call.
 
 ### `run_connector`
 
@@ -118,10 +118,14 @@ as `{"issue": "ENG-123"}`. `usage` in `list_connectors` or the tool's input sche
 A `note` in the answer means that Convoy cut a long result. Ask which account to use if several match. Keep the
 same IDs on a scheduled run. Never send provider credentials.
 
-An operation that changes data doesn't run at once. The answer has an `approval` with an
+An operation that changes data runs at once only if a project admin always allows it, and it still asks in
+a thread that an automation started. Otherwise the answer has an `approval` with an
 `approvalId`, a `url` and `next`, which says what to do. The user approves the change in Convoy.
 No tool can. Then pass `approvalId`, with only `projectId` next to it, to run the change once
 with the approved input.
+
+If Convoy can't tell whether a change went through, the answer is an error that says so. Check in the
+service before you try again.
 
 ### `list_task_labels`
 

@@ -24,6 +24,15 @@ export const serviceAccess = v.object({
   /** Set when Convoy asked only for reading but the gateway added more, so the sign-in isn't for changing data. */
   limited: v.optional(v.literal(true)),
 });
+/** A changing tool that runs without asking. `destructive`: it was allowed knowing that it can delete or overwrite something. */
+export const alwaysAllowed = v.object({ operation: v.string(), destructive: v.boolean() });
+/** Whether that still covers the tool as it is marked now. One that became destructive since asks again. */
+export const coversTool = (allowed: Infer<typeof alwaysAllowed>, operation: string, destructive: boolean) =>
+  allowed.operation === operation && (allowed.destructive || !destructive);
+/** What a changing tool does when an agent calls it (docs/specs/connectors.md#ask-run-or-refuse). */
+export const toolPermission = v.union(v.literal("ask"), v.literal("always"));
+export type ToolPermission = Infer<typeof toolPermission>;
+
 /** What such a connection grants, in place of a team or a project. */
 export const wholeAccount = { id: "account", name: "Whole account" };
 

@@ -104,6 +104,8 @@ Notion's fixture has `NOTION_CREATE_PAGE`, which changes data.
 3. Before you approve, `convoy connectors run --project PROJECT --approval ID` must return
    the same request. After you approve, it must run once and then refuse.
 4. Ask for the same change again. The card must warn that it already ran. Decline it.
+5. Set the tool to **Always allow** in Agent tools and run it again. The result must come in the same call.
+   Set it back to **Ask first**, ask again, and the card must list that run.
 
 Typeform's fixture has a read-only sign-in. Its Tools tab must offer **Connect with write
 access**, and that sign-in must make a second connection.

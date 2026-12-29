@@ -416,7 +416,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `list_projects` | List accessible projects that are not archived | No |
 | `list_connectors` | List granted connections, resources and operations | Yes* |
 | `search_connector_tools` | Find [catalog tools](connectors.md#tools-from-the-catalog) that are on for one connection, or read one tool's input schema | Yes* |
-| `run_connector` | Run a [connector operation](connectors.md) by connectionId, resourceId and operation, with `input` when the operation needs it. One that changes data answers with an [approval request](connectors.md#approvals). `approvalId` alone runs it once after a person approved it in the app | Yes* |
+| `run_connector` | Run a [connector operation](connectors.md) by connectionId, resourceId and operation, with `input` when the operation needs it. One that changes data answers with an [approval request](connectors.md#approvals), or runs at once when a project admin [always allows it](connectors.md#ask-run-or-refuse). `approvalId` alone runs it once after a person approved it in the app | Yes* |
 | `list_task_types` | List built-in task types | No |
 | `list_task_lists` | List project Lists for discovery | Yes* |
 | `create_task_list` | Create a project List | Yes* |

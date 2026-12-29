@@ -324,7 +324,9 @@ convoy connectors access --project PROJECT --connection ID --capability agent --
 ```
 
 `effect` says what a tool does: `read`, `write` or `destructive`. One that changes data
-needs your approval for each run. `locked` counts the ones that this connection's
+needs your approval for each run, unless a project admin always allows it. `needsApproval` and `always` show
+which it is. Only the web app can change it: see
+[Let changes run without asking](/docs/using/connections#let-changes-run-without-asking). `locked` counts the ones that this connection's
 read-only sign-in can't use.
 
 To set all tools at once, use `--state read-only` for every tool that only reads, or
@@ -408,8 +410,8 @@ convoy connectors run --project PROJECT --connection ID --resource account --ope
 `--input` takes a JSON object. `usage` in the list or `convoy connectors tools` says what an
 operation needs. A long answer is cut at 60,000 characters, and `note` says so.
 
-An operation listed in `writes` changes data and doesn't run at once. The answer has an
-`approval` with an ID and a `url`. Check the change in Convoy and approve it there, on
+An operation listed in `writes` changes data. One that is also in `always` runs at once, except in a
+thread that an automation started. Any other asks first: the answer has an `approval` with an ID and a `url`. Check the change in Convoy and approve it there, on
 the card in the thread or at that URL. The CLI can't approve. Then run it:
 
 ```bash
@@ -417,7 +419,7 @@ convoy connectors run --project PROJECT --approval ID
 ```
 
 It runs once, with the input you approved, within an hour. Convoy never repeats it. If the
-service didn't confirm the change, the command says so. Check in the service before you ask again.
+service didn't confirm a change, the command says so. Check in the service before you try again.
 
 The reference connector runs only on configured development and test deployments.
 North returns a count of 12 and South returns 7. If several accounts match, ask

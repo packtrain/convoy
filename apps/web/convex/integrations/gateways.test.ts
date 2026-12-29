@@ -954,8 +954,9 @@ test("a preset turns on every tool it covers and the others off in one save, or 
     const row = await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId));
     return [row?.operations, row?.writes];
   };
-  const set = async (preset: "readOnly" | "all", review?: string) =>
-    asUser.action(tools.preset, { ...target, preset, review: review ?? (await asUser.action(tools.list, target)).review });
+  const set = async (preset: "readOnly" | "all", review?: string, choice: object = {}) =>
+    asUser.action(tools.preset, { ...target, preset, review: review ?? (await asUser.action(tools.list, target)).review, ...choice });
+  const always = async () => (await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId)))?.always?.map(({ operation, destructive }) => [operation, destructive]);
   const [reads, writes] = [["NOTION_SEARCH_PAGES", "NOTION_GET_PAGE"], ["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH"]];
   await set("readOnly");
   expect(await stored()).toEqual([reads, []]);
@@ -963,6 +964,23 @@ test("a preset turns on every tool it covers and the others off in one save, or 
   await set("all");
   expect(await stored()).toEqual([reads, writes]);
   const { review } = await asUser.action(tools.list, target);
+  // All of them can also run without asking. The ones that delete stay behind unless the admin includes them, and picking a preset again sets every tool.
+  for (const [choice, expected] of [
+    [{ permission: "always" }, [["NOTION_CREATE_PAGE", false]]],
+    [{ permission: "always", destructive: true }, [["NOTION_CREATE_PAGE", false], ["NOTION_EMPTY_TRASH", true]]],
+    // Without a choice, as the CLI sends it, each tool keeps its own.
+    [{}, [["NOTION_CREATE_PAGE", false], ["NOTION_EMPTY_TRASH", true]]],
+    [{ permission: "always" }, [["NOTION_CREATE_PAGE", false]]],
+    [{ permission: "ask" }, []],
+  ] as const) {
+    await set("all", review, choice);
+    expect([await stored(), await always()]).toEqual([[reads, writes], expected]);
+  }
+  await set("all", review, { permission: "always" });
+  await set("readOnly");
+  expect([await stored(), await always()]).toEqual([[reads, []], []]);
+  await set("all");
+  expect(await always()).toEqual([]);
 
   // The newest version says that a tool changes data now, so the admin saw it in the other group.
   const next = "20261220_00";
@@ -996,8 +1014,9 @@ test("a preset turns on every tool it covers and the others off in one save, or 
   // More tools than one call can name.
   const many = Array.from({ length: 1539 }, (_, index) => ({ ...row(`NOTION_T_${index}`, index % 2 ? "readOnlyHint" : "updateHint"), version }));
   altered((path) => path.startsWith("/tools?") && { items: many });
-  await set("all");
+  await set("all", undefined, { permission: "always" });
   expect((await stored()).map((ids) => ids!.length)).toEqual([769 + 1, 770 + 1]);
+  expect(await always()).toHaveLength(770);
   await set("readOnly");
   expect((await stored()).map((ids) => ids!.length)).toEqual([769 + 1, 1]);
 });
@@ -1032,7 +1051,7 @@ test("agents find and run only the tools an admin turned on by name", async () =
   const [listed] = (await context.mcpCall(key, "list_connectors", { projectId })) as Record<string, unknown>[];
   expect(listed).toMatchObject({ service: "Notion", operations: ["NOTION_SEARCH_PAGES"], writes: [], operationCount: 1, usage: expect.stringContaining("search_connector_tools") });
   expect(JSON.stringify(listed)).not.toMatch(/composio|Production|ca_acme|convoy:/i);
-  expect(await context.mcpCall(key, "search_connector_tools", { ...target, query: "page" })).toEqual({ total: 1, tools: [{ operation: "NOTION_SEARCH_PAGES", description: "Fixture tool NOTION_SEARCH_PAGES.", effect: "read" }], input: null });
+  expect(await context.mcpCall(key, "search_connector_tools", { ...target, query: "page" })).toEqual({ total: 1, tools: [{ operation: "NOTION_SEARCH_PAGES", description: "Fixture tool NOTION_SEARCH_PAGES.", effect: "read", always: false }], input: null });
   const described = (await context.mcpCall(key, "search_connector_tools", { ...target, operation: "NOTION_SEARCH_PAGES" })) as { input: string };
   expect(JSON.parse(described.input)).toMatchObject({ required: ["query"], properties: { limit: { type: "integer" } } });
   await expect(asMember.action(tools.find, { ...target, operation: "NOTION_GET_PAGE" })).rejects.toThrow(errors.toolOff);
@@ -1321,6 +1340,246 @@ test("a change waits for its person, then runs once with exactly what they saw",
   expect([await audited("request:NOTION_CREATE_PAGE"), await audited("approve:NOTION_CREATE_PAGE")]).toEqual([["success"], ["success"]]);
   expect(await audited("NOTION_CREATE_PAGE")).toEqual(expect.arrayContaining(["success", "denied", "denied"]));
   expect(JSON.stringify(await t.run((ctx) => ctx.db.query("connectorAudit").collect()))).not.toContain("Launch plan");
+});
+
+/** `changeFixture`, with what the tools tab does: an admin in the browser sets the page tool to Always allow. */
+async function alwaysFixture(on?: string[]) {
+  const base = await changeFixture(on);
+  const { asUser, projectId, notion, token, t } = base;
+  const target = { projectId, connectionId: notion.connectionId };
+  const permit = (permission: "ask" | "always", operation = page.operation, destructive = false) =>
+    asUser.action(tools.allow, { ...target, version, operations: [operation], changes: true, permission, destructive });
+  const call = (change: object = {}) => asUser.action(connectors.execute, { ...notion, ...page, attributionToken: token, ...change });
+  const always = async () => (await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId)))?.always?.map(({ operation }) => operation) ?? [];
+  const requests = () => t.run((ctx) => ctx.db.query("connectorApprovals").collect());
+  const log = async (operation = page.operation) => (await t.run((ctx) => ctx.db.query("connectorAudit").collect())).filter((row) => row.operation === operation);
+  const off = () => asUser.mutation(connectors.setAccess, { ...target, capability: "agent", operations: [page.operation], enabled: false });
+  await permit("always");
+  return { ...base, target, permit, call, always, requests, log, off };
+}
+
+// Closest: "a change waits for its person, then runs once", whose tool asks first. The rows below are the rule's, in its order (docs/specs/connectors.md#ask-run-or-refuse).
+test("a tool on Always allow runs at once, except when it's off or an automation's thread asks", async () => {
+  const { context, asUser, org, project, projectId, user, notion, token, threadId, target, permit, call, always, off, requests, log, sent, cards, stored, t } = await alwaysFixture();
+  const calls = sent();
+  const row = async () => (await requests()).at(-1)!;
+
+  // Off wins, and on again starts with Ask first.
+  await off();
+  expect(await call()).toEqual({ error: errors.toolOff });
+  await asUser.action(tools.allow, { ...target, version, operations: [page.operation] });
+  expect([await always(), await call()]).toMatchObject([[], { approval: { status: "pending" } }]);
+  expect(calls()).toEqual([]);
+  await permit("always");
+
+  // A thread that an automation started keeps asking. One that it starts is an ordinary thread.
+  const trigger = { kind: "task.created" as const, conditions: [] };
+  const automationId = await t.run((ctx) =>
+    ctx.db.insert("automations", { projectId, name: "Triage", paused: false, actingUserId: user._id, runAs: "member", trigger, actions: [] }));
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId }));
+  expect(await call({ input: JSON.stringify({ query: "automated" }) })).toHaveProperty("approval");
+  expect(calls()).toEqual([]);
+  const spawned = await context.threadContext(user._id, projectId);
+  await t.run((ctx) => ctx.db.patch("cliThreads", spawned.attribution.threadId, { spawnedByThreadId: threadId }));
+  expect(await call({ attributionToken: spawned.token })).toHaveProperty("result");
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId: undefined }));
+
+  // Any other caller, a member's agent and one outside a thread too. The answer comes in the same call, and the request that waited for the same change is gone.
+  const answer = await call();
+  expect(answer).toEqual({ connectionId: notion.connectionId, resourceId: "account", note: null, result: expect.stringContaining("Launch plan") });
+  expect((await cards()).map((card) => card.input)).toEqual([JSON.stringify({ query: "automated" })]);
+  expect(await row()).toMatchObject({ status: "used", outcome: "success", threadId, userId: user._id, input: page.input });
+  const member = await context.user();
+  await context.orgMember(org._id, member._id, "member");
+  await context.projectMember(project._id, member._id, "member");
+  const { key } = await context.asUser(member).mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 });
+  const request = { ...notion, operation: page.operation, input: { query: "From a terminal" } };
+  expect(await context.mcpCall(key, "run_connector", request)).toMatchObject({ result: { arguments: { query: "From a terminal" } } });
+  expect(await t.action(connectors.execute, { ...notion, ...page, input: JSON.stringify(request.input), apiKey: key })).toHaveProperty("result");
+  // The log keeps on whose permission each one ran, and never what was sent.
+  expect((await log()).filter((entry) => entry.permission)).toMatchObject([user, user, member, member].map(({ _id }) => ({ userId: _id, outcome: "success", permission: { kind: "always", by: user._id } })));
+  expect((await log(`always:${page.operation}`)).map((entry) => entry.userId)).toEqual([user._id, user._id]);
+
+  // Convoy can't tell who asks: with a context it can't check, or without its secret, so it could be an automation's thread.
+  const count = calls().length;
+  expect(await call({ attributionToken: `${token}x`, input: JSON.stringify({ query: "forged" }) })).toHaveProperty("approval");
+  vi.stubEnv("THREAD_CONTEXT_SECRET", "");
+  expect(await call({ attributionToken: undefined, input: JSON.stringify({ query: "unsigned" }) })).toHaveProperty("approval");
+  vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+  await expect(context.mcpCall(key, "run_connector", { ...request, input: { query: 5 } })).resolves.toContain("query");
+  expect(calls()).toHaveLength(count);
+
+  // An approval says so in the log too, and a later card knows of the runs that nobody approved.
+  await permit("ask");
+  const again = await call();
+  const { approvalId } = "approval" in again ? again.approval : (() => { throw new Error("It didn't ask"); })();
+  const card = (await cards()).find((item) => item.approvalId === approvalId)!;
+  expect(card.history.entries.map((entry) => entry.outcome)).toEqual(["success", "success"]);
+  await asUser.mutation(approvals.decide, { approvalId, approve: true, revision: card.history.revision });
+  expect(await asUser.action(approvals.run, { projectId, approvalId, attributionToken: token })).toHaveProperty("result");
+  expect((await log()).at(-1)).toMatchObject({ permission: { kind: "once", by: user._id } });
+  expect(await stored(approvalId)).toMatchObject({ status: "used" });
+});
+
+// Closest: the test above, whose admin sets it in the browser. Here everyone and everything else tries to.
+test("only a project admin in the browser changes whether a tool asks, and everyone else sees it", async () => {
+  const { context, asUser, org, project, projectId, target, permit, always, requests, sent, notion, t } = await alwaysFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
+  const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "Admin's agent", expiresAt: Date.now() + 86400000 });
+  const change = { ...target, version, operations: [page.operation], changes: true };
+  const { review } = await asUser.action(tools.list, target);
+  for (const permission of ["ask", "always"] as const) {
+    await expect(t.action(tools.allow, { ...change, permission, apiKey: key })).rejects.toThrow(errors.person);
+    await expect(t.action(tools.preset, { ...target, preset: "all", review, permission, apiKey: key })).rejects.toThrow(errors.person);
+  }
+  const member = await context.user();
+  await context.orgMember(org._id, member._id, "member");
+  await context.projectMember(project._id, member._id, "member");
+  await expect(context.asUser(member).action(tools.allow, { ...change, permission: "always" })).rejects.toThrow();
+  // The CLI can still turn every tool on. That keeps what each one is allowed.
+  await t.action(tools.preset, { ...target, preset: "all", review, apiKey: key });
+  await t.action(tools.allow, { ...change, apiKey: key });
+  expect(await always()).toEqual([page.operation]);
+  // It shows in every list that an agent or an admin's CLI reads.
+  expect(await context.mcpCall(key, "list_connectors", { projectId })).toMatchObject([{ writes: ["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH"], always: [page.operation] }]);
+  expect(await context.mcpCall(key, "search_connector_tools", { ...target, query: "page" })).toMatchObject({ tools: expect.arrayContaining([expect.objectContaining({ operation: page.operation, always: true }), expect.objectContaining({ operation: "NOTION_SEARCH_PAGES", always: false })]) });
+  expect((await t.action(tools.list, { ...target, apiKey: key })).tools.flatMap((tool) => (tool.always ? [tool.operation] : []))).toEqual([page.operation]);
+  expect((await t.query(connectors.settings, { projectId, apiKey: key })).accounts).toMatchObject([{ always: [{ operation: page.operation, destructive: false }] }]);
+
+  // A tool that can delete goes there only when the page said so. A read never asks, so it has no such setting.
+  await expect(permit("always", "NOTION_EMPTY_TRASH")).rejects.toThrow(errors.reviewAgain);
+  await permit("always", "NOTION_EMPTY_TRASH", true);
+  await expect(asUser.action(tools.allow, { ...target, version, operations: ["NOTION_SEARCH_PAGES"], permission: "always" })).rejects.toThrow(errors.reviewAgain);
+  const calls = sent();
+  expect(await asUser.action(connectors.execute, { ...notion, operation: "NOTION_EMPTY_TRASH", input: page.input })).toHaveProperty("result");
+  expect([calls().length, (await requests()).length]).toEqual([1, 1]);
+  await permit("ask", "NOTION_EMPTY_TRASH");
+  expect(await always()).toEqual([page.operation]);
+});
+
+// Closest: "an approval stops counting when anything behind it changes before the run". Nothing was approved here, so the setting itself has to hold.
+test("a setting that changes while a call is about to start wins, and two calls at once both count", async () => {
+  const { context, asUser, projectId, notion, disable, enable, permit, call, off, always, requests, log, sent, user, t } = await alwaysFixture();
+  const executed = () => vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes("/tools/execute/")).length;
+  /** Does `change` after the first check, while the gateway is asked about the tool. */
+  const meanwhile = (change: () => Promise<unknown>) => {
+    let done = false;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (!done) {
+        done = true;
+        await change();
+      }
+      return composioFixture(url, init);
+    }));
+  };
+  const { gatewayAccountId } = (await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId)))!.route!;
+  const rekey = () => t.run(async (ctx) => ctx.db.patch("gatewayAccounts", gatewayAccountId, { keyVersion: (await ctx.db.get("gatewayAccounts", gatewayAccountId))!.keyVersion + 1 }));
+  for (const [change, error] of [[off, errors.toolOff], [() => disable(projectId), errors.blocked], [rekey, errors.keyReplaced]] as const) {
+    meanwhile(change);
+    await expect(call()).rejects.toThrow(error);
+    expect(executed()).toBe(0);
+    await enable(projectId);
+    vi.stubGlobal("fetch", composioFixture);
+    await permit("always");
+  }
+  expect(await requests()).toEqual([]);
+  meanwhile(async () => {
+    vi.stubGlobal("fetch", composioFixture);
+    await permit("ask");
+    vi.stubGlobal("fetch", vi.fn(composioFixture));
+  });
+  expect(await call()).toHaveProperty("approval");
+  expect(executed()).toBe(0);
+  await permit("always");
+
+  // The same change twice at once: both ran, and each has its own entry.
+  const calls = sent();
+  const input = JSON.stringify({ query: "twice" });
+  expect(await Promise.all([call({ input }), call({ input })])).toMatchObject([{ note: null }, { note: null }]);
+  expect(calls()).toHaveLength(2);
+  expect((await requests()).filter((row) => row.input === input)).toMatchObject([{ status: "used", outcome: "success" }, { status: "used", outcome: "success" }]);
+  // Ten in a day is the most, also when the last two come at once.
+  for (let index = 0; index < 7; index++) await call({ input });
+  const last = await Promise.allSettled([call({ input }), call({ input })]);
+  expect(last.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
+  expect(String((last.find((item) => item.status === "rejected") as PromiseRejectedResult).reason)).toContain(errors.approvalRepeated);
+  expect(calls()).toHaveLength(10);
+  // Different ones have no limit, and nobody's screen fills up.
+  for (let index = 0; index < 25; index++) await call({ input: JSON.stringify({ query: `Page ${index}` }) });
+  expect(calls()).toHaveLength(35);
+
+  // Someone who may only look can't, whatever the project allows.
+  await t.run(async (ctx) => {
+    for (const row of await ctx.db.query("organizationMembers").collect()) if (row.userId === user._id) await ctx.db.patch("organizationMembers", row._id, { role: "member" });
+    for (const row of await ctx.db.query("projectMembers").collect()) if (row.userId === user._id) await ctx.db.delete("projectMembers", row._id);
+  });
+  await context.projectMember(projectId, user._id, "viewer");
+  await expect(call({ input: JSON.stringify({ query: "viewer" }) })).rejects.toThrow();
+  expect(calls()).toHaveLength(35);
+  expect([await always(), (await log()).length]).toEqual([[page.operation], 35]);
+  await expect(asUser.query(connectors.list, { projectId })).resolves.toHaveLength(1);
+});
+
+// Closest: "a change with an unknown result is never sent again", where a person approves each one and the next card warns.
+test("an unclear result of an allowed change is an error that says to check, and the retry runs without a card", async () => {
+  const { call, permit, cards, requests, sent } = await alwaysFixture();
+  for (const [answer, error, outcome] of [
+    [() => new Response("{}", { status: 503 }), errors.changeUncertain, "uncertain"],
+    [() => ({ successful: false, error: "Title is missing" }), `The service answered: Title is missing\n${errors.changePartly}`, "provider"],
+  ] as const) {
+    altered((path) => path.startsWith("/tools/execute/") && answer());
+    expect(await call()).toEqual({ error });
+    expect((await requests()).at(-1)).toMatchObject({ status: "used", outcome });
+  }
+  expect(errors.changeUncertain).toMatch(/may have gone through.*Check in the service before you try/);
+  const calls = sent();
+  expect(await call()).toHaveProperty("result");
+  expect(calls()).toHaveLength(1);
+  expect(await cards()).toEqual([]);
+  await permit("ask");
+  await call();
+  expect((await cards())[0].history.entries.map((entry) => entry.outcome).sort()).toEqual(["provider", "success", "uncertain"]);
+});
+
+// Closest: "a read that changes data now stays off until an admin turns it on again as a change". Here a change becomes a destructive one.
+test("a tool on Always allow that becomes destructive goes back to Ask first, at the next run or the next update", async () => {
+  const { asUser, notion, target, permit, call, always, log, cards } = await alwaysFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH"]);
+  await permit("always", "NOTION_EMPTY_TRASH", true);
+  const next = "20261220_00";
+  const row = (slug: string, tag = "destructiveHint") => ({ slug, version: next, tags: [tag], description: `Fixture tool ${slug}.`, input_parameters: { type: "object", properties: { query: {}, limit: {} } } });
+  const newer = () =>
+    altered((path, answer) => {
+      if (path === "/toolkits/notion") return { ...answer, meta: { version: next } };
+      if (path === "/tools/NOTION_CREATE_PAGE") return row("NOTION_CREATE_PAGE");
+      return path.startsWith("/tools?") && path.includes(next) && { items: [row("NOTION_CREATE_PAGE"), row("NOTION_EMPTY_TRASH")] };
+    });
+  const request = newer();
+  // The list says so before anything runs.
+  expect((await asUser.action(tools.list, target)).tools.map((tool) => [tool.operation, tool.always])).toEqual([["NOTION_CREATE_PAGE", false], ["NOTION_EMPTY_TRASH", true]]);
+  expect(await call()).toHaveProperty("approval");
+  expect((await cards())[0].tool.destructive).toBe(true);
+  expect(request.mock.calls.some(([url]) => String(url).includes("/tools/execute/"))).toBe(false);
+  expect([await always(), (await log("ask:NOTION_CREATE_PAGE")).length]).toEqual([["NOTION_EMPTY_TRASH"], 1]);
+  // It stays there when the mark goes away again: nobody chose it since.
+  vi.stubGlobal("fetch", composioFixture);
+  expect(await call({ input: JSON.stringify({ query: "later" }) })).toHaveProperty("approval");
+
+  // One that Composio stopped offering can't be allowed, but it can go back to asking.
+  await permit("always");
+  altered((path) => path.startsWith("/tools?") && { items: [] });
+  await expect(permit("always")).rejects.toThrow(errors.notOffered);
+  expect(await always()).toContain(page.operation);
+  await permit("ask");
+  expect(await always()).toEqual(["NOTION_EMPTY_TRASH"]);
+  vi.stubGlobal("fetch", composioFixture);
+
+  // An update notices it as well. One that an admin accepted as destructive keeps running.
+  await permit("always");
+  newer();
+  const shown = await asUser.action(tools.update, target);
+  expect(shown).toMatchObject({ asking: ["NOTION_CREATE_PAGE"], removed: [] });
+  await asUser.action(tools.update, { ...target, accept: shown.review });
+  expect(await always()).toEqual(["NOTION_EMPTY_TRASH"]);
+  expect(await asUser.query(connectors.list, { projectId: target.projectId })).toMatchObject([{ connectionId: notion.connectionId, always: ["NOTION_EMPTY_TRASH"] }]);
 });
 
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.

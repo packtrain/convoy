@@ -2,6 +2,10 @@ import { gatewayOperation, gatewayService } from "@convoy/integrations";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
+import { isThreadContextEnabled } from "../../lib/access/threadContext";
+import type { Attribution } from "../../lib/contracts/attribution";
+import { coversTool } from "../../lib/contracts/integrations";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { composioMode } from "./composio";
@@ -83,9 +87,30 @@ export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provid
   return row.access ? [...(row.operations ?? []), ...(row.writes ?? [])] : allowedReads(row).map(({ id }) => id);
 }
 
-/** Whether each run of the tool needs a person's approval. That follows from how an admin turned it on, never from its marks today. */
-export function needsApproval(row: Pick<Doc<"connectorConnections">, "writes">, operation: string) {
-  return (row.writes ?? []).includes(operation);
+/** How the tool is marked now, and whether the caller has to ask whatever the project allows. */
+type Calling = { destructive: boolean; asks: boolean };
+type Decision = { kind: "off" | "read" | "ask" } | { kind: "always"; by: Id<"users"> };
+
+/**
+ * Whether a call is refused, runs or asks: the only place that says so (docs/specs/connectors.md#ask-run-or-refuse).
+ * That a tool changes data follows from how an admin turned it on, never from its marks today. Without `from`, every change asks.
+ */
+export function decideCall(row: Doc<"connectorConnections">, operation: string, from?: Calling): Decision {
+  if (!allowedOperations(row).includes(operation)) return { kind: "off" };
+  if (!row.writes?.includes(operation)) return { kind: "read" };
+  const always = from && !from.asks ? row.always?.find((item) => coversTool(item, operation, from.destructive)) : undefined;
+  return always ? { kind: "always", by: always.by } : { kind: "ask" };
+}
+
+/**
+ * Whether a call has to ask whatever the project allows: it comes from a thread that an automation started, or Convoy can't tell.
+ * A call from outside a thread has no context, or its MCP client's own.
+ */
+export async function alwaysAsks(ctx: QueryCtx, token: string | undefined, attribution: Attribution | undefined) {
+  if (!isThreadContextEnabled() || (token && !attribution)) return true;
+  if (attribution?.kind !== "thread") return false;
+  const thread = await getThreadById(ctx, attribution.threadId);
+  return !thread || thread.automationId !== undefined;
 }
 
 /** False for a sign-in that asked only for reading. Its connection never gets a tool that changes data. */

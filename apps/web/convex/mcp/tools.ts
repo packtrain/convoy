@@ -555,7 +555,7 @@ export function getToolDefinitions(
     },
     {
       name: "list_connectors",
-      description: "List project connection IDs, permitted resource IDs and operations. The ones in writes change data and need a person's approval for each run. Ask which account to use when ambiguous.",
+      description: "List project connection IDs, permitted resource IDs and operations. The ones in writes change data and need a person's approval for each run, except those also in always. Ask which account to use when ambiguous.",
       inputSchema: { type: "object", properties: { projectId: projectIdProperty } },
     },
     {
@@ -573,7 +573,7 @@ export function getToolDefinitions(
     },
     {
       name: "run_connector",
-      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data doesn't run at once: the answer is an approval request, and its `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once.",
+      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data either runs at once, when a project admin always allows it, or answers with an approval request whose `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once. If the outcome of a change is unclear, check in the service before you try again.",
       inputSchema: {
         type: "object",
         properties: {

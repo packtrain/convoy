@@ -1,12 +1,12 @@
 ---
 title: Connections
-description: Connect a service such as Linear to a project, choose what agents may do there, and approve each change they ask for.
+description: Connect a service such as Linear to a project, choose what agents may do there, and decide which changes need your approval.
 ---
 
 A connection gives a project's agents access to an outside service. An agent can
 then read an issue in Linear while it works on your task, or ask to create one.
 You choose which tools it may use. Before it changes anything, a person has to
-approve.
+approve, unless you let that tool run without asking.
 
 ## Turn on the preview
 
@@ -26,7 +26,7 @@ Whoever runs it follows [Set up Connections](/docs/deployment/connections).
 | Step | Who |
 | --- | --- |
 | Add a Composio account and choose which projects use it | Organization owner or admin |
-| Connect a service and choose its tools | Project admin |
+| Connect a service, choose its tools, and let changes run without asking | Project admin |
 | Approve or decline a change | The person whose agent asked. Viewers can't ask for changes |
 
 Convoy reaches services through [Composio](https://composio.dev). It stores the
@@ -64,14 +64,40 @@ at the top sets all tools at once:
 | --- | --- |
 | **None** | Nothing |
 | **Read-only** | Use every tool that only reads, without asking |
-| **All tools** | Read without asking, and ask for changes. Each change needs approval |
+| **All tools, ask first** | Read without asking, and ask for changes. Each change needs approval |
+| **All tools, always allow** | Read and change without asking. Tools that can delete still ask, unless you include them |
 
-Or switch single tools on and off in the list. The menu then shows **Custom**. A
+Or set single tools in the list. A tool that only reads has a switch. One that
+changes data has **Off**, **Ask first** and **Always allow**. The menu then shows
+**Custom**. A
 tool that Composio adds later starts off. Tools that can delete or overwrite
 data have a red badge.
 
 A connection to one Linear team or Sentry project is simpler. It has a few
 reads, each with its own switch, and no tools that change data.
+
+## Let changes run without asking
+
+With **Always allow**, agents in this project make that change without anyone's
+approval. Use it for changes you would approve every time, such as adding a
+comment. Convoy asks you to confirm, because it covers every agent of everyone
+in the project who can use threads. Only a project admin can set it, and only in
+the browser. The CLI and MCP show the setting and can't change it.
+
+A few things still ask or stop:
+
+- A thread that an automation started asks for every change, because nobody may
+  be watching it.
+- If a new version of a tool can delete or overwrite data, it goes back to
+  **Ask first**.
+- The exact same change runs at most 10 times a day.
+
+If the service doesn't confirm a change, the agent gets an error that says the
+change may have gone through. It should check in the service before it tries
+again. That second try doesn't ask you either.
+
+To end it, set the tool to **Ask first** or **Off**. That counts from the next
+change on.
 
 ## Ask an agent to use it
 
@@ -110,8 +136,8 @@ Run such a tool with `--resource account`. An agent on MCP uses
 
 ## Approve a change
 
-When an agent wants to change something, nothing happens in the service yet. A
-card in the thread shows which connection it would use and everything it would
+When an agent wants to change something with a tool on **Ask first**, nothing
+happens in the service yet. A card in the thread shows which connection it would use and everything it would
 send. Read it, then choose:
 
 - **Approve once.** Convoy tells the agent, which runs the change with exactly
@@ -133,9 +159,10 @@ you ask for it once more.
 
 - Agents on a [team environment](/docs/cli/team-environments) can't use
   connections yet.
-- You can approve only in the browser. The CLI and MCP can't, because an agent
-  could then approve its own request.
-- Each change needs its own approval. You can't approve a tool for good.
+- You can approve and use **Always allow** only in the browser. The CLI and MCP
+  can't, because an agent could then approve its own request.
+- Convoy doesn't limit how many different changes an agent makes with a tool on
+  **Always allow**.
 - Convoy doesn't limit how many reads an agent makes. They count against your
   organization's Composio plan.
 - Services that need your own API key or OAuth app aren't in the list.
@@ -143,7 +170,7 @@ you ask for it once more.
 
 ## Stop access
 
-- **One tool:** turn it off under **Agent tools**.
+- **One tool:** set it to **Off** under **Agent tools**.
 - **One connection:** open its menu and choose **Disconnect**. Convoy asks
   Composio to revoke the sign-in. The service may keep the access until it
   expires, so remove it there too if it should end now.

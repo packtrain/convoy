@@ -67,11 +67,11 @@ const control = () => screen.getByRole("combobox", { name: "Tools agents can use
 function openPresets() {
   fireEvent.keyDown(control(), { key: "ArrowDown" });
   const options = screen.getAllByRole("option");
-  const names = options.map((item) => /^(None|Read-only|All tools)?/.exec(item.textContent!)![0]);
-  expect(names).toEqual(["None", "Read-only", "All tools"]);
+  const names = options.map((item) => /^(None|Read-only|All tools, ask first|All tools, always allow)?/.exec(item.textContent!)![0]);
+  expect(names).toEqual(["None", "Read-only", "All tools, ask first", "All tools, always allow"]);
   return new Map(names.map((name, index) => [name, options[index]!]));
 }
-/** What the control shows, the line that explains it, what can be picked, and what the All option says. */
+/** What the control shows, the line that explains it, what can be picked, and what the first All option says. */
 function presets() {
   const says = document.getElementById(control().getAttribute("aria-describedby")!)!.textContent;
   const shown = { shows: control().textContent, says };
@@ -82,7 +82,7 @@ function presets() {
   }
   const options = openPresets();
   const usable = [...options].filter(([, item]) => item.getAttribute("aria-disabled") !== "true").map(([name]) => name);
-  const all = options.get("All tools")!.textContent!.slice("All tools".length);
+  const all = options.get("All tools, ask first")!.textContent!.slice("All tools, ask first".length);
   fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
   return { ...shown, usable, all };
 }
@@ -95,11 +95,22 @@ async function pick(name: string) {
   const dialog = await choosePreset(name);
   await act(async () => fireEvent.click(dialog.getByRole("button", { name: /^(Enable|Disable|Use read-only)/ })));
 }
+/** Picks what a changing tool does, and gives the options that can be picked. */
+async function permit(name: string, option?: string) {
+  const select = screen.getByRole("combobox", { name });
+  fireEvent.keyDown(select, { key: "ArrowDown" });
+  const options = screen.getAllByRole("option");
+  const usable = options.filter((item) => item.getAttribute("aria-disabled") !== "true").map((item) => item.textContent);
+  if (option) await act(async () => fireEvent.keyDown(options.find((item) => item.textContent === option)!, { key: "Enter" }));
+  else fireEvent.keyDown(screen.getByRole("listbox"), { key: "Escape" });
+  return usable;
+}
 const means = {
   None: "Agents can’t use any tool.",
   "Read-only": "Allow all read-only tools.",
-  "All tools": "Each change needs approval.",
-  Custom: "Your own mix, from the switches below.",
+  "All tools, ask first": "Each change needs approval.",
+  "All tools, always allow": "Changes run without approval. Tools that can delete ask first, unless you include them.",
+  Custom: "Your own mix, from the settings below.",
   Unknown: "The list of tools isn’t there, so you can only turn all of them off.",
 };
 
@@ -115,6 +126,7 @@ const linearRow = (over = {}) => ({
   agent: true,
   operations: ["linear.get_issue"],
   writes: [],
+  always: [],
   identityId: "w_acme",
   health: "connected",
   options: [{ id: "team_eng", name: "Engineering" }],
@@ -758,7 +770,7 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getAllByRole<HTMLButtonElement>("switch").map((item) => [item.getAttribute("aria-label"), item.disabled])).toEqual([["NOTION_GET_PAGE", false], ["NOTION_OLD", false]]);
   // Nobody knows if these are all that read, so no preset is named.
-  expect(presets()).toEqual({ shows: "Unknown", says: means.Unknown, usable: ["None"], all: means["All tools"] });
+  expect(presets()).toEqual({ shows: "Unknown", says: means.Unknown, usable: ["None"], all: means["All tools, ask first"] });
   fireEvent.click(retry);
   await screen.findByRole("switch", { name: "list_0" });
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
@@ -823,7 +835,7 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   await act(async () => fireEvent.click(screen.getByRole("switch", { name: "old" })));
   expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", capability: "agent", operations: ["NOTION_OLD"], enabled: false });
 
-  remote.update.mockReset().mockResolvedValue({ review: "v2.abc", version: "v1", latest: "v3", changed: [tool("NOTION_GET_PAGE", { effect: "destructive" })], removed: [tool("NOTION_OLD", { problem: "gone" })], added: 3 });
+  remote.update.mockReset().mockResolvedValue({ review: "v2.abc", version: "v1", latest: "v3", changed: [tool("NOTION_GET_PAGE", { effect: "destructive" })], removed: [tool("NOTION_OLD", { problem: "gone" })], asking: ["NOTION_GET_PAGE"], added: 3 });
   // Another version came out while the page was open.
   const newer = { ...(await remote.update()), latest: "v3" };
   remote.update.mockReset().mockResolvedValue(newer);
@@ -832,6 +844,7 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   expect(dialog.getByText("v1 → v3")).toBeTruthy();
   expect(dialog.getByText(/Turned off/).nextSibling?.textContent).toMatch(/^old.*newest version/);
   expect(dialog.getByText(/3 new tools, off/)).toBeTruthy();
+  expect(dialog.getByText("Back to Ask first, because they can delete or overwrite data now").nextSibling?.textContent).toMatch(/^get_page/);
   expect(dialog.getByText(/^Still on/).nextSibling?.textContent).toBe("get_pageCan delete or overwriteNOTION_GET_PAGE");
   expect(screen.getByText(/^v1 → v3. Nothing changes/)).toBeTruthy();
   await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Cancel" })));
@@ -872,7 +885,7 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   blocked(1);
   page.rerender(section());
   expect(screen.queryByRole("searchbox")).toBeNull();
-  expect(presets()).toEqual({ shows: "Unknown", says: means.Unknown, usable: ["None"], all: means["All tools"] });
+  expect(presets()).toEqual({ shows: "Unknown", says: means.Unknown, usable: ["None"], all: means["All tools, ask first"] });
 });
 
 // Closest: the test above, whose tools only read. These can only be asked for, and need a sign-in that allows it.
@@ -892,40 +905,48 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   // LOST is on, but it runs neither way.
   expect(screen.getByText("3 of 6 tools enabled").nextSibling?.textContent).toBe("1 without approval · 1 requiring approval · 1 can’t run");
   fireEvent.click(screen.getByRole("button", { name: "Enabled only" }));
-  expect(screen.getAllByRole("switch").map((item) => item.getAttribute("aria-label"))).toEqual(["get", "lost", "search"]);
+  const rows = (inside: Pick<typeof screen, "queryAllByRole"> = screen) => [...inside.queryAllByRole("switch"), ...inside.queryAllByRole("combobox").filter((item) => item !== control())].map((item) => item.getAttribute("aria-label"));
+  const setting = (name: string) => screen.getByRole("combobox", { name }).textContent;
+  expect(rows()).toEqual(["get", "lost", "search"]);
   fireEvent.click(screen.getByRole("button", { name: "Enabled only" }));
   const reads = within(screen.getByRole("group", { name: "Tools that only read" }));
   const changes = within(screen.getByRole("group", { name: "Tools that change data" }));
-  expect(reads.getAllByRole("switch").map((item) => item.getAttribute("aria-label"))).toEqual(["get", "list"]);
-  expect(changes.getAllByRole("switch").map((item) => item.getAttribute("aria-label"))).toEqual(["lost", "search", "create", "trash"]);
+  // A read is on or off. What changes data also says if it asks.
+  expect(rows(reads)).toEqual(["get", "list"]);
+  expect(changes.queryByRole("switch")).toBeNull();
+  expect(rows(changes).map((name) => [name, setting(name!)])).toEqual([["lost", "On"], ["search", "Ask first"], ["create", "Off"], ["trash", "Off"]]);
   expect(changes.getByText("Can delete or overwrite").closest("li")?.textContent).toContain("trash");
-  expect(changes.getByText(/Turn it off, then on again/)).toBeTruthy();
-  // Off, then on again, as its row says.
+  expect(changes.getByText(/doesn’t run\. Choose Ask first/)).toBeTruthy();
+  // Off, or on again as its row says.
   show({ operations: ["GET", "SEARCH"], writes: ["SEARCH"] });
   rerender(section());
-  expect(changes.queryByText(/Turn it off, then on again/)).toBeNull();
-  expect(changes.getByRole<HTMLButtonElement>("switch", { name: "lost" }).disabled).toBe(false);
+  expect(changes.queryByText(/doesn’t run\. Choose Ask first/)).toBeNull();
+  expect(await permit("lost")).toEqual(["Off", "Ask first", "Always allow"]);
   show({ operations: ["GET", "SEARCH", "LOST"], writes: ["SEARCH", "LOST"] });
   rerender(section());
-  expect(changes.queryByText(/Turn it off, then on again/)).toBeNull();
+  expect(changes.queryByText(/doesn’t run\. Choose Ask first/)).toBeNull();
   show({ operations: ["GET", "SEARCH"], writes: ["SEARCH"] });
   rerender(section());
   expect(screen.getByText(/Each change needs approval/)).toBeTruthy();
 
   // Worked out from what is on. LOST was turned on as a read, so with All it still has to go on as a change.
   const all = ["GET", "LIST", "CREATE", "TRASH", "LOST", "SEARCH"];
-  for (const [operations, writes, shows] of [
+  for (const [operations, writes, shows, always] of [
     [[], [], "None"],
     [["GET", "LIST"], [], "Custom"],
     [["GET", "LIST", "SEARCH"], [], "Read-only"],
     [["GET", "LIST", "SEARCH"], ["SEARCH"], "Read-only"],
     [["GET", "LIST", "SEARCH", "TRASH"], ["TRASH"], "Custom"],
     [all, ["CREATE", "TRASH"], "Custom"],
-    [all, ["CREATE", "TRASH", "LOST"], "All tools"],
+    [all, ["CREATE", "TRASH", "LOST"], "All tools, ask first"],
+    [all, ["CREATE", "TRASH", "LOST"], "Custom", ["CREATE"]],
+    // The ones that delete are the admin's choice, so it is the same preset with and without them.
+    [all, ["CREATE", "TRASH", "LOST"], "All tools, always allow", ["CREATE", "LOST"]],
+    [all, ["CREATE", "TRASH", "LOST"], "All tools, always allow", ["CREATE", "LOST", "TRASH"]],
   ] as const) {
-    show({ operations, writes });
+    show({ operations, writes, always: always?.map((operation) => ({ operation, destructive: operation === "TRASH" })) ?? [] });
     rerender(section());
-    expect([operations, presets()]).toEqual([operations, { shows, says: means[shows], usable: ["None", "Read-only", "All tools"], all: means["All tools"] }]);
+    expect([operations, presets()]).toEqual([operations, { shows, says: means[shows], usable: ["None", "Read-only", "All tools, ask first", "All tools, always allow"], all: means["All tools, ask first"] }]);
   }
   // SEARCH only reads by now. Read-only keeps it on, with its approval, and its row says so.
   show({ operations: ["GET", "SEARCH", "TRASH"], writes: ["SEARCH", "TRASH"] });
@@ -936,7 +957,7 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   const changePreset = await choosePreset("Read-only");
   expect(changePreset.getByText(/Disable 1 tool and enable 1 tool.*without approval, except with tools that already need it/)).toBeTruthy();
   await act(async () => fireEvent.click(changePreset.getByRole("button", { name: "Use read-only access" })));
-  const on = () => screen.getAllByRole("switch", { checked: true }).map((item) => item.getAttribute("aria-label")).sort();
+  const on = () => rows().filter((name) => (screen.queryByRole("switch", { name: name! })?.getAttribute("aria-checked") ?? setting(name!)) !== (screen.queryByRole("switch", { name: name! }) ? "false" : "Off")).sort();
   expect(on()).toEqual(["get", "list", "search"]);
   // The list was old, so nothing was saved. It's read again, or the next try would fail too.
   remote.tools.mockClear();
@@ -946,15 +967,73 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   expect(remote.tools).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("status", { name: "Loading tools" })).toBeNull();
   remote.preset.mockReset().mockResolvedValue(null);
-  const allTools = await choosePreset("All tools");
+  const allTools = await choosePreset("All tools, ask first");
   expect(allTools.getByText(/without approval, except with tools that already need it\. Each change needs approval\..*delete or overwrite/)).toBeTruthy();
   await act(async () => fireEvent.click(allTools.getByRole("button", { name: "Enable 3 tools" })));
-  expect(remote.preset).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", preset: "all", review: "v1.seen" });
+  expect(remote.preset).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", preset: "all", review: "v1.seen", permission: "ask" });
   show({ operations: ["GET", "SEARCH"], writes: ["SEARCH"] });
   rerender(section());
   remote.allow.mockReset().mockResolvedValue(null);
-  await act(async () => fireEvent.click(changes.getByRole("switch", { name: "trash" })));
-  expect(remote.allow).toHaveBeenCalledExactlyOnceWith({ projectId: "project", connectionId: "notes", version: "v1", changes: true, operations: ["TRASH"] });
+  await permit("trash", "Ask first");
+  const target = { projectId: "project", connectionId: "notes" };
+  expect(remote.allow).toHaveBeenCalledExactlyOnceWith({ ...target, version: "v1", changes: true, operations: ["TRASH"], permission: "ask" });
+
+  // Always allow asks the admin first, and says so when the tool can delete.
+  show({ operations: ["GET", "SEARCH", "CREATE", "TRASH"], writes: ["SEARCH", "CREATE", "TRASH"] });
+  rerender(section());
+  remote.allow.mockClear();
+  await permit("create", "Always allow");
+  const one = within(await screen.findByRole("dialog", { name: "Always allow “create”?" }));
+  expect(one.getByText("Agents in this project will make these changes in Team wiki without asking anyone. In threads that an automation starts, they still ask.")).toBeTruthy();
+  fireEvent.click(one.getByRole("button", { name: "Cancel" }));
+  expect([remote.allow.mock.calls.length, setting("create")]).toEqual([0, "Ask first"]);
+  for (const [name, sent] of [["create", {}], ["trash", { destructive: true }]] as const) {
+    remote.allow.mockClear();
+    await permit(name, "Always allow");
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(!!dialog.queryByText(/can delete or overwrite data/)).toBe(name === "trash");
+    await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Always allow" })));
+    expect(remote.allow).toHaveBeenCalledExactlyOnceWith({ ...target, version: "v1", changes: true, operations: [name.toUpperCase()], permission: "always", ...sent });
+    // It shows where it's going, also when the answer comes before the page hears of it.
+    expect(setting(name)).toBe("Always allow");
+    show({ operations: ["GET", "SEARCH", "CREATE", "TRASH"], writes: ["SEARCH", "CREATE", "TRASH"], always: [{ operation: "CREATE", destructive: false }, { operation: "TRASH", destructive: name === "trash" }] });
+    rerender(section());
+  }
+  expect(screen.getByText("4 of 6 tools enabled").nextSibling?.textContent).toBe("3 without approval · 1 requiring approval");
+  expect(changes.getByRole("button", { name: /^Changes.*2 without approval/ })).toBeTruthy();
+  // A tool that became destructive since asks again, whatever is stored.
+  show({ operations: ["GET", "TRASH"], writes: ["TRASH"], always: [{ operation: "TRASH", destructive: false }] });
+  rerender(section());
+  expect(setting("trash")).toBe("Ask first");
+  // Back to asking, and off, take no question.
+  show({ operations: ["GET", "CREATE"], writes: ["CREATE"], always: [{ operation: "CREATE", destructive: false }] });
+  rerender(section());
+  remote.allow.mockClear();
+  save.mockReset().mockResolvedValue(null);
+  await permit("create", "Ask first");
+  expect(remote.allow).toHaveBeenCalledExactlyOnceWith({ ...target, version: "v1", changes: true, operations: ["CREATE"], permission: "ask" });
+  show({ operations: ["GET", "CREATE"], writes: ["CREATE"] });
+  rerender(section());
+  await permit("create", "Off");
+  expect(save).toHaveBeenCalledExactlyOnceWith({ ...target, capability: "agent", operations: ["CREATE"], enabled: false });
+
+  // All of them at once. The ones that delete stay behind unless the admin ticks them.
+  show({ operations: ["GET"], writes: [] });
+  rerender(section());
+  for (const include of [false, true]) {
+    remote.preset.mockReset().mockResolvedValue(null);
+    const every = await choosePreset("All tools, always allow");
+    expect(every.getByText(/will make changes in Team wiki without asking anyone.*automation/)).toBeTruthy();
+    const box = every.getByRole("checkbox", { name: "Include the tool that can delete or overwrite data. Otherwise it asks first." });
+    expect(box.getAttribute("aria-checked")).toBe("false");
+    if (include) fireEvent.click(box);
+    await act(async () => fireEvent.click(every.getByRole("button", { name: "Always allow" })));
+    expect(remote.preset).toHaveBeenCalledExactlyOnceWith({ ...target, preset: "all", review: "v1.seen", permission: "always", destructive: include });
+    expect(["create", "lost", "trash"].map(setting)).toEqual(["Always allow", "Always allow", include ? "Always allow" : "Ask first"]);
+    expect(presets().shows).toBe("All tools, always allow");
+    show({ operations: ["GET", include ? "LIST" : "GET"], writes: [] });
+    rerender(section());
+  }
   // Without the gateway nothing can go on, so a question about that goes away and doesn't come back.
   show({ operations: ["GET", "TRASH"], writes: ["TRASH"] });
   rerender(section());
@@ -964,6 +1043,11 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   show({ operations: ["GET"], health: "addedInTest" });
   rerender(section());
   expect(confirming()).toBe(false);
+  show({ operations: ["GET", "TRASH"], writes: ["TRASH"], always: [{ operation: "TRASH", destructive: true }], health: "addedInTest" });
+  rerender(section());
+  expect([setting("TRASH"), await permit("TRASH")]).toEqual(["Always allow", ["Off"]]);
+  show({ operations: ["GET"], health: "addedInTest" });
+  rerender(section());
   await choosePreset("None");
   rerender(section());
   expect(confirming()).toBe(true);
@@ -1005,7 +1089,7 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   const extra = within(await screen.findByRole("dialog", { name: "Connect Notion" }));
   expect(await extra.findByText("This sign-in can hold more than read access")).toBeTruthy();
   expect(extra.getByText(/This connection still only reads/)).toBeTruthy();
-  expect(extra.queryByText(/An agent can only ask for a change/)).toBeNull();
+  expect(extra.queryByText(/asks the person the agent works for/)).toBeNull();
   remote.describe.mockClear();
   await act(async () => fireEvent.click(extra.getByRole("button", { name: /Connect Notion/ })));
   expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "wider", gatewayAccountId: "prod", service: "notion", shown: { readOnly: false, scopes: ["read"] } });

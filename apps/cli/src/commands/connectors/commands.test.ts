@@ -111,6 +111,10 @@ it("connects a service, then finds, turns on and runs its tools", async () => {
     project();
     action.mockResolvedValueOnce({ total: 1, tools: [{ operation: "HN_USER", description: "" }], input: '{"type":"object"}' });
     expect(await run("tools", "--connection", connectionId, "--operation", "HN_USER")).toMatchObject({ total: 1, input: { type: "object" } });
+    // One that a project admin always allows, which only the web app can change, says that it doesn't ask.
+    settings(access);
+    action.mockResolvedValueOnce({ ...listed, tools: [{ operation: "HN_USER", effect: "destructive", always: true }, { operation: "HN_ITEM", effect: "write", always: false }] });
+    expect(await run("tools", "--connection", connectionId, "--all")).toMatchObject({ tools: [{ always: true, needsApproval: false }, { always: false, needsApproval: true }] });
     settings(access);
     const on = ["access", "--connection", connectionId, "--capability", "agent", "--operation", "HN_ITEM", "--state", "on"];
     await expect(run(...on)).rejects.toThrow("--tools-version");

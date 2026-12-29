@@ -80,7 +80,7 @@ function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false 
         ? `The sign-in asks ${name} for read access only.`
         : extra
           ? `Convoy asks for read access, and ${name} can add more to every sign-in. This connection still only reads.`
-          : `${chosen ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`} can also change data. An agent can only ask for a change, and each one runs after the person it works for approves it.`}
+          : `${chosen ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`} can also change data. Every tool starts off. One that changes data asks the person the agent works for each time, unless a project admin allows it for good.`}
     </>
   );
 }
@@ -89,7 +89,7 @@ function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false 
 function AccessChoice({ name, write, disabled, choose }: { name: string; write: boolean; disabled: boolean; choose: (write: boolean) => void }) {
   const options = [
     { value: false, label: "Read only", detail: `The sign-in asks ${name} for read access.` },
-    { value: true, label: "Read and change", detail: "Agents can also ask to change data. Each change needs an approval." },
+    { value: true, label: "Read and change", detail: "Agents can also change data. Each change needs an approval, unless a project admin allows it for good." },
   ];
   return (
     <div className={group} role="radiogroup" aria-label="Access">

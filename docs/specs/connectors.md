@@ -447,7 +447,8 @@ A connection to a whole account can use Composio's own tools for that service.
   marks. When the connection's version and the newest one disagree, the riskier answer
   counts.
 - **Two groups.** Tools that only read run on their own. Tools that change data
-  [need approval](#approvals) for each run, and destructive ones carry the badge "Can
+  [need approval](#approvals) for each run, unless a project admin
+  [always allows them](#ask-run-or-refuse). Destructive ones carry the badge "Can
   delete or overwrite". `connectorConnections.writes` holds the second group. A tool stays in
   it until an admin turns it off, so a change of its mark can't skip the approval.
 - **Turning on by name.** Every tool starts off. A project admin turns tools on by name, up to
@@ -459,8 +460,7 @@ A connection to a whole account can use Composio's own tools for that service.
 - **Running.** Before each run Convoy reads the tool twice, at the connection's version
   and in the newest one. If a tool that was turned on as a read isn't marked read-only in
   either, the tool now costs money, or the newest version doesn't have it, Convoy refuses
-  the call and says why. An admin can turn the first kind off and on again, and it then
-  needs approval. On a connection that only reads, that takes a new sign-in. The same goes
+  the call and says why. An admin can set the first kind to Ask first or Always allow, as a change. On a connection that only reads, that takes a new sign-in. The same goes
   for an answer about another tool or version. If Composio doesn't answer, nothing runs.
 - **Input.** Convoy checks the input against the tool's JSON Schema and refuses unknown
   top-level fields, before the call. 11 of 11,951 schemas can't be converted. For those only the
@@ -496,6 +496,49 @@ a tool in a version that the admin didn't see.
 
 The tool ID is Composio's own name for it. The audit records it, never the input.
 
+### Ask, run or refuse
+
+A tool that changes data is **Off**, **Ask first** or **Always allow** (OS-3399). One function,
+`decideCall` in `lib/resolution.ts`, says what a call does. The start of a call, the
+transaction that sends it and the approvals all use it. The first row that fits decides:
+
+| Call | What happens |
+|---|---|
+| The tool is off | Refused |
+| The thread was started by an automation, or Convoy can't tell | Asks |
+| The tool is on Always allow | Runs |
+| Anything else | Asks |
+
+A tool that only reads is off or runs, as before.
+
+- **Where it is stored.** `connectorConnections.always` holds the `writes` that run without asking, who
+  said so, and whether they knew that the tool can delete. A connection from before this field asks for everything.
+- **Who sets it.** A project admin, only in a browser session. `tools.allow` and `tools.preset` take a
+  `permission`, and with one they refuse an API key, through the check that keeps approving in the browser
+  (`requirePerson`). The CLI and MCP show the setting and have no command to change it, because an agent acts with
+  its user's access and could allow itself. They can still turn a tool on, which starts at Ask first, and turn one off.
+- **Turning a tool off ends it.** On again, it asks first.
+- **Which threads.** The signed thread context names the thread, and `cliThreads.automationId` says if an automation
+  started it. A thread that such a thread starts is an ordinary one. A call from outside a thread follows the
+  project's setting. Convoy asks when it can't tell: the server has no `THREAD_CONTEXT_SECRET`, the context doesn't
+  verify, or its thread is gone. An agent runtime that sends no context with its MCP calls looks like a call from outside.
+- **One call.** Convoy checks an allowed change like any other: the grant, the tool in both versions, the input's schema
+  and its length. Then one transaction decides again, stores the change in `connectorApprovals` as `used` and lets the call
+  run. So a tool that was turned off or set to Ask first in the meantime doesn't run, and neither does one whose gateway key was replaced.
+  The result comes in the same call, like a read's.
+- **What stays the same.** The stored change is part of [the history](#the-history-of-a-change), so a later card warns about it.
+  The limit of 10 identical changes a day counts it. It replaces an open request for the same change by the same person in the same thread.
+  There is no limit on different changes. That was the user's decision.
+- **An unclear result** is an error for the agent. It says that the change may have gone through and to check in the service
+  before trying again. The next try runs without a card, because the project allowed the tool. With Ask first, the next card has the warning.
+- **A tool that becomes destructive** goes back to Ask first, unless the admin allowed it knowing that it can delete. Convoy notices
+  this when a call reads the tool's marks and when an admin accepts a new version. **Review update** names those tools first.
+- **The audit.** `always:TOOL` and `ask:TOOL` record each change of the setting. The entry of each run has `permission`: `once` for an
+  approval or `always` for this setting, and who gave it. The audit isn't deleted with the requests.
+
+The confirmation says: "Agents in this project will make these changes in Acme without asking anyone." It adds that
+threads an automation starts still ask, and warns about a tool that can delete or overwrite data.
+
 ### Tool presets
 
 The compact catalog header shows the account name once, alongside the service and connection
@@ -507,9 +550,11 @@ Without the catalog, only the enabled count is known.
 Search and **Enabled only** filter the list together. Each group can collapse. Its counts
 cover the whole group, including tools outside the current page. Opening a tool shows its
 ID and full description. Both remain searchable. Warnings, destructive badges and approval
-exceptions stay visible on the closed row. A switch saves immediately.
+exceptions stay visible on the closed row. A tool that only reads has a switch. One that changes data has a dropdown with
+**Off**, **Ask first** and **Always allow**. Both save immediately, except that Always allow asks for
+[a confirmation](#ask-run-or-refuse) first.
 
-The preset dropdown lists **None**, **Read-only** and **All tools** with icons, descriptions
+The preset dropdown lists **None**, **Read-only**, **All tools, ask first** and **All tools, always allow** with icons, descriptions
 and a check beside the current preset. A custom mix has no matching option. Picking a new
 preset opens a confirmation dialog that explains the change for the entire connection,
 including tools hidden by filters and pagination. When it turns on reads, it says that agents
@@ -521,7 +566,8 @@ existing CLI operations. Filtering and confirmation are local to the web page.
 |---|---|---|
 | None | Turns every tool off, also one that can't run right now, because its mark could come back | No tool is on |
 | Read-only | Turns on every tool on offer that only reads, and turns off every tool that changes data | All of the first kind are on, and none of the second |
-| All | Turns on every tool on offer in both groups. Each change still needs its approval | All of them are on |
+| All tools, ask first | Turns on every tool on offer in both groups. Each change needs its approval | All of them are on, and none is on Always allow |
+| All tools, always allow | The same, and changes run without approval. Tools that can delete ask first, unless the admin ticks the checkbox in the confirmation | All of them are on, and every change that can't delete is on Always allow |
 | Custom | Not in the list, so nobody can pick it | Any other mix is on |
 
 - **Never stored.** The page works it out from the tools that are on. A tool that
@@ -532,12 +578,12 @@ existing CLI operations. Filtering and confirmation are local to the web page.
   the page reads the list again. No names are sent, so the limit of 1,000 doesn't apply. The
   largest service had 1,539 tools in December 2026.
 - **A tool that was turned on as a change and only reads by now.** Read-only leaves it on, and it
-  keeps needing approval, because nobody chose to let agents run it alone. It stays in the group of tools
+  keeps its setting: nobody chose to let agents run it as a read. It stays in the group of tools
   that change data, and its row says how to change that: turn it off, then on again. If its mark
   changes back, it still needs approval, and the control shows Custom.
 - **A tool that was turned on as a read and changes data now.** It doesn't run, so it doesn't count as
-  on for All. Picking All turns it on as a change, and Read-only turns it off.
-- **When All is disabled.** On a connection that can only read, and for a service without tools
+  on for the All presets. Picking one of them, or Ask first or Always allow in its row, turns it on as a change. Read-only turns it off.
+- **When the All presets are disabled.** On a connection that can only read, and for a service without tools
   that change data. It stays in the list, with that reason under it.
 - **Without the list** only None works. If tools are on, the dropdown shows "Unknown",
   because nobody knows if those are all that read. If the list goes away while the dialog asks
@@ -553,7 +599,7 @@ which leaves it out with `--query`, because it stands for the whole list. None i
     convoy connectors access --project PROJECT --connection ID --capability agent \
       --state read-only --review REVIEW
 
-`--state all` does the same with every tool. Agents use it only when the user asked for it.
+`--state all` does the same with every tool. It turns on the missing ones as Ask first and leaves the setting of the others as it is. Agents use it only when the user asked for it.
 
 ### Tool versions
 
@@ -576,9 +622,9 @@ Linear and Sentry's own reads don't use this. Their versions are pinned in code.
 
 ### Approvals
 
-An agent can only ask for a change. A person sees exactly what would be sent and
+For a tool on Ask first, an agent can only ask for a change. A person sees exactly what would be sent and
 approves it, and then it runs once (OS-3208). This covers every catalog tool that
-doesn't only read. Prices are not part of it, because Convoy runs free tools only. OS-3308
+doesn't only read and that no admin [always allows](#ask-run-or-refuse). Prices are not part of it, because Convoy runs free tools only. OS-3308
 adds the quoted cost.
 
 1. The agent calls the tool as it would call a read, with `convoy connectors run` or
@@ -594,7 +640,7 @@ adds the quoted cost.
 
 Only the person whose agent asked, and only in a browser session. The CLI and MCP act with the
 user's own access, so an approval they could give is one an agent could give itself.
-`approvals.decide` takes no API key, and there is no command or MCP tool for it. That
+`approvals.decide` takes no API key (`requirePerson`), and there is no command or MCP tool for it. That
 is the one part of this feature without a CLI command. The person needs the project permission
 to use threads, both when the agent asks and when they decide. Viewers have neither.
 
@@ -764,7 +810,7 @@ A native write, such as Slack in 3.4 of the epic, can use the table, the card, t
 - `route` and `version` are required in `connectorApprovals`. A native connection has neither.
 - `requireBound` compares them. A native write needs its own check of what it is bound to.
 - `open` returns a gateway key. A native write needs its own credential.
-- `askApproval` and `run` ask Composio about the tool and call it there.
+- `requestChange` and `run` ask Composio about the tool and call it there.
 
 ### Icons and headers
 

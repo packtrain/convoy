@@ -112,7 +112,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -169,8 +169,10 @@ export default defineSchema({
     route: v.optional(connectionRoute),
     // The reads an admin turned on for agents, instead of `agent`, on a gateway-backed connection.
     operations: v.optional(v.array(v.string())),
-    // The tools an admin turned on that can change data. Each run of one needs an approval.
+    // The tools an admin turned on that can change data. Each run of one needs an approval, unless it is in `always`.
     writes: v.optional(v.array(v.string())),
+    // The `writes` that run without asking, and who said so (docs/specs/connectors.md#ask-run-or-refuse).
+    always: v.optional(v.array(v.object({ ...alwaysAllowed.fields, by: v.id("users") }))),
     identity: v.optional(namedResource), options: v.optional(v.array(namedResource)),
     // Set when the grant is the whole account and its tools come from the gateway's catalog.
     access: v.optional(serviceAccess),
@@ -245,6 +247,8 @@ export default defineSchema({
     outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"), v.literal("uncertain"))),
     added: v.optional(v.array(v.string())), removed: v.optional(v.array(v.string())),
     attribution: v.optional(attributionValidator),
+    // What a change ran on: one approval, or the project's setting. `by` gave it.
+    permission: v.optional(v.object({ kind: v.union(v.literal("once"), v.literal("always")), by: v.id("users") })),
   }).index("by_project", ["projectId"]),
   // Users (synced from Clerk)
   users: defineTable({
