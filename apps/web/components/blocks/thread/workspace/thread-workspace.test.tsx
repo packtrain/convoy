@@ -2357,17 +2357,48 @@ describe("ThreadWorkspace", () => {
     expect(messageRow?.contains(question)).toBe(false);
   });
 
-  test("restores the remembered thread detail sidebar width from local storage", () => {
+  test("restores the remembered sidebar width and keeps it while switching threads", () => {
     window.localStorage.setItem("thread-detail-sidebar-width", "512");
-
-    renderWorkspace();
+    const view = renderWorkspace();
 
     fireEvent.click(screen.getByRole("button", { name: "Open thread sidebar" }));
-
-    expect(
+    const width = () =>
       screen.getByRole("separator", { name: "Resize thread detail sidebar" })
-        .getAttribute("aria-valuenow")
-    ).toBe("512");
+        .getAttribute("aria-valuenow");
+    expect(width()).toBe("512");
+
+    const loaded = useCliThreadMock();
+    useParamsMock.mockReturnValue({ ...useParamsMock(), threadId: "thread_2" });
+    useCliThreadMock.mockReturnValue({ isLoading: true, thread: null });
+    view.rerender(workspaceElement());
+    expect(screen.getByTestId("thread-detail-skeleton")).toBeDefined();
+    expect(screen.getByLabelText("Loading thread sidebar")).toBeDefined();
+    expect(width()).toBe("512");
+
+    useCliThreadMock.mockReturnValue({ ...loaded, thread: { ...loaded.thread, _id: "thread_2" } });
+    view.rerender(workspaceElement());
+    expect(screen.queryByTestId("thread-detail-skeleton")).toBeNull();
+    expect(width()).toBe("512");
+  });
+
+  // The width test starts with an open desktop pane. These layouts have no docked pane.
+  test.each(["closed", "full", "mobile"])("loads the thread without a docked sidebar in %s mode", (mode) => {
+    if (mode === "mobile") setMobileViewport();
+    if (mode === "full") window.localStorage.setItem("convoy.thread-layout-mode", "full");
+    useCliThreadMock.mockReturnValue({ isLoading: true, thread: null });
+    // Capture the first commit before useIsMobile's effect can correct it.
+    let initiallyDocked = false;
+    render(
+      <div ref={(node) => {
+        if (node) initiallyDocked = !!node.querySelector('[data-testid="thread-detail-sidebar"]');
+      }}>
+        <ThreadWorkspaceHarness handedOverPanel={mode === "closed" ? undefined : "tasks"} />
+      </div>
+    );
+
+    expect(initiallyDocked).toBe(false);
+    expect(screen.getByTestId("thread-detail-skeleton")).toBeDefined();
+    expect(screen.queryByTestId("thread-detail-sidebar")).toBeNull();
   });
 
   test("falls back to the default width when the stored sidebar width is invalid", () => {
@@ -2748,7 +2779,13 @@ describe("ThreadWorkspace", () => {
       useThreadWorkspaceTaskSidebarMock.mockReturnValue(
         createThreadWorkspaceState({ detailsTask: { ...SELECTED_TASK_FIXTURE, refId: "OS-7" }, setTask })
       );
-      renderWorkspace();
+      const loaded = useCliThreadMock();
+      useCliThreadMock.mockReturnValue({ isLoading: true, thread: null });
+      const view = renderWorkspace();
+      expect(screen.getByLabelText("Loading thread sidebar")).toBeDefined();
+
+      useCliThreadMock.mockReturnValue(loaded);
+      view.rerender(workspaceElement());
 
       expect(screen.getByTestId("thread-detail-sidebar")).toBeDefined();
       expect(setTask).not.toHaveBeenCalled();
@@ -2888,7 +2925,12 @@ describe("ThreadWorkspace", () => {
     });
 
     test("attaching the open pull request turns its tab into the attached one", () => {
+      useCliThreadMock.mockReturnValue({ isLoading: true, thread: null });
       const { rerender } = renderWithParam("acme/web#7");
+      expect(screen.getByLabelText("Loading thread sidebar")).toBeDefined();
+
+      useCliThreadMock.mockReturnValue({ isLoading: false, thread: baseThread });
+      rerender();
       expect(selected("acme/web#7")).toBe("true");
 
       attach(7);
@@ -2968,7 +3010,13 @@ describe("ThreadWorkspace", () => {
         createThreadWorkspaceState({ threadArtifactId: "artifact_1" })
       );
 
-      renderWorkspace();
+      const loaded = useCliThreadMock();
+      useCliThreadMock.mockReturnValue({ isLoading: true, thread: null });
+      const view = renderWorkspace();
+      expect(screen.getByLabelText("Loading thread sidebar")).toBeDefined();
+
+      useCliThreadMock.mockReturnValue(loaded);
+      view.rerender(workspaceElement());
 
       const sidebar = screen.getByTestId("thread-detail-sidebar");
       expect(
@@ -5950,7 +5998,8 @@ describe("ThreadWorkspace", () => {
   test("an Inline fork's own URL opens the thread it shows in (OS-3069)", () => {
     const base = useCliThreadMock();
     useCliThreadMock.mockReturnValue({ ...base, thread: { ...base.thread, inlineForkOf: "thread_parent" } });
-    renderWorkspace();
+    render(<ThreadWorkspaceHarness handedOverPanel="changes" />);
+    expect(screen.getByLabelText("Loading thread sidebar")).toBeDefined();
     expect(routerReplaceMock).toHaveBeenCalledWith(expect.stringContaining("/o/contoso/OS/threads/thread_parent"), expect.anything());
   });
 
@@ -5999,7 +6048,8 @@ describe("ThreadWorkspace", () => {
         { _id: "thread_2", title: "Second", lastActivityAt: 1 },
       ]);
 
-      renderWorkspace();
+      render(<ThreadWorkspaceHarness handedOverPanel="changes" />);
+      expect(screen.getByLabelText("Loading thread sidebar")).toBeDefined();
 
       expect(routerReplaceMock).toHaveBeenCalledWith(
         expect.stringContaining("/o/contoso/OS/threads/thread_2"),

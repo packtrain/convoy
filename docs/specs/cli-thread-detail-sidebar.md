@@ -30,6 +30,13 @@ This document defines the reusable task detail presentation infrastructure for t
   - conversation scroll region
   - composer
 - The sidebar spans the full available height of the thread detail workspace.
+- In desktop split view, the first thread skeleton reserves the sidebar's
+  saved width under the same limits as the loaded pane. It shows placeholders
+  for the tabs, toolbar and content when the sidebar is already open or a
+  `task`, `threadArtifact` or valid `threadPr` link will open it. Keep that split through group
+  and inline fork redirects so the transcript stays in place.
+- A closed sidebar, full view and mobile drawers take no space beside the
+  loading thread. This loading behavior adds no CLI action.
 - On mobile, the same sidebar content renders inside a full-width, full-height right drawer.
 - The task detail content component remains shared between desktop and mobile.
 
