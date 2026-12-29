@@ -18,6 +18,8 @@ interface ThreadNavigationState {
    * `docs/specs/cli-thread-detail-sidebar.md`.
    */
   threadArtifactId: string | null;
+  /** `owner/name#number` of the PR open in its own closable sidebar tab, a host tab like `threadArtifactId`. */
+  threadPullRequest: string | null;
   archiveFilter: ArchiveFilter;
   taskTarget: (taskRefId: string | null, archiveFilter?: ArchiveFilter) => RouteTarget;
   taskArtifactTarget: (
@@ -48,6 +50,7 @@ interface ThreadNavigationState {
     options?: ThreadNavigationOptions
   ) => void;
   closeThreadArtifact: (options?: ThreadNavigationOptions) => void;
+  setThreadPullRequest: (pullRequest: string | null, options?: ThreadNavigationOptions) => void;
   closeTaskSidebar: (options?: ThreadNavigationOptions) => void;
   setAttachedTask: (
     taskRefId: string | null,
@@ -157,6 +160,7 @@ export function useThreadNavigationState(): ThreadNavigationState {
   const attachedTaskRefId = currentParams.get("attachedTask");
   const artifactId = currentParams.get("artifact");
   const threadArtifactId = currentParams.get("threadArtifact");
+  const threadPullRequest = currentParams.get("threadPr");
   const archiveFilter = readArchiveFilter(currentParams);
 
   const taskTarget = useCallback(
@@ -264,6 +268,15 @@ export function useThreadNavigationState(): ThreadNavigationState {
     [navigate]
   );
 
+  const setThreadPullRequest = useCallback(
+    (nextPullRequest: string | null, options?: ThreadNavigationOptions) =>
+      navigate(
+        buildFromCurrentSearch(liveLocation(), (params) => applyNullableParam(params, "threadPr", nextPullRequest)),
+        options
+      ),
+    [navigate]
+  );
+
   const closeTaskSidebar = useCallback(
     (options?: ThreadNavigationOptions) => navigate(buildTaskTarget(liveLocation(), null), options),
     [navigate]
@@ -282,6 +295,7 @@ export function useThreadNavigationState(): ThreadNavigationState {
       attachedTaskRefId,
       artifactId,
       threadArtifactId,
+      threadPullRequest,
       archiveFilter,
       taskTarget,
       taskArtifactTarget,
@@ -293,6 +307,7 @@ export function useThreadNavigationState(): ThreadNavigationState {
       selectArtifact,
       selectThreadArtifact,
       closeThreadArtifact,
+      setThreadPullRequest,
       closeTaskSidebar,
       setAttachedTask,
     }),
@@ -309,12 +324,14 @@ export function useThreadNavigationState(): ThreadNavigationState {
       selectTaskArtifact,
       selectThreadArtifact,
       setAttachedTask,
+      setThreadPullRequest,
       taskArtifactTarget,
       taskHref,
       taskRefId,
       taskTarget,
       threadArtifactId,
       threadArtifactTarget,
+      threadPullRequest,
     ]
   );
 }

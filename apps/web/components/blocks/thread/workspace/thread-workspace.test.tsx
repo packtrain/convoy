@@ -24,6 +24,8 @@ import { DetailThreadComposerMock } from "@/test-utils/mocks/thread-composer";
 import { createThreadWorkspaceState } from "@/test-utils/mocks/thread-workspace";
 import { DEFAULT_THREAD_TASKS_PANEL_FILTERS } from "@/components/blocks/thread/thread-tasks-panel";
 import type { ThreadWorkspaceTab } from "@/components/blocks/thread/thread-sidebar-tabs";
+import { CurrentOrgProjectProvider } from "@/lib/routing/current-org-project-context";
+import { openPullRequestFromRow } from "@/components/blocks/thread/thread-pr-badge";
 import { ThreadTaskPane } from "./thread-task-pane";
 import { ThreadWorkspace } from "./thread-workspace";
 import { useThreadShellState } from "./use-thread-shell-state";
@@ -192,6 +194,11 @@ vi.mock("sonner", () => ({
   toast: {
     error: (...args: unknown[]) => toastErrorMock(...args),
   },
+}));
+
+vi.mock("@/lib/auth/hooks", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAppConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
 }));
 
 const pullRequestReaderMounts = vi.fn();
@@ -2748,45 +2755,204 @@ describe("ThreadWorkspace", () => {
     });
   });
 
-  describe("artifact tab (OS-1569)", () => {
-    /** One rendered assistant message, so the transcript exposes its props. */
-    function withOneAssistantMessage() {
-      useCliMessagesMock.mockReturnValue(
-        buildCliMessagesResult({
-          messages: [
+  /** One rendered assistant message, so the transcript exposes its props. */
+  function withOneAssistantMessage() {
+    useCliMessagesMock.mockReturnValue(
+      buildCliMessagesResult({
+        messages: [
+          {
+            _id: "message_assistant_1" as Id<"cliMessages">,
+            role: "assistant",
+            status: "completed",
+            cliType: "codex",
+            createdAt: Date.now(),
+            content: [],
+            attachments: [],
+          },
+        ],
+        isLoading: false,
+        isLoadingOlderChunks: false,
+        loadOlderChunks: loadOlderChunksMock,
+        sendMessage: sendMessageMock,
+        retryMessage: retryMessageMock,
+        cancelProcessing: cancelProcessingMock,
+        assistantRenderById: new Map([
+          [
+            "message_assistant_1",
             {
-              _id: "message_assistant_1" as Id<"cliMessages">,
-              role: "assistant",
-              status: "completed",
-              cliType: "codex",
-              createdAt: Date.now(),
-              content: [],
-              attachments: [],
+              parts: [{ type: "text", text: "Wrote the plan" }],
+              metadata: {},
+              normalizedEvents: [],
+              warnings: [],
             },
           ],
-          isLoading: false,
-          isLoadingOlderChunks: false,
-          loadOlderChunks: loadOlderChunksMock,
-          sendMessage: sendMessageMock,
-          retryMessage: retryMessageMock,
-          cancelProcessing: cancelProcessingMock,
-          assistantRenderById: new Map([
-            [
-              "message_assistant_1",
-              {
-                parts: [{ type: "text", text: "Wrote the plan" }],
-                metadata: {},
-                normalizedEvents: [],
-                warnings: [],
-              },
-            ],
-          ]),
-          latestContextWindow: null,
-          latestUsageLimits: [],
-        })
+        ]),
+        latestContextWindow: null,
+        latestUsageLimits: [],
+      })
+    );
+  }
+
+  describe("opened pull request tab (OS-3398)", () => {
+    type OpenPullRequest = (repo: string, number: number) => boolean;
+    const openFromTranscript = (): OpenPullRequest => assistantCliMessageRenderMock.mock.calls.at(-1)?.[0].onOpenPullRequest;
+    const openFromComposer = (): OpenPullRequest => detailThreadComposerRenderMock.mock.calls.at(-1)?.[0].onOpenPullRequest;
+    const selected = (name: string) => screen.getByRole("tab", { name }).getAttribute("aria-selected");
+
+    /** The URL param as the navigation layer keeps it: setting it re-renders with the new value. */
+    function renderWithParam(threadPullRequest: string | null = null, overrides: Record<string, unknown> = {}, handedOverPanel?: ThreadWorkspaceTab) {
+      const setThreadPullRequest = vi.fn((next: string | null) => {
+        useThreadWorkspaceTaskSidebarMock.mockReturnValue(
+          createThreadWorkspaceState({ ...overrides, threadPullRequest: next, setThreadPullRequest })
+        );
+      });
+      useThreadWorkspaceTaskSidebarMock.mockReturnValue(
+        createThreadWorkspaceState({ ...overrides, threadPullRequest, setThreadPullRequest })
       );
+      const element = () => (
+        <CurrentOrgProjectProvider organizationId={"org_1" as Id<"organizations">} organizationSlug="contoso" projectAlias="OS">
+          <ThreadWorkspaceHarness handedOverPanel={handedOverPanel} />
+        </CurrentOrgProjectProvider>
+      );
+      const view = render(element());
+      return { setThreadPullRequest, rerender: () => view.rerender(element()) };
     }
 
+    let baseThread: Record<string, unknown>;
+    function attach(number: number) {
+      useCliThreadMock.mockReturnValue({
+        isLoading: false,
+        thread: { ...baseThread, attachedPullRequest: { owner: "acme", name: "web", number, ref: `acme/web#${number}` } },
+      });
+    }
+
+    beforeEach(() => {
+      baseThread = useCliThreadMock().thread;
+      withOneAssistantMessage();
+      const priorQueryImpl = useQueryMock.getMockImplementation()!;
+      useQueryMock.mockImplementation((query: Parameters<typeof getFunctionName>[0], args: unknown) =>
+        args !== "skip" && getFunctionName(query) === "integrations/github/core:listLinkTargets"
+          ? [
+              { projectAlias: "OS", repositoryId: "repo_web", owner: "acme", name: "web" },
+              { projectAlias: "OTHER", repositoryId: "repo_api", owner: "acme", name: "api" },
+            ]
+          : priorQueryImpl(query, args)
+      );
+    });
+
+    test.each([
+      ["a link in the agent's output", openFromTranscript],
+      ["the badge above the composer", openFromComposer],
+    ])("%s opens a closable tab, and closing it returns to the previous panel", (_name, opener) => {
+      const { setThreadPullRequest, rerender } = renderWithParam();
+      expect(screen.queryByTestId("thread-detail-sidebar")).toBeNull();
+
+      act(() => expect(opener()("Acme/Web", 8)).toBe(true));
+      rerender();
+      expect(setThreadPullRequest).toHaveBeenLastCalledWith("Acme/Web#8");
+      expect(selected("Acme/Web#8")).toBe("true");
+      expect(pullRequestReaderProps).toHaveBeenLastCalledWith(
+        expect.objectContaining({ canWatch: false, pullRequest: expect.objectContaining({ ref: "acme/web#8" }) })
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Close #8 tab" }));
+      rerender();
+      expect(setThreadPullRequest).toHaveBeenLastCalledWith(null);
+      expect(screen.queryByRole("tab", { name: "Acme/Web#8" })).toBeNull();
+      expect(selected("Changes")).toBe("true");
+      expect(screen.queryByText("Pull request reader")).toBeNull();
+    });
+
+    test("another pull request replaces the open one, and re-opening it brings its tab forward", () => {
+      const { rerender } = renderWithParam("acme/web#8");
+      // A link copied from the address bar names the repository by ID.
+      act(() => expect(openFromTranscript()("repo_web", 9)).toBe(true));
+      rerender();
+      expect(screen.queryByRole("tab", { name: "acme/web#8" })).toBeNull();
+      expect(selected("acme/web#9")).toBe("true");
+
+      fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
+      expect(selected("acme/web#9")).toBe("false");
+      act(() => void openFromTranscript()("acme/web", 9));
+      expect(selected("acme/web#9")).toBe("true");
+    });
+
+    test("a link to the attached pull request selects its own tab, which has no close button", () => {
+      attach(7);
+      const { setThreadPullRequest } = renderWithParam();
+
+      act(() => expect(openFromTranscript()("ACME/web", 7)).toBe(true));
+      expect(setThreadPullRequest).not.toHaveBeenCalled();
+      expect(selected("#7")).toBe("true");
+      expect(screen.queryByRole("button", { name: "Close #7 tab" })).toBeNull();
+    });
+
+    test("attaching the open pull request turns its tab into the attached one", () => {
+      const { rerender } = renderWithParam("acme/web#7");
+      expect(selected("acme/web#7")).toBe("true");
+
+      attach(7);
+      rerender();
+      expect(screen.queryByRole("tab", { name: "acme/web#7" })).toBeNull();
+      expect(selected("#7")).toBe("true");
+    });
+
+    test("attaching it while another tab shows leaves that tab in front", () => {
+      const { setThreadPullRequest, rerender } = renderWithParam("acme/web#7");
+      fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
+
+      attach(7);
+      rerender();
+      expect(selected("Changes")).toBe("true");
+      expect(setThreadPullRequest).toHaveBeenLastCalledWith(null, { history: "replace" });
+    });
+
+    test("arriving from a thread row on the attached pull request selects its tab, not the attached task's", () => {
+      baseThread = {
+        ...baseThread,
+        attachedPullRequest: { owner: "acme", name: "web", number: 7, ref: "acme/web#7" },
+        associatedTask: { _id: "task_1", refId: "OS-1", name: "Selected task", taskType: SELECTED_TASK_FIXTURE.taskType, isArchived: false },
+      };
+      useCliThreadMock.mockReturnValue({ isLoading: false, thread: baseThread });
+      const setTask = vi.fn();
+      const { setThreadPullRequest, rerender } = renderWithParam("acme/web#7", { setTask }, "tasks");
+
+      expect(selected("#7")).toBe("true");
+      // Out of the URL, so the same row click works again.
+      expect(setThreadPullRequest).toHaveBeenCalledExactlyOnceWith(null, { history: "replace" });
+      rerender();
+      expect(selected("#7")).toBe("true");
+      expect(setTask).not.toHaveBeenCalled();
+    });
+
+    test("a click on the open thread's own row brings an already open pull request forward", () => {
+      renderWithParam("acme/web#8");
+      fireEvent.click(screen.getByRole("tab", { name: "Changes" }));
+      expect(selected("acme/web#8")).toBe("false");
+
+      act(() => expect(openPullRequestFromRow("acme/web", 8)).toBe(true));
+      expect(selected("acme/web#8")).toBe("true");
+      expect(openPullRequestFromRow("stranger/repo", 1)).toBe(false);
+    });
+
+    test("leaves a repository this project hasn't connected to the link", () => {
+      const { setThreadPullRequest } = renderWithParam();
+      expect(openFromTranscript()("acme/api", 1)).toBe(false);
+      expect(openFromTranscript()("stranger/repo", 1)).toBe(false);
+      expect(openFromTranscript()("repo_unknown", 1)).toBe(false);
+      expect(setThreadPullRequest).not.toHaveBeenCalled();
+    });
+
+    test("closing it falls back to a still-open task tab, like the artifact tab", () => {
+      const { rerender } = renderWithParam("acme/web#8", { detailsTask: SELECTED_TASK_FIXTURE });
+      expect(selected("acme/web#8")).toBe("true");
+      fireEvent.click(screen.getByRole("button", { name: "Close #8 tab" }));
+      rerender();
+      expect(selected("OS-1")).toBe("true");
+    });
+  });
+
+  describe("artifact tab (OS-1569)", () => {
     function getOpenArtifactHandler() {
       const props = assistantCliMessageRenderMock.mock.calls.at(-1)?.[0] as
         | { onOpenArtifact?: (artifactId: string) => void }

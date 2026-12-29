@@ -12,6 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { useMutation, useQuery } from "convex/react";
+import type { OpenPullRequest } from "@/components/blocks/integrations";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -102,6 +103,8 @@ export interface ThreadViewProps {
   onOpenArtifact?: (artifactId: string) => void;
   /** Opens a task ref from a task tool part in the host's sidebar (OS-1686). */
   onOpenTaskRef?: (refId: string) => void;
+  /** Opens a PR from a reply link or the composer's badge in the host's sidebar (OS-3398). */
+  onOpenPullRequest?: OpenPullRequest;
   initialAttachedTask?: ThreadComposerAttachedTask | null;
   /** The task open in the host's sidebar, offered as "Attach opened task". */
   openedTask?: ThreadComposerAttachedTask | null;
@@ -160,6 +163,7 @@ export function ThreadView({
   onOpenTask,
   onOpenArtifact,
   onOpenTaskRef,
+  onOpenPullRequest,
   initialAttachedTask,
   openedTask = null,
   onAttachedTaskChange,
@@ -856,6 +860,7 @@ export function ThreadView({
         readOnlyAgent: chat.agent,
         readOnlyWorkspace: { kind: chatWorkspaceKind, branch: chat.branch, repoBranches: chat.repoBranches, changesHref: worktreeChangesHref },
         pullRequests: threadPullRequests({ pullRequest: chat.pullRequest, repoPullRequests: chat.repoPullRequests }),
+        onOpenPullRequest,
         planProgress,
         // Undefined keeps the composer's default placeholder.
         textareaPlaceholder: inline ? "Reply in this fork…" : isComposerCopying ? "Copying the original response…" : undefined,
@@ -920,6 +925,7 @@ export function ThreadView({
       chat._id,
       chat.associatedTask?._id,
       lockedProfiles,
+      onOpenPullRequest,
       onAttachedTaskChange,
       onOpenTask,
       pendingAttachments,
@@ -960,9 +966,10 @@ export function ThreadView({
           onOpenTaskInSidebar={onOpenTask}
           onOpenArtifact={onOpenArtifact}
           onOpenTaskRef={onOpenTaskRef}
+          onOpenPullRequest={onOpenPullRequest}
         />
       ) : undefined,
-    [canBranch, canBranchIntoTab, inline, chat.forkedFrom, handleBranchFromHere, handleBranchIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, organizationSlug, projectAlias, chat.projectId, resolvedTaskLinkHref]
+    [canBranch, canBranchIntoTab, inline, chat.forkedFrom, handleBranchFromHere, handleBranchIntoTab, onOpenArtifact, onOpenDiffFile, onOpenPullRequest, onOpenTask, onOpenTaskRef, organizationSlug, projectAlias, chat.projectId, resolvedTaskLinkHref]
   );
   const forkDividerAnchorId = chat.forkedFrom ? forkDividerAnchor(visibleMessages, chat.forkedFrom.runId) : null;
   const forkDivider = useMemo(
@@ -1031,13 +1038,14 @@ export function ThreadView({
         onOpenTask={onOpenTask}
         onOpenArtifact={onOpenArtifact}
         onOpenTaskRef={onOpenTaskRef}
+        onOpenPullRequest={onOpenPullRequest}
         onOpenDiffFile={onOpenDiffFile}
         onRevertRun={onRevertRun}
         onRevertFile={onRevertFile}
         onBranchedIntoTab={onBranchedIntoTab}
       />
     ),
-    [chatPathId, onBranchedIntoTab, onOpenArtifact, onOpenDiffFile, onOpenTask, onOpenTaskRef, onRevertFile, onRevertRun, organizationId, organizationSlug, projectAlias, readOnly, taskLinkHref]
+    [chatPathId, onBranchedIntoTab, onOpenArtifact, onOpenDiffFile, onOpenPullRequest, onOpenTask, onOpenTaskRef, onRevertFile, onRevertRun, organizationId, organizationSlug, projectAlias, readOnly, taskLinkHref]
   );
   // Beside the composer in a page, inside the card in a fork.
   const stripClassName = inline ? "w-full min-w-0" : "mx-auto w-full max-w-3xl min-w-0 px-4 pb-2";
@@ -1102,6 +1110,7 @@ export function ThreadView({
         // outside `transcriptWriteHandlers`.
         onOpenArtifact={onOpenArtifact}
         onOpenTaskRef={onOpenTaskRef}
+        onOpenPullRequest={onOpenPullRequest}
         conversationRef={conversationRef}
       />
   );

@@ -42,7 +42,7 @@ import { ThreadContextSelectors } from "@/components/blocks/thread/thread-contex
 import { ThreadPrBadges } from "@/components/blocks/thread/thread-pr-badge";
 import { ThreadPlanProgress } from "@/components/blocks/thread/thread-plan-progress";
 import { ThreadTaskSelectorDialog } from "@/components/blocks/thread/thread-task-selector-dialog";
-import { AttachedIssuePill, AttachedPullRequestPill, PullRequestSelectorDialog } from "@/components/blocks/integrations";
+import { AttachedIssuePill, AttachedPullRequestPill, PullRequestSelectorDialog, type OpenPullRequest } from "@/components/blocks/integrations";
 import { attachedIssueUrl, attachedPullRequestUrl, type AttachedIssue, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { ThreadAgentChip, type ThreadAgentChipAgent } from "@/components/blocks/thread/thread-agent-chip";
 import { Spinner } from "@/components/custom/spinner";
@@ -341,6 +341,8 @@ interface ThreadComposerProps {
   readOnlyWorkspace?: { kind: WorkspaceKind; branch?: string; repoBranches?: CliThreadRepoBranch[]; changesHref?: string };
   /** Existing-thread composers show branch-derived PR info after the workspace controls; one per repo in a multi-repo folder. */
   pullRequests?: ThreadPullRequest[];
+  /** Opens a PR badge's PR in the host's sidebar; when omitted, badges navigate. */
+  onOpenPullRequest?: OpenPullRequest;
   /** The agent's current plan, shown as a progress chip after the PR badge. */
   planProgress?: PlanProgress | null;
 }
@@ -1322,6 +1324,7 @@ function ThreadComposerContent({
   readOnlyAgent,
   readOnlyWorkspace,
   pullRequests,
+  onOpenPullRequest,
   planProgress,
   collapsible = false,
   onOpenChange,
@@ -1613,14 +1616,14 @@ function ThreadComposerContent({
         // One badge and +N below 2xl, so the meters keep their room (UX OS-2523 round 2).
         <>
           <span className="contents @2xl/composer-bar:hidden">
-            <ThreadPrBadges pullRequests={pullRequests} max={1} className="h-7 px-1 @sm/composer-bar:px-2" refClassName="hidden @sm/composer-bar:inline" />
+            <ThreadPrBadges pullRequests={pullRequests} onOpen={onOpenPullRequest} max={1} className="h-7 px-1 @sm/composer-bar:px-2" refClassName="hidden @sm/composer-bar:inline" />
           </span>
           <span className="hidden @2xl/composer-bar:contents">
-            <ThreadPrBadges pullRequests={pullRequests} className="h-7 px-2" />
+            <ThreadPrBadges pullRequests={pullRequests} onOpen={onOpenPullRequest} className="h-7 px-2" />
           </span>
         </>
       ) : pullRequests ? (
-        <ThreadPrBadges pullRequests={pullRequests} className="h-7 px-2" />
+        <ThreadPrBadges pullRequests={pullRequests} onOpen={onOpenPullRequest} className="h-7 px-2" />
       ) : null}
       <ThreadPlanProgress plan={planProgress ?? null} />
       {showTopBarAgentSelector && selectorsProps.onProjectAgentChange ? (

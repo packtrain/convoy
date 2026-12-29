@@ -145,7 +145,7 @@ describe("ThreadForkHistory", () => {
     useForkPrefixMock.mockReturnValue(
       loadedPrefix({ segments: [{ forkedFrom, messages: [{ _id: "m1" }] }], askUserQuestionResponses, getSteeredUserMessage })
     );
-    const handlers = { onOpenArtifact: vi.fn(), onOpenTaskRef: vi.fn(), onOpenTaskInSidebar: vi.fn(), onOpenDiffFile: vi.fn() };
+    const handlers = { onOpenArtifact: vi.fn(), onOpenPullRequest: vi.fn(), onOpenTaskRef: vi.fn(), onOpenTaskInSidebar: vi.fn(), onOpenDiffFile: vi.fn() };
     // OS-2769: the project fills PR chip hover cards in history bubbles.
     const projectId = "p1" as Id<"projects">;
     render(<ThreadForkHistory forkedFrom={forkedFrom} {...common} {...handlers} projectId={projectId} />);

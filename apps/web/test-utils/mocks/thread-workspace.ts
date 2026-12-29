@@ -27,6 +27,8 @@ export function createThreadWorkspaceState(
     setArtifact: vi.fn(),
     selectThreadArtifact: vi.fn(),
     closeThreadArtifact: vi.fn(),
+    threadPullRequest: null,
+    setThreadPullRequest: vi.fn(),
     setAttachedTask: vi.fn(),
     allowedStatuses: [],
     allTasks: [],

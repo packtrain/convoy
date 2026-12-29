@@ -138,9 +138,10 @@ export function SendCommentsToThreadMenu({
       );
       return;
     }
-    // `?threadArtifact=` names a thread's artifact tab and there is no thread
+    // `?threadArtifact=` and `?threadPr=` name a thread's tabs and there is no thread
     // yet; the task sidebar's `?artifact=` does render here, so it stays.
     query.delete("threadArtifact");
+    query.delete("threadPr");
     query.set("attachedTask", taskRefId);
     navigation.push({
       ...appRoute.projectThreads(organizationSlug, projectAlias),

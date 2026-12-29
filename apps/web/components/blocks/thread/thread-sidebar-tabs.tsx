@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, type ReactElement, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
   Check,
   ChevronDown,
@@ -24,10 +24,11 @@ import { ChangesViewToggles } from "@/components/custom/diff/changes-view-toggle
 /**
  * Panels the sidebar can render; `task` only while a task is selected,
  * `artifact` only while `threadArtifact` is in the URL, and `evidence` only
- * while the agent has attached files, `pullRequest` only with an Attached pull request. The thread is
+ * while the agent has attached files, `pullRequest` only with an Attached pull request,
+ * `openedPullRequest` only while `threadPr` is in the URL. The thread is
  * deliberately absent — in split mode it owns its own column.
  */
-export type ThreadSidebarPanelKind = "changes" | "tasks" | "task" | "artifact" | "workflow" | "evidence" | "pullRequest";
+export type ThreadSidebarPanelKind = "changes" | "tasks" | "task" | "artifact" | "workflow" | "evidence" | "pullRequest" | "openedPullRequest";
 
 /**
  * Tabs of the full-width layout, where the thread is one of them (OS-1396).
@@ -249,10 +250,25 @@ export function ThreadTabList<Id extends string>({
   onSelect,
   className,
 }: ThreadTabListProps<Id>) {
+  // A tab opened from the thread can land outside a narrow strip, close button included (OS-3398).
+  const listRef = useRef<HTMLDivElement>(null);
+  const activeIndex = tabs.findIndex((tab) => tab.id === activeId);
+  const activeLabel = tabs[activeIndex]?.label;
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    const tab = list?.children[activeIndex];
+    if (!list || !tab) return;
+    const strip = list.getBoundingClientRect();
+    const box = tab.getBoundingClientRect();
+    if (box.left < strip.left) list.scrollLeft -= strip.left - box.left;
+    else if (box.right > strip.right) list.scrollLeft += box.right - strip.right;
+  }, [activeIndex, activeLabel]);
+
   // Tabs never shrink, so a narrow sidebar scrolls them instead of clipping;
   // no-drag keeps that swipe from dragging the mobile drawer shut.
   return (
     <div
+      ref={listRef}
       role="tablist"
       data-vaul-no-drag
       className={cn(

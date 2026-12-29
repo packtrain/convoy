@@ -15,7 +15,7 @@ import { ThreadMessageList, type ThreadDetailTaskLink } from "./thread-message-l
 
 type ListProps = ComponentProps<typeof ThreadMessageList>;
 
-interface ForkProps extends Pick<ListProps, "onOpenArtifact" | "onOpenTaskRef" | "onOpenTaskInSidebar" | "onOpenDiffFile" | "projectId"> {
+interface ForkProps extends Pick<ListProps, "onOpenArtifact" | "onOpenPullRequest" | "onOpenTaskRef" | "onOpenTaskInSidebar" | "onOpenDiffFile" | "projectId"> {
   forkedFrom: CliThreadForkedFrom;
   organizationSlug: string;
   projectAlias: string;

@@ -13,7 +13,9 @@ import {
 } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { CurrentOrgProjectProvider } from "@/lib/routing/current-org-project-context";
 import { ThreadListItem } from "./thread-list-item";
+import { useOpenPullRequestFromRow } from "./thread-pr-badge";
 import { ARCHIVED_TASK_LIST_ICON_CLASS } from "@/components/blocks/project/task-lists/task-list-identity";
 
 type ThreadRowChat = ComponentProps<typeof ThreadListItem>["chat"];
@@ -25,6 +27,13 @@ vi.mock("next/link", () => ({
     </a>
   ),
 }));
+
+// Only rows under a project route ask for the connected repositories.
+vi.mock("convex/react", async (importActual) => ({
+  ...(await importActual<typeof import("convex/react")>()),
+  useQuery: () => [{ projectAlias: "OS", repositoryId: "repo_1", owner: "contoso", name: "web" }],
+}));
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
 
 vi.mock("@/components/ui/hover-card", () => ({
   HoverCard: ({ children }: { children: ReactNode }) => <div>{children}</div>,
@@ -598,6 +607,74 @@ describe("ThreadListItem", () => {
       expect(badge.getAttribute("href")).toBe("https://github.com/Contoso/Web/pull/7");
       unmount();
     }
+  });
+
+  describe("a connected pull request opens in its thread, like the task ref (OS-3398)", () => {
+    const branchPullRequest = {
+      provider: "github" as const,
+      number: 8,
+      title: "Add login",
+      url: "https://github.com/contoso/web/pull/8",
+      state: "open" as const,
+      headBranch: "feat/login",
+      baseBranch: "main",
+      capturedAt: 1_000,
+    };
+    const chat = {
+      _id: "thread_1" as Id<"cliThreads">,
+      title: "Two pull requests",
+      attachedPullRequest: { owner: "Contoso", name: "Web", number: 7, ref: "contoso/web#7" },
+      pullRequest: branchPullRequest,
+      status: "completed" as const,
+      cliType: "codex" as const,
+      hasUnread: false,
+      requiresAttention: false,
+      pullRequestChecksRunning: false,
+      lastActivityAt: 1_000,
+    };
+    const onOpen = vi.fn(() => true);
+    function OpenThread() {
+      useOpenPullRequestFromRow(onOpen);
+      return null;
+    }
+    function renderRow(props: Partial<ComponentProps<typeof ThreadListItem>>, openThread = false) {
+      render(
+        <CurrentOrgProjectProvider organizationId={"org_1" as Id<"organizations">} organizationSlug="contoso" projectAlias="OS">
+          {openThread ? <OpenThread /> : null}
+          <ThreadListItem chat={chat} isActive={false} compactLayout organizationSlug="contoso" projectAlias="OS" showActions={false} {...props} />
+        </CurrentOrgProjectProvider>
+      );
+    }
+    const branchBadge = () => screen.getAllByLabelText("PR #8 · Open — Add login")[0];
+    const attachedBadge = () => screen.getByLabelText("Attached pull request Contoso/Web#7");
+
+    test.each([true, false])("both badges link to the thread with the PR (compactLayout: %s)", (compactLayout) => {
+      renderRow({ compactLayout });
+      expect(branchBadge().getAttribute("href")).toBe("/o/contoso/OS/threads/thread_1?threadPr=contoso%2Fweb%238");
+      expect(attachedBadge().getAttribute("href")).toBe("/o/contoso/OS/threads/thread_1?threadPr=Contoso%2FWeb%237");
+      expect(branchBadge().getAttribute("target")).toBeNull();
+    });
+
+    test("a row that opens a new browser tab opens the PR in one too", () => {
+      renderRow({ linkTarget: "_blank" });
+      expect(branchBadge().getAttribute("target")).toBe("_blank");
+      expect(attachedBadge().getAttribute("target")).toBe("_blank");
+    });
+
+    test("only the open thread's row hands a plain click to that thread", () => {
+      renderRow({ isActive: true }, true);
+      expect(fireEvent.click(branchBadge())).toBe(false);
+      expect(onOpen).toHaveBeenLastCalledWith("contoso/web", 8);
+      fireEvent.click(attachedBadge());
+      expect(onOpen).toHaveBeenLastCalledWith("Contoso/Web", 7);
+      fireEvent.click(branchBadge(), { ctrlKey: true });
+      expect(onOpen).toHaveBeenCalledTimes(2);
+      cleanup();
+
+      renderRow({}, true);
+      fireEvent.click(branchBadge(), { ctrlKey: true });
+      expect(onOpen).toHaveBeenCalledTimes(2);
+    });
   });
 
   // The PR, Issue, and artifact lists show teammates' shared threads (docs/specs/project-artifacts.md#artifact-sidebar).

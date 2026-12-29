@@ -12,11 +12,12 @@ export type ConvoyLink = {
   path: string;
 };
 
-export type PullRequestLinkTarget = { number: number; path: string };
+/** `repo` is `owner/name` or a repository ID. */
+export type PullRequestLinkTarget = Pick<ConvoyLink, "organizationSlug" | "projectAlias" | "path"> & { repo: string; number: number };
 
 const PROJECT_PATH = /^\/o\/([^/]+)\/([^/]+)(?:\/kanban)?\/?$/;
 const TASK_PAGE_PATH = /^\/o\/([^/]+)\/([^/]+)\/tasks\/([^/]+)\/?$/;
-const PULL_REQUESTS_PATH = /^\/o\/[^/]+\/[^/]+\/pull-requests\/?$/;
+const PULL_REQUESTS_PATH = /^\/o\/([^/]+)\/([^/]+)\/pull-requests\/?$/;
 const STATUSES = new Set<string>(Object.values(Status));
 
 /** The href as a URL on the app origin; null for other origins and unparsable hrefs. */
@@ -57,11 +58,14 @@ export function parseConvoyLink(href: string | undefined): ConvoyLink | null {
 /** A PR reader link, `/pull-requests?repo=…&pr=N`, on the app origin. */
 export function parsePullRequestLink(href: string | undefined): PullRequestLinkTarget | null {
   const url = parseAppUrl(href);
+  const match = url && PULL_REQUESTS_PATH.exec(url.pathname);
   const pr = url?.searchParams.get("pr") ?? "";
-  if (!url || !PULL_REQUESTS_PATH.test(url.pathname) || !url.searchParams.get("repo") || !/^[1-9]\d*$/.test(pr)) {
+  const repo = url?.searchParams.get("repo");
+  if (!match || !repo || !/^[1-9]\d*$/.test(pr)) {
     return null;
   }
-  return { number: Number(pr), path: url.pathname + url.search };
+  // Slugs and aliases are URL-safe, so they need no decoding.
+  return { repo, number: Number(pr), organizationSlug: match[1], projectAlias: match[2], path: url.pathname + url.search };
 }
 
 /** Reads the snapshot from the link title: `type=bug; status=In Progress`, or `state=open` for a PR. */

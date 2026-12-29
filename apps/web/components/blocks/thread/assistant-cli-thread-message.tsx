@@ -1,6 +1,7 @@
 "use client";
 
 import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
+import type { OpenPullRequest } from "@/components/blocks/integrations";
 import { CODEX_AGENT_GROUP_KEY } from "@/lib/cli-stream-ui/types";
 import { memo, useMemo, useState } from "react";
 import { useQuery } from "convex/react";
@@ -103,6 +104,8 @@ export interface AssistantCliMessageProps {
   onOpenArtifact?: (artifactId: string) => void;
   /** Opens a task ref in the host's sidebar (OS-1686). */
   onOpenTaskRef?: (refId: string) => void;
+  /** Opens a PR link in the host's sidebar (OS-3398). */
+  onOpenPullRequest?: OpenPullRequest;
   /** Forks the thread at this reply (OS-1397); absent for read-only viewers. */
   onBranchFromHere?: (messageId: Id<"cliMessages">) => void;
   /** Forks into a tab beside this thread (OS-2224); absent without a workspace or at the group cap. */
@@ -236,6 +239,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
   projectId,
   onOpenArtifact,
   onOpenTaskRef,
+  onOpenPullRequest,
   onBranchFromHere,
   onBranchIntoTab,
   onHandoffToNewThread,
@@ -344,6 +348,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       projectId,
       onOpenArtifact,
       onOpenTaskRef,
+      onOpenPullRequest,
       isMessageStreaming: status === "streaming",
     }),
     [
@@ -359,6 +364,7 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
       projectId,
       onOpenArtifact,
       onOpenTaskRef,
+      onOpenPullRequest,
     ]
   );
 

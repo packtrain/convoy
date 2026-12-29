@@ -45,7 +45,7 @@ function enqueueUpgrade(upgrade: () => void): () => void {
   };
 }
 
-export function TextPart({ part, isStreaming, onOpenTask, onOpenArtifact }: TextPartProps) {
+export function TextPart({ part, isStreaming, onOpenTask, onOpenArtifact, onOpenPullRequest }: TextPartProps) {
   // Print clones copy DOM synchronously and streaming replies need live markdown at once.
   const [ready, setReady] = useState(() => isPreparingPrint() || Boolean(isStreaming));
 
@@ -66,7 +66,7 @@ export function TextPart({ part, isStreaming, onOpenTask, onOpenArtifact }: Text
   }
 
   return (
-    <TaskLinkHandlersContext.Provider value={{ onOpenTask, onOpenArtifact }}>
+    <TaskLinkHandlersContext.Provider value={{ onOpenTask, onOpenArtifact, onOpenPullRequest }}>
       <MessageResponse isAnimating={isStreaming}>{part.text}</MessageResponse>
     </TaskLinkHandlersContext.Provider>
   );

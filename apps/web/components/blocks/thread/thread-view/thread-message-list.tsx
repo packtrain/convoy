@@ -53,7 +53,7 @@ import { QuoteSelectionButton } from "@/components/blocks/thread/thread-quotes";
 import { ResponseAttachments } from "@/components/blocks/thread/response-attachments";
 import { AnnotationNotes } from "@/components/blocks/thread/image-annotations";
 import { ThreadTaskPillLink } from "@/components/blocks/thread/thread-task-link";
-import { AttachedIssuePill, AttachedPullRequestPill } from "@/components/blocks/integrations";
+import { AttachedIssuePill, AttachedPullRequestPill, type OpenPullRequest } from "@/components/blocks/integrations";
 import { ThreadArtifactPill } from "@/components/blocks/thread/thread-artifact-pill";
 import { WorktreeSetupBlockedCallout } from "@/components/blocks/worktree-setups";
 import { BASH_ICON_CLASS, BASH_TITLE_CLASS } from "@/components/blocks/workflows/workflow-wait-card";
@@ -671,6 +671,8 @@ interface ThreadMessageListProps {
   onOpenArtifact?: (artifactId: string) => void;
   /** Same, for the task ref links in task tool parts (OS-1686). */
   onOpenTaskRef?: (refId: string) => void;
+  /** Same, for PR links in replies (OS-3398). */
+  onOpenPullRequest?: OpenPullRequest;
   conversationRef?: Ref<ConversationHandle>;
 }
 
@@ -743,6 +745,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
   onOpenTaskInSidebar,
   onOpenArtifact,
   onOpenTaskRef,
+  onOpenPullRequest,
   conversationRef,
 }: ThreadMessageListProps) {
   function waitingLabel(runtime: string) {
@@ -996,6 +999,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         projectId={projectId}
                         onOpenArtifact={onOpenArtifact}
                         onOpenTaskRef={onOpenTaskRef}
+                        onOpenPullRequest={onOpenPullRequest}
                         attachments={message.attachments}
                         threadId={threadId}
                         taskId={taskId}

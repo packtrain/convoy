@@ -98,7 +98,8 @@ project thread list.
 Rows with a stored PR snapshot show an icon-only PR badge: compact rows in
 the title line after the task-ref chip, full-layout rows in the bottom line
 before the branch, and the compact branch hover card gains a **Pull request**
-row. Capture, states, and placement rules are specified in
+row. A click on the badge opens the thread with the PR in its sidebar
+(OS-3398). Capture, states, placement, and click rules are specified in
 `cli-thread-pr-badge.md`.
 
 ## Shared Threads View (OS-1576)

@@ -36,7 +36,7 @@ No snapshot: [Board cleanup](${app}?task=OS-2099). Bare: ${app}?task=OS-2100
 Other project: [Elsewhere](${getAppUrlBase()}/o/acme/WEB?task=WEB-1 "status=Done").`;
 
 function renderMessage(markdown = MARKDOWN) {
-  const handlers = { onOpenTask: vi.fn(), onOpenArtifact: vi.fn() };
+  const handlers = { onOpenTask: vi.fn(), onOpenArtifact: vi.fn(), onOpenPullRequest: vi.fn((repo: string) => repo === "contoso/convoy") };
   render(
     <TaskLinkHandlersContext.Provider value={handlers}>
       <MessageResponse>{markdown}</MessageResponse>
@@ -125,8 +125,26 @@ No snapshot: [Bare title](${pr(12)}).`);
     expect(texts(screen.getAllByTestId("pull-request-link-chip"))).toEqual(["Open#8Add PR previews", "#12Bare title"]);
     expect(screen.queryByRole("button", { name: /Add PR previews/ })).toBeNull();
 
-    fireEvent.click(screen.getAllByTestId("pull-request-link-chip")[0]);
-    expect(push).toHaveBeenCalledWith("/o/acme/OS/pull-requests?repo=contoso%2Fconvoy&pr=8", expect.anything());
+  });
+
+  test("opens a PR of the current project in place, and navigates when the host can't show it (OS-3398)", async () => {
+    const pr = (alias: string, repo: string) => `${getAppUrlBase()}/o/acme/${alias}/pull-requests?repo=${repo}&pr=8`;
+    const { onOpenPullRequest } = renderMessage(
+      `Here: [One](${pr("OS", "contoso/convoy")}), [Two](${pr("OS", "contoso/other")}), [Three](${pr("WEB", "contoso/convoy")}).`
+    );
+    const [here, unconnected, otherProject] = await screen.findAllByTestId("pull-request-link-chip");
+
+    fireEvent.click(here);
+    expect(onOpenPullRequest).toHaveBeenCalledExactlyOnceWith("contoso/convoy", 8);
+    fireEvent.click(here, { metaKey: true });
+    expect(onOpenPullRequest).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(unconnected);
+    expect(push).toHaveBeenLastCalledWith("/o/acme/OS/pull-requests?repo=contoso%2Fother&pr=8", expect.anything());
+    fireEvent.click(otherProject);
+    expect(push).toHaveBeenLastCalledWith("/o/acme/WEB/pull-requests?repo=contoso%2Fconvoy&pr=8", expect.anything());
+    expect(onOpenPullRequest).toHaveBeenCalledTimes(2);
   });
 
   test("malformed escapes in a link's path do not break rendering", async () => {

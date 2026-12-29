@@ -1,4 +1,5 @@
 import { AccountUsage } from "@/components/blocks/account-usage";
+import type { OpenPullRequest } from "@/components/blocks/integrations";
 import type { SteeredUserMessage } from "@/components/blocks/thread/message-parts/steered-message-part";
 import type { ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -55,6 +56,8 @@ export type CliUiPartRenderContext = {
   onOpenArtifact?: (artifactId: string) => void;
   /** Same, for the task ref links in task tool parts (OS-1686). */
   onOpenTaskRef?: (refId: string) => void;
+  /** Same, for PR links in the reply text (OS-3398). */
+  onOpenPullRequest?: OpenPullRequest;
   /** The message is still streaming; its text animates in as it arrives. */
   isMessageStreaming?: boolean;
 };
@@ -113,6 +116,7 @@ const renderTextPart: CliUiPartRenderer = ({ part, context }) => {
       isStreaming={context.isMessageStreaming}
       onOpenTask={context.onOpenTaskRef}
       onOpenArtifact={context.onOpenArtifact}
+      onOpenPullRequest={context.onOpenPullRequest}
     />
   );
 };

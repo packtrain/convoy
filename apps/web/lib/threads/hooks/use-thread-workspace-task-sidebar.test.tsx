@@ -90,6 +90,8 @@ describe("useThreadWorkspaceTaskSidebar", () => {
     };
     selectThreadArtifact: (artifactId: string | null) => void;
     closeThreadArtifact: () => void;
+    threadPullRequest: string | null;
+    setThreadPullRequest: (pullRequest: string | null) => void;
     closeTaskSidebar: () => void;
     taskHref: (
       taskRefId: string | null,
@@ -137,6 +139,8 @@ describe("useThreadWorkspaceTaskSidebar", () => {
       })),
       selectThreadArtifact: vi.fn(),
       closeThreadArtifact: vi.fn(),
+      threadPullRequest: null,
+      setThreadPullRequest: vi.fn(),
       closeTaskSidebar: vi.fn(),
       taskHref: vi.fn(() => "/o/contoso/OS/threads/thread_1"),
       taskArtifactHref: vi.fn(() => "/o/contoso/OS/threads/thread_1"),
