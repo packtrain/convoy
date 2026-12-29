@@ -357,8 +357,7 @@ export function AnnotateStage() {
     </div>
     <div className={styles.toolbar}>
       <span><MousePointer2 />Select</span><span data-selected><MapPin />Note</span><span><ArrowUpRight />Arrow</span><span><PenLine />Draw</span>
-      <i /><Undo2 /><Trash2 /><i />
-      <span>Cancel</span><b>Add to message</b>
+      <i /><Undo2 /><Trash2 />
     </div>
   </div>;
 }

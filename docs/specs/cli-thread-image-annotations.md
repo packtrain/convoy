@@ -31,8 +31,7 @@ to them.
   `AttachmentLightbox`.
 - The annotator is an overlay with the lightbox's black look. With a mouse it
   has no swipe, because it fights drawing; touch gets it
-  ([Touch screens](#touch-screens-os-3124)). The toolbar sits in a band at the top, with
-  Save at its end. The bottom band shows "N/M" (when the message has
+  ([Touch screens](#touch-screens-os-3124)). The toolbar sits in a band at the top. The bottom band shows "N/M" (when the message has
   more than one such image) and the file name in a card, with the caption
   under them in the same card. The caption shows two lines; a longer one gets
   More, which grows the card upward over the image, and Less. An X in the
@@ -41,16 +40,18 @@ to them.
   marks; a failed download shows a toast. Thread images open here instead of
   the lightbox, so this is the reader's only way to save one. Clicking or tapping the black backdrop
   around the image, toolbar, or file name does the same.
-  Android Back and browser Back follow the same rules as the X, even after switching images. Back at the discard prompt returns to editing.
-  Save stays dimmed until the marks differ from the last save. Closing with
-  unsaved marks asks "Discard changes?" first: Keep editing or Discard.
+  Android Back and browser Back follow the same rules as the X, even after switching images.
+- Leaving an image saves its marks: closing the annotator any way, or moving to
+  another image. There's no save button, no discard prompt and no toast. Leaving without a
+  change saves nothing. To drop new marks, undo them before leaving or remove
+  the pill from the composer. A note without a comment is saved too, because
+  a dot alone can point at something.
 - Opening an image or switching images puts keyboard focus on the viewer.
   The toolbar highlights Note for a mouse and Select for touch. Pressing Tab
   moves focus to the first tool and shows its focus ring.
 - Arrows at the sides (and ← →) move to the message's other images that can be
-  annotated. While the current image has unsaved marks they're disabled: save
-  or undo first, so nothing is lost by moving on. Add to message and Save
-  return focus to the open thread viewer so ← and → work immediately.
+  annotated. Closing a comment box returns focus to the viewer, so ← and → work
+  immediately.
 - A composer image pill opens the annotator directly.
 - Every image fits the overlay whole, a tall one too; you zoom in to read it.
   ⌘ or Ctrl with the mouse wheel, or a trackpad pinch, zooms around the
@@ -69,12 +70,13 @@ to them.
   Filled rectangle (F), Draw (D). Undo (⌘Z), Delete (⌫).
   - Each tool is an icon button with its key in small type in the bottom-right
     corner; the name shows on hover. The toolbar, its buttons and the file-name
-    box have rounded corners, not pill ends. Save is as tall as the
-    tool buttons, so the toolbar's padding is the same on every side.
+    box have rounded corners, not pill ends. The toolbar's padding is the same on every side.
   - Note: click to drop a numbered dot. Its comment box opens above the dot
     (below it near the top edge) on mouse up, and only if the press didn't drag.
     The box looks like the thread comment input, without attachments or
-    mentions. Enter closes it, Shift+Enter adds a line.
+    mentions. Enter closes it, Shift+Enter adds a line. Backspace or ⌘/Ctrl+Backspace in
+    an empty box removes the note, and undo brings it back. With text they only
+    edit it, and holding Backspace stops at the empty box.
   - Drag with Line to draw a straight segment. Hold Shift to snap it horizontally
     when the drag travels farther sideways or vertically when it travels farther
     up or down. Equal distances snap horizontally. The same rule applies when
@@ -106,17 +108,15 @@ or a swipe left a trail of dots and never zoomed or moved on.
   dot or a stroke behind. Pinching back to about 1× resets the view.
 - One finger that doesn't draw or drag a mark (Select, or the black margin
   around the image) swipes sideways to the previous or next image. On a
-  zoomed image it pans instead. Unsaved marks
-  block the swipe, like the arrows. The side arrows and the key letters
+  zoomed image it pans instead. The side arrows and the key letters
   on the tool buttons are hidden on touch.
 - On a screen narrower than 640px the toolbar moves to the bottom, under the
   file name's card, with the tools, Undo and Delete spread across its full
-  width at about 44px each. The top band holds the X on the left, Save on the
-  right, and Send whole image (for a tall image) between them, so Save never
-  scrolls out of view.
+  width at about 44px each. The top band holds the X and Download on the
+  left and Send whole image (for a tall image) on the right.
 - An image that can't load says so, with Close, instead of a spinner.
 - Esc closes an open comment box or drops the selection first, then closes the
-  viewer like the X does, asking first when marks are unsaved.
+  viewer like the X does.
 - Undo takes back one action at a time: adding, moving or deleting a mark,
   moving one arrow or line end, one comment edit (from opening its box to closing it),
   resizing a crop frame, and flipping Send whole image. Opening a comment box
@@ -138,13 +138,10 @@ or a swipe left a trail of dots and never zoomed or moved on.
 
 ### Saving
 
-- Opening a thread image and saving adds a pill to the composer: "Add to
-  message". If the composer already has a pill for that image, the viewer starts
-  from that pill's marks and Save updates it.
-- Saving a thread image keeps the annotator open on it and shows a toast:
-  "Added to message", or "Updated in message" when it edits an existing pill.
-  The next image is an arrow away. A composer pill closes on save.
-- Opening a composer pill and saving updates that pill.
+- Marking a thread image and leaving it adds a pill to the composer. If the
+  composer already has a pill for that image, the viewer starts from that pill's
+  marks and leaving updates it.
+- Changing a composer pill's marks and closing updates that pill.
 - Removing every mark: a pill made from a thread image disappears. Your own
   image goes back to a plain attachment.
 - The pill is today's `ThreadAttachmentPill`. Its name becomes
@@ -281,7 +278,7 @@ editing the message edits marks rather than drawing on flattened crops.
   image's original file name, truncated to one line. Every image's notes start
   at 1, so without the heading the lists read as one jumbled list.
 - Clicking a crop opens the annotator on the original with the stored marks,
-  and saving adds a new composer pill. The sent message
+  and changing them adds a new composer pill. The sent message
   doesn't change.
 
 ## Editing a queued message, and Stop then edit

@@ -2,7 +2,6 @@
 
 import { createContext, useCallback, useContext, useState, type ComponentProps } from "react";
 import { FileImage } from "lucide-react";
-import { toast } from "sonner";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ImageAnnotation } from "@/convex/lib/contracts/validators";
 import { usePromptInputAttachments } from "@/components/ai-elements/prompt-input";
@@ -19,7 +18,7 @@ export const ImageAnnotationsProvider = ImageAnnotationsContext.Provider;
 const isAnnotatableImage = (contentType: string) => /^image\/(png|jpeg|webp)$/i.test(contentType);
 const EMPTY: Marks = { shapes: [] };
 
-type Viewing = { original: AnnotationOriginal; marks: Marks; saveLabel: string; onSave: (marks: Marks, original: AnnotationOriginal) => void };
+type Viewing = { original: AnnotationOriginal; marks: Marks; onSave: (marks: Marks, original: AnnotationOriginal) => void };
 
 function Annotator({ viewing, onClose, nav }: { viewing: Viewing | null; onClose: () => void; nav?: Partial<ComponentProps<typeof ImageAnnotator>> }) {
   if (!viewing) return null;
@@ -29,12 +28,7 @@ function Annotator({ viewing, onClose, nav }: { viewing: Viewing | null; onClose
       src={original.url}
       fileName={original.fileName}
       marks={viewing.marks}
-      saveLabel={viewing.saveLabel}
-      onSave={(marks, size) => {
-        viewing.onSave(marks, { ...original, ...size });
-        // A thread image stays open, so the next one is an arrow away.
-        if (!nav) onClose();
-      }}
+      onSave={(marks, size) => viewing.onSave(marks, { ...original, ...size })}
       onClose={onClose}
       {...nav}
     />
@@ -76,7 +70,7 @@ export function useComposerAnnotations(profile: { appVersion?: string } | undefi
     return {
       ...(pill ? pillLabel(pill) : { name: fileName, tooltip: fileName }),
       loading: Boolean(pill && api.rendering),
-      open: () => setViewing({ original, marks: pill?.marks ?? EMPTY, saveLabel: "Save", onSave: (marks, saved) => api.savePill(file.id, saved, marks, true) }),
+      open: () => setViewing({ original, marks: pill?.marks ?? EMPTY, onSave: (marks, saved) => api.savePill(file.id, saved, marks, true) }),
     };
   };
 
@@ -86,7 +80,7 @@ export function useComposerAnnotations(profile: { appVersion?: string } | undefi
         const { name, tooltip } = pillLabel(pill);
         // Edit last fills the original's URL in a moment later.
         const open = pill.original.url
-          ? () => setViewing({ original: pill.original, marks: pill.marks, saveLabel: "Save", onSave: (marks, original) => api.savePill(pill.key, original, marks, false) })
+          ? () => setViewing({ original: pill.original, marks: pill.marks, onSave: (marks, original) => api.savePill(pill.key, original, marks, false) })
           : undefined;
         return (
           <ThreadAttachmentPill
@@ -154,11 +148,7 @@ export function useThreadImageAnnotation() {
     viewing = {
       original: pill?.original ?? found.original,
       marks: pill?.marks ?? found.sent,
-      saveLabel: pill ? "Save" : "Add to message",
-      onSave: (marks, saved) => {
-        api.saveThreadImage(saved, marks);
-        toast.success(pill ? "Updated in message" : "Added to message");
-      },
+      onSave: (marks, saved) => api.saveThreadImage(saved, marks),
     };
   }
   const step = (by: number) => () => setOpen((o) => o && { ...o, index: o.index + by });

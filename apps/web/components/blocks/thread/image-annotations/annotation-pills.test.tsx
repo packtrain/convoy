@@ -4,7 +4,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
-import { toast } from "sonner";
 import { ImageAnnotationsProvider, useThreadImageAnnotation, type AnnotatableThreadImage } from "./annotation-pills";
 import type { ImageAnnotationsApi } from "./use-annotation-pills";
 
@@ -15,8 +14,6 @@ afterEach(() => {
 
 const note = (id: string, y: number) => ({ kind: "note" as const, id, at: { x: 10, y }, comment: id });
 const original = { storageId: "shot" as Id<"_storage">, fileName: "shot.png", width: 1200, height: 800 };
-
-vi.mock("sonner", () => ({ toast: { success: vi.fn() } }));
 
 function stubImage() {
   // useMediaQuery: a mouse on a wide screen unless a test says otherwise.
@@ -69,13 +66,16 @@ test("reopening a sent crop edits the composer pill it already has, newer marks 
   );
   fireEvent.click(screen.getByRole("button", { name: "Open first" }));
 
-  // Both of the pill's notes are drawn, and Save waits for a change to them.
-  const save = await screen.findByRole("button", { name: "Save" });
+  // Both of the pill's notes are drawn, and closing without a change leaves the pill alone.
+  const close = await screen.findByRole("button", { name: "Close" });
+  await screen.findByRole("button", { name: "Undo" });
+  expect(screen.queryByRole("button", { name: /save|add to message/i })).toBeNull();
   expect([...document.querySelectorAll("svg g text")].map((t) => t.textContent)).toEqual(["1", "2"]);
-  expect(save.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(close);
+  expect(value.saveThreadImage).not.toHaveBeenCalled();
 });
 
-test("a thread image opens ready to draw; Add to message says so and stays open; Next moves on once nothing is unsaved", async () => {
+test("a thread image opens ready to draw; Previous and Next add its marks to the message, from the keyboard right after a comment too", async () => {
   stubImage();
   // jsdom has no SVG geometry or pointer capture.
   vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
@@ -90,26 +90,40 @@ test("a thread image opens ready to draw; Add to message says so and stays open;
   const page = history.state;
   fireEvent.click(screen.getByRole("button", { name: "Open first" }));
   await screen.findByRole("button", { name: /Arrow/ });
+  expect(screen.queryByRole("button", { name: /save|add to message/i })).toBeNull();
   expect(screen.getByText("1/2")).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole("dialog"));
 
-  const svg = document.querySelector('svg[viewBox="0 0 1200 800"]')!;
-  fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
-  fireEvent.pointerUp(svg, { clientX: 100, clientY: 100 });
-  expect(screen.getByRole("button", { name: "Next image" }).hasAttribute("disabled")).toBe(true);
+  const dropNote = () => {
+    const svg = document.querySelector('svg[viewBox="0 0 1200 800"]')!;
+    fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
+    fireEvent.pointerUp(svg, { clientX: 100, clientY: 100 });
+  };
+  dropNote();
   const comment = screen.getByRole("textbox", { name: "Comment" });
   fireEvent.change(comment, { target: { value: "Check this" } });
   fireEvent.keyDown(comment, { key: "ArrowRight" });
   expect(document.activeElement).toBe(comment);
 
-  fireEvent.click(screen.getByRole("button", { name: "Add to message" }));
-  expect(value.saveThreadImage).toHaveBeenCalledWith(expect.objectContaining({ storageId: "one" }), expect.anything());
-  expect(toast.success).toHaveBeenCalledWith("Added to message");
+  // Closing the comment hands focus back to the viewer, so the arrow keys work at once.
+  fireEvent.keyDown(comment, { key: "Enter" });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
   fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+  expect(value.saveThreadImage).toHaveBeenCalledWith(expect.objectContaining({ storageId: "one" }), expect.anything());
   expect(await screen.findByText("2/2")).toBeTruthy();
   expect(document.activeElement).toBe(screen.getByRole("dialog"));
-  fireEvent.keyDown(document.activeElement!, { key: "ArrowLeft" });
+  expect(value.saveThreadImage).toHaveBeenCalledOnce();
+
+  // An open comment goes along with the move.
+  dropNote();
+  fireEvent.change(screen.getByRole("textbox", { name: "Comment" }), { target: { value: "And this" } });
+  fireEvent.click(screen.getByRole("button", { name: "Previous image" }));
   expect(await screen.findByText("1/2")).toBeTruthy();
+  expect(value.saveThreadImage).toHaveBeenCalledTimes(2);
+  expect(value.saveThreadImage).toHaveBeenLastCalledWith(
+    expect.objectContaining({ storageId: "two" }),
+    expect.objectContaining({ shapes: [expect.objectContaining({ comment: "And this" })] })
+  );
   fireEvent.click(screen.getByRole("button", { name: "Next image" }));
 
   expect(await screen.findByText("2/2")).toBeTruthy();

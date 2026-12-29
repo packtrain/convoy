@@ -175,7 +175,7 @@ export function CropFrames({ size, frames, onEdgeDown }: { size: ImageSize; fram
 
 /** The comment box above its number (below it near the top edge), like the thread comment input without attachments or mentions. */
 /** `zoom`: the touch zoom on the image, undone here so the box keeps its size. */
-export function NotePopover({ size, note, zoom = 1, onChange, onDone }: { size: ImageSize; note: Extract<Shape, { kind: "note" }>; zoom?: number; onChange: (comment: string) => void; onDone: () => void }) {
+export function NotePopover({ size, note, zoom = 1, onChange, onDone, onRemove }: { size: ImageSize; note: Extract<Shape, { kind: "note" }>; zoom?: number; onChange: (comment: string) => void; onDone: () => void; onRemove: () => void }) {
   const below = note.at.y < size.height * 0.12;
   return (
     <div
@@ -195,6 +195,11 @@ export function NotePopover({ size, note, zoom = 1, onChange, onDone }: { size: 
         aria-label="Comment"
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
+          // Not on repeat: holding Backspace to clear the text stops at the empty box.
+          if (e.key === "Backspace" && !note.comment && !e.repeat) {
+            e.preventDefault();
+            return onRemove();
+          }
           if (e.key !== "Enter" || e.shiftKey) return;
           e.preventDefault();
           onDone();

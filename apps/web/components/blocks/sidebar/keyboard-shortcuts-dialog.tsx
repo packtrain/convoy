@@ -236,7 +236,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { label: "Select / Note / Arrow / Line / Rectangle / Filled rectangle / Draw", hotkeys: ["V", "N", "A", "L", "R", "F", "D"] },
       { label: "Snap line to horizontal or vertical while dragging", hotkeys: ["Shift"] },
       { label: "Undo", hotkeys: ["Mod+Z"] },
-      { label: "Delete selected mark", hotkeys: ["Backspace"] },
+      { label: "Delete selected mark, or a note while its comment is empty", hotkeys: ["Backspace"] },
       { label: "Zoom in / out / fit", hotkeys: ["=", "-", "0"] },
       { label: "Pan while dragging", hotkeys: ["Space"] },
       { label: "Previous / next image", hotkeys: ["ArrowLeft", "ArrowRight"] },

@@ -221,7 +221,6 @@
 .toolbar > span[data-selected] { background:var(--accent); color:var(--foreground); }
 .toolbar > svg { margin:0 6px; }
 .toolbar i { width:1px; height:18px; margin:0 4px; background:var(--border); }
-.toolbar b { padding:5px 12px; border-radius:999px; background:oklch(.92 0 0); color:oklch(.205 0 0); font-weight:500; }
 @container (max-width:560px) {
   .toolbar > span:not([data-selected]), .toolbar i, .toolbar > svg { display:none; }
   .note { width:200px; }

@@ -7,16 +7,6 @@ import { ArrowUpRight, ChevronLeft, ChevronRight, Download, MapPin, Minus, Mouse
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { toast } from "sonner";
 import { Spinner } from "@/components/custom/spinner";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogPortal, DialogTitle } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
@@ -106,7 +96,6 @@ export function ImageAnnotator({
   src,
   fileName,
   marks: initial,
-  saveLabel,
   onSave,
   onClose,
   ...nav
@@ -114,7 +103,6 @@ export function ImageAnnotator({
   src: string;
   fileName: string;
   marks: Marks;
-  saveLabel: string;
   onSave: (marks: Marks, size: ImageSize) => void;
   onClose: () => void;
 }) {
@@ -124,7 +112,7 @@ export function ImageAnnotator({
     <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
       <DialogPortal>
         {size && size !== "error" ? (
-          <AnnotatorContent src={src} fileName={fileName} size={size} initial={initial} saveLabel={saveLabel} onSave={onSave} onClose={onClose} {...nav} />
+          <AnnotatorContent src={src} fileName={fileName} size={size} initial={initial} onSave={onSave} onClose={onClose} {...nav} />
         ) : (
           <DialogPrimitive.Content aria-describedby={undefined} onKeyDown={(e) => e.stopPropagation()} {...stopBubbling} onClick={backdropClick(onClose)} className="fixed inset-0 z-50 flex items-center justify-center bg-black outline-none">
             <DialogTitle className="sr-only">{fileName}</DialogTitle>
@@ -150,19 +138,17 @@ function AnnotatorContent({
   fileName,
   size,
   initial,
-  saveLabel,
   onSave,
   onClose,
   position,
   caption,
-  onPrev,
-  onNext,
+  onPrev: goPrev,
+  onNext: goNext,
 }: Nav & {
   src: string;
   fileName: string;
   size: ImageSize;
   initial: Marks;
-  saveLabel: string;
   onSave: (marks: Marks, size: ImageSize) => void;
   onClose: () => void;
 }) {
@@ -171,8 +157,6 @@ function AnnotatorContent({
   const [shapes, setShapes] = useState(initial.shapes);
   const [frames, setFrames] = useState(initial.frames);
   const [whole, setWhole] = useState(initial.whole ?? false);
-  /** The marks as last saved; moving to another image waits until nothing differs. */
-  const [savedSignature, setSavedSignature] = useState(() => marksSignature(initial));
   /** `base`: the crops when the edge drag started, so merging mid-drag can't renumber the frame being dragged. */
   const [frameDrag, setFrameDrag] = useState<{ base: Band[]; index: number; edge: keyof Band; moved?: boolean } | null>(null);
   /** Undo stack: every add, move, delete, comment edit, frame resize and crop switch. */
@@ -199,11 +183,17 @@ function AnnotatorContent({
   const stageRef = useRef<HTMLDivElement>(null);
   const bottomBand = (caption ? CAPTION_BOTTOM_BAND : BOTTOM_BAND) + (narrow ? TOOLS_BAND : 0);
   const crops = cropsFor(size, { shapes, frames, whole });
-  const unsaved = marksSignature({ shapes, frames, whole }) !== savedSignature;
-  const [confirmClose, setConfirmClose] = useState(false);
-  const requestClose = () => (unsaved ? setConfirmClose(true) : onClose());
-  useLightboxBack(true, () => confirmClose ? setConfirmClose(false) : requestClose(), unsaved);
-  const onBackdropClick = backdropClick(requestClose);
+  /** Every way off this image saves its marks first, if they changed. */
+  const leave = (go: () => void) => {
+    const marks = { shapes, frames, whole };
+    if (marksSignature(marks) !== marksSignature(initial)) onSave(marks, size);
+    go();
+  };
+  const close = () => leave(onClose);
+  const onPrev = goPrev && (() => leave(goPrev));
+  const onNext = goNext && (() => leave(goNext));
+  useLightboxBack(true, close);
+  const onBackdropClick = backdropClick(close);
   // Shown in view mode too, so an annotated image always shows what will be sent.
   const showFrames = tall && !whole && shapes.length > 0;
   const openNote = shapes.find((s): s is Extract<Shape, { kind: "note" }> => s.id === openNoteId && s.kind === "note") ?? null;
@@ -227,10 +217,10 @@ function AnnotatorContent({
     setOpenNoteId(null);
   };
   const remove = (id: string) => {
+    // First, so an open note's unused checkpoint doesn't become an extra undo step.
+    deselect();
     checkpoint();
     setShapes((s) => s.filter((x) => x.id !== id));
-    setSelectedId(null);
-    setOpenNoteId(null);
   };
   const toPoint = (e: { clientX: number; clientY: number }): Point => {
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(svgRef.current!.getScreenCTM()!.inverse());
@@ -240,7 +230,7 @@ function AnnotatorContent({
   // On the dialog, not the window: stopping the event here keeps the page's own shortcuts (N, D…) out.
   const onKeyDown = (e: ReactKeyboardEvent) => {
     e.stopPropagation();
-    if (confirmClose || e.target instanceof HTMLTextAreaElement) return;
+    if (e.target instanceof HTMLTextAreaElement) return;
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
       undo();
@@ -260,8 +250,8 @@ function AnnotatorContent({
     if (e.key === "+" || e.key === "=") return zoomBy(ZOOM_STEP);
     if (e.key === "-") return zoomBy(1 / ZOOM_STEP);
     if (e.key === "0") return setView(NO_ZOOM);
-    if (!unsaved && e.key === "ArrowLeft" && onPrev) return onPrev();
-    if (!unsaved && e.key === "ArrowRight" && onNext) return onNext();
+    if (e.key === "ArrowLeft" && onPrev) return onPrev();
+    if (e.key === "ArrowRight" && onNext) return onNext();
     const hit = TOOLS.find((t) => t.key.toLowerCase() === e.key.toLowerCase());
     if (hit) setTool(hit.tool);
   };
@@ -453,22 +443,16 @@ function AnnotatorContent({
       return;
     }
     gesture.current = null;
-    if (g?.kind !== "pan" || g.grabbed || view.scale > 1 || unsaved) return;
+    if (g?.kind !== "pan" || g.grabbed || view.scale > 1) return;
     const dx = e.clientX - g.start.x;
     if (Math.abs(dx) > SWIPE && Math.abs(dx) > 2 * Math.abs(e.clientY - g.start.y)) (dx < 0 ? onNext : onPrev)?.();
   };
 
   const setComment = (id: string, comment: string) => setShapes((s) => s.map((x) => (x.id === id && x.kind === "note" ? { ...x, comment } : x)));
   const name = shapes.length ? annotatedName(fileName) : fileName;
-  const save = () => {
-    dialogRef.current?.focus({ preventScroll: true });
-    setSavedSignature(marksSignature({ shapes, frames, whole }));
-    onSave({ shapes, frames, whole }, size);
-  };
-  const navButton = "pointer-coarse:hidden absolute top-1/2 cursor-pointer disabled:cursor-default z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white disabled:opacity-30 disabled:hover:bg-transparent";
-  const navTitle = unsaved ? `${saveLabel} first, or undo your marks` : undefined;
+  const navButton = "pointer-coarse:hidden absolute top-1/2 cursor-pointer z-10 flex size-10 -translate-y-1/2 items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white";
 
-  // A narrow screen moves the tools to the bottom at touch size, and Save next to the X. Spec: #touch-screens-os-3124.
+  // A narrow screen moves the tools to the bottom at touch size. Spec: #touch-screens-os-3124.
   const toolbar = "flex max-w-full items-center gap-1 overflow-x-auto rounded-lg border border-border bg-background/90 p-1 text-foreground shadow-sm backdrop-blur-sm";
   const toolSize = narrow ? "h-11 w-auto flex-1" : "size-8";
   const separator = <div aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border" />;
@@ -526,11 +510,6 @@ function AnnotatorContent({
       Send whole image
     </label>
   ) : null;
-  const saveButton = (
-    <Button type="button" size="sm" className="h-8 shrink-0 px-3" disabled={!unsaved} onClick={save}>
-      {saveLabel}
-    </Button>
-  );
   const cornerButton = "z-10 flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-md text-white/80 hover:bg-white/10 hover:text-white";
   const download = async () => {
     if (!(await downloadFile(src, fileName))) toast.error(`Download failed: ${fileName}`);
@@ -540,7 +519,7 @@ function AnnotatorContent({
       <button type="button" aria-label="Download" title="Download" onClick={() => void download()} className={cornerButton}>
         <Download className="size-5" strokeWidth={1.75} />
       </button>
-      <button type="button" aria-label="Close" title="Close (Esc)" onClick={requestClose} className={cornerButton}>
+      <button type="button" aria-label="Close" title="Close (Esc)" onClick={close} className={cornerButton}>
         <X className="size-5" strokeWidth={1.75} />
       </button>
     </div>
@@ -563,12 +542,11 @@ function AnnotatorContent({
       }}
       {...stopBubbling}
       onClick={onBackdropClick}
-      // Escape closes an open comment or drops the selection, then closes the viewer (asking first if marks are unsaved).
+      // Escape closes an open comment or drops the selection, then saves and closes the viewer.
       onEscapeKeyDown={(e) => {
-        if (!selectedId && !openNoteId && !unsaved) return;
         e.preventDefault();
         if (selectedId || openNoteId) deselect();
-        else setConfirmClose(true);
+        else close();
       }}
     >
       <div
@@ -602,7 +580,7 @@ function AnnotatorContent({
             onShapePointerDown={onShapePointerDown}
           />
           {showFrames ? <CropFrames size={size} frames={crops} onEdgeDown={onFrameEdgeDown} /> : null}
-          {openNote ? <NotePopover key={openNote.id} size={size} zoom={view.scale} note={openNote} onChange={(c) => setComment(openNote.id, c)} onDone={deselect} /> : null}
+          {openNote ? <NotePopover key={openNote.id} size={size} zoom={view.scale} note={openNote} onChange={(c) => setComment(openNote.id, c)} onDone={deselect} onRemove={() => remove(openNote.id)} /> : null}
         </div>
       </div>
 
@@ -611,21 +589,18 @@ function AnnotatorContent({
           <>
             {closeButton}
             {wholeSwitch ? <div className={toolbar}>{wholeSwitch}</div> : null}
-            {saveButton}
           </>
         ) : (
           <div className={toolbar}>
             {tools}
             {separator}
             {zoomControls}
-            {separator}
             {wholeSwitch ? (
               <>
-                {wholeSwitch}
                 {separator}
+                {wholeSwitch}
               </>
             ) : null}
-            {saveButton}
           </div>
         )}
       </div>
@@ -646,29 +621,15 @@ function AnnotatorContent({
       </div>
       {narrow ? null : closeButton}
       {onPrev ? (
-        <button type="button" aria-label="Previous image" title={navTitle} disabled={unsaved} onClick={onPrev} className={cn(navButton, "left-3")}>
+        <button type="button" aria-label="Previous image" onClick={onPrev} className={cn(navButton, "left-3")}>
           <ChevronLeft className="size-6" strokeWidth={1.75} />
         </button>
       ) : null}
       {onNext ? (
-        <button type="button" aria-label="Next image" title={navTitle} disabled={unsaved} onClick={onNext} className={cn(navButton, "right-3")}>
+        <button type="button" aria-label="Next image" onClick={onNext} className={cn(navButton, "right-3")}>
           <ChevronRight className="size-6" strokeWidth={1.75} />
         </button>
       ) : null}
-      <AlertDialog open={confirmClose} onOpenChange={setConfirmClose}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard changes?</AlertDialogTitle>
-            <AlertDialogDescription>Your marks on this image will be lost.</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={onClose}>
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </DialogPrimitive.Content>
   );
 }
