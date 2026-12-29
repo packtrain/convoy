@@ -91,7 +91,7 @@ it("connects a service, then finds, turns on and runs its tools", async () => {
     action.mockReset().mockResolvedValueOnce({ name: "Notion", readOnly: false }).mockResolvedValueOnce({ setupId: "s", url: "https://sign.in" });
     mutation.mockReset();
     const started = await run("connect", "--service", "notion");
-    expect(started).toMatchObject({ url: "https://sign.in", next: expect.stringMatching(/development deployment.*Connections preview/), warnings: [expect.stringContaining("everything this Notion account can"), expect.stringContaining("can also change data")] });
+    expect(started).toMatchObject({ url: "https://sign.in", next: expect.stringMatching(/^(?!.*development).*Connections preview on in that browser/), warnings: [expect.stringContaining("everything this Notion account can"), expect.stringContaining("can also change data")] });
     expect(mutation).not.toHaveBeenCalled();
     settings({ gateways });
     action.mockReset().mockResolvedValueOnce({ name: "Hacker News", readOnly: true }).mockResolvedValueOnce({ setupId: "s", url: null });

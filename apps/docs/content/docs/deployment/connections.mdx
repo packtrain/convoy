@@ -17,7 +17,6 @@ Connections are optional, and still a preview. Nothing else in Convoy needs them
 ## What you need
 
 - **Access to your Convex deployment**, to set three variables.
-- **Access to the web app's build settings**, to [show the preview](#show-the-preview).
 - **A Composio account.** Create a project there for Convoy only, because its
   API key reaches everything in that project.
 - **An organization owner or admin in Convoy**, to add the Composio key.
@@ -120,21 +119,10 @@ Connections stay in the list as **Blocked** and work again when you set it back.
 
 ## Show the preview
 
-For now, the Connections pages exist only in a web app built with
-`NEXT_PUBLIC_APP_ENV=dev`. In any other build the switch below is missing, even
-when the server settings are right.
-
-- **Vercel or another host:** set `NEXT_PUBLIC_APP_ENV` to `dev` and deploy
-  again. It is read when the app is built.
-- **Docker:** set `APP_ENV=dev` in `self-hosted/.env` and run `./start.sh`.
-
-Everyone who uses that web app then sees a **Development** card in the sidebar.
-The value doesn't change which database the app uses.
-
-Then turn the preview on in your browser. Open the **profile menu → Developer**
-and switch on **Connections preview**. It works for one browser, so each admin
-who manages connections turns it on in theirs. People who only approve changes
-don't need it.
+The Connections pages are hidden until you turn the preview on in your browser.
+Open the **profile menu → Developer** and switch on **Connections preview**. It
+works for one browser, so each admin who manages connections turns it on in
+theirs. People who only approve changes don't need it.
 
 ## Add a Composio account
 
@@ -227,7 +215,6 @@ the Convex dashboard and check that no row's `sealed.keyId` names it.
 
 | What you see | What to do |
 | --- | --- |
-| **Developer** has no **Connections preview** | [Build the web app with the preview](#show-the-preview) |
 | "This deployment isn't set up to add accounts or replace keys" | `COMPOSIO_MODE` isn't `live`, or `CONNECTOR_KEYS` is missing or isn't valid. [Check the settings](#check-the-settings) |
 | "Gateway calls are off on this deployment" | Set `COMPOSIO_MODE` to `live` |
 | "Composio didn't accept this API key" | Copy the project API key again. It starts with `ak_` |

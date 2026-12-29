@@ -67,7 +67,8 @@ export function deriveProjectSettingsSidebarState(
     return { projectAlias: null, section: null };
   }
 
-  const section = segments[4];
+  // The old Connectors URL opens the Integrations page (docs/specs/connectors.md#project-settings-v3).
+  const section = segments[4] === "connectors" ? "integrations" : segments[4];
   return {
     projectAlias: segments[2].toUpperCase(),
     section: isProjectSettingsSection(section) ? section : null,

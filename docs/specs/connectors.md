@@ -11,10 +11,11 @@ connector and GitHub flows do not require a gateway.
 Use the approved OS-3164 `connector-directory` and `connectors/pickers.tsx`
 playgrounds on main. The existing Integrations URL hosts Connections. GitHub's
 dedicated page and callback stay for preview-off users and old links. The old Connectors URL
-remains a development alias, not a second navigation item. Production and
-non-admin users retain the GitHub index. Development admins also see that index
-by default. Enable User settings → Developer → Connections preview to switch
-to the directory in this browser. Turning it off also hides connection details
+opens the same page as Integrations for every role; it is not a second navigation
+item. Everyone sees the GitHub index by default. A project admin can enable User
+settings → Developer → Connections preview to switch to the directory in this
+browser. It works the same in every build, whatever `NEXT_PUBLIC_APP_ENV` is.
+Members and viewers keep the GitHub index with it on. Turning it off also hides connection details
 on direct links without changing grants or agent access.
 
 List named connections, not providers, in one list with no heading: every
@@ -96,8 +97,7 @@ See [connector setup and recovery](../agents/connectors.md).
 A gateway account is an organization's credential for an intermediary, Composio
 today. Organization owners and admins (`gateways:manage`) manage it in
 Organization settings → Gateway accounts or with `convoy gateways`. An API key
-limited to projects can't. The page shows with the Connections preview, in the
-same development builds.
+limited to projects can't. The page shows with the Connections preview.
 
 - **Add** takes a name and an API key. Names are unique in the organization,
   ignoring case. Convoy asks Composio which project the key opens and stores that
@@ -189,8 +189,7 @@ keys, not the connections: **Replace key** brings those back.
 Organization settings → Connections lists the connections of every project, so an
 admin can find the ones that stopped working (OS-3135). It is read-only and gives no
 access: the admin doesn't have to be a member of a project to see its rows, and
-still can't open one there. The page shows with the Connections preview, in the same
-development builds.
+still can't open one there. The page shows with the Connections preview.
 
 Each row is one connection in one project:
 

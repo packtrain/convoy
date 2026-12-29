@@ -149,7 +149,7 @@ const connect = command("connect", "Connect a service as a whole account, with e
         const what = limited ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`;
         warnings.push(`${what} can also change data. Tools that do start off, and each change needs the user's approval in Convoy.`);
       }
-      console.log(JSON.stringify({ url, warnings, next: "Open the URL in the browser where this project's admin is signed in to Convoy, and finish there within 30 minutes. For now this works only on a development deployment, with the Connections preview on in that browser (User settings, Developer)" }, null, 2));
+      console.log(JSON.stringify({ url, warnings, next: "Open the URL in the browser where this project's admin is signed in to Convoy, and finish there within 30 minutes. For now this works only with the Connections preview on in that browser (User settings, Developer)" }, null, 2));
     });
   });
 

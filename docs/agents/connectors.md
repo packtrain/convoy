@@ -10,8 +10,7 @@ route makes zero calls through alternatives. Run native fixtures without gateway
 
 ## Run the reference connector
 
-Use a disposable development or test Convex deployment. Set `NEXT_PUBLIC_APP_ENV=dev`
-on the web app. In Convex set `CONNECTOR_ENV` to `dev` or `test` and
+Use a disposable development or test Convex deployment. In Convex set `CONNECTOR_ENV` to `dev` or `test` and
 `REFERENCE_CONNECTOR_URL` to its exact `CONVEX_CLOUD_URL`. Leave both unset in production. A copied setting
 for another deployment does not enable the provider.
 

@@ -14,6 +14,8 @@ vi.mock("convex/react", () => ({
   useAction: () => vi.fn(),
 }));
 
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "production" }));
+
 vi.mock("./general-section", () => ({
   GeneralSection: () => <div>General content</div>,
 }));
@@ -185,6 +187,7 @@ describe("UserSettingsDialog", () => {
     expect(screen.getByText("backend-build-123456")).toBeDefined();
     expect(screen.getByText("main")).toBeDefined();
     expect(screen.getByText("production")).toBeDefined();
+    expect(screen.getByRole("switch", { name: "Toggle Connections preview" }).getAttribute("aria-checked")).toBe("false");
     expect(
       screen.getByRole("switch", {
         name: "Toggle Task list: Show rank",

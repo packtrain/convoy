@@ -3,11 +3,14 @@
  */
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { getFunctionName, type FunctionReference } from "convex/server";
+import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { api } from "@/convex/_generated/api";
 import type { OrgRole, ProjectRole } from "@/lib/authz/roles";
 import { withProjectRole } from "@/test-utils/project-role";
+import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
 import ProjectSettingsLayout from "./layout";
+import { ProjectSettingsPageContent } from "./[section]/settings-page-content";
 
 const useQueryMock = vi.fn();
 const replaceMock = vi.fn();
@@ -15,6 +18,12 @@ let pathname = "/o/acme/WEB/settings/general";
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
+}));
+
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "production" }));
+vi.mock("@/components/blocks/integrations", () => ({
+  ConnectorsSection: ({ projectId }: { projectId: string | null }) => <div>Connections of {projectId}</div>,
+  ProjectIntegrationsPage: () => <div>GitHub row</div>,
 }));
 
 vi.mock("@/lib/auth/hooks", () => ({
@@ -37,7 +46,8 @@ const orgRoleQuery = getFunctionName(api.organizations.members.getMyRole);
 async function renderAt(
   path: string,
   role: ProjectRole | undefined,
-  orgRole: OrgRole | undefined = "member"
+  orgRole: OrgRole | undefined = "member",
+  children: ReactNode = <div>Section content</div>
 ) {
   pathname = path;
   useQueryMock.mockImplementation(
@@ -54,7 +64,7 @@ async function renderAt(
       <ProjectSettingsLayout
         params={Promise.resolve({ organizationSlug: "acme", projectAlias: "WEB" })}
       >
-        <div>Section content</div>
+        {children}
       </ProjectSettingsLayout>
     );
   });
@@ -67,6 +77,7 @@ const generalTarget = expect.objectContaining({
 describe("ProjectSettingsLayout", () => {
   afterEach(() => {
     cleanup();
+    window.localStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -91,6 +102,26 @@ describe("ProjectSettingsLayout", () => {
 
     expect(screen.getByText("Section content")).toBeTruthy();
     expect(replaceMock).not.toHaveBeenCalled();
+  });
+
+  // Closest: the viewer tests above; the page's own test stubs the section content.
+  test.each(["integrations", "connectors"] as const)("a production build shows Connections at %s only to an admin with the preview on", async (section) => {
+    const content = <ProjectSettingsPageContent organizationSlug="acme" projectAlias="WEB" section={section} />;
+    const path = `/o/acme/WEB/settings/${section}`;
+    for (const [role, preview, shown, hidden] of [
+      ["project-admin", true, "Connections of project-1", "GitHub row"],
+      ["project-admin", false, "GitHub row", /Connections of/],
+      ["member", true, "GitHub row", /Connections of/],
+      ["viewer", true, "GitHub row", /Connections of/],
+      ["viewer", false, "GitHub row", /Connections of/],
+    ] as const) {
+      window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, preview ? "1" : "0");
+      await renderAt(path, role, "member", content);
+      expect(screen.getByText(shown), `${role}, preview ${preview}`).toBeTruthy();
+      expect(screen.queryByText(hidden)).toBeNull();
+      expect(replaceMock).not.toHaveBeenCalled();
+      cleanup();
+    }
   });
 
   test("waits for the role instead of redirecting a member", async () => {
