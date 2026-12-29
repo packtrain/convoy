@@ -1,5 +1,5 @@
 import { hasProjectPermission, ProjectPermission } from "@/lib/authz/permissions";
-import { appRoute, href, projectEntryTarget, type RouteTarget } from "@/lib/navigation";
+import { appRoute, href, projectEntryTarget, type DefaultViewSettings, type RouteTarget } from "@/lib/navigation";
 import type { NavProject } from "@/lib/routing/use-current-project";
 import { deriveProjectSettingsSidebarState } from "./app-sidebar-route-state";
 
@@ -85,7 +85,7 @@ export function deriveProjectRouteState(
 }
 
 /** The project's tasks in its default List and view. */
-export function projectTasksTarget(organizationSlug: string, project: NavProject): RouteTarget {
+export function projectTasksTarget(organizationSlug: string, project: DefaultViewSettings & Pick<NavProject, "alias" | "defaultListView">): RouteTarget {
   // No `list` param means the default List, so that List's own view override wins (OS-1566).
   return projectEntryTarget(href(appRoute.project(organizationSlug, project.alias)), project, { list: project.defaultListView });
 }

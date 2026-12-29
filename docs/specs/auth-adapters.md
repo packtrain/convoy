@@ -43,6 +43,8 @@ Each adapter lives in `apps/web/lib/auth/adapters/`:
 - `convex.tsx` renders only the client route gate. The session provider sits
   in the root layout (see Session). Sign-out calls `useAuthActions().signOut`
   and then loads `redirectUrl`, or the sign-in page.
+- `useAppSignOut` (`hooks.ts`) wraps the adapter's sign-out in both modes and
+  first clears the per-user `localStorage` keys (`convoy.user:<id>:*`).
 - `convex-user.ts` holds the profile hooks backed by our `users` row
   (`users.core.current`, `users.core.syncProfile`). No adapter imports another.
 

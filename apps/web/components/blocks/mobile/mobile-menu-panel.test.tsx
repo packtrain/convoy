@@ -17,6 +17,9 @@ vi.mock("@/components/blocks/sidebar/nav-footer", () => ({
   NavFooter: ({ onToggleNotifications }: { onToggleNotifications: () => void }) => <button onClick={onToggleNotifications}>Notifications</button>,
 }));
 vi.mock("@/components/blocks/sidebar/nav-projects", () => ({ NavProjects: () => <div>Projects nav</div> }));
+vi.mock("@/components/blocks/sidebar/pinned-projects", () => ({
+  PinnedProjects: ({ currentProjectId }: { currentProjectId?: string }) => <a href="#pin">Pins around {currentProjectId}</a>,
+}));
 vi.mock("@/components/blocks/sidebar/nav-user", () => ({ NavUser: () => <div>User nav</div> }));
 vi.mock("@/components/blocks/sidebar/notifications-subpage", () => ({
   NotificationsSubpage: (props: { project: { _id: string } }) => <div>Notifications of {props.project._id}</div>,
@@ -33,7 +36,7 @@ test("shows the sidebar's rows, opens the project's notifications, and closes on
   const { container } = render(
     <MobileMenuPanel organizationId={"org_1" as Id<"organizations">} organizationSlug="acme" onAddTask={onAddTask} onClose={onClose} />
   );
-  expect(container.textContent).toBe("Projects navAdd taskInboxGetting started rowNotificationsUser nav");
+  expect(container.textContent).toBe("Projects navPins around project_webAdd taskInboxGetting started rowNotificationsUser nav");
 
   fireEvent.click(screen.getByRole("button", { name: "Add task" }));
   expect(onAddTask).toHaveBeenCalledOnce();

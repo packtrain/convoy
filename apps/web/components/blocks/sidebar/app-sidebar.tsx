@@ -9,6 +9,7 @@ import { NavLists } from "./nav-lists"
 import { NavMain } from "./nav-main"
 import { NavProjects } from "./nav-projects"
 import { NavUser } from "./nav-user"
+import { PinnedProjects } from "./pinned-projects"
 import { SidebarBrand, NotificationsBell } from "./sidebar-brand"
 import { SidebarSplitLayout, SidebarSubpage } from "./sidebar-subpage"
 import { NotificationsSubpage } from "./notifications-subpage"
@@ -233,7 +234,7 @@ function AppSidebarMain({
   const { state } = useSidebar();
   return (
     <>
-      <SidebarHeader className="gap-3 py-3.5 group-data-[collapsible=icon]:items-center">
+      <SidebarHeader className="gap-3 pt-3.5 group-data-[collapsible=icon]:items-center">
         {railMode ? <SidebarStaticBrand /> : (
           <SidebarBrand>
             {state === "expanded" && project && <NotificationsBell project={project} onClick={onOpenNotifications} />}
@@ -243,6 +244,7 @@ function AppSidebarMain({
       </SidebarHeader>
       {/* The icon rail lists every pinned List, which can be taller than the screen. */}
       <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto">
+        <PinnedProjects currentProjectId={project?._id} isLoading={project === undefined} />
         <NavMain project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
         <NavLists project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
       </SidebarContent>

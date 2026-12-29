@@ -30,6 +30,8 @@ export const IMAGE_UPLOAD_SHORTCUT_KEY = "Mod+Shift+I";
 export const COLOR_HIGHLIGHT_SHORTCUT_KEY = "Mod+Shift+H";
 export const SIDEBAR_TOGGLE_SHORTCUT = "Mod+B";
 export const TASK_QUICK_OPEN_HOTKEY = "Mod+K";
+// On a focused tile of the sidebar's pin grid (docs/specs/project-pins.md#reordering).
+export const PROJECT_PIN_HOTKEYS = { moveLeft: "Alt+ArrowLeft", moveRight: "Alt+ArrowRight" } as const;
 
 export const TASK_TABLE_HOTKEYS = {
   navigateUp: "ArrowUp",
