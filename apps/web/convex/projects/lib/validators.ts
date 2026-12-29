@@ -77,6 +77,17 @@ export const projectNavRowValidator = v.object({
 
 export type ProjectNavRow = Infer<typeof projectNavRowValidator>;
 
+/** The default List's own view for `defaultListView`; undefined when it inherits the project's. */
+export function toDefaultListView(list: Doc<"taskLists"> | null): ProjectNavRow["defaultListView"] {
+  if (!list?.defaultViewMode) return undefined;
+  return {
+    defaultViewMode: list.defaultViewMode,
+    defaultBoardGroupBy: list.defaultBoardGroupBy,
+    defaultListGroupBy: list.defaultListGroupBy,
+    defaultBoardRowGroupBy: list.defaultBoardRowGroupBy,
+  };
+}
+
 /**
  * Management metadata for the org-settings Projects surfaces (OS-1534).
  * Metadata only — listing a project there is a management handle, not an

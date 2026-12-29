@@ -1,6 +1,9 @@
+"use client";
+
 import type { ReactNode } from "react";
 import { SearchX } from "lucide-react";
 import { EmptyState } from "@/components/custom/empty-state";
+import { useLeaveGonePage } from "@/lib/routing/last-page";
 import { cn } from "@/lib/utils";
 
 interface NotFoundStateProps {
@@ -18,6 +21,7 @@ export function NotFoundState({
   action,
   className,
 }: NotFoundStateProps) {
+  useLeaveGonePage();
   return (
     <EmptyState
       fill

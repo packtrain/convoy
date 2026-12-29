@@ -38,6 +38,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | J / K                     | Task panel open (not while typing, table does not own the key)    | Open the next / previous task in view order                       |
 | ?                         | Global (no editable field, dialog or menu focused)                | Open the keyboard shortcuts sheet                                 |
 | G, then I/W/T/S           | Global (no editable field, dialog or menu focused)                | Go to inbox, Watch Tower, threads or settings                     |
+| Alt + ← / →               | Project pin focused in the sidebar                                | Move the pin one place ([project pins](project-pins.md#reordering)) |
 | Shift + N                 | Global (no editable field, dialog or menu focused)                | Open the quick-thread composer                                    |
 | Cmd/Ctrl + Enter          | Quick-thread composer                                             | Start the thread and open it                                      |
 | Cmd/Ctrl + Enter          | Row                                                               | Open details sidebar                                              |

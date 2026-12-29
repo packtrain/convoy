@@ -97,6 +97,7 @@ vi.mock("@/lib/environment/config", () => ({
   }),
 }));
 
+vi.mock("./pinned-projects", () => ({ PinnedProjects: () => <div>Pinned projects</div> }));
 vi.mock("./nav-lists", () => ({ NavLists: () => <div>Lists</div> }));
 
 vi.mock("./nav-projects", () => ({

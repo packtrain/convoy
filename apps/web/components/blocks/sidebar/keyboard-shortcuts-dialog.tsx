@@ -19,6 +19,7 @@ import {
   MOVE_CLOSED_TASKS_BOTTOM_HOTKEY,
   NEW_THREAD_HOTKEY,
   PLAN_MODE_TOGGLE_SHORTCUT,
+  PROJECT_PIN_HOTKEYS,
   QUICK_THREAD_HOTKEY,
   QUICK_THREAD_SEND_AND_OPEN_SHORTCUT,
   SHORTCUTS_SHEET_HOTKEY,
@@ -107,6 +108,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       },
       { label: "Expand subtasks", hotkeys: [TASK_TABLE_HOTKEYS.expand] },
       { label: "Collapse subtasks", hotkeys: [TASK_TABLE_HOTKEYS.collapse] },
+      { label: "Move project pin left / right", hotkeys: [PROJECT_PIN_HOTKEYS.moveLeft, PROJECT_PIN_HOTKEYS.moveRight] },
     ],
   },
   {

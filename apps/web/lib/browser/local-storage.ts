@@ -63,6 +63,21 @@ export function removeLocalValue(key: string): boolean {
   }
 }
 
+const USER_KEY_PREFIX = "convoy.user:";
+
+/** Key for a value that belongs to one signed-in user. `clearUserStorage` removes it on sign-out. */
+export function userStorageKey(userId: string, name: string): string {
+  return `${USER_KEY_PREFIX}${userId}:${name}`;
+}
+
+export function clearUserStorage(): void {
+  const storage = getLocalStorage();
+  if (!storage) return;
+  for (const key of Object.keys(storage)) {
+    if (key.startsWith(USER_KEY_PREFIX)) removeLocalValue(key);
+  }
+}
+
 /**
  * Parsed JSON payload, or `undefined` when the key is unset, storage is
  * unavailable, or the stored text is not valid JSON. Returns `unknown` on

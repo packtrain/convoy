@@ -36,7 +36,8 @@ app, and the CLI already takes a project on every command that needs one.
 
 ## Project navigation
 
-From the top:
+The user's [pinned projects](project-pins.md) come first, across organizations.
+Everything below them is the current project's. From the top:
 
 1. **Add task**, **Watch Tower**, **Threads**, **Artifacts** with the
    [pinned artifacts](project-artifacts.md#pins) under it.
@@ -60,7 +61,8 @@ From the top:
 - Archiving and deleting a project live in its settings, under Danger zone. The
   project row and its `...` menu are gone.
 - While projects load, placeholder rows hold each group's place. Without a
-  project the sidebar shows only the header and the profile menu. The
+  project the sidebar shows only the header, the user's
+  [pinned projects](project-pins.md) and the profile menu. The
   organization home (`/o/{organizationSlug}`) then shows the "No projects yet"
   centered panel with a primary "Create project" button, which needs the org
   `project:create` permission. Once a project exists the page redirects to it.
@@ -76,6 +78,7 @@ From the top:
 - Each other organization is a submenu of its projects. They are read when the
   submenu opens, so opening the menu costs one read per organization looked at.
   An organization without projects links to its home.
+- Each project row has a [pin button](project-pins.md#pinning).
 - Creating a project opens it.
 
 ### Switching projects
@@ -183,7 +186,7 @@ The footer shows the Getting started card above the profile menu. See
 
 - In icon-collapsed desktop mode, the brand row shows the Convoy mark, with the
   current project's tile under it.
-- Every row stays as an icon with a tooltip, Lists included, and the rail
+- Every row stays as an icon with a tooltip, Lists and project pins included, and the rail
   scrolls when they don't fit. Pinned artifacts,
   group labels and the unread count are hidden.
 - Hovering anywhere over the collapsed sidebar fades the mark into the expand

@@ -226,6 +226,10 @@ _Avoid_: Draft, personal doc
 A team-wide shortcut to a project's Team artifact in the project's sidebar. Everyone in the project sees the same pins.
 _Avoid_: Favorite, bookmark
 
+**Project pin**:
+One user's shortcut to a project in their sidebar, in an order they set. It shows whichever organization or project is open, and only to that user.
+_Avoid_: Favorite, bookmark
+
 **Artifact version**:
 A saved state of an Artifact's content, with the name it had, that people view and restore (a restore brings back the content only). A person's edits within 10 minutes share one; every agent write or restore that changes the content starts a new one. The newest is the current content.
 _Avoid_: Revision, snapshot (a snapshot is the live doc's sync state)

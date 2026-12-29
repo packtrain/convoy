@@ -4,7 +4,7 @@
 import { getFunctionName } from "convex/server";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { ConvexError } from "convex/values";
-import { StrictMode } from "react";
+import { StrictMode, useInsertionEffect } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { APP_AUTH_READINESS_TIMEOUT_MS } from "@/lib/auth/use-app-auth-readiness";
 import AuthCallbackPage from "./page";
@@ -133,6 +133,23 @@ describe("AuthCallbackPage", () => {
       </StrictMode>
     );
     expect(onboardMock).toHaveBeenCalledTimes(1);
+  });
+
+  // The case below starts on the callback's URL; this one arrives from another page.
+  test("reads its own redirect_url when the previous page's URL is still showing on first render", async () => {
+    const callback = "/auth/callback?redirect_url=%2Fo%2Facme%2FWEB%2Fthreads";
+    window.history.replaceState(null, "", `/auth/sign-in?redirect_url=${encodeURIComponent(callback)}`);
+    authState = { isLoaded: true, isSignedIn: true, userId: "user_1" };
+    convexAuthState = { isLoading: false, isAuthenticated: true };
+    // Next updates the URL when it commits the new page.
+    const UpdateUrl = () => {
+      useInsertionEffect(() => window.history.replaceState(null, "", callback), []);
+      return null;
+    };
+
+    render(<><UpdateUrl /><AuthCallbackPage /></>);
+
+    await waitFor(() => expect(replaceMock).toHaveBeenCalledWith("/o/acme/WEB/threads", { scroll: false }));
   });
 
   test("preserves redirect_url after authenticated onboarding", async () => {

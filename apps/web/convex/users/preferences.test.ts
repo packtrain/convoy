@@ -22,6 +22,7 @@ describe("userPreferences", () => {
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
         gettingStartedDismissedAt: null,
+        pinnedProjectIds: [],
       });
     });
 
@@ -50,6 +51,7 @@ describe("userPreferences", () => {
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
         gettingStartedDismissedAt: null,
+        pinnedProjectIds: [],
       });
     });
 
@@ -71,6 +73,7 @@ describe("userPreferences", () => {
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
         gettingStartedDismissedAt: null,
+        pinnedProjectIds: [],
       });
     });
 
@@ -97,6 +100,7 @@ describe("userPreferences", () => {
         sectionHeaderStyle: "compact",
         sectionColorStyle: "tint",
         gettingStartedDismissedAt: null,
+        pinnedProjectIds: [],
       });
     });
   });
