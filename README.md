@@ -39,7 +39,8 @@ Follow the setup wizard to connect your deployment, project and local repo.
 Keep the CLI running, open a thread in the web app, select your connected
 profile and agent, and send a message. Run `convoy connect` to reconnect later.
 
-Run `convoy update` or choose **Local → Actions → Update CLI** in `convoy tui`.
+Run `convoy update`, choose **Local → Actions → Update CLI** in `convoy tui`,
+or open **Preferences → Background service → Update service** in Desktop.
 The local service finishes active runs before restarting.
 On macOS, memory warnings leave concurrency unchanged. Critical
 pressure pauses new runs. Check `convoy service status` for memory warnings.

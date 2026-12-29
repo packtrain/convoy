@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { RefreshCw, Terminal } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { CommandLine } from "@/components/command-line";
@@ -173,13 +174,19 @@ function AgentRow({
       </div>
 
       {row.phase === "signin" || row.phase === "unknown" ? (
-        <InsetPanel className={PANEL_INSET}>
-          <div className="text-[12.5px] font-semibold text-warning">Sign in to {meta.title}</div>
-          <div className="text-[12.5px] text-muted-foreground">Agents use your own account. {meta.loginHint}</div>
-          <CommandLine command={meta.loginCommand} />
-          <Button variant="quiet" size="sm" disabled={scanning} onClick={onSignedIn}>
-            Check again
-          </Button>
+        <InsetPanel className={PANEL_INSET + " gap-3 rounded-xl bg-muted/50 p-4"}>
+          <div className="flex items-center gap-2 text-[13px] font-semibold">
+            <Terminal className="size-4 text-muted-foreground" />
+            Sign in to {meta.title}
+          </div>
+          <p className="-mt-2 text-[13px] text-muted-foreground">{meta.loginHint}</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <CommandLine command={meta.loginCommand} className="min-w-0 flex-auto bg-background px-3 text-[13px] text-foreground" />
+            <Button variant="outline" className="h-9 gap-2 border-border-strong bg-card dark:bg-card" size="sm" disabled={scanning} onClick={onSignedIn}>
+              <RefreshCw className={scanning ? "size-3.5 animate-spin" : "size-3.5"} />
+              Check sign-in
+            </Button>
+          </div>
         </InsetPanel>
       ) : null}
 

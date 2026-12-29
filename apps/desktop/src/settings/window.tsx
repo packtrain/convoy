@@ -64,6 +64,9 @@ export function useComputer(computer: ConfigInfo["computer"]) {
   const [offline, setOffline] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pendingAgent, setPendingAgent] = useState<string>();
+  const [agentError, setAgentError] = useState("");
+  const agentRevision = useRef(0);
   const [revision, refresh] = useState(0);
   const request = <T,>(input: Record<string, unknown>) =>
     desktopRequest<T>({ url: computer?.url, environmentId: computer?.environmentId, ...input });
@@ -81,10 +84,13 @@ export function useComputer(computer: ConfigInfo["computer"]) {
       count = next?.runs ?? 0;
       pending = true;
       try {
+        const version = agentRevision.current;
         const value = await desktopRequest<Account>({ op: "settings", url: computer.url, environmentId: computer.environmentId });
         interval = value.runs.length || count ? 5000 : 60000;
         if (live) {
-          setAccount(value);
+          setAccount(current => version === agentRevision.current
+            ? value
+            : { ...value, preferredAgent: current?.preferredAgent });
           setOffline(false);
         }
       } catch (reason) {
@@ -124,6 +130,20 @@ export function useComputer(computer: ConfigInfo["computer"]) {
       setBusy(false);
     }
   }
+  async function chooseAgent(preferredAgent: string) {
+    setPendingAgent(preferredAgent);
+    setAgentError("");
+    try {
+      await request({ op: "update", preferredAgent });
+      // A settings read started before the save can finish after it.
+      agentRevision.current++;
+      setAccount(current => current && { ...current, preferredAgent });
+    } catch (reason) {
+      setAgentError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setPendingAgent(undefined);
+    }
+  }
   async function togglePause() {
     if (!computer) return nativeOpen("pause");
     const paused = !status?.paused;
@@ -131,7 +151,7 @@ export function useComputer(computer: ConfigInfo["computer"]) {
     setStatus(current => current && { ...current, paused });
   }
   // Read every two seconds, so a pause from the menu shows here too.
-  return { computer, account, status, paused: status?.paused, offline, busy, error, run, request, togglePause };
+  return { computer, account, status, paused: status?.paused, offline, busy, error, run, request, togglePause, pendingAgent, chooseAgent, agentError };
 }
 type State = ReturnType<typeof useComputer>;
 
@@ -161,6 +181,7 @@ export function Frame({
   footer: ReactNode;
 }) {
   const { computer, account, status, paused, offline, error, run, request, busy } = state;
+  const serviceUpdate = useServiceUpdate(tab === "Preferences");
   const [editing, edit] = useState(false);
   const renameTrigger = useReturnFocus(editing);
   const [appearance, setAppearance] = useState(() => localStorage.getItem("appearance") ?? "System");
@@ -255,7 +276,7 @@ export function Frame({
             </h1>
           )}
         </div>
-        <div className="relative flex gap-2 max-[760px]:absolute max-[760px]:top-10 max-[760px]:right-5">
+        <div className="relative flex shrink-0 gap-2">
           <Button
             disabled={busy || paused === undefined}
             className="border-white/30 bg-black/30 text-white backdrop-blur-md hover:bg-black/50"
@@ -297,6 +318,7 @@ export function Frame({
         {children}
         {tab === "Preferences" && (
           <Preferences
+            serviceUpdate={serviceUpdate}
             state={state}
             appearance={appearance}
             change={(value) => {
@@ -421,11 +443,117 @@ export function SettingSelect({ label, value, disabled, onChange, options }: {
   );
 }
 
+interface ServiceVersion {
+  version: string;
+  pendingVersion?: string;
+  canUpdate: boolean;
+  checkout?: boolean;
+}
+
+const stableRelease = /^\d+\.\d+\.\d+$/;
+
+function useServiceUpdate(visible: boolean) {
+  const [service, setService] = useState<ServiceVersion | null>();
+  const [latest, setLatest] = useState<string | null>();
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState("");
+  const [revision, refresh] = useState(0);
+
+  useEffect(() => {
+    if (!visible) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    let live = true;
+    setLatest(undefined);
+    void fetch("https://registry.npmjs.org/@useconvoy/cli/latest", { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const { version } = await response.json();
+        if (live) setLatest(typeof version === "string" && stableRelease.test(version) ? version : null);
+      })
+      .catch(() => { if (live) setLatest(null); })
+      .finally(() => clearTimeout(timeout));
+    return () => {
+      live = false;
+      controller.abort();
+      clearTimeout(timeout);
+    };
+  }, [visible, revision]);
+
+  useEffect(() => {
+    if (!visible) return;
+    let live = true;
+    let sequence = 0;
+    async function read() {
+      const request = ++sequence;
+      const status = await desktopRequest<ServiceVersion | null>({ op: "serviceVersion" }).catch(() => null);
+      if (live && request === sequence) setService(status?.version ? status : null);
+    }
+    void read();
+    const timer = setInterval(() => { if (document.hasFocus()) void read(); }, 5000);
+    window.addEventListener("focus", read);
+    return () => {
+      live = false;
+      clearInterval(timer);
+      window.removeEventListener("focus", read);
+    };
+  }, [visible, revision, updating]);
+
+  async function update() {
+    if (!service || !latest || updating) return;
+    setError("");
+    setUpdating(true);
+    try {
+      const confirmed = await ask(
+        `Install Convoy CLI ${latest} on this Mac? The background service will restart after active runs finish.`,
+        { title: "Update background service?", okLabel: "Update service", cancelLabel: "Cancel" }
+      );
+      if (confirmed) await desktopRequest({ op: "updateService", release: latest });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setUpdating(false);
+    }
+  }
+
+  return { service, latest, updating, error, update, retry: () => refresh(n => n + 1) };
+}
+
+function ServiceRow({ state }: { state: ReturnType<typeof useServiceUpdate> }) {
+  const { service, latest, updating, error, update, retry } = state;
+  const newer = service && latest && stableRelease.test(service.version) &&
+    latest.localeCompare(service.version, "en", { numeric: true }) > 0;
+  const pending = service?.pendingVersion;
+  const available = newer && !pending && !updating;
+  return (
+    <div className="line">
+      <div className="min-w-0 flex-1 font-medium">
+        <span>Background service</span>
+        <p role="status">
+          {service ? `Version ${service.version}` : service === undefined ? "Checking…" : "Service unavailable"}
+          {pending ? ` · Restart pending · ${pending}`
+            : available ? ` · ${latest} available`
+            : service && latest === null ? " · Couldn’t check for updates" : ""}
+        </p>
+        {available && !service.canUpdate && (
+          <p>{service.checkout ? "This development build uses the checkout CLI." : "Update manually with convoy update in Terminal."}</p>
+        )}
+        {error && <div role="alert" className="mt-1 text-xs text-destructive">{error}</div>}
+      </div>
+      {updating ? <span role="status">Updating…</span>
+        : available && service.canUpdate ? <Button size="sm" onClick={() => void update()}>Update service</Button>
+        : !pending && (service === null || latest === null) ? (
+          <Button variant="quiet" size="sm" onClick={retry}>Check again</Button>
+        ) : null}
+    </div>
+  );
+}
+
 interface Prefs {
   notifications: boolean;
   keepAwake: boolean;
 }
-function Preferences({ state, appearance, change }: { state: State; appearance: string; change: (s: string) => void }) {
+function Preferences({ state, serviceUpdate, appearance, change }: { state: State; serviceUpdate: ReturnType<typeof useServiceUpdate>; appearance: string; change: (s: string) => void }) {
   const [prefs, setPrefs] = useState<Prefs>();
   const [version, setVersion] = useState("");
   const [details, show] = useState(false);
@@ -501,6 +629,7 @@ function Preferences({ state, appearance, change }: { state: State; appearance: 
             </Button>
           </div>
         )}
+        <ServiceRow state={serviceUpdate} />
       </div>
     </>
   );

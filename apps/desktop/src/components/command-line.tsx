@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Check, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /** Monospace shell-command box, optionally with a copy affordance. */
@@ -23,12 +24,13 @@ export function CommandLine({
       <span className="whitespace-nowrap">{command}</span>
       {copyable ? (
         <button
-          className="shrink-0 cursor-pointer text-muted-foreground hover:text-foreground"
+          className="flex shrink-0 cursor-pointer items-center gap-1.5 border-l pl-3 font-sans text-xs font-medium text-muted-foreground hover:text-foreground"
           onClick={() => {
             void navigator.clipboard.writeText(command);
             setCopied(true);
           }}
         >
+          {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? "Copied" : "Copy"}
         </button>
       ) : null}

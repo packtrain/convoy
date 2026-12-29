@@ -45,10 +45,19 @@ fn load_config() -> config::ConfigInfo {
 }
 
 #[tauri::command]
-fn set_work_folder(connections: State<'_, Connections>, profile_key: String, folder: String) -> Result<(), String> {
+fn set_work_folder(
+    connections: State<'_, Connections>,
+    processes: State<'_, supervisor::AgentProcesses>,
+    profile_key: String,
+    folder: String,
+    confirmed: bool,
+) -> Result<bool, String> {
+    if !confirmed && supervisor::has_active_runs(&processes, &profile_key) {
+        return Ok(false);
+    }
     config::set_work_folder(&profile_key, &folder)?;
     send(&connections, Command::Reconnect(profile_key));
-    Ok(())
+    Ok(true)
 }
 
 /// Stops the connections before their keys go, so none keeps running signed in.

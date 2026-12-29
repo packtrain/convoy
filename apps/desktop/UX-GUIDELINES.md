@@ -83,7 +83,7 @@ underline on the active tab. Keep the account and Sign out in a quiet footer.
 | Overview | Current task, agent, project, elapsed time, View thread and Stop | Connected projects with Manage leading to Projects |
 | Projects | Project names, local paths, status, recovery and row menus. Put Connect project beside the heading | Default location for new projects and Change |
 | Agents | Agent logo, name, version, setup status and the next available action | Preferred agent and its scope, “Used for new threads on this computer” |
-| Preferences | Start at login, notifications, keep awake and appearance | App name and version, Diagnostics, View logs and Check for updates |
+| Preferences | Start at login, notifications, keep awake and appearance | App version, Diagnostics, View logs, background service version and Update service |
 
 Use the same project row in Overview and Projects. Group related rows inside
 one bordered card with hairline dividers. Give the independent setting below
@@ -111,8 +111,8 @@ components and theme tokens. Keep web-only imports in the playground.
 | Surfaces | Warm off-white with white cards by day, charcoal with slightly lighter cards by night. Use subtle borders and reserve the broad shadow for the window |
 | Actions | Dark filled primary in light mode, light filled primary in dark mode. Use quiet outlined secondary buttons. Reserve red for destructive actions and failures |
 
-At narrow widths, move the onboarding landscape above the form. Move Settings
-actions to the upper right and keep the computer name below. Let action groups
+At narrow widths, move the onboarding landscape above the form. Keep Settings
+actions beside the computer name down to 720 px. Truncate long names. Let action groups
 wrap inside their card. Keep status and recovery readable. If a list truncates
 a path, make the full path available by keyboard as well as pointer before
 the user confirms a change.
