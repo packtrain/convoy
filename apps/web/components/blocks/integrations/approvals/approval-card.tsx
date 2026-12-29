@@ -317,12 +317,12 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   const { revision } = history;
   const warning = useRef<HTMLDivElement>(null);
   const seen = useRef(revision);
-  // A card opens with its warning in view. One that comes later, or changes, has to get there.
+  // A card opens with its warning in view. One that comes later, or changes, has to get there, once no other card is in front.
   useEffect(() => {
-    if (seen.current === revision) return;
+    if (disabled || seen.current === revision) return;
     seen.current = revision;
     warning.current?.scrollIntoView({ block: "nearest" });
-  }, [revision]);
+  }, [revision, disabled]);
   const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
   const settled = useSettled(disabled ? null : approvalId);

@@ -267,7 +267,8 @@ export const create = internalMutation({
 
 /**
  * The person's decision, so it takes no API key (`requirePerson`). `revision` is the history that the person acknowledged, which an approval
- * needs. Declining also takes back an approval that wasn't used yet. `thread` also allows the tool's next changes in the thread that asked.
+ * needs. Declining also takes back an approval that wasn't used yet, and then ends what its person allowed for the tool in the thread.
+ * `thread` also allows the tool's next changes in the thread that asked.
  */
 export const decide = mutation({
   args: { approvalId, approve: v.boolean(), revision: v.optional(v.string()), thread: v.optional(v.boolean()) },
@@ -308,11 +309,17 @@ export const decide = mutation({
       await insertGrant(ctx, { ...key, name: tool.name, version, route, identity });
       await audit(ctx, { ...entry, operation: `thread:${operation}` });
     }
+    // Taking an approval back says no to the tool, whichever approval allowed it in the thread.
+    const grant = decision === "withdrawn" && threadId ? await getThreadGrant(ctx, { threadId, userId: user._id, connectionId, operation }) : null;
+    if (grant) {
+      await deleteGrant(ctx, grant._id);
+      await audit(ctx, { ...entry, operation: `unthread:${operation}` });
+    }
     if (threadId) {
       const run = `Run it once with ${howToRun(row)}, unless you already did. The approval lasts up to an hour. The request: ${await toUrl(ctx, row, project)}`;
       const no = row.status === "approved" ? `I took back my approval ${row._id} for ${operation}.` : `I declined the change ${row._id} that you asked for with ${operation}.`;
       const next = args.thread ? ` I also allowed every other change with ${operation} on connection ${connectionId} in this thread. Call it as usual, and it runs at once.` : "";
-      const content = args.approve ? `I approved the change you asked for with ${operation}. ${run}${next}` : `${no} It didn't run. Don't ask for it again unless I say so.`;
+      const content = args.approve ? `I approved the change you asked for with ${operation}. ${run}${next}` : `${no} It didn't run. Don't ask for it again unless I say so.${grant ? ` I also ended what I allowed in this thread for ${operation} on connection ${connectionId}.` : ""}`;
       const sent = await ctx.runMutation(internal.cli.messages.sendForConnectorApproval, { threadId, content, change: { decision, provider: row.provider, operation, tool: tool.name, service: row.names.service } });
       await updateApproval(ctx, row._id, { told: sent ? true : undefined });
     }
@@ -364,6 +371,16 @@ async function toAddress(ctx: QueryCtx, projectId: Id<"projects">) {
   return organization && { organizationSlug: organization.slug, projectAlias: project.alias };
 }
 
+/** What would run a declined change if the agent called the tool again. */
+async function stillRuns(ctx: QueryCtx, { status, projectId, connectionId, operation, threadId, userId, tool: { destructive } }: Doc<"connectorApprovals">) {
+  const row = status === "declined" ? await getConnection(ctx, connectionId) : null;
+  if (!row || !granted(row, projectId)) return null;
+  const asks = threadId ? startedByAutomation(await getThreadById(ctx, threadId)) : false;
+  const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
+  const { kind } = decideCall(row, operation, { destructive, asks, grant });
+  return kind === "always" || kind === "thread" ? kind : null;
+}
+
 /** One request on its project's page. Null when it's gone, someone else's or another project's. */
 export const get = query({
   args: { organizationSlug: v.string(), projectAlias: v.string(), approvalId: v.string() },
@@ -378,7 +395,7 @@ export const get = query({
     const asking = await getOpenThread(ctx, row);
     const from = asking && (await toAddress(ctx, asking.projectId));
     const history = await getHistory(ctx, row);
-    return { ...toApprovalCard(row, history, true, await offersOf(ctx, user._id)(row)), outdated: row.status === "approved" && row.acknowledged !== history.revision, thread: asking && from && { ...from, threadId: asking._id } };
+    return { ...toApprovalCard(row, history, true, await offersOf(ctx, user._id)(row)), outdated: row.status === "approved" && row.acknowledged !== history.revision, stillRuns: await stillRuns(ctx, row), thread: asking && from && { ...from, threadId: asking._id } };
   },
 });
 

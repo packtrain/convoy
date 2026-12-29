@@ -58,8 +58,8 @@ function messageText(
 ): string {
   if (envelope.role === "user") {
     const line = forAgent ? null : decisionLine(envelope.sentBy);
-    // A service wrote the names in it, so they must not turn into Markdown.
-    if (line !== null) return line.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
+    // A service wrote the names in it, so they must not turn into Markdown or an entity.
+    if (line !== null) return line.replace(/[\\`*_[\]<>#|~&]/g, "\\$&");
     return (input.userTextById.get(envelope._id) ?? "").trim();
   }
 

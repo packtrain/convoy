@@ -17,7 +17,7 @@ Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: t
 
 const approval = (over: object = {}) => ({
   projectId: "p", connectionId: "c", version: "v1", offers: { thread: false, always: false },
-  approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, showProject: true, outdated: false, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
+  approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, showProject: true, outdated: false, stillRuns: null, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
   tool: { name: "Create page", description: "", destructive: false, unset: [] },
   names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/OS)" },
   ...over,
@@ -62,6 +62,8 @@ test("a request opened by its link is decided there, and says what came of it", 
     [approval({ expiresAt: 1 }), /The time to decide is over/],
     // Its thread couldn't be reached.
     [approval({ status: "declined", thread }), /Go back to your agent/],
+    [approval({ status: "declined", stillRuns: "always" }), /OS\)\. This tool is on Always allow for this project, so the agent could still make the change\. Go back/],
+    [approval({ status: "declined", stillRuns: "thread" }), /OS\)\. You allowed this tool in the thread, so the agent could still make the change\. Go back/],
     [approval({ status: "declined", thread, told: true }), /told the agent in its thread/],
   ] as const) {
     cleanup();

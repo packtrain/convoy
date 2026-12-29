@@ -142,6 +142,7 @@ describe("buildThreadMarkdown", () => {
     [{ decision: "withdrawn" }, "Approval taken back: Create issue in Linear"],
     // From before its service was kept: the catalog's name. A service writes these names, so they can't add Markdown or hide anything.
     [{ decision: "approved", provider: undefined, tool: "[a](http://x)\n# b\u202e", service: "*S*  t" }, "Approved: \\[a\\](http://x)⟨new line⟩\\# b⟨U+202E⟩ in \\*S\\*⟨2 spaces⟩t"],
+    [{ decision: "approved", provider: undefined, tool: "a&rlm;b" }, "Approved: a\\&rlm;b in Linear"],
   ] as const)("says a decision on a change in one line (%o)", (change, line) => {
     const input = {
       envelopes: [envelope({ _id: "u1", role: "user" as const, sentBy: { kind: "connectorApproval" as const, change: { provider: "linear", operation: "LINEAR_CREATE_LINEAR_ISSUE", tool: "Create Linear issue", service: "Linear", ...change } } })],

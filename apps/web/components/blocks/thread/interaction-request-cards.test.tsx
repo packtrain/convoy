@@ -284,6 +284,25 @@ describe("a change an agent asked for", () => {
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: JSON.stringify([declined]) });
   });
 
+  // Closest: the test above, where the card is the open one. Behind another card it can't be scrolled to.
+  test("a warning that changed behind another card is scrolled to once its card is open again", () => {
+    const intoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView").mockClear();
+    const other = approval({ approvalId: "appr_2", operation: "NOTION_EMPTY_TRASH" });
+    pendingApprovals = [approval(), other];
+    const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
+    const open = (name: string) => fireEvent.click(screen.getByRole("button", { name: `Open request: ${name} in Notion` }));
+    open("Empty trash");
+    pendingApprovals = [approval({ history: { revision: "a", entries: [{ at: 5, outcome: "uncertain" }] } }), other];
+    rerender(<InteractionRequestCards threadId={threadId} />);
+    expect(intoView).not.toHaveBeenCalled();
+    open("Create page");
+    expect(intoView.mock.contexts).toEqual([screen.getByRole("alert")]);
+    // Once is enough.
+    open("Empty trash");
+    open("Create page");
+    expect(intoView).toHaveBeenCalledTimes(1);
+  });
+
   test("a second click never lands on the next request", async () => {
     pendingApprovals = [approval()];
     const { rerender } = render(<InteractionRequestCards threadId={threadId} />);

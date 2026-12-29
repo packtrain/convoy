@@ -74,10 +74,15 @@ const outcomes: Record<NonNullable<Approval["outcome"]>, string> = {
   uncertain: "Convoy doesn’t know if the change went through. Check in the service.",
 };
 
+const stillRunning: Record<NonNullable<Approval["stillRuns"]>, string> = {
+  always: "This tool is on Always allow for this project, so the agent could still make the change.",
+  thread: "You allowed this tool in the thread, so the agent could still make the change.",
+};
+
 function Decided({ approval, reload }: { approval: Approval; reload: () => void }) {
   const decide = useMutation(api.integrations.approvals.decide);
   const [busy, setBusy] = useState(false);
-  const { approvalId, status, outcome, thread, told, names, outdated } = approval;
+  const { approvalId, status, outcome, thread, told, names, outdated, stillRuns } = approval;
   // Over since it was read, so it may have run by now. The next read says so.
   const { passed, during } = usePassed(approval.expiresAt, status === "approved" ? reload : undefined);
   const expired = (passed || outdated) && status === "approved";
@@ -86,7 +91,7 @@ function Decided({ approval, reload }: { approval: Approval; reload: () => void 
   function whatNow() {
     if (status === "used" && outcome) return outcomes[outcome];
     if (waiting) return `It can run once until ${new Date(approval.expiresAt).toLocaleTimeString(undefined, { timeStyle: "short" })}. ${next}`;
-    if (!expired) return `It won’t run. ${next}`;
+    if (!expired) return `${stillRuns ? stillRunning[stillRuns] : "It won’t run."} ${next}`;
     if (during) return "The time to run it is over. Checking what came of it…";
     return outdated ? "The same change ran, finished or was declined since, so this approval doesn’t count anymore. If you still want it, tell your agent to ask again." : "It expired before it ran.";
   }

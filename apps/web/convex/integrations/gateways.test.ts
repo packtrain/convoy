@@ -1432,6 +1432,14 @@ test("a tool on Always allow runs at once, except when it's off or an automation
   await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId }));
   await decide(waiting[1].approvalId);
   expect((await told()).map((change) => change?.decision)).toEqual(["approved", "always", "approved"]);
+  // So does the page of a request that was declined: the project's setting lets the agent make the change all the same.
+  const stillRuns = async () => (await asUser.query(approvals.get, { organizationSlug: org.slug, projectAlias: project.alias, approvalId: waiting[1].approvalId }))?.stillRuns;
+  await decide(waiting[1].approvalId, false);
+  expect(await stillRuns()).toBeNull();
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId: undefined }));
+  expect(await stillRuns()).toBe("always");
+  await permit("ask");
+  expect(await stillRuns()).toBeNull();
 });
 
 // Closest: the test above, where Convoy knows the thread. Here the context may be lost on the way, over MCP and from the CLI.
@@ -1672,7 +1680,7 @@ test("a tool on Always allow that becomes destructive goes back to Ask first, at
 
 // Closest: "a tool on Always allow runs at once…", which holds for the whole project. This is the rule's row for one thread, and everything that ends it.
 test("a change that its person allowed for the thread runs there without a card, and nowhere else", { timeout: 20_000 }, async () => {
-  const { context, asUser, org, project, projectId, user, notion, whole, token, threadId, ask, cards, decide, run, sent, stored, t, told } = await changeFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
+  const { context, asUser, org, project, projectId, at, user, notion, whole, token, threadId, ask, cards, decide, run, sent, stored, t, told } = await changeFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
   const target = { projectId, connectionId: notion.connectionId };
   let count = 0;
   /** A change nobody asked for before. */
@@ -1712,7 +1720,32 @@ test("a change that its person allowed for the thread runs there without a card,
   const automationId = await t.run((ctx) => ctx.db.insert("automations", { projectId, name: "Triage", paused: false, actingUserId: user._id, runAs: "member", trigger, actions: [] }));
   await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId }));
   expect(await call()).toHaveProperty("result");
-  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId: undefined }));
+
+  // Taking back an approval says no to the tool, so it ends that as well, also when another approval allowed it. A decline of another card doesn't.
+  const stillRuns = async (id: Id<"connectorApprovals">) => (await asUser.query(approvals.get, { ...at, approvalId: id }))?.stillRuns;
+  for (const automation of [automationId, undefined]) {
+    await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId: automation }));
+    for (const withdraw of ["the one that allowed it", "another one"]) {
+      for (const grant of await grants()) await t.run((ctx) => ctx.db.delete("connectorThreadGrants", grant._id));
+      const [approvedOnce, waits] = [await ask(fresh()), await ask(fresh())];
+      await decide(approvedOnce.approvalId);
+      const allowing = await allow();
+      await decide(waits.approvalId, false);
+      expect([await grants(), await stillRuns(waits.approvalId)]).toMatchObject([[{ threadId }], "thread"]);
+      const back = withdraw === "another one" ? approvedOnce.approvalId : allowing;
+      await decide(back, false);
+      expect([withdraw, automation, await grants()]).toEqual([withdraw, automation, []]);
+      expect(await log()).toEqual([[`unthread:${page.operation}`, undefined]]);
+      expect([await stillRuns(back), await stillRuns(waits.approvalId)]).toEqual([null, null]);
+      expect((await told()).at(-1)?.decision).toBe("withdrawn");
+      expect(JSON.stringify((await t.run((ctx) => ctx.db.query("cliMessageChunks").collect())).at(-1))).toMatch(/I took back my approval.*I also ended what I allowed in this thread for NOTION_CREATE_PAGE/);
+      // The same change and the next one.
+      expect(await call({ input: (await stored(back))!.input })).toHaveProperty("approval");
+      expect(await call()).toHaveProperty("approval");
+      for (const card of await cards()) await decide(card.approvalId, false);
+    }
+  }
+  await allow();
 
   // Another thread, also one that this one started, another person, tool or connection, and a call from outside still ask.
   const spawned = await context.threadContext(user._id, projectId);

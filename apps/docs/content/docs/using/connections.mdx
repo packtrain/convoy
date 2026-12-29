@@ -155,8 +155,9 @@ send. Read it, then choose:
 **Allow in this thread** covers one tool on one connection, and only for you. It
 doesn't pass to other threads, also not to ones that this thread starts. It ends
 when the tool is turned off or updated, or when the connection or its account
-changes. To be asked again, continue in a new thread, or have a project admin turn
-the tool off and on again. That ends it in every thread. Tools that can delete or
+changes. It also ends when you withdraw an approval for the same tool in that
+thread. Otherwise, to be asked again, continue in a new thread, or have a project
+admin turn the tool off and on again. That ends it in every thread. Tools that can delete or
 overwrite data don't have this choice, and neither does a request from outside a
 thread.
 
@@ -170,7 +171,13 @@ Linear". Click it to see the message that the agent got.
 
 An agent working outside a Convoy thread gives you a link to the request
 instead. Tell the agent once you have decided. The link also lets you
-**Withdraw approval** while the change hasn't run.
+**Withdraw approval** while the change hasn't run. For a request
+from a thread, the link is in the message behind that line. Withdrawing there also
+ends **Allow in this thread** for the same tool, so the next change asks you again.
+
+If the tool is on **Always allow**, declining or withdrawing doesn't stop an agent
+from making the change with a new call. Set the tool to **Ask first** or **Off**
+for that.
 
 Sometimes a service doesn't confirm a change. Convoy then says that it doesn't
 know the result and never sends the change again. Check in the service before

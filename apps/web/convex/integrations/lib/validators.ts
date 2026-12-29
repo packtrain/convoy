@@ -196,6 +196,8 @@ export const approvalPage = v.object({
   ...approvalCard.fields,
   /** Approved with another history than the change has now, so it can't run. */
   outdated: v.boolean(),
+  /** Declined, but the project's setting or what its person allowed in the thread runs the same change without a card. */
+  stillRuns: v.union(v.literal("always"), v.literal("thread"), v.null()),
   thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
 });
 export type ApprovalPage = Infer<typeof approvalPage>;

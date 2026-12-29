@@ -573,7 +573,8 @@ the tool's next changes in the thread run without a card.
 - **What ends it.** The tool is turned off, the connection or its account changes, the
   connection takes a new version of the tools, or the tool becomes destructive. All of them delete the row or
   leave it without effect, and turning the tool on again doesn't bring it back.
-- **Taking it back.** There is no button for it. A project admin turns the tool off and on again, which ends it in every
+  It also ends when its person [withdraws an approval](#who-approves) of the same tool in the thread.
+- **Taking it back.** There is no button for it. Once no approval is left to withdraw, a project admin turns the tool off and on again, which ends it in every
   thread, or the person goes on in a new thread. The user decided that the thread doesn't show what is allowed. The
   thread's details sidebar may show it later.
 - **Other threads.** It never passes to a thread that this one starts, forks or groups with, because the row names one thread.
@@ -583,7 +584,7 @@ the tool's next changes in the thread run without a card.
   error that says it runs once and that nothing else is allowed. Otherwise the click would seem to work, or allow more than the
   message to the agent said.
 - **The agent** is told in the message about the approval, so it calls the tool as usual.
-- **The audit** has `thread:TOOL`.
+- **The audit** has `thread:TOOL`, and `unthread:TOOL` when withdrawing an approval ended it.
 
 A project admin also gets **Always allow in this project**. It opens the confirmation of
 [Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
@@ -703,6 +704,14 @@ belongs to the same test user. Test approvals with two users there.
 **Decline** also takes back an approval that wasn't used yet. The page shows **Withdraw
 approval** for that, and the message in the thread links to it.
 
+Withdrawing also ends [what the person allowed](#allow-in-this-thread) for the same tool and connection in that thread, also when another
+approval allowed it. They said no to the tool, so asking again is the safe side. The message tells the agent. Declining a card that still waits doesn't
+end it, because that is a no to one change.
+
+The page of a declined or withdrawn request says "It won't run" only when that is true. When the tool is on Always allow, or still allowed in
+the thread, the agent could make the same change by calling the tool again. The page then says which of the two it is (`stillRuns`). In a thread that an automation
+started Always allow doesn't count, because that thread keeps asking.
+
 #### Where they decide
 
 - **In a thread.** The card shows in that thread, in the same place as the questions
@@ -728,6 +737,7 @@ words of the card's title and treats the names as untrusted, like the card (`app
 - The line replaces the text in the thread, also when the message is steered into a run, in its queued row, in the run timeline and in
   [the Markdown export](cli-thread-markdown-export.md). A queued row shows the whole text on hover.
 - Whatever an agent reads keeps the whole text: the prompt, a handoff, `convoy threads messages` and `list_thread_messages`.
+- `sentBy` in the messages that the CLI and MCP list also has `change`, with the tool's and the service's raw names.
 - The person can't edit such a message, because it says what they decided. They can delete it while it is queued.
 - Messages from before `change` was stored show their whole text.
 
@@ -772,7 +782,7 @@ Always visible:
   The warning has nothing to tick. It once had a checkbox that turned the buttons on, and the user found the text enough
 - the warning is between the title and what scrolls, so scrolling the inputs doesn't hide it, and a card opens with it in view. On a screen so
   short that the whole card scrolls, and on the request page, it comes before the buttons. When it appears or changes while it is out of
-  view, the card scrolls to it
+  view, the card scrolls to it. A card behind another one does that when it is opened
 - all buttons are off for a second after anything moves them: other choices on offer, a changed history, a value that was cut again, or a second
   request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
   show above the requests for the same reason
