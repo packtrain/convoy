@@ -64,20 +64,26 @@ describe("ProjectDialog", () => {
     await submitProjectForm();
 
     await waitFor(() => expect(createMock).toHaveBeenCalled());
+    // No color picked: the mutation takes a missing color, not null.
+    expect(createMock.mock.calls[0][0].color).toBeUndefined();
     await waitFor(() => expect(showConvexErrorToastMock).toHaveBeenCalledWith(error, "Failed to create project"));
     expect(dialog.close).not.toHaveBeenCalled();
   });
 
-  test("closes the dialog on success without an error toast", async () => {
+  test("creates with the picked color and closes the dialog without an error toast", async () => {
     const createMock = vi.fn().mockResolvedValue("project_1");
     useMutationMock.mockReturnValue(createMock);
     const dialog = makeDialog();
     const onSuccess = vi.fn();
 
     render(<ProjectDialog organizationId="org_1" dialog={dialog} onSuccess={onSuccess} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select color" }));
+    fireEvent.click(await screen.findByRole("button", { name: "#fca5a5" }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await submitProjectForm();
 
     await waitFor(() => expect(dialog.close).toHaveBeenCalled());
+    expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ name: "Demo", color: "#fca5a5" }));
     expect(onSuccess).toHaveBeenCalledWith(expect.stringMatching(/^[A-Z]+$/));
     expect(showConvexErrorToastMock).not.toHaveBeenCalled();
   });

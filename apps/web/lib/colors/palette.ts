@@ -1,5 +1,5 @@
 /**
- * Default palette - colors selectable for project identity.
+ * Default palette - the smaller selection, one shade per color.
  */
 export const DEFAULT_COLOR_PALETTE = [
   "#ef4444", // red
@@ -49,6 +49,7 @@ export const EXTENDED_COLOR_PALETTE = [
   "#be185d", // dark pink
 ] as const;
 
-export const PROJECT_COLOR_PALETTE = DEFAULT_COLOR_PALETTE;
+// Pickers offer the extended palette. Default-palette colors stay valid because older projects store them.
+export const PROJECT_COLOR_PALETTE = [...new Set([...EXTENDED_COLOR_PALETTE, ...DEFAULT_COLOR_PALETTE])];
 export const TASK_LIST_COLOR_PALETTE = EXTENDED_COLOR_PALETTE;
 export const AGENT_COLOR_PALETTE = EXTENDED_COLOR_PALETTE;

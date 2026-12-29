@@ -8,12 +8,14 @@ import { TitledDialog } from "@/components/ui/dialog";
 import { UseDialogReturnWithData } from "@/hooks/ui/use-dialog";
 import { Form } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { z } from "zod/v3";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { FormFieldExt } from "@/components/custom/form-field-ext";
 import { ActionButton } from "@/components/custom/action-button";
+import { ColorPicker } from "@/components/custom/color-picker";
 import { showConvexErrorToast } from "@/lib/errors";
 import { generateAliasFromName } from "./project-alias";
 
@@ -34,6 +36,7 @@ const formSchema = z.object({
       message: "Must start with a letter, uppercase letters and numbers only.",
     }),
   description: z.string().optional(),
+  color: z.string().nullable(),
 });
 
 type FormValues = z.infer<typeof formSchema>;
@@ -52,6 +55,7 @@ function ProjectForm({ onSubmit, busy }: ProjectFormProps) {
       name: "",
       alias: "",
       description: "",
+      color: null,
     },
   });
 
@@ -69,14 +73,26 @@ function ProjectForm({ onSubmit, busy }: ProjectFormProps) {
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-4 pt-4">
-        <FormFieldExt
-          control={form.control}
-          name="name"
-          label="Name"
-          render={({ field }) => (
-            <Input placeholder="My project" {...field} disabled={busy} autoFocus />
-          )}
-        />
+        <div className="space-y-2">
+          <Label htmlFor="new-project-name">Name</Label>
+          <div className="flex gap-2">
+            <ColorPicker
+              value={form.watch("color")}
+              onChange={(color) => form.setValue("color", color, { shouldDirty: true })}
+              palette="extended"
+              disabled={busy}
+              triggerClassName="shrink-0"
+            />
+            <FormFieldExt
+              control={form.control}
+              name="name"
+              className="flex-1"
+              render={({ field }) => (
+                <Input id="new-project-name" placeholder="My project" {...field} disabled={busy} autoFocus />
+              )}
+            />
+          </div>
+        </div>
         <FormFieldExt
           control={form.control}
           name="alias"
@@ -133,6 +149,7 @@ export function ProjectDialog({ organizationId, dialog, onSuccess }: ProjectDial
         name: data.name,
         alias: data.alias,
         description: data.description?.trim() || undefined,
+        color: data.color ?? undefined,
       });
       dialog.close();
       onSuccess?.(data.alias);

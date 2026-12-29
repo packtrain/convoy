@@ -306,7 +306,7 @@ export const create = mutation({
         name: args.name,
         alias,
         description: args.description,
-        color: args.color,
+        color: mapDefined(args.color, validateProjectColor),
       },
       user._id
     );
