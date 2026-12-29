@@ -56,7 +56,12 @@ runs (CLI 0.155.0 and newer).
   Unknown or duplicate filenames remain plain text. Prompt and Skill links
   (`convoy://command/…`, `convoy://skill/…`) become pills again when the
   composer's catalog has them, and their refs go back into the composer
-  document; a link the catalog lacks stays plain text. Re-sending converts the
+  document; a link the catalog lacks stays plain text. Restored links load the
+  catalog if no composer has yet, and become pills when it arrives. The
+  message's attached task, pull request, issue and artifacts go back into the
+  composer too. The composer holds one task,
+  one pull request and one issue, so when it already has a different one, Edit
+  shows an error and leaves the message queued. Re-sending converts the
   pending rows back into refs; removing the pill or abandoning the composer deletes the blob
   via the standard pending-upload cleanup. If the composer already holds a
   draft, the queued text is appended after a blank line so neither text is

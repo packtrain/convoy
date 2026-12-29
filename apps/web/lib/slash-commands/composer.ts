@@ -1,5 +1,6 @@
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
+import { fileReferenceNodes, type FileReferenceNode } from "@/lib/threads/message-attachments";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 
 export type SlashCommandScope = "organization" | "project" | "personal";
@@ -158,7 +159,7 @@ export function createEmptyThreadComposerDocument(): ThreadComposerDocument {
 // interfaces), so it stays assignable to both the editor's `initialContent`
 // and the JSON-shaped draft serialized-content type.
 type ComposerJsonNode =
-  | { type: "text"; text: string }
+  | FileReferenceNode
   | { type: "slashCommand"; attrs: { [key: string]: string } }
   | { type: "modelMention"; attrs: { [key: string]: string } }
   | { type: "quoteBlock"; attrs: { text: string } }
@@ -169,21 +170,44 @@ export type ComposerJsonDoc = { type: "doc"; content: ComposerJsonNode[] };
 /** The mention-link grammar, shared with `display.tsx`. Groups: 1 label, 2 kind, 3 key. */
 export const SLASH_COMMAND_MARKDOWN_LINK_PATTERN = /\[(\/[A-Za-z0-9:_-]+)\]\(convoy:\/\/(command|skill)\/([A-Za-z0-9:_-]+)\)/g;
 
+/** Splits out command and Skill links that `refs` knows; unknown links stay text. */
+export function splitSlashCommandLinks(
+  text: string,
+  refs: readonly ThreadComposerCommandRef[]
+): ({ type: "text"; value: string } | { type: "command"; ref: ThreadComposerCommandRef })[] {
+  const parts: ReturnType<typeof splitSlashCommandLinks> = [];
+  let end = 0;
+  for (const match of text.matchAll(SLASH_COMMAND_MARKDOWN_LINK_PATTERN)) {
+    const ref = refs.find((item) => buildSlashCommandMarkdownLink(item) === match[0]);
+    if (!ref) continue;
+    if (match.index > end) parts.push({ type: "text", value: text.slice(end, match.index) });
+    parts.push({ type: "command", ref });
+    end = match.index + match[0].length;
+  }
+  if (end < text.length) parts.push({ type: "text", value: text.slice(end) });
+  return parts;
+}
+
 /**
  * Rebuild an editable tiptap document from persisted composer content
  * (display text with slash-command markdown links + the matching refs), so a
  * stored prompt (e.g. project-agent automation, OS-1094) prefills the thread
  * composer with real slash-command nodes instead of literal link text.
- * Links without a matching unconsumed ref stay as plain text.
+ * Links without a matching unconsumed ref stay as plain text. `files` are the
+ * composer's attachments, whose `#name` references become pills, as `@path` does.
  */
-export function buildComposerJsonFromPromptContent(displayContent: string, refs: ThreadComposerCommandRef[]): ComposerJsonDoc {
+export function buildComposerJsonFromPromptContent(
+  displayContent: string,
+  refs: ThreadComposerCommandRef[],
+  files: readonly { id: string; filename?: string }[] = []
+): ComposerJsonDoc {
   const remainingRefs = [...refs];
 
   const paragraphs = displayContent.split("\n").map((line) => {
     const content: ComposerJsonNode[] = [];
     const pushText = (text: string) =>
-      content.push(...splitModelMentions(text).map((part): ComposerJsonNode =>
-        part.type === "model" ? { type: "modelMention", attrs: { ...part.mention } } : { type: "text", text: part.value }
+      content.push(...splitModelMentions(text).flatMap((part): ComposerJsonNode[] =>
+        part.type === "model" ? [{ type: "modelMention", attrs: { ...part.mention } }] : fileReferenceNodes(part.value, files)
       ));
     let lastIndex = 0;
 

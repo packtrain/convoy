@@ -26,7 +26,11 @@ behind), `cli-steering.md` (queued-message Edit/Delete in the strip),
 - Clicking Edit swaps the bubble for `EditLastMessage`, which hosts the shared
   `ThreadComposer`. It restores text, command and skill pills, task, attachments,
   mode, model, and effort. Commands, skills, file mentions, and attachments use
-  the same controls as a follow-up message. Runtime, workspace, and agent stay
+  the same controls as a follow-up message. The sent files open as the
+  composer's own attachments, so a `#name` in the text is a pill again, `@`
+  lists the file, and images preview and can be annotated. The form waits for
+  the image URLs, which the bubble has usually read already; if that read
+  fails it opens without previews. Runtime, workspace, and agent stay
   bound to the thread. The edit form hides the top context bar because those
   values cannot change here; model, mode, and effort remain in the footer
   as selectors. On mobile (`useIsMobile`) they are icon-only, so Cancel and

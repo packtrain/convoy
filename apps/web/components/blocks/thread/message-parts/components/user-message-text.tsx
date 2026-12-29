@@ -5,7 +5,7 @@ import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
-import { SentMessageText } from "@/components/blocks/thread/sent-attachment-references";
+import { FileMentionLabel, SentMessageText } from "@/components/blocks/thread/sent-attachment-references";
 import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -13,7 +13,7 @@ import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
 import { decisionLine } from "@/lib/integrations/naming";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
-import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
+import { splitAttachmentReferences, splitFileMentions } from "@/lib/threads/message-attachments";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { getFileIcon } from "@/lib/tasks/files";
 import { cn } from "@/lib/utils";
@@ -91,7 +91,13 @@ function MessageText({ text, messageId, attachments, projectId, oneLine, attachm
                       piece.type === "attachment" ? (
                         renderAttachmentLabel(`${index}-${segmentIndex}-${pieceIndex}`, piece.filename, attachmentFiles)
                       ) : (
-                        <SlashCommandDisplayText key={`${index}-${segmentIndex}-${pieceIndex}`} text={piece.value} />
+                        splitFileMentions(piece.value).map((ref, refIndex) =>
+                          ref.type === "file" ? (
+                            <FileMentionLabel key={`${index}-${segmentIndex}-${pieceIndex}-${refIndex}`} path={ref.path} />
+                          ) : (
+                            <SlashCommandDisplayText key={`${index}-${segmentIndex}-${pieceIndex}-${refIndex}`} text={ref.value} />
+                          )
+                        )
                       )
                     )
                   )

@@ -5,9 +5,9 @@ import { mergeAttributes } from "@tiptap/core";
 import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { Spinner } from "@/components/custom/spinner";
 import { cn } from "@/lib/utils";
-import { usePromptInputAttachments } from "@/components/ai-elements/prompt-input";
+import { useAnnotatedFiles } from "../image-annotations";
 import { PromptInputFileMention } from "../prompt-input-file-mention-extension";
-import { AttachmentStatusContext } from "./provider";
+import { AttachmentStatusContext, useReferenceFiles } from "./provider";
 import { serializeAttachmentReference } from "@/lib/threads/message-attachments";
 import { getFileIcon, isPreviewableImageAttachment } from "@/lib/tasks/files";
 import { AttachmentReferencePreview } from "./preview";
@@ -28,7 +28,8 @@ function renderLabel(mediaType: string, name: string, uploading: boolean) {
 }
 
 function Reference({ node }: NodeViewProps) {
-  const { files } = usePromptInputAttachments();
+  const files = useReferenceFiles();
+  const annotated = useAnnotatedFiles();
   const pending = useContext(AttachmentStatusContext);
   if (node.attrs.kind !== "attachment") {
     return (
@@ -39,7 +40,8 @@ function Reference({ node }: NodeViewProps) {
   }
   const file = files.find((file) => file.id === node.attrs.attachmentId);
   const upload = pending.find((item) => item.filePartId === node.attrs.attachmentId);
-  const state = !file ? "unavailable" : (upload?.status ?? "uploading");
+  // An annotated original is stored already; its crops upload at Send.
+  const state = !file ? "unavailable" : annotated.some((item) => item.id === file.id) ? "uploaded" : (upload?.status ?? "uploading");
   const description =
     state === "unavailable"
       ? "Attachment unavailable"

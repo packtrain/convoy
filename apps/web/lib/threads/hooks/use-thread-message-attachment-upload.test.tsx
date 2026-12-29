@@ -378,21 +378,6 @@ describe("useThreadMessageAttachmentUpload", () => {
       expect(renderAnnotatedCropsMock).toHaveBeenCalledWith(expect.objectContaining({ url: "https://files.test/storage_1" }), marks, "part_1");
     });
 
-    test("Edit last groups crops before their original's URL arrives, and a late URL never brings back a removed pill", () => {
-      const { result } = renderHook(() => useThreadMessageAttachmentUpload(projectId));
-      const metadata = { storageId: "c1" as Id<"_storage">, fileName: "shot-annotated.png", fileSize: 3, contentType: "image/png", uploadedAt: 1, annotation };
-      act(() => {
-        result.current.restoreAnnotatedAttachments([metadata]);
-      });
-      expect(result.current.imageAnnotations.pills).toEqual([expect.objectContaining({ key: "g", original: expect.objectContaining({ url: "" }) })]);
-
-      act(() => result.current.setAnnotationOriginalUrls(new Map([["shot", "https://files.test/shot"]])));
-      expect(result.current.imageAnnotations.pills[0]?.original.url).toBe("https://files.test/shot");
-      act(() => result.current.imageAnnotations.removePill("g"));
-      act(() => result.current.setAnnotationOriginalUrls(new Map([["shot", "https://files.test/shot"]])));
-      expect(result.current.imageAnnotations.pills).toEqual([]);
-    });
-
     test("a crop the server refuses to register fails Send as a named attachment error and releases the crops already uploaded", async () => {
       uploadReturns("crop_1", "crop_2");
       registerPendingAttachmentMutationMock.mockResolvedValueOnce("https://files.test/crop_1").mockResolvedValueOnce(null);

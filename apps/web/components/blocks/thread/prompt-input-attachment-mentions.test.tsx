@@ -14,6 +14,7 @@ import {
 } from "@/components/ai-elements/prompt-input";
 import { dedupeAttachmentFileName } from "@/lib/threads/message-attachments";
 import { getModelMentions } from "@/lib/threads/model-mentions";
+import { ImageAnnotationsProvider, type ImageAnnotationsApi } from "./image-annotations";
 import { PromptInputTiptapTextarea } from "./prompt-input-tiptap-textarea";
 
 const fileSearch = vi.hoisted(() => ({ files: [] as string[] }));
@@ -526,4 +527,27 @@ test("@ stays closed without attachments, file search, or models", async () => {
   expect(document.querySelector("div.fixed")).toBeNull();
   fireEvent.keyDown(textbox, { key: "Tab" });
   expect(editor.getText()).toBe("@");
+});
+
+// Closest: "queued edit restores quoted references", whose image is a composer file; an annotated one is a marks-only pill.
+test("an annotated image's original name comes back as its pill, with the original as preview", async () => {
+  const pill = { key: "group", uploadBacked: false, original: { storageId: "shot" as Id<"_storage">, fileName: "shot.png", width: 1, height: 1, url: "https://example.test/shot.png" }, marks: { shapes: [] } };
+  const tree = (pills: ImageAnnotationsApi["pills"]) => (
+    <ImageAnnotationsProvider value={{ pills } as unknown as ImageAnnotationsApi}>
+      <PromptInputProvider initialInput="See #shot.png">
+        <PromptInput onSubmit={vi.fn()}>
+          <PromptInputTiptapTextarea />
+        </PromptInput>
+      </PromptInputProvider>
+    </ImageAnnotationsProvider>
+  );
+  const { rerender } = render(tree([pill]));
+  const textbox = await screen.findByRole("textbox", { name: "Message" });
+  await renderNodeViews();
+  expect(textbox.querySelector('[data-attachment-reference="group"]')?.getAttribute("data-attachment-state")).toBe("uploaded");
+  fireEvent.click(screen.getByText("shot.png"));
+  expect(screen.getByRole("dialog", { name: "Image preview" }).getAttribute("data-src")).toBe("https://example.test/shot.png");
+
+  rerender(tree([]));
+  expect(textbox.querySelector('[data-attachment-reference="group"]')?.getAttribute("data-attachment-state")).toBe("unavailable");
 });

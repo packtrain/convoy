@@ -1,1 +1,1 @@
-export { SentMessageText } from "./message-text";
+export { FileMentionLabel, SentMessageText } from "./message-text";

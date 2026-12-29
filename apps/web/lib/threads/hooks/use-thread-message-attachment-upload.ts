@@ -85,7 +85,8 @@ async function filePartToFile(filePart: FileUIPart): Promise<File> {
 export interface ThreadAttachmentDraftBinding {
   /** Read once, at mount. */
   attachments: ThreadComposerDraftAttachments | undefined;
-  save: (attachments: ThreadComposerDraftAttachments) => void;
+  /** Omit when the files belong to a sent message (Edit last): nothing is saved, and new uploads go with the composer. */
+  save?: (attachments: ThreadComposerDraftAttachments) => void;
 }
 
 
@@ -93,7 +94,7 @@ export function useThreadMessageAttachmentUpload(
   projectId: Id<"projects"> | undefined,
   draft?: ThreadAttachmentDraftBinding
 ) {
-  const [isDraftBound] = useState(draft !== undefined);
+  const [isDraftBound] = useState(draft?.save !== undefined);
   const [restored] = useState(() => draft?.attachments?.uploaded ?? []);
   const [urlByStorageId, setUrlByStorageId] = useState<Record<string, string>>(() =>
     Object.fromEntries(restored.flatMap((item) => (item.url ? [[item.storageId, item.url]] : [])))
@@ -284,13 +285,13 @@ export function useThreadMessageAttachmentUpload(
   // Refresh restored rows so the retention sweep doesn't reclaim a live draft's files.
   const [restoredAnnotationIds] = useState(() => (draft?.attachments?.annotated ?? []).flatMap((pill) => pill.release ?? []));
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !isDraftBound) return;
     for (const item of [...restored, ...restoredAnnotationIds.map((storageId) => ({ storageId }))]) {
       void registerPendingAttachmentMutation({ projectId, storageId: item.storageId as Id<"_storage"> }).catch((error: unknown) => {
         console.error("[useThreadMessageAttachmentUpload] Failed to refresh restored upload", error);
       });
     }
-  }, [projectId, registerPendingAttachmentMutation, restored, restoredAnnotationIds]);
+  }, [isDraftBound, projectId, registerPendingAttachmentMutation, restored, restoredAnnotationIds]);
 
   const addFileParts = useCallback(
     async (fileParts: FileUIPart[]) => {
@@ -535,6 +536,5 @@ export function useThreadMessageAttachmentUpload(
     draftFileParts,
     imageAnnotations: annotations.api,
     restoreAnnotatedAttachments,
-    setAnnotationOriginalUrls: annotations.setOriginalUrls,
   };
 }

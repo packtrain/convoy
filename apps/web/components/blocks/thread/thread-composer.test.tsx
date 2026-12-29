@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createRef, useImperativeHandle, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
@@ -74,6 +74,9 @@ vi.mock("@tanstack/react-hotkeys", () => ({
 }));
 
 const setInputMock = vi.fn();
+const inputValueMock = vi.hoisted(() => ({ value: "" }));
+const sharedCatalogMock = vi.hoisted(() => ({ value: null as unknown }));
+vi.mock("./composer-catalog-context", () => ({ useOptionalComposerCatalog: () => sharedCatalogMock.value }));
 // The mocked form's Submit sends this text.
 const submitTextMock = vi.hoisted(() => ({ text: "" }));
 const attachmentFilesMock = vi.hoisted(() => ({
@@ -123,7 +126,7 @@ vi.mock("@/components/ai-elements/prompt-input", () => ({
     attachments: {
       files: [],
     },
-    textInput: { value: "", setInput: setInputMock },
+    textInput: { value: inputValueMock.value, setInput: setInputMock },
   }),
 }));
 
@@ -741,10 +744,12 @@ describe("ThreadComposer", () => {
   });
 
   // Closest: the drop test above, which goes through the drop zone, not the controller.
-  test("the controller restores artifacts, each once, beside dropped ones (OS-3036)", () => {
+  test("the controller restores a message's task, PR, issue and artifacts, each artifact once, beside dropped ones (OS-3036)", () => {
     const controllerRef = createRef<ThreadComposerControllerApi | null>();
+    const onAttachedTaskChange = vi.fn();
     render(
       <ThreadComposer
+        onAttachedTaskChange={onAttachedTaskChange}
         projectId={"project_1" as Id<"projects">}
         controllerRef={controllerRef}
         onSubmit={vi.fn()}
@@ -753,12 +758,42 @@ describe("ThreadComposer", () => {
       />
     );
     dropArtifact("artifact_1", "Spec");
-    act(() => controllerRef.current?.addArtifacts([
-      { artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" },
-      { artifactId: "artifact_2" as Id<"artifacts">, name: "Notes" },
-    ]));
-    expect(controllerRef.current?.getArtifacts().map((artifact) => artifact.name)).toEqual(["Spec", "Notes"]);
+    const task = { _id: "task_1" as Id<"tasks">, refId: "WEB-1", name: "Task", taskType: { key: "task", name: "Task", color: "#000", icon: "SquareCheckBig" as const, isSystem: true } };
+    const pullRequest = { owner: "contoso", name: "convoy", number: 482, ref: "contoso/convoy#482" };
+    const issue = { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" };
+    act(() => controllerRef.current?.addAttached({
+      task, pullRequest, issue,
+      artifacts: [
+        { artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" },
+        { artifactId: "artifact_2" as Id<"artifacts">, name: "Notes" },
+      ],
+    }));
+    expect(controllerRef.current?.getAttached()).toMatchObject({ task, pullRequest, issue, artifacts: [{ name: "Spec" }, { name: "Notes" }] });
     expect(screen.getAllByRole("button", { name: /^Remove artifact / })).toHaveLength(2);
+    expect(onAttachedTaskChange).toHaveBeenLastCalledWith(task);
+    // A message without them leaves the draft's own in place.
+    act(() => controllerRef.current?.addAttached({}));
+    expect(controllerRef.current?.getAttached()).toMatchObject({ task, pullRequest, issue });
+  });
+
+  // Closest: the `@` artifacts test below, which never puts text in the composer.
+  test("a command link restored into an unfocused composer loads the `/` catalog", () => {
+    const activate = vi.fn();
+    sharedCatalogMock.value = { organizationId: "org_1", projectId: "project_1", catalog: [], activate };
+    onTestFinished(() => {
+      sharedCatalogMock.value = null;
+      inputValueMock.value = "";
+    });
+    const composer = () => (
+      <ThreadComposer projectId={"project_1" as Id<"projects">} organizationId={"org_1" as Id<"organizations">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)} />
+    );
+    const { rerender } = render(composer());
+    expect(activate).not.toHaveBeenCalled();
+
+    inputValueMock.value = "use [/pdf](convoy://skill/pdf)";
+    rerender(composer());
+
+    expect(activate).toHaveBeenCalled();
   });
 
   // Closest: the locked PR test below, which has no drop or Send state to check.

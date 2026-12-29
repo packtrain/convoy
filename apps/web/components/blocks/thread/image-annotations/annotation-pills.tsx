@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useState, type ComponentProps } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ComponentProps } from "react";
 import { FileImage } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ImageAnnotation } from "@/convex/lib/contracts/validators";
@@ -13,6 +13,18 @@ import type { AnnotatedPill, ImageAnnotationsApi } from "./use-annotation-pills"
 const ImageAnnotationsContext = createContext<ImageAnnotationsApi | null>(null);
 /** Provides one composer's annotated images to its pills and to the thread images above it. */
 export const ImageAnnotationsProvider = ImageAnnotationsContext.Provider;
+
+/** The marks-only pills' originals as file parts, keyed like their pill, for `#name` references to them. */
+export function useAnnotatedFiles() {
+  const pills = useContext(ImageAnnotationsContext)?.pills;
+  return useMemo(
+    () =>
+      (pills ?? []).flatMap(({ key, uploadBacked, original }) =>
+        uploadBacked ? [] : [{ type: "file" as const, id: key, filename: original.fileName, mediaType: "image/png", url: original.url }]
+      ),
+    [pills]
+  );
+}
 
 /** PNG, JPEG and WebP; GIFs and SVGs can't be annotated. */
 const isAnnotatableImage = (contentType: string) => /^image\/(png|jpeg|webp)$/i.test(contentType);
@@ -78,7 +90,7 @@ export function useComposerAnnotations(profile: { appVersion?: string } | undefi
     <>
       {marksOnly.map((pill) => {
         const { name, tooltip } = pillLabel(pill);
-        // Edit last fills the original's URL in a moment later.
+        // Edit last has no URL when its read failed.
         const open = pill.original.url
           ? () => setViewing({ original: pill.original, marks: pill.marks, onSave: (marks, original) => api.savePill(pill.key, original, marks, false) })
           : undefined;

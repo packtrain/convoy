@@ -934,6 +934,25 @@ describe("PromptInputTiptapTextarea", () => {
     expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [skillRef, planRef] });
   });
 
+  // Closest: the test above, whose catalog is loaded before the text arrives.
+  test("rebuilds command pills when the catalog loads after the text, outside undo history", async () => {
+    const onComposerDocumentChange = vi.fn();
+    const props = { placeholder: "Ask", onComposerDocumentChange };
+    const { rerender } = render(<PromptInputTiptapTextarea {...props} />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    providerText = "run [/plan](convoy://command/org:plan) on @src/foo.ts";
+    rerender(<PromptInputTiptapTextarea {...props} />);
+    expect(textbox.editor?.getJSON().content?.[0].content?.map((node) => node.type)).toEqual(["text", "fileMention"]);
+
+    rerender(<PromptInputTiptapTextarea {...props} slashCommands={[planCommand]} />);
+
+    expect(textbox.editor?.getJSON().content?.[0].content?.map((node) => node.type)).toEqual(["text", "slashCommand", "text", "fileMention"]);
+    expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [expect.objectContaining({ canonicalKey: "org:plan" })] });
+    // One undo takes back the restored text; the pills were no step of their own.
+    act(() => { textbox.editor?.commands.undo(); });
+    expect(textbox.editor?.getText()).toBe("");
+  });
+
   describe("quote blocks (docs/specs/thread-selection-quote.md)", () => {
     async function renderWithApi(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}) {
       const mentionApiRef = { current: null as PromptInputMentionApi | null };

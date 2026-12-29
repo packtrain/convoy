@@ -26,7 +26,7 @@ import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { usePromptInputAttachments, usePromptInputController } from "@/components/ai-elements/prompt-input";
 import { cn } from "@/lib/utils";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
-import { serializeAttachmentReference, splitAttachmentReferences } from "@/lib/threads/message-attachments";
+import { serializeAttachmentReference, fileReferenceNodes } from "@/lib/threads/message-attachments";
 import { getFileIcon } from "@/lib/tasks/files";
 import type {
   ComposerSlashCommandItem,
@@ -41,7 +41,7 @@ import {
   getSlashCommandMenuDescription,
   getSlashCommandMenuTitle,
   matchComposerSlashCommands,
-  SLASH_COMMAND_MARKDOWN_LINK_PATTERN,
+  splitSlashCommandLinks,
 } from "@/lib/slash-commands/composer";
 import { useFileMentionSearch, type FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import { isRecord } from "@/lib/type-guards";
@@ -52,7 +52,7 @@ import { attachedPullRequestName } from "@/convex/lib/contracts/github";
 import { ModelMentionNode } from "./model-mentions";
 import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMentions } from "./pull-request-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
-import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview } from "./attachment-references";
+import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview, useReferenceFiles } from "./attachment-references";
 import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-preview";
 import { QuoteBlockNode, quoteBlockMarkdown, splitQuotes } from "./thread-quotes";
 import { ArtifactMentionRows, type ArtifactMentionItem, type ArtifactMentions } from "./artifact-mentions";
@@ -186,6 +186,8 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
   }
 }
 
+const commandRefs = (commands: readonly ComposerSlashCommandItem[]) => commands.flatMap(command => command.scope === "runtime" ? [] : [attrsFromCommand(command)]);
+
 /**
  * Tiptap parses plain strings as HTML, which collapses "\n" into spaces —
  * build an explicit paragraph-per-line doc so multiline text (persisted
@@ -198,28 +200,12 @@ function plainTextToDoc(
   repos: readonly { owner: string; name: string }[] = [],
   commands: readonly ComposerSlashCommandItem[] = []
 ): JSONContent {
-  const commandAttrs = commands.flatMap(command => command.scope === "runtime" ? [] : [attrsFromCommand(command)]);
-  const filenames = files.flatMap(file => file.filename ? [file.filename] : []);
-  const attachmentContent = (value: string) => splitAttachmentReferences(value, filenames).map<JSONContent>(part => {
-    if (part.type === "text") return { type: "text", text: part.value };
-    const file = files.find(file => file.filename === part.filename)!;
-    return { type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: part.filename } };
-  });
   const mentionContent = (value: string) => value === "" ? [] : splitModelMentions(value).flatMap<JSONContent>(segment => segment.type === "model"
     ? [{ type: "modelMention", attrs: { ...segment.mention } }]
-    : splitPullRequestMentions(segment.value, repos).flatMap(part => part.type === "pullRequest" ? [{ type: "pullRequestMention", attrs: { ...part.mention } }] : attachmentContent(part.value)));
+    : splitPullRequestMentions(segment.value, repos).flatMap<JSONContent>(part => part.type === "pullRequest" ? [{ type: "pullRequestMention", attrs: { ...part.mention } }] : fileReferenceNodes(part.value, files)));
   // Slash-command links become pills when the catalog knows them; unknown links stay text.
-  const lineContent = (line: string) => {
-    const content: JSONContent[] = [];
-    let lastIndex = 0;
-    for (const match of line.matchAll(SLASH_COMMAND_MARKDOWN_LINK_PATTERN)) {
-      const attrs = commandAttrs.find(item => buildSlashCommandMarkdownLink(item) === match[0]);
-      if (!attrs) continue;
-      content.push(...mentionContent(line.slice(lastIndex, match.index)), { type: "slashCommand", attrs: { ...attrs } });
-      lastIndex = match.index + match[0].length;
-    }
-    return [...content, ...mentionContent(line.slice(lastIndex))];
-  };
+  const lineContent = (line: string) => splitSlashCommandLinks(line, commandRefs(commands)).flatMap<JSONContent>(part =>
+    part.type === "command" ? [{ type: "slashCommand", attrs: { ...part.ref } }] : mentionContent(part.value));
   const paragraphs = (value: string) => value.split("\n").map<JSONContent>((line) => ({
     type: "paragraph",
     ...(line ? { content: lineContent(line) } : {}),
@@ -413,6 +399,9 @@ export function PromptInputTiptapTextarea({
   const attachments = usePromptInputAttachments();
   const attachmentsRef = useRef(attachments);
   useLayoutEffect(() => { attachmentsRef.current = attachments; }, [attachments]);
+  const referenceFiles = useReferenceFiles();
+  const referenceFilesRef = useRef(referenceFiles);
+  useLayoutEffect(() => { referenceFilesRef.current = referenceFiles; }, [referenceFiles]);
   // A failed upload can't be sent, so `@` doesn't offer it.
   const failedUploads = new Set(pendingAttachments.filter((item) => item.status === "error").map((item) => item.filePartId));
   const pickableAttachments = attachments.files.filter((file) => !failedUploads.has(file.id));
@@ -607,7 +596,7 @@ export function PromptInputTiptapTextarea({
       PullRequestMentionNode.configure({ projectId: pullRequestMentions?.projectId }),
       QuoteBlockNode,
     ],
-    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", attachments.files, pullRequestMentions?.repos, slashCommands),
+    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", referenceFiles, pullRequestMentions?.repos, slashCommands),
     editorProps: {
       handleDOMEvents: { drop: (_view, event) => (event.dataTransfer?.files.length ?? 0) > 0 },
       attributes: {
@@ -834,6 +823,11 @@ export function PromptInputTiptapTextarea({
     onComposerDocumentChange?.(serialized.document);
   }, [controller.textInput, editor, onChange, onComposerDocumentChange]);
 
+  // Same for command links: the catalog loads only once a composer needs it.
+  useEffect(() => {
+    editor?.commands.pillifySlashCommandLinks(commandRefs(slashCommands));
+  }, [editor, slashCommands]);
+
   // Restored text becomes pills once the connected repositories load, even after mount.
   const pullRequestRepos = pullRequestMentions?.repos;
   useEffect(() => {
@@ -877,7 +871,7 @@ export function PromptInputTiptapTextarea({
     }
 
     lastSyncedTextRef.current = providerText;
-    editor.commands.setContent(plainTextToDoc(providerText || "", attachmentsRef.current.files, pullRequestsRef.current?.repos, slashCommandsRef.current), {
+    editor.commands.setContent(plainTextToDoc(providerText || "", referenceFilesRef.current, pullRequestsRef.current?.repos, slashCommandsRef.current), {
       emitUpdate: false,
     });
     onComposerDocumentChange?.(serializeComposerDocument(editor.getJSON()).document);

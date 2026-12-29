@@ -599,10 +599,21 @@ export function ThreadView({
   // Remove a queued message and restore it into the composer.
   const handleEditQueued = useCallback(
     async (messageId: Id<"cliMessages">) => {
-      // Checked before the delete: a queued message's artifacts that don't fit would be lost (OS-3036).
+      // Checked before the delete: attached items that don't fit would be lost (OS-3036).
       const controller = (composerControllerRef ?? localControllerRef).current;
-      const queuedArtifacts = envelopesById.get(messageId)?.artifacts ?? [];
-      const artifactIds = new Set([...(controller?.getArtifacts() ?? []), ...queuedArtifacts].map((artifact) => artifact.artifactId));
+      const queued = envelopesById.get(messageId);
+      const attached = controller?.getAttached();
+      // The composer holds one of each; replacing the draft's would lose it as silently.
+      const taken =
+        queued?.task && attached?.task && attached.task._id !== queued.task._id ? "task"
+        : queued?.pullRequest && attached?.pullRequest && attached.pullRequest.ref !== queued.pullRequest.ref ? "pull request"
+        : queued?.issue && attached?.issue && attached.issue.ref !== queued.issue.ref ? "issue"
+        : null;
+      if (taken) {
+        toast.error(`The composer already has another ${taken} attached. Remove it first to edit this message.`);
+        return;
+      }
+      const artifactIds = new Set([...(attached?.artifacts ?? []), ...(queued?.artifacts ?? [])].map((artifact) => artifact.artifactId));
       if (artifactIds.size > MAX_MESSAGE_ARTIFACTS) {
         toast.error(`A message can reference up to ${MAX_MESSAGE_ARTIFACTS} artifacts. Remove some from the composer first.`);
         return;
@@ -618,7 +629,7 @@ export function ThreadView({
       }
 
       restoreMessageToComposer(restored.text, restored.attachments);
-      controller?.addArtifacts(restored.artifacts);
+      controller?.addAttached({ task: queued?.task, pullRequest: queued?.pullRequest, issue: queued?.issue, artifacts: restored.artifacts });
     },
     [composerControllerRef, envelopesById, removeQueuedMessage, restoreMessageToComposer]
   );

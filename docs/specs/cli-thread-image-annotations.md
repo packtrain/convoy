@@ -292,10 +292,12 @@ and `editLastResend`
 - Restored attachments that share an `annotation.group` become one pill again,
   holding the original and the marks. Opening it shows the original with every
   mark, so you edit marks, not crops.
-- Edit last groups the crops from the message's metadata at once and fills in
-  the original's URL from a one-shot read. Until it arrives the pill can be
-  removed but not opened, and a late URL never brings a removed pill back. The
-  10-attachment check counts the files the edit keeps.
+- A `#name` of the original, typed before it was annotated, becomes a pill of
+  that restored image. It previews the original, and grays out when the image
+  is removed.
+- Edit last reads the originals' URLs before the form opens. If the read
+  fails, the pill can be removed but not opened. The 10-attachment check
+  counts the files the edit keeps.
 - If the marks, frames and switch are unchanged at Send, the same crops are
   sent again: no render, no upload.
 - If they changed, new crops are rendered and uploaded at Send. The old crops

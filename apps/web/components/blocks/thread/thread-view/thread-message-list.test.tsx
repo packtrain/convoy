@@ -38,6 +38,7 @@ vi.mock("@/components/blocks/worktree-setups", () => ({
 }));
 
 vi.mock("@/components/blocks/thread/response-attachments", () => ({
+  readMessageAttachmentUrls: async () => new Map(),
   ResponseAttachments: ({ messageId, attachments, className }: { messageId: string; attachments: Array<{ fileName: string }>; className?: string }) => (
     <div data-testid="response-attachments" data-message-id={messageId} className={className}>
       {attachments.map((attachment) => attachment.fileName).join(",")}
@@ -56,7 +57,7 @@ vi.mock("convex/react", () => ({
 }));
 
 vi.mock("../thread-composer", () => ({
-  ThreadComposer: ({ hideContextBar, initialInput, onSubmit, extraSubmitActions, extraSelectorTools, extraAttachmentPills, selectorsProps }: ComponentProps<typeof ThreadComposer>) => {
+  ThreadComposer: ({ hideContextBar, initialInput, onSubmit, extraSubmitActions, extraSelectorTools, initialAttachments = [], onAttachmentsChange, selectorsProps }: ComponentProps<typeof ThreadComposer>) => {
     const [text, setText] = useState(initialInput ?? "");
     return <div>
       {!hideContextBar && <div>Thread context bar</div>}
@@ -65,7 +66,8 @@ vi.mock("../thread-composer", () => ({
       <button onClick={() => selectorsProps.onCliModelChange?.("opus")}>Opus</button>
       <button onClick={() => selectorsProps.onCliEffortChange?.("high")}>High</button>
       <div>{extraSubmitActions}<button onClick={() => void Promise.resolve(onSubmit({ text, files: [] })).catch(() => {})}>Send</button></div>
-      {extraSelectorTools}{extraAttachmentPills}
+      {extraSelectorTools}
+      {initialAttachments.map((file) => <button key={file.id} onClick={() => onAttachmentsChange?.(initialAttachments.filter((other) => other !== file))}>Remove {file.filename}</button>)}
     </div>;
   },
 }));
@@ -622,7 +624,7 @@ describe("ThreadMessageList edit-last action (OS-1374)", () => {
       attachments: [{ storageId: "storage-1" as Id<"_storage">, fileName: "shot.png", fileSize: 3, contentType: "image/png", uploadedAt: 1, dimensions }],
     })] });
     fireEvent.click(screen.getByLabelText("Edit message"));
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
     await waitFor(() => expect(onSubmitEditLast).toHaveBeenCalledWith(USER_MESSAGE_ID, "fix the bug", expect.objectContaining({
       attachments: [expect.objectContaining({ storageId: "storage-1", dimensions })],
     })));

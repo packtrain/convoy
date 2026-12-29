@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { dedupeAttachmentFileName, serializeAttachmentReference, splitAttachmentReferences } from "./message-attachments";
+import { dedupeAttachmentFileName, fileReferenceNodes, serializeAttachmentReference, splitAttachmentReferences } from "./message-attachments";
 
 test.each([
   ["image.png", ["IMAGE.PNG", "image-2.png"], "image-3.png"],
@@ -33,4 +33,19 @@ test("prefers a complete longer filename over a shorter prefix", () => {
   expect(splitAttachmentReferences('#image.png.bak #image.png', ['image.png', 'image.png.bak'])).toEqual([
     { type: "attachment", filename: "image.png.bak" }, { type: "text", value: " " }, { type: "attachment", filename: "image.png" },
   ]);
+});
+
+const pathsIn = (text: string) => fileReferenceNodes(text, []).flatMap((node) => (node.type === "fileMention" ? [node.attrs.path] : []));
+
+test.each([
+  ["see @src/foo.ts. Then (@README.md), @.env.local?", ["src/foo.ts", "README.md", ".env.local"]],
+  ["@app/o/[slug]/(auth)/@modal/page.tsx", ["app/o/[slug]/(auth)/@modal/page.tsx"]],
+  ["@types/node @radix-ui/react-slot @ann me@acme.com @src/ @v1.2 @https://a.com/b.ts", []],
+])("reads repository files, not packages, people or emails, out of %s", (text, expected) => {
+  expect(pathsIn(text)).toEqual(expected);
+  expect(fileReferenceNodes(text, []).map((node) => (node.type === "text" ? node.text : `@${node.attrs.path}`)).join("")).toBe(text);
+});
+
+test("an attachment's own name wins over a path inside it", () => {
+  expect(fileReferenceNodes('#"a @b.png"', [{ id: "1", filename: "a @b.png" }])).toEqual([{ type: "fileMention", attrs: { kind: "attachment", attachmentId: "1", path: "a @b.png" } }]);
 });

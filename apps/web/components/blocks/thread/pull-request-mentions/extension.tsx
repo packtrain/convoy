@@ -6,6 +6,7 @@ import { GitPullRequest } from "lucide-react";
 import { PullRequestHoverCard } from "@/components/blocks/integrations";
 import type { Id } from "@/convex/_generated/dataModel";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
+import { pillifyTextNodes } from "../prompt-input-slash-command-extension";
 import { splitPullRequestMentions, toPullRequestMention } from "@/lib/threads/pull-request-mentions";
 
 declare module "@tiptap/core" {
@@ -77,21 +78,12 @@ export const PullRequestMentionNode = Node.create<PullRequestMentionOptions>({
     return {
       pillifyPullRequestMentions:
         (repos) =>
-        ({ tr }) => {
-          if (repos.length === 0) return false;
-          const firstStep = tr.steps.length;
-          tr.doc.descendants((node, pos) => {
-            if (!node.isText) return;
+        ({ tr }) =>
+          pillifyTextNodes(tr, (node) => {
             const parts = splitPullRequestMentions(node.text ?? "", repos);
-            if (parts.every((part) => part.type === "text")) return;
-            const nodes = parts.map((part) => (part.type === "pullRequest" ? this.type.create(part.mention) : tr.doc.type.schema.text(part.value, node.marks)));
-            const mapping = tr.mapping.slice(firstStep);
-            tr.replaceWith(mapping.map(pos), mapping.map(pos + node.nodeSize), nodes);
-          });
-          if (tr.steps.length === firstStep) return false;
-          tr.setMeta("addToHistory", false);
-          return true;
-        },
+            if (parts.every((part) => part.type === "text")) return null;
+            return parts.map((part) => (part.type === "pullRequest" ? this.type.create(part.mention) : tr.doc.type.schema.text(part.value, node.marks)));
+          }),
     };
   },
 });

@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Play } from "lucide-react";
-import { useConvex } from "convex/react";
-import { cachedRead, settledRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
+import { useConvex, type ConvexReactClient } from "convex/react";
+import { cachedRead, settledRead, useTranscriptReadCache, type TranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import { toast } from "sonner";
 import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbox";
 import { ThreadAttachmentCard } from "@/components/blocks/thread/thread-attachment-card";
@@ -44,6 +44,23 @@ function inlineImageBox(dimensions: ImageDimensions | undefined): CSSProperties 
   const { width, height } = dimensions;
   if (!(Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0)) return undefined;
   return { width: Math.min(width, (MAX_INLINE_IMAGE_HEIGHT * width) / height), aspectRatio: `${width} / ${height}` };
+}
+
+const attachmentsKey = (messageId: string, attachments: readonly { storageId: string }[]) =>
+  `${messageId}:${attachments.map((attachment) => attachment.storageId).join(",")}`;
+
+const urlsByStorageId = (rows: ({ storageId: string } & ResolvedUrls)[]) =>
+  new Map<string, ResolvedUrls>(rows.map((row) => [row.storageId, { url: row.url, originalUrl: row.originalUrl }]));
+
+/** One-shot read of a message's file URLs by storage id, shared through the view's cache. */
+export function readMessageAttachmentUrls(
+  convex: ConvexReactClient,
+  cache: TranscriptReadCache | null,
+  messageId: string,
+  attachments: readonly { storageId: string }[]
+): Promise<Map<string, ResolvedUrls>> {
+  const read = () => convex.query(api.cli.messages.getMessageAttachmentUrls, { messageId: messageId as Id<"cliMessages"> }).then(urlsByStorageId);
+  return cache ? cachedRead(cache, `attachments:${attachmentsKey(messageId, attachments)}`, read) : read();
 }
 
 /** Shown expanded, so their URLs are read on entering the viewport rather than on click. */
@@ -88,7 +105,7 @@ export function ResponseAttachments({
 }) {
   const convex = useConvex();
   const containerRef = useRef<HTMLDivElement>(null);
-  const key = `${messageId}:${attachments.map((attachment) => attachment.storageId).join(",")}`;
+  const key = attachmentsKey(messageId, attachments);
   const [requestedKey, setRequestedKey] = useState<string | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const [resolved, setResolved] = useState<{ key: string; urls: Map<string, ResolvedUrls> } | null>(null);
@@ -126,9 +143,7 @@ export function ResponseAttachments({
   useEffect(() => {
     if (!shouldRead) return;
     let current = true;
-    const load = loadUrls ?? (() => convex.query(api.cli.messages.getMessageAttachmentUrls, { messageId: messageId as Id<"cliMessages"> }));
-    const read = () =>
-      load().then((rows) => new Map(rows.map((row) => [row.storageId, { url: row.url, originalUrl: row.originalUrl }])));
+    const read = () => (loadUrls ? loadUrls().then(urlsByStorageId) : readMessageAttachmentUrls(convex, null, messageId, attachments));
     (cache && cacheKey ? cachedRead(cache, cacheKey, read) : read()).then(
       (resolvedUrls) => {
         if (current) setResolved({ key, urls: resolvedUrls });

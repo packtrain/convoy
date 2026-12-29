@@ -38,7 +38,6 @@ export function serializeAttachmentReference(filename: string): string {
   return `#${/[\s#"\\]/u.test(filename) ? JSON.stringify(filename) : filename}`;
 }
 
-
 type AttachmentReferenceTextPart =
   | { type: "text"; value: string }
   | { type: "attachment"; filename: string };
@@ -63,4 +62,38 @@ export function splitAttachmentReferences(text: string, filenames: readonly stri
   }
   if (end < text.length) parts.push({ type: "text", value: text.slice(end) });
   return parts;
+}
+
+/** `@` at a token start, then a path whose last segment has an extension; so packages (`@types/node`) and names stay text. */
+const FILE_MENTION_PATTERN = /(?<![^\s([{])@((?![[(])[^\s:"'`,;]*\.[A-Za-z][A-Za-z0-9]*)(?=$|[\s),;:!?\]}]|\.(?:$|\s))/g;
+
+/** Splits out `@path` repository-file mentions (docs/specs/cli-composer-file-mentions.md#restored-and-sent-text). */
+export function splitFileMentions(text: string): ({ type: "text"; value: string } | { type: "file"; path: string })[] {
+  const parts: ReturnType<typeof splitFileMentions> = [];
+  let end = 0;
+  for (const match of text.matchAll(FILE_MENTION_PATTERN)) {
+    if (match.index > end) parts.push({ type: "text", value: text.slice(end, match.index) });
+    parts.push({ type: "file", path: match[1] });
+    end = match.index + match[0].length;
+  }
+  if (end < text.length) parts.push({ type: "text", value: text.slice(end) });
+  return parts;
+}
+
+export type FileReferenceNode =
+  | { type: "text"; text: string }
+  | { type: "fileMention"; attrs: { kind: "attachment"; attachmentId: string; path: string } | { kind: "file"; path: string } };
+
+/** Editor nodes for `text`: `#name` of one of `files` and `@path` become pills. */
+export function fileReferenceNodes(text: string, files: readonly { id: string; filename?: string }[]): FileReferenceNode[] {
+  const filenames = files.flatMap((file) => (file.filename ? [file.filename] : []));
+  return splitAttachmentReferences(text, filenames).flatMap((part): FileReferenceNode[] => {
+    if (part.type === "text") {
+      return splitFileMentions(part.value).map((piece) =>
+        piece.type === "text" ? { type: "text", text: piece.value } : { type: "fileMention", attrs: { kind: "file", path: piece.path } }
+      );
+    }
+    const file = files.find((file) => file.filename === part.filename)!;
+    return [{ type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: part.filename } }];
+  });
 }

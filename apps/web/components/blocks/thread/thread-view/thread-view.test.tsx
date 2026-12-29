@@ -1,10 +1,11 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { ThreadComposer } from "../thread-composer";
+import { toast } from "sonner";
+import type { ThreadComposer, ThreadComposerControllerApi } from "../thread-composer";
 import { ThreadDraftProvider } from "../thread-draft-provider";
 import type { ThreadMessageList } from "./thread-message-list";
 import { ThreadView, type ThreadViewProps } from "./thread-view";
@@ -26,6 +27,11 @@ vi.mock("./thread-message-list", () => ({
   LoadingMessagesPlaceholder: () => null,
 }));
 vi.mock("../thread-composer", () => ({ ThreadComposer: (props: unknown) => { composerProps(props); useEffect(() => composerMounts(), []); return null; } }));
+const queueProps = vi.hoisted(() => vi.fn());
+vi.mock("../message-queue", async (importOriginal) => {
+  const { MessageQueue } = await importOriginal<typeof import("../message-queue")>();
+  return { MessageQueue: (props: ComponentProps<typeof MessageQueue>) => { queueProps(props); return <MessageQueue {...props} />; } };
+});
 vi.mock("./use-thread-profile-clis", () => ({ useThreadProfileClis: () => state.profile }));
 vi.mock("../interaction-request-cards", () => ({ InteractionRequestCards: () => <div data-testid="requests" /> }));
 vi.mock("@/components/blocks/workflows/workflow-wait-card", () => ({ WorkflowWaitCard: () => <div data-testid="workflow" /> }));
@@ -154,5 +160,42 @@ describe("ThreadView inline (docs/specs/cli-thread-fork.md#inline-forks)", () =>
     state.forkMessages = cliMessages;
     rerender(page());
     expect((composerProps.mock.lastCall![0] as ComponentProps<typeof ThreadComposer>).autoFocus).toBe(!typesMeanwhile);
+  });
+});
+
+describe("editing a queued message (docs/specs/cli-steering.md)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+  const issue = { owner: "contoso", name: "convoy", number: 412, ref: "contoso/convoy#412" };
+  const pullRequest = { ...issue, number: 482, ref: "contoso/convoy#482" };
+  const task = { _id: "task_1", refId: "WEB-1", name: "Task" };
+  const queued = { ...envelope("q3", "user", "", 7), processedAt: undefined, runId: undefined, task, pullRequest, issue };
+
+  async function editQueued(attached: Record<string, unknown>) {
+    const removeQueuedMessage = vi.fn(async () => ({ text: "hello", attachments: [], artifacts: [] }));
+    renderInline([...own, queued] as unknown as typeof own, { removeQueuedMessage }, false, { inlineForkOf: undefined, forkedFrom: undefined, processingState: "streaming", status: "active" });
+    const controller = { getInput: () => "", setInput: vi.fn(), getAttached: () => ({ task: null, pullRequest: null, issue: null, artifacts: [], ...attached }), addAttached: vi.fn(), addFileParts: vi.fn() };
+    composerProps.mock.lastCall![0].controllerRef.current = controller as unknown as ThreadComposerControllerApi;
+    await act(async () => { await queueProps.mock.lastCall![0].onEdit("q3"); });
+    return { removeQueuedMessage, controller };
+  }
+
+  test("restores its task, pull request and issue", async () => {
+    const { controller } = await editQueued({});
+    expect(controller.setInput).toHaveBeenCalledWith("hello");
+    expect(controller.addAttached).toHaveBeenCalledWith({ task, pullRequest, issue, artifacts: [] });
+  });
+
+  test.each([
+    ["task", { task: { ...task, _id: "task_2", refId: "WEB-2" } }],
+    ["pull request", { pullRequest: { ...pullRequest, ref: "contoso/convoy#1" } }],
+    ["issue", { issue: { ...issue, ref: "contoso/convoy#2" } }],
+  ])("keeps the message queued when the composer holds another %s", async (label, attached) => {
+    const error = vi.spyOn(toast, "error");
+    const { removeQueuedMessage } = await editQueued(attached);
+    expect(removeQueuedMessage).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledWith(expect.stringContaining(label));
   });
 });

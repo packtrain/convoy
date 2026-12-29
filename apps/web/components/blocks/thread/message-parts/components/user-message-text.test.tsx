@@ -48,6 +48,13 @@ describe("UserMessageText", () => {
     expect(container.textContent).toBe("Open /client-summary, /shrug, https://example.com/path and src/app/page.tsx");
   });
 
+  test.each([undefined, [{ storageId: "f", fileName: "a.txt", contentType: "text/plain", fileSize: 1, uploadedAt: 1 }]])("shows @path file mentions like the composer, and a package name as text", (attachments) => {
+    const { container } = render(<UserMessageText messageId="m" attachments={attachments} text="Check @src/foo.ts, not @types/node" />);
+
+    expect([...container.querySelectorAll("[data-file-mention]")].map((node) => node.textContent)).toEqual(["@src/foo.ts"]);
+    expect(container.textContent).toBe("Check @src/foo.ts, not @types/node");
+  });
+
   test("leaves non-command markdown links literal", () => {
     const { container } = render(<UserMessageText text="Read [docs](https://example.com/docs)." />);
 

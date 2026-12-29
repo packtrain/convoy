@@ -153,10 +153,18 @@ export interface ThreadComposerControllerApi {
    * edited queued message's already-uploaded attachments).
    */
   addFileParts: (parts: (FileUIPart & { id: string })[]) => void;
-  /** The attached artifacts (OS-3036), e.g. to check room before restoring a queued message's. */
-  getArtifacts: () => CliMessageArtifact[];
-  /** Attach artifacts after the current ones, skipping any already attached. */
-  addArtifacts: (artifacts: CliMessageArtifact[]) => void;
+  /** What the draft has attached, e.g. to check room before restoring a queued message's. */
+  getAttached: () => ComposerAttached;
+  /** Attach a message's task, PR and issue in place of the draft's, and its artifacts after the draft's, each once. */
+  addAttached: (added: { [K in keyof ComposerAttached]?: ComposerAttached[K] }) => void;
+}
+
+/** The references that ride beside a message's text and files. */
+export interface ComposerAttached {
+  task: ThreadComposerAttachedTask | null;
+  pullRequest: AttachedPullRequest | null;
+  issue: AttachedIssue | null;
+  artifacts: CliMessageArtifact[];
 }
 
 /**
@@ -190,13 +198,13 @@ function ThreadComposerSeedSync({
 function ThreadComposerControllerBridge({
   controllerRef,
   mentionApiRef,
-  attachedArtifacts,
-  setAttachedArtifacts,
+  attached,
+  addAttached,
 }: {
   controllerRef: RefObject<ThreadComposerControllerApi | null>;
   mentionApiRef: RefObject<PromptInputMentionApi | null>;
-  attachedArtifacts: CliMessageArtifact[];
-  setAttachedArtifacts: Dispatch<SetStateAction<CliMessageArtifact[]>>;
+  attached: ComposerAttached;
+  addAttached: ThreadComposerControllerApi["addAttached"];
 }) {
   const controller = usePromptInputController();
 
@@ -208,17 +216,13 @@ function ThreadComposerControllerBridge({
       insertQuote: (markdown: string) => mentionApiRef.current?.insertQuote(markdown),
       focus: () => mentionApiRef.current?.focus(),
       addFileParts: (parts) => controller.attachments.addParts(parts),
-      getArtifacts: () => attachedArtifacts,
-      addArtifacts: (added) =>
-        setAttachedArtifacts((current) => [
-          ...current,
-          ...added.filter((artifact) => !current.some((attached) => attached.artifactId === artifact.artifactId)),
-        ]),
+      getAttached: () => attached,
+      addAttached,
     };
     return () => {
       controllerRef.current = null;
     };
-  }, [attachedArtifacts, controller, controllerRef, mentionApiRef, setAttachedArtifacts]);
+  }, [addAttached, attached, controller, controllerRef, mentionApiRef]);
 
   return null;
 }
@@ -503,7 +507,13 @@ function ThreadComposerTiptapInputWithCatalog({
     [activateCatalog, onInputChange]
   );
 
-  const shouldQueryLocal = !useSharedCatalog && localActivated;
+  // Restored text (a queued message's Edit) lands without focus or typing, and its links need the catalog.
+  const hasCommandLink = usePromptInputController().textInput.value.includes("](convoy://");
+  useEffect(() => {
+    if (hasCommandLink && useSharedCatalog) sharedCatalog.activate();
+  }, [hasCommandLink, sharedCatalog, useSharedCatalog]);
+
+  const shouldQueryLocal = !useSharedCatalog && (localActivated || hasCommandLink);
   const slashCommands = useQuery(
     api.slashCommands.core.listComposerCatalog,
     shouldQueryLocal
@@ -1384,6 +1394,23 @@ function ThreadComposerContent({
     [onAttachedTaskChange, setAttachedTask]
   );
 
+  const attached = useMemo<ComposerAttached>(
+    () => ({ task: attachedTask, pullRequest: attachedPullRequest, issue: attachedIssue, artifacts: attachedArtifacts }),
+    [attachedArtifacts, attachedIssue, attachedPullRequest, attachedTask]
+  );
+  const addAttached = useCallback<ThreadComposerControllerApi["addAttached"]>(
+    ({ task, pullRequest, issue, artifacts = [] }) => {
+      if (task) handleDroppedTaskResolved(task);
+      if (pullRequest) setAttachedPullRequest(pullRequest);
+      if (issue) setAttachedIssue(issue);
+      setAttachedArtifacts((current) => [
+        ...current,
+        ...artifacts.filter((artifact) => !current.some((item) => item.artifactId === artifact.artifactId)),
+      ]);
+    },
+    [handleDroppedTaskResolved, setAttachedArtifacts, setAttachedIssue, setAttachedPullRequest]
+  );
+
   const attachArtifact = useCallback(
     (dropped: { artifactId: string; name: string }) => {
       if (attachedArtifacts.some((attached) => attached.artifactId === dropped.artifactId)) return true;
@@ -1701,7 +1728,7 @@ function ThreadComposerContent({
     >
       <div className={cn("mx-auto max-w-3xl", contentClassName)}>
         <PromptInputProvider key={draftScopeKey} initialInput={initialInput} initialFiles={initialAttachments}>
-          {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} attachedArtifacts={attachedArtifacts} setAttachedArtifacts={setAttachedArtifacts} /> : null}
+          {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} attached={attached} addAttached={addAttached} /> : null}
           <ThreadComposerSeedSync seedKey={seedKey} seedText={initialInput} />
           {/* Not where the composer is stored for a later run, which has no submit. */}
           {topBar && showTopBarWorkingDirectory && !hideSubmit && !controlsDisabled && !selectorsProps.lockAgentContext && selectorsProps.onPathChange ? (

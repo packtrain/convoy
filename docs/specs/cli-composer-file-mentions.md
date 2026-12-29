@@ -49,9 +49,8 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   slash-command pills) displaying `@path`, plus a trailing space. The pill is
   atomic (deleted as a unit).
 - The message text sent to the agent contains plain `@path` at the pill's
-  position. Drafts persist pills via the stored editor JSON; a draft restored
-  from plain text degrades to literal `@path` text, which serializes
-  identically.
+  position. Drafts persist pills via the stored editor JSON; text loaded
+  without it follows [Restored and sent text](#restored-and-sent-text).
 - The `/` trigger takes precedence when both could match (mutually exclusive
   tokens in practice).
 - **Mention in reply (OS-1159)**: Changes-card file rows and diff-viewer
@@ -61,6 +60,22 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   → the textarea's `mentionApiRef` → the Tiptap `insertFileMention` command.
   It works regardless of agent online state (the pill is just text on send);
   it no-ops fail-soft when the composer is unmounted.
+
+## Restored and sent text
+
+The message stores only `@path`, so a pill is recognized from the text: when a
+composer loads text (a draft, an edited message, a stored prompt) and in sent
+and queued messages.
+
+- `@` must start a token, and the path's last segment must have an extension
+  that starts with a letter. `@src/foo.ts`, `@README.md` and `@.env.local`
+  become pills; `@types/node`, `@radix-ui/react-slot` and `me@acme.com` stay
+  text. Closing punctuation stays outside the pill.
+- Nothing checks that the file exists. A package named like a file
+  (`@vercel/next.js`) shows as a pill, and a file without an extension
+  (`@Makefile`) or with a space in its path stays text. The agent receives the
+  same text either way.
+- Typing never triggers this; it runs only on loaded text.
 
 ## Search pipeline
 

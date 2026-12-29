@@ -3,6 +3,7 @@
 import { createContext, useCallback, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { usePromptInputAttachments } from "@/components/ai-elements/prompt-input";
+import { useAnnotatedFiles } from "@/components/blocks/thread/image-annotations";
 import { AttachmentLightbox } from "@/components/blocks/tasks/attachment-lightbox";
 import { downloadFile, isPreviewableImageAttachment } from "@/lib/tasks/files";
 
@@ -15,8 +16,15 @@ type AttachmentStatuses = readonly {
 export const AttachmentStatusContext = createContext<AttachmentStatuses>([]);
 export const AttachmentPreviewContext = createContext<(id: string) => void>(() => undefined);
 
-export function AttachmentReferenceProvider({ value, children }: { value: AttachmentStatuses; children: ReactNode }) {
+/** Every file a `#name` can mean: the composer's own, and the originals behind its annotated images. */
+export function useReferenceFiles() {
   const { files } = usePromptInputAttachments();
+  const annotated = useAnnotatedFiles();
+  return useMemo(() => [...files, ...annotated], [files, annotated]);
+}
+
+export function AttachmentReferenceProvider({ value, children }: { value: AttachmentStatuses; children: ReactNode }) {
+  const files = useReferenceFiles();
   const [previewId, setPreviewId] = useState<string | null>(null);
   const images = useMemo(() => files.filter((file) => file.url && isPreviewableImageAttachment(file.mediaType, file.url)), [files]);
   const slides = useMemo(

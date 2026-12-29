@@ -173,7 +173,7 @@ message editing through the shared thread composer.
   the same filename. Plain serialization uses `#name`, or `#` followed by a
   JSON-quoted name if it contains whitespace, `#`, quotes, or backslashes.
 - Draft JSON retains identity and labels. Missing draft blobs make references
-  unavailable. Queued edits rebuild exact, unambiguous references as pills using
+  unavailable. Queued edits and Edit last rebuild exact, unambiguous references as pills using
   restored file-part IDs and preserve storage IDs without uploading again.
   Historical duplicate names remain
   ambiguous in plain text; leave those references and unmatched `#` prose as text.

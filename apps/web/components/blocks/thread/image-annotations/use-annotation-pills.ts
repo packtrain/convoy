@@ -8,7 +8,7 @@ import { ANNOTATED_IMAGE_MIN_CLI_VERSION, supportsAnnotatedImages } from "@/lib/
 import { cropsFor, fromStoredMarks, marksSignature, newMarkId, type AnnotationOriginal, type Marks } from "./model";
 import { renderAnnotatedCrops } from "./render";
 
-/** A restored attachment: a queued message's summary, or Edit last's metadata without URLs. */
+/** A restored attachment: a queued message's summary, or Edit last's metadata with the URLs it could read. */
 type RestorableAttachment = CliMessageAttachmentMetadata & { originalUrl?: string | null };
 
 export type AnnotationCropInput = Pick<CliMessageAttachmentInput, "storageId" | "fileName" | "fileSize" | "contentType" | "dimensions" | "annotation">;
@@ -123,7 +123,6 @@ export function useAnnotationPills({
       groups.set(annotation.group, {
         key: annotation.group,
         uploadBacked: false,
-        // Edit last has no URLs yet: `setOriginalUrls` fills them in.
         original: { storageId, fileName, width, height, url: summary.originalUrl ?? "" },
         marks,
         restored: { signature: marksSignature(marks), crops: [crop] },
@@ -132,11 +131,6 @@ export function useAnnotationPills({
     }
     if (groups.size) setPills((all) => [...all.filter((p) => !groups.has(p.key)), ...groups.values()]);
     return plain;
-  }, []);
-
-  /** Fills in restored originals' URLs; a pill removed meanwhile stays removed. */
-  const setOriginalUrls = useCallback((urls: ReadonlyMap<string, string>) => {
-    setPills((all) => all.map((p) => (!p.original.url && urls.has(p.original.storageId) ? { ...p, original: { ...p.original, url: urls.get(p.original.storageId)! } } : p)));
   }, []);
 
   /** Drops your own images' marks once their pill leaves the composer. */
@@ -229,5 +223,5 @@ export function useAnnotationPills({
     [pills, rendering, saveThreadImage, savePill, removePill, sendBlock]
   );
 
-  return { api, pills, restore, setOriginalUrls, syncFileParts, prepare, clearAfterSubmit, releasePill };
+  return { api, pills, restore, syncFileParts, prepare, clearAfterSubmit, releasePill };
 }

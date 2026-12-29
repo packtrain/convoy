@@ -1,1 +1,1 @@
-export { ResponseAttachments, type ThreadMessageAttachment } from "./response-attachments";
+export { ResponseAttachments, readMessageAttachmentUrls, type ThreadMessageAttachment } from "./response-attachments";
