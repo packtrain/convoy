@@ -96,6 +96,8 @@ Committed on `main` as `adfa1f173` …
   is already Markdown. **Tool calls, reasoning, run-diff cards, plan cards and
   interaction cards are excluded**: the export is the conversation, not the
   trace.
+- A decision on a change an agent asked for exports as [its short line](connectors.md#where-they-decide), not
+  as the text for the agent. The names in it are escaped, because a service wrote them.
 - A failed assistant turn renders its error as `_Run failed: <message>_`, so a
   turn that produced no text is not silently missing.
 - A turn with no text, no attachments and no error is dropped (tool-only

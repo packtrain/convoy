@@ -2,6 +2,10 @@ import { gatewayOperation, gatewayService } from "@convoy/integrations";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
+import { getThreadById, listUserThreadsByProcessingState } from "../../cli/threads/lib/cliThreadsRepo";
+import { isThreadContextEnabled, readThreadContext } from "../../lib/access/threadContext";
+import type { Attribution } from "../../lib/contracts/attribution";
+import { coversTool } from "../../lib/contracts/integrations";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { composioMode } from "./composio";
@@ -83,10 +87,61 @@ export function allowedOperations(row: Pick<Doc<"connectorConnections">, "provid
   return row.access ? [...(row.operations ?? []), ...(row.writes ?? [])] : allowedReads(row).map(({ id }) => id);
 }
 
-/** Whether each run of the tool needs a person's approval. That follows from how an admin turned it on, never from its marks today. */
-export function needsApproval(row: Pick<Doc<"connectorConnections">, "writes">, operation: string) {
-  return (row.writes ?? []).includes(operation);
+type Target = Pick<Doc<"connectorThreadGrants">, "version" | "route" | "identity">;
+
+/** Whether both send to the same account, through the same sign-in, with the same version of the tool. */
+export function sameTarget(a: Target, b: Target) {
+  return (
+    a.route.gatewayAccountId === b.route.gatewayAccountId &&
+    a.route.accountId === b.route.accountId &&
+    a.route.userId === b.route.userId &&
+    a.version === b.version &&
+    a.identity?.id === b.identity?.id
+  );
 }
+
+/** How the tool is marked now, whether the caller has to ask whatever the project allows, and what its person allowed in its thread. */
+type Calling = { destructive: boolean; asks: boolean; grant: Doc<"connectorThreadGrants"> | null };
+type Decision = { kind: "off" | "read" | "ask" } | { kind: "always" | "thread"; by: Id<"users"> };
+
+/**
+ * Whether a call is refused, runs or asks: the only place that says so (docs/specs/connectors.md#ask-run-or-refuse).
+ * That a tool changes data follows from how an admin turned it on, never from its marks today. Without `from`, every change asks.
+ */
+export function decideCall(row: Doc<"connectorConnections">, operation: string, from?: Calling): Decision {
+  if (!allowedOperations(row).includes(operation)) return { kind: "off" };
+  if (!row.writes?.includes(operation)) return { kind: "read" };
+  const always = from && !from.asks ? row.always?.find((item) => coversTool(item, operation, from.destructive)) : undefined;
+  if (always) return { kind: "always", by: always.by };
+  return from?.grant && holds(row, from.grant, from.destructive) ? { kind: "thread", by: from.grant.userId } : { kind: "ask" };
+}
+
+/** Whether what was allowed in a thread still is. It never covers a tool that can delete. */
+export function holds({ route, access, identity }: Doc<"connectorConnections">, grant: Doc<"connectorThreadGrants">, destructive: boolean) {
+  return !destructive && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
+}
+
+/** More than anyone runs at once. */
+const runningLimit = 100;
+
+/**
+ * Whether a call has to ask whatever the project allows: it comes from a thread that an automation started, or it could.
+ * One that names no thread could while such a thread of the same user runs (docs/specs/connectors.md#ask-run-or-refuse).
+ */
+export async function alwaysAsks(ctx: QueryCtx, userId: Id<"users">, token: string | undefined, attribution: Attribution | undefined) {
+  if (!isThreadContextEnabled() || (token && !attribution)) return true;
+  if (attribution?.kind === "thread") return startedByAutomation(await getThreadById(ctx, attribution.threadId));
+  const context = await readThreadContext(token);
+  if (context?.kind === "mcpClient" && context.unverified) return true;
+  for (const processingState of ["streaming", "claimed"] as const) {
+    const running = await listUserThreadsByProcessingState(ctx, { userId, processingState, limit: runningLimit });
+    if (running.length === runningLimit || running.some(startedByAutomation)) return true;
+  }
+  return false;
+}
+
+/** Also for a thread that is gone: nobody knows then. */
+export const startedByAutomation = (thread: Doc<"cliThreads"> | null) => !thread || thread.automationId !== undefined;
 
 /** False for a sign-in that asked only for reading. Its connection never gets a tool that changes data. */
 export function canWrite({ readOnly, scopes, limited }: NonNullable<Doc<"connectorConnections">["access"]>) {

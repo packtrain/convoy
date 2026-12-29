@@ -1141,6 +1141,16 @@ export function ThreadView({
             onSendNow={isQueueHeld ? handleSendHeldQueue : undefined}
             className={stripClassName}
           />
+          {/* All above the requests. Below them, each would move their buttons under the pointer when it comes or goes. */}
+          {chat.workflowRunId !== undefined ? (
+            <WorkflowWaitCard
+              runId={chat.workflowRunId}
+              threadId={threadId}
+              threadStatus={chat.status}
+              className={stripClassName}
+            />
+          ) : null}
+          {conversationComposerProps && !inline ? <ThreadCliOfflineBanner isOnline={activeProfile?.isOnline} className={stripClassName} /> : null}
           {/* `min-w-0`: these rows sit outside the conversation scroller, so
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}
@@ -1150,14 +1160,6 @@ export function ThreadView({
             runtimeLabel={CLI_TYPE_MAP[chat.cliType]}
             className={stripClassName}
           />
-          {chat.workflowRunId !== undefined ? (
-            <WorkflowWaitCard
-              runId={chat.workflowRunId}
-              threadId={threadId}
-              threadStatus={chat.status}
-              className={stripClassName}
-            />
-          ) : null}
         </>
       )}
       {conversationComposerProps && inline ? (
@@ -1165,10 +1167,7 @@ export function ThreadView({
           <ThreadViewComposer {...conversationComposerProps} />
         </div>
       ) : conversationComposerProps ? (
-        <>
-          <ThreadCliOfflineBanner isOnline={activeProfile?.isOnline} className={stripClassName} />
-          <ThreadViewComposer {...conversationComposerProps} />
-        </>
+        <ThreadViewComposer {...conversationComposerProps} />
       ) : null}
       <ThreadDestructiveConfirmDialog
         open={retryConfirmMessageId !== null}

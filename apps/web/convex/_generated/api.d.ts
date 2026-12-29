@@ -264,6 +264,7 @@ import type * as integrations_lib_composio from "../integrations/lib/composio.js
 import type * as integrations_lib_connectorApprovalsRepo from "../integrations/lib/connectorApprovalsRepo.js";
 import type * as integrations_lib_connectorConnectionsRepo from "../integrations/lib/connectorConnectionsRepo.js";
 import type * as integrations_lib_connectorSetupsRepo from "../integrations/lib/connectorSetupsRepo.js";
+import type * as integrations_lib_connectorThreadGrantsRepo from "../integrations/lib/connectorThreadGrantsRepo.js";
 import type * as integrations_lib_credentials from "../integrations/lib/credentials.js";
 import type * as integrations_lib_gatewayAccountsRepo from "../integrations/lib/gatewayAccountsRepo.js";
 import type * as integrations_lib_lifecycle from "../integrations/lib/lifecycle.js";
@@ -756,6 +757,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/lib/connectorApprovalsRepo": typeof integrations_lib_connectorApprovalsRepo;
   "integrations/lib/connectorConnectionsRepo": typeof integrations_lib_connectorConnectionsRepo;
   "integrations/lib/connectorSetupsRepo": typeof integrations_lib_connectorSetupsRepo;
+  "integrations/lib/connectorThreadGrantsRepo": typeof integrations_lib_connectorThreadGrantsRepo;
   "integrations/lib/credentials": typeof integrations_lib_credentials;
   "integrations/lib/gatewayAccountsRepo": typeof integrations_lib_gatewayAccountsRepo;
   "integrations/lib/lifecycle": typeof integrations_lib_lifecycle;

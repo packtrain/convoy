@@ -68,7 +68,7 @@ export interface ForkPrefixView {
   userTextById: Map<string, string>;
   userMessageResponseMap: ReturnType<typeof deriveUserMessageResponseMap>;
   askUserQuestionResponses: AskUserQuestionResponseMap;
-  getSteeredUserMessage: (messageId: string) => Pick<MessageEnvelope, "attachments" | "artifacts"> | undefined;
+  getSteeredUserMessage: (messageId: string) => Pick<MessageEnvelope, "attachments" | "artifacts" | "sentBy"> | undefined;
   hasOlder: boolean;
   isLoadingOlder: boolean;
   isOlderStalled: boolean;

@@ -112,7 +112,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -169,8 +169,10 @@ export default defineSchema({
     route: v.optional(connectionRoute),
     // The reads an admin turned on for agents, instead of `agent`, on a gateway-backed connection.
     operations: v.optional(v.array(v.string())),
-    // The tools an admin turned on that can change data. Each run of one needs an approval.
+    // The tools an admin turned on that can change data. Each run of one needs an approval, unless it is in `always`.
     writes: v.optional(v.array(v.string())),
+    // The `writes` that run without asking, and who said so (docs/specs/connectors.md#ask-run-or-refuse).
+    always: v.optional(v.array(v.object({ ...alwaysAllowed.fields, by: v.id("users") }))),
     identity: v.optional(namedResource), options: v.optional(v.array(namedResource)),
     // Set when the grant is the whole account and its tools come from the gateway's catalog.
     access: v.optional(serviceAccess),
@@ -239,12 +241,23 @@ export default defineSchema({
     .index("by_threadId_and_userId_and_status", ["threadId", "userId", "status"])
     .index("by_connectionId_and_digest", ["connectionId", "digest"])
     .index("by_projectId_and_userId_and_status", ["projectId", "userId", "status"]),
+  // One tool that a person allowed in one thread. Every row counts: whatever ends it deletes it (docs/specs/connectors.md#allow-in-this-thread).
+  connectorThreadGrants: defineTable({
+    threadId: v.id("cliThreads"), userId: v.id("users"), connectionId: v.id("connectorConnections"),
+    operation: v.string(), name: v.string(),
+    // What it was allowed for. With any other, it is over.
+    version: v.string(), route: connectionRoute, identity: v.optional(namedResource),
+  })
+    .index("by_threadId_and_userId_and_connectionId_and_operation", ["threadId", "userId", "connectionId", "operation"])
+    .index("by_connectionId", ["connectionId"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
     userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),
     outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"), v.literal("uncertain"))),
     added: v.optional(v.array(v.string())), removed: v.optional(v.array(v.string())),
     attribution: v.optional(attributionValidator),
+    // What a change ran on: one approval, the project's setting, or what the person allowed in the thread. `by` gave it.
+    permission: v.optional(v.object({ kind: v.union(v.literal("once"), v.literal("always"), v.literal("thread")), by: v.id("users") })),
   }).index("by_project", ["projectId"]),
   // Users (synced from Clerk)
   users: defineTable({

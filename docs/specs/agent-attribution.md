@@ -213,12 +213,15 @@ checks the header, then the argument, once per request with `resolveMcpAttributi
 valid for the key's member is passed on as is. Anything else (no header, an
 empty value, an unexpanded placeholder, another member's context) gets an
 `mcpClient` attribution the endpoint signs itself, so a mutation only ever
-sees the one argument. Only `tools/call` requests sign one. Every tool that
+sees the one argument. When a context was sent and none verified, the
+endpoint's token also has `unverified: true`. Nothing stores that. Connectors
+read it, because such a call [could come from an automation's
+thread](connectors.md#which-thread-calls). Only `tools/call` requests sign one. Every tool that
 writes an attributed row (`apps/web/convex/mcp/handlers/tasks/`) passes it as
 `attributionToken`, `run_recurring_task` among them. The `recurrence`
 argument of `create_task` and `update_task` writes nothing attributed, like
 `tasks recurrence set`. The signed `mcpClient` payload is
-`{ kind, userId, issuedAt }`, verified like a thread context.
+`{ kind, userId, issuedAt, unverified? }`, verified like a thread context.
 
 A thread on a CLI older than 0.201.0 gets no supplied server, so its MCP
 writes read "MCP client for Alice" while its `convoy` commands read the

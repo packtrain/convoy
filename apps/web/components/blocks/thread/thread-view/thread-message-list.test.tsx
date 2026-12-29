@@ -917,6 +917,30 @@ describe("ThreadMessageList assistant timestamp (OS-1480)", () => {
       expect(screen.queryByLabelText(SENT_BY_LABEL)).toBeNull();
     });
 
+    // Closest: the test above, whose messages show their own text and keep Edit.
+    test("a decision on a change is one line that opens to the full text, and has no Edit", () => {
+      const change = { decision: "thread", provider: "linear", operation: "LINEAR_CREATE_LINEAR_ISSUE", tool: "Create issue", service: "Linear" } as const;
+      const show = (sentBy: ThreadDetailMessage["sentBy"]) => {
+        cleanup();
+        return renderList({ visibleMessages: [createUserMessage({ sentBy })], userTextById: new Map([[USER_MESSAGE_ID, "I approved the change"]]), latestThreadMessageId: USER_MESSAGE_ID });
+      };
+      show({ kind: "connectorApproval", change });
+      const line = screen.getByText("Approved, and allowed in this thread: Create issue in Linear");
+      const box = line.closest("details")!;
+      expect(box.open).toBe(false);
+      expect(screen.queryByLabelText("Edit message")).toBeNull();
+      fireEvent.click(line);
+      expect(box.open).toBe(true);
+      expect(box.textContent).toContain("I approved the change");
+      // One from before the line was kept has its full text.
+      const { container } = show({ kind: "connectorApproval" });
+      expect(screen.getByText("I approved the change")).toBeTruthy();
+      expect(container.querySelector("details")).toBeNull();
+      expect(screen.queryByLabelText("Edit message")).toBeNull();
+      show({ kind: "pullRequestWatch" });
+      expect(screen.getByLabelText("Edit message")).toBeTruthy();
+    });
+
     // docs/specs/thread-subscriptions.md#the-message-badge: the menu acts for the host thread only.
     test("a subscription message's badge unsubscribes through the host, and is static without it (OS-3031)", async () => {
       const child = "thread-child" as Id<"cliThreads">;

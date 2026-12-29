@@ -3,7 +3,7 @@ import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
@@ -12,8 +12,10 @@ export const connectionInfo = v.object({
   kind: credentialKind, resources: v.array(v.string()), operations: v.array(v.string()),
   /** How many operations are on. The list for agents leaves some of a long one out. */
   operationCount: v.number(),
-  /** The listed operations that change data. Each run of one needs a person's approval. */
+  /** The listed operations that change data. Each run of one needs a person's approval, unless it is in `always`. */
   writes: v.array(v.string()),
+  /** The listed operations that change data without asking, except in a thread that an automation started. */
+  always: v.array(v.string()),
   /** What the resource IDs are called, in the same order. */
   resourceNames: v.array(v.string()),
   /** The verified external account, such as a Linear workspace. */
@@ -51,7 +53,7 @@ export type GatewayKey = Infer<typeof gatewayKey>;
 /** Why a tool that is on can't run anymore. `unmarked`: turned on as a read, and not one now. `dropped`: only a newer version stops offering it. */
 const toolProblem = v.union(v.literal("unmarked"), v.literal("paid"), v.literal("gone"), v.literal("dropped"));
 export type ToolProblem = Infer<typeof toolProblem>;
-/** Everything but a read needs a person's approval for each run. `destructive` can delete or overwrite something. */
+/** Everything but a read needs a person's approval for each run, unless an admin allowed it for good. `destructive` can delete or overwrite something. */
 export const toolEffect = v.union(v.literal("read"), v.literal("write"), v.literal("destructive")) satisfies Validator<ToolEffect, "required", string>;
 /** One tool of a service in a gateway's catalog, without its input. */
 export const toolInfo = v.object({
@@ -67,6 +69,7 @@ export type GatewayHealth = Infer<typeof health>;
 
 export const managedConnection = v.object({
   ...connectionInfo.fields,
+  always: v.array(alwaysAllowed),
   native: v.union(v.boolean(), v.null()),
   agent: v.union(v.boolean(), v.null()),
   supportsEvents: v.boolean(),
@@ -108,6 +111,7 @@ export function toConnectionInfo(
   return {
     connectionId: _id, provider, service: access?.name ?? null, name, kind, resources, usage,
     operations, operationCount: operations.length, writes: operations.filter((id) => row.writes?.includes(id)),
+    always: operations.filter((id) => row.always?.some(({ operation }) => operation === id)),
     resourceNames: resources.map((id) => names.get(id) ?? id),
     identity: row.identity?.name ?? null,
   };
@@ -172,6 +176,10 @@ export const approvalCard = v.object({
   signIn: v.boolean(),
   /** Whether to name the project before the details: it isn't the one of the thread that shows the card. Always on the request's page. */
   showProject: v.boolean(),
+  /** What the person could allow from here on, besides this one change: the tool in this thread, or in the project for its admins. */
+  offers: v.object({ thread: v.boolean(), always: v.boolean() }),
+  /** For `tools.allow`. */
+  projectId: v.id("projects"), connectionId: v.id("connectorConnections"), version: v.string(),
   history: changeHistory,
   /** Whether the decision reached the thread whose agent asked. */
   told: v.boolean(),
@@ -179,8 +187,8 @@ export const approvalCard = v.object({
 });
 export type ApprovalCard = Infer<typeof approvalCard>;
 
-export function toApprovalCard({ _id, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory, showProject: boolean): ApprovalCard {
-  return { approvalId: _id, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
+export function toApprovalCard({ _id, projectId, connectionId, version, provider, operation, status, outcome, tool, input, names, identity, route, told, expiresAt }: Doc<"connectorApprovals">, history: ChangeHistory, showProject: boolean, offers: ApprovalCard["offers"]): ApprovalCard {
+  return { approvalId: _id, projectId, connectionId, version, offers, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
 
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
@@ -188,6 +196,8 @@ export const approvalPage = v.object({
   ...approvalCard.fields,
   /** Approved with another history than the change has now, so it can't run. */
   outdated: v.boolean(),
+  /** Declined, but the project's setting or what its person allowed in the thread runs the same change without a card. */
+  stillRuns: v.union(v.literal("always"), v.literal("thread"), v.null()),
   thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
 });
 export type ApprovalPage = Infer<typeof approvalPage>;

@@ -26,10 +26,11 @@ import {
   setAuditOutcome,
   updateConnection,
 } from "./lib/connectorConnectionsRepo";
-import { askApproval } from "./approvals";
+import { requestChange } from "./approvals";
 import { errors } from "./errors";
 import { composioMode, fixturesEnabled, gatewayBinding, gatewayFailures, inputProblem, openComposio, toToolResult, type ComposioClient } from "./lib/composio";
 import { getApproval, purgeApprovalsBatch, updateApproval } from "./lib/connectorApprovalsRepo";
+import { endGrants } from "./lib/connectorThreadGrantsRepo";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
 import { removeConnection } from "./lib/lifecycle";
@@ -38,9 +39,9 @@ import { authorize, authorizeChange, authorizeOverview } from "./lib/permissions
 import {
   allowedOperations,
   allowedReads,
+  decideCall,
   gatewayHealth,
   granted,
-  needsApproval,
   requireConnected,
   resolveConnection,
   resolveRoute,
@@ -125,6 +126,7 @@ export const settings = query({
               const reads = allowedOperations(row);
               return {
                 ...toConnectionInfo(row, reads),
+                always: (row.always ?? []).map(({ operation, destructive }) => ({ operation, destructive })),
                 native: null,
                 agent: reads.length > 0,
                 identityId: row.identity?.id ?? null,
@@ -138,6 +140,7 @@ export const settings = query({
             const support = catalog.get(row.provider);
             return {
               ...toConnectionInfo(row, support?.agent && row.agent ? ["read"] : []),
+              always: [],
               native: support?.native ? row.native === true : null,
               agent: support?.agent ? row.agent === true : null,
               supportsEvents: support?.supportsEvents ?? false,
@@ -159,7 +162,7 @@ export const settings = query({
 
 /** A service can have hundreds of tools, so the list names a few and says how to find the rest. */
 const listedOperations = 20;
-const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema. The ones in writes change data: running one asks a person to approve that exact call, and says how to run it after.`;
+const catalogUsage = `This connection reaches everything its account can. operationCount says how many tools are on; at most ${listedOperations} are listed. Search them, or get one tool's input, with the search_connector_tools tool or \`convoy connectors tools\`. The input is a JSON object that fits the tool's own schema. The ones in writes change data: running one asks a person to approve that exact call, and says how to run it after. The ones also in always run at once, except in a thread that an automation started: there they ask too. One that the user allowed in this thread also runs at once.`;
 
 export const list = query({
   args: agent,
@@ -288,7 +291,9 @@ export const setAccess = mutation({
     if (args.enabled) await requireConnected(ctx, row, project);
     if (row.route) {
       ensure(args.capability).eq("agent", errors.unsupported);
-      await updateConnection(ctx, row._id, changeReads(row, args.enabled, args.operations));
+      const changed = changeReads(row, args.enabled, args.operations);
+      await updateConnection(ctx, row._id, changed);
+      await endGrants(ctx, row._id, changed.writes);
     } else {
       ensure(args.operations === undefined).isTrue(errors.unsupported);
       ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
@@ -307,11 +312,12 @@ export const setAccess = mutation({
 });
 
 /** Without names, reads can only go off: turning on "all of them" would grant ones the admin never saw. */
-function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operations?: string[]) {
+function changeReads(row: Doc<"connectorConnections">, enabled: boolean, operations?: string[]): Pick<Doc<"connectorConnections">, "operations" | "writes" | "always"> {
   if (enabled) ensure(!row.access).isTrue(errors.allowTools);
   if (enabled) ensure(!!operations?.length).isTrue(errors.operation);
   const without = (ids: string[] = []) => ids.filter((id) => operations && !operations.includes(id));
-  const rest = { operations: without(row.operations), writes: row.writes && without(row.writes) };
+  const writes = row.writes && without(row.writes);
+  const rest = { operations: without(row.operations), writes, always: row.always?.filter(({ operation }) => writes?.includes(operation)) };
   if (!operations) return rest;
   if (row.access) {
     const current = allowedOperations(row);
@@ -464,7 +470,7 @@ const executeArgs = { ...request, input: v.optional(v.string()) };
 
 /**
  * Runs one connector read: checks and records it, calls the service once, then checks again (docs/specs/connectors.md#the-reads).
- * For a tool that changes data it only asks for approval; `approvals.run` runs it.
+ * A tool that changes data goes to `requestChange`, which asks for approval or runs it.
  */
 export const execute = action({
   args: executeArgs,
@@ -477,7 +483,7 @@ export const execute = action({
       const { projectId, apiKey, attributionToken, operation } = args;
       const { route, input, access, identity, sealed, binding, keyVersion } = call;
       const key = { gatewayAccountId: route.gatewayAccountId, sealed, binding, keyVersion };
-      return askApproval(ctx, { projectId, apiKey, attributionToken, operation, ...target, route, input, identity, version: access!.version, key });
+      return requestChange(ctx, { projectId, apiKey, attributionToken, operation, ...target, route, input, identity, version: access!.version, key });
     }
     let answer: Answer;
     try {
@@ -496,7 +502,7 @@ export const execute = action({
 });
 
 const call = v.object({
-  /** Null when the operation needs an approval first, so this isn't a run. */
+  /** Null when the operation changes data, so this isn't a run yet. */
   auditId: v.union(v.id("connectorAudit"), v.null()),
   route: connectionRoute,
   service: v.string(),
@@ -553,14 +559,15 @@ export const start = internalMutation({
     if (!row.route) return read(ctx, rest, "agent");
     const { account, health } = await resolveRoute(ctx, row.route, principal.project);
     const operation = row.access ? null : reviewedRead(row.provider, args.operation)?.operation;
-    const known = row.access ? allowedOperations(row).includes(args.operation) : !!operation;
-    const change = needsApproval(row, args.operation);
+    const { kind } = decideCall(row, args.operation);
+    const known = row.access ? kind !== "off" : !!operation;
+    const change = kind === "ask";
     const entry = {
       projectId: args.projectId,
       connectionId: id,
       userId: principal.userId,
       attribution: await verifyThreadContext(args.attributionToken, principal),
-      // Never the caller's own text. A change is only asked for here.
+      // Never the caller's own text. Whether a change asks or runs is decided once the gateway described the tool.
       operation: !known ? "unknown" : change ? `request:${args.operation}` : args.operation,
     };
     async function fail(outcome: "unknown" | "denied" | "credential", error: string = errors[outcome]) {
@@ -615,7 +622,7 @@ export const finish = internalMutation({
     if (args.outcome === "credential") await rejectGatewayKey(ctx, account, args.keyVersion);
     const health = access && gatewayHealth(account, access.project);
     // A change is only asked for on a working gateway, so its answer needs one too. A read's own refusal expires it.
-    const allowed = (health === "connected" || (health === "expired" && !args.approvalId)) && !!row && mayRead(row, args) && (!args.approvalId || needsApproval(row, args.operation));
+    const allowed = (health === "connected" || (health === "expired" && !args.approvalId)) && !!row && mayRead(row, args) && (!args.approvalId || decideCall(row, args.operation).kind === "ask");
     if (args.approvalId && (await getApproval(ctx, args.approvalId))) await updateApproval(ctx, args.approvalId, { outcome: args.outcome });
     // A change that went through stays one, whoever may see its answer. The project, and its audit with it, may be gone by now.
     const kept = allowed || args.outcome === "uncertain" || args.approvalId;

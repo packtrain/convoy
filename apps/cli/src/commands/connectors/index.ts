@@ -37,7 +37,7 @@ function parseInput(value: string): string {
   return value;
 }
 
-const run = command("run", "Run a connector operation and print JSON. One that changes data only asks: the user approves it in Convoy, then --approval runs it once")
+const run = command("run", "Run a connector operation and print JSON. One that changes data asks first, unless a project admin always allows it (except in a thread that an automation started) or the user allowed it in this thread: the user approves it in Convoy, then --approval runs it once")
   .option("--connection <id>", "Connection ID from connectors list")
   .option("--resource <id>", "Granted resource ID")
   .option("--operation <name>", "Operation from connectors list or connectors tools")
@@ -83,7 +83,7 @@ const tools = command("tools", "Search a connection's tools that are on, or read
       const { tools: offered, review, ...versions }: { tools: Tool[]; version: string; latest: string; review: string; locked: number } = await client.action(api.integrations.tools.list, target);
       const matching = offered.filter((tool) => matches(options.query, tool.operation, tool.name, tool.description));
       // `review` accepts the whole list, so not with a part of it.
-      console.log(JSON.stringify({ ...versions, review: options.query ? undefined : review, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation), needsApproval: tool.effect !== "read" || account.writes.includes(tool.operation) })) }, null, 2));
+      console.log(JSON.stringify({ ...versions, review: options.query ? undefined : review, tools: matching.map((tool) => ({ ...tool, on: account.operations.includes(tool.operation), needsApproval: !tool.always && (tool.effect !== "read" || account.writes.includes(tool.operation)) })) }, null, 2));
     });
   });
 
@@ -94,7 +94,7 @@ function matches(query: string | undefined, ...fields: string[]) {
 
 type Client = Parameters<typeof resolveProjectFromCommand>[0];
 type Account = { connectionId: string; operations: string[]; writes: string[]; access: object | null };
-type Tool = { operation: string; name: string; description: string; effect: "read" | "write" | "destructive" };
+type Tool = { operation: string; name: string; description: string; effect: "read" | "write" | "destructive"; always?: boolean };
 type Service = { slug: string; name: string; category: string; keywords: string; description: string; signIn: boolean };
 type Gateway = { gatewayAccountId: string; name: string };
 
@@ -147,7 +147,7 @@ const connect = command("connect", "Connect a service as a whole account, with e
         warnings.push(`Convoy asks for read access, and ${name} can add more to every sign-in. This connection still only reads. Use --write for one that can also change data.`);
       } else if (options.write || !readOnly) {
         const what = limited ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`;
-        warnings.push(`${what} can also change data. Tools that do start off, and each change needs the user's approval in Convoy.`);
+        warnings.push(`${what} can also change data. Tools that do start off, and each change needs the user's approval in Convoy, unless a project admin always allows that tool there.`);
       }
       console.log(JSON.stringify({ url, warnings, next: "Open the URL in the browser where this project's admin is signed in to Convoy, and finish there within 30 minutes. For now this works only with the Connections preview on in that browser (User settings, Developer)" }, null, 2));
     });
@@ -177,7 +177,7 @@ const permissions = command("permissions", "List project accounts and permission
 const access = command("access", "Change one account permission (admin only)")
   .requiredOption("--connection <id>", "Connection ID from connectors permissions")
   .addOption(new Option("--capability <name>").choices(["native", "agent"]).makeOptionMandatory())
-  .option("--operation <name...>", "One or more reads or tools of a connection that has several. Turn on one that changes data only when the user named it. Needed to turn them on; without it, off means all of them")
+  .option("--operation <name...>", "One or more reads or tools of a connection that has several. Turn on one that changes data only when the user named it: it asks for each change, and only a project admin in Convoy's web app can always allow it. Needed to turn them on; without it, off means all of them")
   .addOption(new Option("--state <state>", "on and off change the named ones. On a whole-account connection, read-only turns on every tool that only reads and turns off the others, and all turns on every tool. Use all only when the user asked for it").choices(["on", "off", "read-only", "all"]).makeOptionMandatory())
   .option("--tools-version <version>", "Needed to turn on a whole-account connection's tools: the `version` that connectors tools --all printed with them")
   .option("--review <review>", "Needed for read-only and all: the `review` that connectors tools --all printed, without --query")
@@ -198,7 +198,7 @@ const access = command("access", "Change one account permission (admin only)")
         operations: options.operation,
         enabled: options.state === "on",
       };
-      // Turning on a catalog tool first checks with the gateway what it does. One that changes data then needs approval for each run.
+      // Turning on a catalog tool first checks with the gateway what it does. One that changes data then asks each time: only the web app can change that.
       const checked = change.capability === "agent" && change.enabled && change.operations && (await connection(client, change)).access;
       if (checked) {
         if (!options.toolsVersion) throw new Error("Pass --tools-version, the version that connectors tools --all printed with these tools");

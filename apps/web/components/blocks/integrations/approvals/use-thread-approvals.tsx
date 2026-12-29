@@ -3,7 +3,8 @@
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { ApprovalCard, changeTitle } from "./approval-card";
+import { changeTitle } from "@/lib/integrations/naming";
+import { ApprovalCard } from "./approval-card";
 
 /** The changes this thread's agent asked for and nobody decided on yet, as cards for the thread's request deck. */
 export function useThreadApprovals(threadId: Id<"cliThreads">) {
@@ -12,6 +13,6 @@ export function useThreadApprovals(threadId: Id<"cliThreads">) {
     id: approval.approvalId as string,
     isQuestion: false,
     label: changeTitle(approval),
-    render: (inactive: boolean) => <ApprovalCard approval={approval} disabled={inactive} className="max-h-[45dvh]" />,
+    render: (inactive: boolean, several: boolean) => <ApprovalCard approval={approval} disabled={inactive} several={several} className="max-h-[45dvh]" />,
   }));
 }

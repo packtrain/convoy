@@ -121,8 +121,9 @@ model: one run (one assistant message) = one run.
 - **Run timeline** (OS-1160) lives in the **changes toolbar's view selector
   dropdown** (below the "History" item; the selector button shows the
   active view label): a list of the loaded runs newest-first,
-  each row labeled by the user prompt that triggered the run (falling back to
-  "Untitled run") with `+/−` totals, file count, and relative time. Rows
+  each row labeled by the user prompt that triggered the run (the short line for
+  a [decision on a change](connectors.md#where-they-decide), and
+  "Untitled run" without one) with `+/−` totals, file count, and relative time. Rows
   deliberately carry no "Run N" numbers — numbering would lie when older
   message chunks aren't loaded. Clicking a row anchors a **contiguous range
   selection** that live-highlights every row between the anchor and the

@@ -32,7 +32,7 @@ missing.
 | --- | --- |
 | `CONNECTOR_KEYS` | Encrypts the Composio API keys that Convoy stores. It is JSON, such as `{"v1":"<base64 of 32 bytes>"}` |
 | `COMPOSIO_MODE` | `live` lets Convoy call Composio. Unset, Convoy sends nothing. Read [the cost warning](#what-it-can-cost) first |
-| `THREAD_CONTEXT_SECRET` | Lets Convoy show an approval card in the thread that asked for a change. Without it, the agent gives you a link instead. [Team environments](/docs/cli/team-environments#server-settings) explains how to set it |
+| `THREAD_CONTEXT_SECRET` | Lets Convoy show an approval card in the thread that asked for a change. Without it, the agent gives you a link instead, and [Always allow](/docs/using/connections#let-changes-run-without-asking) has no effect. [Team environments](/docs/cli/team-environments#server-settings) explains how to set it |
 
 ### On Convex Cloud
 
@@ -221,7 +221,7 @@ the Convex dashboard and check that no row's `sealed.keyId` names it.
 | A gateway account shows **Expired** | Composio refused its key, or the encryption key it was stored with is gone. [Restore the encryption key](#keep-the-encryption-key), or use **Replace key** |
 | "Connector credential unavailable" | Someone replaced the encryption key under the same name, such as `v1`. [Restore the encryption key](#keep-the-encryption-key), or use **Replace key** |
 | After signing in to a service, the browser opens the wrong address | Set `NEXT_PUBLIC_APP_URL` on the Convex deployment to your app's address |
-| An agent gives a link instead of showing an approval card | Set `THREAD_CONTEXT_SECRET`, then send the agent a new message |
+| An agent gives a link instead of showing an approval card, or asks although the tool is on **Always allow** | Set `THREAD_CONTEXT_SECRET`, then send the agent a new message |
 
 ## Next steps
 

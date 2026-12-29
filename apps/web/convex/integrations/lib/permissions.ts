@@ -2,8 +2,9 @@ import { ConvexError } from "convex/values";
 import type { Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
 import { OrgPermission, ProjectPermission } from "../../../lib/authz/permissions";
-import { getAuthenticatedAccess } from "../../lib/access/auth";
+import { getAuthenticatedAccess, getAuthenticatedUser } from "../../lib/access/auth";
 import { requireAuthorizedProject, requireOrganizationManage } from "../../lib/access/permissions";
+import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 
 export async function authorize(ctx: QueryCtx, args: { projectId: Id<"projects">; apiKey?: string }, admin = false) {
@@ -18,6 +19,12 @@ export async function authorizeChange(ctx: QueryCtx, args: { projectId: Id<"proj
   const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
   const { project } = await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.CLI_THREAD);
   return { ...principal, project };
+}
+
+/** For what only a person may allow. It refuses an API key: the CLI and MCP act with the user's own access, so an agent could allow itself. */
+export function requirePerson(ctx: QueryCtx, { apiKey }: { apiKey?: string } = {}) {
+  ensure(apiKey === undefined).isTrue(errors.person);
+  return getAuthenticatedUser(ctx);
 }
 
 export async function authorizeGateways(ctx: QueryCtx, args: { organizationId: Id<"organizations">; apiKey?: string }) {

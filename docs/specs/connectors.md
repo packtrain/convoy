@@ -447,7 +447,8 @@ A connection to a whole account can use Composio's own tools for that service.
   marks. When the connection's version and the newest one disagree, the riskier answer
   counts.
 - **Two groups.** Tools that only read run on their own. Tools that change data
-  [need approval](#approvals) for each run, and destructive ones carry the badge "Can
+  [need approval](#approvals) for each run, unless a project admin
+  [always allows them](#ask-run-or-refuse). Destructive ones carry the badge "Can
   delete or overwrite". `connectorConnections.writes` holds the second group. A tool stays in
   it until an admin turns it off, so a change of its mark can't skip the approval.
 - **Turning on by name.** Every tool starts off. A project admin turns tools on by name, up to
@@ -459,8 +460,7 @@ A connection to a whole account can use Composio's own tools for that service.
 - **Running.** Before each run Convoy reads the tool twice, at the connection's version
   and in the newest one. If a tool that was turned on as a read isn't marked read-only in
   either, the tool now costs money, or the newest version doesn't have it, Convoy refuses
-  the call and says why. An admin can turn the first kind off and on again, and it then
-  needs approval. On a connection that only reads, that takes a new sign-in. The same goes
+  the call and says why. An admin can set the first kind to Ask first or Always allow, as a change. On a connection that only reads, that takes a new sign-in. The same goes
   for an answer about another tool or version. If Composio doesn't answer, nothing runs.
 - **Input.** Convoy checks the input against the tool's JSON Schema and refuses unknown
   top-level fields, before the call. 11 of 11,951 schemas can't be converted. For those only the
@@ -496,6 +496,102 @@ a tool in a version that the admin didn't see.
 
 The tool ID is Composio's own name for it. The audit records it, never the input.
 
+### Ask, run or refuse
+
+A tool that changes data is **Off**, **Ask first** or **Always allow** (OS-3399). One function,
+`decideCall` in `lib/resolution.ts`, says what a call does. The start of a call, the
+transaction that sends it and the approvals all use it. The first row that fits decides:
+
+| Call | What happens |
+|---|---|
+| The tool is off | Refused |
+| The thread was started by an automation, or [could have been](#which-thread-calls) | Skips Always allow. The rows after it decide |
+| The tool is on Always allow | Runs |
+| The person [allowed the tool in this thread](#allow-in-this-thread) | Runs, also in a thread that an automation started |
+| Anything else | Asks |
+
+A tool that only reads is off or runs, as before.
+
+- **Where it is stored.** `connectorConnections.always` holds the `writes` that run without asking, who
+  said so, and whether they knew that the tool can delete. A connection from before this field asks for everything.
+- **Who sets it.** A project admin, only in a browser session. `tools.allow` and `tools.preset` take a
+  `permission`, and with one they refuse an API key, through the check that keeps approving in the browser
+  (`requirePerson`). The CLI and MCP show the setting and have no command to change it, because an agent acts with
+  its user's access and could allow itself. They can still turn a tool on, which starts at Ask first, and turn one off.
+- **Turning a tool off ends it.** On again, it asks first. That holds too when the tool goes off while an admin is saving Always allow.
+- **Which threads.** Only ones that no automation started: see [Which thread calls](#which-thread-calls).
+- **One call.** Convoy checks an allowed change like any other: the grant, the tool in both versions, the input's schema
+  and its length. Then one transaction decides again, stores the change in `connectorApprovals` as `used` and lets the call
+  run. So a tool that was turned off or set to Ask first in the meantime doesn't run, and neither does one whose gateway key was replaced.
+  The result comes in the same call, like a read's.
+- **What stays the same.** The stored change is part of [the history](#the-history-of-a-change), so a later card warns about it.
+  The limit of 10 identical changes a day counts it. It replaces an open request for the same change by the same person in the same thread.
+  There is no limit on different changes. That was the user's decision.
+- **An unclear result** is an error for the agent. It says that the change may have gone through and to check in the service
+  before trying again. The next try runs without a card, because the project allowed the tool. With Ask first, the next card has the warning.
+- **A tool that becomes destructive** goes back to Ask first, unless the admin allowed it knowing that it can delete. Convoy notices
+  this when a call reads the tool's marks and when an admin accepts a new version. **Review update** names those tools first.
+- **The audit.** `always:TOOL` and `ask:TOOL` record each change of the setting. The entry of each run has `permission`: `once` for an
+  approval, `always` for this setting or `thread` for [a thread's](#allow-in-this-thread), and who gave it. The audit isn't deleted with the requests.
+
+The confirmation says: "Agents in this project will make these changes in Acme without asking anyone." It adds that
+threads an automation starts still ask, and warns about a tool that can delete or overwrite data.
+
+#### Which thread calls
+
+The signed thread context names the thread, and `cliThreads.automationId` says if an automation started it. A thread
+that such a thread starts is an ordinary one. The context can get lost: Cursor and `--codex-exec` don't send it over MCP,
+and a damaged one doesn't verify. `alwaysAsks` in `lib/resolution.ts` skips Always allow whenever the call could come from an automation's thread:
+
+| The call has | Skips Always allow |
+|---|---|
+| A valid context | If an automation started its thread, or the thread is gone |
+| A context that doesn't verify: damaged, a placeholder that nothing filled in, signed with an old secret, or of another member | Always |
+| No context, or an empty one | While a thread that an automation started runs for the same user |
+| Any, on a server without `THREAD_CONTEXT_SECRET` | Always |
+
+The CLI and MCP work the same. The MCP endpoint replaces a context that doesn't verify with its own token, so it
+[marks that token](agent-attribution.md#how-a-write-carries-it).
+
+"Runs" means claimed or streaming. Convoy looks through 100 running threads of the user in each state and asks if there are more. A
+call that such a run leaves behind counts as one from outside when it comes without a context after the run ended, was stopped, lost its CLI
+or its thread was deleted.
+
+The price: a person's own call from a terminal asks too while an automation's thread runs for them. That was the user's decision.
+
+### Allow in this thread
+
+The card of a change has **Allow in this thread** next to **Approve once** (OS-3399). It approves this change, and
+the tool's next changes in the thread run without a card.
+
+- **Who.** Whoever may approve the card, in the browser only. It is `approvals.decide` with `thread: true`, so it has the same
+  check (`requirePerson`) and no CLI command: an agent could allow itself.
+- **What it covers.** One tool on one connection, in one thread, for the calls of the person who allowed it. A row in
+  `connectorThreadGrants` holds that with the account, the sign-in and the tool's version. The run itself works
+  [like one that the project allows](#ask-run-or-refuse), with the same history and limit.
+- **Where it isn't offered.** For a tool that can delete or overwrite data, and for a request from outside a thread. The server refuses both.
+- **What ends it.** The tool is turned off, the connection or its account changes, the
+  connection takes a new version of the tools, or the tool becomes destructive. All of them delete the row or
+  leave it without effect, and turning the tool on again doesn't bring it back.
+  It also ends when its person [withdraws an approval](#who-approves) of the same tool in the thread.
+- **Taking it back.** There is no button for it. Once no approval is left to withdraw, a project admin turns the tool off and on again, which ends it in every
+  thread, or the person goes on in a new thread. The user decided that the thread doesn't show what is allowed. The
+  thread's details sidebar may show it later.
+- **Other threads.** It never passes to a thread that this one starts, forks or groups with, because the row names one thread.
+- **An automation's thread.** One that runs as Me shows cards, so its person can allow a tool there. It ends with that thread. The next run has its own.
+- **Other open cards** of the same tool stay open, because each shows a change that nobody decided on yet.
+- **A change that was approved once already**, for example in another tab, can't be widened to the thread. The person gets an
+  error that says it runs once and that nothing else is allowed. Otherwise the click would seem to work, or allow more than the
+  message to the agent said.
+- **The agent** is told in the message about the approval, so it calls the tool as usual.
+- **The audit** has `thread:TOOL`, and `unthread:TOOL` when withdrawing an approval ended it.
+
+A project admin also gets **Always allow in this project**. It opens the confirmation of
+[Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
+approved. If only the approval fails, the message says that the tool is on Always allow and the change wasn't approved. When the card changed
+behind the open confirmation, confirming does nothing and says why. A changed history counts for as long as the confirmation is open, because it covers the warning. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
+started the choice shows too, and the confirmation says that those threads keep asking.
+
 ### Tool presets
 
 The compact catalog header shows the account name once, alongside the service and connection
@@ -507,9 +603,11 @@ Without the catalog, only the enabled count is known.
 Search and **Enabled only** filter the list together. Each group can collapse. Its counts
 cover the whole group, including tools outside the current page. Opening a tool shows its
 ID and full description. Both remain searchable. Warnings, destructive badges and approval
-exceptions stay visible on the closed row. A switch saves immediately.
+exceptions stay visible on the closed row. A tool that only reads has a switch. One that changes data has a dropdown with
+**Off**, **Ask first** and **Always allow**. Both save immediately, except that Always allow asks for
+[a confirmation](#ask-run-or-refuse) first. While one saves, it can't open but keeps the keyboard focus. All the dropdowns have one width. Only Off is muted, and Always allow has the lightning of the preset dropdown.
 
-The preset dropdown lists **None**, **Read-only** and **All tools** with icons, descriptions
+The preset dropdown lists **None**, **Read-only**, **All tools, ask first** and **All tools, always allow** with icons, descriptions
 and a check beside the current preset. A custom mix has no matching option. Picking a new
 preset opens a confirmation dialog that explains the change for the entire connection,
 including tools hidden by filters and pagination. When it turns on reads, it says that agents
@@ -521,7 +619,8 @@ existing CLI operations. Filtering and confirmation are local to the web page.
 |---|---|---|
 | None | Turns every tool off, also one that can't run right now, because its mark could come back | No tool is on |
 | Read-only | Turns on every tool on offer that only reads, and turns off every tool that changes data | All of the first kind are on, and none of the second |
-| All | Turns on every tool on offer in both groups. Each change still needs its approval | All of them are on |
+| All tools, ask first | Turns on every tool on offer in both groups. Each change needs its approval | All of them are on, and none is on Always allow |
+| All tools, always allow | The same, and changes run without approval. Tools that can delete ask first, unless the admin ticks the checkbox in the confirmation | All of them are on, and every change that can't delete is on Always allow |
 | Custom | Not in the list, so nobody can pick it | Any other mix is on |
 
 - **Never stored.** The page works it out from the tools that are on. A tool that
@@ -532,19 +631,19 @@ existing CLI operations. Filtering and confirmation are local to the web page.
   the page reads the list again. No names are sent, so the limit of 1,000 doesn't apply. The
   largest service had 1,539 tools in December 2026.
 - **A tool that was turned on as a change and only reads by now.** Read-only leaves it on, and it
-  keeps needing approval, because nobody chose to let agents run it alone. It stays in the group of tools
+  keeps its setting: nobody chose to let agents run it as a read. It stays in the group of tools
   that change data, and its row says how to change that: turn it off, then on again. If its mark
   changes back, it still needs approval, and the control shows Custom.
 - **A tool that was turned on as a read and changes data now.** It doesn't run, so it doesn't count as
-  on for All. Picking All turns it on as a change, and Read-only turns it off.
-- **When All is disabled.** On a connection that can only read, and for a service without tools
+  on for the All presets. Picking one of them, or Ask first or Always allow in its row, turns it on as a change. Read-only turns it off.
+- **When the All presets are disabled.** On a connection that can only read, and for a service without tools
   that change data. It stays in the list, with that reason under it.
 - **Without the list** only None works. If tools are on, the dropdown shows "Unknown",
   because nobody knows if those are all that read. If the list goes away while the dialog asks
   about another preset, the dialog closes.
 - **While it saves** the dropdown and all switches are locked and show what will be on. The
   dropdown keeps the keyboard focus.
-- **Keyboard.** A letter typed on the closed dropdown does nothing. Closing the confirmation
+- **Keyboard.** A letter typed on a closed dropdown, this one or a tool's, does nothing. Closing the confirmation
   returns focus to the dropdown.
 
 `convoy connectors access` has the same presets. `--review` is the value that `tools --all` printed,
@@ -553,7 +652,7 @@ which leaves it out with `--query`, because it stands for the whole list. None i
     convoy connectors access --project PROJECT --connection ID --capability agent \
       --state read-only --review REVIEW
 
-`--state all` does the same with every tool. Agents use it only when the user asked for it.
+`--state all` does the same with every tool. It turns on the missing ones as Ask first and leaves the setting of the others as it is. Agents use it only when the user asked for it.
 
 ### Tool versions
 
@@ -576,9 +675,9 @@ Linear and Sentry's own reads don't use this. Their versions are pinned in code.
 
 ### Approvals
 
-An agent can only ask for a change. A person sees exactly what would be sent and
+For a tool on Ask first, an agent can only ask for a change. A person sees exactly what would be sent and
 approves it, and then it runs once (OS-3208). This covers every catalog tool that
-doesn't only read. Prices are not part of it, because Convoy runs free tools only. OS-3308
+doesn't only read, unless an admin [always allows](#ask-run-or-refuse) it or its person [allowed it in the thread](#allow-in-this-thread). Prices are not part of it, because Convoy runs free tools only. OS-3308
 adds the quoted cost.
 
 1. The agent calls the tool as it would call a read, with `convoy connectors run` or
@@ -594,7 +693,7 @@ adds the quoted cost.
 
 Only the person whose agent asked, and only in a browser session. The CLI and MCP act with the
 user's own access, so an approval they could give is one an agent could give itself.
-`approvals.decide` takes no API key, and there is no command or MCP tool for it. That
+`approvals.decide` takes no API key (`requirePerson`), and there is no command or MCP tool for it. That
 is the one part of this feature without a CLI command. The person needs the project permission
 to use threads, both when the agent asks and when they decide. Viewers have neither.
 
@@ -604,6 +703,14 @@ belongs to the same test user. Test approvals with two users there.
 
 **Decline** also takes back an approval that wasn't used yet. The page shows **Withdraw
 approval** for that, and the message in the thread links to it.
+
+Withdrawing also ends [what the person allowed](#allow-in-this-thread) for the same tool and connection in that thread, also when another
+approval allowed it. They said no to the tool, so asking again is the safe side. The message tells the agent. Declining a card that still waits doesn't
+end it, because that is a no to one change.
+
+The page of a declined or withdrawn request says "It won't run" only when that is true. When the tool is on Always allow, or still allowed in
+the thread, the agent could make the same change by calling the tool again. The page then says which of the two it is (`stillRuns`). In a thread that an automation
+started Always allow doesn't count, because that thread keeps asking.
 
 #### Where they decide
 
@@ -619,6 +726,20 @@ approval** for that, and the message in the thread links to it.
   decision and when its time runs out while the page is open. It opens only under its own project. The person tells their agent afterwards, and also when the
   message couldn't reach the thread. The link works for a request from a thread too, for example on a
   phone.
+
+The message is written for the agent, so the person sees one line of it, and a click opens the rest:
+"Approved: Create issue in Linear", "Approved, and allowed in this thread: …", "Approved, and always allowed in this project: …", "Declined: …" or
+"Approval taken back: …". `decide` stores the decision and the names on the message, as `change` in its `sentBy`. The line has the
+words of the card's title and treats the names as untrusted, like the card (`apps/web/lib/integrations/naming.ts`).
+
+- "Always" comes from the connection's setting at that moment (`decideCall`), not from the button. So it also shows when an admin set it in the meantime.
+  In a thread that an automation started the line only says "Approved", because that thread keeps asking.
+- The line replaces the text in the thread, also when the message is steered into a run, in its queued row, in the run timeline and in
+  [the Markdown export](cli-thread-markdown-export.md). A queued row shows the whole text on hover.
+- Whatever an agent reads keeps the whole text: the prompt, a handoff, `convoy threads messages` and `list_thread_messages`.
+- `sentBy` in the messages that the CLI and MCP list also has `change`, with the tool's and the service's raw names.
+- The person can't edit such a message, because it says what they decided. They can delete it while it is queued.
+- Messages from before `change` was stored show their whole text.
 
 The message names the request by its ID. The link back to the thread shows only while the
 person can open that thread. The agent gets the link instead of being told to wait when they can't open its thread, or when Convoy can't queue a
@@ -645,25 +766,29 @@ Always visible:
   Fields that the agent left out count too
 - a long value, text or list, cut to its first six lines as they are on screen. The last ones fade out, and a button below says how much is hidden, such as "Show 42 more lines".
   It says "with marked characters" when one of the marks below comes after the fourth line, where the text is hidden or too faint to read. The button turns into "Show less". When only one or two lines would be hidden, the whole value shows.
-  **Approve once** stays on while a value is cut, and the line next to it says that the change runs with every value in full
+  **Approve once** stays on while a value is cut
 - marks for what a person can't see. Characters that are invisible, look like a space or change the
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
   line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
-  takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one, and
-  a line in the gap above the buttons says when there is more below. It never moves them. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
+  takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one. When there is more below,
+  "There is more below." lies over the end of that part, on a fade. It takes no space and never moves the buttons. The scrolling part ends with 12 px of space,
+  and the line shows as soon as more than that is out of sight, so text is never cut without it. That part shrinks to 8 rem at most, and a shorter change is only as tall as its
+  text, 12 px above the buttons. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,
   because a pile of them covers the lines around it. Each name and value is also clipped to its own box, so it can't paint over the next field or its button
-- a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
-  through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
-  list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
-  ticks it, and a line next to it says so
-- a press on that checkbox ticks it only when every word of its label is on screen with nothing over it, such as the navigation bar of a phone.
-  Otherwise the press scrolls the label into view, asks the person to read it, and the next press works after a second. The checkbox is never
-  turned off for this, so it works the same with a mouse, a finger, the keyboard and a screen reader. With large text or a high zoom the
-  label can be taller than the card. Each press then shows the next part, and it ticks once every part was on screen. The label doesn't stick
-  to the top, because one that tall would cover both buttons
-- when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
-  A press on the old one ends with it, and the new one works after a second. **Decline** always works
+- a warning when the change has [a history](#the-history-of-a-change), such as "The same change went through on 27 Dec at 2:02 PM." With several
+  runs it says how many may have gone through and when the last one was sent, and a list below has all of them. When the result of one isn't sure,
+  a second line says to check in the service first. The date is never "today", because a card can stay open past midnight.
+  The warning has nothing to tick. It once had a checkbox that turned the buttons on, and the user found the text enough
+- the warning is between the title and what scrolls, so scrolling the inputs doesn't hide it, and a card opens with it in view. On a screen so
+  short that the whole card scrolls, and on the request page, it comes before the buttons. When it appears or changes while it is out of
+  view, the card scrolls to it. A card behind another one does that when it is opened
+- all buttons are off for a second after anything moves them: other choices on offer, a changed history, a value that was cut again, or a second
+  request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
+  show above the requests for the same reason
+
+Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) where they are
+offered, and **Decline**. Every rule above for **Approve once** holds for those two as well.
 
 Behind **Details**, which is part of what scrolls:
 
@@ -676,8 +801,8 @@ Behind **Details**, which is part of what scrolls:
 "Show more" and **Details** move no button in a thread. "Show less" moves what follows up to the pointer, so **Approve once** and **Decline**
 are off for a second after it, and a double click doesn't decide. It also scrolls the value back into view.
 
-The closed line counts the defaults, such as "Details · 3 default values", so nothing is sent without a hint. What a default does, such as
-notifying people, shows only in Details. On the page of a request the buttons move down, away from the pointer, when either opens.
+The closed line says only "Details", and nothing below the buttons explains them. The user found both a count of the defaults and an explanation
+too much. So what a default does, such as notifying people, shows only in Details, and [how long an approval lasts](#how-long-they-last) only in the docs. On the page of a request the buttons move down, away from the pointer, when either opens.
 
 A request whose input and tool, with its description and defaults, are over 50,000 bytes together is refused, because nobody would read
 it. That is about 50,000 letters in English and 16,000 characters in Chinese. A tool's description is cut at 1,000 characters with an ellipsis.
@@ -727,7 +852,7 @@ read from the stored requests each time, by `getHistory` alone. No request keeps
 - Its revision is made of all its entries with their outcomes, so it changes when one is added, removed or gets another
   outcome. It covers the earlier declines too.
 
-The card and the page show the history. `decide` takes the revision that the person accepted, refuses an approval with
+The card and the page show the history. `decide` takes the revision that the card showed, refuses an approval with
 another one and stores it on the request. The transaction that starts a run computes it again. If it isn't the stored one,
 nothing runs, and the agent hears that the person has to decide again. It asks again, which makes a new request with the whole history.
 
@@ -764,7 +889,7 @@ A native write, such as Slack in 3.4 of the epic, can use the table, the card, t
 - `route` and `version` are required in `connectorApprovals`. A native connection has neither.
 - `requireBound` compares them. A native write needs its own check of what it is bound to.
 - `open` returns a gateway key. A native write needs its own credential.
-- `askApproval` and `run` ask Composio about the tool and call it there.
+- `requestChange` and `run` ask Composio about the tool and call it there.
 
 ### Icons and headers
 

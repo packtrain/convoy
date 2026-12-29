@@ -5,18 +5,10 @@ import { useQueries } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ConnectionInfo } from "@/convex/integrations/lib/validators";
+import { actionTitle } from "@/lib/integrations/naming";
 import { cn } from "@/lib/utils";
 import { gatewayBrand, github } from "./presentation";
 import { ServiceLogo, useLogoLook } from "./service-logo";
-
-/** A tool's ID in plain words, without the service it's for. */
-export function actionTitle(operation: string, provider: string) {
-  const [words, service] = [operation, provider].map((id) => id.toLowerCase().split(/[._-]+/));
-  // Catalog names can repeat the service after the verb, e.g. LINEAR_LIST_LINEAR_ISSUES.
-  for (const at of [0, 1]) if (service.every((word, index) => words[at + index] === word)) words.splice(at, service.length);
-  const label = words.join(" ").trim();
-  return label ? label.charAt(0).toUpperCase() + label.slice(1) : "Run connector";
-}
 
 const brandOf = (provider: string) => (provider === "github" ? github : gatewayBrand(provider));
 

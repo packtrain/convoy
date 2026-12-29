@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTimelineRuns, timelineRangeSummary } from "./run-timeline";
+import { buildTimelineRuns, timelineRangeSummary, type TimelineRunSource } from "./run-timeline";
 
 // The envelope-sized preview the backend ships: roll-up totals and the true
 // file count travel alongside the leading file rows (OS-1600).
@@ -15,7 +15,7 @@ const summary = (n: number) => ({
   deletions: 1,
 });
 
-const envelopes = [
+const envelopes: TimelineRunSource[] = [
   { _id: "u1", role: "user", runId: "b1", createdAt: 1 },
   { _id: "a1", role: "assistant", runId: "b1", createdAt: 2, diffSummary: summary(1) },
   { _id: "u2", role: "user", runId: "b2", createdAt: 3 },
@@ -45,6 +45,10 @@ describe("buildTimelineRuns", () => {
     });
     // u3 has no text entry — prompt falls back to "".
     expect(runs[1].prompt).toBe("");
+    // A decision reads as its short line, like in the thread.
+    const change = { decision: "declined", operation: "NOTION_CREATE_PAGE", tool: "create page", service: "Notion" } as const;
+    const decided = envelopes.with(0, { ...envelopes[0], sentBy: { kind: "connectorApproval", change } });
+    expect(buildTimelineRuns(decided, userText)[0].prompt).toBe("Declined: create page in Notion");
   });
 
   it("reads totals and file count off the preview, not the previewed rows", () => {
