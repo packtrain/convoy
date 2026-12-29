@@ -93,7 +93,7 @@ export const createAutomationCommand = addGlobalOptions(
     const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, {
       projectId, name: options.name, trigger, actions, ...(runAs ? { runAs } : {}), ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),
     });
-    const request = await requestTools(client, automationId, tools);
+    const request = await requestTools(client, automationId, tools, true);
     const [automation, integrations] = await Promise.all([requireAutomation(client, automationId), readTools(client, automationId)]);
     const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
     printOutput(resolveOutputMode(options), { ...automation, integrations, request }, (value) => {

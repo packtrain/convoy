@@ -631,7 +631,7 @@ export function InteractionRequestCards({
     threadId,
   });
   // These outlive the run that asked, so they aren't interaction requests (docs/specs/connectors.md#approvals).
-  const approvals = [...useThreadApprovals(threadId), ...useAutomationRequests(threadId)];
+  const approvals = [...useThreadApprovals(threadId), ...useAutomationRequests({ threadId })];
   const respond = useMutation(api.cli.interactionRequests.respond);
   const [respondingIds, setRespondingIds] = useState<Set<string>>(new Set());
 

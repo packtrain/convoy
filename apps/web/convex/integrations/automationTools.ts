@@ -139,7 +139,7 @@ export const allowFromCard = internalMutation({
 
 // What an agent asks an admin for (docs/specs/connectors.md#when-an-agent-asks).
 
-const caller = { automationId: v.id("automations"), apiKey: v.optional(v.string()), ...attributionTokenArgs };
+const caller = { automationId: v.id("automations"), created: v.optional(v.boolean()), apiKey: v.optional(v.string()), ...attributionTokenArgs };
 /** `waiting` is false when everything is on the list already. */
 const asked = v.object({ waiting: v.boolean(), next: v.string() });
 
@@ -180,7 +180,7 @@ export const request = action({
 export const add = internalMutation({
   args: { ...caller, tools: v.array(chosenTool) },
   returns: asked,
-  handler: async (ctx, { automationId, tools, apiKey, attributionToken }): Promise<Infer<typeof asked>> => {
+  handler: async (ctx, { automationId, created, tools, apiKey, attributionToken }): Promise<Infer<typeof asked>> => {
     const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
     const { projectId } = automation;
     const { project, ...principal } = await authorizeChange(ctx, { projectId, apiKey });
@@ -197,13 +197,13 @@ export const add = internalMutation({
     for (const { connectionId, operation, name, destructive } of missing) {
       const connection = await resolveConnection(ctx, { projectId, connectionId });
       const route = await ensure(connection.writes?.includes(operation) ? (connection.route ?? null) : null).notNull(errors.toolOff);
-      await insertAutomationRequest(ctx, { automationId, projectId, connectionId, operation, name, destructive, by: userId, threadId, route, identity: connection.identity });
+      await insertAutomationRequest(ctx, { automationId, projectId, connectionId, operation, name, destructive, by: userId, created, threadId, route, identity: connection.identity });
       await audit(ctx, { projectId, userId, automationId, connectionId, operation: `request-automation:${operation}`, attribution });
     }
     if (missing.length === 0) return { waiting: false, next: "A project admin allowed these tools for the automation already." };
     // Only an admin sees the card, and only in their own thread.
     const inThread = threadId && (await getReachableThread(ctx, threadId)) && (await hasProjectAccess(ctx, principal, project, ProjectPermission.PROJECT_UPDATE));
-    if (inThread) return { waiting: true, next: "The user has to allow it, on the card in this thread. One card covers every automation you ask for here. Until then, the automation's threads ask before each change." };
+    if (inThread) return { waiting: true, next: "The user has to allow it, on the card in this thread. Each automation has its own card, and they can allow all at once. Until then, the automation's threads ask before each change." };
     const organization = await ensure(getActiveOrganizationById(ctx, project.organizationId)).notNull(errors.organization);
     const url = getAppUrlBase() + href(appRoute.projectSettings(organization.slug, project.alias, "automations"));
     return { waiting: true, next: `A project admin has to allow it. Give the user this URL: ${url}. Until then, the automation's threads ask before each change.` };
@@ -212,14 +212,14 @@ export const add = internalMutation({
 
 const cardOf = ({ threadId, by }: Doc<"connectorAutomationRequests">): string => threadId ?? by;
 
-/** What was asked for one automation, by the card it's on, without what doesn't count anymore. */
+/** The cards of one automation, without what doesn't count anymore. */
 async function requestsOf(ctx: QueryCtx, automation: Doc<"automations">) {
   const cards = [...Map.groupBy(await listAutomationRequests(ctx, automation._id), cardOf)];
   const found = await Promise.all(cards.map(async ([card, rows]) => ({ rows, request: await toRequest(ctx, automation, card, rows) })));
   return found.flatMap(({ rows, request }) => (request ? [{ rows, request }] : []));
 }
 
-/** One automation's part of a card, or null when none of its `rows` counts anymore. */
+/** One card, or null when nothing on it counts anymore. */
 async function toRequest(ctx: QueryCtx, automation: Doc<"automations">, card: string, waiting: Doc<"connectorAutomationRequests">[]): Promise<AutomationRequest | null> {
   const requests = await listed(ctx, waiting);
   const project = requests.length > 0 ? await getActiveProjectById(ctx, automation.projectId) : null;
@@ -243,6 +243,7 @@ async function toRequest(ctx: QueryCtx, automation: Doc<"automations">, card: st
     hasConditions: trigger.conditions.length > 0,
     outsideAuthors: trigger.outsideAuthors === true,
     askedBy: (await namesOf(ctx, [requests[0].tool.by]))(requests[0].tool.by),
+    created: requests.some(({ tool }) => tool.created),
     prompt: thread && "prompt" in thread.composer ? thread.composer.prompt.displayContent : "",
     project: { name: project.name, alias: project.alias, organizationSlug: organization.slug },
   };
@@ -266,18 +267,20 @@ export const pending = query({
   },
 });
 
-/** An admin's one click on all of `items`, or on none if any changed since it was shown. It takes no API key (`requirePerson`). */
+/** An admin's one click on all the cards in `items`, or on none if any changed since it was shown. It takes no API key (`requirePerson`). */
 export const decide = mutation({
   args: { items: v.array(v.object({ automationId: v.id("automations"), review: v.string() })), allow: v.boolean() },
   returns: v.null(),
   handler: async (ctx, { items, allow }) => {
     const { _id: userId } = await requirePerson(ctx);
-    for (const { automationId, review } of items) {
+    for (const [automationId, own] of Map.groupBy(items, (item) => item.automationId)) {
       const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
       const { projectId } = automation;
       await requireAuthorizedProject(ctx, userId, projectId, ProjectPermission.PROJECT_UPDATE);
-      // The review names its requests, so what others asked for the same automation stays.
-      const { rows: requests } = await ensure((await requestsOf(ctx, automation)).find(({ request }) => request.review === review) ?? null).notNull(errors.automationStale);
+      // A review names its requests, so what others asked for the same automation stays.
+      const answered = (await requestsOf(ctx, automation)).filter(({ request }) => own.some(({ review }) => review === request.review));
+      ensure(answered.length).eq(own.length, errors.automationStale);
+      const requests = answered.flatMap(({ rows }) => rows);
       for (const { _id } of requests) await deleteAutomationRequest(ctx, _id);
       if (allow) await addTools(ctx, automation, (await listed(ctx, requests)).map(({ tool }) => tool));
       else for (const { connectionId, operation } of requests) await audit(ctx, { projectId, userId, automationId, connectionId, operation: `decline-automation:${operation}` });

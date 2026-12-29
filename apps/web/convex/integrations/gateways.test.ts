@@ -2424,18 +2424,18 @@ test("a request that no admin sees in a thread waits in the project's settings, 
 });
 
 // Closest: the test above, with one request at a time. Here several people and threads ask for the same automations.
-test("the settings have one card per thread that asked and one per person outside a thread, and a click answers one card", { timeout: 20_000 }, async () => {
+test("an automation that several asked for has a card for each, and a click answers only the cards it names", { timeout: 20_000 }, async () => {
   const { asUser, projectId, automationId, action, person, notion, threadId, token, shown, rows, context, t } = await automationFixture();
   const member = await person("member");
   const own = await context.threadContext(member.someone._id, projectId);
   const [second, third] = await Promise.all(["Tidy up", "Sort"].map((name) => asUser.mutation(automations.create, { projectId, name, trigger: { kind: "issue.opened", conditions: [] }, actions: [action] })));
   const trash = "NOTION_EMPTY_TRASH";
-  const ask = (as: typeof asUser, id: Id<"automations">, operation: string, attributionToken?: string) => as.action(automationTools.request, { automationId: id, tools: [{ connectionId: notion.connectionId, operation }], attributionToken });
+  const ask = (as: typeof asUser, id: Id<"automations">, operation: string, attributionToken?: string, created?: boolean) => as.action(automationTools.request, { automationId: id, tools: [{ connectionId: notion.connectionId, operation }], attributionToken, created });
   const cards = async (where: { projectId: Id<"projects"> } | { threadId: Id<"cliThreads"> } = { projectId }) => [...Map.groupBy(await asUser.query(automationTools.pending, where), ({ card }) => card).values()];
   const names = async (where?: Parameters<typeof cards>[0]) => (await cards(where)).map((card) => card.map(({ name, askedBy, tools }) => [name, askedBy === member.someone.name ? "member" : "admin", ...tools.map(({ operation }) => operation)]));
   const decide = (allow: boolean, card: { automationId: Id<"automations">; review: string }[]) => asUser.mutation(automationTools.decide, { allow, items: card.map(({ automationId, review }) => ({ automationId, review })) });
 
-  await ask(member.as, automationId, page.operation, own.token);
+  await ask(member.as, automationId, page.operation, own.token, true);
   await ask(member.as, second, page.operation, own.token);
   await ask(asUser, automationId, trash, token);
   await ask(member.as, second, trash);
@@ -2443,6 +2443,8 @@ test("the settings have one card per thread that asked and one per person outsid
   const thread = [["File bugs", "member", page.operation], ["Tidy up", "member", page.operation]];
   const admins = [["File bugs", "admin", trash]];
   expect(await names()).toEqual([thread, admins, [["Tidy up", "member", trash], ["Sort", "member", page.operation]]]);
+  // The CLI says whether it created the automation with it.
+  expect((await cards())[0].map(({ created }) => created)).toEqual([true, false]);
   // The thread shows the same card as the settings.
   expect(await names({ threadId })).toEqual([admins]);
 
@@ -2460,6 +2462,16 @@ test("the settings have one card per thread that asked and one per person outsid
   await decide(false, (await cards())[1]);
   expect([await names(), (await rows()).length]).toEqual([[admins], 2]);
   expect((await t.run((ctx) => ctx.db.query("connectorAudit").collect())).map(({ operation }) => operation).filter((operation) => operation.startsWith("decline"))).toEqual([trash, page.operation, trash].map((operation) => `decline-automation:${operation}`));
+
+  // All of them at once, with two cards for one automation. If one of them is old, none is allowed.
+  await ask(member.as, third, page.operation, own.token);
+  await ask(asUser, third, trash, token);
+  const all = (await cards()).flat();
+  expect(all.map((card) => card.automationId).sort()).toEqual([automationId, third, third].sort());
+  await expect(decide(true, [...all.slice(0, 2), { ...all[2], review: "old" }])).rejects.toThrow(errors.automationStale);
+  expect(await rows()).toHaveLength(2);
+  await decide(true, all);
+  expect([await names(), (await rows()).sort()]).toEqual([[], [page.operation, page.operation, page.operation, trash, trash].sort()]);
 });
 
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.

@@ -23,11 +23,11 @@ export async function readTools(client: ConvoyClient, automationId: string): Pro
 
 export type ToolRequest = { waiting: boolean; next: string };
 
-/** Asks a project admin for tools. The automation is stored already, so a refusal is only a warning. */
-export async function requestTools(client: ConvoyClient, automationId: string, tools: AllowedTool[]): Promise<ToolRequest | undefined> {
+/** Asks a project admin for tools. The automation is stored already, so a refusal is only a warning. `created`: just now, which the card says. */
+export async function requestTools(client: ConvoyClient, automationId: string, tools: AllowedTool[], created?: boolean): Promise<ToolRequest | undefined> {
   if (tools.length === 0) return undefined;
   try {
-    return await client.action(api.integrations.automationTools.request, { automationId, tools, ...threadAttributionArgs() });
+    return await client.action(api.integrations.automationTools.request, { automationId, tools, created, ...threadAttributionArgs() });
   } catch (error) {
     const flags = tools.map(({ connectionId, operation }) => ` --allow ${connectionId}:${operation}`).join("");
     console.error(`The automation is saved, but its tools weren't asked for: ${toUserFacingError(error)}\nTo try again: convoy automations update ${automationId}${flags}`);

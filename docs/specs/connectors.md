@@ -562,7 +562,7 @@ The price: a person's own call from a terminal asks too while an automation's th
 
 ### Allow in this thread
 
-The card of a change has **Allow in this thread** next to **Approve once** (OS-3399). It approves this change, and
+The card of a change has **Allow in this thread** in the menu of **Approve once** (OS-3399). It approves this change, and
 the tool's next changes in the thread run without a card.
 
 - **Who.** Whoever may approve the card, in the browser only. It is `approvals.decide` with `thread: true`, so it has the same
@@ -697,28 +697,32 @@ In all three the agent can use only the tools on the list.
 #### When an agent asks
 
 `convoy automations create` and `update` take `--allow CONNECTION:TOOL`, once per tool. That stores the automation first and then asks for
-the tools, so an agent can set up several automations and the user answers once. A request allows nothing. Until an admin answers, the threads ask.
+the tools, so an agent can set up several automations and the user can answer them together. A request allows nothing. Until an admin answers, the threads ask.
 
 - **What can be asked for.** A tool that changes data and is on for the project (`automationTools.request`). It asks the gateway what the tool does, so
   the card can warn about one that can delete. A read and a tool that is off are refused with the reason. The automation stays either way.
-- **Where it waits.** One row per tool in `connectorAutomationRequests`, with who asked, the account, and the thread if a valid thread context named one.
+- **Where it waits.** One row per tool in `connectorAutomationRequests`, with who asked, the account, the thread if a valid thread context named one, and whether `create` sent it.
   Asking again replaces the row, also when someone else asked first. It then waits on the card of whoever asked last. An automation can have 200.
-- **In the thread** one card covers everything that this thread's agent asked for and nobody answered. It shows only when the viewer is a project admin.
-- **In the project's Automations settings** an admin sees every request that waits, also those from a terminal and from members who aren't admins. What one thread's
-  agent asked for is the same card as in the thread. What one person asked for outside a thread is one card too. So one automation can be on
-  several cards, and a click answers only for its own card. The command prints that URL when the thread shows no card.
-- **The card** names each automation with its connections and tools, the red badge on a tool that can delete, the line about outsiders if it applies, and
-  **Allow** and **Decline** for all of it. Details has the Trigger, the prompt, the project, who asked, and a link to the automation.
-- **A long card** takes at most 45% of the window's height, in both places, and scrolls between its title and its buttons as [a change's card](#where-they-decide) does.
-  As there, its buttons work before anyone scrolls. So a badge "Can delete or overwrite" next to the title says that one of the tools can, also when that tool is out of view.
-- **What the admin saw.** Each automation on the card has a `review`, made of its rule number, its list, its name and the shown tools. `automationTools.decide` gets all of
-  them. If one is different by then, nothing is saved. When the card changes, its buttons wait a second. In the
-  settings they also do when another card changes, because that moves them.
+- **One card per automation**, in the deck that the thread's other requests use (`InteractionRequestStack`), so changes and automations wait together. The user wanted
+  to decide on each automation. An automation that several asked for has a card for each, and a click answers only what its card showed.
+- **In the thread** are the cards of what this thread's agent asked for. They show only when the viewer is a project admin.
+- **In the project's Automations settings** the same deck is on top, with every request that waits, also those from a terminal and from members who aren't admins. It
+  takes the height of one card. The command prints that URL when the thread shows no card.
+- **The card** asks "Let “Label new bugs” make changes without asking?". Below is "Your agent set this up", or "Your agent changed this" when the request came from
+  `update`. The settings name the person: "Sam's agent set this up". Then come one line per connection with its tools, the red badge on a tool that can
+  delete, and the line about outsiders if it applies. Details has the Trigger, the prompt, the project and a link to the automation.
+- **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a badge
+  "Can delete or overwrite" next to the title says that one of the tools can, also when that tool is out of view.
+- **Allow all.** With more than one automation in the deck, the menu of **Allow** has "Allow all 5…". It counts automations, not changes. A confirmation lists each with its tools and
+  warnings, because an admin must not allow what they haven't seen. If anything was added or changed since it opened, confirming allows nothing and says why.
+  **Decline** answers only its own card, and there is no way to decline all.
+- **What the admin saw.** Each card has a `review`, made of the automation's rule number, its list, its name and the shown tools. `automationTools.decide` gets one per card.
+  If one is different by then, nothing is saved. When a card in the deck changes, the buttons wait a second.
 - **Allow** adds the tools to the list through the same `save` as the page. If the list is paused, the card names the edit and all tools
   on the list, because Allow approves that too.
 - **Decline** deletes the requests. The automation and its list stay as they are.
 - **What ends a request.** What [ends a tool on the list](#allow-for-an-automation), and saving a list that has the tool.
-- **The answer reaches no agent.** It isn't told, because the automation works either way. `convoy automations get` prints what runs without asking and what still waits.
+- **The answer reaches no agent.** It isn't told, because the automation works either way. So several answers in a row don't start it. `convoy automations get` prints what runs without asking and what still waits.
 - **The audit** has `request-automation:TOOL` and `decline-automation:TOOL`. A tool that was allowed has `automation:TOOL`, as from the page.
 
 ### Tool presets
@@ -849,7 +853,7 @@ started Always allow doesn't count, because that thread keeps asking.
   know the thread and the agent gets a link. The buttons work a second after the card
   shows, so a double click on one request doesn't land on the next. The decision sends a message to the thread, with the badge
   "Approval", which wakes the agent. It ends its turn after asking and doesn't wait
-  or poll.
+  or poll. The first of several answers starts a run. Those given while it runs wait in the queue, and the next run takes all of them at once.
 - **Outside a thread.** The agent gives the user the link,
   `/o/ORG/PROJECT/approvals/ID`. The page reads the request once, and again after each
   decision and when its time runs out while the page is open. It opens only under its own project. The person tells their agent afterwards, and also when the
@@ -916,8 +920,10 @@ Always visible:
   request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
   show above the requests for the same reason
 
-Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) and [**Allow for this automation**](#on-a-card) where they are
-offered, and **Decline**. Every rule above for **Approve once** holds for those three as well.
+Below what scrolls are **Approve once** and **Decline**. **Approve once** is a split button (`SplitButton`): its chevron opens a menu with [**Allow in this thread**, **Always allow in
+this project**](#allow-in-this-thread) and [**Allow for this automation**](#on-a-card), each where it is offered. Without any of them there is no chevron. The user asked for this
+grouping, because five buttons in a row hid the main one. Every rule above for **Approve once** holds for those three as well. Whatever turns the buttons off also closes the menu, and
+it stays closed.
 
 Behind **Details**, which is part of what scrolls:
 

@@ -206,10 +206,10 @@ export const automationToolList = v.object({
 });
 export type AutomationToolList = Infer<typeof automationToolList>;
 
-/** One automation on the card that asks an admin for its tools. */
+/** A card that asks an admin for one automation's tools. */
 export const automationRequest = v.object({
   automationId: v.id("automations"),
-  /** The card it's on: one per thread that asked, and one per person who asked outside a thread. */
+  /** Who asked: the thread, or the person for a call from outside one. An automation has a card for each. */
   card: v.string(),
   name: v.string(),
   /** Stands for everything here, so a click covers only what was shown. */
@@ -222,6 +222,8 @@ export const automationRequest = v.object({
   outsideAuthors: v.boolean(),
   prompt: v.string(),
   askedBy: v.string(),
+  /** Whether they asked while creating the automation. */
+  created: v.boolean(),
   project: v.object({ name: v.string(), alias: v.string(), organizationSlug: v.string() }),
 });
 export type AutomationRequest = Infer<typeof automationRequest>;

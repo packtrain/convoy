@@ -123,11 +123,13 @@ An agent can set up the automations for you and ask for the tools they need:
 > Create an automation that files every new bug in Linear, and ask for what it
 > needs.
 
-If you're a project admin, a card in that thread lists the tools of all the
-automations it created. **Allow** or **Decline** answers for all of them.
-**Project settings → Automations** has the same card, and those of other
-people's threads and of requests from a terminal. If you decline, the
-automations stay, and their threads ask before each change.
+If you're a project admin, that thread then has a card for each automation, with
+the tools it needs. **Allow** or **Decline** answers that one. To answer all of
+them, open the arrow next to **Allow** and choose **Allow all**. It lists every
+automation with its tools before you confirm. **Project settings → Automations**
+has the same cards, also for other people's threads and for requests from a
+terminal. If you decline, the automation stays, and its threads ask before each
+change.
 
 You can also allow a tool when one of the automation's threads asks for it, with
 [**Allow for this automation**](#approve-a-change) on the card.
@@ -188,6 +190,10 @@ send. Read it, then choose:
 
 - **Approve once.** Convoy tells the agent, which runs the change with exactly
   what you saw.
+- **Decline.** Nothing runs, and the agent is told not to ask again.
+
+The arrow next to **Approve once** opens the other ways to approve, if you have any:
+
 - **Allow in this thread.** The same, and the agent's next changes with this tool
   run in this thread without asking you.
 - **Allow for this automation.** For project admins, in a thread that an
@@ -199,7 +205,6 @@ send. Read it, then choose:
   set to [**Always allow**](#let-changes-run-without-asking) for every agent in
   the project. It doesn't show in a thread that an automation started, because
   the setting doesn't cover those.
-- **Decline.** Nothing runs, and the agent is told not to ask again.
 
 **Allow in this thread** covers one tool on one connection, and only for you. It
 doesn't pass to other threads, also not to ones that this thread starts. It ends

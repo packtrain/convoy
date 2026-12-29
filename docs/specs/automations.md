@@ -1469,7 +1469,7 @@ with its dev setting. The mockup is at `/playground/automations`
 
 The list:
 
-- What agents [asked for](connectors.md#when-an-agent-asks) sits on top for project admins, one card per thread that asked, and one per person for what was asked outside a thread.
+- What agents [asked for](connectors.md#when-an-agent-asks) sits on top for project admins, in the deck that threads use for requests. It takes the height of one card.
 - One row per Automation, in two lines. Line one is the name. Line two is
   the rule in words and the last result: "When a pull request opens in
   contoso/convoy into main, start a thread · ran 2 hours ago".

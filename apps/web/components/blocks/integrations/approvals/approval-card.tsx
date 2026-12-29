@@ -17,6 +17,7 @@ import { changeTitle, visible, visibleName } from "@/lib/integrations/naming";
 import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "../connectors/always-allow-dialog";
 import { ServiceIcon } from "../connectors/use-connector-tool";
+import { SplitButton } from "./split-button";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
 
@@ -370,6 +371,11 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
     // Also after a refusal: what the card shows may be out of date.
     decided?.();
   }
+  const choices = [
+    ...(offers.thread ? [{ label: "Allow in this thread", onSelect: () => void answer(true, "thread") }] : []),
+    ...(offers.automation ? [{ label: "Allow for this automation", onSelect: () => setAllowing({ revision, automation: offers.automation! }) }] : []),
+    ...(offers.always ? [{ label: "Always allow in this project", onSelect: () => setAllowing({ revision }) }] : []),
+  ];
   /** The card can change behind the open dialog. */
   function confirmScope() {
     if (!off && allowing?.revision === revision) return void answer(true, allowing.automation ? "automation" : "project");
@@ -399,24 +405,9 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
         <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
       </CardBody>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
+        <SplitButton destructive={tool.destructive} disabled={off} onClick={() => void answer(true)} more="More ways to approve" choices={choices}>
           <Check /> Approve once
-        </Button>
-        {offers.thread && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(true, "thread")}>
-            Allow in this thread
-          </Button>
-        )}
-        {offers.automation && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing({ revision, automation: offers.automation! })}>
-            Allow for this automation
-          </Button>
-        )}
-        {offers.always && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing({ revision })}>
-            Always allow in this project
-          </Button>
-        )}
+        </SplitButton>
         <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>

@@ -262,6 +262,8 @@ export default defineSchema({
   // A tool that an agent asked for. It allows nothing: an admin's click turns it into a row above (docs/specs/connectors.md#when-an-agent-asks).
   connectorAutomationRequests: defineTable({
     automationId: v.id("automations"), projectId: v.id("projects"), ...chosenTool.fields, by: v.id("users"),
+    // Asked for while creating the automation, not in an update.
+    created: v.optional(v.boolean()),
     // The thread that shows the card. Absent for a call from outside one.
     threadId: v.optional(v.id("cliThreads")),
     route: connectionRoute, identity: v.optional(namedResource),

@@ -160,6 +160,7 @@ describe("automations commands", () => {
       expect(mutation.mock.lastCall?.[1]).not.toHaveProperty("allow");
       expect(action).toHaveBeenCalledExactlyOnceWith(api.integrations.automationTools.request, {
         automationId: "auto_1",
+        created: true,
         tools: [{ connectionId: "conn_1", operation: "LINEAR_CREATE_ISSUE" }, { connectionId: "conn_1", operation: "LINEAR_DELETE_ISSUE" }, { connectionId: "conn_2", operation: "NOTION_CREATE_PAGE" }],
         attributionToken: "signed.context",
       });
@@ -189,6 +190,7 @@ describe("automations commands", () => {
       mutation.mockClear();
       await invoke(updateAutomationCommand, { allow: ["conn_1:LINEAR_CREATE_ISSUE"], json: true }, ["auto_1"]);
       expect(mutation).not.toHaveBeenCalled();
+      expect(action.mock.lastCall?.[1]).not.toHaveProperty("created", true);
       expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ _id: "auto_1", integrations: { allowed: [], requested: [shown] }, request: { waiting: true } });
       await invoke(updateAutomationCommand, { name: "New", allow: ["conn_1:LINEAR_CREATE_ISSUE"] }, ["auto_1"]);
       expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", name: "New" });

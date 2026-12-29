@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { appRoute, href } from "@/lib/navigation";
 import { ProjectAutomationsSection } from "./project-automations-section";
 
@@ -43,25 +43,27 @@ describe("ProjectAutomationsSection", () => {
     live.canChange = live.canUseThreads = true;
   });
 
-  test("what agents asked for waits above the list, one card for each that asked, and a card that goes turns the others' buttons off for a second", async () => {
+  test("what agents asked for waits above the list in one deck, and says whose agent it was", async () => {
     vi.useFakeTimers();
-    const request = { card: "thread_1", review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
+    const request = { card: "thread_1", created: true, review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
     live.automations = [{ ...base, _id: "a1", name: "One" }, { ...base, _id: "a2", name: "Two" }];
-    const other = { ...request, card: "user_2", automationId: "a2", name: "Two", review: "r3" };
+    const other = { ...request, card: "user_2", askedBy: "Kim", created: false, automationId: "a2", name: "Two", review: "r3" };
     live.requests = [{ ...request, automationId: "a1", name: "One" }, { ...request, automationId: "a2", name: "Two", review: "r2" }, other];
     const view = renderSection();
-    const allow = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Allow" });
+    const allow = () => screen.getByRole<HTMLButtonElement>("button", { name: "Allow" });
     const wait = () => act(() => void vi.advanceTimersByTime(1000));
-    expect(screen.getAllByText(/make changes without asking/).map((title) => title.textContent)).toEqual(["Let these automations make changes without asking?", "Let “Two” make changes without asking?"]);
+    expect(screen.getByRole("button", { name: "3 pending requests" })).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Pending request: Let “One” make changes without asking?" })).getByText("Sam’s agent set this up")).toBeTruthy();
     wait();
-    await act(async () => fireEvent.click(allow()[0]));
-    expect(live.decide).toHaveBeenCalledExactlyOnceWith({ allow: true, items: [{ automationId: "a1", review: "r" }, { automationId: "a2", review: "r2" }] });
-    // The second card moves up to where the first one was, under the pointer.
+    await act(async () => fireEvent.click(allow()));
+    expect(live.decide).toHaveBeenCalledExactlyOnceWith({ allow: true, items: [{ automationId: "a1", review: "r" }] });
+    // The next card comes to where the first one was, under the pointer.
     live.requests = [other];
     view.rerender(section());
-    expect(allow().map(({ disabled }) => disabled)).toEqual([true]);
+    expect(screen.getByText("Kim’s agent changed this")).toBeTruthy();
+    expect(allow().disabled).toBe(true);
     wait();
-    expect(allow().map(({ disabled }) => disabled)).toEqual([false]);
+    expect(allow().disabled).toBe(false);
     live.requests = [];
   });
 
