@@ -634,6 +634,22 @@ outsiders can steer these changes. Without that setting, the author rule drops t
 
 No command changes the list, for the reason above. An agent can [ask for tools](#when-an-agent-asks).
 
+#### On a card
+
+In a thread that an automation started, the card of a change also has **Allow for this automation** for a project admin. It approves this change
+and adds the tool to the automation's list. A confirmation names the automation, the tool and the connection. It warns about a tool that can delete, and about outsiders
+if the automation runs for their issues.
+
+- **When it shows.** The tool isn't on the list, the list isn't paused, and the automation still does what it did when the thread started: the thread's `automationRule`
+  is the automation's `ruleNumber` (`openAutomation`). After any edit, also an admin's own, the card doesn't show what the automation does now. The page does.
+- **The click** is `approvals.decide` with `automation: true`. The server checks all of this again and saves through the same `save` as the page. If anything
+  is different, nothing is approved and the card still waits. A connection of another project than the automation's is refused too.
+- **A change that was approved once already** can't be widened, as for [a thread](#allow-in-this-thread).
+- **Taking the approval back** doesn't change the list, because the list belongs to the automation and not to this thread. The request's page says that the
+  list still runs the tool. An admin takes it off on the automation's page.
+- **Other buttons.** **Allow in this thread** and **Always allow in this project** stay. The second one has no effect in this thread, and its confirmation says so.
+- **No command**, because an agent could allow itself.
+
 #### When the automation changes
 
 An admin allowed the tools for what the automation did at that moment. When a member who isn't a project admin changes that, the
@@ -816,8 +832,8 @@ Withdrawing also ends [what the person allowed](#allow-in-this-thread) for the s
 approval allowed it. They said no to the tool, so asking again is the safe side. The message tells the agent. Declining a card that still waits doesn't
 end it, because that is a no to one change.
 
-The page of a declined or withdrawn request says "It won't run" only when that is true. When the tool is on Always allow, or still allowed in
-the thread, the agent could make the same change by calling the tool again. The page then says which of the two it is (`stillRuns`). In a thread that an automation
+The page of a declined or withdrawn request says "It won't run" only when that is true. When the tool is on Always allow, on the automation's list, or still allowed in
+the thread, the agent could make the same change by calling the tool again. The page then says which of the three it is (`stillRuns`). In a thread that an automation
 started Always allow doesn't count, because that thread keeps asking.
 
 #### Where they decide
@@ -836,7 +852,7 @@ started Always allow doesn't count, because that thread keeps asking.
   phone.
 
 The message is written for the agent, so the person sees one line of it, and a click opens the rest:
-"Approved: Create issue in Linear", "Approved, and allowed in this thread: …", "Approved, and always allowed in this project: …", "Declined: …" or
+"Approved: Create issue in Linear", "Approved, and allowed in this thread: …", "Approved, and allowed for this automation: …", "Approved, and always allowed in this project: …", "Declined: …" or
 "Approval taken back: …". `decide` stores the decision and the names on the message, as `change` in its `sentBy`. The line has the
 words of the card's title and treats the names as untrusted, like the card (`apps/web/lib/integrations/naming.ts`).
 
@@ -895,8 +911,8 @@ Always visible:
   request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
   show above the requests for the same reason
 
-Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) where they are
-offered, and **Decline**. Every rule above for **Approve once** holds for those two as well.
+Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) and [**Allow for this automation**](#on-a-card) where they are
+offered, and **Decline**. Every rule above for **Approve once** holds for those three as well.
 
 Behind **Details**, which is part of what scrolls:
 

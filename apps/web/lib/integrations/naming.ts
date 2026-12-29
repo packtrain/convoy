@@ -42,6 +42,7 @@ export function changeTitle({ provider, operation, tool, names }: { provider?: s
 const decided = {
   approved: "Approved",
   thread: "Approved, and allowed in this thread",
+  automation: "Approved, and allowed for this automation",
   always: "Approved, and always allowed in this project",
   declined: "Declined",
   withdrawn: "Approval taken back",

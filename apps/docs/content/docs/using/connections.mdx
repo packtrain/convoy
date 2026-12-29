@@ -128,6 +128,9 @@ automations it created. **Allow** or **Decline** answers for all of them. Other
 requests wait for a project admin in **Project settings → Automations**. If you
 decline, the automations stay, and their threads ask before each change.
 
+You can also allow a tool when one of the automation's threads asks for it, with
+[**Allow for this automation**](#approve-a-change) on the card.
+
 This covers only the threads that this automation starts, not threads that those
 start. The project's setting is still the limit: a tool that is **Off** never
 runs. If the automation also runs for issues from people outside the repository,
@@ -186,6 +189,11 @@ send. Read it, then choose:
   what you saw.
 - **Allow in this thread.** The same, and the agent's next changes with this tool
   run in this thread without asking you.
+- **Allow for this automation.** For project admins, in a thread that an
+  automation started. The same, and the tool joins the
+  [tools that this automation uses without asking](#let-an-automation-make-changes),
+  in all its threads. It doesn't show if the automation was edited since the
+  thread started.
 - **Always allow in this project.** For project admins. The same, and the tool is
   set to [**Always allow**](#let-changes-run-without-asking) for every agent in
   the project.
@@ -214,9 +222,9 @@ instead. Tell the agent once you have decided. The link also lets you
 from a thread, the link is in the message behind that line. Withdrawing there also
 ends **Allow in this thread** for the same tool, so the next change asks you again.
 
-If the tool is on **Always allow**, declining or withdrawing doesn't stop an agent
-from making the change with a new call. Set the tool to **Ask first** or **Off**
-for that.
+If the tool is on **Always allow**, for the project or for the automation that
+started the thread, declining or withdrawing doesn't stop an agent from making the
+change with a new call. Set the tool to **Ask first** or **Off** for that.
 
 Sometimes a service doesn't confirm a change. Convoy then says that it doesn't
 know the result and never sends the change again. Check in the service before

@@ -635,7 +635,7 @@ export const cliMessageUsageLimitSenderValidator = v.object({ kind: v.literal("u
 export const cliMessageApiErrorSenderValidator = v.object({ kind: v.literal("apiError") });
 /** What a person decided and on which change, for its short line in the thread. The message itself is for the agent. */
 export const decidedChangeValidator = v.object({
-  decision: v.union(v.literal("approved"), v.literal("thread"), v.literal("always"), v.literal("declined"), v.literal("withdrawn")),
+  decision: v.union(v.literal("approved"), v.literal("thread"), v.literal("automation"), v.literal("always"), v.literal("declined"), v.literal("withdrawn")),
   provider: v.optional(v.string()),
   operation: v.string(),
   tool: v.string(),

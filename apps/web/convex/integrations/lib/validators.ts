@@ -177,8 +177,8 @@ export const approvalCard = v.object({
   signIn: v.boolean(),
   /** Whether to name the project before the details: it isn't the one of the thread that shows the card. Always on the request's page. */
   showProject: v.boolean(),
-  /** What the person could allow from here on, besides this one change: the tool in this thread, or in the project for its admins. */
-  offers: v.object({ thread: v.boolean(), always: v.boolean() }),
+  /** What the person could allow from here on, besides this one change: the tool in this thread, or for its admins in the project or the automation that started the thread. */
+  offers: v.object({ thread: v.boolean(), always: v.boolean(), automation: v.union(v.object({ name: v.string(), outsideAuthors: v.boolean() }), v.null()) }),
   /** For `tools.allow`. */
   projectId: v.id("projects"), connectionId: v.id("connectorConnections"), version: v.string(),
   history: changeHistory,

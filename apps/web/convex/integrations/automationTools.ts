@@ -4,9 +4,10 @@ import { appRoute } from "../../lib/navigation/routes";
 import { href } from "../../lib/navigation/target";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
-import { action, internalMutation, internalQuery, mutation, query, type QueryCtx } from "../_generated/server";
+import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { getAutomationById, normalizeAutomationId } from "../automations/lib/automationsRepo";
 import { getReachableThread } from "../cli/lib/permissions";
+import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
@@ -23,7 +24,7 @@ import { clearAutomationRequests, deleteAutomationRequest, insertAutomationReque
 import { automationToolLimit, deleteAutomationTool, insertAutomationTool, listAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import { audit, getConnection } from "./lib/connectorConnectionsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
-import { onList, requireConnected, resolveConnection } from "./lib/resolution";
+import { onList, openAutomation, requireConnected, resolveConnection } from "./lib/resolution";
 import { automationRequest, automationToolList, type AutomationRequest } from "./lib/validators";
 
 // Which tools an automation's threads use without asking (docs/specs/connectors.md#allow-for-an-automation).
@@ -113,6 +114,25 @@ export const save = internalMutation({
       await audit(ctx, { ...entry, connectionId, operation: `automation:${operation}` });
     }
     await ctx.runMutation(internal.automations.core.openTools, { automationId, on: chosen.length > 0 });
+    return null;
+  },
+});
+
+/** Adds to what is on the list, for an admin who saw what the automation does now. */
+async function addTools(ctx: MutationCtx, { _id: automationId, ruleNumber }: Doc<"automations">, added: ChosenTool[]) {
+  const rows = await listAutomationTools(ctx, automationId);
+  const kept = (await listed(ctx, rows)).map(({ tool }) => tool).filter((tool) => !added.some((item) => sameTool(item, tool)));
+  const tools = [...kept, ...added].map(({ connectionId, operation, name, destructive }) => ({ connectionId, operation, name, destructive }));
+  await ctx.runMutation(internal.integrations.automationTools.save, { automationId, tools, review: reviewOf(ruleNumber ?? 0, rows) });
+}
+
+/** Adds the tool of a card to the list of the automation that started the card's thread (docs/specs/connectors.md#on-a-card). `save` checks the admin. */
+export const allowFromCard = internalMutation({
+  args: { threadId: v.optional(v.id("cliThreads")), projectId: v.id("projects"), userId: v.id("users"), tool: chosenTool },
+  returns: v.null(),
+  handler: async (ctx, { threadId, tool, ...card }) => {
+    const thread = threadId ? await getThreadById(ctx, threadId) : null;
+    await addTools(ctx, await ensure(openAutomation(ctx, thread, card)).notNull(errors.automationAllow), [tool]);
     return null;
   },
 });
@@ -249,11 +269,7 @@ export const decide = mutation({
       ensure((await toRequest(ctx, automation))?.review === review).isTrue(errors.automationStale);
       const requests = await listAutomationRequests(ctx, automationId);
       if (allow) {
-        const rows = await listAutomationTools(ctx, automationId);
-        const asked = (await listed(ctx, requests)).map(({ tool }) => tool);
-        const kept = (await listed(ctx, rows)).map(({ tool }) => tool).filter((tool) => !asked.some((item) => sameTool(item, tool)));
-        const tools = [...kept, ...asked].map(({ connectionId, operation, name, destructive }) => ({ connectionId, operation, name, destructive }));
-        await ctx.runMutation(internal.integrations.automationTools.save, { automationId, tools, review: reviewOf(automation.ruleNumber ?? 0, rows) });
+        await addTools(ctx, automation, (await listed(ctx, requests)).map(({ tool }) => tool));
       } else for (const { connectionId, operation } of requests) await audit(ctx, { projectId, userId, automationId, connectionId, operation: `decline-automation:${operation}` });
       await clearAutomationRequests(ctx, automationId);
     }

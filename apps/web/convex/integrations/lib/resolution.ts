@@ -141,6 +141,12 @@ export async function listedTool(ctx: QueryCtx, thread: Doc<"cliThreads"> | null
   return getAutomationTool(ctx, { ...call, automationId: automation._id });
 }
 
+/** The automation that started the thread, while a card there can add to its list: it still does what it did then, so the admin sees what they allow it for. */
+export async function openAutomation(ctx: QueryCtx, thread: Doc<"cliThreads"> | null, { userId, projectId }: Pick<Doc<"connectorApprovals">, "userId" | "projectId">) {
+  const automation = thread?.automationId && thread.userId === userId ? await getAutomationById(ctx, thread.automationId) : null;
+  return automation && automation.projectId === projectId && !automation.tools?.paused && thread?.automationRule === (automation.ruleNumber ?? 0) && usesIntegrations(automation) ? automation : null;
+}
+
 /** More than anyone runs at once. */
 const runningLimit = 100;
 

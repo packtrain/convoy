@@ -330,8 +330,8 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   const { approvalId, provider, operation, names, tool, history, offers } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const allow = useAction(api.integrations.tools.allow);
-  // The history that was on the card when the dialog opened over it.
-  const [allowing, setAllowing] = useState<string | null>(null);
+  // What the open dialog is about, and the history that was on the card then.
+  const [allowing, setAllowing] = useState<{ revision: string; automation?: NonNullable<Approval["offers"]["automation"]> } | null>(null);
   const [busy, setBusy] = useState(false);
   const { revision } = history;
   const warning = useRef<HTMLDivElement>(null);
@@ -346,12 +346,12 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   const settled = useSettled(disabled ? null : approvalId);
   // Everything that can move the buttons while the pointer is on one. The next click must not land on another.
   const [cuts, setCuts] = useState(0);
-  const still = useSettled([cuts, revision, offers.thread, offers.always, several].join());
+  const still = useSettled([cuts, revision, offers.thread, offers.always, JSON.stringify(offers.automation), several].join());
   const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>).sort((one, other) => fieldPlace(one) - fieldPlace(other));
   const labels = fieldLabels([...input.map(([name]) => name), ...tool.unset.map(({ name }) => name)]);
   const off = !settled || !still || busy || over;
-  /** `scope` also allows the tool's next changes, in the project before this one is approved. */
-  async function answer(approve: boolean, scope?: "thread" | "project") {
+  /** `scope` also allows the tool's next changes, for the project in a call of its own before this one is approved. */
+  async function answer(approve: boolean, scope?: "thread" | "automation" | "project") {
     if (off) return;
     setBusy(true);
     let allowed = false;
@@ -361,7 +361,7 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
         await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive });
         allowed = true;
       }
-      await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" ? { thread: true } : {}) });
+      await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" || scope === "automation" ? { [scope]: true } : {}) });
     } catch (error) {
       if (allowed) toast.error(`The tool is now on Always allow, but this change wasn’t approved. ${getMutationErrorMessage(error, "Try Approve once.")}`);
       else showConvexErrorToast(error, "Could not save your decision");
@@ -371,9 +371,9 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
     decided?.();
   }
   /** The card can change behind the open dialog. */
-  function confirmProject() {
-    if (!off && allowing === revision) return void answer(true, "project");
-    const why = over ? "The time to decide is over." : allowing !== revision ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
+  function confirmScope() {
+    if (!off && allowing?.revision === revision) return void answer(true, allowing.automation ? "automation" : "project");
+    const why = over ? "The time to decide is over." : allowing?.revision !== revision ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
     toast.error(`Nothing was allowed or approved. ${why}`);
   }
   return (
@@ -407,8 +407,13 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
             Allow in this thread
           </Button>
         )}
+        {offers.automation && (
+          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing({ revision, automation: offers.automation! })}>
+            Allow for this automation
+          </Button>
+        )}
         {offers.always && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing(revision)}>
+          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing({ revision })}>
             Always allow in this project
           </Button>
         )}
@@ -421,8 +426,9 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
         <AlwaysAllowDialog
           connection={visibleName(names.connection)}
           tool={{ name: visibleName(tool.name), destructive: tool.destructive }}
+          automation={allowing.automation && { ...allowing.automation, name: visibleName(allowing.automation.name) }}
           note="This also approves the change on this card."
-          confirm={confirmProject}
+          confirm={confirmScope}
           cancel={() => setAllowing(null)}
         />
       )}

@@ -137,6 +137,7 @@ describe("buildThreadMarkdown", () => {
   test.each([
     [{ decision: "approved" }, "Approved: Create issue in Linear"],
     [{ decision: "thread" }, "Approved, and allowed in this thread: Create issue in Linear"],
+    [{ decision: "automation" }, "Approved, and allowed for this automation: Create issue in Linear"],
     [{ decision: "always" }, "Approved, and always allowed in this project: Create issue in Linear"],
     [{ decision: "declined" }, "Declined: Create issue in Linear"],
     [{ decision: "withdrawn" }, "Approval taken back: Create issue in Linear"],
