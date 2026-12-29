@@ -992,7 +992,16 @@ test("the control above the tools says what is on, and a read-only sign-in offer
     await permit(name, "Always allow");
     const dialog = within(await screen.findByRole("dialog"));
     expect(!!dialog.queryByText(/can delete or overwrite data/)).toBe(name === "trash");
+    let saved = () => {};
+    remote.allow.mockReturnValueOnce(new Promise<null>((resolve) => (saved = () => resolve(null))));
     await act(async () => fireEvent.click(dialog.getByRole("button", { name: "Always allow" })));
+    // The keyboard stays on the setting while it saves, which can't open until then.
+    const select = screen.getByRole("combobox", { name });
+    await waitFor(() => expect(document.activeElement).toBe(select));
+    expect(select.getAttribute("aria-disabled")).toBe("true");
+    for (const key of ["ArrowDown", "o"]) fireEvent.keyDown(select, { key });
+    expect([screen.queryByRole("listbox"), setting(name)]).toEqual([null, "Always allow"]);
+    await act(async () => saved());
     expect(remote.allow).toHaveBeenCalledExactlyOnceWith({ ...target, version: "v1", changes: true, operations: [name.toUpperCase()], permission: "always", ...sent });
     // It shows where it's going, also when the answer comes before the page hears of it.
     expect(setting(name)).toBe("Always allow");

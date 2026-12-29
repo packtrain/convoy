@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useAction, useMutation } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
@@ -386,6 +386,12 @@ function PresetConfirmation({ preset, on, covered, account, keepsApproval, filte
   );
 }
 
+/** Radix also selects by initial when closed. */
+function ignoreInitials(event: KeyboardEvent) {
+  const shortcut = event.ctrlKey || event.metaKey || event.altKey;
+  if (event.key.length === 1 && event.key !== " " && !shortcut) event.preventDefault();
+}
+
 type PresetsProps = {
   /** Null when nobody can tell without the list. */
   current: Preset | "custom" | null;
@@ -422,11 +428,7 @@ function Presets({ current, noChanges, locked, pick }: PresetsProps) {
           // Not `disabled`, which would take the keyboard focus away on every save.
           aria-disabled={saving}
           className="shrink-0 cursor-pointer max-sm:self-end text-[13px] font-medium [&_svg]:size-3 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
-          // Radix also selects by initial when closed.
-          onKeyDown={(event) => {
-            const shortcut = event.ctrlKey || event.metaKey || event.altKey;
-            if (event.key.length === 1 && event.key !== " " && !shortcut) event.preventDefault();
-          }}
+          onKeyDown={ignoreInitials}
         >
           <SelectValue placeholder={name}>{name}</SelectValue>
         </SelectTrigger>
@@ -560,16 +562,25 @@ type ChangeSettingProps = {
 function ChangeSetting({ name, value, disabled, set, ...can }: ChangeSettingProps) {
   // Only after the select returned the focus, because Always allow opens a dialog.
   const selection = useRef<Setting | null>(null);
+  const [open, setOpen] = useState(false);
   return (
     <Select
       value={value ?? ""}
-      disabled={disabled}
+      open={open}
+      onOpenChange={(next) => setOpen(next && !disabled)}
       onValueChange={(setting) => {
         selection.current = setting as Setting;
       }}
     >
       {/* One width, so they line up. Only Off is muted, or the others look disabled. */}
-      <SelectTrigger variant="badge" aria-label={name} className={cn("w-32 shrink-0", value !== "off" && "font-medium text-foreground")}>
+      <SelectTrigger
+        variant="badge"
+        aria-label={name}
+        // Not `disabled`, which would take the keyboard focus away on every save.
+        aria-disabled={disabled}
+        onKeyDown={ignoreInitials}
+        className={cn("w-32 shrink-0 aria-disabled:cursor-not-allowed aria-disabled:opacity-50", value !== "off" && "font-medium text-foreground")}
+      >
         <SelectValue placeholder="On">
           {value === "always" && <Zap className="size-3 text-violet-600 dark:text-violet-400" />}
           {value ? settings[value] : "On"}

@@ -505,7 +505,7 @@ transaction that sends it and the approvals all use it. The first row that fits 
 | Call | What happens |
 |---|---|
 | The tool is off | Refused |
-| The thread was started by an automation, or Convoy can't tell | Skips Always allow. The rows after it decide |
+| The thread was started by an automation, or [could have been](#which-thread-calls) | Skips Always allow. The rows after it decide |
 | The tool is on Always allow | Runs |
 | The person [allowed the tool in this thread](#allow-in-this-thread) | Runs, also in a thread that an automation started |
 | Anything else | Asks |
@@ -518,11 +518,8 @@ A tool that only reads is off or runs, as before.
   `permission`, and with one they refuse an API key, through the check that keeps approving in the browser
   (`requirePerson`). The CLI and MCP show the setting and have no command to change it, because an agent acts with
   its user's access and could allow itself. They can still turn a tool on, which starts at Ask first, and turn one off.
-- **Turning a tool off ends it.** On again, it asks first.
-- **Which threads.** The signed thread context names the thread, and `cliThreads.automationId` says if an automation
-  started it. A thread that such a thread starts is an ordinary one. A call from outside a thread follows the
-  project's setting. Convoy asks when it can't tell: the server has no `THREAD_CONTEXT_SECRET`, the context doesn't
-  verify, or its thread is gone. An agent runtime that sends no context with its MCP calls looks like a call from outside.
+- **Turning a tool off ends it.** On again, it asks first. That holds too when the tool goes off while an admin is saving Always allow.
+- **Which threads.** Only ones that no automation started: see [Which thread calls](#which-thread-calls).
 - **One call.** Convoy checks an allowed change like any other: the grant, the tool in both versions, the input's schema
   and its length. Then one transaction decides again, stores the change in `connectorApprovals` as `used` and lets the call
   run. So a tool that was turned off or set to Ask first in the meantime doesn't run, and neither does one whose gateway key was replaced.
@@ -539,6 +536,27 @@ A tool that only reads is off or runs, as before.
 
 The confirmation says: "Agents in this project will make these changes in Acme without asking anyone." It adds that
 threads an automation starts still ask, and warns about a tool that can delete or overwrite data.
+
+#### Which thread calls
+
+The signed thread context names the thread, and `cliThreads.automationId` says if an automation started it. A thread
+that such a thread starts is an ordinary one. The context can get lost: Cursor and `--codex-exec` don't send it over MCP,
+and a damaged one doesn't verify. `alwaysAsks` in `lib/resolution.ts` skips Always allow whenever the call could come from an automation's thread:
+
+| The call has | Skips Always allow |
+|---|---|
+| A valid context | If an automation started its thread, or the thread is gone |
+| A context that doesn't verify: damaged, a placeholder that nothing filled in, signed with an old secret, or of another member | Always |
+| No context, or an empty one | While a thread that an automation started runs for the same user |
+| Any, on a server without `THREAD_CONTEXT_SECRET` | Always |
+
+The CLI and MCP work the same. The MCP endpoint replaces a context that doesn't verify with its own token, so it
+[marks that token](agent-attribution.md#how-a-write-carries-it).
+
+"Runs" means claimed or streaming. Convoy looks through 100 running threads of the user in each state and asks if there are more. A
+call that such a run leaves behind, and that comes without a context after the run ended, counts as one from outside.
+
+The price: a person's own call from a terminal asks too while an automation's thread runs for them. That was the user's decision.
 
 ### Allow in this thread
 
@@ -557,14 +575,19 @@ the tool's next changes in the thread run without a card.
 - **Other threads.** It never passes to a thread that this one starts, forks or groups with, because the row names one thread.
 - **An automation's thread.** One that runs as Me shows cards, so its person can allow a tool there. It ends with that thread. The next run has its own.
 - **Other open cards** of the same tool stay open, because each shows a change that nobody decided on yet.
+- **A change that was approved once already**, for example in another tab, can't be widened to the thread. The person gets an
+  error that says it runs once and that nothing else is allowed. Otherwise the click would seem to work, or allow more than the
+  message to the agent said.
 - **Where it shows.** A line above the message box names each tool, its service and its connection, with **Stop**
   (`approvals.allowed` and `approvals.stop`). Only the person who allowed it sees it. The next change after Stop asks.
+  The list takes at most 20% of the window's height and scrolls, so it never pushes the message box off the screen.
 - **The agent** is told in the message about the approval, so it calls the tool as usual.
 - **The audit** has `thread:TOOL` and `stop:TOOL`.
 
 A project admin also gets **Always allow in this project**. It opens the confirmation of
 [Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
-approved. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
+approved. If only the approval fails, the message says that the tool is on Always allow and the change wasn't approved. When the card changed
+behind the open confirmation, confirming does nothing and says why. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
 started the choice shows too, and the confirmation says that those threads keep asking.
 
 ### Tool presets
@@ -580,7 +603,7 @@ cover the whole group, including tools outside the current page. Opening a tool 
 ID and full description. Both remain searchable. Warnings, destructive badges and approval
 exceptions stay visible on the closed row. A tool that only reads has a switch. One that changes data has a dropdown with
 **Off**, **Ask first** and **Always allow**. Both save immediately, except that Always allow asks for
-[a confirmation](#ask-run-or-refuse) first. All the dropdowns have one width. Only Off is muted, and Always allow has the lightning of the preset dropdown.
+[a confirmation](#ask-run-or-refuse) first. While one saves, it can't open but keeps the keyboard focus. All the dropdowns have one width. Only Off is muted, and Always allow has the lightning of the preset dropdown.
 
 The preset dropdown lists **None**, **Read-only**, **All tools, ask first** and **All tools, always allow** with icons, descriptions
 and a check beside the current preset. A custom mix has no matching option. Picking a new
@@ -618,7 +641,7 @@ existing CLI operations. Filtering and confirmation are local to the web page.
   about another preset, the dialog closes.
 - **While it saves** the dropdown and all switches are locked and show what will be on. The
   dropdown keeps the keyboard focus.
-- **Keyboard.** A letter typed on the closed dropdown does nothing. Closing the confirmation
+- **Keyboard.** A letter typed on a closed dropdown, this one or a tool's, does nothing. Closing the confirmation
   returns focus to the dropdown.
 
 `convoy connectors access` has the same presets. `--review` is the value that `tools --all` printed,
@@ -724,7 +747,8 @@ Always visible:
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
   line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
   takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one, and
-  a line in the gap above the buttons says when there is more below. It never moves them. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
+  a line in the gap above the buttons says when there is more below. The box ends with 12 px of space, and only when more than that is out of sight does the line
+  show, so text is never cut without it. It never moves the buttons. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,
   because a pile of them covers the lines around it. Each name and value is also clipped to its own box, so it can't paint over the next field or its button
 - a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
@@ -737,7 +761,10 @@ Always visible:
   label can be taller than the card. Each press then shows the next part, and it ticks once every part was on screen. The label doesn't stick
   to the top, because one that tall would cover both buttons
 - when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
-  A press on the old one ends with it, and the new one works after a second. **Decline** always works
+  A press on the old one ends with it, and the new one works after a second. **Decline** never needs the tick
+- all buttons are off for a second after anything moves them: other choices on offer, a changed history, a value that was cut again, or a second
+  request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
+  show above the requests for the same reason
 
 Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) where they are
 offered, and **Decline**. Every rule above for **Approve once** holds for those two as well.

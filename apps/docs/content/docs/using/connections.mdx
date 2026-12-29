@@ -88,6 +88,9 @@ A few things still ask or stop:
 
 - A thread that an automation started asks for changes, because nobody may
   be watching it. You can still [allow a tool in that thread](#approve-a-change).
+- While such a thread runs for you, your own calls from a terminal or another
+  MCP client ask too. They don't say which thread they come from, so Convoy
+  can't tell them apart.
 - If a new version of a tool can delete or overwrite data, it goes back to
   **Ask first**.
 - The exact same change runs at most 10 times a day.

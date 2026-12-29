@@ -223,7 +223,7 @@ export const create = internalMutation({
     const entry = { projectId, connectionId, userId, attribution, resourceId };
     const { destructive } = bound.tool;
     const grant = threadId ? await getThreadGrant(ctx, { threadId, userId, connectionId, operation }) : null;
-    const decision = decideCall(row, operation, { destructive, asks: await alwaysAsks(ctx, attributionToken, attribution), grant });
+    const decision = decideCall(row, operation, { destructive, asks: await alwaysAsks(ctx, userId, attributionToken, attribution), grant });
     if (grant && !holds(row, grant, destructive)) await deleteGrant(ctx, grant._id);
     // It became destructive since an admin allowed it, so an admin has to say so again.
     if (row.always?.some((item) => item.operation === operation && !coversTool(item, operation, destructive))) {
@@ -277,8 +277,12 @@ export const decide = mutation({
     ensure(row.userId).eq(user._id, errors.approvalMissing);
     const { project } = await requireAuthorizedProject(ctx, user._id, row.projectId, ProjectPermission.CLI_THREAD);
     const status = args.approve ? "approved" : "declined";
-    // A second click.
-    if (row.status === status) return null;
+    if (row.status === status) {
+      // A second click. One that asks for more than the first allowed must not look like it worked.
+      const { threadId, connectionId, operation } = row;
+      if (args.thread) ensure(!!threadId && (await getThreadGrant(ctx, { threadId, userId: user._id, connectionId, operation })) !== null).isTrue(errors.threadLate);
+      return null;
+    }
     ensure(row.status === "pending" || (row.status === "approved" && !args.approve)).isTrue(errors.approvalDecided);
     const now = Date.now();
     if (args.approve) {

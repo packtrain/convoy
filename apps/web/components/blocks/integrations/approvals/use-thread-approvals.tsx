@@ -12,6 +12,6 @@ export function useThreadApprovals(threadId: Id<"cliThreads">) {
     id: approval.approvalId as string,
     isQuestion: false,
     label: changeTitle(approval),
-    render: (inactive: boolean) => <ApprovalCard approval={approval} disabled={inactive} className="max-h-[45dvh]" />,
+    render: (inactive: boolean, several: boolean) => <ApprovalCard approval={approval} disabled={inactive} several={several} className="max-h-[45dvh]" />,
   }));
 }

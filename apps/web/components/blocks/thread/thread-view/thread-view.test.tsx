@@ -10,7 +10,7 @@ import type { ThreadMessageList } from "./thread-message-list";
 import { ThreadView, type ThreadViewProps } from "./thread-view";
 
 const { listProps, composerProps, composerMounts, forksProps, state } = vi.hoisted(() => ({
-  listProps: vi.fn(), composerProps: vi.fn(), composerMounts: vi.fn(), forksProps: vi.fn(), state: { fork: {} as unknown, forkMessages: {} as unknown },
+  listProps: vi.fn(), composerProps: vi.fn(), composerMounts: vi.fn(), forksProps: vi.fn(), state: { fork: {} as unknown, forkMessages: {} as unknown, profile: {} },
 }));
 vi.mock("@/lib/threads/hooks/use-cli-thread", () => ({ useCliThread: () => state.fork }));
 vi.mock("@/lib/threads/hooks/use-cli-messages", () => ({ useCliMessages: () => state.forkMessages }));
@@ -26,7 +26,9 @@ vi.mock("./thread-message-list", () => ({
   LoadingMessagesPlaceholder: () => null,
 }));
 vi.mock("../thread-composer", () => ({ ThreadComposer: (props: unknown) => { composerProps(props); useEffect(() => composerMounts(), []); return null; } }));
-vi.mock("./use-thread-profile-clis", () => ({ useThreadProfileClis: () => ({}) }));
+vi.mock("./use-thread-profile-clis", () => ({ useThreadProfileClis: () => state.profile }));
+vi.mock("../interaction-request-cards", () => ({ InteractionRequestCards: () => <div data-testid="requests" /> }));
+vi.mock("@/components/blocks/workflows/workflow-wait-card", () => ({ WorkflowWaitCard: () => <div data-testid="workflow" /> }));
 
 const envelope = (id: string, role: "user" | "assistant", runId: string, createdAt: number) => ({ _id: id, role, runId, createdAt, status: "completed", processedAt: createdAt });
 const copied = [envelope("ask", "user", "run-copied", 1), envelope("reply", "assistant", "run-copied", 2)];
@@ -60,6 +62,7 @@ describe("ThreadView inline (docs/specs/cli-thread-fork.md#inline-forks)", () =>
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    state.profile = {};
   });
 
   test("opens on the latest question and answer, and its composer never waits for the copy", () => {
@@ -69,6 +72,13 @@ describe("ThreadView inline (docs/specs/cli-thread-fork.md#inline-forks)", () =>
     expect(list.transcriptHeader).toBeUndefined();
     expect(loadOlderChunks).not.toHaveBeenCalled();
     expect(composerProps.mock.lastCall![0] as ComponentProps<typeof ThreadComposer>).toMatchObject({ textareaPlaceholder: "Reply in this fork…", textareaDisabled: false });
+  });
+
+  test("what comes and goes on its own is above the requests, so it never moves their buttons", () => {
+    state.profile = { activeProfile: { isOnline: false, availableClis: [], paths: [] } };
+    renderInline(own, {}, false, { workflowRunId: "run_1" });
+    const requests = screen.getByTestId("requests");
+    for (const item of [screen.getByText(/^CLI offline/), screen.getByTestId("workflow")]) expect(item.compareDocumentPosition(requests)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   test("a failed run stays the latest message while the queue behind it is held, so its card shows (OS-3288)", () => {

@@ -573,7 +573,7 @@ export function getToolDefinitions(
     },
     {
       name: "run_connector",
-      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data either runs at once, when a project admin always allows it or the user allowed it in this thread, or answers with an approval request whose `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once. If the outcome of a change is unclear, check in the service before you try again.",
+      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data either runs at once, when a project admin always allows it (except in a thread that an automation started) or the user allowed it in this thread, or answers with an approval request whose `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once. If the outcome of a change is unclear, check in the service before you try again.",
       inputSchema: {
         type: "object",
         properties: {

@@ -18,13 +18,15 @@ type StackItem = {
   id: string;
   label: string;
   isQuestion: boolean;
-  render: (inactive: boolean) => ReactNode;
+  /** `several`: the deck has more than this one, and says so below the card. */
+  render: (inactive: boolean, several: boolean) => ReactNode;
 };
 
 function RequestStackCard({
-  item, depth, expanded, reducedMotion, onSelect, onPreviewFocus, onPreviewBlur, registerBody,
+  item, several, depth, expanded, reducedMotion, onSelect, onPreviewFocus, onPreviewBlur, registerBody,
 }: {
   item: StackItem;
+  several: boolean;
   depth: number;
   expanded: boolean;
   reducedMotion: boolean;
@@ -64,7 +66,7 @@ function RequestStackCard({
       ) : null}
       <div ref={registerBody} role="group" aria-label={`Pending request: ${item.label}`}
         data-request-body hidden={!active} inert={!active} tabIndex={-1} className="outline-none">
-        {item.render(!active)}
+        {item.render(!active, several)}
       </div>
     </motion.div>
   );
@@ -118,7 +120,7 @@ export function InteractionRequestStack({ items, noun, className, questionHost }
         <div className="relative grid min-w-0">
           <AnimatePresence initial={false}>
             {items.map(item => (
-              <RequestStackCard key={item.id} item={item} depth={ordered.indexOf(item.id)}
+              <RequestStackCard key={item.id} item={item} several={items.length > 1} depth={ordered.indexOf(item.id)}
                 expanded={expanded} reducedMotion={reducedMotion} onSelect={() => select(item.id)}
                 onPreviewFocus={() => setFocusedPreviewId(item.id)} onPreviewBlur={() => setFocusedPreviewId(null)}
                 registerBody={node => { if (node) bodies.current.set(item.id, node); else bodies.current.delete(item.id); }} />

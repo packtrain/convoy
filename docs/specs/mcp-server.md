@@ -137,7 +137,8 @@ A tool's write records who made it besides the member
   valid context.
 - The endpoint checks the context on each `tools/call`. When it is missing,
   empty, an unexpanded placeholder, or not valid for the key's member, the
-  endpoint signs an `mcpClient` attribution itself, shown as "MCP client". The
+  endpoint signs an `mcpClient` attribution itself, shown as "MCP client", and
+  marks it when a context was sent but didn't verify. The
   API key's name is never used for it.
 - Either way, every attributed tool passes the token to its mutation as
   `attributionToken`, and a bad one never fails the call. Without
@@ -416,7 +417,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `list_projects` | List accessible projects that are not archived | No |
 | `list_connectors` | List granted connections, resources and operations | Yes* |
 | `search_connector_tools` | Find [catalog tools](connectors.md#tools-from-the-catalog) that are on for one connection, or read one tool's input schema | Yes* |
-| `run_connector` | Run a [connector operation](connectors.md) by connectionId, resourceId and operation, with `input` when the operation needs it. One that changes data answers with an [approval request](connectors.md#approvals), or runs at once when a project admin [always allows it](connectors.md#ask-run-or-refuse). `approvalId` alone runs it once after a person approved it in the app | Yes* |
+| `run_connector` | Run a [connector operation](connectors.md) by connectionId, resourceId and operation, with `input` when the operation needs it. One that changes data answers with an [approval request](connectors.md#approvals), or runs at once when a project admin [always allows it](connectors.md#ask-run-or-refuse), except in a thread that an automation started, or when the user [allowed it in the thread](connectors.md#allow-in-this-thread). `approvalId` alone runs it once after a person approved it in the app | Yes* |
 | `list_task_types` | List built-in task types | No |
 | `list_task_lists` | List project Lists for discovery | Yes* |
 | `create_task_list` | Create a project List | Yes* |

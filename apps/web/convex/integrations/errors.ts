@@ -64,6 +64,7 @@ export const errors = {
   account: "Choose a gateway account that this project may use",
   threadAllow: "This can't be allowed for a thread. It works for a request from a thread, for a tool that can't delete or overwrite data.",
   threadGrant: "This was already stopped",
+  threadLate: "This change was already approved once, for example in another tab, so it runs once. Nothing else is allowed in this thread.",
   person: "Only a person can allow this, in Convoy's web app. The CLI, MCP and API keys can't.",
   inputLong: "The input is too long for one change. Split it into smaller ones.",
   approvalLimit: "Too many changes already wait for this person's approval. Wait until they decide.",

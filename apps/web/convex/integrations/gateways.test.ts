@@ -1422,6 +1422,61 @@ test("a tool on Always allow runs at once, except when it's off or an automation
   expect(await stored(approvalId)).toMatchObject({ status: "used" });
 });
 
+// Closest: the test above, where Convoy knows the thread. Here the context may be lost on the way, over MCP and from the CLI.
+test("a call whose context is lost asks, if it could come from an automation's thread", { timeout: 20_000 }, async () => {
+  const { context, asUser, org, project, projectId, user, notion, token, threadId, t } = await alwaysFixture();
+  const trigger = { kind: "task.created" as const, conditions: [] };
+  const automationId = await t.run((ctx) => ctx.db.insert("automations", { projectId, name: "Triage", paused: false, actingUserId: user._id, runAs: "member", trigger, actions: [] }));
+  const colleague = await context.user();
+  await context.orgMember(org._id, colleague._id, "member");
+  await context.projectMember(project._id, colleague._id, "member");
+  const newKey = async (as: typeof asUser) => (await as.mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 })).key;
+  const [key, theirs] = [await newKey(asUser), await newKey(context.asUser(colleague))];
+  vi.stubEnv("THREAD_CONTEXT_SECRET", "old-secret");
+  const { token: old } = await context.threadContext(user._id, projectId, threadId);
+  vi.stubEnv("THREAD_CONTEXT_SECRET", "test-thread-context-secret");
+  const ordinary = await context.threadContext(user._id, projectId);
+
+  let count = 0;
+  const kind = (answer: unknown) => ["result", "approval"].find((name) => name in (answer as object)) ?? answer;
+  const mcp = async (header?: string, apiKey = key, argument?: string) =>
+    kind(await context.mcpCall(apiKey, "run_connector", { ...notion, operation: page.operation, input: { query: `Page ${++count}` }, ...(argument !== undefined && { _convoyThreadContext: argument }) }, header));
+  const cli = async (attributionToken?: string, apiKey = key) =>
+    kind(await t.action(connectors.execute, { ...notion, operation: page.operation, input: JSON.stringify({ query: `Page ${++count}` }), attributionToken, apiKey }));
+  const contexts = { valid: [token], damaged: [`${token}x`], placeholder: ["${CONVOY_THREAD_CONTEXT}"], empty: [""], missing: [], old: [old], colleague: [token, theirs] } as Record<string, [string?, string?]>;
+  const answers = async () => {
+    const rows: Record<string, unknown> = {};
+    for (const [name, args] of Object.entries(contexts)) rows[name] = [await mcp(...args), await cli(...args)];
+    // Too many open requests are refused.
+    await t.run(async (ctx) => { for (const row of await ctx.db.query("connectorApprovals").collect()) await ctx.db.delete("connectorApprovals", row._id); });
+    return rows;
+  };
+  const [runs, asks] = [["result", "result"], ["approval", "approval"]];
+  const running = (processingState: "claimed" | "streaming" | "idle", fields: object = { automationId }) => t.run((ctx) => ctx.db.patch("cliThreads", threadId, { processingState, ...fields }));
+
+  // Its thread runs, so whatever is lost could be from there. An ordinary thread that is known, and a colleague's call, can't be.
+  for (const state of ["streaming", "claimed"] as const) {
+    await running(state);
+    expect([state, await answers()]).toEqual([state, { valid: asks, damaged: asks, placeholder: asks, empty: asks, missing: asks, old: asks, colleague: asks }]);
+    expect([await mcp(ordinary.token), await cli(ordinary.token)]).toEqual(runs);
+    expect([await mcp(undefined, theirs), await cli(undefined, theirs)]).toEqual(runs);
+  }
+  // It ended, and only ordinary threads run. One that was named and can't be checked still asks, but a plain call doesn't.
+  await running("streaming", { automationId: undefined });
+  expect(await answers()).toEqual({ valid: runs, damaged: asks, placeholder: asks, empty: runs, missing: runs, old: asks, colleague: asks });
+  await running("idle");
+  expect([await mcp(), await cli()]).toEqual(runs);
+  // opencode sends it as an argument, which counts when the header has none that is valid.
+  expect([await mcp(undefined, key, ordinary.token), await mcp("${CONVOY_THREAD_CONTEXT}", key, ordinary.token)]).toEqual(runs);
+  expect(await mcp("", key, `${ordinary.token}x`)).toBe("approval");
+  // More threads than Convoy looks through: it can't tell.
+  await t.run(async (ctx) => {
+    const { _id, _creationTime, ...thread } = (await ctx.db.get("cliThreads", ordinary.attribution.threadId))!;
+    for (let index = 0; index < 100; index++) await ctx.db.insert("cliThreads", { ...thread, processingState: "streaming" });
+  });
+  expect([await mcp(), await cli()]).toEqual(asks);
+});
+
 // Closest: the test above, whose admin sets it in the browser. Here everyone and everything else tries to.
 test("only a project admin in the browser changes whether a tool asks, and everyone else sees it", async () => {
   const { context, asUser, org, project, projectId, target, permit, always, requests, sent, notion, t } = await alwaysFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
@@ -1490,6 +1545,26 @@ test("a setting that changes while a call is about to start wins, and two calls 
   });
   expect(await call()).toHaveProperty("approval");
   expect(executed()).toBe(0);
+  await permit("always");
+
+  // The tool goes off while an admin allows it, and only reads by now. It never gets the setting, so it asks once it changes data again.
+  await permit("ask");
+  const reads = (tool: unknown) => ((tool as { slug?: string }).slug === page.operation ? { ...(tool as object), tags: ["readOnlyHint"] } : tool);
+  altered((path, answer) => (path.startsWith("/tools?") ? { ...answer, items: (answer.items as object[]).map(reads) } : path.startsWith(`/tools/${page.operation}`) && reads(answer)));
+  const only = fetch;
+  let gone = false;
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!gone) {
+      gone = true;
+      await off();
+    }
+    return only(url, init);
+  });
+  await permit("always");
+  expect(await always()).toEqual([]);
+  vi.stubGlobal("fetch", composioFixture);
+  await asUser.action(tools.allow, { projectId, connectionId: notion.connectionId, version, operations: [page.operation] });
+  expect([await always(), await call({ input: JSON.stringify({ query: "back" }) })]).toMatchObject([[], { approval: {} }]);
   await permit("always");
 
   // The same change twice at once: both ran, and each has its own entry.
@@ -1599,8 +1674,17 @@ test("a change that its person allowed for the thread runs there without a card,
     return approvalId;
   };
 
-  // It approves this change as usual, tells the agent, and covers the next ones.
+  // One that another tab approved once stays that, and says so.
+  const inThread = (id: Id<"connectorApprovals">) => asUser.mutation(approvals.decide, { approvalId: id, approve: true, revision: "", thread: true });
+  const once = await ask(fresh());
+  await decide(once.approvalId);
+  await expect(inThread(once.approvalId)).rejects.toThrow(errors.threadLate);
+  expect(await grants()).toEqual([]);
+
+  // It approves this change as usual, tells the agent, and covers the next ones. A second click changes nothing.
   const approvalId = await allow();
+  await expect(inThread(approvalId)).resolves.toBeNull();
+  expect(await grants()).toHaveLength(1);
   expect(await stored(approvalId)).toMatchObject({ status: "approved" });
   const said = await t.run((ctx) => ctx.db.query("cliMessageChunks").collect());
   expect(JSON.stringify(said.at(-1))).toMatch(/Run it once.*every other change with NOTION_CREATE_PAGE.*in this thread/);

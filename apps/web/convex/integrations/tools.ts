@@ -270,7 +270,8 @@ export const save = internalMutation({
     const kept = (ids: string[]) => ids.filter((id) => !removed.includes(id));
     const on = kept([...writes, ...added.filter((id) => changing.includes(id))]);
     const before = row.always ?? [];
-    const fresh = always.filter((item) => !before.some((old) => coversTool(old, item.operation, item.destructive)));
+    // Only for one that stays on as a change: it may have been turned off since the action looked.
+    const fresh = always.filter((item) => on.includes(item.operation) && !before.some((old) => coversTool(old, item.operation, item.destructive)));
     const asks = before.filter(({ operation }) => asking.includes(operation)).map(({ operation }) => operation);
     const replaced = [...asks, ...fresh.map(({ operation }) => operation)];
     await updateConnection(ctx, row._id, {

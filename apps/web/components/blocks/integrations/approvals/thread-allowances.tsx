@@ -17,7 +17,7 @@ export function ThreadAllowances({ threadId, className }: { threadId: Id<"cliThr
   if (!allowed?.length) return null;
   return (
     <div className={className}>
-      <ul aria-label="Allowed in this thread" className="space-y-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+      <ul aria-label="Allowed in this thread" className="max-h-[20dvh] space-y-1 overflow-y-auto rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
         {allowed.map((tool) => (
           <Allowance key={tool.grantId} tool={tool} />
         ))}

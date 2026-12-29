@@ -2,8 +2,8 @@ import { gatewayOperation, gatewayService } from "@convoy/integrations";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
-import { getThreadById } from "../../cli/threads/lib/cliThreadsRepo";
-import { isThreadContextEnabled } from "../../lib/access/threadContext";
+import { getThreadById, listUserThreadsByProcessingState } from "../../cli/threads/lib/cliThreadsRepo";
+import { isThreadContextEnabled, readThreadContext } from "../../lib/access/threadContext";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { coversTool } from "../../lib/contracts/integrations";
 import { ensure } from "../../lib/shared/ensure";
@@ -121,13 +121,23 @@ export function holds({ route, access, identity }: Doc<"connectorConnections">, 
   return !destructive && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
 }
 
+/** More than anyone runs at once. */
+const runningLimit = 100;
+
 /**
- * Whether a call has to ask whatever the project allows: it comes from a thread that an automation started, or Convoy can't tell.
- * A call from outside a thread has no context, or its MCP client's own.
+ * Whether a call has to ask whatever the project allows: it comes from a thread that an automation started, or it could.
+ * One that names no thread could while such a thread of the same user runs (docs/specs/connectors.md#ask-run-or-refuse).
  */
-export async function alwaysAsks(ctx: QueryCtx, token: string | undefined, attribution: Attribution | undefined) {
+export async function alwaysAsks(ctx: QueryCtx, userId: Id<"users">, token: string | undefined, attribution: Attribution | undefined) {
   if (!isThreadContextEnabled() || (token && !attribution)) return true;
-  return attribution?.kind === "thread" && startedByAutomation(await getThreadById(ctx, attribution.threadId));
+  if (attribution?.kind === "thread") return startedByAutomation(await getThreadById(ctx, attribution.threadId));
+  const context = await readThreadContext(token);
+  if (context?.kind === "mcpClient" && context.unverified) return true;
+  for (const processingState of ["streaming", "claimed"] as const) {
+    const running = await listUserThreadsByProcessingState(ctx, { userId, processingState, limit: runningLimit });
+    if (running.length === runningLimit || running.some(startedByAutomation)) return true;
+  }
+  return false;
 }
 
 /** Also for a thread that is gone: nobody knows then. */

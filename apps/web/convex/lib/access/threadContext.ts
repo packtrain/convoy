@@ -102,12 +102,13 @@ export async function verifyThreadContext(token: string | undefined, caller: Att
 
 /**
  * The `attributionToken` an MCP request passes to its tools: the first candidate (header, then argument) that is
- * a CLI thread context valid for the key's member, else an `mcpClient` one signed here (docs/specs/agent-attribution.md#how-a-write-carries-it).
+ * a CLI thread context valid for the key's member, else an `mcpClient` one signed here, marked when a candidate didn't verify
+ * (docs/specs/agent-attribution.md#how-a-write-carries-it).
  */
 export async function resolveMcpAttributionToken(candidates: Array<string | null | undefined>, userId: Id<"users">): Promise<string | undefined> {
-  for (const candidate of candidates) {
-    const context = candidate?.trim();
-    if (context && (await verifyThreadContext(context, { userId }))?.kind === "thread") return context;
+  const contexts = candidates.flatMap((candidate) => candidate?.trim() || []);
+  for (const context of contexts) {
+    if ((await verifyThreadContext(context, { userId }))?.kind === "thread") return context;
   }
-  return (await signThreadContext({ kind: "mcpClient", userId, issuedAt: Date.now() })) ?? undefined;
+  return (await signThreadContext({ kind: "mcpClient", userId, issuedAt: Date.now(), ...(contexts.length > 0 && { unverified: true as const }) })) ?? undefined;
 }

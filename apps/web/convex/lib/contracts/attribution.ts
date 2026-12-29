@@ -58,6 +58,8 @@ const mcpClientTokenPayloadValidator = v.object({
   ...mcpClientAttributionValidator.fields,
   userId: v.id("users"),
   issuedAt: v.number(),
+  // The request named a thread, but the endpoint couldn't verify it. Never stored.
+  unverified: v.optional(v.literal(true)),
 });
 
 /** Any signed attribution token: a CLI thread context or the MCP endpoint's own. */

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type R
 import { flushSync } from "react-dom";
 import { useAction, useMutation } from "convex/react";
 import { format } from "date-fns";
+import { toast } from "sonner";
 import { Check, ChevronDown, ChevronRight, ShieldQuestion, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { ApprovalCard as Approval } from "@/convex/integrations/lib/validators";
@@ -13,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { showConvexErrorToast } from "@/lib/errors";
+import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "../connectors/always-allow-dialog";
 import { actionTitle, ServiceIcon } from "../connectors/use-connector-tool";
@@ -88,10 +89,10 @@ function textMark(value: unknown) {
   }
 }
 
-/** Whether a box has more below what shows. The scrollbar alone doesn't say so everywhere. */
+/** Whether a box has more below what shows, unless that is only its 12 px of space at the end. The scrollbar alone doesn't say so everywhere. */
 function useMoreBelow() {
   const [more, setMore] = useState(false);
-  const measure = (box: HTMLElement) => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 4);
+  const measure = (box: HTMLElement) => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 12);
   const ref = useCallback((box: HTMLElement | null) => {
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure(box));
@@ -320,7 +321,7 @@ function Details({ approval, labels }: { approval: Approval; labels: Map<string,
         {`Details${defaults.length > 0 ? ` · ${defaults.length} default value${defaults.length > 1 ? "s" : ""}` : ""}`}
       </CollapsibleTrigger>
       <CollapsibleContent role="group" aria-label="Details">
-        <dl className="mt-1 space-y-1.5">
+        <dl className="mt-1 space-y-1.5 pb-1">
           <Row label="Tool ID">
             <span className="font-mono">{visible(operation)}</span>
             {tool.description && <span className="block text-muted-foreground">{visible(tool.description)}</span>}
@@ -371,7 +372,16 @@ function accountLine({ identity, signIn, showProject, names }: Approval) {
   ].filter(Boolean).join(" · ");
 }
 
-export function ApprovalCard({ approval, disabled = false, className, decided }: { approval: Approval; disabled?: boolean; className?: string; decided?: () => void }) {
+type ApprovalCardProps = {
+  approval: Approval;
+  disabled?: boolean;
+  /** Whether the thread's deck has more requests. Its line that says so is below the card. */
+  several?: boolean;
+  className?: string;
+  decided?: () => void;
+};
+
+export function ApprovalCard({ approval, disabled = false, several = false, className, decided }: ApprovalCardProps) {
   const { approvalId, provider, operation, names, tool, history, offers } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const allow = useAction(api.integrations.tools.allow);
@@ -385,9 +395,9 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
   const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
   const locked = !useSettled(disabled ? null : approvalId) || busy || over;
-  // Cutting a value moves what follows up to the pointer. A double click there must not decide.
+  // Everything that can move the buttons while the pointer is on one. The next click must not land on another.
   const [cuts, setCuts] = useState(0);
-  const still = useSettled(String(cuts));
+  const still = useSettled([cuts, revision, offers.thread, offers.always, several].join());
   const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>).sort((one, other) => fieldPlace(one) - fieldPlace(other));
   const labels = fieldLabels([...input.map(([name]) => name), ...tool.unset.map(({ name }) => name)]);
   const off = locked || !still || !known;
@@ -395,16 +405,27 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
   async function answer(approve: boolean, scope?: "thread" | "project") {
     if (approve ? off : locked || !still) return;
     setBusy(true);
+    let allowed = false;
     try {
       const { projectId, connectionId, version } = approval;
-      if (scope === "project") await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive });
+      if (scope === "project") {
+        await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive });
+        allowed = true;
+      }
       await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" ? { thread: true } : {}) });
     } catch (error) {
-      showConvexErrorToast(error, "Could not save your decision");
+      if (allowed) toast.error(`The tool is now on Always allow, but this change wasn’t approved. ${getMutationErrorMessage(error, "Try Approve once.")}`);
+      else showConvexErrorToast(error, "Could not save your decision");
       setBusy(false);
     }
     // Also after a refusal: what the card shows may be out of date.
     decided?.();
+  }
+  /** The card can change behind the open dialog. */
+  function confirmProject() {
+    if (!off) return void answer(true, "project");
+    const why = over ? "The time to decide is over." : !known ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
+    toast.error(`Nothing was allowed or approved. ${why}`);
   }
   return (
     <div className={cn("flex min-w-0 flex-col overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs", className)}>
@@ -423,7 +444,8 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
       )}
       {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too. */}
       <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-32 overflow-y-auto" tabIndex={0}>
-        <div className="space-y-2">
+        {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
+        <div className="space-y-2 pb-2">
           <div role="group" aria-label="What is sent" className="space-y-2">
             {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
             <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
@@ -431,9 +453,9 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
           <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
         </div>
       </div>
-      <div className="relative mt-5 flex shrink-0 flex-wrap items-center gap-2">
-        {/* In the gap, so it never moves a button to where the other one was. */}
-        {more && <p className="absolute bottom-full left-0 max-w-full truncate pb-0.5 text-muted-foreground">There is more below.</p>}
+      <div className="relative mt-4 flex shrink-0 flex-wrap items-center gap-2">
+        {/* In the gap and over the end of the box, so it never moves a button to where the other one was. */}
+        {more && <p className="absolute bottom-full left-0 w-full truncate bg-card pb-1.5 text-muted-foreground">There is more below.</p>}
         <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
           <Check /> Approve once
         </Button>
@@ -457,7 +479,7 @@ export function ApprovalCard({ approval, disabled = false, className, decided }:
           connection={visibleName(names.connection)}
           tool={{ name: visibleName(tool.name), destructive: tool.destructive }}
           note="This also approves the change on this card."
-          confirm={() => void answer(true, "project")}
+          confirm={confirmProject}
           cancel={() => setAllowing(false)}
         />
       )}

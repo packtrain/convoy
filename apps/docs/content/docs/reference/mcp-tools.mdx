@@ -119,7 +119,8 @@ A `note` in the answer means that Convoy cut a long result. Ask which account to
 same IDs on a scheduled run. Never send provider credentials.
 
 An operation that changes data runs at once if a project admin always allows it, except in
-a thread that an automation started, or if the user allowed it in this thread. Otherwise the answer has an `approval` with an
+a thread that an automation started, or if the user allowed it in this thread. A call that names no
+thread also asks while an automation's thread runs for that user. Otherwise the answer has an `approval` with an
 `approvalId`, a `url` and `next`, which says what to do. The user approves the change in Convoy.
 No tool can. Then pass `approvalId`, with only `projectId` next to it, to run the change once
 with the approved input.
