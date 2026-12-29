@@ -96,15 +96,17 @@ profile keys Desktop runs.
   If it recovers connections from a crashed Desktop, it adopts those instead and
   they keep running. It never adopts the rest: `config.toml` can hold many
   profiles, and some may be connected from another machine or container.
-- **Pause** stops Desktop's own connections and remembers them. Connections
-  started in a terminal keep running and are listed as such.
+- **Pause** in the menu stops Desktop's own connections and remembers them.
+  Connections started in a terminal keep running and are listed as such. On an
+  enrolled Mac it first does what [Pause in Settings](#pause) does.
 - **Resume** starts the remembered profiles. To have Desktop run another one,
   quit it and add the key to `connections`.
 - New enrollments use the CLI service. The menu reads the enrolled Mac's
   status and the active runs of all its projects over the service socket, also
   when the running project is not the one chosen during setup. A service older
   than CLI 0.282.0 reports only the first project's.
-  Pause and Quit apply to Desktop's own connections. The service keeps running.
+  Pause covers the enrolled Mac and Desktop's own connections, see
+  [Pause](#pause). Quit ends only Desktop's own. The service keeps running.
 - Profiles registered with the [CLI service](cli-service.md) (`project_mode` or
   `project_isolation`) stay out of the legacy profile list.
 - A profile already connected by another process on this Mac is not started
@@ -200,8 +202,10 @@ from the webview's subscription and are gone; the web app sends those
 One window, built when it is opened and destroyed when it is closed, with its
 webview. Opening it again while it is open focuses it. Closing the last window
 does not quit. It shows setup when Desktop has no enrollment or profile to run.
-It opens automatically only when there is no Desktop enrollment and
-`config.toml` has no profiles. Settings shows the enrolled computer, agent,
+Without a Desktop enrollment it opens automatically when `config.toml` has no
+profile that Desktop could run, and when [the CLI connected this
+Mac](desktop-onboarding.md#a-mac-the-cli-connected) and the user hasn't said yet
+whether to manage it here. Settings shows the enrolled computer, agent,
 projects and login switch.
 
 ### Settings
@@ -212,11 +216,16 @@ motion. Appearance follows the system until the user picks Light or Dark.
 The header shows the tray connection status, computer name, rename, Pause
 or Resume and Open Convoy.
 
-For an enrolled Mac, Settings uses the CLI 0.284.0 Desktop bridge. The CLI
+For an enrolled Mac, Settings uses the CLI 0.286.0 Desktop bridge. The CLI
 matches the saved server and environment ID before using the local key.
 The window never receives that key. The account footer confirms sign-out.
 It removes this enrollment's Desktop registrations, interrupts their work
 and unenrolls the Mac. Local files and separate CLI profiles stay.
+Projects added with the CLI lose their connection too, so the question names
+them, also one that Desktop connected as well and that shows as one row. Sign out reads the list first and doesn't ask when that fails. It finishes
+once Desktop's own registrations are gone, also while another project's worker
+is still busy. Their registrations stay in `config.toml`, and connecting this Mac again
+brings them back.
 
 - **Overview** shows the owner's streaming tasks on the enrolled Mac with
   elapsed time and links to their threads. Stop asks first and sends the
@@ -226,6 +235,10 @@ and unenrolls the Mac. Local files and separate CLI profiles stay.
 - **Projects** uses the onboarding picker and the same project keys and
   folder checks as setup. The menu opens a project, shows its folder in
   Finder, changes the folder after confirmation or opens macOS permissions.
+  The list includes the projects the CLI added on this connection, marked Set up
+  in Terminal. Their menu opens the project, its folder or macOS permissions.
+  Moving, repairing and disconnecting them stays in the CLI. Connect project
+  leaves out every project in the list.
   The default location applies to future folders, including managed setup
   from the web. Changing it leaves all existing mappings alone.
 - **Agents** shows installed versions, setup guides and sign-in steps.
@@ -238,10 +251,25 @@ and unenrolls the Mac. Local files and separate CLI profiles stay.
   diagnostics to copy and opens the Desktop log folder. Update checks wait
   for native updater support.
 
-Settings Pause excludes this enrollment's Desktop projects from the shared
-service snapshot, including new connections. Active turns can finish. Resume
-restores connected projects. The service keeps its heartbeat and other
-enrollments. The choice survives service restarts.
+#### Pause
+
+Pause in Settings and in the menu are the same switch, and each shows what the
+other did. It takes every project on this server out of the shared service's
+snapshot: Desktop's, those added with the CLI, and new ones. That includes
+projects the service runs with an API key for the same server. Active turns can
+finish, and a busy worker takes no new thread. Resume brings the projects back.
+The service keeps its heartbeat and its projects on other servers. The choice
+survives service restarts and ends with the enrollment.
+
+Pausing needs a service on CLI 0.286.0 (`desktop-pause-v2`). An older one would
+leave the CLI's projects running, so Desktop asks for an update and stays as it
+was. Desktop checks this itself, because an older CLI doesn't, and doesn't pause
+when the service gives no answer. Resume works with an older service. When the service refuses the change, for example over an
+invalid `config.toml`, the saved choice goes back to what it was, so the menu and
+Settings never show a pause that didn't happen. Two requests at once wait for
+each other.
+
+#### Project list
 
 An enrolled computer lists its projects with folder and state (OS-3358). A
 project whose folder is missing or was replaced shows a warning with Locate, which
@@ -279,7 +307,8 @@ answer, the row says
 5 seconds. The number and that state come with the project list,
 so a refresh also shows a change made with `convoy service set`, but never over
 what the user is typing. A CLI older than 0.282.0 sends none, and then
-Settings has no field. What it does is in
+Settings has no field. A Mac with only projects the CLI added has no field
+either: the limit starts with the first project Desktop connects. What it does is in
 [threads at once](cli-user-environments.md#threads-at-once).
 
 For a Mac without an enrollment, the legacy settings cover the profiles in `connections`, not everything in

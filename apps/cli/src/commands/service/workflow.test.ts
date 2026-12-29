@@ -10,7 +10,7 @@ import { installedVersion } from "../../lib/version.js";
 import { runService } from "./workflow.js";
 import { openPipe, ServiceClient, serviceRequest } from "./client.js";
 import { projectIdentity } from "../project/validators.js";
-import { isolatedSnapshot, serviceSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
+import { isPaused, isolatedSnapshot, serviceSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
 import { ServiceLogs } from "./logs.js";
 import { ServiceStartupError } from "./errors.js";
 import { isRunning } from "../../__tests__/test-helpers.js";
@@ -101,6 +101,14 @@ describe("shared startup snapshot", () => {
     expect(keys({ [alias]: sharedProfile(), [desktop]: sharedProfile() })).toEqual([desktop]);
     expect(keys({ [alias]: sharedProfile(), [desktop]: disconnected })).toEqual([]);
     expect(keys({ [alias]: sharedProfile(), [old]: disconnected, [desktop]: sharedProfile() })).toEqual([desktop]);
+  });
+  // Closest is the one above, about which name of a project runs (OS-3412).
+  it("a pause covers every project of its server, also one added with the CLI, and no other server's", () => {
+    const profiles = { [`desktop-${"a".repeat(32)}`]: sharedProfile(), cli: { ...sharedProfile(resolve("/code/cli")), project_id: "cli", url: "https://example.convex.cloud/" },
+      dev: { ...sharedProfile(resolve("/code/dev")), url: "https://dev.convex.cloud" } };
+    const running = (paused: Parameters<typeof isPaused>[1]) => sharedServiceSnapshot({ profiles }).filter(entry => !isPaused(entry, paused)).map(entry => entry.key);
+    expect(running({ url: "https://example.convex.cloud", environmentId: "mac" })).toEqual(["dev"]);
+    expect(running(null)).toHaveLength(3);
   });
   it("carries each shared registration's credential assignment (OS-2248)", () => {
     const identity = projectIdentity("https://example.convex.cloud", "org", "project");

@@ -47,6 +47,8 @@ pub enum State {
     Waiting(String),
     /// Desktop won't restart it until the user resumes.
     Halted(String),
+    /// The enrolled computer: its service takes no new work.
+    Paused,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -256,20 +258,32 @@ impl Supervisor {
         }
     }
 
+    /// Pauses or resumes the enrolled computer as Settings does. False when that failed, so nothing else changes either.
+    fn toggle_computer(&mut self, paused: bool) -> bool {
+        let Some(computer) = crate::enrollment::saved() else { return true };
+        self.render(Some(if paused { "Pausing…" } else { "Resuming…" }));
+        let Err(error) = computer.set_paused(paused) else { return true };
+        supervisor::log_line(&format!("{} failed: {error}", if paused { "Pause" } else { "Resume" }));
+        self.notify(if paused { "Couldn't pause Convoy" } else { "Couldn't resume Convoy" }, &error);
+        false
+    }
+
     fn handle(&mut self, command: Command) {
         match command {
-            Command::Toggle if !self.tray.resumes => {
-                self.desired.paused = true;
-                self.save();
-                self.render(Some("Pausing…"));
-                supervisor::stop_managed(&self.processes(), None);
-                self.retries.clear();
-                self.halted.clear();
-            }
             Command::Toggle => {
-                self.discover();
-                self.desired.paused = false;
+                let pause = !self.tray.resumes;
+                if !self.toggle_computer(pause) || self.desired.connections.is_empty() {
+                    return;
+                }
+                if !pause {
+                    self.discover();
+                }
+                self.desired.paused = pause;
                 self.save();
+                if pause {
+                    self.render(Some("Pausing…"));
+                    supervisor::stop_managed(&self.processes(), None);
+                }
                 self.retries.clear();
                 self.halted.clear();
             }

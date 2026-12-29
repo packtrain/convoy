@@ -19,6 +19,10 @@ import { appRoute, href } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 type Agent = (typeof agents)[number];
 const projects = ["Marketing", "Human Resources", "Sales"];
+const cliConnections = [
+  { id: "mac", label: "Studio Mac", host: "happy-otter-123.convex.cloud" },
+  { id: "dev", label: "Studio Mac (dev)", host: "convoy.example.org" },
+];
 
 export default function DesktopOnboarding() {
   const { resolvedTheme, setTheme } = useTheme();
@@ -46,6 +50,11 @@ export default function DesktopOnboarding() {
   const folder = customFolders[projectId] ?? suggestedFolder;
   const [startup, setStartup] = useState(true);
   const [waiting, setWaiting] = useState(false);
+  const [saved, setSaved] = useState(0);
+  const [connection, setConnection] = useState(cliConnections[0].id);
+  const [another, setAnother] = useState(false);
+  const [adopted, setAdopted] = useState(false);
+  const offered = saved > 0 && !another;
 
   const [browser, setBrowser] = useState<"approve" | "approved" | "denied" | null>(null);
 
@@ -82,10 +91,18 @@ export default function DesktopOnboarding() {
           setExistingProject={setExistingProject} project={project} incomplete={incomplete}
           folder={folder} chooseFolder={() => setChoosingFolder(true)}
           startup={startup} setStartup={setStartup}
-          back={() => goTo(skipped ? 2 : Math.max(0, step - 1))}
+          connections={offered ? {
+            options: cliConnections.slice(0, saved), selected: connection, select: setConnection, another: () => setAnother(true),
+          } : undefined}
+          canGoBack={saved > 0 && another}
+          back={() => {
+            if (!step && !waiting) setAnother(false);
+            goTo(skipped ? 2 : Math.max(0, step - 1));
+          }}
           skip={() => goTo(4, true)}
           next={() => {
-            if (!step) { setWaiting(true); setBrowser("approve"); }
+            if (!step && offered) setAdopted(true);
+            else if (!step) { setWaiting(true); setBrowser("approve"); }
             else if (step === 4 && !skipped) setProjectOpen(true);
             else if (step === 4) window.open(href(appRoute.home()), "_blank", "noopener");
             else goTo(step + 1);
@@ -150,6 +167,24 @@ export default function DesktopOnboarding() {
             <SelectItem value="existing">Existing account</SelectItem>
           </SelectContent>
         </Select>
+        <Select
+          value={String(saved)}
+          onValueChange={(value) => {
+            setSaved(Number(value));
+            setConnection(cliConnections[0].id);
+            setAnother(false);
+            goTo(0);
+          }}
+        >
+          <SelectTrigger size="sm" aria-label="Connected with the CLI" className="mr-2 border-current/15 text-xs">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="0">Fresh Mac</SelectItem>
+            <SelectItem value="1">One CLI connection</SelectItem>
+            <SelectItem value="2">Two CLI connections</SelectItem>
+          </SelectContent>
+        </Select>
         {steps.map((label, index) => (
           <Button
             key={label}
@@ -201,6 +236,8 @@ export default function DesktopOnboarding() {
             goTo(0);
             setAgent(null);
             setDeployment("");
+            setSaved(0);
+            setAnother(false);
             setNewAccount(false);
             setInstalled([]);
             setExistingProject(projects[0]);
@@ -222,6 +259,12 @@ export default function DesktopOnboarding() {
           {night ? <Sun /> : <Moon />}
         </Button>
       </nav>
+      <Dialog open={adopted} onOpenChange={setAdopted}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogTitle>Settings opens here</DialogTitle>
+          <DialogDescription>This Mac is already approved, so Desktop skips setup and lists its projects.</DialogDescription>
+        </DialogContent>
+      </Dialog>
       <Dialog open={projectOpen} onOpenChange={setProjectOpen}>
         <DialogContent className="sm:max-w-md [overflow-wrap:anywhere]">
           <DialogTitle>

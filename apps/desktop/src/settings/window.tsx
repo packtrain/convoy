@@ -23,7 +23,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { DragStrip } from "@/components/drag-strip";
-import { desktopRequest, type ConfigInfo } from "@/lib/backend";
+import { desktopRequest, type ConfigInfo, type DesktopProject } from "@/lib/backend";
 import { agents, Picker } from "../../../web/components/custom/desktop-onboarding";
 import { appRoute } from "../../../web/lib/navigation/routes";
 import { href } from "../../../web/lib/navigation/target";
@@ -43,7 +43,6 @@ interface Account {
   name: string;
   email?: string;
   preferredAgent?: string;
-  paused: boolean;
   location: string;
   accessible: Accessible[];
   runs: { threadId: string; projectId: string; title: string; agent: string; started: number; runId?: string }[];
@@ -127,11 +126,12 @@ export function useComputer(computer: ConfigInfo["computer"]) {
   }
   async function togglePause() {
     if (!computer) return nativeOpen("pause");
-    const paused = !(account?.paused ?? status?.paused);
+    const paused = !status?.paused;
     await request({ op: "pause", paused });
-    setAccount(current => current && { ...current, paused });
+    setStatus(current => current && { ...current, paused });
   }
-  return { computer, account, status, offline, busy, error, run, request, togglePause };
+  // Read every two seconds, so a pause from the menu shows here too.
+  return { computer, account, status, paused: status?.paused, offline, busy, error, run, request, togglePause };
 }
 type State = ReturnType<typeof useComputer>;
 
@@ -160,7 +160,7 @@ export function Frame({
   rename: ReactNode;
   footer: ReactNode;
 }) {
-  const { computer, account, status, offline, error, run, request, busy } = state;
+  const { computer, account, status, paused, offline, error, run, request, busy } = state;
   const [editing, edit] = useState(false);
   const renameTrigger = useReturnFocus(editing);
   const [appearance, setAppearance] = useState(() => localStorage.getItem("appearance") ?? "System");
@@ -180,7 +180,6 @@ export function Frame({
       document.documentElement.classList.remove("settings");
     };
   }, [night]);
-  const paused = computer ? (account?.paused ?? status?.paused) : status?.paused;
   const headline = paused ? "Paused" : (status?.headline ?? "Connecting…");
   const name = account?.name ?? computer?.name ?? "This Mac";
   return (
@@ -310,7 +309,7 @@ export function Frame({
       <footer className="flex shrink-0 items-center gap-2 border-t px-8 py-3 text-[13px] text-muted-foreground">
         <UserRound size={16} />
         <span className="min-w-0 flex-1 truncate">
-          {account?.email ?? (computer ? new URL(computer.destination).host : "Local profiles")}
+          {account?.email ?? (computer ? new URL(computer.destination).host : "Set up in Terminal")}
         </span>
         {footer}
       </footer>
@@ -383,7 +382,7 @@ function Activity({ state }: { state: State }) {
               <strong>
                 {status?.runs
                   ? status.runs + " active"
-                  : account?.paused || status?.headline !== "Connected"
+                  : state.paused || status?.headline !== "Connected"
                     ? "No active tasks"
                     : "Ready for work"}
               </strong>
@@ -507,7 +506,11 @@ function Preferences({ state, appearance, change }: { state: State; appearance: 
   );
 }
 
-export function Connect({ state, connected, reload }: { state: State; connected: string[]; reload: () => Promise<unknown> }) {
+/** A project the CLI added has a profile key of its own. */
+export const isSameProject = (accessible: Accessible, { projectId, profileKey }: DesktopProject) =>
+  projectId ? accessible._id === projectId : accessible.profileKey === profileKey;
+
+export function Connect({ state, connected, reload }: { state: State; connected: DesktopProject[]; reload: () => Promise<unknown> }) {
   const [id, choose] = useState<string>();
   const [picked, pick] = useState<string>();
   const connectTrigger = useReturnFocus(id !== undefined);
@@ -515,7 +518,7 @@ export function Connect({ state, connected, reload }: { state: State; connected:
     choose(undefined);
     pick(undefined);
   }
-  const projects = state.account?.accessible.filter((p) => !connected.includes(p.profileKey)) ?? [];
+  const projects = state.account?.accessible.filter((p) => !connected.some((project) => isSameProject(p, project))) ?? [];
   const project = id ? projects.find((p) => p._id === id) : projects[0];
   if (id === undefined)
     return (
@@ -568,7 +571,7 @@ export function Connect({ state, connected, reload }: { state: State; connected:
         {project && (
           <Button
             size="sm"
-            disabled={state.busy || state.account?.paused}
+            disabled={state.busy || state.paused}
             onClick={() =>
               void state.run(async () => {
                 const folder = await desktopRequest<{ folder: string; identity: string }>({
@@ -582,7 +585,7 @@ export function Connect({ state, connected, reload }: { state: State; connected:
               })
             }
           >
-            {state.busy ? "Connecting…" : state.account?.paused ? "Resume to connect" : "Connect"}
+            {state.busy ? "Connecting…" : state.paused ? "Resume to connect" : "Connect"}
           </Button>
         )}
       </div>

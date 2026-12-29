@@ -16,6 +16,7 @@ import { deleteLoginRequestIfExists, insertTeamEnrollmentRequest, listTeamEnroll
 import { getOrgMembership } from "../lib/accessRepo";
 import { cliTypeValidator } from "./lib/runtimes/validators";
 import { environmentLoadLevelValidator, environmentModeValidator, environmentWorktreeCleanupValidator, setupRequestStatusValidator, toWorktreeCleanup } from "../lib/contracts/validators";
+import { getAppUrlBase } from "../lib/shared/appUrl";
 import { ensure } from "../lib/shared/ensure";
 import { deleteApiKey, touchLastUsedAtIfStale } from "../apiKeys/lib/apiKeysRepo";
 import { findValidAgentKey } from "./lib/permissions";
@@ -203,6 +204,8 @@ export const desktopByKey = query({
   args: { apiKey: v.string() },
   returns: v.object({
     name: v.string(), email: v.optional(v.string()), preferredAgent: v.optional(cliTypeValidator),
+    /** The web app Desktop opens; a computer enrolled with the CLI saved none. */
+    appUrl: v.optional(v.string()),
     runs: v.array(v.object({
       threadId: v.id("cliThreads"), projectId: v.id("projects"), title: v.string(),
       agent: cliTypeValidator, started: v.number(), runId: v.optional(v.string()),
@@ -221,7 +224,7 @@ export const desktopByKey = query({
           agent: thread.cliType, started: message._creationTime, runId: message.runId });
       }
     }
-    return { name: environment.name, email: user?.email, preferredAgent: environment.preferredAgent, runs };
+    return { name: environment.name, email: user?.email, preferredAgent: environment.preferredAgent, appUrl: getAppUrlBase(), runs };
   },
 });
 
