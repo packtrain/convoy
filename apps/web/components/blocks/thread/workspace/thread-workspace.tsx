@@ -346,8 +346,24 @@ export function ThreadWorkspace({
     setLastContainer(chat);
   }
 
+  const threadPullRequest = threadWorkspace.threadPullRequest;
+  const linkedPullRequest = useMemo(
+    () => (threadPullRequest ? parseAttachedPullRequest(threadPullRequest) : null),
+    [threadPullRequest]
+  );
+  // A fresh workspace also opens the pane for a URL-backed tab.
+  const loading = (
+    <ThreadDetailSkeleton
+      showSidebar={
+        !shell.isFullView &&
+        Boolean(shell.sidebarOpen || threadWorkspace.taskRefId || threadWorkspace.threadArtifactId || linkedPullRequest)
+      }
+      onCloseSidebar={shell.closeSidebar}
+    />
+  );
+
   if (chat?.inlineForkOf) {
-    return <InlineForkRedirect parentThreadId={chat.inlineForkOf} params={params} />;
+    return <InlineForkRedirect parentThreadId={chat.inlineForkOf} params={params} fallback={loading} />;
   }
 
   // A group container has no transcript of its own — its URL resolves to a
@@ -368,7 +384,7 @@ export function ThreadWorkspace({
         />
       );
     }
-    return <GroupContainerRedirect containerId={chat._id} params={params} />;
+    return <GroupContainerRedirect containerId={chat._id} params={params} fallback={loading} />;
   }
 
   if (!chat) {
@@ -387,13 +403,14 @@ export function ThreadWorkspace({
     // never reaches here: the host keeps its composer up until that doc lands
     // (OS-1660), since there is no transcript to render before it.
     if (!groupChild && !isAdoptionLive) {
-      return <ThreadDetailSkeleton />;
+      return loading;
     }
   }
 
   return (
     <ThreadWorkspaceBody
       chat={chat}
+      linkedPullRequest={linkedPullRequest}
       threadId={activeThreadId}
       cliMessages={cliMessages}
       containerId={containerId}
@@ -416,7 +433,15 @@ export function ThreadWorkspace({
 }
 
 /** An Inline fork is read inside its parent, whatever linked to it. Spec: docs/specs/cli-thread-fork.md#inline-forks. */
-function InlineForkRedirect({ parentThreadId, params }: { parentThreadId: Id<"cliThreads">; params: ThreadDetailRouteParams }) {
+function InlineForkRedirect({
+  parentThreadId,
+  params,
+  fallback,
+}: {
+  parentThreadId: Id<"cliThreads">;
+  params: ThreadDetailRouteParams;
+  fallback: ReactElement;
+}) {
   const navigation = useNavigation();
   useEffect(() => {
     navigation.replace({
@@ -425,7 +450,7 @@ function InlineForkRedirect({ parentThreadId, params }: { parentThreadId: Id<"cl
       hash: navigation.location.hash || null,
     });
   }, [navigation, parentThreadId, params.organizationSlug, params.projectAlias]);
-  return <ThreadDetailSkeleton />;
+  return fallback;
 }
 
 /** Resolve container entry to a child. All-done groups open the latest completion;
@@ -434,9 +459,11 @@ function InlineForkRedirect({ parentThreadId, params }: { parentThreadId: Id<"cl
 function GroupContainerRedirect({
   containerId,
   params,
+  fallback,
 }: {
   containerId: Id<"cliThreads">;
   params: ThreadDetailRouteParams;
+  fallback: ReactElement;
 }) {
   const navigation = useNavigation();
   const group = useQuery(api.cli.threads.groups.getGroup, { containerId });
@@ -476,7 +503,7 @@ function GroupContainerRedirect({
     );
   }
 
-  return <ThreadDetailSkeleton />;
+  return fallback;
 }
 
 /**
@@ -486,6 +513,7 @@ function GroupContainerRedirect({
  */
 function ThreadWorkspaceBody({
   chat,
+  linkedPullRequest,
   threadId,
   cliMessages,
   containerId,
@@ -505,6 +533,7 @@ function ThreadWorkspaceBody({
   autoFocusComposer,
 }: {
   chat: CliThreadDetailItem | null;
+  linkedPullRequest: AttachedPullRequest | null;
   threadId: Id<"cliThreads">;
   cliMessages: ReturnType<typeof useCliMessages>;
   containerId: Id<"cliThreads"> | undefined;
@@ -712,11 +741,6 @@ function ThreadWorkspaceBody({
     ? chat.attachedPullRequest
     : group?.children.find((child) => child._id === threadId)?.attachedPullRequest;
   // The PR open in its own tab (OS-3398). The attached one already has a tab, so it never gets a second.
-  const threadPullRequest = threadWorkspace.threadPullRequest;
-  const linkedPullRequest = useMemo(
-    () => (threadPullRequest ? parseAttachedPullRequest(threadPullRequest) : null),
-    [threadPullRequest]
-  );
   const linkedIsAttached = linkedPullRequest !== null && linkedPullRequest.ref === attachedPullRequest?.ref;
   const openedPullRequest = linkedIsAttached ? null : linkedPullRequest;
 
@@ -913,7 +937,8 @@ function ThreadWorkspaceBody({
   isFullViewRef.current = isFullView;
   const paneClosedAtTaskOpenRef = useRef(paneClosedAtTaskOpen);
   paneClosedAtTaskOpenRef.current = paneClosedAtTaskOpen;
-  useEffect(() => {
+  // Apply the URL before paint so the loaded pane keeps the skeleton's width.
+  useLayoutEffect(() => {
     const lastUrlTabIds = lastUrlTabIdsRef.current;
     if (URL_TABS.every((tab) => lastUrlTabIds[tab] === urlTabIds[tab])) {
       return;
@@ -1559,7 +1584,7 @@ function ThreadWorkspaceBody({
   // After the mirror above, whose fallback panel this overrides.
   const linkedPullRequestRef = linkedPullRequest?.ref ?? null;
   const lastLinkedPullRequestRef = useRef<string | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const arrived = lastLinkedPullRequestRef.current !== linkedPullRequestRef;
     lastLinkedPullRequestRef.current = linkedPullRequestRef;
     if (!linkedIsAttached) {
