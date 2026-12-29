@@ -147,6 +147,30 @@ describe("useThreadNavigationState", () => {
     );
   });
 
+  test("sets and clears threadPr without touching the other params (OS-3398)", () => {
+    const pushStateSpy = vi.spyOn(window.history, "pushState");
+    window.history.replaceState({}, "", "/o/acme/WEB/threads/thread_1?task=WEB-1&threadArtifact=artifact-1");
+    const { result, rerender } = renderHook(() => useThreadNavigationState());
+
+    act(() => result.current.setThreadPullRequest("contoso/convoy#8"));
+    const opened = "/o/acme/WEB/threads/thread_1?task=WEB-1&threadArtifact=artifact-1&threadPr=contoso%2Fconvoy%238";
+    expect(pushStateSpy).toHaveBeenLastCalledWith(window.history.state, "", opened);
+
+    window.history.replaceState({}, "", opened);
+    rerender();
+    expect(result.current.threadPullRequest).toBe("contoso/convoy#8");
+
+    const cleared = "/o/acme/WEB/threads/thread_1?task=WEB-1&threadArtifact=artifact-1";
+    act(() => result.current.setThreadPullRequest(null));
+    expect(pushStateSpy).toHaveBeenLastCalledWith(window.history.state, "", cleared);
+
+    window.history.replaceState({}, "", opened);
+    pushStateSpy.mockClear();
+    act(() => result.current.setThreadPullRequest(null, { history: "replace" }));
+    expect(pushStateSpy).not.toHaveBeenCalled();
+    expect(window.location.pathname + window.location.search).toBe(cleared);
+  });
+
   test("keeps threadArtifact across a task change", () => {
     const pushStateSpy = vi.spyOn(window.history, "pushState");
     window.history.replaceState(

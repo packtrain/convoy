@@ -82,7 +82,8 @@ import { DoneThreadMenu, ThreadTabStrip } from "@/components/blocks/thread/threa
 import { WorkflowRunContainerView } from "@/components/blocks/workflows/workflow-run-container-view";
 import { WorkflowRunPanel } from "@/components/blocks/workflows/workflow-run-panel";
 import { EvidencePanel } from "@/components/blocks/evidence";
-import { AttachedPullRequestReader, usePullRequestWatch } from "@/components/blocks/integrations";
+import { AttachedPullRequestReader, usePullRequestWatch, useResolvePullRequest, type OpenPullRequest } from "@/components/blocks/integrations";
+import { attachedPullRequestName, parseAttachedPullRequest, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { codeCitationMarkdown, type CodeCitation } from "@/components/blocks/thread/thread-quotes";
 import { WorkflowRunRail } from "@/components/blocks/workflows/workflow-run-rail";
 import type { ThreadTaskPaneRenderer } from "./thread-task-pane";
@@ -116,7 +117,7 @@ import {
   type CliRunDiffSummaryPreview,
 } from "@/convex/lib/contracts/validators";
 import { ThreadTaskRefLink } from "@/components/blocks/thread/thread-task-link";
-import { ThreadAttachedPrRef, ThreadAttachedPrRefLink } from "@/components/blocks/thread/thread-pr-badge";
+import { ThreadAttachedPrRef, ThreadAttachedPrRefLink, useOpenPullRequestFromRow } from "@/components/blocks/thread/thread-pr-badge";
 import { repoScopedPullRequests, threadPullRequests } from "@/lib/threads/pull-request";
 import { ThreadStatusIndicator } from "@/components/blocks/thread/thread-status-indicator";
 import {
@@ -151,6 +152,14 @@ import { cn } from "@/lib/utils";
 import type { ThreadShellState } from "./use-thread-shell-state";
 import { useThreadTasksHotkey } from "./use-thread-tasks-hotkey";
 import { getErrorMessage } from "@/lib/errors";
+
+/** Tabs that exist while their query param is set; the first wins when several open or remain at once. */
+const URL_TABS = ["openedPullRequest", "artifact", "task"] as const;
+type UrlTab = (typeof URL_TABS)[number];
+
+function isUrlTab(tab: ThreadWorkspaceTab): tab is UrlTab {
+  return (URL_TABS as readonly ThreadWorkspaceTab[]).includes(tab);
+}
 
 interface ThreadDetailRouteParams extends Record<string, string> {
   organizationSlug: string;
@@ -657,9 +666,7 @@ function ThreadWorkspaceBody({
   // a tab that has since closed (OS-1569) — null, or a conditional tab a
   // previous view left behind, both resolve to this view's default.
   const panelBeforeUrlTab: ThreadWorkspaceTab =
-    chosenPanelBeforeUrlTab === null ||
-    chosenPanelBeforeUrlTab === "task" ||
-    chosenPanelBeforeUrlTab === "artifact"
+    chosenPanelBeforeUrlTab === null || isUrlTab(chosenPanelBeforeUrlTab)
       ? defaultPanel
       : chosenPanelBeforeUrlTab;
   const [changesView, setChangesView] = useState<ThreadChangesView>({ kind: "latest" });
@@ -699,6 +706,19 @@ function ThreadWorkspaceBody({
     () => closeThreadArtifact({ history: "replace" }),
     [closeThreadArtifact]
   );
+
+  // The strip's row answers for the round trip after a tab switch, so the ref holds its place.
+  const attachedPullRequest = chat
+    ? chat.attachedPullRequest
+    : group?.children.find((child) => child._id === threadId)?.attachedPullRequest;
+  // The PR open in its own tab (OS-3398). The attached one already has a tab, so it never gets a second.
+  const threadPullRequest = threadWorkspace.threadPullRequest;
+  const linkedPullRequest = useMemo(
+    () => (threadPullRequest ? parseAttachedPullRequest(threadPullRequest) : null),
+    [threadPullRequest]
+  );
+  const linkedIsAttached = linkedPullRequest !== null && linkedPullRequest.ref === attachedPullRequest?.ref;
+  const openedPullRequest = linkedIsAttached ? null : linkedPullRequest;
 
   // Multi-repo folder, or a repo of one: the Changes tab shows one repo at a time (docs/specs/cli-thread-run-diffs.md#multi-repo-folders).
   const threadRepos = useMemo(() => threadChangesRepos(activeProfile?.paths ?? [], chat?.pathId), [activeProfile?.paths, chat?.pathId]);
@@ -865,24 +885,23 @@ function ThreadWorkspaceBody({
   // phase: the panel state lives in the host since OS-1660, and adjusting a
   // parent's state during our own render is a cross-component setState.
   //
-  // ponytail: one mirror for the two URL-backed tabs. Extract a hook owning
-  // tab-vs-URL reconciliation for the whole strip when a third lands
-  // (sub-thread tabs, per `thread-sidebar-tabs.tsx`) — a stack of previous tabs
-  // that evicts closed entries generalizes; one slot does not.
+  // ponytail: one remembered panel for all URL-backed tabs; a stack of previous
+  // tabs if closing should walk back through them.
   //
-  // Both URL-backed tabs go through ONE mirror, keyed off the raw query params.
+  // All URL-backed tabs go through ONE mirror, keyed off the raw query params.
   // Two independent mirrors raced: this one fired on first paint while the task
   // one waited for `getByRefs`, so a `?task=&threadArtifact=` deep link landed
   // on the artifact tab and then had it stolen a round trip later (OS-1569).
-  // Raw params are both known on first paint, so precedence is a decision here
+  // Raw params are all known on first paint, so precedence is a decision here
   // rather than an accident of subscription latency: the tab whose param
-  // *changed* wins, and when both change at once the artifact wins — it is the
-  // more specific target, and the task tab stays in the strip either way.
+  // *changed* wins, and when several change at once `URL_TABS` orders them.
   const selectedTaskRefId = threadWorkspace.taskRefId;
-  const lastUrlTabIdsRef = useRef<{ task: string | null; artifact: string | null }>({
-    task: null,
-    artifact: null,
-  });
+  const openedPullRequestRef = openedPullRequest?.ref ?? null;
+  const urlTabIds = useMemo<Record<UrlTab, string | null>>(
+    () => ({ openedPullRequest: openedPullRequestRef, artifact: threadArtifactId, task: selectedTaskRefId }),
+    [openedPullRequestRef, selectedTaskRefId, threadArtifactId]
+  );
+  const lastUrlTabIdsRef = useRef<Record<UrlTab, string | null>>({ openedPullRequest: null, artifact: null, task: null });
   // Read through refs so the effect depends only on the params: it reacts to a
   // URL change, and re-running it because the user picked a panel would drag
   // that panel back to whatever the URL implies.
@@ -896,45 +915,32 @@ function ThreadWorkspaceBody({
   paneClosedAtTaskOpenRef.current = paneClosedAtTaskOpen;
   useEffect(() => {
     const lastUrlTabIds = lastUrlTabIdsRef.current;
-    if (
-      lastUrlTabIds.task === selectedTaskRefId &&
-      lastUrlTabIds.artifact === threadArtifactId
-    ) {
+    if (URL_TABS.every((tab) => lastUrlTabIds[tab] === urlTabIds[tab])) {
       return;
     }
-    const taskOpened = selectedTaskRefId && lastUrlTabIds.task !== selectedTaskRefId;
-    const artifactOpened =
-      threadArtifactId && lastUrlTabIds.artifact !== threadArtifactId;
-    lastUrlTabIdsRef.current = { task: selectedTaskRefId, artifact: threadArtifactId };
+    lastUrlTabIdsRef.current = urlTabIds;
 
     const currentPanel = activePanelRef.current;
-    const nextTab: ThreadWorkspaceTab | null = artifactOpened
-      ? "artifact"
-      : taskOpened
-        ? "task"
-        : null;
+    const nextTab = URL_TABS.find((tab) => urlTabIds[tab] && lastUrlTabIds[tab] !== urlTabIds[tab]);
 
     if (nextTab) {
       // Only remember unconditional panels — see `panelBeforeUrlTab`.
-      if (currentPanel !== "task" && currentPanel !== "artifact") {
+      if (!isUrlTab(currentPanel)) {
         setPanelBeforeUrlTab(currentPanel);
       }
       setActivePanel(nextTab);
       if (!isFullViewRef.current) {
         openSidebar();
       }
-    } else if (currentPanel === "artifact" && !threadArtifactId) {
-      // Closing one URL tab falls back to the other if it is still open.
-      setActivePanel(selectedTaskRefId ? "task" : panelBeforeUrlTabRef.current);
-    } else if (currentPanel === "task" && !selectedTaskRefId) {
-      setActivePanel(threadArtifactId ? "artifact" : panelBeforeUrlTabRef.current);
+    } else if (isUrlTab(currentPanel) && !urlTabIds[currentPanel]) {
+      // Closing one URL tab falls back to another that is still open.
+      setActivePanel(URL_TABS.find((tab) => urlTabIds[tab]) ?? panelBeforeUrlTabRef.current);
     }
 
     // Last URL tab closed: close the pane if the task click found it closed (see `revealTaskTab`).
     if (
       lastUrlTabIds.task &&
-      !selectedTaskRefId &&
-      !threadArtifactId &&
+      URL_TABS.every((tab) => !urlTabIds[tab]) &&
       paneClosedAtTaskOpenRef.current &&
       !isFullViewRef.current
     ) {
@@ -943,10 +949,9 @@ function ThreadWorkspaceBody({
   }, [
     handleCloseSidebar,
     openSidebar,
-    selectedTaskRefId,
     setActivePanel,
     setPanelBeforeUrlTab,
-    threadArtifactId,
+    urlTabIds,
   ]);
 
   // Selects the tab as well as pushing the param. The param-keyed mirror above
@@ -959,7 +964,7 @@ function ThreadWorkspaceBody({
       selectThreadArtifact(artifactId);
       // Same bookkeeping as the mirror, so closing the tab still returns to an
       // unconditional panel rather than a stale remembered one.
-      if (activePanel !== "task" && activePanel !== "artifact") {
+      if (!isUrlTab(activePanel)) {
         setPanelBeforeUrlTab(activePanel);
       }
       setActivePanel("artifact");
@@ -969,6 +974,37 @@ function ThreadWorkspaceBody({
     },
     [activePanel, isFullView, selectThreadArtifact]
   );
+
+  // Not URL-backed like the task tab, so it is a plain panel pick (OS-2405).
+  const openPullRequestTab = useCallback(() => {
+    setActivePanel("pullRequest");
+    if (!isFullView) openSidebar();
+  }, [isFullView, openSidebar, setActivePanel]);
+
+  // A PR clicked in the agent's output or on the composer's badge (OS-3398).
+  const resolvePullRequest = useResolvePullRequest();
+  const attachedPullRequestRef = attachedPullRequest?.ref;
+  const setThreadPullRequest = threadWorkspace.setThreadPullRequest;
+  const handleOpenPullRequest = useCallback<OpenPullRequest>(
+    (repo, number) => {
+      const pullRequest = resolvePullRequest(repo, number);
+      if (!pullRequest) return false;
+      if (pullRequest.ref === attachedPullRequestRef) {
+        openPullRequestTab();
+        return true;
+      }
+      setThreadPullRequest(attachedPullRequestName(pullRequest));
+      // Read through the ref, so a panel switch doesn't re-render the transcript.
+      if (!isUrlTab(activePanelRef.current)) {
+        setPanelBeforeUrlTab(activePanelRef.current);
+      }
+      setActivePanel("openedPullRequest");
+      if (!isFullView) openSidebar();
+      return true;
+    },
+    [attachedPullRequestRef, isFullView, openPullRequestTab, openSidebar, resolvePullRequest, setActivePanel, setPanelBeforeUrlTab, setThreadPullRequest]
+  );
+  useOpenPullRequestFromRow(handleOpenPullRequest);
 
   const handleOpenDiffFile = useCallback(
     (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => {
@@ -1016,7 +1052,7 @@ function ThreadWorkspaceBody({
     // showing (widening it is the point) and otherwise lands on the thread so
     // the conversation doesn't disappear.
     const nextPanel: ThreadWorkspaceTab =
-      activePanel === "task" || activePanel === "artifact"
+      isUrlTab(activePanel)
         ? activePanel
         : next === "split"
           ? activePanel === "thread"
@@ -1492,12 +1528,12 @@ function ThreadWorkspaceBody({
     }
     offer.pending = false;
     const task = attachedTaskSummary;
-    if (!task || selectedTaskRefId || threadArtifactId) {
+    if (!task || linkedIsAttached || URL_TABS.some((tab) => urlTabIds[tab])) {
       return false;
     }
     setTask(task.refId, getThreadWorkspaceArchiveFilter(task.isArchived), { history: "replace" });
     return true;
-  }, [attachedTaskSummary, selectedTaskRefId, setTask, threadArtifactId, threadId]);
+  }, [attachedTaskSummary, linkedIsAttached, setTask, threadId, urlTabIds]);
   const sidebarOpenRef = useRef(sidebarOpen);
   sidebarOpenRef.current = sidebarOpen;
   const attachedTaskKnown =
@@ -1519,6 +1555,23 @@ function ThreadWorkspaceBody({
       attachedTaskOfferRef.current.pending = false;
     }
   }, [sidebarOpen]);
+  // `threadPr` naming the attached PR selects that PR's own tab, then leaves the URL so the same link works again.
+  // After the mirror above, whose fallback panel this overrides.
+  const linkedPullRequestRef = linkedPullRequest?.ref ?? null;
+  const lastLinkedPullRequestRef = useRef<string | null>(null);
+  useEffect(() => {
+    const arrived = lastLinkedPullRequestRef.current !== linkedPullRequestRef;
+    lastLinkedPullRequestRef.current = linkedPullRequestRef;
+    if (!linkedIsAttached) {
+      return;
+    }
+    // An open PR that just became the attached one must not pull the user off another tab.
+    if (arrived || activePanelRef.current === "openedPullRequest") {
+      openPullRequestTab();
+    }
+    attachedTaskOfferRef.current = { threadId, pending: false };
+    setThreadPullRequest(null, { history: "replace" });
+  }, [linkedIsAttached, linkedPullRequestRef, openPullRequestTab, setThreadPullRequest, threadId]);
   const handleOpenSidebar = useCallback(() => {
     if (!offerAttachedTask()) {
       handleToggleSidebar();
@@ -1543,17 +1596,8 @@ function ThreadWorkspaceBody({
     return byThreadId;
   }, [chat, group, threadId]);
 
-  // The strip's row answers for the round trip after a tab switch, so the ref holds its place.
-  const attachedPullRequest = chat
-    ? chat.attachedPullRequest
-    : group?.children.find((child) => child._id === threadId)?.attachedPullRequest;
   // Only the owner sees a watch.
   const pullRequestWatched = usePullRequestWatch(threadId, !readOnly && Boolean(attachedPullRequest));
-  // Not URL-backed like the task tab, so it is a plain panel pick (OS-2405).
-  const openPullRequestTab = () => {
-    setActivePanel("pullRequest");
-    if (!isFullView) openSidebar();
-  };
   const attachedPrRefLink = attachedPullRequest ? (
     <ThreadAttachedPrRefLink attached={attachedPullRequest} onOpen={openPullRequestTab} />
   ) : null;
@@ -1780,6 +1824,18 @@ function ThreadWorkspaceBody({
           },
         ]
       : []),
+    ...(openedPullRequest
+      ? [
+          {
+            id: "openedPullRequest" as const,
+            label: `#${openedPullRequest.number}`,
+            // Another repository's PR can share the attached one's number.
+            ariaLabel: attachedPullRequestName(openedPullRequest),
+            icon: <GitPullRequest className="size-4" />,
+            onClose: () => setThreadPullRequest(null),
+          },
+        ]
+      : []),
   ];
 
   const doneThreadMenu = doneThreadTabs.length > 0 ? (
@@ -1886,8 +1942,7 @@ function ThreadWorkspaceBody({
   // reads the raw pick to decide what a closing tab falls back to, and a pick
   // already rewritten to the default would make it a no-op (OS-1569).
   const panelTabId: ThreadWorkspaceTab =
-    (activePanel === "task" && !selectedTaskRefId) ||
-    (activePanel === "artifact" && !threadArtifactId) ||
+    (isUrlTab(activePanel) && !urlTabIds[activePanel]) ||
     (activePanel === "workflow" && !workflowRunId) ||
     (activePanel === "pullRequest" && !attachedPullRequest)
       ? defaultPanel
@@ -1900,22 +1955,21 @@ function ThreadWorkspaceBody({
   if (resolvedPanel === "pullRequest" && attachedPullRequest && keptPullRequestRef !== attachedPullRequest.ref) {
     setKeptPullRequestRef(attachedPullRequest.ref);
   }
-  const keptPullRequestReader =
-    attachedPullRequest && keptPullRequestRef === attachedPullRequest.ref ? (
-      <div className={cn("flex h-full min-h-0 flex-col", resolvedPanel !== "pullRequest" && "hidden")}>
-        <AttachedPullRequestReader
-          projectId={projectId}
-          threadId={threadId}
-          pullRequest={attachedPullRequest}
-          organizationSlug={params.organizationSlug}
-          projectAlias={params.projectAlias}
-          // The server refuses workflow lane threads, and Done ones until marked not done.
-          canWatch={!readOnly && shellChat?.workflowRunId === undefined}
-          watchDisabledReason={shellChat?.isDone ? "Mark this thread not done to watch its pull request" : undefined}
-          onQuoteCode={readOnly ? undefined : handleQuoteCode}
-        />
-      </div>
-    ) : null;
+  const pullRequestReader = (panel: "pullRequest" | "openedPullRequest", pullRequest: AttachedPullRequest) => (
+    <div key={panel} className={cn("flex h-full min-h-0 flex-col", resolvedPanel !== panel && "hidden")}>
+      <AttachedPullRequestReader
+        projectId={projectId}
+        threadId={threadId}
+        pullRequest={pullRequest}
+        organizationSlug={params.organizationSlug}
+        projectAlias={params.projectAlias}
+        // A watch is the Attached pull request's. The server refuses workflow lane threads, and Done ones until marked not done.
+        canWatch={panel === "pullRequest" && !readOnly && shellChat?.workflowRunId === undefined}
+        watchDisabledReason={shellChat?.isDone ? "Mark this thread not done to watch its pull request" : undefined}
+        onQuoteCode={readOnly ? undefined : handleQuoteCode}
+      />
+    </div>
+  );
 
   // Rendered into the sidebar pane (split) or the main column (full view).
   const activePanelContent =
@@ -1948,7 +2002,7 @@ function ThreadWorkspaceBody({
       renderTaskPane("tasks")
     ) : resolvedPanel === "workflow" && workflowRunId ? (
       <WorkflowRunPanel runId={workflowRunId} params={params} />
-    ) : resolvedPanel === "pullRequest" && attachedPullRequest ? null : resolvedPanel === "evidence" ? (
+    ) : resolvedPanel === "pullRequest" || resolvedPanel === "openedPullRequest" ? null : resolvedPanel === "evidence" ? (
       <EvidencePanel
         threadId={threadId}
         thread={chat ? { taskId: chat.associatedTask?._id, taskArchived: chat.associatedTask?.isArchived } : null}
@@ -2046,7 +2100,8 @@ function ThreadWorkspaceBody({
     );
   const panelContent = (
     <>
-      {keptPullRequestReader}
+      {attachedPullRequest && keptPullRequestRef === attachedPullRequest.ref ? pullRequestReader("pullRequest", attachedPullRequest) : null}
+      {openedPullRequest ? pullRequestReader("openedPullRequest", openedPullRequest) : null}
       {activePanelContent}
     </>
   );
@@ -2259,6 +2314,7 @@ function ThreadWorkspaceBody({
                     onOpenTask={handleOpenTaskInSidebar}
                     onOpenArtifact={handleOpenArtifact}
                     onOpenTaskRef={handleOpenTaskRef}
+                    onOpenPullRequest={handleOpenPullRequest}
                     initialAttachedTask={threadWorkspace.attachedTask}
                     openedTask={sidebarOpen && !isFullView && resolvedPanel === "task" ? selectedTask ?? null : null}
                     onAttachedTaskChange={setAttachedTask}

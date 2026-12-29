@@ -173,6 +173,27 @@ describe("ThreadSidebarTabBar", () => {
 });
 
 describe("ThreadTabList", () => {
+  test("scrolls a tab that becomes active outside the strip into view (OS-3398)", () => {
+    // Three 200px tabs in a 300px strip.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const strip = this.closest('[role="tablist"]')!;
+      const index = [...strip.children].indexOf(this);
+      return index < 0 ? new DOMRect(0, 0, 300, 40) : new DOMRect(index * 200 - strip.scrollLeft, 0, 200, 40);
+    });
+    const list = (activeId: string) => (
+      <ThreadTabList tabs={[...defaultTabs, { id: "pr", label: "#8", onClose: vi.fn() }]} activeId={activeId} onSelect={vi.fn()} />
+    );
+    const { rerender } = render(list("changes"));
+    const strip = screen.getByRole("tablist");
+    expect(strip.scrollLeft).toBe(0);
+
+    rerender(list("pr"));
+    expect(strip.scrollLeft).toBe(300);
+    rerender(list("changes"));
+    expect(strip.scrollLeft).toBe(0);
+    vi.restoreAllMocks();
+  });
+
   afterEach(cleanup);
 
   // The full-width layout (OS-1396) puts the thread itself in the tab list,

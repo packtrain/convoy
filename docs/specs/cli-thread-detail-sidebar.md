@@ -121,9 +121,9 @@ This document defines the reusable task detail presentation infrastructure for t
 ## Fixed Tabs (OS-1169 tabbed model, reworked; thread detail route)
 
 - The thread header exposes **one** sidebar action: the open/close toggle. Per-feature header buttons (Run timeline, All changes) were removed in OS-1169.
-- The sidebar has an **underline tab bar** (the shared `Tabs` `underline` variant) that is always visible while the sidebar is open. Three kinds of tab, and no others: **fixed** tabs (`Changes`, `Tasks`) which are always present and never closable; **conditional** tabs (`Workflow`, `Checks`) which exist while the thread has what they show and have no close control; and **conditional closable singleton** tabs (`Task detail`, `Artifact`) which exist exactly while their query param is set and carry a close affordance that clears it. There is no empty-state panel menu and no `+` button — the user never creates a tab directly, only by setting a param.
-- Tabs keep their natural width. When they don't fit (a narrow sidebar, mobile), the tab list scrolls horizontally, with the scrollbar hidden, rather than clipping the trailing tabs. In the mobile drawer a horizontal swipe on the tab list scrolls it; it does not drag the drawer closed.
-- Sidebar state is `activePanel` (`thread` — full mode only | `changes` | `tasks` | `workflow` | `evidence` | `task` | `artifact`) + a `changesView` + open/closed, page-local (not persisted across reloads). The layout mode itself *is* persisted; see "Layout Modes" above.
+- The sidebar has an **underline tab bar** (the shared `Tabs` `underline` variant) that is always visible while the sidebar is open. Three kinds of tab, and no others: **fixed** tabs (`Changes`, `Tasks`) which are always present and never closable; **conditional** tabs (`Workflow`, `Attached pull request`, `Checks`) which exist while the thread has what they show and have no close control; and **conditional closable singleton** tabs (`Task detail`, `Artifact`, `Opened pull request`) which exist exactly while their query param is set and carry a close affordance that clears it. There is no empty-state panel menu and no `+` button — the user never creates a tab directly, only by setting a param.
+- Tabs keep their natural width. When they don't fit (a narrow sidebar, mobile), the tab list scrolls horizontally, with the scrollbar hidden, rather than clipping the trailing tabs. A tab that becomes active outside the visible part scrolls into view, so a PR clicked in the thread shows its tab and close button (OS-3398). In the mobile drawer a horizontal swipe on the tab list scrolls it; it does not drag the drawer closed.
+- Sidebar state is `activePanel` (`thread` — full mode only | `changes` | `tasks` | `workflow` | `pullRequest` | `evidence` | `task` | `artifact` | `openedPullRequest`) + a `changesView` + open/closed, page-local (not persisted across reloads). The layout mode itself *is* persisted; see "Layout Modes" above.
 - Tabs:
   - **Changes** (default) — the run-diff viewer. What it shows is its `changesView`:
     - `latest` (default) — the newest loaded run with a change summary, as a per-run view that follows new runs (OS-1882). Its checkpoints are the last the CLI prunes, so a fresh open never fails on a missing ref.
@@ -140,6 +140,29 @@ This document defines the reusable task detail presentation infrastructure for t
   - **Task detail** — labeled with the task ref, rendered only while URL `task=<REF>` resolves (mirrored by render-phase sync; covers back/forward and every task-open affordance). Closing task details (the task header's own close affordance) clears the task query state and returns to the panel that was active before the task opened. If the pane was closed when the user last opened the task (any task click, including re-opening it, and the attached task's offer), closing the task closes the pane too. Closing the task while an artifact tab is still open keeps the pane.
   - **Artifact** (OS-1569) — the shared `TaskArtifactPanel` in `compact` mode, rendered only while URL `threadArtifact=<artifactId>` is set. Opened by the artifact links in the transcript's artifact tool parts, which intercept a plain left click and keep their real page `href` (so ⌘/ctrl-click, middle click and "copy link address" still open the full page). Closable like the task tab: `onClose` clears the param and returns to the panel that was active before, mirrored render-phase off the param — so the tab opens on the click rather than a round trip later, and back/forward work.
     The panel needs no task context to render (`getTaskArtifactSafe` resolves by id), so the tab resolves its own: the artifact for the tab label (falling back to "Artifact" for the one round trip before it lands) and then the owning task for the archived read-only gate and the send-comments-to-thread handoff. Long artifact names truncate within the tab; the artifact icon and close control keep their fixed size. Read-only until the owning task resolves, and for a read-only viewer.
+  - **Attached pull request** (OS-2193) — `#<number>` of the thread's Attached
+    pull request in the PR reader. It has no close button.
+  - **Opened pull request** (OS-3398) — `#<number>` of a PR the user clicked in
+    this thread, in the same reader, rendered while URL
+    `threadPr=<owner/name#number>` is set.
+    - It opens from a PR link in the agent's output
+      ([message links](cli-thread-message-links.md#navigation)), from the PR
+      badge above the composer, and from the PR badges on a thread row
+      ([PR badge](cli-thread-pr-badge.md)). A closed sidebar opens.
+    - There is one such tab. Clicking another PR replaces it. It closes like the
+      artifact tab.
+    - A link to the Attached pull request selects that PR's own tab and adds no
+      second one. When the open PR becomes the attached one, its tab turns into
+      the attached tab. In both cases the workspace removes `threadPr` from the
+      URL (replace), because the attached tab isn't URL-backed. Arriving this way
+      uses up the attached task's offer.
+    - Only a repository connected to the thread's project opens here. Any other
+      link keeps its normal target.
+    - The reader stays mounted, hidden, while the tab exists, so switching tabs
+      doesn't read GitHub again. It has no watch button: a watch belongs to the
+      Attached pull request.
+    - There is no `convoy` command for this. It only changes what the browser
+      shows.
 - For a **read-only viewer** of a shared thread (`cli-thread-sharing.md`), the
   **Changes tab is disabled, not removed**: it renders in the strip, muted and
   `aria-disabled`, refuses selection, and its tooltip reads "Changes are only
@@ -169,15 +192,16 @@ This document defines the reusable task detail presentation infrastructure for t
   the strip — so the shared pane component takes the showing panel as an input.
   Deciding from the selection alone renders the task's details underneath the
   Tasks tab (OS-1660).
-- **One owner reconciles tabs against the URL.** Both conditional tabs are
+- **One owner reconciles tabs against the URL.** All URL-backed tabs are
   mirrored by a single render-phase adjustment keyed off the **raw query params**
   — never off a hydrated document. Two independent mirrors keyed off values that
   hydrate at different times let a `?task=&threadArtifact=` deep link land on one
   tab and have it stolen a round trip later, with no user input (OS-1569).
   Consequences that must hold:
   - Precedence is explicit, not incidental: the tab whose param *changed* wins,
-    and when both change in one commit the artifact wins (the more specific
-    target; the task tab remains in the strip either way).
+    and when several change in one commit the order is opened pull request,
+    artifact, task (the more specific target first; the others remain in the
+    strip either way).
   - A tab gated on a param must render *something* for that param before its
     document resolves — the task panel shows a skeleton rather than falling
     through to Changes, which would flash the wrong panel under a highlighted
@@ -187,8 +211,8 @@ This document defines the reusable task detail presentation infrastructure for t
     `activePanel` on a tab absent from `panelTabs`: nothing is `aria-selected`
     and the body falls through to Changes — which for a viewer is the panel
     whose own tab is deliberately `aria-disabled`.
-  - Closing one conditional tab while the other is still open activates that
-    one, rather than dropping to the remembered panel.
+  - Closing one URL-backed tab while another is still open activates that one,
+    in the same order, rather than dropping to the remembered panel.
   - **The rendered panel is normalized against the params, not trusted from the
     pick.** A pick naming a conditional tab whose param is unset resolves to the
     view's default for the tab highlight and the panel body alike. The guard is
@@ -222,7 +246,7 @@ This document defines the reusable task detail presentation infrastructure for t
     through the raw navigation call and deliberately do *not* reveal: they are
     not user intent, and would reopen a pane the user just closed.
 - **Attached task tab** (OS-2067). When the thread has an attached task and no
-  `task` or `threadArtifact` param, the split pane opens on that task: the
+  `task`, `threadArtifact` or `threadPr` param, the split pane opens on that task: the
   workspace writes `task=<attached REF>` (replace, not push) and the mirror
   above opens the tab. It fires once per thread visit, at the first of:
   - arriving at the thread with the pane already open
@@ -312,9 +336,12 @@ This document defines the reusable task detail presentation infrastructure for t
 - `artifact=<artifactId>` selects an artifact for the currently selected task. The artifact panel opens in compact mode: it fills the sidebar width (covering the task details until closed) instead of the wide side-by-side layout used on task views (see `docs/specs/task-artifacts.md`).
 - `threadArtifact=<artifactId>` opens the artifact as its own host tab. Deliberately **not** the same param as `artifact`: that one is task-scoped (nested in the task tab, cleared on every task change, and also used by the project route), while `threadArtifact` is a tab of the thread workspace and survives task changes. Both may be set at once — one artifact nested in the task tab, another in its own tab.
   The split exists because the click has to be instant: artifact tool payloads carry an `artifactId` but no reliable task ref, so a `task=<REF>&artifact=<id>` URL would have to wait on a two-hop resolution (artifact → `taskId` → `refId`) before anything appeared, and would then replace whatever task the user had open. `threadArtifact` pushes straight from the payload.
+- `threadPr=<owner/name#number>` opens a pull request as its own host tab. Like
+  `threadArtifact`, it survives task changes. A value that isn't a PR reference
+  is ignored.
 - `archived=true` switches task resolution to archived mode when needed.
-- Closing the task **tab** clears `task`, `artifact`, and `archived`, while preserving unrelated thread-route params (`threadArtifact` included). Closing the sidebar as a whole does not clear them (the task tab survives reopening).
-- Closing the artifact **tab** clears only `threadArtifact`.
+- Closing the task **tab** clears `task`, `artifact`, and `archived`, while preserving unrelated thread-route params (`threadArtifact` and `threadPr` included). Closing the sidebar as a whole does not clear them (the task tab survives reopening).
+- Closing the artifact **tab** clears only `threadArtifact`; closing the opened pull request **tab** clears only `threadPr`.
 - Every sidebar URL write builds on the **live** browser URL, not the copy
   from the last render. Next updates the URL during its commit and sends no
   event, so a component that hasn't re-rendered since still holds the
@@ -327,6 +354,7 @@ This document defines the reusable task detail presentation infrastructure for t
   - change task
   - change artifact
   - open/close the artifact tab (`threadArtifact`)
+  - open/change/close the opened pull request tab (`threadPr`)
   - change `attachedTask`
 - Automatic thread sidebar self-corrections use replace semantics:
   - invalid `task`

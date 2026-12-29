@@ -67,13 +67,13 @@ import type { CliThreadKind, CliType } from "@/convex/lib/contracts/validators";
 import type { CliThreadBackground } from "@/convex/cli/threads/lib/validators";
 import { ThreadAgentChip, type ThreadAgentChipAgent } from "./thread-agent-chip";
 import { ThreadDiffStat } from "./thread-diff-stat";
-import { ThreadAttachedPrBadge, ThreadPrBadges } from "./thread-pr-badge";
+import { openPullRequestFromRow, ThreadAttachedPrBadge, ThreadPrBadges } from "./thread-pr-badge";
 import { ThreadSharedRowBadge } from "./thread-shared-row-badge";
 import { ThreadBackgroundRowBadge } from "./thread-background-row-badge";
 import { ThreadWorkflowRowBadge } from "./thread-workflow-row-badge";
 import { ThreadStatusIndicator } from "./thread-status-indicator";
 import { CompactThreadRowContent } from "./compact-thread-row-content";
-import type { AttachedPullRequest } from "@/convex/lib/contracts/github";
+import { attachedPullRequestName, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import type { CliThreadRepoBranch, CliThreadRepoPullRequest } from "@/convex/lib/contracts/validators";
 import { formatThreadPullRequestRef, formatThreadPullRequestTooltip, getThreadPullRequestPresentation, threadPullRequests, type ThreadPullRequest } from "@/lib/threads/pull-request";
 import { threadBranchLabel, type ThreadBranchLabel } from "@/lib/threads/repo-branches";
@@ -904,8 +904,15 @@ function ThreadListItemComponent({
       : undefined;
   const pullRequests = threadPullRequests(chat);
   const branchLabel = threadBranchLabel(chat);
+  // Like the task ref: the PR opens inside this thread (docs/specs/cli-thread-pr-badge.md).
+  const prBadgeLink = {
+    hrefInProject: (pullRequest: AttachedPullRequest) =>
+      routeTarget(threadTarget.pathname, { query: { threadPr: attachedPullRequestName(pullRequest) } }),
+    onOpen: isActive ? openPullRequestFromRow : undefined,
+    target: linkTarget,
+  };
   const attachedPrBadge = chat.attachedPullRequest ? (
-    <ThreadAttachedPrBadge attached={chat.attachedPullRequest} branchPullRequests={pullRequests} />
+    <ThreadAttachedPrBadge attached={chat.attachedPullRequest} branchPullRequests={pullRequests} {...prBadgeLink} />
   ) : null;
   const associatedTaskHref = associatedTask
     ? href(
@@ -993,7 +1000,7 @@ function ThreadListItemComponent({
                 ) : null}
                 {attachedPrBadge}
                 {/* One badge, then +N: the hover card lists every PR, and the title keeps its room. */}
-                <ThreadPrBadges pullRequests={pullRequests} max={1} />
+                <ThreadPrBadges pullRequests={pullRequests} max={1} {...prBadgeLink} />
                 {isShared ? <ThreadSharedRowBadge /> : null}
               </>
             ) : undefined
@@ -1176,7 +1183,7 @@ function ThreadListItemComponent({
             <span className="flex min-w-0 items-center gap-1.5">
               {workflowBadge}
               {chat.background ? <ThreadBackgroundRowBadge background={chat.background} /> : null}
-              <ThreadPrBadges pullRequests={pullRequests} />
+              <ThreadPrBadges pullRequests={pullRequests} {...prBadgeLink} />
               {isShared ? <ThreadSharedRowBadge /> : null}
               {branchLabel?.repoLines ? (
                 // Above the overlay link so hover reaches the repo list (OS-2523).

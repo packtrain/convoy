@@ -5,7 +5,7 @@ export { ApprovalPage, useThreadApprovals } from "./approvals";
 export { PullRequestsPage } from "./github/pull-requests-page";
 export { AttachedIssuePill, IssuesPage } from "./github/issues";
 export { PullRequestSettingsSection } from "./github/pull-request-settings-section";
-export { PullRequestLink } from "./github/pull-request-link";
+export { PullRequestLink, useResolvePullRequest, type OpenPullRequest } from "./github/pull-request-link";
 export { AttachedPullRequestPill } from "./github/attached-pull-request-pill";
 export { PullRequestSelectorDialog } from "./github/pull-request-selector-dialog";
 export { usePullRequestSearch } from "./github/use-pull-request-search";

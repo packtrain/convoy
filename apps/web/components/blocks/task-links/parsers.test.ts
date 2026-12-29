@@ -41,7 +41,10 @@ describe("parseConvoyLink", () => {
 describe("parsePullRequestLink", () => {
   test("accepts app-origin and relative PR reader links", () => {
     expect(parsePullRequestLink(`${getAppUrlBase()}/o/acme/OS/pull-requests?repo=contoso%2Fconvoy&pr=8`)).toEqual({
+      repo: "contoso/convoy",
       number: 8,
+      organizationSlug: "acme",
+      projectAlias: "OS",
       path: "/o/acme/OS/pull-requests?repo=contoso%2Fconvoy&pr=8",
     });
     expect(parsePullRequestLink("/o/acme/OS/pull-requests?repo=contoso/convoy&pr=8&tab=diff")?.number).toBe(8);

@@ -306,7 +306,7 @@ describe("SendCommentsToThreadMenu", () => {
   test("new thread keeps the open artifact when already on the threads route", () => {
     location = {
       pathname: "/o/acme/OS/threads/thread_0",
-      search: "?task=OS-12&artifact=artifact_1&threadArtifact=artifact_9",
+      search: "?task=OS-12&artifact=artifact_1&threadArtifact=artifact_9&threadPr=acme%2Fweb%237",
       hash: "",
     };
 

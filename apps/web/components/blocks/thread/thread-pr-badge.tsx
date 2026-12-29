@@ -1,7 +1,8 @@
 "use client";
 
+import { useEffect, type ComponentProps } from "react";
 import { GitPullRequest } from "lucide-react";
-import { PullRequestLink } from "@/components/blocks/integrations";
+import { PullRequestLink, type OpenPullRequest } from "@/components/blocks/integrations";
 import { attachedPullRequestName, attachedPullRequestUrl, parseAttachedPullRequest, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { shouldHandleInPlaceNavigation } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -11,6 +12,25 @@ import {
   getThreadPullRequestPresentation,
   type ThreadPullRequest,
 } from "@/lib/threads/pull-request";
+
+const OPEN_FROM_ROW_EVENT = "convoy:open-pull-request-from-row";
+
+/** Asks the open thread's workspace, which isn't a parent of its row, to show a PR. False when none is there to take it. */
+export const openPullRequestFromRow: OpenPullRequest = (repo, number) =>
+  !window.dispatchEvent(new CustomEvent(OPEN_FROM_ROW_EVENT, { cancelable: true, detail: { repo, number } }));
+
+export function useOpenPullRequestFromRow(open: OpenPullRequest) {
+  useEffect(() => {
+    const listener = (event: Event) => {
+      const { repo, number } = (event as CustomEvent<{ repo: string; number: number }>).detail;
+      if (open(repo, number)) event.preventDefault();
+    };
+    window.addEventListener(OPEN_FROM_ROW_EVENT, listener);
+    return () => window.removeEventListener(OPEN_FROM_ROW_EVENT, listener);
+  }, [open]);
+}
+
+type PrBadgeLinkProps = Pick<ComponentProps<typeof PullRequestLink>, "onOpen" | "hrefInProject" | "target">;
 
 /**
  * PR badge for thread rows (OS-1370): state icon plus the short ref (`#123` / `!7`),
@@ -25,6 +45,7 @@ export function ThreadPrBadge({
   iconClassName,
   refClassName,
   nestedInLink = false,
+  ...link
 }: {
   pullRequest: ThreadPullRequest;
   className?: string;
@@ -32,7 +53,7 @@ export function ThreadPrBadge({
   /** E.g. hides the `#123` in a narrow bar; the tooltip and accessible name keep it. */
   refClassName?: string;
   nestedInLink?: boolean;
-}) {
+} & PrBadgeLinkProps) {
   const presentation = getThreadPullRequestPresentation(pullRequest.state);
   const tooltip = formatThreadPullRequestTooltip(pullRequest);
   const Icon = presentation.icon;
@@ -50,7 +71,7 @@ export function ThreadPrBadge({
   );
 
   return (
-    <PullRequestLink url={pullRequest.url} nestedInLink={nestedInLink} title={tooltip} aria-label={tooltip} className={badgeClassName}>
+    <PullRequestLink url={pullRequest.url} nestedInLink={nestedInLink} {...link} title={tooltip} aria-label={tooltip} className={badgeClassName}>
       {content}
     </PullRequestLink>
   );
@@ -122,11 +143,16 @@ export function ThreadAttachedPrRef({ attached }: { attached: AttachedPullReques
 }
 
 /** The Attached pull request's `#number` on thread rows, muted like the task ref; hidden when it is a Branch pull request (OS-2193). */
-export function ThreadAttachedPrBadge({ attached, branchPullRequests }: { attached: AttachedPullRequest; branchPullRequests: ThreadPullRequest[] }) {
+export function ThreadAttachedPrBadge({
+  attached,
+  branchPullRequests,
+  ...link
+}: { attached: AttachedPullRequest; branchPullRequests: ThreadPullRequest[] } & PrBadgeLinkProps) {
   if (branchPullRequests.some((pullRequest) => parseAttachedPullRequest(pullRequest.url)?.ref === attached.ref)) return null;
   const label = `Attached pull request ${attachedPullRequestName(attached)}`;
   return (
     <PullRequestLink
+      {...link}
       url={attachedPullRequestUrl(attached)}
       title={label}
       aria-label={label}

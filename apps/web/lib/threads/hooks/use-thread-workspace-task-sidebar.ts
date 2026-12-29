@@ -97,6 +97,7 @@ export interface ThreadWorkspaceTaskSidebar {
   attachedTask: ThreadComposerAttachedTask | null;
   artifactId: string | null;
   threadArtifactId: string | null;
+  threadPullRequest: string | null;
   archiveFilter: ArchiveFilter;
   setTask: (
     taskRefId: string | null,
@@ -111,6 +112,7 @@ export interface ThreadWorkspaceTaskSidebar {
   setArtifact: (artifactId: string | null) => void;
   selectThreadArtifact: (artifactId: string | null) => void;
   closeThreadArtifact: (options?: { history?: "push" | "replace" }) => void;
+  setThreadPullRequest: (pullRequest: string | null, options?: { history?: "push" | "replace" }) => void;
   closeTaskSidebar: (options?: { history?: "push" | "replace" }) => void;
   setAttachedTask: (taskRefId: string | null) => void;
   openTaskByClientId: (clientId: string) => void;

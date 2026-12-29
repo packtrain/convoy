@@ -81,8 +81,11 @@ rendering free of per-link reads. To see the current state, open the task.
   artifact the same way (`onOpenArtifact`).
 - Without a host handler, or for a link to another project, the click navigates
   in the app to the URL.
-- A left click on a PR link navigates in the app to the PR reader. There is
-  no in-place handler.
+- A plain left click on a PR link in the agent's output opens the PR in the
+  thread sidebar (`onOpenPullRequest`, OS-3398) when the link is to the current
+  project and the repository is connected to it. Any other PR link navigates in
+  the app to the PR reader. See
+  [Opened pull request](cli-thread-detail-sidebar.md#fixed-tabs-os-1169-tabbed-model-reworked-thread-detail-route).
 - ⌘/ctrl-click, middle click, and "copy link address" behave as on any link.
 
 ## Teaching agents the format

@@ -1,12 +1,15 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useCallback, type HTMLAttributeAnchorTarget, type MouseEvent, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { isSameRepository, parseAttachedPullRequest, type AttachedPullRequest } from "@/convex/lib/contracts/github";
+import { isSameRepository, parseAttachedPullRequest, toAttachedPullRequest, type AttachedPullRequest } from "@/convex/lib/contracts/github";
 import { useAppConvexAuth } from "@/lib/auth/hooks";
-import { AppLink, appRoute, useNavigation, type RouteTarget } from "@/lib/navigation";
+import { AppLink, appRoute, shouldHandleInPlaceNavigation, useNavigation, type RouteTarget } from "@/lib/navigation";
 import { useOptionalCurrentOrgProject, type CurrentOrgProjectRoute } from "@/lib/routing/current-org-project-context";
+
+/** Opens a PR in the host's sidebar; `repo` is `owner/name` or a repository ID. False when the host can't show it, so the link navigates. */
+export type OpenPullRequest = (repo: string, number: number) => boolean;
 
 type PullRequestLinkProps = {
   url: string;
@@ -15,8 +18,36 @@ type PullRequestLinkProps = {
   "aria-label"?: string;
   /** Inside a row that is itself a link: a `role="link"` span, since an anchor may not nest in one. */
   nestedInLink?: boolean;
+  /** Takes plain clicks on a connected repository's PR; not used with `nestedInLink`. */
+  onOpen?: OpenPullRequest;
+  /** Replaces the reader page as the target when the current project connects the repository. */
+  hrefInProject?: (pullRequest: AttachedPullRequest) => RouteTarget;
+  /** For links inside Convoy; GitHub always opens in a new tab. */
+  target?: HTMLAttributeAnchorTarget;
   children: ReactNode;
 };
+
+/** The organization's connected repositories: one subscription, shared by every PR link on screen. */
+function useLinkTargets(route: CurrentOrgProjectRoute | null) {
+  const { isAuthenticated } = useAppConvexAuth();
+  return useQuery(api.integrations.github.core.listLinkTargets, isAuthenticated && route ? { organizationId: route.organizationId } : "skip");
+}
+
+/** Names the PR behind a link's `repo` and number, null unless the current project connects its repository. */
+export function useResolvePullRequest(): (repo: string, number: number) => AttachedPullRequest | null {
+  const route = useOptionalCurrentOrgProject();
+  const targets = useLinkTargets(route);
+  return useCallback(
+    (repo, number) => {
+      const named = parseAttachedPullRequest(`${repo}#${number}`);
+      const target = targets?.find(
+        (candidate) => candidate.projectAlias === route?.projectAlias && (named ? isSameRepository(candidate, named) : candidate.repositoryId === repo)
+      );
+      return target ? (named ?? toAttachedPullRequest({ owner: target.owner, name: target.name, number })) : null;
+    },
+    [route?.projectAlias, targets]
+  );
+}
 
 /**
  * A PR link that opens Convoy's reader when the PR's repository is connected
@@ -38,24 +69,37 @@ function ConnectedPullRequestLink({
   pullRequest,
   ...props
 }: PullRequestLinkProps & { route: CurrentOrgProjectRoute; pullRequest: AttachedPullRequest }) {
-  const { isAuthenticated } = useAppConvexAuth();
-  // One subscription per organization, shared by every PR link on screen.
-  const targets = useQuery(api.integrations.github.core.listLinkTargets, isAuthenticated ? { organizationId: route.organizationId } : "skip");
+  const targets = useLinkTargets(route);
   const matches = (targets ?? []).filter((target) => isSameRepository(target, pullRequest));
   // Prefer the project the viewer is in when several connect the repository.
   const target = matches.find((candidate) => candidate.projectAlias === route.projectAlias) ?? matches[0];
   if (!target) {
     return <ExternalPullRequestLink {...props} />;
   }
-  const href = appRoute.projectPullRequest(route.organizationSlug, target.projectAlias, target.repositoryId, pullRequest.number);
-  return <InternalPullRequestLink {...props} href={href} />;
+  const { onOpen, hrefInProject } = props;
+  const href =
+    hrefInProject && target.projectAlias === route.projectAlias
+      ? hrefInProject(pullRequest)
+      : appRoute.projectPullRequest(route.organizationSlug, target.projectAlias, target.repositoryId, pullRequest.number);
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (onOpen && shouldHandleInPlaceNavigation(event) && onOpen(`${pullRequest.owner}/${pullRequest.name}`, pullRequest.number)) {
+      event.preventDefault();
+    }
+  };
+  return <InternalPullRequestLink {...props} href={href} onClick={onClick} />;
 }
 
-function InternalPullRequestLink({ href, nestedInLink, children, ...rest }: PullRequestLinkProps & { href: RouteTarget }) {
+function InternalPullRequestLink({
+  href,
+  onClick,
+  nestedInLink,
+  children,
+  ...rest
+}: PullRequestLinkProps & { href: RouteTarget; onClick: (event: MouseEvent<HTMLAnchorElement>) => void }) {
   const navigation = useNavigation();
   if (!nestedInLink) {
     return (
-      <AppLink href={href} className={rest.className} title={rest.title} aria-label={rest["aria-label"]}>
+      <AppLink href={href} target={rest.target} onClick={onClick} className={rest.className} title={rest.title} aria-label={rest["aria-label"]}>
         {children}
       </AppLink>
     );
@@ -88,7 +132,7 @@ function NestedLink({
   className,
   title,
   "aria-label": ariaLabel,
-}: Omit<PullRequestLinkProps, "url" | "nestedInLink"> & { onOpen: () => void }) {
+}: Omit<PullRequestLinkProps, "url" | "nestedInLink" | "onOpen"> & { onOpen: () => void }) {
   return (
     <span
       role="link"

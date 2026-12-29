@@ -67,6 +67,38 @@ describe("PullRequestLink", () => {
     expect(screen.getByRole("link", { name: "PR #482" }).getAttribute("href")).toBe("https://gitlab.com/acme/web/-/merge_requests/1");
   });
 
+  test("a host's onOpen takes a plain click, and one it declines navigates (OS-3398)", () => {
+    const onOpen = vi.fn(() => true);
+    render(<PullRequestLink url={URL_482} onOpen={onOpen} aria-label="PR #482">#482</PullRequestLink>);
+    const link = screen.getByRole("link", { name: "PR #482" });
+
+    fireEvent.click(link, { ctrlKey: true });
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(link);
+    expect(onOpen).toHaveBeenCalledExactlyOnceWith("Acme/Web", 482);
+    expect(pushMock).not.toHaveBeenCalled();
+
+    onOpen.mockReturnValue(false);
+    expect(fireEvent.click(link)).toBe(false);
+    expect(onOpen).toHaveBeenCalledTimes(2);
+  });
+
+  test("a row's hrefInProject replaces the reader for the current project's repositories only (OS-3398)", () => {
+    const hrefInProject = vi.fn(() => ({ pathname: "/thread" }));
+    const link = () => screen.getByRole("link", { name: "PR #482" });
+    const element = <PullRequestLink url={URL_482} hrefInProject={hrefInProject} target="_blank" aria-label="PR #482">#482</PullRequestLink>;
+    render(element);
+    // Connected to another project: a thread here can't show it.
+    expect(link().getAttribute("href")).toBe("/o/org/API/pull-requests?repo=repo_1&pr=482");
+    cleanup();
+
+    targets = [{ projectAlias: "WEB", repositoryId: "repo_2", owner: "acme", name: "web" }];
+    render(element);
+    expect(link().getAttribute("href")).toBe("/thread");
+    expect(link().getAttribute("target")).toBe("_blank");
+    expect(hrefInProject).toHaveBeenCalledWith(expect.objectContaining({ ref: "acme/web#482" }));
+  });
+
   test("nested in a row link, it is a span that navigates without bubbling", () => {
     const rowClick = vi.fn();
     render(

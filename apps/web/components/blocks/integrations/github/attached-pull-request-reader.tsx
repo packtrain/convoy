@@ -11,7 +11,7 @@ import { useIntegrationStatus } from "./use-integration-status";
 import { PullRequestWatchButton } from "./pull-request-watch";
 import type { CodeCitation } from "@/components/blocks/thread/thread-quotes";
 
-/** The thread sidebar's Attached pull request tab: the PR reader when its repository is connected here, a GitHub link otherwise. */
+/** The thread sidebar's pull request tabs, attached and opened: the PR reader when its repository is connected here, a GitHub link otherwise. */
 export function AttachedPullRequestReader({
   projectId,
   threadId,
@@ -27,7 +27,7 @@ export function AttachedPullRequestReader({
   pullRequest: AttachedPullRequest;
   organizationSlug: string;
   projectAlias: string;
-  /** Only the thread owner sees and toggles the Pull request watch. */
+  /** Only the thread owner sees and toggles the Pull request watch, and only for the Attached pull request. */
   canWatch: boolean;
   /** Why the owner can't start a watch now, e.g. the thread is Done. */
   watchDisabledReason?: string;

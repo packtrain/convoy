@@ -53,9 +53,27 @@ because the work is about it is the separate **Attached pull request**; see
 - The badge is a link (`pointer-events-auto`) that opens the PR page in a new
   tab, or Convoy's PR reader when the GitHub integration connects the PR's
   repository to a project the viewer can read (`PullRequestLink`, see
-  [GitHub integration](github-integration.md#reading)). Clicking it must not navigate to the thread; it is rendered as a
+  [GitHub integration](github-integration.md#reading)). In the thread composer,
+  a plain click opens the PR in the thread's sidebar instead when its repository
+  is connected to the thread's project (OS-3398, see
+  [Opened pull request](cli-thread-detail-sidebar.md#fixed-tabs-os-1169-tabbed-model-reworked-thread-detail-route));
+  ⌘/ctrl-click and middle click still open the link. It is rendered as a
   sibling of the row's overlay `AppLink`, never inside it (see gotcha 17 in
   AGENTS.md). Cursor is `cursor-pointer`.
+- On a thread row, both the Branch and the Attached pull request badge work like
+  the row's task ref: they open that thread with the PR in its sidebar
+  (OS-3398).
+  - This needs the repository to be connected to the thread's project. The badge
+    then links to the thread with `threadPr=<owner/name#number>`, so ⌘/ctrl-click
+    opens the thread and PR in a new browser tab. Any other PR keeps the link
+    above and doesn't open the thread.
+  - On the row of the thread already open, a plain click opens the PR in place
+    and keeps the other sidebar tabs. It also brings the PR's tab forward when
+    that PR is already open behind another tab.
+  - A row whose own link opens a new browser tab (a task's Threads field) opens
+    the badge's link in one too.
+  - Watch Tower rows keep the PR link. Their task chip doesn't open the thread
+    either.
 - Native `title` tooltip: `PR #123 · Open — <PR title>`.
 - The compact-row branch hover card (`cli-thread-list.md`) gains a
   **Pull request** row when a snapshot exists: badge icon, state label, and
