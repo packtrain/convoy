@@ -619,12 +619,11 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
 - **The audit** has `automation:TOOL` and `unautomation:TOOL`, and `automationId` on both and on each run that used the list.
 
 The section has a row per connection with its icon, name and number of tools. **Add integration** offers the connections that work and have a tool on that changes data.
-It and Edit open the same list as the [Agent tools tab](#tool-presets) (`ToolGroups` in `connectors/catalog-tools.tsx`), without the count and the presets:
+It and Edit open the list of the [Agent tools tab](#tool-presets) (`ToolGroups` in `connectors/catalog-tools.tsx`) with only the tools that change data, and without the group header, the count and the presets:
 
-- Every tool of the connection is there, those that are on for the project first. **Enabled only** hides the others. Changes come above Read-only, because only they have a choice.
-  The tab keeps its own order.
-- One that changes data has a dropdown with **Ask first** and **Always allow**, which mean this automation only. Without a choice it asks.
-- One that only reads has no control, because the threads read what the project allows.
+- Tools that only read aren't there, because the threads read what the project allows and there is nothing to choose. A connection without any other tool says so in one line.
+- The tools that are on for the project come first. **Enabled only** hides the others.
+- Each has a dropdown with **Ask first** and **Always allow**, which mean this automation only. Without a choice it asks.
 - One that is off for the project is grey and says "Off in this project". So is one that was turned on as a read and changes data now, because it doesn't run.
   One link opens the connection's Agent tools tab. With unsaved edits the page asks before it leaves.
 - A choice goes straight into the automation's form and is stored with Save, so the dialog only has **Done**. On a phone it fills the screen.

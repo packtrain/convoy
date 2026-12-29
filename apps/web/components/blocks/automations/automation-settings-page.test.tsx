@@ -736,7 +736,7 @@ describe("AutomationSettingsPage", () => {
       await waitFor(() => expect(screen.getByRole("combobox", { name: tool }).textContent).toBe(setting));
     };
 
-    test("an admin sets tools in the project's own list of all tools, and Save sends them with what the page showed", async () => {
+    test("an admin sets tools in a list of those that change data, and Save sends them with what the page showed", async () => {
       show({ review: "3", paused: null, tools: [] });
       expect(screen.queryByText(/outsiders write/)).toBeNull();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
@@ -744,18 +744,17 @@ describe("AutomationSettingsPage", () => {
       expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Acme"]);
       fireEvent.click(screen.getByRole("menuitem", { name: "Acme" }));
       const dialog = within(await screen.findByRole("dialog", { name: "Acme" }));
-      // Every tool, with those that are on for the project first. A read has no control.
-      const rows = async (group: string) => within(await dialog.findByRole("group", { name: group })).getAllByRole("listitem").map((row) => row.textContent);
-      expect(await rows("Tools that only read")).toEqual(["List issues", "Get userOff in this project"]);
-      expect(await rows("Tools that change data")).toEqual(["Create issueAsk first", "Delete issueCan delete or overwriteAsk first", "Create labelOff in this project"]);
+      // Those that are on for the project first. The reads aren't here, and the one list needs no header.
+      const rows = async () => within(await dialog.findByRole("group", { name: "Tools that change data" })).getAllByRole("listitem").map((row) => row.textContent);
+      expect(await rows()).toEqual(["Create issueAsk first", "Delete issueCan delete or overwriteAsk first", "Create labelOff in this project"]);
       expect(dialog.queryByRole("switch")).toBeNull();
-      // What there is to choose comes first here.
-      expect(dialog.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["Tools that change data", "Tools that only read"]);
+      expect(dialog.getAllByRole("group")).toHaveLength(1);
+      expect(dialog.queryByText(/^Changes|Read-only|approval/)).toBeNull();
       expect(dialog.getByRole("link").getAttribute("href")).toBe("/o/acme/WEB/settings/integrations?connection=conn_1&tab=agent");
       fireEvent.click(dialog.getByRole("button", { name: "Create label" }));
       expect(dialog.getByText("Adds a label.")).toBeTruthy();
       fireEvent.click(dialog.getByRole("button", { name: "Enabled only" }));
-      expect(await rows("Tools that change data")).toHaveLength(2);
+      expect(await rows()).toHaveLength(2);
       await set("Create issue", "Always allow");
       await set("Delete issue", "Always allow");
       // Leaving through the link asks first, because the choices are in the form already.
@@ -798,6 +797,14 @@ describe("AutomationSettingsPage", () => {
       expect(await screen.findByText(/Couldn’t load the tools/)).toBeTruthy();
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
       expect(await screen.findByRole("combobox", { name: "Create issue" })).toBeTruthy();
+      // With only reads there is nothing to choose, to search or to turn on.
+      cleanup();
+      show();
+      integrations.tools.mockResolvedValue({ version: "v", latest: "v", review: "r", locked: 0, tools: offered.filter(({ effect }) => effect === "read") });
+      fireEvent.click(screen.getByRole("button", { name: "Edit Acme" }));
+      expect(await screen.findByText("This connection has no tools that change data.")).toBeTruthy();
+      const dialog = within(screen.getByRole("dialog", { name: "Acme" }));
+      for (const role of ["textbox", "searchbox", "listitem", "link"]) expect(dialog.queryByRole(role)).toBeNull();
     });
 
     test("removing an integration saves the rest, and a save without a change to the list leaves it out", () => {

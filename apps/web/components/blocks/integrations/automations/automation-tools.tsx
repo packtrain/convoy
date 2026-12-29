@@ -126,17 +126,14 @@ type SettingsProps = {
   close: () => void;
 };
 
-/** The project's list of the connection's tools. A change asks or runs, for this automation only. */
+/** The connection's tools that change data. Each asks or runs, for this automation only. */
 function AutomationToolsDialog({ projectId, account, chosen, choose, href, close }: SettingsProps) {
   const { connectionId, provider, name: connection } = account;
   const service = account.service ?? connection;
   const { listed, error, retry } = useTools({ projectId, connectionId }, account.access?.version ?? "", true);
   const [filter, setFilter] = useState(noFilter);
-  const isRead = ({ effect, operation }: Tool) => effect === "read" && !account.writes.includes(operation);
-  // One that was turned on as a read and changes data now is on, but doesn't run.
-  const usable = new Set(listed?.tools.filter((tool) => (isRead(tool) ? account.operations : account.writes).includes(tool.operation)).map(({ operation }) => operation));
-  const isOn = (id: string) => usable.has(id);
-  const tools = [...(listed?.tools ?? [])].sort((a, b) => Number(isOn(b.operation)) - Number(isOn(a.operation)));
+  const isOn = (id: string) => account.writes.includes(id);
+  const tools = (listed?.tools ?? []).filter(({ effect, operation }) => effect !== "read" || isOn(operation)).sort((a, b) => Number(isOn(b.operation)) - Number(isOn(a.operation)));
   const always = new Set(tools.filter((tool) => chosen.some((item) => coversTool(item, tool.operation, tool.effect === "destructive"))).map(({ operation }) => operation));
   function set({ operation, name, effect }: Tool, setting: "ask" | "always") {
     const rest = chosen.filter((item) => item.operation !== operation);
@@ -153,9 +150,7 @@ function AutomationToolsDialog({ projectId, account, chosen, choose, href, close
     }
     return (
       <ToolRow key={operation} tool={tool} warning={problem && problems[problem]}>
-        {!isRead(tool) && (
-          <ChangeSetting name={name} value={always.has(operation) ? "always" : "ask"} can={{ ask: true, always: !problem }} set={(setting) => set(tool, setting === "always" ? "always" : "ask")} />
-        )}
+        <ChangeSetting name={name} value={always.has(operation) ? "always" : "ask"} can={{ ask: true, always: !problem }} set={(setting) => set(tool, setting === "always" ? "always" : "ask")} />
       </ToolRow>
     );
   };
@@ -172,8 +167,10 @@ function AutomationToolsDialog({ projectId, account, chosen, choose, href, close
           </DialogTitle>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col">
-          {listed ? (
-            <ToolGroups tools={tools} filter={filter} setFilter={setFilter} isRead={isRead} isOn={isOn} isAlways={(id) => always.has(id)} changesFirst className="min-h-0 flex-1 overflow-y-auto" row={row} />
+          {listed && tools.length === 0 ? (
+            <p className="text-sm text-muted-foreground">This connection has no tools that change data.</p>
+          ) : listed ? (
+            <ToolGroups tools={tools} filter={filter} setFilter={setFilter} isRead={() => false} isOn={isOn} isAlways={(id) => always.has(id)} plain className="min-h-0 flex-1 overflow-y-auto" row={row} />
           ) : error ? (
             <Notice>
               <p>Couldn’t load the tools. {error}</p>
@@ -183,7 +180,7 @@ function AutomationToolsDialog({ projectId, account, chosen, choose, href, close
             </Notice>
           ) : (
             <div role="status" aria-label="Loading tools" className="space-y-4">
-              <LoadingGroups changesFirst />
+              <LoadingGroups plain />
             </div>
           )}
         </div>

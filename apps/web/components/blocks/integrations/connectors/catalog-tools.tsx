@@ -463,15 +463,15 @@ type ToolGroupsProps = {
   isAlways: (id: string) => boolean;
   /** Whether each group says how many of its tools are on. */
   counted?: boolean;
-  /** Where the changes are all there is to choose. */
-  changesFirst?: boolean;
+  /** Without the groups' headers, for tools that are all of one kind. */
+  plain?: boolean;
   /** For the groups under the search. */
   className?: string;
   row: (tool: Tool) => ReactNode;
 };
 
-/** A connection's tools in two groups, with the search. Also what an automation picks from (docs/specs/connectors.md#allow-for-an-automation). */
-export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, counted, changesFirst = false, className, row }: ToolGroupsProps) {
+/** A connection's tools in two groups, with the search. An automation picks from the changes alone (docs/specs/connectors.md#allow-for-an-automation). */
+export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, counted, plain, className, row }: ToolGroupsProps) {
   const { query, enabledOnly } = filter;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (tool: Tool) => {
@@ -481,7 +481,7 @@ export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, c
     return words.every((word) => text.includes(word));
   };
   const enabled = (own: Tool[]) => own.filter((tool) => isOn(tool.operation)).length;
-  const groups = [!changesFirst, changesFirst].map((read) => {
+  const groups = [true, false].map((read) => {
     const own = tools.filter((tool) => isRead(tool) === read);
     return { read, visible: own.filter(matches), count: counted && `${enabled(own)} of ${own.length} on` };
   });
@@ -509,7 +509,7 @@ export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, c
           </div>
         )}
         {groups.map(({ read, visible, count }) => !!visible.length && (
-          <ToolGroup key={`${read} ${query} ${enabledOnly}`} read={read} tools={visible} count={count} isAlways={isAlways} row={row} />
+          <ToolGroup key={`${read} ${query} ${enabledOnly}`} read={read} tools={visible} count={count} plain={plain} isAlways={isAlways} row={row} />
         ))}
       </div>
     </>
@@ -518,14 +518,26 @@ export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, c
 
 const disclosure = "size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90";
 
-type GroupProps = Pick<ToolGroupsProps, "tools" | "isAlways" | "row"> & { read: boolean; count?: string | false };
+type GroupProps = Pick<ToolGroupsProps, "tools" | "plain" | "isAlways" | "row"> & { read: boolean; count?: string | false };
 
-function ToolGroup({ read, tools, count, isAlways, row }: GroupProps) {
+function ToolGroup({ read, tools, count, plain, isAlways, row }: GroupProps) {
   const [shown, show] = useState(page);
   const alone = tools.filter((tool) => isAlways(tool.operation)).length;
   const visible = tools.slice(0, shown);
+  const label = read ? "Tools that only read" : "Tools that change data";
+  const list = (
+    <>
+      <ul className="divide-y">{visible.map(row)}</ul>
+      {tools.length > visible.length && (
+        <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => show(shown + page)}>
+          Show {Math.min(page, tools.length - visible.length)} more of {tools.length}
+        </Button>
+      )}
+    </>
+  );
+  if (plain) return <div role="group" aria-label={label}>{list}</div>;
   return (
-    <Collapsible defaultOpen className="mb-4" role="group" aria-label={read ? "Tools that only read" : "Tools that change data"}>
+    <Collapsible defaultOpen className="mb-4" role="group" aria-label={label}>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 rounded-lg bg-muted px-3 py-2 text-left hover:bg-accent">
         <ChevronRight className={disclosure} />
         <span className="flex flex-1 flex-wrap items-center gap-x-2">
@@ -534,14 +546,7 @@ function ToolGroup({ read, tools, count, isAlways, row }: GroupProps) {
         </span>
         {count && <span className="text-xs whitespace-nowrap text-muted-foreground">{count}</span>}
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="divide-y">{visible.map(row)}</ul>
-        {tools.length > visible.length && (
-          <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => show(shown + page)}>
-            Show {Math.min(page, tools.length - visible.length)} more of {tools.length}
-          </Button>
-        )}
-      </CollapsibleContent>
+      <CollapsibleContent>{list}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -740,7 +745,7 @@ function Loading() {
 }
 
 /** `ToolGroups` before its tools are there. */
-export function LoadingGroups({ changesFirst = false }: { changesFirst?: boolean }) {
+export function LoadingGroups({ plain = false }: { plain?: boolean }) {
   return (
     <>
       <div className="flex gap-2">
@@ -748,13 +753,13 @@ export function LoadingGroups({ changesFirst = false }: { changesFirst?: boolean
         <Skeleton className="h-8 w-28" />
       </div>
       <div>
-        <Skeleton className="h-9 w-full" />
+        {!plain && <Skeleton className="h-9 w-full" />}
         <div className="divide-y">
           {[1, 2, 3, 4, 5].map((index) => (
             <div key={index} className="flex h-11 items-center gap-2 px-3">
               <Skeleton className="size-4" />
               <Skeleton className="h-4 w-32" />
-              <Skeleton className={cn("ml-auto", changesFirst ? "h-7 w-32" : "h-5 w-8 rounded-full")} />
+              <Skeleton className={cn("ml-auto", plain ? "h-7 w-32" : "h-5 w-8 rounded-full")} />
             </div>
           ))}
         </div>
