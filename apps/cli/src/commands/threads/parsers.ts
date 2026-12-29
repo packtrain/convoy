@@ -22,6 +22,22 @@ export function parseCliType(value: string | undefined): CliType | undefined {
   return parseOptionalEnum(value, "--cli-type", CLI_TYPES);
 }
 
+/** Mirrors `THREAD_SUBSCRIPTION_EVENTS` in `apps/web/convex/lib/contracts/validators.ts`. */
+export const SUBSCRIPTION_EVENTS = ["finished", "failed", "stopped", "question"] as const;
+type SubscriptionEvent = (typeof SUBSCRIPTION_EVENTS)[number];
+
+/** `flag` alone (true) means every event; a value names some, comma-separated (docs/specs/thread-subscriptions.md). */
+export function parseSubscribe(flag: string, value: boolean | string | undefined): SubscriptionEvent[] | undefined {
+  if (value === undefined || value === false) return undefined;
+  if (value === true) return [...SUBSCRIPTION_EVENTS];
+  const events = value.split(",").map((event) => event.trim()).filter(Boolean);
+  const unknown = events.filter((event) => !(SUBSCRIPTION_EVENTS as readonly string[]).includes(event));
+  if (events.length === 0 || unknown.length > 0) {
+    throw new Error(`${flag} takes ${SUBSCRIPTION_EVENTS.join(", ")}, comma-separated, or leave the list out for all of them.`);
+  }
+  return events as SubscriptionEvent[];
+}
+
 const DURATION_UNIT_MS = { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 } as const;
 
 /** `--in` duration ("90s", "2m", "3h", "7d", "2w") → milliseconds. */

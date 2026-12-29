@@ -316,6 +316,9 @@ approval_mode = "approve"
 [mcp_servers.convoy.tools.unsubscribe_thread]
 approval_mode = "approve"
 
+[mcp_servers.convoy.tools.answer_thread_question]
+approval_mode = "approve"
+
 [mcp_servers.convoy.tools.attach_task_to_thread]
 approval_mode = "approve"
 
@@ -488,6 +491,7 @@ prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 | `mark_thread_done` | Mark an owned thread or container done and read, or not done | No |
 | `stop_thread` | Stop an owned thread's run like the Stop button | No |
 | `unsubscribe_thread` | Stop the status messages a `create_thread` subscription sends | No |
+| `answer_thread_question` | Answer a question another thread waits on | No |
 | `attach_task_to_thread` | Attach a task to an owned thread started without one | No |
 | `attach_pull_request_to_thread` | Attach a GitHub PR to an owned thread that has none | No |
 | `attach_issue_to_thread` | Attach a GitHub issue to an owned thread that has none | No |
@@ -1654,6 +1658,12 @@ carries no selection and runs on the machine's default model or effort. A
 container omits both. Without them, a spawner could not tell that a thread it
 created without `cliModel` fell back to the machine's default (OS-2556).
 
+While the caller's own thread waits on a question an agent may answer, it adds
+`openQuestions` (`{ requestId, askedAt, questions }[]`) from a second query,
+`cli.interactionRequests.listOpenQuestions`. The query runs only when
+`hasPendingInteraction` is true
+([thread-subscriptions.md](thread-subscriptions.md#answering)).
+
 It returns `contextWindow` too: `{ usedTokens, maxTokens, usedPercentage }`
 (OS-2664), read from the thread's `cliThreadStreamMetadata` row: one indexed
 read, since stream folds moved off the thread row (OS-2624). The
@@ -1937,7 +1947,7 @@ another user all return `[]` as usual.
 | `runtimeCommand` | boolean | No | — | Open the thread by running `content` as the target runtime's own slash command; must start with `/`, and only `claude-code` / `codex` targets accept it (see [cli-runtime-commands.md](cli-runtime-commands.md)) |
 | `projectAgentId` | string | No | — | Project agent to run as, from `list_project_agents`; must be in the target profile's project |
 | `worktree` | object | No | — | `{ parentPathId, branch, baseRef?, startFromOrigin? }` — run in a fresh git worktree instead of the checkout |
-| `subscribe` | string[] | No | — | Subscribe the caller's own thread, named by the request's signed thread context and never by `sourceThreadId`, to these status changes of the new thread: `finished`, `failed`, `stopped`. Fails without a valid thread context ([thread-subscriptions.md](thread-subscriptions.md#subscribing)) |
+| `subscribe` | string[] | No | — | Subscribe the caller's own thread, named by the request's signed thread context and never by `sourceThreadId`, to these status changes of the new thread: `finished`, `failed`, `stopped`, `question`. Fails without a valid thread context ([thread-subscriptions.md](thread-subscriptions.md#subscribing)) |
 
 "Start a thread" (OS-1629), and the first of these tools that writes. Two create
 paths over two existing mutations — `api.cli.threads.core.create` with no source,
@@ -2395,6 +2405,16 @@ Neither thread stops, and messages already queued stay. A thread with no
 subscription is a no-op. Returns `{ threadId, unsubscribed }`, false when
 there was nothing to stop. One mutation. Rules:
 [thread-subscriptions.md](thread-subscriptions.md).
+
+#### answer_thread_question
+
+Answer a question another of the member's threads waits on (OS-3179). Requires
+`threadId`, `requestId`, and `answers`, one string per question in order. Calls
+`cli.interactionRequests.answer` with the API key and the request's thread
+context, which names the answering thread; without one the call fails. Tool and
+plan approvals, MCP elicitations and secrets are refused. Returns
+`{ threadId, requestId, answered: true }`. One mutation. Rules:
+[thread-subscriptions.md](thread-subscriptions.md#answering).
 
 #### attach_task_to_thread
 

@@ -95,7 +95,12 @@ export const appEventValidator = v.union(
   // ones (cancel, delete) set the actor so fan-out mutes them.
   v.object({ ...threadBase, type: v.literal("thread.completed"), payload: threadLifecyclePayload }),
   v.object({ ...threadBase, type: v.literal("thread.failed"), payload: threadLifecyclePayload }),
-  v.object({ ...threadBase, type: v.literal("thread.waiting_input"), payload: threadLifecyclePayload }),
+  v.object({
+    ...threadBase,
+    type: v.literal("thread.waiting_input"),
+    // The request the run waits on; absent when the run itself ended awaiting input.
+    payload: threadLifecyclePayload.extend({ interactionRequestId: v.optional(v.id("cliInteractionRequests")) }),
+  }),
   // GitHub transitions the sync sees as it writes the stored row (docs/specs/automations.md#github-transitions).
   v.object({ ...pullRequestBase, type: v.literal("pull_request.opened"), payload: v.object({}) }),
   v.object({ ...pullRequestBase, type: v.literal("pull_request.merged"), payload: v.object({}) }),

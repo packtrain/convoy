@@ -1,5 +1,7 @@
 import type { CliNormalizedEvent } from "../../lib/contracts/validators";
+import type { Doc } from "../../_generated/dataModel";
 import { isRecord } from "@/lib/type-guards";
+import type { AgentQuestion } from "./validators";
 
 const NORMALIZED_TOOL_NAME = "askuserquestion";
 const EXIT_PLAN_MODE_TOOL_NAME = "ExitPlanMode";
@@ -112,4 +114,60 @@ export function hasAwaitingUserInputTool(
   }
 
   return false;
+}
+
+/** The key a runtime reads an answer by: the provider's question ID, else the question's text. */
+export function agentQuestionKey(question: AgentQuestion): string {
+  return question.id ?? question.question;
+}
+
+/** Whether `text` is one of the question's option labels, or several joined with ", ". A label may hold ", " itself. */
+export function isOptionSelection(question: AgentQuestion, text: string): boolean {
+  return question.options.some(({ label }) =>
+    text === label || (question.multiSelect && text.startsWith(`${label}, `) && isOptionSelection(question, text.slice(label.length + 2)))
+  );
+}
+
+/**
+ * The questions another thread's agent may read and answer, or null when the request needs a person: approvals,
+ * secrets, MCP elicitations, which Codex also uses for MCP tool approvals, and questions or options an answer
+ * can't tell apart (docs/specs/thread-subscriptions.md#which-waits-are-questions).
+ */
+export function parseAgentQuestions(request: Pick<Doc<"cliInteractionRequests">, "kind" | "payloadJson">): AgentQuestion[] | null {
+  if (request.kind !== "question") return null;
+  const payload = parseInputJson(request.payloadJson);
+  if (!isRecord(payload) || payload.elicitation === true) return null;
+  if (!Array.isArray(payload.questions) || payload.questions.length === 0) return null;
+  const questions: AgentQuestion[] = [];
+  for (const raw of payload.questions) {
+    if (!isRecord(raw) || typeof raw.question !== "string" || raw.question.trim() === "" || raw.isSecret === true) return null;
+    const options = Array.isArray(raw.options) ? raw.options.filter(isRecord) : [];
+    questions.push({
+      ...(typeof raw.id === "string" ? { id: raw.id } : {}),
+      ...(typeof raw.header === "string" && raw.header.trim() ? { header: raw.header } : {}),
+      question: raw.question,
+      options: options.flatMap((option) =>
+        typeof option.label === "string" && option.label
+          ? [{ label: option.label, ...(typeof option.description === "string" && option.description ? { description: option.description } : {}) }]
+          : []
+      ),
+      multiSelect: raw.multiSelect === true,
+      allowsOther: raw.isOther !== false,
+    });
+  }
+  const hasRepeats = (values: string[]) => new Set(values).size < values.length;
+  if (hasRepeats(questions.map(agentQuestionKey))) return null;
+  if (questions.some((question) => hasRepeats(question.options.map((option) => option.label)))) return null;
+  return questions;
+}
+
+/** False only for a question the run doesn't stop for (Codex's async ones). */
+export function isBlockingInteraction(payloadJson: string): boolean {
+  try {
+    const payload: unknown = JSON.parse(payloadJson);
+    return typeof payload !== "object" || payload === null ||
+      !("isBlocking" in payload) || payload.isBlocking !== false;
+  } catch {
+    return true;
+  }
 }

@@ -52,7 +52,7 @@ import {
 } from "./cliThreadsRepo";
 import { getThreadAgentFiles } from "./cliThreadAgentFilesRepo";
 import type { ThreadAgentFiles } from "../../../lib/contracts/agentFiles";
-import { isThreadContextEnabled, verifyThreadContext, type AttributionCaller } from "../../../lib/access/threadContext";
+import { isThreadContextEnabled } from "../../../lib/access/threadContext";
 import type { AutomationRounds } from "../../../lib/contracts/automations";
 import { deriveForkTabTitle, deriveTitleFromSeed, normalizeChatTitle, normalizeExecutionBranch } from "./naming";
 import type { createThreadArgs, threadSelectionArgs } from "./validators";
@@ -248,16 +248,6 @@ export async function createEmptyThreadCore(
   return insertCliThread(ctx, { ...insert, title: normalizeChatTitle(args.title), ...lineage, awaitsFirstMessage: true }, Date.now());
 }
 
-/** The caller's own thread, from its run's signed context; null for a person, a bad token, or the MCP endpoint's own. */
-export async function resolveCallerThread(
-  ctx: MutationCtx,
-  caller: AttributionCaller,
-  attributionToken: string | undefined
-): Promise<Doc<"cliThreads"> | null> {
-  const attribution = await verifyThreadContext(attributionToken, caller);
-  return attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : null;
-}
-
 /**
  * The rounds an agent's spawn carries on (docs/specs/automations.md#the-round-limit): its run's thread, known by the signed
  * thread context, else the thread it named. A person's create has neither.
@@ -271,7 +261,7 @@ export function spawnedAutomationRounds(caller: Doc<"cliThreads"> | null, spawne
  * The caller's own thread from its signed context, never a thread id the model typed. Fails closed:
  * attribution tolerates a bad token, a subscription does not (docs/specs/thread-subscriptions.md#subscribing).
  */
-async function resolveSubscriber(
+export async function resolveSubscriber(
   userId: Id<"users">,
   projectId: Id<"projects">,
   subscribe: { events: ThreadSubscriptionEvent[]; caller: Doc<"cliThreads"> | null }
@@ -302,8 +292,9 @@ export async function createThreadCore(
   lineage?: {
     parentThreadId?: Id<"cliThreads">;
     spawnedByThreadId?: Id<"cliThreads">;
-    /** Subscribe the caller's thread, from `resolveCallerThread` (docs/specs/thread-subscriptions.md#subscribing). */
-    subscribe?: { events: ThreadSubscriptionEvent[]; caller: Doc<"cliThreads"> | null };
+    /** The creating run's own thread, from `resolveCallerThread`; `subscribe` subscribes it (docs/specs/thread-subscriptions.md#subscribing). */
+    caller?: Doc<"cliThreads"> | null;
+    subscribe?: ThreadSubscriptionEvent[];
     /**
      * Run + lane a workflow lane thread executes for (OS-1868); the step
      * stamps the initial message, and a parallel lane's one-shot thread
@@ -324,11 +315,11 @@ export async function createThreadCore(
   }
 ): Promise<{ threadId: Id<"cliThreads">; userMessageId: Id<"cliMessages"> }> {
   const { user } = access;
-  const { parentThreadId, spawnedByThreadId, subscribe, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
+  const { parentThreadId, spawnedByThreadId, caller, subscribe, workflowRunId, workflowLaneId, workflowLaneType, workflowRunStepId, scriptRequest, automation, automationRounds, recurrence } =
     lineage ?? {};
   const { profile, task, pullRequest, issue, insert } = await resolveThreadSelection(ctx, access, args, args.title ?? args.content);
   // Before any write: a refused subscription creates no thread.
-  const subscribers = subscribe ? [await resolveSubscriber(user._id, profile.projectId, subscribe)] : undefined;
+  const subscribers = subscribe ? [await resolveSubscriber(user._id, profile.projectId, { events: subscribe, caller: caller ?? null })] : undefined;
   const guidePullRequest = args.pullRequestGuide
     ? await requireStoredPullRequestAtHead(ctx, profile.projectId, pullRequest, args.pullRequestGuide.headSha, {
         notConnected: errors.GUIDE_NEEDS_CONNECTED_PULL_REQUEST,
@@ -385,6 +376,7 @@ export async function createThreadCore(
       pullRequestGuide: guidePullRequest ? { headSha: guidePullRequest.headSha } : undefined,
       parentThreadId,
       spawnedByThreadId,
+      createdByThreadId: caller && !caller.isDeleted && caller.userId === user._id ? caller._id : undefined,
       subscribers,
       workflowRunId,
       workflowLaneId,

@@ -101,6 +101,12 @@ reviewer spawned beside your thread can use a different model. The command
 prints the stored model and effort.
 
 Run from an agent's thread, add `--subscribe` to have Convoy message that
-thread when the new one finishes or fails, with its last reply, or is
-stopped. `--subscribe failed,stopped` picks the events. Five failed runs in a
-row end it, and `convoy threads unsubscribe <threadId>` stops it sooner.
+thread when the new one finishes or fails, with its last reply, is stopped, or
+asks a question. `--subscribe failed,stopped` picks the events. Five failed runs
+in a row end it, and `convoy threads unsubscribe <threadId>` stops it sooner.
+`convoy threads subscribe <threadId>` subscribes to a thread you already started.
+
+An agent can answer another thread's question when you ask it to:
+`convoy threads answer <threadId> --request <requestId> --answer "<text>"`.
+`convoy threads get <threadId>` shows the open question and its request ID.
+Tool approvals, plan approvals and secrets always wait for a person.

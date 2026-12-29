@@ -165,6 +165,9 @@ No URL opens automatically. Completion-only notifications remain silent.
   repeated calls refresh `expiresAt` while pending only.
 - `respond` (web, thread owner + CLI_THREAD permission): `pending → answered`
   once; repeat responds are no-ops; expired requests are rejected.
+- `answer` (another thread's agent): answers one question, never an approval or
+  an MCP form, and stores `answeredByThreadId`. Rules:
+  [thread subscriptions](thread-subscriptions.md#answering).
 - `cancel` (CLI): `pending → cancelled`, idempotent; answered rows are final.
 - Expiry is tied to the thread claim lease, NOT the 60s session heartbeat:
   `heartbeatClaim` extends pending request expiry with the lease, and
@@ -209,7 +212,9 @@ No URL opens automatically. Completion-only notifications remain silent.
 2. CLI parks the resolver by requestId (register **before** the create
    mutation so an instant answer cannot be missed) and inserts the row.
 3. One standing per-session subscription (`listAnsweredBySession`) routes
-   answers back; dispatch dedupes by requestId (subscriptions re-fire).
+   answers back; dispatch dedupes by requestId (subscriptions re-fire). It
+   returns the 200 last answered rows, by `answeredAt`, so an old request's
+   answer still arrives.
 4. Abort signal → deny result locally; the server row deliberately stays
    pending (see "Losing the run while parked"). Malformed responses deny.
 

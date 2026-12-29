@@ -57,6 +57,8 @@ import { attachIssueToThreadCommand } from "./attach-issue.js";
 import { watchPullRequestCommand } from "./watch-pr.js";
 import { unwatchPullRequestCommand } from "./unwatch-pr.js";
 import { unsubscribeThreadCommand } from "./unsubscribe.js";
+import { subscribeThreadCommand } from "./subscribe.js";
+import { answerThreadCommand } from "./answer.js";
 import { rerunChecksCommand } from "./rerun-checks.js";
 import { createPullRequestCommand } from "./create-pr.js";
 import { listScheduledMessagesCommand, unscheduleMessageCommand } from "./scheduled.js";
@@ -299,9 +301,9 @@ describe("threads write commands", () => {
       createThreadCommand.setOptionValue("subscribe", true);
       await invoke(createThreadCommand, []);
       expect(mutation).toHaveBeenLastCalledWith(api.cli.threads.groups.addThreadToGroup, expect.objectContaining({
-        sourceThreadId: "thr_1", spawnedByThreadId: "thr_1", subscribe: ["finished", "failed", "stopped"], attributionToken: "ctx.sig",
+        sourceThreadId: "thr_1", spawnedByThreadId: "thr_1", subscribe: ["finished", "failed", "stopped", "question"], attributionToken: "ctx.sig",
       }));
-      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Subscribed: finished, failed, stopped");
+      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Subscribed: finished, failed, stopped, question");
 
       createThreadCommand.setOptionValue("subscribe", "failed, stopped");
       await invoke(createThreadCommand, []);
@@ -311,8 +313,8 @@ describe("threads write commands", () => {
     it("--subscribe refuses an unknown event before any call", async () => {
       createThreadCommand.setOptionValue("content", "Review my work");
       createThreadCommand.setOptionValue("source", "thr_1");
-      createThreadCommand.setOptionValue("subscribe", "question");
-      await expect(invoke(createThreadCommand, [])).rejects.toThrow("--subscribe takes finished, failed, stopped");
+      createThreadCommand.setOptionValue("subscribe", "started");
+      await expect(invoke(createThreadCommand, [])).rejects.toThrow("--subscribe takes finished, failed, stopped, question");
       expect(query).not.toHaveBeenCalled();
       expect(mutation).not.toHaveBeenCalled();
     });
@@ -959,6 +961,36 @@ describe("threads write commands", () => {
       expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Unsubscribed");
       await invoke(unsubscribeThreadCommand, ["thr_1"]);
       expect(console.log).toHaveBeenCalledWith("No subscription to stop");
+    });
+  });
+
+  describe("threads subscribe", () => {
+    it("subscribes the run's own thread to every event, or the named ones", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "ctx.sig");
+      onTestFinished(() => vi.unstubAllEnvs());
+      mutation.mockResolvedValue(null);
+      await invoke(subscribeThreadCommand, ["thr_1"]);
+      expect(mutation).toHaveBeenLastCalledWith(api.cli.threads.subscriptions.subscribe, {
+        threadId: "thr_1", events: ["finished", "failed", "stopped", "question"], attributionToken: "ctx.sig",
+      });
+      subscribeThreadCommand.setOptionValue("events", "question");
+      await invoke(subscribeThreadCommand, ["thr_1"]);
+      expect(mutation).toHaveBeenLastCalledWith(api.cli.threads.subscriptions.subscribe, { threadId: "thr_1", events: ["question"], attributionToken: "ctx.sig" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Subscribed: question");
+    });
+  });
+
+  describe("threads answer", () => {
+    it("sends one answer per --answer, in order, with the run's thread context", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "ctx.sig");
+      onTestFinished(() => vi.unstubAllEnvs());
+      mutation.mockResolvedValueOnce(null);
+      answerThreadCommand.parseOptions(["--request", "req-1", "--answer", "Postgres", "--answer", "Redis, Memcached"]);
+      await invoke(answerThreadCommand, ["thr_1"]);
+      expect(mutation).toHaveBeenCalledWith(api.cli.interactionRequests.answer, {
+        threadId: "thr_1", requestId: "req-1", answers: ["Postgres", "Redis, Memcached"], attributionToken: "ctx.sig",
+      });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Answered");
     });
   });
 

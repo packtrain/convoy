@@ -89,7 +89,7 @@ the same key, the new one is dropped: no row, and no handler sees it.
 | `task.archived` | `{}` | `tasks/lib/lifecycle.ts` (one event per archived subtree root) |
 | `task.comment_added` | `{ commentId }` | `tasks/comments.ts` `createCommentCore` |
 | `thread.completed` | `{ messageId? }` | `cli/messages.ts` `complete` (run ended with no queued input) |
-| `thread.waiting_input` | `{ messageId? }` | `cli/messages.ts` `complete` (run ended awaiting input — skipped when a still-pending interaction request already emitted for the same wait), `cli/interactionRequests.ts` `create` (new mid-run approval/question; lease refreshes don't re-emit) |
+| `thread.waiting_input` | `{ messageId?, interactionRequestId? }`: the request a mid-run prompt waits on, absent when the run itself ended | `cli/messages.ts` `complete` (run ended awaiting input — skipped when a still-pending interaction request already emitted for the same wait), `cli/interactionRequests.ts` `create` (new mid-run approval/question; lease refreshes don't re-emit) |
 | `pull_request.opened` | `{}`, with the key `pull_request.opened:<pull request id>` | `integrations/github/sync.ts` `commitSync` (a fresh open, non-draft row, or a draft marked ready) |
 | `pull_request.merged` | `{}`, no key | `integrations/github/sync.ts` `commitSync` (a stored open row becomes merged, freshly) |
 | `pull_request.closed` | `{}`, no key: closed without merging | `integrations/github/sync.ts` `commitSync` (a stored open row becomes closed, freshly, unless it closed as a draft) |
@@ -120,8 +120,8 @@ Events from outside Convoy go through the bus too
 The GitHub sync emits pull request and issue events where it writes the
 stored rows, with the `pull_request` and `issue` subject kinds, and Automations
 is registered as the second handler (`automations/fanout.ts`). Thread
-subscriptions (`cli/threads/subscriptions.ts`) handle `thread.completed` and
-`thread.failed` next to notifications ([thread subscriptions](thread-subscriptions.md)).
+subscriptions (`cli/threads/subscriptions.ts`) handle `thread.completed`,
+`thread.failed` and `thread.waiting_input` next to notifications ([thread subscriptions](thread-subscriptions.md)).
 `pull_request.opened`, `.merged`, and `.closed`, and `issue.opened`, `.closed`,
 and `.labeled` are built; the other types are listed in
 [Automations → GitHub transitions](automations.md#github-transitions).

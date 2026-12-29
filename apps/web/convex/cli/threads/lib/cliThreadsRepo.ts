@@ -833,6 +833,7 @@ export type ThreadInsert = {
    * Independent of `parentThreadId` — see the schema comment.
    */
   spawnedByThreadId?: Id<"cliThreads">;
+  createdByThreadId?: Id<"cliThreads">;
   /** Set here at creation; `setThreadSubscribers` changes it (docs/specs/thread-subscriptions.md). */
   subscribers?: ThreadSubscriber[];
   /** The parent run this thread was branched from (OS-1397). Set only here at creation. */
@@ -874,6 +875,7 @@ export async function insertCliThread(ctx: MutationCtx, thread: ThreadInsert, no
     parentThreadId: thread.parentThreadId,
     inlineForkOf: thread.inlineForkOf,
     spawnedByThreadId: thread.spawnedByThreadId,
+    createdByThreadId: thread.createdByThreadId,
     subscribers: thread.subscribers,
     forkedFrom: thread.forkedFrom,
     workflowRunId: thread.workflowRunId,
@@ -1822,7 +1824,7 @@ export async function recordSubscriptionOutcome(ctx: MutationCtx, threadId: Id<"
   if (!thread?.subscribers) return;
   const next = thread.subscribers.map((entry) => {
     if (entry.endsAt !== undefined) return entry;
-    if (outcome === "finished") return entry.failures ? { threadId: entry.threadId, events: entry.events } : entry;
+    if (outcome === "finished") return entry.failures ? { ...entry, failures: undefined } : entry;
     const failures = (entry.failures ?? 0) + 1;
     return { ...entry, failures, ...(failures >= MAX_SUBSCRIPTION_FAILURES ? { endsAt: Date.now() } : {}) };
   });

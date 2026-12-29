@@ -49,6 +49,24 @@ import { isThreadDone } from "./watchStatus";
  * the loaders live in `threadSummaries.ts` / `messageSummaries.ts`.
  */
 
+/** One question of an agent's open question request, as another thread's agent reads it (docs/specs/thread-subscriptions.md#which-waits-are-questions). */
+export const agentQuestionValidator = v.object({
+  id: v.optional(v.string()),
+  header: v.optional(v.string()),
+  question: v.string(),
+  options: v.array(v.object({ label: v.string(), description: v.optional(v.string()) })),
+  multiSelect: v.boolean(),
+  /** False when only one of the options is accepted. */
+  allowsOther: v.boolean(),
+});
+export type AgentQuestion = Infer<typeof agentQuestionValidator>;
+
+export const openQuestionValidator = v.object({
+  requestId: v.string(),
+  askedAt: v.number(),
+  questions: v.array(agentQuestionValidator),
+});
+
 /** What the next run resumes; `forkTurnId` when Codex must fork another thread's session (OS-2073). */
 /** Who a team environment's workspace runs as: a member, or the project's service account (docs/specs/cli-team-environments.md#the-projects-service-account). */
 export const executionIdentityValidator = v.union(

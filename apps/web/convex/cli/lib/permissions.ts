@@ -14,6 +14,7 @@ import {
 import { ProjectPermission } from "../../../lib/authz/permissions";
 import { ensure } from "../../lib/shared/ensure";
 import { checkApiKey } from "../../lib/access/auth";
+import { verifyThreadContext, type AttributionCaller } from "../../lib/access/threadContext";
 import { hashApiKey } from "../../lib/access/apiKeys";
 import { findApiKeyByHash } from "../../apiKeys/lib/apiKeysRepo";
 import { getProjectById } from "../../projects/lib/projectsRepo";
@@ -428,4 +429,14 @@ export async function findValidAgentKey(ctx: QueryCtx | MutationCtx, apiKey: str
   if (!key || key.kind === "mcp-oauth") return null;
   const checked = await checkApiKey(ctx, key);
   return checked.valid ? { ...key, ...(checked.teamWorker && { teamWorker: checked.teamWorker }) } : null;
+}
+
+/** The caller's own thread, from its run's signed context; null for a person, a bad token, or the MCP endpoint's own. */
+export async function resolveCallerThread(
+  ctx: MutationCtx,
+  caller: AttributionCaller,
+  attributionToken: string | undefined
+): Promise<Doc<"cliThreads"> | null> {
+  const attribution = await verifyThreadContext(attributionToken, caller);
+  return attribution?.kind === "thread" ? await getThreadById(ctx, attribution.threadId) : null;
 }

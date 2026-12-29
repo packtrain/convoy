@@ -246,6 +246,21 @@ describe("threads commands", () => {
       expect(output).toContain("online");
     });
 
+    it("prints an open question with its request ID while the run waits, and reads nothing otherwise (OS-3179)", async () => {
+      query.mockResolvedValueOnce({ ...threadRow, hasPendingInteraction: true }).mockResolvedValueOnce([
+        { requestId: "req-1", askedAt: 1, questions: [{ header: "Prod", question: "Which database?", options: [{ label: "Postgres", description: "Already in use" }], multiSelect: false, allowsOther: true }] },
+      ]);
+      await invoke(getThreadCommand, ["thr_1"]);
+      expect(query).toHaveBeenLastCalledWith(api.cli.interactionRequests.listOpenQuestions, { threadId: "thr_1" });
+      const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+      expect(output).toContain("Open question: request req-1\n    [Prod] Which database?\n      - Postgres: Already in use");
+
+      query.mockClear();
+      query.mockResolvedValueOnce(threadRow);
+      await invoke(getThreadCommand, ["thr_1"]);
+      expect(query).toHaveBeenCalledTimes(1);
+    });
+
     it("prints the stored model and effort, or the machine default (OS-2556)", async () => {
       query.mockResolvedValueOnce({ ...threadRow, cliModel: "opus-5-5", cliEffort: "high" });
       await invoke(getThreadCommand, ["thr_1"]);
