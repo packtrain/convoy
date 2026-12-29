@@ -32,7 +32,6 @@ type Props = {
 export function ConnectionDetail({ projectId, account, accounts, back, choose, add, disconnected, tab, changeTab }: Props) {
   const provider = account.service;
   const reviewed = account.access ? undefined : gatewayBrand(account.provider);
-  const first = reviewed ? "resources" : "agent";
   const [dialog, show] = useState<"rename" | "disconnect" | null>(null);
   const [name, setName] = useState(account.name);
   const [busy, setBusy] = useState(false);
@@ -54,6 +53,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
     <>
       <DetailHeader
         compact={!!account.access}
+        footer={account.route && <GatewayRoute account={account} route={account.route} defaultOpen={tab === "route"} />}
         back={back}
         account={account}
         accounts={accounts}
@@ -85,30 +85,22 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         }
       />
       {account.problem && <p className={cn(notice, "mt-5")}>{account.problem}</p>}
-      <Tabs value={tab === "agent" || (account.route && tab === "route") ? tab : first} onValueChange={changeTab} className={reviewed ? "mt-5" : "mt-2"}>
-        <TabsList variant="underline">
-          {reviewed && <TabsTrigger value="resources">{provider.resourceLabel}</TabsTrigger>}
-          <TabsTrigger value="agent">Agent tools</TabsTrigger>
-          {account.route && <TabsTrigger value="route">Connection</TabsTrigger>}
-        </TabsList>
-        {reviewed && (
+      {reviewed ? (
+        <Tabs value={tab === "agent" ? "agent" : "resources"} onValueChange={changeTab} className="mt-5">
+          <TabsList variant="underline">
+            <TabsTrigger value="resources">{provider.resourceLabel}</TabsTrigger>
+            <TabsTrigger value="agent">Agent tools</TabsTrigger>
+          </TabsList>
           <TabsContent value="resources">
             <GatewayResources projectId={projectId} service={reviewed} account={account} />
           </TabsContent>
-        )}
-        <TabsContent value="agent">
-          {reviewed ? (
+          <TabsContent value="agent">
             <GatewayReads projectId={projectId} service={reviewed} account={account} />
-          ) : (
-            <CatalogTools projectId={projectId} account={account} widen={add && (() => add(true))} />
-          )}
-        </TabsContent>
-        {account.route && (
-          <TabsContent value="route">
-            <GatewayRoute account={account} route={account.route} />
           </TabsContent>
-        )}
-      </Tabs>
+        </Tabs>
+      ) : (
+        <CatalogTools projectId={projectId} account={account} widen={add && (() => add(true))} />
+      )}
       {dialog === "rename" && (
         <ConfirmDialog
           open

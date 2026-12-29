@@ -622,7 +622,7 @@ test("Refresh reads the teams again, and says when the allowed one is gone", asy
 });
 
 // Closest: the switching test near the top, which stays on the Agent tools tab.
-test("switching between Linear connections stays on the Connection tab", async () => {
+test("an old Connection link opens the gateway details alongside the Linear team and tools tabs", async () => {
   settings.mockReturnValue({ accounts: [linearRow(), linearRow({ connectionId: "des", name: "Design issues" })], sites: null, gateways: [] });
   window.history.replaceState(null, "", "?connection=eng&tab=route");
   const { rerender } = render(section());
@@ -630,6 +630,8 @@ test("switching between Linear connections stays on the Connection tab", async (
   expect(await screen.findByText("Add another Linear account")).toBeTruthy();
   fireEvent.click(screen.getByText("Design issues"));
   expect(location.search).toBe("?connection=des&tab=route");
+  expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Linear team", "Agent tools"]);
+  expect(screen.getByText(/Issues pass through Composio/)).toBeTruthy();
   settings.mockReturnValue({ ...settings(), gateways: null });
   rerender(section());
   fireEvent.click(screen.getByLabelText("Switch connection: Design issues"));
@@ -766,6 +768,13 @@ test("a catalog connection's tools are searched, turned on by name and updated o
   window.history.replaceState(null, "", "?connection=notes");
   const { unmount, rerender } = render(section());
   expect(screen.getByText("Notion · Whole account")).toBeTruthy();
+  expect(screen.queryByRole("tablist")).toBeNull();
+  const route = screen.getByRole("button", { name: /Composio · Production/ });
+  expect(route.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(route);
+  expect(screen.getByText(/stores the Notion sign-in/)).toBeTruthy();
+  fireEvent.click(route);
+  expect(screen.queryByText(/stores the Notion sign-in/)).toBeNull();
   // Without the list, what is on can still go off, and nothing else can go on.
   const retry = await screen.findByRole("button", { name: "Try again" });
   expect(screen.getAllByRole<HTMLButtonElement>("switch").map((item) => [item.getAttribute("aria-label"), item.disabled])).toEqual([["NOTION_GET_PAGE", false], ["NOTION_OLD", false]]);
@@ -903,7 +912,9 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   expect(screen.queryByRole("switch", { name: "get" })).toBeNull();
   fireEvent.click(heading);
   // LOST is on, but it runs neither way.
-  expect(screen.getByText("3 of 6 tools enabled").nextSibling?.textContent).toBe("1 without approval · 1 requiring approval · 1 can’t run");
+  expect(screen.getByRole("heading", { name: "Agent tools" })).toBeTruthy();
+  expect(screen.getByText("3 of 6 tools enabled")).toBeTruthy();
+  expect(screen.getByText("1 without approval · 1 requiring approval · 1 can’t run")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Enabled only" }));
   const rows = (inside: Pick<typeof screen, "queryAllByRole"> = screen) => [...inside.queryAllByRole("switch"), ...inside.queryAllByRole("combobox").filter((item) => item !== control())].map((item) => item.getAttribute("aria-label"));
   const setting = (name: string) => screen.getByRole("combobox", { name }).textContent;
@@ -1008,7 +1019,8 @@ test("the control above the tools says what is on, and a read-only sign-in offer
     show({ operations: ["GET", "SEARCH", "CREATE", "TRASH"], writes: ["SEARCH", "CREATE", "TRASH"], always: [{ operation: "CREATE", destructive: false }, { operation: "TRASH", destructive: name === "trash" }] });
     rerender(section());
   }
-  expect(screen.getByText("4 of 6 tools enabled").nextSibling?.textContent).toBe("3 without approval · 1 requiring approval");
+  expect(screen.getByText("4 of 6 tools enabled")).toBeTruthy();
+  expect(screen.getByText("3 without approval · 1 requiring approval")).toBeTruthy();
   expect(changes.getByRole("button", { name: /^Changes.*2 without approval/ })).toBeTruthy();
   // A tool that became destructive since asks again, whatever is stored.
   show({ operations: ["GET", "TRASH"], writes: ["TRASH"], always: [{ operation: "TRASH", destructive: false }] });

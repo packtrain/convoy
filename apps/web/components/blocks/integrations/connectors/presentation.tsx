@@ -353,6 +353,7 @@ export function DetailHeader({
   choose,
   add,
   actions,
+  footer,
 }: {
   compact?: boolean;
   back: RouteTarget;
@@ -361,6 +362,7 @@ export function DetailHeader({
   choose: (item: Entry) => void;
   add?: () => void;
   actions: ReactNode;
+  footer?: ReactNode;
 }) {
   const provider = account.service;
   const identity = account.identity || account.resourceName;
@@ -382,7 +384,7 @@ export function DetailHeader({
           </>
         )}
       </nav>
-      <Hero brand={provider} title={account.name} subtitle={subtitle} health={account.health} actions={actions} switcher={compact ? switcher : undefined} />
+      <Hero brand={provider} title={account.name} subtitle={subtitle} health={account.health} actions={actions} footer={footer} switcher={compact ? switcher : undefined} />
     </>
   );
 }
@@ -427,8 +429,8 @@ function HeaderGraphic({ slug, title, subtitle, compact }: { slug: string; title
           data-subtitle={subtitle}
           className="invisible h-full max-w-full pr-3 pl-32 text-sm whitespace-nowrap before:block before:text-2xl before:font-semibold before:tracking-tight before:content-[attr(data-title)] after:block after:content-[attr(data-subtitle)]"
         />
-        {/* The left of a drawing is a faint grid that text may cover. GitHub's has less of it. */}
-        <div className={cn("relative h-full grow", slug === "github" ? "basis-[calc(var(--drawing)*0.77)]" : "basis-[calc(var(--drawing)*0.7)]")}>
+        {/* The left of a drawing is a faint grid that text may cover. GitHub and Linear have less of it. */}
+        <div className={cn("relative h-full grow", slug === "github" || slug === "linear" ? "basis-[calc(var(--drawing)*0.77)]" : "basis-[calc(var(--drawing)*0.7)]")}>
           <div
             data-testid="header-graphic"
             style={{ "--light": file("light"), "--dark": file("dark") } as CSSProperties}
@@ -451,6 +453,7 @@ export function Hero({
   subtitle,
   health,
   actions,
+  footer,
 }: {
   switcher?: ReactNode;
   brand: Brand;
@@ -458,12 +461,14 @@ export function Hero({
   subtitle: string;
   health?: string;
   actions?: ReactNode;
+  footer?: ReactNode;
 }) {
   const { tint } = useTint(brand);
   const graphic = brand.logo ?? brand.graphic;
   const compact = !!switcher;
   return (
-      <section className={cn("relative isolate flex items-center gap-3 overflow-hidden border", compact ? "rounded-xl px-4 py-3" : "rounded-2xl p-4 sm:gap-5 sm:p-7")}>
+    <section className={cn("overflow-hidden border", compact ? "rounded-xl" : "rounded-2xl")}>
+      <div className={cn("relative isolate flex items-center gap-3", compact ? "px-4 py-3" : "p-4 sm:gap-5 sm:p-7")}>
         <div
           aria-hidden
           style={tint.style}
@@ -482,6 +487,8 @@ export function Hero({
           </div>
         </div>
         {actions}
-      </section>
+      </div>
+      {footer}
+    </section>
   );
 }

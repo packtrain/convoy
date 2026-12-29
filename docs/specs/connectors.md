@@ -296,8 +296,13 @@ Each row in Connections shows its route, such as
 "Composio · Production", with the granted team or project's name under it, such as
 "Engineering". A long name is cut to one line. A row with several resources, or
 one whose name Convoy doesn't have, shows the count instead, such as "1 team". On
-phones only the route shows. A service without an account shows "No sign-in". The Connection tab adds where data goes. Only admins
-see the route. Agents see the service, workspace and granted resource.
+phones only the route shows. A service without an account shows "No sign-in". Only admins see the route.
+The header shows the gateway account below the service and status. Expand
+**Connection details** to see where data goes and what the sign-in allows.
+Old links with `tab=route` open those details. A team or project connection
+keeps its resource and Agent tools tabs. A whole account opens directly to
+Agent tools. This changes only the web layout and needs no new CLI command.
+Agents see the service, workspace and granted resource.
 
 ### Refreshing the list
 
@@ -412,7 +417,7 @@ between the panel and the click so that **Read only** would ask for a scope that
 there before, or Composio adds one to every sign-in, the sign-in doesn't start and the panel reads them again. Linear and
 Sentry have fixed scopes, and their sign-in has to come back with exactly those. If Composio adds another one to
 every sign-in, theirs never starts for **Read only**, from the panel or the CLI, and the error names what was added. A read-only connection
-is never widened. Its Tools tab says how many more tools change data, and **Connect with
+is never widened. Its Agent tools section says how many more tools change data, and **Connect with
 write access** opens the panel with **Read and change** selected. That makes a second
 connection, with its own sign-in and every tool off.
 
@@ -595,7 +600,7 @@ started the choice shows too, and the confirmation says that those threads keep 
 ### Tool presets
 
 The compact catalog header shows the account name once, alongside the service and connection
-status. The name switches accounts when several are available. The Agent tools tab shows
+status. The name switches accounts when several are available. The Agent tools section shows
 the enabled count for the whole connection and splits it by approval requirement. Tools that
 are on but can't run have their own count.
 Without the catalog, only the enabled count is known.
@@ -660,7 +665,7 @@ A connection keeps the toolkit version that was the newest when it was made. Com
 doesn't change a published version, so a tool can't start to behave differently
 without an admin.
 
-When a newer version exists, the Tools tab offers **Review update** and
+When a newer version exists, Agent tools offers **Review update** and
 `convoy connectors update-tools` prints the same: which of the tools that are on changed their
 description or input, which ones that version doesn't offer and why, and how many are
 new. A read that the new version doesn't mark as read-only counts as one it doesn't offer.
@@ -911,7 +916,8 @@ service, except for the header graphics below.
 - **Missing.** A logo that is missing or doesn't load becomes the service's first
   letter in a color that depends on its name.
 - **Header graphic.** 24 well-known services, GitHub, Linear and Sentry included, show
-  their own drawing in place of the stripes. Each has a light and a dark file in
+  their own drawing in place of the stripes. Linear shows an issue moving from backlog
+  to in progress to done. Each service has a light and a dark file in
   `apps/web/public/connection-headers`, named after its Composio slug, and the app's
   theme picks one. Phones show neither the drawing nor the stripes. When the title or
   subtitle would touch the visible part of the drawing, the header shows the stripes
