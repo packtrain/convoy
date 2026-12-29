@@ -590,8 +590,10 @@ the tool's next changes in the thread run without a card.
 A project admin also gets **Always allow in this project**. It opens the confirmation of
 [Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
 approved. If only the approval fails, the message says that the tool is on Always allow and the change wasn't approved. When the card changed
-behind the open confirmation, confirming does nothing and says why. A changed history counts for as long as the confirmation is open, because it covers the warning. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
-started the choice shows too, and the confirmation says that those threads keep asking.
+behind the open confirmation, confirming does nothing and says why. A changed history counts for as long as the confirmation is open, because it covers the warning. For a destructive tool the confirmation warns, and confirming includes it.
+
+A card in a thread that an automation started doesn't have this choice, because Always allow has no effect there. The card names itself in the call
+(`approvalId` of `tools.allow`), and the server refuses it for such a thread. The project's Agent tools list still sets it.
 
 ### Allow for an automation
 
@@ -646,7 +648,7 @@ if the automation runs for their issues.
 - **A change that was approved once already** can't be widened, as for [a thread](#allow-in-this-thread).
 - **Taking the approval back** doesn't change the list, because the list belongs to the automation and not to this thread. The request's page says that the
   list still runs the tool. An admin takes it off on the automation's page.
-- **Other buttons.** **Allow in this thread** and **Always allow in this project** stay. The second one has no effect in this thread, and its confirmation says so.
+- **Other buttons.** **Allow in this thread** stays. [**Always allow in this project**](#allow-in-this-thread) never shows in such a thread, also when this choice doesn't.
 - **No command**, because an agent could allow itself.
 
 #### When the automation changes
@@ -700,14 +702,18 @@ the tools, so an agent can set up several automations and the user answers once.
 - **What can be asked for.** A tool that changes data and is on for the project (`automationTools.request`). It asks the gateway what the tool does, so
   the card can warn about one that can delete. A read and a tool that is off are refused with the reason. The automation stays either way.
 - **Where it waits.** One row per tool in `connectorAutomationRequests`, with who asked, the account, and the thread if a valid thread context named one.
-  Asking again replaces the row. An automation can have 200.
+  Asking again replaces the row, also when someone else asked first. It then waits on the card of whoever asked last. An automation can have 200.
 - **In the thread** one card covers everything that this thread's agent asked for and nobody answered. It shows only when the viewer is a project admin.
-- **In the project's Automations settings** an admin sees every request that waits, also those from a terminal and from members who aren't admins. Each automation has
-  its own card there, because the requests can come from different people. The command prints that URL when the thread shows no card.
+- **In the project's Automations settings** an admin sees every request that waits, also those from a terminal and from members who aren't admins. What one thread's
+  agent asked for is the same card as in the thread. What one person asked for outside a thread is one card too. So one automation can be on
+  several cards, and a click answers only for its own card. The command prints that URL when the thread shows no card.
 - **The card** names each automation with its connections and tools, the red badge on a tool that can delete, the line about outsiders if it applies, and
   **Allow** and **Decline** for all of it. Details has the Trigger, the prompt, the project, who asked, and a link to the automation.
+- **A long card** takes at most 45% of the window's height, in both places, and scrolls between its title and its buttons as [a change's card](#where-they-decide) does.
+  As there, its buttons work before anyone scrolls. So a badge "Can delete or overwrite" next to the title says that one of the tools can, also when that tool is out of view.
 - **What the admin saw.** Each automation on the card has a `review`, made of its rule number, its list, its name and the shown tools. `automationTools.decide` gets all of
-  them. If one is different by then, nothing is saved. When the card changes, its buttons wait a second.
+  them. If one is different by then, nothing is saved. When the card changes, its buttons wait a second. In the
+  settings they also do when another card changes, because that moves them.
 - **Allow** adds the tools to the list through the same `save` as the page. If the list is paused, the card names the edit and all tools
   on the list, because Allow approves that too.
 - **Decline** deletes the requests. The automation and its list stay as they are.

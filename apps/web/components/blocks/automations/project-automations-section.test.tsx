@@ -2,17 +2,17 @@
  * @vitest-environment jsdom
  */
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { appRoute, href } from "@/lib/navigation";
 import { ProjectAutomationsSection } from "./project-automations-section";
 
 // New file: no test renders the list. The row's warning and last result come from the Automation's own fields.
-const live = vi.hoisted(() => ({ automations: [] as unknown[], requests: [] as unknown[], canChange: true, canUseThreads: true, save: vi.fn(), push: vi.fn() }));
+const live = vi.hoisted(() => ({ automations: [] as unknown[], requests: [] as unknown[], canChange: true, canUseThreads: true, save: vi.fn(), decide: vi.fn(), push: vi.fn() }));
 const convexClient = vi.hoisted(() => ({ query: async () => [{ id: "repo_1", name: "acme/web" }] }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip" ? undefined : ({ pending: live.requests, list: live.automations, runLimit: { runsPerHour: 100, canChange: live.canChange } } as Record<string, unknown>)[ref],
-  useMutation: (ref: string) => ref === "setRunLimit" ? live.save : vi.fn(),
+  useMutation: (ref: string) => ref === "setRunLimit" ? live.save : ref === "decide" ? live.decide : vi.fn(),
   useConvex: () => convexClient,
 }));
 vi.mock("@/convex/_generated/api", () => ({
@@ -33,24 +33,36 @@ const base = {
 };
 const minutesAgo = (minutes: number) => Date.now() - minutes * 60_000;
 
-function renderSection() {
-  return render(<ProjectAutomationsSection projectId={"project_1" as never} organizationSlug="acme" projectAlias="WEB" />);
-}
+const section = () => <ProjectAutomationsSection projectId={"project_1" as never} organizationSlug="acme" projectAlias="WEB" />;
+const renderSection = () => render(section());
 
 describe("ProjectAutomationsSection", () => {
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     live.canChange = live.canUseThreads = true;
   });
 
-  test("what agents asked for outside a thread waits above the list, each automation on its own card", () => {
-    const request = { review: "r", paused: null, askedBy: ["Sam"], trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
+  test("what agents asked for waits above the list, one card for each that asked, and a card that goes turns the others' buttons off for a second", async () => {
+    vi.useFakeTimers();
+    const request = { card: "thread_1", review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
     live.automations = [{ ...base, _id: "a1", name: "One" }, { ...base, _id: "a2", name: "Two" }];
-    live.requests = [{ ...request, automationId: "a1", name: "One" }, { ...request, automationId: "a2", name: "Two" }];
-    renderSection();
+    const other = { ...request, card: "user_2", automationId: "a2", name: "Two", review: "r3" };
+    live.requests = [{ ...request, automationId: "a1", name: "One" }, { ...request, automationId: "a2", name: "Two", review: "r2" }, other];
+    const view = renderSection();
+    const allow = () => screen.getAllByRole<HTMLButtonElement>("button", { name: "Allow" });
+    const wait = () => act(() => void vi.advanceTimersByTime(1000));
+    expect(screen.getAllByText(/make changes without asking/).map((title) => title.textContent)).toEqual(["Let these automations make changes without asking?", "Let “Two” make changes without asking?"]);
+    wait();
+    await act(async () => fireEvent.click(allow()[0]));
+    expect(live.decide).toHaveBeenCalledExactlyOnceWith({ allow: true, items: [{ automationId: "a1", review: "r" }, { automationId: "a2", review: "r2" }] });
+    // The second card moves up to where the first one was, under the pointer.
+    live.requests = [other];
+    view.rerender(section());
+    expect(allow().map(({ disabled }) => disabled)).toEqual([true]);
+    wait();
+    expect(allow().map(({ disabled }) => disabled)).toEqual([false]);
     live.requests = [];
-    expect(screen.getAllByText(/make changes without asking/).map((title) => title.textContent)).toEqual(["Let “One” make changes without asking?", "Let “Two” make changes without asking?"]);
-    expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
   });
 
   test("each row reads its rule, who it runs as, and its last result, or the warning that takes its place", async () => {

@@ -7,26 +7,32 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationRequest } from "@/convex/integrations/lib/validators";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { showConvexErrorToast } from "@/lib/errors";
 import { editsText, visible, visibleName } from "@/lib/integrations/naming";
 import { AppLink, appRoute } from "@/lib/navigation";
-import { cn } from "@/lib/utils";
 import { CardBody, Row, useSettled } from "../approvals/approval-card";
 import { OutsideTextWarning, ToolNames } from "./tool-names";
 
 const titleOf = (requests: AutomationRequest[]) =>
   `Let ${requests.length === 1 ? `“${visibleName(requests[0].name)}”` : "these automations"} make changes without asking?`;
 
-type CardProps = { requests: AutomationRequest[]; disabled?: boolean; several?: boolean; className?: string };
+type CardProps = {
+  requests: AutomationRequest[];
+  disabled?: boolean;
+  /** Changes with whatever is around the card and can move its buttons. */
+  around: string;
+};
 
 /** What an agent asked for its automations. One click answers for all of them (docs/specs/connectors.md#when-an-agent-asks). */
-function AutomationRequestCard({ requests, disabled = false, several = false, className }: CardProps) {
+function AutomationRequestCard({ requests, disabled = false, around }: CardProps) {
   const decide = useMutation(api.integrations.automationTools.decide);
   const [busy, setBusy] = useState(false);
   // Any other request or edit: the next click must not answer for what nobody read.
-  const settled = useSettled(disabled ? null : JSON.stringify([requests.map(({ automationId, review }) => [automationId, review]), several]));
+  const settled = useSettled(disabled ? null : JSON.stringify([requests.map(({ automationId, review }) => [automationId, review]), around]));
+  const deletes = requests.some(({ tools }) => tools.some((tool) => tool.destructive));
   const off = !settled || busy;
   async function answer(allow: boolean) {
     setBusy(true);
@@ -39,10 +45,14 @@ function AutomationRequestCard({ requests, disabled = false, several = false, cl
     }
   }
   return (
-    <div className={cn("flex min-w-0 flex-col overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs", className)}>
-      <div className="mb-2 flex shrink-0 gap-2 text-sm font-medium">
-        <span className="flex h-5 shrink-0 items-center"><Zap className="size-4" /></span>
-        <span className="min-w-0 [overflow-wrap:anywhere]">{titleOf(requests)}</span>
+    <div className="flex max-h-[45dvh] min-w-0 flex-col overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs">
+      <div className="mb-2 flex shrink-0 flex-wrap items-center gap-2 text-sm font-medium">
+        <div className="flex min-w-0 gap-2">
+          <span className="flex h-5 shrink-0 items-center"><Zap className="size-4" /></span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{titleOf(requests)}</span>
+        </div>
+        {/* Also here, because the tool that can may be out of view. */}
+        {deletes && <Badge variant="destructive">Can delete or overwrite</Badge>}
       </div>
       <CardBody label="What they may change">
         <div className="space-y-3 text-sm">
@@ -58,7 +68,7 @@ function AutomationRequestCard({ requests, disabled = false, several = false, cl
         <Details requests={requests} />
       </CardBody>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="sm" variant={requests.some(({ tools }) => tools.some((tool) => tool.destructive)) ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
+        <Button size="sm" variant={deletes ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
           <Check /> Allow
         </Button>
         <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(false)}>
@@ -87,7 +97,7 @@ function Details({ requests }: { requests: AutomationRequest[] }) {
             <Row label="Trigger">{TRIGGER_CATALOG[trigger].label}{hasConditions && ", with conditions"}</Row>
             {prompt && <Row label="Prompt"><span className="whitespace-pre-wrap">{visible(prompt)}</span></Row>}
             <Row label="Project">{visibleName(`${project.name} (${project.organizationSlug}/${project.alias})`)}</Row>
-            <Row label="Asked by">{visibleName(new Intl.ListFormat("en").format(askedBy))}</Row>
+            <Row label="Asked by">{visibleName(askedBy)}</Row>
           </dl>
         ))}
       </CollapsibleContent>
@@ -103,12 +113,14 @@ export function useAutomationRequests(threadId: Id<"cliThreads">) {
     id: "automation-tools",
     isQuestion: false,
     label: titleOf(requests),
-    render: (inactive: boolean, several: boolean) => <AutomationRequestCard requests={requests} disabled={inactive} several={several} className="max-h-[45dvh]" />,
+    render: (inactive: boolean, several: boolean) => <AutomationRequestCard requests={requests} disabled={inactive} around={String(several)} />,
   }];
 }
 
-/** What waits in a whole project, also when nobody asked in a thread. Each automation has its own card: they can come from different people. */
+/** What waits in a whole project, also when nobody asked in a thread. One card for each that asked. */
 export function AutomationRequests({ projectId }: { projectId: Id<"projects"> }) {
   const requests = useQuery(api.integrations.automationTools.pending, { projectId });
-  return requests?.map((request) => <AutomationRequestCard key={request.automationId} requests={[request]} />);
+  // A card that comes, goes or grows moves the ones after it.
+  const around = JSON.stringify(requests?.map(({ review }) => review));
+  return [...Map.groupBy(requests ?? [], ({ card }) => card)].map(([card, own]) => <AutomationRequestCard key={card} requests={own} around={around} />);
 }

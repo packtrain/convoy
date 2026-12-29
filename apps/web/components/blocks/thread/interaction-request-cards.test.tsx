@@ -71,7 +71,7 @@ describe("tools an agent asked for its automations", () => {
   });
   const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear" };
   const asked = (over: object = {}) => ({
-    automationId: "auto_1", name: "File bugs", review: "r1", paused: null, askedBy: ["Sam"], trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
+    automationId: "auto_1", name: "File bugs", card: "thread_1", review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
     tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
     project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, ...over,
   });
@@ -86,6 +86,9 @@ describe("tools an agent asked for its automations", () => {
     expect(within(card()).getByText("Let “File bugs” make changes without asking?")).toBeTruthy();
     // The connection's name shows its two spaces, and the badge is next to its tool.
     expect(within(card()).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Acme⟨2 spaces⟩LinearCreate issue, Delete issue Can delete or overwrite"]);
+    // A long card scrolls between its title and its buttons, so the title says it too.
+    const warning = () => within(card()).queryAllByText("Can delete or overwrite").filter((badge) => !screen.getByRole("group", { name: "What they may change" }).contains(badge));
+    expect(warning()).toHaveLength(1);
     expect(button("Allow").disabled).toBe(true);
     wait();
     expect(button("Allow").disabled).toBe(false);
@@ -107,6 +110,9 @@ describe("tools an agent asked for its automations", () => {
     // After a refusal it can be answered again.
     await act(async () => fireEvent.click(button("Decline")));
     expect(respondMock).toHaveBeenLastCalledWith({ items, allow: false });
+    pendingAutomations = [asked({ tools: asked().tools.slice(0, 1) })];
+    view.rerender(<InteractionRequestCards threadId={threadId} />);
+    expect(warning()).toEqual([]);
   });
 
   test("the details say what sets each automation off and what its thread is told", () => {
@@ -483,7 +489,7 @@ describe("a change an agent asked for", () => {
     ready();
     fireEvent.click(button("Always allow in this project"));
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
-    expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false });
+    expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false, approvalId: "appr_2" });
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: "" });
     unmount();
 

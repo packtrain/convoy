@@ -380,7 +380,8 @@ function offersOf(ctx: QueryCtx, userId: Id<"users">) {
     const automation = isAdmin && asksWith({ asks: true, listed, grant: null }) ? await openAutomation(ctx, from, { userId, projectId }) : null;
     return {
       thread: !!threadId && !destructive && asksWith({ asks, listed, grant }),
-      always: isAdmin && asksWith({ asks: false, listed: null, grant: null }),
+      // It has no effect in a thread that asks whatever the project allows.
+      always: isAdmin && !asks && asksWith({ asks: false, listed: null, grant: null }),
       automation: automation && { name: automation.name, outsideAuthors: automation.trigger.outsideAuthors === true },
     };
   };

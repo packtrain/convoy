@@ -65,6 +65,7 @@ export const errors = {
   threadAllow: "This can't be allowed for a thread. It works for a request from a thread, for a tool that can't delete or overwrite data.",
   approvalLate: "This change was already approved once, for example in another tab, so it runs once. Nothing else was allowed.",
   automation: "Automation not found",
+  projectAllow: "This can't be allowed for the project on this card, because it has no effect in a thread that an automation started. Set it in the project's integrations instead.",
   automationAllow: "This can't be allowed for the automation. It works for a request from a thread that the automation started, while the automation still does the same as then.",
   automationThread: "Only an automation that starts a thread and runs as a member can use integrations without asking",
   automationStale: "The automation or its integrations changed in the meantime, so nothing was allowed. Reload the page and look at it again.",

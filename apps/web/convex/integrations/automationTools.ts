@@ -20,7 +20,7 @@ import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { withComposio } from "./lib/composio";
-import { clearAutomationRequests, deleteAutomationRequest, insertAutomationRequest, listAutomationRequests, listProjectRequests, listThreadRequests } from "./lib/connectorAutomationRequestsRepo";
+import { deleteAutomationRequest, insertAutomationRequest, listAutomationRequests, listProjectRequests, listThreadRequests } from "./lib/connectorAutomationRequestsRepo";
 import { automationToolLimit, deleteAutomationTool, insertAutomationTool, listAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import { audit, getConnection } from "./lib/connectorConnectionsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
@@ -210,9 +210,18 @@ export const add = internalMutation({
   },
 });
 
-/** One automation's part of the card, or null when nothing it was asked for still counts. */
-async function toRequest(ctx: QueryCtx, automation: Doc<"automations">): Promise<AutomationRequest | null> {
-  const requests = await listed(ctx, await listAutomationRequests(ctx, automation._id));
+const cardOf = ({ threadId, by }: Doc<"connectorAutomationRequests">): string => threadId ?? by;
+
+/** What was asked for one automation, by the card it's on, without what doesn't count anymore. */
+async function requestsOf(ctx: QueryCtx, automation: Doc<"automations">) {
+  const cards = [...Map.groupBy(await listAutomationRequests(ctx, automation._id), cardOf)];
+  const found = await Promise.all(cards.map(async ([card, rows]) => ({ rows, request: await toRequest(ctx, automation, card, rows) })));
+  return found.flatMap(({ rows, request }) => (request ? [{ rows, request }] : []));
+}
+
+/** One automation's part of a card, or null when none of its `rows` counts anymore. */
+async function toRequest(ctx: QueryCtx, automation: Doc<"automations">, card: string, waiting: Doc<"connectorAutomationRequests">[]): Promise<AutomationRequest | null> {
+  const requests = await listed(ctx, waiting);
   const project = requests.length > 0 ? await getActiveProjectById(ctx, automation.projectId) : null;
   const organization = project && (await getActiveOrganizationById(ctx, project.organizationId));
   if (!project || !organization || !usesIntegrations(automation)) return null;
@@ -225,6 +234,7 @@ async function toRequest(ctx: QueryCtx, automation: Doc<"automations">): Promise
   const thread = actions.find((action) => action.kind === "start_thread");
   return {
     automationId: automation._id,
+    card,
     name,
     review: JSON.stringify([reviewOf(automation.ruleNumber ?? 0, rows), name, shown.map(({ tool, connection }) => [tool._id, connection.name])]),
     paused,
@@ -232,7 +242,7 @@ async function toRequest(ctx: QueryCtx, automation: Doc<"automations">): Promise
     trigger: trigger.kind,
     hasConditions: trigger.conditions.length > 0,
     outsideAuthors: trigger.outsideAuthors === true,
-    askedBy: [...new Set(requests.map(({ tool }) => tool.by))].map(await namesOf(ctx, requests.map(({ tool }) => tool.by))),
+    askedBy: (await namesOf(ctx, [requests[0].tool.by]))(requests[0].tool.by),
     prompt: thread && "prompt" in thread.composer ? thread.composer.prompt.displayContent : "",
     project: { name: project.name, alias: project.alias, organizationSlug: organization.slug },
   };
@@ -250,9 +260,9 @@ export const pending = query({
     const ids = new Set(rows.filter((row) => admin.get(row.projectId)).map((row) => row.automationId));
     const found = await Promise.all([...ids].map(async (id) => {
       const automation = await getAutomationById(ctx, id);
-      return automation && toRequest(ctx, automation);
+      return automation ? requestsOf(ctx, automation) : [];
     }));
-    return found.filter((item) => item !== null);
+    return found.flat().map(({ request }) => request).filter(({ card }) => !threadId || card === threadId);
   },
 });
 
@@ -266,12 +276,11 @@ export const decide = mutation({
       const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
       const { projectId } = automation;
       await requireAuthorizedProject(ctx, userId, projectId, ProjectPermission.PROJECT_UPDATE);
-      ensure((await toRequest(ctx, automation))?.review === review).isTrue(errors.automationStale);
-      const requests = await listAutomationRequests(ctx, automationId);
-      if (allow) {
-        await addTools(ctx, automation, (await listed(ctx, requests)).map(({ tool }) => tool));
-      } else for (const { connectionId, operation } of requests) await audit(ctx, { projectId, userId, automationId, connectionId, operation: `decline-automation:${operation}` });
-      await clearAutomationRequests(ctx, automationId);
+      // The review names its requests, so what others asked for the same automation stays.
+      const { rows: requests } = await ensure((await requestsOf(ctx, automation)).find(({ request }) => request.review === review) ?? null).notNull(errors.automationStale);
+      for (const { _id } of requests) await deleteAutomationRequest(ctx, _id);
+      if (allow) await addTools(ctx, automation, (await listed(ctx, requests)).map(({ tool }) => tool));
+      else for (const { connectionId, operation } of requests) await audit(ctx, { projectId, userId, automationId, connectionId, operation: `decline-automation:${operation}` });
     }
     return null;
   },

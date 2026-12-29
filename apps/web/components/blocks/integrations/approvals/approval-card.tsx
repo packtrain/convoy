@@ -358,7 +358,7 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
     try {
       const { projectId, connectionId, version } = approval;
       if (scope === "project") {
-        await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive });
+        await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive, approvalId });
         allowed = true;
       }
       await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" || scope === "automation" ? { [scope]: true } : {}) });

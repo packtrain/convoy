@@ -124,9 +124,10 @@ An agent can set up the automations for you and ask for the tools they need:
 > needs.
 
 If you're a project admin, a card in that thread lists the tools of all the
-automations it created. **Allow** or **Decline** answers for all of them. Other
-requests wait for a project admin in **Project settings → Automations**. If you
-decline, the automations stay, and their threads ask before each change.
+automations it created. **Allow** or **Decline** answers for all of them.
+**Project settings → Automations** has the same card, and those of other
+people's threads and of requests from a terminal. If you decline, the
+automations stay, and their threads ask before each change.
 
 You can also allow a tool when one of the automation's threads asks for it, with
 [**Allow for this automation**](#approve-a-change) on the card.
@@ -196,7 +197,8 @@ send. Read it, then choose:
   thread started.
 - **Always allow in this project.** For project admins. The same, and the tool is
   set to [**Always allow**](#let-changes-run-without-asking) for every agent in
-  the project.
+  the project. It doesn't show in a thread that an automation started, because
+  the setting doesn't cover those.
 - **Decline.** Nothing runs, and the agent is told not to ask again.
 
 **Allow in this thread** covers one tool on one connection, and only for you. It
