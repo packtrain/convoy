@@ -5,13 +5,11 @@ import Image from "next/image"
 import { X } from "lucide-react"
 import type { Id } from "@/convex/_generated/dataModel";
 
-import { NavFooter } from "./nav-footer"
 import { NavLists } from "./nav-lists"
 import { NavMain } from "./nav-main"
 import { NavProjects } from "./nav-projects"
 import { NavUser } from "./nav-user"
-import { NavItemsSkeleton } from "./nav-section"
-import { SidebarBrand } from "./sidebar-brand"
+import { SidebarBrand, NotificationsBell } from "./sidebar-brand"
 import { SidebarSplitLayout, SidebarSubpage } from "./sidebar-subpage"
 import { NotificationsSubpage } from "./notifications-subpage"
 import { useGoToHotkeys } from "./use-go-to-hotkeys"
@@ -175,9 +173,7 @@ export const AppSidebar = React.memo(function AppSidebar({
               project={project}
               projects={projects}
               onAddTask={openCreateTaskDialog}
-              notificationsActive={notificationsOpen}
-              notificationsBoundaryId={notificationsBoundaryId}
-              onToggleNotifications={() => setNotificationsOpen((open) => !open)}
+              onOpenNotifications={() => setNotificationsOpen(true)}
               railMode={showAnySubpage}
             />
           }
@@ -223,9 +219,7 @@ function AppSidebarMain({
   project,
   projects,
   onAddTask,
-  notificationsActive,
-  notificationsBoundaryId,
-  onToggleNotifications,
+  onOpenNotifications,
   railMode = false,
 }: {
   organizationId: Id<"organizations">;
@@ -233,15 +227,18 @@ function AppSidebarMain({
   project: NavProject | null | undefined;
   projects: NavProject[] | undefined;
   onAddTask: (target: CreateTaskTarget) => void;
-  notificationsActive: boolean;
-  notificationsBoundaryId: string;
-  onToggleNotifications: () => void;
+  onOpenNotifications: () => void;
   railMode?: boolean;
 }) {
+  const { state } = useSidebar();
   return (
     <>
       <SidebarHeader className="gap-3 py-3.5 group-data-[collapsible=icon]:items-center">
-        {railMode ? <SidebarStaticBrand /> : <SidebarBrand />}
+        {railMode ? <SidebarStaticBrand /> : (
+          <SidebarBrand>
+            {state === "expanded" && project && <NotificationsBell project={project} onClick={onOpenNotifications} />}
+          </SidebarBrand>
+        )}
         <NavProjects organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
       </SidebarHeader>
       {/* The icon rail lists every pinned List, which can be taller than the screen. */}
@@ -252,19 +249,6 @@ function AppSidebarMain({
       <SidebarFooter>
         <EnvironmentNotice />
         <GettingStartedCard organizationId={organizationId} organizationSlug={organizationSlug} />
-        {project ? (
-          <NavFooter
-            project={project}
-            organizationSlug={organizationSlug}
-            notificationsActive={notificationsActive}
-            notificationsBoundaryId={notificationsBoundaryId}
-            onToggleNotifications={onToggleNotifications}
-          />
-        ) : project === undefined ? (
-          <div>
-            <NavItemsSkeleton count={3} />
-          </div>
-        ) : null}
         <NavUser organizationId={organizationId} organizationSlug={organizationSlug} />
       </SidebarFooter>
     </>

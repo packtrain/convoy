@@ -13,7 +13,7 @@ Guide design.
 
 ## Card
 
-- Sits at the bottom of the expanded sidebar, above Notifications. The
+- Sits at the bottom of the expanded sidebar, above the profile menu. The
   collapsed icon rail hides it. On mobile, a single row above Notifications
   opens the guide. It keeps the dismiss button and omits the harbor and
   description so more rows fit on screen.

@@ -2,10 +2,11 @@
 
 import type { DragEvent } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { BotMessageSquare, FileCode, FileText, Github, GitPullRequest, PinOff, Plus, TowerControl } from "lucide-react";
+import { BotMessageSquare, FileCode, FileText, Github, GitPullRequest, PinOff, Plus, Settings, TowerControl, UserPlus, Zap } from "lucide-react";
 import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import type { CreateTaskTarget } from "@/components/blocks/tasks/create-task-dialog-context";
 import {
+  useSidebar,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarMenu,
@@ -26,6 +27,7 @@ import type { NavProject } from "@/lib/routing/use-current-project";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { deriveProjectSettingsSidebarState } from "./app-sidebar-route-state";
 import { deriveProjectRouteState } from "./nav-projects-route-state";
 import { NavItemsSkeleton, NavLink } from "./nav-section";
 
@@ -33,6 +35,7 @@ import { NavItemsSkeleton, NavLink } from "./nav-section";
 export const NAV_DROP_TARGET_CLASS = "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-sidebar-ring";
 
 interface NavMainProps {
+  compact?: boolean;
   /** Undefined while loading, null without projects. */
   project: NavProject | null | undefined;
   organizationSlug: string;
@@ -40,12 +43,12 @@ interface NavMainProps {
 }
 
 /** The current project's pages, and its Developer group (docs/specs/app-sidebar.md#project-navigation). */
-export function NavMain({ project, organizationSlug, onAddTask }: NavMainProps) {
+export function NavMain({ compact = false, project, organizationSlug, onAddTask }: NavMainProps) {
   const { pathname } = useNavigationLocation();
   if (project === undefined) {
     return (
       <SidebarGroup>
-        <NavItemsSkeleton count={4} />
+        <NavItemsSkeleton count={compact ? 4 : 5} />
       </SidebarGroup>
     );
   }
@@ -80,6 +83,7 @@ export function NavMain({ project, organizationSlug, onAddTask }: NavMainProps) 
             isArtifactsSection={activeSection === "artifacts"}
             openArtifactId={route.activeArtifactId ?? null}
           />
+          {!compact && <SettingsRow project={project} organizationSlug={organizationSlug} />}
         </SidebarMenu>
       </SidebarGroup>
       {project.hasActiveRepository || project.showIssues ? (
@@ -98,6 +102,40 @@ export function NavMain({ project, organizationSlug, onAddTask }: NavMainProps) 
         </SidebarGroup>
       ) : null}
     </>
+  );
+}
+
+function SettingsRow({ project, organizationSlug }: { project: NavProject; organizationSlug: string }) {
+  const { state } = useSidebar();
+  const { pathname } = useNavigationLocation();
+  const { projectAlias, section } = deriveProjectSettingsSidebarState(pathname, organizationSlug);
+  const active = projectAlias === project.alias && section !== null;
+  const expanded = state === "expanded";
+  const shortcutClass = "inline-flex size-7 shrink-0 items-center justify-center rounded-md text-sidebar-foreground/72 hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring";
+
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild tooltip="Settings" isActive={active} className="pr-16">
+        <AppLink href={appRoute.projectSettings(organizationSlug, project.alias, "general")} aria-current={active ? "page" : undefined}>
+          <Settings className="size-4" />
+          <span>Settings</span>
+        </AppLink>
+      </SidebarMenuButton>
+      {expanded && (
+        <div className="absolute top-0.5 right-1 flex">
+          {hasProjectPermission(project.myRole, ProjectPermission.CLI_THREAD) && (
+            <AppLink href={appRoute.projectSettings(organizationSlug, project.alias, "automations")} aria-label="Automations" title="Automations" className={shortcutClass}>
+              <Zap className="size-4" />
+            </AppLink>
+          )}
+          {hasProjectPermission(project.myRole, ProjectPermission.PROJECT_MEMBERS_ADD) && (
+            <AppLink href={appRoute.projectSettings(organizationSlug, project.alias, "members")} aria-label="Invite members" title="Invite members" className={shortcutClass}>
+              <UserPlus className="size-4" />
+            </AppLink>
+          )}
+        </div>
+      )}
+    </SidebarMenuItem>
   );
 }
 

@@ -244,7 +244,7 @@ test("Project views share tasks, open details and fit both hosts", async (t) => 
     await page.goto(`${url}#lists`);await page.reload();
     const nav=page.getByRole('complementary',{name:'Example workspace navigation'});await nav.waitFor();
     const labels=(await nav.innerText()).split('\n').map(line=>line.trim()).filter(Boolean);
-    assert.deepEqual(labels.slice(0,8),['NS','Northstar','Add task','Watch Tower','Threads','Artifacts','Lists','Inbox']);
+    assert.deepEqual(labels.slice(0,9),['NS','Northstar','Add task','Watch Tower','Threads','Artifacts','Settings','Lists','Inbox']);
   });
   assert.deepEqual(errors,[]);assert.deepEqual(requests,[]);
  } finally {await browser?.close();await rm(directory,{recursive:true,force:true});}

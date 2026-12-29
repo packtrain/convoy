@@ -39,14 +39,13 @@ export function MobileMenuPanel({
         <NavProjects organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-        <NavMain project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
+        <NavMain compact project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
         <NavLists project={project} organizationSlug={organizationSlug} />
         {/* At the bottom while the rows fit, after them once they don't. */}
         <div className="mt-auto px-2 pt-6">
           <GettingStartedCard compact organizationId={organizationId} organizationSlug={organizationSlug} />
           {project ? (
             <NavFooter
-              compact
               project={project}
               organizationSlug={organizationSlug}
               notificationsActive={notificationsDrawerOpen}

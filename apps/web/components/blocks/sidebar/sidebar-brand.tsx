@@ -2,13 +2,16 @@
 
 import type { ReactNode } from "react";
 import Image from "next/image";
-import { PanelLeftIcon } from "lucide-react";
+import { useQuery } from "convex/react";
+import { api } from "@/convex/_generated/api";
+import type { NavProject } from "@/lib/routing/use-current-project";
+import { Bell, PanelLeftIcon } from "lucide-react";
 
 import { LogoText } from "@/components/custom/logo/logo-text";
 import { cn } from "@/lib/utils";
 import { useSidebar } from "@/components/ui/sidebar";
 
-export function SidebarBrand() {
+export function SidebarBrand({ children }: { children?: ReactNode }) {
   const { toggleSidebar } = useSidebar();
 
   return (
@@ -16,6 +19,7 @@ export function SidebarBrand() {
       <div className="flex min-w-0 flex-1 items-center group-data-[collapsible=icon]:hidden">
         <LogoText className="h-4.5 w-auto max-w-28 text-sidebar-foreground" />
       </div>
+      {children}
       <SidebarBrandToggle
         ariaLabel="Toggle sidebar"
         // Lines the icon up with the project switcher's chevrons below.
@@ -45,6 +49,26 @@ export function SidebarBrand() {
         </span>
       </SidebarBrandToggle>
     </div>
+  );
+}
+
+export function NotificationsBell({ project, onClick }: {
+  project: NavProject;
+  onClick: () => void;
+}) {
+  const count = useQuery(api.notifications.core.unreadCount, { organizationId: project.organizationId, projectId: project._id }) ?? 0;
+  return (
+    <button
+      type="button"
+      aria-label="Notifications"
+      aria-description={count ? `${count} unread` : undefined}
+      title={count ? `Notifications (${count} unread)` : "Notifications"}
+      className="relative inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-sidebar-foreground/72 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-2 focus-visible:outline-sidebar-ring"
+      onClick={onClick}
+    >
+      <Bell className="size-4" />
+      {count > 0 && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive ring-1 ring-sidebar" />}
+    </button>
   );
 }
 

@@ -43,11 +43,14 @@ overflow and reduced-motion operation. Route integration and current-product
 visual comparison are separate checks.
 
 The supplied `CleanShot 2026-10-09 at 17.56.00.png` is the reference for the
-second playground pass. Notifications use normal navigation contrast. The sidebar (`WorkspaceNavigation`)
+second playground pass. The sidebar (`WorkspaceNavigation`)
 shows Northstar only, with the product's
 [project switcher](app-sidebar.md#project-switcher), closed, above its
-[rows](app-sidebar.md#project-navigation) in the product's order: change both together. The
-composer has the product's bordered context strip, workspace, local execution,
+[rows](app-sidebar.md#project-navigation) in the product's order. The brand row shows a Notifications bell with
+an unread dot beside the sidebar toggle. The full-width Settings row below
+Artifacts includes Automations and Invite members icons. Hovering either icon
+highlights the whole row and brightens the icon. Only the profile remains in
+the footer. The Lists feature preview shares this layout. The composer has the product's bordered context strip, workspace, local execution,
 branch, sample cost and usage indicator. Model and mode selectors use 12px,
 half-opacity chevrons, the OpenAI runtime icon and the Act pointer icon.
 Task fixtures use the product's red Bug, purple Epic and green Feature icons.

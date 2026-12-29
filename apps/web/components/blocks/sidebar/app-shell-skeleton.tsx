@@ -28,14 +28,11 @@ export function AppShellSkeleton() {
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <NavItemsSkeleton count={4} />
+            <NavItemsSkeleton count={5} />
           </SidebarGroup>
           <NavListsSkeleton />
         </SidebarContent>
         <SidebarFooter>
-          <div>
-            <NavItemsSkeleton count={4} />
-          </div>
           <div className="flex h-12 items-center gap-2 px-2">
             <Skeleton className="size-8 shrink-0 rounded-full" />
             <Skeleton className="h-4 w-28 rounded-sm group-data-[collapsible=icon]:hidden" />
