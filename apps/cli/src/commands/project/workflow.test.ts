@@ -847,6 +847,37 @@ describe("shared project workflow", () => {
       } finally { mocks.state.broken = false; }
     });
 
+    // Closest is the one below, whose list holds only what Desktop registered (OS-3412).
+    it("the list adds the projects the CLI registered on the named server, each project once", async () => {
+      const byhand = (project_id: string, folder: string, at = url) => ({ name: folder, url: at, api_key: "own", project_id, paths: [join(root, folder)], project_mode: "shared" as const, project_organization: "org" });
+      const { profiles } = mocks.state.config;
+      const { folder_id: _, ...ordinary } = { ...byhand("project-e", "Ordinary"), project_mode: undefined, folder_id: undefined };
+      // Another server's Desktop project isn't this list's (CR OS-3412 round 1 #3).
+      const elsewhere = { url: "https://dev.convex.cloud", environmentId: "mac" };
+      updateEnrollment(root, "shared", elsewhere.url, () => ({ ...elsewhere, apiKey: "secret" }));
+      profiles[desktopProfileKey(elsewhere.url, "mac", "project-c")] = byhand("project-c", "DevApi", elsewhere.url);
+      Object.assign(profiles, { alias: { ...byhand("project-a", "Sales") }, zeta: byhand("project-c", "Api", `${url}/`), api: byhand("project-c", "Api"), dev: byhand("project-d", "Dev", "https://dev.convex.cloud"), ordinary });
+      mocks.service.mockResolvedValueOnce({ profiles: [{ profile: "api", status: "online", activeRuns: 2 }], concurrency: 10 });
+      const { projects } = await listDesktopProjects(root, { url, environmentId: "mac" });
+      expect(projects.map(({ profileKey, projectId, source }) => [profileKey, projectId, source])).toEqual([[key, "project-a", undefined], [other, "project-b", undefined], ["api", "project-c", "cli"]]);
+      // One row, but the CLI's profile of that project is still there after Desktop's goes (CR OS-3412 round 2 #6).
+      expect(projects.map(({ hasCliProfile }) => hasCliProfile)).toEqual([true, undefined, undefined]);
+      // The service answered and has no worker for it yet, so it is on its way (round 2 #7).
+      expect(projects[0].status).toBe("stopped");
+      for (const state of ["connecting", "online", "deleted"]) {
+        mocks.service.mockResolvedValueOnce({ profiles: [], enrollments: [{ url, environmentId: "mac", state }] });
+        expect((await listDesktopProjects(root, { url, environmentId: "mac" })).projects[0].status).toBe(state === "deleted" ? "stopped" : "connecting");
+      }
+      expect(projects[2]).toMatchObject({ name: "Api", folder: join(root, "Api"), status: "online", activeRuns: 2 });
+      // Only an enrollment this computer still has, and only when Desktop names it.
+      expect((await listDesktopProjects(root)).projects).toHaveLength(3);
+      expect((await listDesktopProjects(root, { url, environmentId: "gone" })).projects).toEqual([]);
+      delete profiles[desktopProfileKey(elsewhere.url, "mac", "project-c")];
+      // Without a Desktop project each has its own limit, so the computer's number would do nothing.
+      delete profiles[key]; delete profiles[other];
+      expect(await listDesktopProjects(root, { url, environmentId: "mac" })).toMatchObject({ concurrency: undefined, projects: [{ profileKey: "alias" }, { profileKey: "api" }] });
+    });
+
     it("disconnect keeps the files and the mapping, and reconnect uses both again", async () => {
       mocks.mutation.mockResolvedValueOnce(null);
       await disconnectProject(key, root);

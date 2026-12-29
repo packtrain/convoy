@@ -6,6 +6,8 @@ import { ALREADY_ENROLLED, TEAM_NEEDS_ISOLATED, enrollLocal, enrollManaged, rece
 import { ServiceUnavailableError } from "../service/errors.js";
 import { readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { ProjectAddError } from "../project/validators.js";
+import { mutateConfig } from "../../lib/config/toml.js";
+import { ConvexError } from "convex/values";
 
 const docker = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "[]"));
 vi.mock("./docker.js", () => ({ docker }));
@@ -15,7 +17,8 @@ vi.mock("../../lib/browser-login.js", () => ({ runBrowserLogin: login, exchangeE
 const serviceRequest = vi.hoisted(() => vi.fn(async (..._: unknown[]) => ({})));
 const openService = vi.hoisted(() => vi.fn());
 const mutation = vi.hoisted(() => vi.fn(async (..._: unknown[]) => null));
-vi.mock("../../lib/config/convex-client.js", async (actual) => ({ ...(await actual<object>()), createConvexHttpClient: () => ({ mutation }) }));
+const query = vi.hoisted(() => vi.fn(async (..._: unknown[]): Promise<unknown> => null));
+vi.mock("../../lib/config/convex-client.js", async (actual) => ({ ...(await actual<object>()), createConvexHttpClient: () => ({ mutation, query }) }));
 vi.mock("../service/client.js", () => ({ serviceRequest, ServiceClient: { open: openService } }));
 
 // Isolated records, which team environments need; Windows refuses them (resolution-windows.test.ts).
@@ -248,7 +251,7 @@ it("unenroll leaves a record that replaced the one it removed, and stops the ser
 it("checks the suggested desktop folder and preserves manual enrollments", async () => {
   const home = realpathSync(enrolledHome());
   const { desktopFolder, desktopPreflight } = await import("./desktop.js");
-  expect(() => desktopPreflight(URL_A, home)).toThrow(/already enrolled/);
+  await expect(desktopPreflight(URL_A, home)).rejects.toThrow(/Add to this app/);
   expect(() => desktopFolder("../Secrets", undefined, home)).toThrow();
   const folder = desktopFolder("Sales", undefined, home);
   expect(folder).toBe(join(home, "Documents", "Convoy", "Sales"));
@@ -260,6 +263,11 @@ it("checks the suggested desktop folder and preserves manual enrollments", async
   symlinkSync(folder, join(home, "Documents", "Convoy", "Other"), "junction");
   expect(() => desktopFolder("Other", undefined, home)).toThrow();
   const { desktopRequest } = await import("./desktop.js");
+  // What it offers to take over: no key, and no team environment (OS-3412).
+  updateEnrollment(home, "shared", "https://team.convex.cloud", () => ({ url: "https://team.convex.cloud", environmentId: "env-t", apiKey: "key-t", scope: "team" }));
+  updateEnrollment(home, "shared", URL_B, current => ({ ...current!, name: "Studio" }));
+  expect(await desktopRequest({ op: "enrollments" }, home)).toEqual([{ url: URL_A, environmentId: "env-a", name: expect.any(String) }, { url: URL_B, environmentId: "env-b", name: "Studio" }]);
+  updateEnrollment(home, "shared", "https://team.convex.cloud", () => undefined);
   const target = { url: URL_A, environmentId: "env-a" };
   await expect(desktopRequest({ op: "settings", ...target, environmentId: "env-b" }, home)).rejects.toThrow(/no longer enrolled/);
   const root = join(home, "Projects");
@@ -297,6 +305,14 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     await desktopRequest({ op: "resume", url: enrollment.url, environmentId: "mac" }, home);
     await desktopRequest({ op: "connect", enrollment }, home);
     expect(mutation.mock.calls.map(call => call[1])).toEqual([{ apiKey: "secret" }, { apiKey: "secret" }]);
+    // Taking over what the CLI saved does the same as a launch, and changes no record (OS-3412).
+    const before = readLocalEnvironment(home);
+    query.mockResolvedValueOnce({ name: "Studio", appUrl: "https://app.example.com", runs: [] });
+    serviceRequest.mockClear();
+    expect(await desktopRequest({ op: "adopt", url: URL_A, environmentId: "env-a" }, home)).toEqual({ url: URL_A, environmentId: "env-a", name: "Studio", destination: "https://app.example.com" });
+    expect(serviceRequest).toHaveBeenCalledWith(expect.any(String), { op: "reconcile" });
+    expect(mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "key-a" });
+    expect(readLocalEnvironment(home)).toEqual(before);
     const folder = desktopFolder("Sales", undefined, home);
     const { identity } = await desktopRequest({ op: "folder", name: "Sales" }, home) as { identity: string };
     const request = { op: "connect", enrollment, project: { id: "sales", folder, identity } };
@@ -314,10 +330,34 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     const mac = { url: enrollment.url, environmentId: "mac" };
     const pause = { ...mac, op: "pause", paused: true };
     await expect(desktopRequest(pause, home)).rejects.toThrow(/Restart/);
+    // That service would leave the CLI's projects running.
     status.capabilities.push("desktop-pause-v1");
+    await expect(desktopRequest(pause, home)).rejects.toThrow(/Restart/);
+    await desktopRequest({ ...pause, paused: false }, home);
+    status.capabilities.push("desktop-pause-v2");
     await desktopRequest(pause, home);
     const { pausedDesktop } = await import("./paths.js");
     expect(pausedDesktop(home)).toEqual(mac);
+    // A service that refuses the change keeps its workers, so the saved choice stays what it was, both ways (CR OS-3412 round 1 #1).
+    const running = serviceRequest.getMockImplementation()!;
+    serviceRequest.mockImplementation(async (socket, request) => { if ((request as { op: string }).op === "reconcile") throw new Error("Invalid configuration"); return running(socket, request); });
+    await expect(desktopRequest({ ...pause, paused: false }, home)).rejects.toThrow(/Invalid configuration/);
+    expect(pausedDesktop(home)).toEqual(mac);
+    serviceRequest.mockImplementation(running);
+    await desktopRequest({ ...pause, paused: false }, home);
+    serviceRequest.mockImplementation(async (socket, request) => { if ((request as { op: string }).op === "reconcile") throw new Error("Invalid configuration"); return running(socket, request); });
+    await expect(desktopRequest(pause, home)).rejects.toThrow(/Invalid configuration/);
+    expect(pausedDesktop(home)).toBeNull();
+    // The menu and Settings can ask at once. Neither may take the other's unconfirmed choice for the saved one (round 2 #2).
+    const both = await Promise.allSettled([desktopRequest(pause, home), desktopRequest(pause, home)]);
+    expect(both.map(({ status }) => status)).toEqual(["rejected", "rejected"]);
+    expect(pausedDesktop(home)).toBeNull();
+    serviceRequest.mockImplementation(running);
+    await desktopRequest(pause, home);
+    // It ends with its enrollment, so a later one on the same server starts unpaused.
+    updateEnrollment(home, "shared", enrollment.url, () => ({ ...enrollment, environmentId: "again" }));
+    expect(pausedDesktop(home)).toBeNull();
+    updateEnrollment(home, "shared", enrollment.url, () => enrollment);
     await desktopRequest({ ...pause, paused: false }, home);
     expect(pausedDesktop(home)).toBeNull();
     await expect(desktopRequest({ ...mac, op: "add", project: request.project }, home)).resolves.toEqual(result);
@@ -325,13 +365,81 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     availability = profile => ({ profile, status: "online" });
     await expect(desktopRequest(request, home)).resolves.toEqual(result);
     await expect(desktopRequest({ ...request, enrollment: { ...enrollment, apiKey: "other" } }, home)).rejects.toThrow(/already using/);
+    // The CLI already runs this project here, so it keeps its folder and is not registered again (OS-3412).
+    mutateConfig(({ profiles }) => { profiles.api = { name: "Api", url: enrollment.url, api_key: "own", project_id: "api", paths: ["/code/api"], project_mode: "shared", project_organization: "org" }; });
+    serviceRequest.mockImplementation(async () => ({ ...status, profiles: [availability("api")] }));
+    add.mockClear();
+    // Setup asks before it offers a folder, also before this Mac is enrolled again (CR OS-3412 round 1 #7).
+    const again = { op: "registered", url: enrollment.url, environmentId: "new" };
+    expect(await desktopRequest({ ...again, projectId: "api" }, home)).toEqual({ folder: "/code/api" });
+    expect(await desktopRequest({ ...again, projectId: "other" }, home)).toEqual({});
+    await expect(desktopRequest({ ...request, project: { ...request.project, id: "api" } }, home)).resolves.toEqual({ profileKey: "api", folder: "/code/api" });
+    expect(add).not.toHaveBeenCalled();
   } finally {
+    mutateConfig(({ profiles }) => { delete profiles.api; });
     add.mockRestore();
     serviceRequest.mockReset();
   }
 });
 
-// Closest is the one above: these ops need no enrollment from Desktop, only the project's key (OS-3358).
+// Closest is "unenroll after a web Delete", another command that also deletes on the server (OS-3412).
+it("a connection that was deleted on the web keeps its projects stopped until another approval replaces it", async () => {
+  const home = enrolledHome();
+  const { desktopRequest } = await import("./desktop.js");
+  const adopt = { op: "adopt", url: URL_A, environmentId: "env-a" };
+  for (const [failure, message] of [[new TypeError("fetch failed"), /Couldn't reach a\.convex\.cloud/], [new Error("Could not find public function"), /Update Convoy/], [new ConvexError("Rate limited"), /Rate limited/]] as const) {
+    query.mockRejectedValueOnce(failure);
+    await expect(desktopRequest(adopt, home)).rejects.toThrow(message);
+  }
+  // A server from before this has no address to open.
+  query.mockResolvedValueOnce({ name: "Mac", runs: [] });
+  await expect(desktopRequest(adopt, home)).rejects.toThrow(/Update Convoy/);
+  expect(urls(home)).toEqual([URL_A, URL_B]);
+  expect(serviceRequest).not.toHaveBeenCalled();
+  // Its record stays: without it the service would run its projects on their own keys (CR OS-3412 round 2 #1).
+  const deleted = () => query.mockRejectedValueOnce(new ConvexError("Environment not found"));
+  deleted();
+  expect(await desktopRequest(adopt, home)).toEqual({ removed: true });
+  expect(readLocalEnvironment(home)?.enrollments?.[0]).toMatchObject({ apiKey: "key-a" });
+  // Connecting again replaces that record, and no other.
+  deleted();
+  await expect(desktopRequest({ op: "check", url: URL_A }, home)).resolves.toMatchObject({ hostname: expect.any(String) });
+  await expect(desktopRequest({ op: "check", url: URL_B }, home)).rejects.toThrow(/Add to this app/);
+  const replaced = { url: URL_A, environmentId: "env-new", apiKey: "key-new" };
+  serviceRequest.mockImplementation(async () => ({ enrollments: [{ ...replaced, state: "online" }] }));
+  await expect(desktopRequest({ op: "connect", enrollment: { ...replaced, name: "Mac" } }, home)).rejects.toThrow(/already using/);
+  deleted();
+  await desktopRequest({ op: "connect", enrollment: { ...replaced, name: "Mac" } }, home);
+  serviceRequest.mockReset();
+  expect(readLocalEnvironment(home)?.enrollments?.[0]).toMatchObject(replaced);
+  // Signing out of one that is gone here leaves the new one alone, so Desktop can offer it.
+  await desktopRequest({ ...adopt, op: "signOut", confirmed: true }, home);
+  expect(urls(home)).toEqual([URL_A, URL_B]);
+});
+
+// Closest is the one above, whose sign-out has no project to remove (CR OS-3412 round 1 #2).
+it("sign-out unenrolls once Desktop's projects are gone, also while another worker still restarts, and not when one stays", async () => {
+  const home = enrolledHome();
+  const { desktopRequest } = await import("./desktop.js");
+  const { desktopProfileKey } = await import("./paths.js");
+  const { readConfig } = await import("../../lib/config/toml.js");
+  const key = desktopProfileKey(URL_A, "env-a", "sales");
+  const signOut = { op: "signOut", url: URL_A, environmentId: "env-a", confirmed: true };
+  mutateConfig(({ profiles }) => { profiles[key] = { name: "Sales", url: URL_A, api_key: "key-a", project_id: "sales", paths: ["/code/sales"], project_mode: "shared", project_organization: "org" }; });
+  try {
+    serviceRequest.mockRejectedValueOnce(new Error("Service is stopping."));
+    await expect(desktopRequest(signOut, home)).rejects.toThrow(/stopping/);
+    expect(urls(home)).toEqual([URL_A, URL_B]);
+    serviceRequest.mockImplementationOnce(async () => { mutateConfig(({ profiles }) => { delete profiles[key]; }); return { registered: false, applied: false }; });
+    await desktopRequest(signOut, home);
+    expect(urls(home)).toEqual([URL_B]);
+    expect(readConfig().profiles[key]).toBeUndefined();
+  } finally {
+    mutateConfig(({ profiles }) => { delete profiles[key]; });
+  }
+});
+
+// Closest is "uses one service": these ops need no enrollment from Desktop, only the project's key (OS-3358).
 it("passes a folder repair or a disconnect on with what the user confirmed, and reconnects a disconnected project before setting it up again", async () => {
   const home = realpathSync(enrolledHome());
   const { desktopRequest } = await import("./desktop.js");
@@ -355,7 +463,9 @@ it("passes a folder repair or a disconnect on with what the user confirmed, and 
     await desktopRequest({ op: "disconnect", profileKey, confirmed: true }, home);
     await desktopRequest({ op: "reconnect", profileKey }, home);
     for (const call of [recreate, disconnect, reconnect]) expect(call.mock.calls).toEqual([[profileKey, home]]);
-    expect(list).toHaveBeenCalledWith(home);
+    expect(list).toHaveBeenLastCalledWith(home, undefined);
+    await desktopRequest({ op: "projects", url: URL_A, environmentId: "env-a" }, home);
+    expect(list).toHaveBeenLastCalledWith(home, { url: URL_A, environmentId: "env-a" });
     // Desktop's user has no terminal, so its errors name no command.
     locate.mockRejectedValueOnce(new ProjectAddError("workspace-overlap", "This folder overlaps /y. Remove that profile with convoy project remove y."));
     await expect(desktopRequest({ op: "locate", profileKey, folder: "/y/a" }, home)).rejects.toThrow("This folder overlaps another project's. Choose another one.");

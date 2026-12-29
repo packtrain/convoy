@@ -7,16 +7,31 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Landscape } from "../../../web/components/custom/landscape";
 import { appRoute } from "../../../web/lib/navigation/routes";
 import { href } from "../../../web/lib/navigation/target";
-import { desktopRequest, detectAgents, type AgentStatus } from "@/lib/backend";
+import { desktopRequest, detectAgents, type AgentStatus, type SavedConnection } from "@/lib/backend";
 import { approveComputer, type Account } from "./step-connect";
 import { connect, createProject, details, loadWorkspace, selectOrganization, type Project, type Workspace } from "./step-workspace";
 const choices = agents.filter(({ kind }) => ["claude-code", "codex", "opencode", "cursor"].includes(kind));
 
 const server = import.meta.env.VITE_CONVEX_URL || "";
 
-export function Onboarding({ approval }: { approval?: Account }) {
+interface Props {
+  approval?: Account;
+  /** What the CLI connected on this Mac. */
+  connections: SavedConnection[];
+  /** Starts at the URL form, for one of them that was deleted on the web or from Settings. */
+  form?: { url?: string; message?: string };
+  onAdopt: (connection: SavedConnection) => Promise<void>;
+  /** "Not now", on a Mac that already has projects of its own. */
+  onDecline?: () => Promise<void>;
+  /** Back from `form` to where it was opened. */
+  onCancel?: () => void;
+}
+
+export function Onboarding({ approval, connections, form, onAdopt, onDecline, onCancel }: Props) {
   const [step, setStep] = useState(approval ? 1 : 0);
-  const [url, setUrl] = useState<string>(approval?.enrollment.url ?? server);
+  const [url, setUrl] = useState<string>(approval?.enrollment.url ?? form?.url ?? server);
+  const [another, setAnother] = useState(Boolean(form));
+  const [connectionUrl, selectConnection] = useState<string>();
   const [account, setAccount] = useState(approval);
   const [statuses, setStatuses] = useState<AgentStatus[]>([]);
   const [selection, choose] = useState<(typeof agents)[number] | null>(null);
@@ -31,7 +46,7 @@ export function Onboarding({ approval }: { approval?: Account }) {
   }>();
   const [startup, setStartup] = useState(true);
   const [busy, setBusy] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(form?.message ?? "");
   const pending = useRef<AbortController | null>(null);
   useEffect(() => () => pending.current?.abort(), []);
 
@@ -52,6 +67,7 @@ export function Onboarding({ approval }: { approval?: Account }) {
   const name = project?.name ?? "";
   const folderKey = work?.id || "new:" + name;
   const picked = folders[folderKey];
+  const connection = another ? undefined : connections.find((item) => item.url === connectionUrl) ?? connections[0];
   const waiting = step === 0 && busy === "Waiting for approval…";
 
   async function run(label: string, action: (signal: AbortSignal) => Promise<void>) {
@@ -77,6 +93,7 @@ export function Onboarding({ approval }: { approval?: Account }) {
     pending.current = null;
     setBusy("");
     setError("");
+    if (step === 0 && !waiting && !busy) return onCancel ? onCancel() : setAnother(false);
     if (step === 2 && ready) return setStep(4);
     if (step === 1) {
       return run("Disconnecting…", async () => {
@@ -105,12 +122,12 @@ export function Onboarding({ approval }: { approval?: Account }) {
     });
   }
 
-  async function finish(skip: boolean) {
+  async function finish(skip: boolean, existing?: string) {
     if (!account || !work) return;
     let selected = skip ? undefined : project?.selected;
     let checked: { folder: string; identity?: string } | undefined;
     if (!skip) {
-      checked = await desktopRequest<{ folder: string; identity?: string }>({ op: "folder", name, picked });
+      checked = existing ? { folder: existing } : await desktopRequest<{ folder: string; identity?: string }>({ op: "folder", name, picked });
       if (work.needsProject) {
         const id = await createProject(account.enrollment, work);
         const loaded = await loadWorkspace(account.enrollment);
@@ -125,19 +142,20 @@ export function Onboarding({ approval }: { approval?: Account }) {
       ? appRoute.project(selected.organizationSlug, selected.alias)
       : appRoute.organizations();
     const destination = new URL(href(target), account.origin).href;
-    await connect(
+    const connected = await connect(
       account.enrollment,
       agent.name,
       destination,
       work.desktopSetup,
       selected && checked ? { id: selected._id, ...checked } : undefined
     );
-    setReady({ project: selected, folder: picked, destination, fresh });
+    setReady({ project: selected, folder: connected ?? picked, destination, fresh });
     setStep(4);
   }
 
   function next() {
     if (waiting) return checks.dispatchEvent(new Event("check"));
+    if (step === 0 && connection) return run("Connecting…", () => onAdopt(connection));
     if (step === 0) return login();
     if (step === 1 && account)
       return run("Loading projects…", async () => {
@@ -157,7 +175,15 @@ export function Onboarding({ approval }: { approval?: Account }) {
         }
         setStep(2);
       });
-    if (step === 2) return setStep(3);
+    if (step === 2 && account)
+      return run("Connecting…", async () => {
+        // A project the CLI added keeps its folder, so there is none to choose. An older CLI can't tell.
+        const { url, environmentId } = account.enrollment;
+        const { folder } = project?.selected
+          ? await desktopRequest<{ folder?: string }>({ op: "registered", url, environmentId, projectId: project.selected._id }).catch(() => ({ folder: undefined }))
+          : {};
+        await (folder ? finish(false, folder) : setStep(3));
+      });
     if (step === 3 && ready?.project) return setStep(4);
     if (step === 3) return run("Connecting…", () => finish(false));
     if (step === 4 && ready)
@@ -182,6 +208,17 @@ export function Onboarding({ approval }: { approval?: Account }) {
           skipped={!ready?.project}
           newAccount={step === 4 ? Boolean(ready?.fresh) : Boolean(fresh)}
           reviewing={step === 3 && Boolean(ready?.project)}
+          connections={connection && {
+            options: connections.map(({ url, name }) => ({ id: url, label: name, host: new URL(url).host })),
+            selected: connection.url,
+            select: selectConnection,
+            decline: onDecline && (() => run("Saving…", onDecline)),
+            another: () => {
+              setAnother(true);
+              setError("");
+            },
+          }}
+          canGoBack={another && (connections.length > 0 || Boolean(onCancel))}
           deployment={url}
           setDeployment={(value) => {
             setUrl(value);
@@ -218,7 +255,7 @@ export function Onboarding({ approval }: { approval?: Account }) {
               : item.name,
           }))}
           setExistingProject={(id) => work && change({ ...work, id })}
-          folder={(step === 4 ? ready?.folder : picked) ?? suggested}
+          folder={ready?.folder ?? picked ?? suggested}
           chooseFolder={() =>
             run("Choosing folder…", async () => {
               const path = await open({ directory: true, multiple: false });

@@ -3,7 +3,7 @@ import { TriangleAlert, ChevronRight, Ellipsis, FolderClosed } from "lucide-reac
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AgentsManager } from "@/components/agents-manager";
-import { SettingSelect, Frame, useComputer, Connect, nativeOpen, projectUrl, type Tab } from "./window";
+import { SettingSelect, Frame, useComputer, Connect, isSameProject, nativeOpen, projectUrl, type Tab } from "./window";
 import { DropdownMenu } from "radix-ui";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -23,6 +23,7 @@ import {
   signOut,
   type ConfigInfo,
   type DesktopProject,
+  type SavedConnection,
 } from "@/lib/backend";
 import { loadComputerName, renameComputer } from "@/lib/computer-name";
 import { cn } from "@/lib/utils";
@@ -42,7 +43,15 @@ const REFRESH_MS = 5_000;
 
 type Listing = Awaited<ReturnType<typeof listProjects>>;
 
-export function Settings({ config, onReload }: SectionProps) {
+interface SettingsProps extends SectionProps {
+  /** What the CLI connected on this Mac, while Desktop runs only profiles. Undefined until it answers. */
+  connections?: SavedConnection[];
+  onAdopt: (connection: SavedConnection) => Promise<void>;
+  /** Opens setup's sign-in. */
+  onConnect: () => void;
+}
+
+export function Settings({ config, connections, onAdopt, onConnect, onReload }: SettingsProps) {
   const [projects, setProjects] = useState<DesktopProject[] | null>(null);
   const [limit, setLimit] = useState<{ saved: number; applied: boolean }>();
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +74,7 @@ export function Settings({ config, onReload }: SectionProps) {
       setError(reason);
       setSettled(request);
     };
-    return listProjects().then(
+    return listProjects(config.computer).then(
       (listed) => {
         show(listed, null);
         return request === latest.current ? listed : null;
@@ -75,15 +84,17 @@ export function Settings({ config, onReload }: SectionProps) {
         return null;
       }
     );
-  }, []);
+  }, [config.computer]);
 
   const state = useComputer(config.computer);
   const runs = state.status?.runs;
-  const lastRuns = useRef<number | undefined>(undefined);
+  // A pause takes the projects out of the service, so they read as stopped until the list is read again.
+  const now = state.status && `${runs} ${state.paused}`;
+  const last = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (config.computer && runs !== undefined && lastRuns.current !== undefined && runs !== lastRuns.current) void load();
-    lastRuns.current = runs;
-  }, [runs, load, config.computer]);
+    if (config.computer && now && last.current && now !== last.current) void load();
+    last.current = now;
+  }, [now, load, config.computer]);
 
   // Someone who just moved a folder in Finder comes back to this window.
   useEffect(() => {
@@ -111,6 +122,21 @@ export function Settings({ config, onReload }: SectionProps) {
     setChecking(false);
   }
 
+  // Desktop has one computer, so one takeover at a time, whichever tab shows.
+  const [adopting, setAdopting] = useState<string>();
+  const [adoptError, setAdoptError] = useState<{ url: string; text: string }>();
+  async function adopt(connection: SavedConnection) {
+    setAdopting(connection.url);
+    setAdoptError(undefined);
+    try {
+      await onAdopt(connection);
+    } catch (reason) {
+      setAdoptError({ url: connection.url, text: errorText(reason) });
+    } finally {
+      setAdopting(undefined);
+    }
+  }
+
   const { account, computer, run, request, busy } = state;
   const [tab, select] = useState<Tab>("Overview");
   useEffect(() => {
@@ -132,9 +158,13 @@ export function Settings({ config, onReload }: SectionProps) {
             disabled={busy}
             onClick={() =>
               void run(async () => {
+                // Asks only with a fresh list, since the question names what else disconnects.
+                const added = (await listProjects(computer)).projects.filter((project) => project.source === "cli" || project.hasCliProfile);
+                const cli = added.length > 0 &&
+                  ` That includes projects set up in Terminal: ${added.map((project) => project.name).join(", ")}. They stay registered on this Mac, and ones added before it was connected can start again with their own keys. Connect this Mac again to bring them back.`;
                 if (
                   !(await ask(
-                    `Sign out of ${account?.email ?? "Convoy"} on ${account?.name ?? computer.name}? This stops active work, removes this computer from Convoy and disconnects its projects. Local files and separate CLI profiles stay.`,
+                    `Sign out of ${account?.email ?? "Convoy"} on ${account?.name ?? computer.name}? This stops active work, removes this computer from Convoy and disconnects its projects.${cli || ""} Local files and separate CLI profiles stay.`,
                     { title: "Sign out", cancelLabel: "Cancel", okLabel: "Sign out", kind: "warning" }
                   ))
                 )
@@ -153,6 +183,9 @@ export function Settings({ config, onReload }: SectionProps) {
     >
       {(tab === "Overview" || tab === "Projects") && (
         <>
+          {tab === "Overview" && !computer && connections && (
+            <Connections connections={connections} busy={adopting} error={adoptError} onAdopt={(item) => void adopt(item)} onConnect={onConnect} />
+          )}
           <div className="mb-2 flex flex-wrap items-center justify-between [&_h2]:mb-0">
             <h2>Connected projects</h2>
             {tab === "Overview" ? (
@@ -160,7 +193,7 @@ export function Settings({ config, onReload }: SectionProps) {
                 Manage <ChevronRight />
               </Button>
             ) : (
-              computer && projects && <Connect state={state} connected={projects.map((p) => p.profileKey)} reload={load} />
+              computer && projects && <Connect state={state} connected={projects} reload={load} />
             )}
           </div>
           <section ref={section} tabIndex={-1} aria-label="Projects on this Mac" className="group-card">
@@ -176,12 +209,12 @@ export function Settings({ config, onReload }: SectionProps) {
             )}
             {computer &&
               projects?.map((project) => {
-                const accessible = account?.accessible.find((p) => p.profileKey === project.profileKey);
+                const accessible = account?.accessible.find((p) => isSameProject(p, project));
                 return (
                   <ProjectRow
                     key={project.profileKey}
                     url={accessible && projectUrl(computer, accessible)}
-                    project={account?.paused && project.status !== "disconnected" ? { ...project, status: "paused" } : project}
+                    project={state.paused && project.status !== "disconnected" ? { ...project, status: "paused" } : project}
                     active={active === project.profileKey}
                     onActive={() => setActive(project.profileKey)}
                     onChange={load}
@@ -190,7 +223,7 @@ export function Settings({ config, onReload }: SectionProps) {
               })}
             {profiles.map((p) => (
               <SettingRow key={p.key} title={p.name} description={p.paths.join(", ")}>
-                <span>Local profile</span>
+                <span>Set up in Terminal</span>
               </SettingRow>
             ))}
             {!error && !projects?.length && !profiles.length && (
@@ -276,6 +309,48 @@ export function Settings({ config, onReload }: SectionProps) {
     </Frame>
   );
 }
+
+/** Setup asks the same first; this stays after "Not now". Spec: docs/specs/desktop-onboarding.md#a-mac-the-cli-connected */
+function Connections({ connections, busy, error, onAdopt, onConnect }: {
+  connections: SavedConnection[];
+  /** The URL of the one being taken over. */
+  busy?: string;
+  error?: { url: string; text: string };
+  onAdopt: (connection: SavedConnection) => void;
+  onConnect: () => void;
+}) {
+  return (
+    <section aria-label="Connections on this Mac" className="mb-5">
+      <div className="group-card">
+        {connections.map((connection) => (
+          <SettingRow
+            key={connection.url}
+            title={`Manage this Mac from the app${connections.length > 1 ? ` · ${new URL(connection.url).host}` : ""}`}
+            description={`Convoy already runs on this Mac as “${connection.name}”. Add it here to see its projects and pause it.`}
+            error={error?.url === connection.url && error.text}
+          >
+            <Button size="sm" disabled={busy !== undefined} onClick={() => onAdopt(connection)}>
+              {busy === connection.url ? <Pending label="Connecting…" /> : "Add to this app"}
+            </Button>
+          </SettingRow>
+        ))}
+        {!connections.length && (
+          <SettingRow title="Connect this Mac" description="Sign in through the browser to see and manage this Mac’s projects here.">
+            <Button variant="quiet" size="sm" onClick={onConnect}>
+              Connect…
+            </Button>
+          </SettingRow>
+        )}
+      </div>
+      {connections.length > 0 && (
+        <Button variant="link" size="sm" className="mt-1 px-0 text-muted-foreground" disabled={busy !== undefined} onClick={onConnect}>
+          Use a different Convoy server
+        </Button>
+      )}
+    </section>
+  );
+}
+
 interface ThreadsAtOnceRowProps {
   /** A new object with every read that worked. */
   limit: { saved: number; applied: boolean };
@@ -505,6 +580,8 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
   const pathId = useId();
   const questionId = useId();
   const folderBroken = problem !== undefined && problem !== "access";
+  // The CLI moves, repairs and removes it.
+  const cli = project.source === "cli";
   const disconnected = status === "disconnected";
   const facts = JSON.stringify([folder, problem, disconnected]);
   if (confirmation && !pending && (!active || confirmation.facts !== facts)) setConfirmation(null);
@@ -668,6 +745,7 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
             <span id={pathId} className={cn("min-w-0 select-text [overflow-wrap:anywhere]", problem === "missing" && "text-destructive")}>
               <FolderPath path={folder} />
             </span>
+            {cli && <span className="shrink-0">Set up in Terminal</span>}
             {folderBroken && !confirmation && <span role="status"><ProjectStatus project={project} /></span>}
           </span>
           {confirmation && (
@@ -715,7 +793,7 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
                 <ProjectStatus project={project} />
               </span>
             )}
-            {folderBroken &&
+            {folderBroken && !cli &&
               button("locate", "Locate", () => void run("locate", undefined, locate), {
                 variant: "link",
                 className: "pr-0 text-warning",
@@ -739,14 +817,14 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
                     Show in Finder
                   </DropdownMenu.Item>
                 )}
-                {!folderBroken && (
+                {!folderBroken && !cli && (
                   <DropdownMenu.Item onSelect={() => void run("locate", undefined, locate)}>Change folder…</DropdownMenu.Item>
                 )}
-                {folderBroken && <DropdownMenu.Item onSelect={asking("recreate", recreate)}>Recreate…</DropdownMenu.Item>}
+                {folderBroken && !cli && <DropdownMenu.Item onSelect={asking("recreate", recreate)}>Recreate…</DropdownMenu.Item>}
                 <DropdownMenu.Item onSelect={() => void run("open", undefined, () => nativeOpen("folder-access"))}>
                   Folder permissions…
                 </DropdownMenu.Item>
-                {!disconnected ? (
+                {cli ? null : !disconnected ? (
                   <DropdownMenu.Item className="text-destructive" onSelect={asking("disconnect", disconnect)}>
                     Disconnect…
                   </DropdownMenu.Item>
@@ -929,31 +1007,28 @@ function SignOutRow({ config, onReload }: SectionProps) {
     }
   }
 
+  if (!confirming) {
+    return (
+      <Button variant="quiet" size="sm" onClick={() => setConfirming(true)}>
+        Sign out…
+      </Button>
+    );
+  }
   const names = config.profiles.map((profile) => profile.name).join(", ");
   return (
     <SettingRow
       title="Sign out"
-      description={
-        confirming
-          ? `Stops active runs and removes ${names} from this computer, including for the convoy command line. Your folders stay.`
-          : "Disconnect this computer from Convoy."
-      }
+      description={`Stops active runs and removes ${names} from this computer, also in Terminal. Your folders stay.`}
       error={error}
     >
-      {confirming ? (
-        <div className="flex gap-2">
-          <Button variant="quiet" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
-            Cancel
-          </Button>
-          <Button variant="destructive" size="sm" disabled={busy} onClick={() => void confirm()}>
-            {busy ? "Signing out…" : "Sign out"}
-          </Button>
-        </div>
-      ) : (
-        <Button variant="quiet" size="sm" onClick={() => setConfirming(true)}>
-          Sign out…
+      <div className="flex gap-2">
+        <Button variant="quiet" size="sm" disabled={busy} onClick={() => setConfirming(false)}>
+          Cancel
         </Button>
-      )}
+        <Button variant="destructive" size="sm" disabled={busy} onClick={() => void confirm()}>
+          {busy ? "Signing out…" : "Sign out"}
+        </Button>
+      </div>
     </SettingRow>
   );
 }

@@ -185,9 +185,11 @@ export function desktopLocation(home: string) {
   return existsSync(file) ? readFileSync(file, "utf8") : undefined;
 }
 
+/** The enrollment Desktop paused. One that is gone pauses nothing, so a later one on its server starts unpaused. */
 export function pausedDesktop(home: string): Pick<Enrollment, "url" | "environmentId"> | null {
   const file = join(home, ".convoy", "desktop-paused");
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+  const paused = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Pick<Enrollment, "url" | "environmentId"> | null : null;
+  return paused && readLocalEnvironment(home)?.enrollments?.some(item => item.url === paused.url && item.environmentId === paused.environmentId) ? paused : null;
 }
 
 export function convoyFolder(home: string): string | undefined {

@@ -108,8 +108,15 @@ For a source checkout, follow the
 ## Connect with Convoy Desktop on a Mac
 
 If you run Convoy Desktop from source, you can connect a Mac from the menu
-bar. Release builds require Convoy CLI 0.273.0 or later. Use a Mac that
-hasn't already enrolled with this deployment through the CLI.
+bar. Release builds require Convoy CLI 0.273.0 or later.
+
+If you already connected the Mac with `convoy environment enroll`, select **Add
+to this app** when Desktop opens. If you also use `convoy connect` on that Mac,
+you can select **Not now** and add it later in **Settings → Overview**. You don't
+have to approve the Mac again. Your projects keep their folders, and the CLI keeps working. This needs
+Convoy CLI 0.286.0 or later.
+
+On a new Mac, set up the connection first.
 
 Enter your Convex deployment URL, sign in through the browser and approve the
 Mac. Choose an installed agent, select a project and confirm its working

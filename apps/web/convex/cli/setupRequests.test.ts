@@ -8,6 +8,7 @@ import { ProjectRole } from "../../lib/authz/roles";
 import { hashApiKey } from "../lib/access/apiKeys";
 import { errors } from "./errors";
 import { errors as githubErrors } from "../integrations/github/errors";
+import { getAppUrlBase } from "../lib/shared/appUrl";
 
 const VERIFIER = "test-verifier-secret";
 type Ctx = ReturnType<typeof createTestContext>;
@@ -144,7 +145,7 @@ describe("cli/setupRequests", () => {
 
     await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey });
     await t.mutation(api.cli.environments.updateDesktopByKey, { apiKey, name: "Studio", preferredAgent: "codex" });
-    expect(await t.query(api.cli.environments.desktopByKey, { apiKey })).toMatchObject({ name: "Studio", preferredAgent: "codex", runs: [] });
+    expect(await t.query(api.cli.environments.desktopByKey, { apiKey })).toMatchObject({ name: "Studio", preferredAgent: "codex", runs: [], appUrl: getAppUrlBase() });
     await expect(t.query(api.cli.environments.desktopByKey, { apiKey: "invalid" })).rejects.toThrow();
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0]).toMatchObject({ managed: true, request: null });
     // The popup shows the folder the computer makes, cleaned up as the computer does.

@@ -2,31 +2,30 @@ import { lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { ConvexError } from "convex/values";
 import { z } from "zod";
 import { readConfig } from "../../lib/config/toml.js";
 import { SettingsSchema } from "../../lib/config/types.js";
-import { normalizeConvexUrl } from "../../lib/url.js";
+import { toUserFacingError } from "../../lib/convex-error.js";
 import { createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
 import { publishFile } from "../../lib/paths.js";
 import { sharedRuntimeStates } from "../project/launcher.js";
-import { addProject, removeProject, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, requestReconnect, setConcurrency } from "../project/workflow.js";
+import { addProject, cliProjects, removeProject, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, requestReconnect, setConcurrency } from "../project/workflow.js";
 import { ProjectAddError } from "../project/validators.js";
 import { serviceRequest } from "../service/client.js";
-import { reconcileEnrollments, unenrollLocal } from "./enroll.js";
+import { enrollmentSummaries, reconcileEnrollments, unenrollLocal } from "./enroll.js";
 import { isAvailable } from "../service/validators.js";
-import { servicePaths } from "../service/paths.js";
+import { holdRecordLock, servicePaths } from "../service/paths.js";
 import { desktopLocation, pausedDesktop, convoyFolder, desktopProfileKey, folderIdentity, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
-import { enrollmentSchema } from "./validators.js";
+import { enrollmentSchema, type Enrollment } from "./validators.js";
 
-export function desktopPreflight(url: string, home = homedir()) {
+export async function desktopPreflight(url: string, home = homedir()) {
   if (environmentMode(home) !== "shared") throw new Error("Desktop needs a shared environment.");
-  if (readLocalEnvironment(home)?.enrollments?.some(item => item.url === url)) {
-    throw new Error("This Mac is already enrolled on this server through the CLI.");
-  }
-  if (Object.values(readConfig().profiles).some(p => p.project_mode && normalizeConvexUrl(p.url) === url)) {
-    throw new Error("This server already has CLI service projects. Desktop left them unchanged.");
+  const current = readLocalEnvironment(home)?.enrollments?.find(item => item.url === url);
+  if (current && !await isRemoved(current)) {
+    throw new Error("This Mac is already connected to this server. Reopen Convoy Desktop and choose Add to this app.");
   }
   return { hostname: hostname().slice(0, 100) };
 }
@@ -63,7 +62,10 @@ const requestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("folder"), name: z.string(), picked: z.string().optional() }),
   z.object({ op: z.literal("connect"), enrollment: enrollmentSchema.omit({ scope: true }).strict(), project: projectSchema.optional() }),
   z.object({ op: z.literal("resume"), url: z.string().url(), environmentId: z.string() }),
-  z.object({ op: z.literal("projects") }),
+  z.object({ op: z.literal("projects"), url: target.url.optional(), environmentId: target.environmentId.optional() }),
+  z.object({ op: z.literal("enrollments") }),
+  z.object({ op: z.literal("registered"), ...target, projectId: z.string().min(1) }),
+  z.object({ op: z.literal("adopt"), ...target }),
   z.object({ op: z.literal("concurrency"), value: SettingsSchema.shape.concurrency.unwrap() }),
   z.object({ op: z.literal("locate"), profileKey: z.string(), folder: z.string().min(1), confirmed: z.string().optional() }),
   z.object({ op: z.literal("recreate"), profileKey: z.string(), confirmed: z.literal(true) }),
@@ -80,6 +82,34 @@ async function offerManagedSetup(url: string, apiKey: string, capabilities: stri
   await createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.enableManagedSetupByKey, { apiKey }).catch(() => {});
 }
 
+const readAccount = ({ url, apiKey }: Pick<Enrollment, "url" | "apiKey">) => createConvexHttpClient({ url, apiKey }).query(api.cli.environments.desktopByKey, { apiKey });
+const saysRemoved = (error: unknown) => error instanceof ConvexError && toUserFacingError(error) === "Environment not found";
+
+/** Whether the server says so. Such a record stays until another approval replaces it: it keeps its projects off their own keys. */
+const isRemoved = (enrollment: Enrollment) => enrollment.scope ? Promise.resolve(false) : readAccount(enrollment).then(() => false, saysRemoved);
+
+/** Desktop takes over what `convoy environment enroll` saved. Spec: docs/specs/desktop-onboarding.md#a-mac-the-cli-connected */
+async function adoptEnrollment({ url, environmentId, apiKey }: Enrollment, home: string) {
+  if (environmentMode(home) !== "shared") throw new Error("Desktop needs a shared environment.");
+  const account = await readAccount({ url, apiKey }).catch((error: unknown) => {
+    if (saysRemoved(error)) return null;
+    const text = toUserFacingError(error);
+    if (text.includes("Could not find public function")) return undefined;
+    throw new Error(error instanceof TypeError || error instanceof DOMException ? `Couldn't reach ${new URL(url).host}. Check your connection and try again.` : text);
+  });
+  if (account === null) return { removed: true };
+  if (!account?.appUrl) throw new Error("Update Convoy on this server, then try again.");
+  await desktopRequest({ op: "resume", url, environmentId }, home);
+  return { url, environmentId, name: account.name, destination: account.appUrl };
+}
+
+/** The CLI's registration of a project that Desktop has none for. */
+function addedWithCli({ url, environmentId }: Pick<Enrollment, "url" | "environmentId">, projectId: string) {
+  const { profiles } = readConfig();
+  if (profiles[desktopProfileKey(url, environmentId, projectId)]) return undefined;
+  return cliProjects({ url, environmentId }, profiles).find(([, profile]) => profile.project_id === projectId && !profile.disconnected);
+}
+
 /** One bounded stdin request. The key never appears in argv or the reply. */
 export async function desktopRequest(input: unknown, home = homedir()) {
   const parsed = requestSchema.safeParse(input);
@@ -89,11 +119,32 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   if (request.op === "change") {
     return locateProject(request.profileKey, request.folder, request.confirmed, home, request.previous);
   }
+  if (request.op === "enrollments") {
+    return environmentMode(home) !== "shared" ? [] : enrollmentSummaries(home).filter(item => !item.scope)
+      .map(({ url, environmentId, name }) => ({ url, environmentId, name: name ?? hostname() }));
+  }
+  if (request.op === "registered") return { folder: addedWithCli(request, request.projectId)?.[1].paths[0] };
+  if (request.op === "projects") {
+    const { url, environmentId } = request;
+    return listDesktopProjects(home, url && environmentId ? { url, environmentId } : undefined);
+  }
   if ("environmentId" in request && request.op !== "resume") {
     const { url, environmentId } = request;
     const enrollment = readLocalEnvironment(home)?.enrollments?.find(item => item.url === url && item.environmentId === environmentId && !item.scope);
+    if (request.op === "signOut") {
+      for (const [key, profile] of Object.entries(readConfig().profiles)) {
+        if (profile.project_mode && desktopProfileKey(url, environmentId, profile.project_id) === key) {
+          // Gone from here is enough: that another worker restarts later doesn't matter to a computer that leaves.
+          await removeProject(key, true, true).catch((error: unknown) => { if (readConfig().profiles[key]) throw error; });
+        }
+      }
+      // Removed in a terminal already: Desktop still has to forget it.
+      if (enrollment) await unenrollLocal({ url, id: environmentId }, home);
+      return {};
+    }
     if (!enrollment) throw new Error("This Mac is no longer enrolled.");
     const { apiKey } = enrollment;
+    if (request.op === "adopt") return adoptEnrollment(enrollment, home);
     if (request.op === "location") {
       const folder = request.folder;
       if (!isProjectFolder(folder, home) && folder !== join(home, "Documents", "Convoy")) throw new Error("Choose a writable folder.");
@@ -104,16 +155,17 @@ export async function desktopRequest(input: unknown, home = homedir()) {
     }
     if (request.op === "pause") {
       const status = await serviceRequest(servicePaths(home).socket, { op: "status" });
-      if (!status.capabilities?.includes("desktop-pause-v1")) throw new Error("Restart this Mac to use Pause with the updated service.");
-      publishFile(join(home, ".convoy", "desktop-paused"), request.paused ? JSON.stringify({ url, environmentId }) : "null");
-      await serviceRequest(servicePaths(home).socket, { op: "reconcile" });
-      return {};
-    }
-    if (request.op === "signOut") {
-      for (const [key, profile] of Object.entries(readConfig().profiles)) {
-        if (profile.project_mode && desktopProfileKey(url, environmentId, profile.project_id) === key) await removeProject(key, true, true);
-      }
-      await unenrollLocal({ url, id: environmentId }, home);
+      // An older service pauses only Desktop's own projects.
+      if (request.paused && !status.capabilities?.includes("desktop-pause-v2")) throw new Error("Restart this Mac to use Pause with the updated service.");
+      const save = (paused: ReturnType<typeof pausedDesktop>) => publishFile(join(home, ".convoy", "desktop-paused"), JSON.stringify(paused));
+      // The menu and Settings can ask at once, and each may have to put the other's choice back.
+      const release = await holdRecordLock(join(home, ".convoy", "desktop-paused"));
+      try {
+        const before = pausedDesktop(home);
+        save(request.paused ? { url, environmentId } : null);
+        // Refused, it changed nothing, and the menu and Settings show what is saved.
+        await serviceRequest(servicePaths(home).socket, { op: "reconcile" }).catch((error: unknown) => { save(before); throw error; });
+      } finally { release(); }
       return {};
     }
     if (request.op === "add") {
@@ -145,7 +197,6 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   }
   if (request.op === "check") return desktopPreflight(request.url, home);
   // One project of this computer. Spec: docs/specs/cli-user-environments.md#a-moved-folder
-  if (request.op === "projects") return listDesktopProjects(home);
   if (request.op === "concurrency") return { applied: (await setConcurrency(request.value)).applied };
   // Desktop's user has no terminal, so its errors name no command.
   const onOverlap = (text: string) => (error: unknown) => { throw error instanceof ProjectAddError && error.reason === "workspace-overlap" ? new Error(text) : error; };
@@ -167,9 +218,10 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   const { url, environmentId } = request.op === "connect" ? request.enrollment : request;
   const current = readLocalEnvironment(home)?.enrollments?.find(item => item.url === url);
   if (request.op === "connect") {
-    if (!current) desktopPreflight(url, home);
+    if (!current) await desktopPreflight(url, home);
+    const removed = current && current.apiKey !== request.enrollment.apiKey && await isRemoved(current) ? current.apiKey : undefined;
     updateEnrollment(home, "shared", url, saved => {
-      if (saved && (saved.scope || saved.environmentId !== environmentId || saved.apiKey !== request.enrollment.apiKey)) {
+      if (saved && saved.apiKey !== removed && (saved.scope || saved.environmentId !== environmentId || saved.apiKey !== request.enrollment.apiKey)) {
         throw new Error("Another enrollment is already using this server.");
       }
       return request.enrollment;
@@ -183,7 +235,10 @@ export async function desktopRequest(input: unknown, home = homedir()) {
     return {};
   }
   const project = request.project;
-  const profileKey = project && desktopProfileKey(url, environmentId, project.id);
+  let profileKey = project && desktopProfileKey(url, environmentId, project.id);
+  // The CLI already runs it here: it keeps its name and folder.
+  const existing = project && addedWithCli({ url, environmentId }, project.id);
+  if (existing) profileKey = existing[0];
   let registered = false, offered = false;
   for (let attempt = 0; attempt < 60; attempt++) {
     const status = await serviceRequest(socket, { op: "status" });
@@ -192,7 +247,7 @@ export async function desktopRequest(input: unknown, home = homedir()) {
     if (enrollment?.state === "online") {
       if (!offered) { offered = true; await offerManagedSetup(url, request.enrollment.apiKey, status.capabilities); }
       if (!project || !profileKey) return {};
-      if (!registered) {
+      if (!registered && !existing) {
         const folder = desktopFolder("", project.folder, home);
         const problem = desktopProjectProblem(profileKey, undefined, home);
         if (problem) throw new Error(problem.message);
@@ -201,7 +256,7 @@ export async function desktopRequest(input: unknown, home = homedir()) {
         // Choosing a disconnected project again reconnects it. An older backend has no such call and nothing to reconnect.
         await requestReconnect(request.enrollment, project.id, profileKey).catch((error: unknown) => { if (!String(error).includes("Could not find public function")) throw error; });
         registered = true;
-      } else if (status.profiles?.some(p => p.profile === profileKey && isAvailable(p))) return { profileKey };
+      } else if (status.profiles?.some(p => p.profile === profileKey && isAvailable(p))) return { profileKey, ...(existing && { folder: existing[1].paths[0] }) };
     }
     await delay(500);
   }

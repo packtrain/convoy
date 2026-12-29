@@ -7,6 +7,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::Duration;
 
 #[derive(Serialize, Deserialize)]
@@ -28,6 +29,33 @@ fn path() -> Option<std::path::PathBuf> {
 
 fn approval_path() -> Option<std::path::PathBuf> {
     Some(config::config_path()?.with_file_name("desktop-approval.json"))
+}
+
+/// The environment IDs the user answered "Not now" for.
+fn declined_path() -> Option<std::path::PathBuf> {
+    Some(config::config_path()?.with_file_name("desktop-declined.json"))
+}
+
+fn read_json(path: Option<std::path::PathBuf>) -> Value {
+    path.and_then(|path| std::fs::read(path).ok()).and_then(|data| serde_json::from_slice(&data).ok()).unwrap_or_default()
+}
+
+fn cli_record(name: &str) -> Value {
+    read_json(dirs::home_dir().map(|home| home.join(".convoy").join(name)))
+}
+
+/// Whether the CLI connected this Mac and the user hasn't said yet if Desktop should manage it.
+pub fn undecided() -> bool {
+    saved().is_none() && has_undecided(&cli_record("environment.json"), &read_json(declined_path()))
+}
+
+/// The connections are the ones the CLI's `enrollments` lists.
+fn has_undecided(local: &Value, declined: &Value) -> bool {
+    let answered = |id: &Value| declined.as_array().is_some_and(|ids| ids.contains(id));
+    local["mode"] == "shared"
+        && local["enrollments"].as_array().is_some_and(|items| {
+            items.iter().any(|item| item["scope"].is_null() && !answered(&item["environmentId"]))
+        })
 }
 
 fn read_approval(path: &Path) -> Option<Value> {
@@ -64,6 +92,20 @@ pub fn saved() -> Option<Computer> {
     serde_json::from_slice(&std::fs::read(path()?).ok()?).ok()
 }
 
+fn save(computer: &Computer, approval: &Path) -> Result<(), String> {
+    let file = path().ok_or("Missing home directory")?;
+    supervisor::try_write_private_json(&file, computer).map_err(|e| e.to_string())?;
+    forget_approval(approval)
+}
+
+/// A computer the CLI connected, from its reply. It was set up without an agent or a project.
+fn adopted(reply: &Value) -> Result<Computer, String> {
+    web_url(reply["destination"].as_str()).ok_or("This server has no web address.")?;
+    let mut computer = reply.clone();
+    computer["agent"] = "".into();
+    serde_json::from_value(computer).map_err(|e| e.to_string())
+}
+
 pub fn web_url(destination: Option<&str>) -> Option<&str> {
     let value = destination?;
     let url = tauri::Url::parse(value).ok()?;
@@ -82,7 +124,23 @@ fn cli_error(stderr: &[u8]) -> String {
     message.trim().to_owned()
 }
 
+/// A service before CLI 0.286.0 would pause only Desktop's own projects, and an older CLI doesn't check that.
+fn check_pause(input: &Value, status: Option<Value>) -> Result<(), String> {
+    if input["paused"] != true {
+        return Ok(());
+    }
+    let status = status.ok_or("The Convoy service didn't answer. Try again.")?;
+    if !status["capabilities"].as_array().is_some_and(|items| items.iter().any(|item| item == "desktop-pause-v2")) {
+        return Err("Update the Convoy CLI to 0.286.0 or later to pause this Mac.".into());
+    }
+    Ok(())
+}
+
 fn request(input: &Value) -> Result<Value, String> {
+    if input["op"] == "pause" {
+        // Each try waits 250 ms at most, too short for a busy Mac.
+        check_pause(input, (0..4).find_map(|_| service_status()))?;
+    }
     let selection = std::env::var("CONVOY_DESKTOP_CLI").ok();
     let cli = if use_checkout_cli(cfg!(debug_assertions), selection.as_deref()) {
         supervisor::dev_cli_command()
@@ -108,10 +166,12 @@ fn request(input: &Value) -> Result<Value, String> {
         .map_err(|_| "Update the Convoy CLI and retry.".into())
 }
 
+static TAKEOVER: Mutex<()> = Mutex::new(());
+
 #[tauri::command]
 pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Result<Value, String> {
     // Settings lists the projects on its own whenever it gets the focus, and saves the number when it loses it, so neither may take it.
-    let passive = matches!(input["op"].as_str(), Some("projects" | "concurrency" | "settings" | "agents"));
+    let passive = matches!(input["op"].as_str(), Some("projects" | "enrollments" | "concurrency" | "settings" | "agents"));
     let result = tauri::async_runtime::spawn_blocking(move || {
         if crate::show_onboarding() && saved().is_some() {
             return Err("This Mac already has a Desktop enrollment. Use a separate macOS account to test a new connection.".into());
@@ -119,6 +179,10 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
         let pending = approval_path().ok_or("Missing home directory")?;
         match input["op"].as_str() {
             Some("remember") => return save_approval(&pending, &input["account"]).map(|_| Value::Null),
+            Some("decline") => {
+                let file = declined_path().ok_or("Missing home directory")?;
+                return supervisor::try_write_private_json(&file, &input["environmentIds"]).map(|_| Value::Null).map_err(|e| e.to_string());
+            }
             Some("forget") => return forget_approval(&pending).map(|_| Value::Null),
             _ => {}
         }
@@ -127,6 +191,11 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
             if input["url"] != computer.url || input["environmentId"] != computer.environment_id {
                 return Err("This computer changed. Reopen Settings.".into());
             }
+        }
+        // One takeover at a time, also from a window that was closed since. A second one finds the first one's computer.
+        let _takeover = (input["op"] == "adopt").then(|| TAKEOVER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        if input["op"] == "adopt" && saved().is_some() {
+            return Err("This Mac is already set up. Reopen Settings.".into());
         }
         let result = request(&input)?;
         if input["op"] == "signOut" {
@@ -139,12 +208,14 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
                 "url": enrollment["url"], "environmentId": enrollment["environmentId"],
                 "name": enrollment["name"], "agent": input["agent"], "destination": input["destination"],
                 "profileKey": result["profileKey"], "projectId": input["project"]["id"],
-                "folder": input["project"]["folder"]
+                // A project the CLI added before keeps its own folder.
+                "folder": result.get("folder").unwrap_or(&input["project"]["folder"])
             }))
             .map_err(|e| e.to_string())?;
-            let file = path().ok_or("Missing home directory")?;
-            supervisor::try_write_private_json(&file, &computer).map_err(|e| e.to_string())?;
-            forget_approval(&pending)?;
+            save(&computer, &pending)?;
+        }
+        if input["op"] == "adopt" && result["removed"] != true {
+            save(&adopted(&result)?, &pending)?;
         }
         Ok(result)
     })
@@ -158,12 +229,18 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
 
 impl Computer {
     pub fn paused(&self) -> bool {
-        let record: Option<Value> = dirs::home_dir()
-            .and_then(|home| std::fs::read(home.join(".convoy/desktop-paused")).ok())
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
-        record.is_some_and(|item| item["url"] == self.url && item["environmentId"] == self.environment_id)
+        self.is_paused(&cli_record("desktop-paused"), &cli_record("environment.json"))
     }
 
+    /// As the CLI's `pausedDesktop`: a pause ends with its enrollment.
+    fn is_paused(&self, record: &Value, local: &Value) -> bool {
+        let names = |item: &Value| item["url"] == self.url && item["environmentId"] == self.environment_id;
+        names(record) && local["enrollments"].as_array().is_some_and(|items| items.iter().any(names))
+    }
+
+    pub fn set_paused(&self, paused: bool) -> Result<(), String> {
+        request(&json!({"op":"pause", "url":self.url, "environmentId":self.environment_id, "paused":paused})).map(|_| ())
+    }
 
     /// Its project's folder now, else the one it was set up with.
     pub fn work_folder(self) -> Option<String> {
@@ -193,6 +270,7 @@ impl Computer {
                 .find(|item| item["profile"] == *key)
         });
         let state = match enrollment.and_then(|item| item["state"].as_str()) {
+            _ if self.paused() => State::Paused,
             Some("online") => State::Online,
             Some("connecting") => State::Connecting,
             Some("deleted") => State::Halted("Enrollment removed.".into()),
@@ -257,6 +335,47 @@ mod tests {
         forget_approval(&path).unwrap();
         assert!(read_approval(&path).is_none());
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    // The approval test covers what setup saves. A computer the CLI connected has no agent, project or folder.
+    #[test]
+    fn takes_over_a_computer_the_cli_connected() {
+        let reply = json!({"url":"https://api.example.org","environmentId":"env","name":"Mac","destination":"https://web.example.org"});
+        let computer = adopted(&reply).unwrap();
+        assert_eq!((computer.name.as_str(), computer.agent.as_str()), ("Mac", ""));
+        assert!(computer.profile_key.is_none() && computer.project_id.is_none() && computer.folder.is_none());
+        assert!(adopted(&json!({"url":"https://api.example.org","environmentId":"env","name":"Mac","destination":"file:///tmp"})).is_err());
+    }
+
+    // The takeover test starts after the user agreed. This decides whether the first window asks at all.
+    #[test]
+    fn offers_a_connection_once_and_a_later_one_again() {
+        let local = |mode: &str, items: Value| json!({"mode": mode, "enrollments": items});
+        let mac = json!({"url":"https://api.example.org","environmentId":"env","apiKey":"test"});
+        assert!(has_undecided(&local("shared", json!([mac])), &Value::Null));
+        assert!(!has_undecided(&local("shared", json!([mac])), &json!(["env"])));
+        assert!(has_undecided(&local("shared", json!([mac])), &json!(["before"])));
+        assert!(!has_undecided(&local("isolated", json!([mac])), &Value::Null));
+        assert!(!has_undecided(&local("shared", json!([{"environmentId":"team","scope":"team"}])), &Value::Null));
+        assert!(!has_undecided(&Value::Null, &Value::Null));
+    }
+
+    // The menu test starts from a finished row. A pause left by an enrollment that is gone, or that an old service can't do, is neither (OS-3412).
+    #[test]
+    fn a_pause_needs_its_enrollment_and_a_service_that_pauses_everything() {
+        let mac = json!({"url":"https://api.example.org","environmentId":"env","name":"Mac","destination":"https://web.example.org"});
+        let computer = adopted(&mac).unwrap();
+        assert!(computer.is_paused(&mac, &json!({"enrollments": [mac]})));
+        assert!(!computer.is_paused(&mac, &json!({"enrollments": []})));
+        assert!(!computer.is_paused(&Value::Null, &json!({"enrollments": [mac]})));
+        let pause = |paused| json!({"op": "pause", "paused": paused});
+        let service = |capability| Some(json!({"capabilities": [capability]}));
+        assert!(check_pause(&pause(true), service("desktop-pause-v1")).unwrap_err().contains("0.286.0"));
+        assert!(check_pause(&pause(false), service("desktop-pause-v1")).is_ok());
+        assert!(check_pause(&pause(true), service("desktop-pause-v2")).is_ok());
+        // No answer could be an old service that is slow.
+        assert!(check_pause(&pause(true), None).is_err());
+        assert!(check_pause(&pause(false), None).is_ok());
     }
 
     // The tray summary test starts from finished rows, not from the service's status.

@@ -1,4 +1,5 @@
 import { constants, existsSync, fstatSync, ftruncateSync, linkSync, lstatSync, mkdirSync, openSync, closeSync, readdirSync, readFileSync, realpathSync, rmSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
+import { setTimeout as delay } from "node:timers/promises";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir, userInfo } from "node:os";
@@ -470,21 +471,34 @@ export function acquireLock(file: string, holder: LockHolder): () => void {
   throw new LockHeldError("unknown");
 }
 
+const RECORD_WAIT_MS = 10_000;
+
 /**
  * Runs one read-change-write of a settings file, waiting out another command's, so neither loses the other's change.
  * The caller has checked the folder. Spec: docs/specs/cli-windows.md#private-records
  */
 export function withRecordLock<T>(file: string, action: () => T): T {
   let release: (() => void) | undefined;
-  for (const deadline = Date.now() + 10_000; !release;) {
-    try { release = acquireLock(`${file}.lock`, "settings"); }
-    catch (error) {
-      if (!(error instanceof LockHeldError)) throw error;
-      if (Date.now() >= deadline) throw new Error(`Another convoy command is still saving ${file}. Wait for it to finish, then retry.`);
-      pause(25);
-    }
-  }
+  for (const deadline = Date.now() + RECORD_WAIT_MS; !release;) if (!(release = tryRecordLock(file, deadline))) pause(25);
   try { return action(); } finally { release(); }
+}
+
+/** The same lock for a change that waits for the service in between, up to that request's own limit. Returns release. */
+export async function holdRecordLock(file: string): Promise<() => void> {
+  for (const deadline = Date.now() + 4 * RECORD_WAIT_MS;;) {
+    const release = tryRecordLock(file, deadline);
+    if (release) return release;
+    await delay(25);
+  }
+}
+
+function tryRecordLock(file: string, deadline: number) {
+  try { return acquireLock(`${file}.lock`, "settings"); }
+  catch (error) {
+    if (!(error instanceof LockHeldError)) throw error;
+    if (Date.now() >= deadline) throw new Error(`Another convoy command is still saving ${file}. Wait for it to finish, then retry.`);
+    return undefined;
+  }
 }
 
 /** Windows: writes the pipe's endpoint record whole, then checks it, so a reader never sees half of one. */

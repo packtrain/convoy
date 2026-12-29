@@ -7,11 +7,11 @@ import { exitAfterFlush } from "../../lib/connect-events.js";
 import { ServiceStartupError, ServiceUnavailableError, startupFailure } from "./errors.js";
 import { readConfig, readRegistrationConfig } from "../../lib/config/toml.js";
 import { inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment } from "../project/launcher.js";
-import { pausedDesktop, desktopProfileKey } from "../environment/paths.js";
+import { pausedDesktop } from "../environment/paths.js";
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, LockHeldError, servicePaths } from "./paths.js";
 import { serviceRequest } from "./client.js";
-import { isolatedSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
+import { isPaused, isolatedSnapshot, sharedRegistrations, sharedServiceSnapshot, threadsAtOnce } from "./resolution.js";
 import { configureProject, folderWatch, saveFolderIdentities, saveProjectRegistration, projectRemoval, unregisterProject } from "../project/workflow.js";
 import { runService } from "./workflow.js";
 import { EnrollmentMonitor, SetupRequestWatcher, renewWorkerKey, runSetupRequest, setupRoot, subscribeEnrollment } from "./enrollments.js";
@@ -56,13 +56,14 @@ async function main() {
   let folder = setupRoot();
   if (shared) {
     let concurrency: number | undefined;
+    let paused: ReturnType<typeof pausedDesktop> = null;
     const read = () => {
       const config = readRegistrationConfig();
       concurrency = threadsAtOnce(config);
       const next = sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys());
       registered = sharedRegistrations(config);
-      const paused = pausedDesktop(homedir());
-      return paused ? next.filter(({ key, config }) => key !== desktopProfileKey(paused.url, paused.environmentId, config.projectId)) : next;
+      paused = pausedDesktop(homedir());
+      return next.filter(entry => !isPaused(entry, paused));
     };
     snapshot = read();
     management = { mode: "shared", snapshot: read, concurrency: () => concurrency,
@@ -70,6 +71,7 @@ async function main() {
       enrollments: () => monitor.status(), onDemand, instanceId: monitor.instanceId,
       workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
+      paused: (entry) => isPaused(entry, paused),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
   } else {

@@ -40,6 +40,7 @@ fn load_config() -> config::ConfigInfo {
     }
     let mut info = config::load_own(&connections::own_profiles());
     info.computer = enrollment::saved();
+    info.offer = config::is_configured() && enrollment::undecided();
     info
 }
 
@@ -246,7 +247,7 @@ pub fn run() {
             app.set_menu(app_menu(app)?)?;
             app.manage(connections::spawn(app.clone(), tray::Tray::new(app)?));
             let computer = enrollment::saved();
-            let open_setup = show_onboarding() || enrollment::approval().is_some() || (computer.is_none() && !config::is_configured());
+            let open_setup = show_onboarding() || enrollment::approval().is_some() || (computer.is_none() && !config::is_configured()) || enrollment::undecided();
             if let Some(computer) = computer {
                 std::thread::spawn(move || computer.resume());
             }

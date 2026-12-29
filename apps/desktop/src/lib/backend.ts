@@ -26,6 +26,8 @@ export interface ConfigInfo {
   profiles: ProfileInfo[];
   approval?: { enrollment: Enrollment; origin: string } | null;
   computer?: { url: string; environmentId: string; destination: string; name: string; folder?: string; agent: string } | null;
+  /** Setup asks about the CLI's connection first, though this Mac has profiles. */
+  offer?: boolean;
   /** Whose first folder is the work folder. */
   primaryProfile?: string | null;
 }
@@ -72,6 +74,17 @@ export interface Enrollment {
   apiKey: string;
   environmentId: string;
   name: string;
+}
+
+/** An enrollment `convoy environment enroll` saved on this Mac. Its key stays with the CLI. */
+export interface SavedConnection {
+  url: string;
+  environmentId: string;
+  name: string;
+}
+
+export function listConnections() {
+  return desktopRequest<SavedConnection[]>({ op: "enrollments" });
 }
 
 export function desktopRequest<T = void>(input: Record<string, unknown>) {
@@ -220,6 +233,12 @@ export async function pollBrowserLogin(
 export type FolderProblem = "missing" | "unusable" | "replaced" | "overlap";
 export interface DesktopProject {
   profileKey: string;
+  /** Missing from a CLI before 0.286.0. */
+  projectId?: string;
+  /** Set up in Terminal with the CLI, which also moves and removes it. */
+  source?: "cli";
+  /** Registered with the CLI too, which stays on this Mac after sign-out. */
+  hasCliProfile?: true;
   name: string;
   folder: string;
   /** A service status, or "disconnected". */
@@ -230,8 +249,9 @@ export interface DesktopProject {
 }
 
 /** `concurrency`: the threads at once on this computer, and whether its service uses that number yet. A CLI older than that setting sends neither. */
-export function listProjects() {
-  return desktopRequest<{ projects: DesktopProject[]; concurrency?: number; applied?: boolean }>({ op: "projects" });
+export function listProjects(computer: ConfigInfo["computer"]) {
+  const { url, environmentId } = computer ?? {};
+  return desktopRequest<{ projects: DesktopProject[]; concurrency?: number; applied?: boolean }>({ op: "projects", url, environmentId });
 }
 
 /** `confirmed` is the `identity` of the folder the user agreed to. Without it this only tells whether it is the folder the project used. */

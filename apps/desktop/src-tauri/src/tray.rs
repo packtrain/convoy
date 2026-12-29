@@ -24,11 +24,13 @@ fn view(snapshot: &Snapshot) -> View {
     let connected = count(|state| matches!(state, State::Online | State::Elsewhere));
     let halted = count(|state| matches!(state, State::Halted(_)));
     let runs = rows.iter().map(|row| row.runs).sum::<usize>();
+    // On an enrolled computer the button follows its saved pause, not that of Desktop's own connections.
+    let computer_paused = snapshot.computer.as_ref().map(|row| row.state == State::Paused);
     let headline = if let Some(busy) = snapshot.busy {
         busy.into()
     } else if rows.is_empty() && !snapshot.configured {
         "Not connected".into()
-    } else if snapshot.paused && snapshot.computer.is_none() {
+    } else if computer_paused.map_or(snapshot.paused, |paused| paused && (snapshot.paused || snapshot.rows.is_empty())) {
         "Paused".into()
     } else if connected == rows.len() {
         "Connected".into()
@@ -54,7 +56,7 @@ fn view(snapshot: &Snapshot) -> View {
             activity
         },
         details: rows.iter().filter_map(|row| detail(row, rows.len())).collect(),
-        resume: snapshot.paused || halted == rows.len(),
+        resume: computer_paused.unwrap_or(snapshot.paused || halted == rows.len()),
         title: if halted > 0 || snapshot.folder_blocked {
             "!".into()
         } else if runs > 0 {
@@ -69,7 +71,8 @@ fn view(snapshot: &Snapshot) -> View {
 fn detail(row: &Row, total: usize) -> Option<String> {
     let text = match &row.state {
         State::Online => return None,
-        State::Connecting | State::Retrying if total == 1 => return None,
+        State::Connecting | State::Retrying | State::Paused if total == 1 => return None,
+        State::Paused => "paused",
         State::Connecting => "connecting…",
         State::Retrying => "offline, reconnecting…",
         State::Elsewhere => "connected outside Convoy Desktop",
@@ -179,7 +182,7 @@ impl Tray {
             self.folder_shown = snapshot.folder_blocked;
         }
         self.toggle.set_text(if view.resume { "Resume" } else { "Pause" })?;
-        self.toggle.set_enabled(snapshot.configured && snapshot.busy.is_none())?;
+        self.toggle.set_enabled((snapshot.configured || snapshot.computer.is_some()) && snapshot.busy.is_none())?;
         self.resumes = view.resume;
         self.icon.set_title(Some(&view.title))?;
         self.icon.set_tooltip(Some(format!("Convoy: {}", view.headline)))
@@ -235,6 +238,26 @@ mod tests {
         assert!(view(&snapshot(vec![("A", State::Halted("Gone.".into()), 0)])).resume);
         let long = view(&snapshot(vec![("A", State::Waiting("é".repeat(200)), 0)]));
         assert_eq!(long.details[0].chars().count(), DETAIL_MAX_CHARS);
+    }
+
+    // The test below pauses Desktop's own connections. An enrolled computer's pause is the service's (OS-3412).
+    #[test]
+    fn the_menu_follows_the_saved_pause_of_an_enrolled_computer() {
+        let computer = |state| Some(Row { name: "Mac".into(), state, runs: 1 });
+        // Desktop's own state is paused from its first launch on when it has no connections.
+        let mut mac = Snapshot { paused: true, computer: computer(State::Online), ..Snapshot::default() };
+        assert!(!view(&mac).resume);
+        mac.computer = computer(State::Paused);
+        let paused = view(&mac);
+        assert_eq!((paused.headline.as_str(), paused.activity.as_str()), ("Paused", "1 active run"));
+        assert!(paused.resume && paused.details.is_empty());
+        // Settings pauses only the computer, so another connection can go on.
+        mac.paused = false;
+        mac.rows = vec![Row { name: "A".into(), state: State::Online, runs: 0 }];
+        let mixed = view(&mac);
+        assert_eq!(mixed.headline, "Connected (1 of 2)");
+        assert_eq!(mixed.details, ["Mac: paused"]);
+        assert!(mixed.resume);
     }
 
     #[test]

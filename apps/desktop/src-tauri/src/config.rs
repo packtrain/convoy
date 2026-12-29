@@ -23,6 +23,8 @@ pub struct ConfigInfo {
     pub profiles: Vec<ProfileInfo>,
     pub approval: Option<serde_json::Value>,
     pub computer: Option<crate::enrollment::Computer>,
+    /// Setup asks whether to add the CLI's connection, though there are profiles to show in Settings.
+    pub offer: bool,
     /// Whose first folder is the work folder: the default profile, else the first.
     pub primary_profile: Option<String>,
 }
@@ -104,6 +106,7 @@ fn config_info(doc: &DocumentMut) -> ConfigInfo {
     ConfigInfo {
         approval: None,
         computer: None,
+        offer: false,
         profiles,
         primary_profile: primary,
     }
@@ -141,12 +144,9 @@ pub fn load_own(keys: &[String]) -> ConfigInfo {
     load_config().only(keys)
 }
 
-/// Whether anything is set up here, including profiles the CLI service runs.
+/// Whether a profile here is one Desktop can run. With only the CLI service's, setup opens and offers its connection.
 pub fn is_configured() -> bool {
-    current_document()
-        .get("profiles")
-        .and_then(Item::as_table_like)
-        .is_some_and(|profiles| !profiles.is_empty())
+    !load_config().profiles.is_empty()
 }
 
 pub fn work_folder(keys: &[String]) -> Option<String> {
