@@ -331,6 +331,7 @@ convoy threads create --profile-id <profileId> --path-id <pathId> \
 convoy threads create --source <threadId> --content "Review my work"
 convoy threads send <threadId> "Ship it"
 convoy threads send <threadId> --attach ./screenshot.png
+convoy threads rename <threadId> "Fix invoice rounding"
 convoy threads done <threadId>
 convoy threads done <threadId> --json
 convoy threads stop <threadId> --source-thread "$CONVOY_THREAD_ID"
@@ -346,6 +347,9 @@ existing group or workflow container. An empty workflow container requires
 `--profile-id`, `--path-id`, and `--cli-type`. Added threads run independently
 of the workflow and survive its cancellation. `--attach` takes up to 10 files per message and uploads them
 before the send; a failed send discards the uploads.
+
+`threads rename` changes the title of a thread, group or workflow run you own.
+Quote a title with spaces.
 
 `threads done` marks a thread and its group members done and read, acknowledging
 current attention. It rejects running threads or groups with running members;

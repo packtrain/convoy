@@ -338,19 +338,20 @@ export const getStreamMetadata = query({
 
 /**
  * Update chat title.
- * Only the chat creator can update the title.
+ * Only the chat creator can update the title. `apiKey` serves `convoy threads rename`.
  */
 export const updateTitle = mutation({
   args: {
     threadId: v.id("cliThreads"),
     title: v.string(),
+    apiKey: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
+    const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const chat = await requireThreadOwnership(ctx, user._id, args.threadId);
 
-    await requireAuthorizedProject(ctx, user._id, chat.projectId, ProjectPermission.CLI_THREAD);
+    await requireAuthorizedProject(ctx, principal, chat.projectId, ProjectPermission.CLI_THREAD);
 
     const title = normalizeChatTitle(args.title);
 
