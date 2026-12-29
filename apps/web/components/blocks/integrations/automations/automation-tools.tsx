@@ -1,22 +1,20 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useState } from "react";
+import { useQuery } from "convex/react";
 import { Pencil, Plus, TriangleAlert, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationToolList, ManagedConnection } from "@/convex/integrations/lib/validators";
-import type { ChosenTool } from "@/convex/lib/contracts/integrations";
+import { coversTool } from "@/convex/lib/contracts/integrations";
 import { SheetMenu, SheetMenuItem } from "@/components/blocks/mobile/mobile-sheet-menu";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
-import { ConfirmDialog } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getMutationErrorMessage } from "@/lib/errors";
-import { actionTitle, visibleName } from "@/lib/integrations/naming";
+import { visibleName } from "@/lib/integrations/naming";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
-import { SearchBox } from "../connectors/presentation";
+import { ChangeSetting, LoadingGroups, noFilter, problems, toolCount, ToolGroups, ToolRow, useTools, type Tool } from "../connectors/catalog-tools";
+import { Notice } from "../connectors/presentation";
 import { ServiceIcon } from "../connectors/use-connector-tool";
 
 export type AutomationTool = AutomationToolList["tools"][number];
@@ -29,14 +27,11 @@ type Props = {
   /** Whether people outside the repository set the automation off. */
   outsideText: boolean;
   integrationsHref: RouteTarget;
+  toolsHref: (connectionId: Id<"connectorConnections">) => RouteTarget;
 };
 
-const deletes = <Badge variant="destructive">Can delete or overwrite</Badge>;
-/** More tools than fit on screen without scrolling. */
-const searchable = 8;
-
 /** What an automation's threads change without asking, by connection (docs/specs/connectors.md#allow-for-an-automation). */
-export function AutomationTools({ projectId, tools, onChange, outsideText, integrationsHref }: Props) {
+export function AutomationTools({ projectId, tools, onChange, outsideText, integrationsHref, toolsHref }: Props) {
   const settings = useQuery(api.integrations.connectors.settings, onChange ? { projectId } : "skip");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<Id<"connectorConnections"> | null>(null);
@@ -53,21 +48,11 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
             const { connection, provider, service } = own[0];
             const name = visibleName(connection);
             return (
-              <li key={id} className="flex items-start gap-3 px-3 py-2.5">
-                <span className="flex h-5 items-center">
-                  <ServiceIcon provider={provider} name={service} />
-                </span>
+              <li key={id} className="flex items-center gap-3 px-3 py-2.5">
+                <ServiceIcon provider={provider} name={service} />
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  <span className="block font-medium">{name}</span>
-                  <span className="block text-muted-foreground">
-                    {own.map((tool, index) => (
-                      <Fragment key={tool.operation}>
-                        {index > 0 && (own[index - 1].destructive ? " " : ", ")}
-                        {visibleName(actionTitle(tool.operation, provider))}
-                        {tool.destructive && <> <span className="inline-block align-bottom">{deletes}</span></>}
-                      </Fragment>
-                    ))}
-                  </span>
+                  <span className="mr-2 font-medium">{name}</span>
+                  <span className="whitespace-nowrap text-muted-foreground">{toolCount(own.length)}</span>
                 </span>
                 {onChange && (
                   <span className="-my-1 flex shrink-0">
@@ -121,11 +106,12 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
       )}
       {onChange && settings === undefined && <Skeleton className="h-8 w-36 rounded-md" />}
       {onChange && account && (
-        <ToolPicker
+        <AutomationToolsDialog
           key={account.connectionId}
           projectId={projectId}
           account={account}
           chosen={connections.get(account.connectionId) ?? []}
+          href={toolsHref(account.connectionId)}
           choose={(own) => onChange([...without(account.connectionId), ...own])}
           close={() => setEditing(null)}
         />
@@ -134,86 +120,90 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
   );
 }
 
-type PickerProps = { projectId: Id<"projects">; account: ManagedConnection; chosen: AutomationTool[]; choose: (tools: AutomationTool[]) => void; close: () => void };
+type SettingsProps = {
+  projectId: Id<"projects">;
+  account: ManagedConnection;
+  chosen: AutomationTool[];
+  choose: (tools: AutomationTool[]) => void;
+  /** The connection's Agent tools tab, where a tool goes on. */
+  href: RouteTarget;
+  close: () => void;
+};
 
-/** The connection's tools that change data and are on. Read once when it opens: their marks come from the gateway. */
-function ToolPicker({ projectId, account, chosen, choose, close }: PickerProps) {
-  const { connectionId, provider } = account;
-  const list = useAction(api.integrations.tools.list);
-  const [attempt, setAttempt] = useState(0);
-  const [loaded, setLoaded] = useState<{ tools: ChosenTool[] } | { error: string } | null>(null);
-  const [picked, setPicked] = useState(() => new Set(chosen.map((tool) => tool.operation)));
-  const [query, search] = useState("");
-  const on = account.writes.join();
-  useEffect(() => {
-    let current = true;
-    const writes = on.split(",");
-    list({ projectId, connectionId })
-      .then(({ tools }) => {
-        const usable = tools.filter((tool) => writes.includes(tool.operation) && !tool.problem);
-        if (current) setLoaded({ tools: usable.map(({ operation, name, effect }) => ({ connectionId, operation, name, destructive: effect === "destructive" })) });
-      })
-      .catch((cause: unknown) => {
-        if (current) setLoaded({ error: getMutationErrorMessage(cause, "Check your connection, then try again.") });
-      });
-    return () => {
-      current = false;
-    };
-  }, [list, projectId, connectionId, on, attempt]);
-  const offered = loaded && "tools" in loaded ? loaded.tools : [];
-  // One that is on the list but can't run right now can still be taken off.
-  const tools = [...offered, ...chosen.filter((tool) => !offered.some((item) => item.operation === tool.operation))]
-    .map((tool) => ({ ...tool, title: visibleName(actionTitle(tool.operation, provider)) }))
-    .sort((a, b) => a.title.localeCompare(b.title));
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const shown = tools.filter(({ title, operation }) => words.every((word) => `${title} ${operation}`.toLowerCase().includes(word)));
-  const toggle = (operation: string) => setPicked((before) => new Set(before.has(operation) ? [...before].filter((id) => id !== operation) : [...before, operation]));
-  const service = account.service ?? account.name;
+/** The project's list of the connection's tools. A change asks or runs, for this automation only. */
+function AutomationToolsDialog({ projectId, account, chosen, choose, href, close }: SettingsProps) {
+  const { connectionId, provider, name: connection } = account;
+  const service = account.service ?? connection;
+  const { listed, error, retry } = useTools({ projectId, connectionId }, account.access?.version ?? "", true);
+  const [filter, setFilter] = useState(noFilter);
+  const isRead = ({ effect, operation }: Tool) => effect === "read" && !account.writes.includes(operation);
+  // One that was turned on as a read and changes data now is on, but doesn't run.
+  const usable = new Set(listed?.tools.filter((tool) => (isRead(tool) ? account.operations : account.writes).includes(tool.operation)).map(({ operation }) => operation));
+  const isOn = (id: string) => usable.has(id);
+  const tools = [...(listed?.tools ?? [])].sort((a, b) => Number(isOn(b.operation)) - Number(isOn(a.operation)));
+  const always = new Set(tools.filter((tool) => chosen.some((item) => coversTool(item, tool.operation, tool.effect === "destructive"))).map(({ operation }) => operation));
+  function set({ operation, name, effect }: Tool, setting: "ask" | "always") {
+    const rest = chosen.filter((item) => item.operation !== operation);
+    choose(setting === "ask" ? rest : [...rest, { connectionId, operation, name, destructive: effect === "destructive", connection, provider, service }]);
+  }
+  const row = (tool: Tool) => {
+    const { operation, name, problem } = tool;
+    if (!isOn(operation)) {
+      return (
+        <ToolRow key={operation} tool={tool} warning={null} muted>
+          <span className="shrink-0 text-xs text-muted-foreground">Off in this project</span>
+        </ToolRow>
+      );
+    }
+    return (
+      <ToolRow key={operation} tool={tool} warning={problem && problems[problem]}>
+        {!isRead(tool) && (
+          <ChangeSetting name={name} value={always.has(operation) ? "always" : "ask"} can={{ ask: true, always: !problem }} set={(setting) => set(tool, setting === "always" ? "always" : "ask")} />
+        )}
+      </ToolRow>
+    );
+  };
   return (
-    <ConfirmDialog
-      open
-      size="md"
-      title={`Changes in ${visibleName(account.name)} without asking`}
-      onClose={close}
-      confirm={{
-        label: "Done",
-        disabled: !loaded || "error" in loaded,
-        onClick: () => choose(tools.filter((tool) => picked.has(tool.operation)).map(({ operation, name, destructive }) => ({ connectionId, operation, name, destructive, connection: account.name, provider, service }))),
-      }}
-    >
-      {!loaded ? (
-        <div role="status" aria-label="Loading tools" className="space-y-1">
-          {["w-32", "w-44", "w-36"].map((width) => (
-            <div key={width} className="flex h-9 items-center gap-3 px-2">
-              <Skeleton className="size-4" />
-              <Skeleton className={`h-4 ${width}`} />
+    <Dialog open onOpenChange={(open) => !open && close()}>
+      <DialogContent
+        aria-describedby={undefined}
+        className="flex h-dvh max-w-none flex-col rounded-none pt-[max(1rem,env(safe-area-inset-top))] sm:max-w-none md:h-[min(48rem,calc(100dvh-4rem))] md:max-w-3xl md:rounded-xl md:pt-4"
+      >
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2 pr-8">
+            <ServiceIcon provider={provider} name={service} />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{visibleName(connection)}</span>
+          </DialogTitle>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-1 flex-col">
+          {listed ? (
+            <ToolGroups tools={tools} filter={filter} setFilter={setFilter} isRead={isRead} isOn={isOn} isAlways={(id) => always.has(id)} className="min-h-0 flex-1 overflow-y-auto" row={row} />
+          ) : error ? (
+            <Notice>
+              <p>Couldn’t load the tools. {error}</p>
+              <Button type="button" size="sm" variant="outline" className="mt-2" onClick={retry}>
+                Try again
+              </Button>
+            </Notice>
+          ) : (
+            <div role="status" aria-label="Loading tools" className="space-y-4">
+              <LoadingGroups />
             </div>
-          ))}
+          )}
         </div>
-      ) : "error" in loaded ? (
-        <div className="space-y-2">
-          <p className="text-muted-foreground">Couldn’t load the tools. {loaded.error}</p>
-          <Button type="button" size="sm" variant="outline" onClick={() => { setLoaded(null); setAttempt((count) => count + 1); }}>
-            Try again
+        <DialogFooter className="flex-row items-center justify-between max-md:rounded-none max-md:pb-(--mobile-nav-clearance) sm:justify-between">
+          {tools.some(({ operation }) => !isOn(operation)) ? (
+            <AppLink href={href} className="text-muted-foreground underline underline-offset-4 hover:text-foreground">
+              Turn on more tools
+            </AppLink>
+          ) : (
+            <span />
+          )}
+          <Button type="button" onClick={close}>
+            Done
           </Button>
-        </div>
-      ) : (
-        <div className="min-w-0 space-y-2">
-          {tools.length > searchable && <SearchBox label="Search tools" value={query} change={search} />}
-          <div className="max-h-[50dvh] overflow-y-auto">
-            {shown.map(({ operation, title, destructive }) => (
-              <label key={operation} className="flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 hover:bg-accent">
-                <Checkbox checked={picked.has(operation)} onCheckedChange={() => toggle(operation)} />
-                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 [overflow-wrap:anywhere]">
-                  {title}
-                  {destructive && deletes}
-                </span>
-              </label>
-            ))}
-            {shown.length === 0 && <p className="px-2 py-2 text-muted-foreground">No tools found.</p>}
-          </div>
-        </div>
-      )}
-    </ConfirmDialog>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

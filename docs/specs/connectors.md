@@ -597,7 +597,7 @@ started the choice shows too, and the confirmation says that those threads keep 
 
 A project admin picks the tools that an automation's threads use without asking (OS-3400). The automation's page has them
 under **Integrations**, after **Do**. Only an automation that starts a thread and runs as **Me** has the section
-(`usesIntegrations` in `lib/contracts/automations.ts`).
+(`usesIntegrations` in `lib/contracts/automations.ts`). With the **Connections preview** off in the browser, it shows only when the automation has tools.
 
 - **What it covers.** One tool on one connection per row of `connectorAutomationTools`, for every thread this automation starts.
   A row holds the account and the sign-in, but not the tool's version, because the list has to outlive an update. An automation can have 200.
@@ -609,7 +609,7 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
   (`requirePerson`). An agent acts with its user's access and could otherwise allow itself.
 - **What the admin saw.** `automationTools.get` gives a `review`, made of the number of the automation's rule and the rows on its list.
   Saving sends it back, and the server refuses another one. So an edit by someone else while the page is open allows nothing.
-- **A tool that can delete or overwrite** has a red badge in the picker and on the page. The row stores that the admin knew. A tool that becomes
+- **A tool that can delete or overwrite** has a red badge in the dialog. The row stores that the admin knew. A tool that becomes
   destructive later is no longer covered. The next call takes it off the list and asks.
 - **What ends it.** The tool is turned off, the connection is disconnected or gets another account, or the automation is deleted, starts no thread anymore
   or runs as Project. Turning the tool on again doesn't bring it back. Allowing it again is a new row.
@@ -618,16 +618,27 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
 - **Allow in this thread** keeps working for a tool that isn't on the list.
 - **The audit** has `automation:TOOL` and `unautomation:TOOL`, and `automationId` on both and on each run that used the list.
 
-The section names tools that change data only, since the threads read what the project allows. When the automation also runs for issues from people outside the repository, one line under the list warns that
-outsiders can steer these changes. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the list. The picker loads the tools' marks from the gateway when it opens.
+The section has a row per connection with its icon, name and number of tools. **Add integration** offers the connections that work and have a tool on that changes data.
+It and Edit open the same list as the [Agent tools tab](#tool-presets) (`ToolGroups` in `connectors/catalog-tools.tsx`), without the count and the presets:
+
+- Every tool of the connection is there, those that are on for the project first. **Enabled only** hides the others.
+- One that changes data has a dropdown with **Ask first** and **Always allow**, which mean this automation only. Without a choice it asks.
+- One that only reads has no control, because the threads read what the project allows.
+- One that is off for the project is grey and says "Off in this project". So is one that was turned on as a read and changes data now, because it doesn't run.
+  One link opens the connection's Agent tools tab. With unsaved edits the page asks before it leaves.
+- A choice goes straight into the automation's form and is stored with Save, so the dialog only has **Done**. On a phone it fills the screen.
+
+When the automation also runs for issues from people outside the repository, one line under the list warns that
+outsiders can steer these changes. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
 
 No command changes the list, for the reason above.
 
 #### When the automation changes
 
 An admin allowed the tools for what the automation did at that moment. When a member who isn't a project admin changes that, the
-list pauses: its threads ask until an admin clicks **Confirm** on the automation's page. The page says who changed what, for example
-"Sam changed the agent Triage, so its threads ask until you confirm." The settings list shows "An admin has to confirm its integrations".
+list pauses: its threads ask until an admin clicks **Approve** on the automation's page. The page says who edited what: "Sam edited this automation. It asks before each
+change until you approve the edit." For an indirect edit it starts with "Sam edited the agent Triage. This automation asks". Someone whose name isn't known is "A member".
+The settings list shows "Asks before each change until an admin approves an edit".
 
 | Change | Pauses |
 |---|---|
@@ -646,10 +657,10 @@ list pauses: its threads ask until an admin clicks **Confirm** on the automation
 `automations.update` compares both versions of all these fields together, so a new field of an Action counts without anyone listing it. Each
 difference raises `ruleNumber`. A thread keeps the number it started from in `cliThreads.automationRule`.
 
-- A thread from before the last confirmation or save of the list asks, because no admin saw the rule it started from.
+- A thread from before the last approval or save of the list asks, because no admin saw the rule it started from.
   `automations.tools.from` holds the first number that counts.
-- Confirming keeps the list as it is. Saving another list confirms too.
-- An admin's own edit doesn't confirm a paused list, because they may not have seen what the other person changed.
+- Approving keeps the list as it is. Saving another list approves the edit too.
+- An admin's own edit doesn't approve the other person's, because they may not have seen it.
 - A thread from before OS-3400 has no number and asks.
 - `automations.tools.paused` holds the changes with their person, each once. The page names three and says if there are more.
 

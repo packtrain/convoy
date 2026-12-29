@@ -47,7 +47,7 @@ export const get = query({
     }));
     const changes = tools.length > 0 ? automation.tools?.paused : undefined;
     const people = changes && new Map((await getUsersByIds(ctx, changes.map(({ by }) => by))).flatMap((user) => (user ? [[user._id, user.name ?? user.email] as const] : [])));
-    const paused = changes?.map(({ by, ...change }) => ({ ...change, by: people?.get(by) ?? "Someone" })) ?? null;
+    const paused = changes?.map(({ by, ...change }) => ({ ...change, by: people?.get(by) ?? "A member" })) ?? null;
     return { review: reviewOf(automation.ruleNumber ?? 0, rows), paused, tools };
   },
 });

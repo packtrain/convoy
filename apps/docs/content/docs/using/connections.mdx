@@ -112,9 +112,10 @@ project admin can choose the tools that its threads use without asking:
 1. Open **Project settings → Automations** and pick the automation, or create
    one. It has to start a thread and run as **Me**.
 2. Under **Integrations**, click **Add integration** and pick a connection.
-3. Check the tools and click **Done**. Only tools that change data and are on in
-   the connection are listed. A red badge marks one that can delete or overwrite
-   data.
+3. Set each tool that may run without asking to **Always allow**, then click
+   **Done**. This counts for this automation only. A red badge marks a tool that
+   can delete or overwrite data. Tools that only read never ask, and a tool that
+   is off in the project can't be chosen.
 4. Click **Save**.
 
 This covers only the threads that this automation starts, not threads that those
@@ -123,9 +124,9 @@ runs. If the automation also runs for issues from people outside the repository,
 what they write can steer these changes.
 
 When someone who isn't a project admin changes what the automation does, its
-threads ask again until a project admin opens it and clicks **Confirm**. That
+threads ask again until a project admin opens it and clicks **Approve**. That
 includes editing its project agent, or a saved prompt or skill that its prompt
-mentions. The automation's page says who changed what. A new
+mentions. The automation's page says who edited what. A new
 name doesn't count, and neither does pausing it. A tool leaves the list when it
 is turned off or becomes able to delete data, or when the connection's account
 changes.

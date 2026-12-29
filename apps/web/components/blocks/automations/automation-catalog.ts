@@ -222,21 +222,22 @@ export function automationProblem(automation: {
   if (lastRun?.reason === "precheck_failed") return "The last precheck failed";
   if (lastRun?.reason === "failed") return "The last run failed";
   if (lastRun?.reason === "round_limit") return "Round limit reached";
-  if (automation.toolsPaused) return "An admin has to confirm its integrations";
+  if (automation.toolsPaused) return "Asks before each change until an admin approves an edit";
   return null;
 }
 
-const CHANGED: Record<AutomationChange["kind"], (name?: string) => string> = {
+const EDITED: Record<AutomationChange["kind"], (name?: string) => string> = {
   automation: () => "this automation",
   agent: (name) => `the agent ${name}`,
   prompt: (name) => `the prompt /${name}`,
   skill: (name) => `the skill ${name}`,
 };
 
-/** "Sam changed the agent Triage", for the changes an admin has to confirm. Names three. */
-export function changesText(changes: NonNullable<AutomationToolList["paused"]>): string {
+/** "Sam edited the agent Triage. This automation asks before each change until you approve the edit." Names three edits. */
+export function pausedText(edits: NonNullable<AutomationToolList["paused"]>, admin: boolean): string {
   const all = new Intl.ListFormat("en");
-  const people = Map.groupBy(changes.slice(0, 3), ({ by }) => by);
-  const text = all.format([...people].map(([by, own]) => `${by} changed ${all.format(own.map(({ kind, name }) => CHANGED[kind](name)))}`));
-  return changes.length > 3 ? `${text}, among other changes` : text;
+  const people = Map.groupBy(edits.slice(0, 3), ({ by }) => by);
+  const who = all.format([...people].map(([by, own]) => `${by} edited ${all.format(own.map(({ kind, name }) => EDITED[kind](name)))}`));
+  const it = edits.every(({ kind }) => kind === "automation") ? "It" : "This automation";
+  return `${who}${edits.length > 3 ? ", among other edits" : ""}. ${it} asks before each change until ${admin ? "you approve" : "a project admin approves"} the ${edits.length > 1 ? "edits" : "edit"}.`;
 }

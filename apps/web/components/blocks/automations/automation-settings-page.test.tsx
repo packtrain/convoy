@@ -1,10 +1,11 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
+import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
@@ -33,7 +34,7 @@ const convexClient = vi.hoisted(() => ({
 const toastMock = vi.hoisted(() => vi.fn());
 const mobile = vi.hoisted(() => ({ on: false }));
 vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => mobile.on, isDesktopViewport: () => !mobile.on }));
-vi.mock("@/lib/errors", () => ({ showConvexErrorToast: toastMock }));
+vi.mock("@/lib/errors", () => ({ showConvexErrorToast: toastMock, getMutationErrorMessage: (_: unknown, fallback: string) => fallback }));
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
   usePaginatedQuery: () => ({ results: runs.results, status: "Exhausted", loadMore: vi.fn() }),
@@ -709,36 +710,59 @@ describe("AutomationSettingsPage", () => {
     const create = { ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "Create issue", destructive: false };
     const remove = { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "Delete issue", destructive: true };
     const sent = ({ connectionId, operation, name, destructive }: typeof create) => ({ connectionId, operation, name, destructive });
-    const on = { connectionId: "conn_1", name: "Acme", provider: "linear", service: "Linear", health: "connected", writes: [create.operation, remove.operation] };
+    const on = { connectionId: "conn_1", name: "Acme", provider: "linear", service: "Linear", health: "connected", access: { version: "v" }, operations: [create.operation, remove.operation, "LINEAR_LIST_LINEAR_ISSUES"], writes: [create.operation, remove.operation] };
     const offered = [
-      { operation: create.operation, name: create.name, effect: "write", problem: null },
-      { operation: remove.operation, name: remove.name, effect: "destructive", problem: null },
-      // A read, and one that is off.
-      { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", effect: "read", problem: null },
-      { operation: "LINEAR_CREATE_LINEAR_LABEL", name: "Create label", effect: "write", problem: null },
-    ];
+      // Two that are off for the project, first in the gateway's list.
+      { operation: "LINEAR_CREATE_LINEAR_LABEL", name: "Create label", description: "Adds a label.", effect: "write", problem: null },
+      { operation: "LINEAR_GET_LINEAR_USER", name: "Get user", description: "", effect: "read", problem: null },
+      { operation: create.operation, name: create.name, description: "", effect: "write", problem: null },
+      { operation: remove.operation, name: remove.name, description: "", effect: "destructive", problem: null },
+      { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", description: "", effect: "read", problem: null },
+    ].map((tool) => ({ ...tool, offered: true, always: false }));
+    beforeEach(() => window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, "1"));
     const show = (list: object = { review: "3.a", paused: null, tools: [create] }) => {
       live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
       integrations.list = list;
       integrations.settings = { accounts: [on, { ...on, connectionId: "conn_2", name: "Reads only", writes: [] }, { ...on, connectionId: "conn_3", name: "Blocked", health: "blocked" }] };
-      integrations.tools.mockResolvedValue({ tools: offered });
+      integrations.tools.mockResolvedValue({ version: "v", latest: "v", review: "r", locked: 0, tools: offered });
       return render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     };
 
-    test("an admin picks from the tools that change data and are on, and Save sends the list with what the page showed", async () => {
+    /** Opens a tool's dropdown and picks from it, as on the project's Agent tools tab. */
+    const set = async (tool: string, setting: string) => {
+      fireEvent.keyDown(screen.getByRole("combobox", { name: tool }), { key: "Enter" });
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Ask first", "Always allow"]);
+      fireEvent.click(screen.getByRole("option", { name: setting }));
+      await waitFor(() => expect(screen.getByRole("combobox", { name: tool }).textContent).toBe(setting));
+    };
+
+    test("an admin sets tools in the project's own list of all tools, and Save sends them with what the page showed", async () => {
       show({ review: "3", paused: null, tools: [] });
       expect(screen.queryByText(/outsiders write/)).toBeNull();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
       // Not one with only reads, and not one that doesn't work.
       expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Acme"]);
       fireEvent.click(screen.getByRole("menuitem", { name: "Acme" }));
-      expect((await screen.findAllByRole("checkbox", { name: /issue|label/i })).map((box) => box.closest("label")!.textContent)).toEqual(["Create issue", "Delete issueCan delete or overwrite"]);
-      fireEvent.click(screen.getByRole("checkbox", { name: /Create/ }));
-      fireEvent.click(screen.getByRole("checkbox", { name: /Delete/ }));
-      fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      // The warning belongs to the tool, not to the whole connection.
+      const dialog = within(await screen.findByRole("dialog", { name: "Acme" }));
+      // Every tool, with those that are on for the project first. A read has no control.
+      const rows = async (group: string) => within(await dialog.findByRole("group", { name: group })).getAllByRole("listitem").map((row) => row.textContent);
+      expect(await rows("Tools that only read")).toEqual(["List issues", "Get userOff in this project"]);
+      expect(await rows("Tools that change data")).toEqual(["Create issueAsk first", "Delete issueCan delete or overwriteAsk first", "Create labelOff in this project"]);
+      expect(dialog.queryByRole("switch")).toBeNull();
+      expect(dialog.getByRole("link").getAttribute("href")).toBe("/o/acme/WEB/settings/integrations?connection=conn_1&tab=agent");
+      fireEvent.click(dialog.getByRole("button", { name: "Create label" }));
+      expect(dialog.getByText("Adds a label.")).toBeTruthy();
+      fireEvent.click(dialog.getByRole("button", { name: "Enabled only" }));
+      expect(await rows("Tools that change data")).toHaveLength(2);
+      await set("Create issue", "Always allow");
+      await set("Delete issue", "Always allow");
+      // Leaving through the link asks first, because the choices are in the form already.
+      fireEvent.click(dialog.getByRole("button", { name: "Enabled only" }));
+      fireEvent.click(dialog.getByRole("link"));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Unsaved changes" })).getByRole("button", { name: "Stay" }));
+      fireEvent.click(dialog.getByRole("button", { name: "Done" }));
       const [row] = within(screen.getByRole("list", { name: "Integrations" })).getAllByRole("listitem");
-      expect(row.textContent).toBe("AcmeCreate issue, Delete issue Can delete or overwrite");
+      expect(row.textContent).toBe("Acme2 tools");
       // Outsiders set it off only with the box checked.
       expect(screen.queryByText(/outsiders write/)).toBeNull();
       const outsiders = screen.getByRole("checkbox", { name: /people outside the repository/ });
@@ -750,6 +774,28 @@ describe("AutomationSettingsPage", () => {
       expect(screen.queryByRole("button", { name: "Add integration" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3", tools: [sent(create), sent(remove)] });
+    });
+
+    test("a tool goes back to Ask first, and one that became able to delete since asks until an admin allows it again", async () => {
+      show({ review: "3.a", paused: null, tools: [create, { ...remove, destructive: false }] });
+      fireEvent.click(screen.getByRole("button", { name: "Edit Acme" }));
+      expect((await screen.findByRole("combobox", { name: "Create issue" })).textContent).toBe("Always allow");
+      expect(screen.getByRole("combobox", { name: "Delete issue" }).textContent).toBe("Ask first");
+      await set("Delete issue", "Always allow");
+      await set("Create issue", "Ask first");
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(screen.getByText("1 tool")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a", tools: [sent(remove)] });
+    });
+
+    test("without the gateway's answer the dialog says so and tries again", async () => {
+      show();
+      integrations.tools.mockReset().mockRejectedValueOnce(new Error("down")).mockResolvedValue({ version: "v", latest: "v", review: "r", locked: 0, tools: offered });
+      fireEvent.click(screen.getByRole("button", { name: "Edit Acme" }));
+      expect(await screen.findByText(/Couldn’t load the tools/)).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(await screen.findByRole("combobox", { name: "Create issue" })).toBeTruthy();
     });
 
     test("removing an integration saves the rest, and a save without a change to the list leaves it out", () => {
@@ -764,21 +810,24 @@ describe("AutomationSettingsPage", () => {
       expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a", tools: [] });
     });
 
-    test("a paused list says why, and only an admin confirms it, for what the form opened with", async () => {
+    test("a paused list says why, and only an admin approves the edit, for what the form opened with", async () => {
       const paused = { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] };
       const page = show(paused);
-      expect(screen.getByRole("alert").textContent).toBe("Sam changed the agent Triage, so its threads ask until you confirm.Confirm");
+      expect(screen.getByRole("alert").textContent).toBe("Sam edited the agent Triage. This automation asks before each change until you approve the edit.Approve");
       // Someone changes it again behind the open page.
       integrations.list = { ...paused, review: "5.a" };
       page.rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
-      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+      fireEvent.click(screen.getByRole("button", { name: "Approve" }));
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "4.a" }));
       cleanup();
       live.canEditProject = false;
       show({ ...paused, paused: [{ by: "Sam", kind: "automation" }, { by: "Kim", kind: "prompt", name: "file" }] });
-      expect(screen.getByRole("alert").textContent).toBe("Sam changed this automation and Kim changed the prompt /file, so its threads ask until a project admin confirms.");
-      expect(screen.getByText("Create issue")).toBeTruthy();
-      for (const name of ["Confirm", "Add integration", "Edit Acme", "Remove Acme"]) expect(screen.queryByRole("button", { name })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toBe("Sam edited this automation and Kim edited the prompt /file. This automation asks before each change until a project admin approves the edits.");
+      expect(screen.getByText("1 tool")).toBeTruthy();
+      cleanup();
+      show({ ...paused, paused: [{ by: "Sam", kind: "automation" }] });
+      expect(screen.getByRole("alert").textContent).toBe("Sam edited this automation. It asks before each change until a project admin approves the edit.");
+      for (const name of ["Approve", "Add integration", "Edit Acme", "Remove Acme"]) expect(screen.queryByRole("button", { name })).toBeNull();
       live.canEditProject = true;
     });
 
@@ -789,6 +838,14 @@ describe("AutomationSettingsPage", () => {
       cleanup();
       show();
       expect(screen.getByText("Integrations")).toBeTruthy();
+      // Connections is a preview. Without it nobody can add one, so only a list that is there shows.
+      window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, "0");
+      cleanup();
+      show();
+      expect(screen.getByText("Integrations")).toBeTruthy();
+      cleanup();
+      show({ review: "3", paused: null, tools: [] });
+      expect(screen.queryByText("Integrations")).toBeNull();
     });
   });
 

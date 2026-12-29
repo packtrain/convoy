@@ -61,12 +61,13 @@ import { GUIDE_PROMPT_MAX } from "@/convex/lib/contracts/github";
 import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 import { AutomationTaskFields, type CreateTaskDraft } from "./automation-task-fields";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
+import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, changesText, problemNextStep, ruleInWords } from "./automation-catalog";
+import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, pausedText, problemNextStep, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -227,6 +228,8 @@ function AutomationForm({
   // Null until an admin changes the list here.
   const [chosenTools, setChosenTools] = useState<AutomationToolList["tools"] | null>(null);
   const tools = chosenTools ?? toolList?.tools ?? [];
+  // Without the preview nobody can connect a service, so only a list that is there shows.
+  const showsTools = useDevSetting("connectionsPreview") || !!toolList?.tools.length;
   const [runAs, setRunAs] = useState(initial.runAs);
   const [projectComposer, setProjectComposer] = useState<ProjectRunComposer>(initial.projectComposer);
   // A new runtime drops the model and effort, which belong to the old one, as the CLI does; the saved runtime gets its own back.
@@ -438,7 +441,7 @@ function AutomationForm({
     try {
       await confirmTools({ automationId: automation._id, review: initial.review });
     } catch (error) {
-      showConvexErrorToast(error, "Could not confirm the automation");
+      showConvexErrorToast(error, "Could not approve the edit");
     } finally {
       setConfirming(false);
     }
@@ -773,7 +776,7 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
-      {startsThread && !projectRun ? (
+      {startsThread && !projectRun && showsTools ? (
         <SettingsTwoColumnSection title="Integrations" description="What its threads can change without asking.">
           <SettingsFormGrid>
             <div className="col-span-full space-y-3">
@@ -781,11 +784,11 @@ function AutomationForm({
                 <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
                   <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
                   <span className="flex-1">
-                    {changesText(toolList.paused)}, so its threads ask until {canEditProject ? "you confirm" : "a project admin confirms"}.
+                    {pausedText(toolList.paused, canEditProject)}
                   </span>
                   {canEditProject ? (
                     <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
-                      Confirm
+                      Approve
                     </Button>
                   ) : null}
                 </div>
@@ -796,6 +799,7 @@ function AutomationForm({
                 onChange={canEditProject && canEditRule ? setChosenTools : undefined}
                 outsideText={keptOutsideAuthors}
                 integrationsHref={integrationsHref}
+                toolsHref={(connection) => appRoute.projectConnections(organizationSlug, projectAlias, { connection, tab: "agent" })}
               />
             </div>
           </SettingsFormGrid>

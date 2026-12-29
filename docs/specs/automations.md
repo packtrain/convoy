@@ -132,7 +132,7 @@ so nothing needs a migration.
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
 | `lastRun` | When, the outcome, and the skip reason, for the row in the list |
 | `ruleNumber` | Counts the changes to the Trigger, the Actions, Run as and the Acting user. Absent means 0. A new name doesn't count |
-| `tools` | Set while its threads have tools to [use without asking](connectors.md#allow-for-an-automation): the first `ruleNumber` they count for, and `paused` while [an admin has to confirm](connectors.md#when-the-automation-changes) |
+| `tools` | Set while its threads have tools to [use without asking](connectors.md#allow-for-an-automation): the first `ruleNumber` they count for, and `paused` while [an admin has to approve an edit](connectors.md#when-the-automation-changes) |
 
 - One index, on project, Trigger kind, and paused. An event reads by all
   three. The settings list reads by project.
@@ -684,7 +684,7 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
 | Create an Automation, or save its Trigger or Actions | `CLI_THREAD`, the permission starting a thread needs |
 | Pause, resume, rename, delete | The Acting user, or `PROJECT_UPDATE` |
 | Change Runs per hour | `PROJECT_UPDATE` |
-| Choose the tools its threads [use without asking](connectors.md#allow-for-an-automation), or confirm them after a change | `PROJECT_UPDATE`, in the browser |
+| Choose the tools its threads [use without asking](connectors.md#allow-for-an-automation), or approve someone's edit | `PROJECT_UPDATE`, in the browser |
 
 When a run starts a thread, `createThreadCore` checks the Acting user's
 project permission and profile ownership again, as it does for a workflow
@@ -1563,8 +1563,8 @@ the other conditions ("and 2 more conditions pass").
   to Start a thread when the Action no longer fits.
 - **Integrations:** the tools its threads [use without asking](connectors.md#allow-for-an-automation),
   one row per connection with Edit and Remove. **Add integration** lists the connected ones and opens
-  their tools that change data. Save stores the list with the rest of the form. The section shows only with a
-  thread and Run as Me. Other members see it read-only. A paused list has a warning in this section, with **Confirm** for a
+  the list of all their tools. Save stores the list with the rest of the form. The section shows only with a
+  thread and Run as Me. Other members see it read-only. A paused list has a warning in this section, with **Approve** for a
   project admin.
 - **Run as:** the Acting user's avatar and name, or Project. Project is
   enabled with Generate a PR Guide for a viewer with `PROJECT_UPDATE`;
