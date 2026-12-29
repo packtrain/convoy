@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { useSettled } from "../approvals/use-settled";
 import { OutsideTextWarning } from "../automations/tool-names";
 
 type AlwaysAllowDialogProps = {
@@ -21,6 +22,8 @@ type AlwaysAllowDialogProps = {
 /** Asks an admin before changes run without anyone's approval (docs/specs/connectors.md#ask-run-or-refuse). */
 export function AlwaysAllowDialog({ connection, tool, automation, deleting = 0, note, confirm, cancel }: AlwaysAllowDialogProps) {
   const [included, include] = useState(false);
+  // It can open under the pointer, so the second click of a double click must not confirm it.
+  const settled = useSettled("open");
   return (
     <ConfirmDialog
       open
@@ -29,7 +32,7 @@ export function AlwaysAllowDialog({ connection, tool, automation, deleting = 0, 
       title={tool && automation ? `Allow “${tool.name}” for this automation?` : tool ? `Always allow “${tool.name}”?` : "Always allow all tools?"}
       description={`${automation ? `Every thread that “${automation.name}” starts` : "Agents in this project"} will make ${tool ? "these changes" : "changes"} in ${connection} without asking anyone.${automation ? "" : " In threads that an automation starts, they still ask."}${note ? ` ${note}` : ""}`}
       onClose={cancel}
-      confirm={{ label: automation ? "Allow" : "Always allow", onClick: () => confirm(tool ? tool.destructive : included) }}
+      confirm={{ label: automation ? "Allow" : "Always allow", disabled: !settled, onClick: () => confirm(tool ? tool.destructive : included) }}
     >
       {tool?.destructive && <p className="pt-2 text-sm font-medium">This tool can delete or overwrite data.</p>}
       {automation?.outsideAuthors && <div className="pt-2"><OutsideTextWarning /></div>}

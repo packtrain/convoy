@@ -33,11 +33,10 @@ export async function clearAutomationTools(ctx: MutationCtx, automationId: Id<"a
   for (const { _id } of await listAutomationTools(ctx, automationId)) await deleteAutomationTool(ctx, _id);
 }
 
-/** Ends what automations may use on a connection: every tool, or the ones that aren't in `kept`. Unlike `endGrants`, a new version ends nothing. */
-export async function endAutomationTools(ctx: MutationCtx, connectionId: Id<"connectorConnections">, kept: string[] = []) {
-  const tools = await ctx.db
+/** What is on any automation's list from a connection, newest first. */
+export function connectionAutomationTools(ctx: QueryCtx, connectionId: Id<"connectorConnections">) {
+  return ctx.db
     .query("connectorAutomationTools")
     .withIndex("by_connectionId", (range) => range.eq("connectionId", connectionId))
-    .collect();
-  for (const { _id, operation } of tools) if (!kept.includes(operation)) await deleteAutomationTool(ctx, _id);
+    .order("desc");
 }

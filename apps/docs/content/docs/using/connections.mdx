@@ -137,12 +137,13 @@ You can also allow a tool when one of the automation's threads asks for it, with
 This covers only the threads that this automation starts, not threads that those
 start. The project's setting is still the limit: a tool that is **Off** never
 runs. If the automation also runs for issues from people outside the repository,
-what they write can steer these changes.
+what they write can steer these changes. The member an automation runs as can
+write in its threads, and the agent can use these tools for that too.
 
 When someone who isn't a project admin changes what the automation does, its
 threads ask again until a project admin opens it and clicks **Approve**. That
 includes editing its project agent, or a saved prompt or skill that its prompt
-mentions. The automation's page says who edited what. A new
+names. A skill that the project agent's prompt names counts too. The automation's page says who edited what. A new
 name doesn't count, and neither does pausing it. A tool leaves the list when it
 is turned off or becomes able to delete data, or when the connection's account
 changes.

@@ -15,13 +15,21 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { showConvexErrorToast } from "@/lib/errors";
 import { editsText, visible, visibleName } from "@/lib/integrations/naming";
 import { AppLink, appRoute } from "@/lib/navigation";
-import { CardBody, Row, useSettled } from "../approvals/approval-card";
+import { CardBody, Row } from "../approvals/approval-card";
 import { SplitButton } from "../approvals/split-button";
+import { useSettled } from "../approvals/use-settled";
 import { OutsideTextWarning, ToolNames } from "./tool-names";
 
 const titleOf = ({ name }: AutomationRequest) => `Let “${visibleName(name)}” make changes without asking?`;
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
 const reviews = (requests: AutomationRequest[]) => JSON.stringify(requests.map(({ review }) => review));
+
+/** Each automation once, with everything that anyone asked for it. */
+const byAutomation = (requests: AutomationRequest[]) =>
+  [...Map.groupBy(requests, ({ automationId }) => automationId).values()].map((own) => ({
+    ...own[0],
+    tools: [...new Map(own.flatMap(({ tools }) => tools).map((tool) => [`${tool.connectionId}:${tool.operation}`, tool])).values()],
+  }));
 
 type CardProps = {
   request: AutomationRequest;
@@ -42,6 +50,9 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
   // Any other request or edit: the next click must not answer for what nobody read.
   const settled = useSettled(disabled ? null : JSON.stringify([request.review, reviews(waiting), several]));
   const off = !settled || busy;
+  // The confirmation can open under the pointer, so the second click of a double click must not answer it.
+  const read = useSettled(listed && "open");
+  const automations = byAutomation(waiting).length;
   const destructive = deletes([request]);
   async function answer(requests: AutomationRequest[], allow: boolean) {
     setBusy(true);
@@ -80,7 +91,7 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
           disabled={off}
           onClick={() => void answer([request], true)}
           more="More ways to allow"
-          choices={waiting.length > 1 ? [{ label: `Allow all ${waiting.length}…`, onSelect: () => setListed(waiting) }] : []}
+          choices={automations > 1 ? [{ label: `Allow all ${automations}…`, onSelect: () => setListed(waiting) }] : []}
         >
           <Check /> Allow
         </SplitButton>
@@ -93,22 +104,23 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
           open
           size="lg"
           dialogContentClassName="[&_[data-slot=dialog-title]]:pr-6"
-          title={`Allow all ${listed.length} automations to make changes without asking?`}
+          title={`Allow all ${byAutomation(listed).length} automations to make changes without asking?`}
           // The dialog itself, not the list: that would open with an outline around it.
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
           }}
           onClose={() => setListed(null)}
-          confirm={{ label: "Allow all", variant: deletes(listed) ? "destructive" : "default", onClick: () => allowListed(listed) }}
+          confirm={{ label: "Allow all", disabled: !read, variant: deletes(listed) ? "destructive" : "default", onClick: () => allowListed(listed) }}
         >
           <div className="flex max-h-[55dvh] min-w-0 flex-col text-xs">
             {deletes(listed) && <Badge variant="destructive" className="mb-2">Can delete or overwrite</Badge>}
             <CardBody label="What they may change">
               <div className="space-y-3">
-                {listed.map((item) => (
-                  <div key={item.review} className="space-y-1.5">
+                {byAutomation(listed).map((item) => (
+                  <div key={item.automationId} className="space-y-1.5">
                     <p className="text-sm font-medium [overflow-wrap:anywhere]">{visibleName(item.name)}</p>
+                    {item.runsAs !== null && <p className="text-muted-foreground [overflow-wrap:anywhere]">Runs as {visibleName(item.runsAs)}</p>}
                     <Asked request={item} />
                   </div>
                 ))}
@@ -132,7 +144,7 @@ function Asked({ request: { tools, paused, outsideAuthors } }: { request: Automa
   );
 }
 
-function Details({ request: { automationId, name, trigger, hasConditions, prompt, project } }: { request: AutomationRequest }) {
+function Details({ request: { automationId, name, trigger, hasConditions, prompt, project, runsAs } }: { request: AutomationRequest }) {
   return (
     <Collapsible>
       <CollapsibleTrigger className="group flex items-center gap-1 rounded py-1 text-muted-foreground hover:text-foreground">
@@ -146,6 +158,7 @@ function Details({ request: { automationId, name, trigger, hasConditions, prompt
               {visibleName(name)}
             </AppLink>
           </Row>
+          {runsAs !== null && <Row label="Runs as">{visibleName(runsAs)}</Row>}
           <Row label="Trigger">{TRIGGER_CATALOG[trigger].label}{hasConditions && ", with conditions"}</Row>
           {prompt && <Row label="Prompt"><span className="whitespace-pre-wrap">{visible(prompt)}</span></Row>}
           <Row label="Project">{visibleName(`${project.name} (${project.organizationSlug}/${project.alias})`)}</Row>
@@ -162,7 +175,8 @@ export function useAutomationRequests(where: { threadId: Id<"cliThreads"> } | { 
   return waiting.map((request) => ({
     id: `${request.card}:${request.automationId}`,
     isQuestion: false,
-    label: titleOf(request),
+    // Only its name: the list of requests cuts off more.
+    label: visibleName(request.name),
     render: (inactive: boolean, several: boolean) => (
       <AutomationRequestCard request={request} waiting={waiting} whose={own ? "Your" : `${visibleName(request.askedBy)}’s`} disabled={inactive} several={several} />
     ),

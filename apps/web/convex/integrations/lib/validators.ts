@@ -222,6 +222,8 @@ export const automationRequest = v.object({
   outsideAuthors: v.boolean(),
   prompt: v.string(),
   askedBy: v.string(),
+  /** Who the automation runs as. Null when it's the viewer. */
+  runsAs: v.union(v.string(), v.null()),
   /** Whether they asked while creating the automation. */
   created: v.boolean(),
   project: v.object({ name: v.string(), alias: v.string(), organizationSlug: v.string() }),

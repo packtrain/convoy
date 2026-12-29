@@ -71,9 +71,16 @@ export function granted(row: Doc<"connectorConnections">, project: Id<"projects"
   return row.projectId === project && row.owner.kind === "project" && row.owner.projectId === project;
 }
 
+/** Reads each connection once in a transaction, however many rows name it. */
+export function connectionReader(ctx: QueryCtx) {
+  const found = new Map<Id<"connectorConnections">, ReturnType<typeof getConnection>>();
+  return (id: Id<"connectorConnections">) => found.get(id) ?? found.set(id, getConnection(ctx, id)).get(id)!;
+}
+export type ConnectionReader = ReturnType<typeof connectionReader>;
+
 /** The project's own connection. Any other one looks missing. */
-export async function resolveConnection(ctx: QueryCtx, args: { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> }) {
-  const row = await ensure(getConnection(ctx, args.connectionId)).notNull(errors.unavailable);
+export async function resolveConnection(ctx: QueryCtx, args: { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> }, read = connectionReader(ctx)) {
+  const row = await ensure(read(args.connectionId)).notNull(errors.unavailable);
   ensure(granted(row, args.projectId)).isTrue(errors.unavailable);
   return row;
 }
@@ -120,14 +127,20 @@ export function decideCall(row: Doc<"connectorConnections">, operation: string, 
   return from?.grant && holds(row, from.grant, from.destructive) ? { kind: "thread", by: from.grant.userId } : { kind: "ask" };
 }
 
+/** Whether it was given before its tool was turned off, and only waits to be deleted (`endPermissions`). */
+const isEnded = ({ ended }: Doc<"connectorConnections">, { operation, _creationTime }: { operation: string; _creationTime: number }) =>
+  !!ended?.some((item) => item.operation === operation && _creationTime <= item.until);
+
 /** Whether what was allowed in a thread still is. It never covers a tool that can delete. */
-export function holds({ route, access, identity }: Doc<"connectorConnections">, grant: Doc<"connectorThreadGrants">, destructive: boolean) {
-  return !destructive && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
+export function holds(connection: Doc<"connectorConnections">, grant: Doc<"connectorThreadGrants">, destructive: boolean) {
+  const { route, access, identity } = connection;
+  return !destructive && !isEnded(connection, grant) && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
 }
 
 /** Whether what is on an automation's list still is. It covers a tool that can delete only if the admin knew that. */
-export function onList({ route, identity, writes }: Doc<"connectorConnections">, tool: Pick<Doc<"connectorAutomationTools">, "operation" | "destructive" | "route" | "identity">, destructive: boolean) {
-  return !!route && !!writes?.includes(tool.operation) && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
+export function onList(connection: Doc<"connectorConnections">, tool: Pick<Doc<"connectorAutomationTools">, "_creationTime" | "operation" | "destructive" | "route" | "identity">, destructive: boolean) {
+  const { route, identity, writes } = connection;
+  return !isEnded(connection, tool) && !!route && !!writes?.includes(tool.operation) && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
 }
 
 /**

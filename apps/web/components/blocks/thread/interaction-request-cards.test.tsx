@@ -87,6 +87,11 @@ const pick = (name: string) => {
   openMenu();
   fireEvent.click(screen.getByRole("menuitem", { name }));
 };
+/** Picks one that asks first, and waits until its confirmation can be answered. */
+const pickAndRead = (name: string) => {
+  pick(name);
+  act(() => void vi.advanceTimersByTime(1000));
+};
 
 // Closest: the changes below. This card has no input or deadline, and one click can answer for all of them.
 describe("tools an agent asked for its automations", () => {
@@ -98,11 +103,11 @@ describe("tools an agent asked for its automations", () => {
   });
   const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear" };
   const asked = (over: object = {}) => ({
-    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
+    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
     tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
     project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, ...over,
   });
-  const second = asked({ automationId: "auto_2", name: "Label bugs", created: false, review: "r2", outsideAuthors: true, paused: [{ by: "Kim", kind: "agent", name: "Triage" }], tools: asked().tools.slice(0, 1) });
+  const second = asked({ automationId: "auto_2", name: "Label bugs", created: false, runsAs: "Kim", review: "r2", outsideAuthors: true, paused: [{ by: "Kim", kind: "agent", name: "Triage" }], tools: asked().tools.slice(0, 1) });
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
   const wait = () => act(() => vi.advanceTimersByTime(1000));
   const card = () => screen.getByRole("group", { name: /^Pending request/ });
@@ -146,7 +151,7 @@ describe("tools an agent asked for its automations", () => {
   });
 
   // Closest: the test above, where each click answers one card.
-  test("Allow all lists every automation first, and allows only what it listed", async () => {
+  test("Allow all lists every automation first, and allows only what it listed", { timeout: 15_000 }, async () => {
     vi.useFakeTimers();
     pendingAutomations = [asked(), second];
     const view = render(<InteractionRequestCards threadId={threadId} />);
@@ -168,6 +173,12 @@ describe("tools an agent asked for its automations", () => {
     expect(dialog().getAllByRole("listitem")).toHaveLength(2);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    toastMock.mockClear();
+    // Neither does the second click of a double click: the button can be where the menu was.
+    const confirming = () => dialog().getByRole<HTMLButtonElement>("button", { name: "Allow all" });
+    await confirm();
+    expect([confirming().disabled, respondMock.mock.calls.length, toastMock.mock.calls.length]).toEqual([true, 0, 0]);
+    expect(dialog().getAllByText(/^Runs as/).map((line) => line.textContent)).toEqual(["Runs as Kim"]);
     // Next to the tool, and where it doesn't scroll away.
     expect(dialog().getAllByText("Can delete or overwrite")).toHaveLength(2);
     for (const change of [[asked(), second], [asked(), { ...second, review: "r3" }, asked({ automationId: "auto_3", review: "r4" })]]) {
@@ -179,14 +190,32 @@ describe("tools an agent asked for its automations", () => {
       show(asked(), { ...second, review: "r3" });
       wait();
       pick("Allow all 2…");
+      wait();
     }
     await confirm();
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ items: [{ automationId: "auto_1", review: "r1" }, { automationId: "auto_2", review: "r3" }], allow: true });
+    // Two people asked for one automation: it's one automation, with both cards' tools once each, and both are answered.
+    respondMock.mockClear();
+    const [create, remove] = asked().tools;
+    show(asked({ tools: [create] }), second, asked({ card: "sam", review: "r5", tools: [create, remove] }));
+    wait();
+    pick("Allow all 2…");
+    expect(dialog().getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Acme⟨2 spaces⟩LinearCreate issue, Delete issue Can delete or overwrite", "Acme⟨2 spaces⟩LinearCreate issue"]);
+    wait();
+    await confirm();
+    expect(respondMock.mock.lastCall![0].items.map(({ review }: { review: string }) => review)).toEqual(["r1", "r2", "r5"]);
+    show(asked({ tools: [create] }), asked({ card: "sam", review: "r5" }));
+    wait();
+    expect(more()).toBeNull();
     // Changes that wait in the same deck aren't counted.
     pendingApprovals = [{ ...changeAsked(), approvalId: "appr_9" }];
     show(asked());
     expect(button("2 pending requests")).toBeTruthy();
-    fireEvent.click(button(`Open request: ${"Let “File bugs” make changes without asking?"}`));
+    // The list of requests has only the automation's name, which fits.
+    fireEvent.pointerDown(button("2 pending requests"));
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([expect.stringContaining("Create page"), "File bugs"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.click(button("Open request: File bugs"));
     expect(more()).toBeNull();
     pendingApprovals = [];
   });
@@ -199,7 +228,18 @@ describe("tools an agent asked for its automations", () => {
     expect(details.getByText("Issue opened, with conditions")).toBeTruthy();
     expect(details.getByText("Read the issue⟨U+200B⟩.")).toBeTruthy();
     expect(details.getByText("Website (acme/WEB)")).toBeTruthy();
-    expect(details.getByRole("link", { name: "File bugs" }).getAttribute("href")).toBe("/o/acme/WEB/settings/automations/auto_1");
+    // The viewer knows what runs as themselves.
+    expect(details.queryByText("Runs as")).toBeNull();
+    cleanup();
+    pendingAutomations = [second];
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(button("Details"));
+    expect(screen.getByText("Runs as").parentElement!.textContent).toBe("Runs asKim");
+    cleanup();
+    pendingAutomations = [asked()];
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(button("Details"));
+    expect(within(screen.getByRole("group", { name: "Details" })).getByRole("link", { name: "File bugs" }).getAttribute("href")).toBe("/o/acme/WEB/settings/automations/auto_1");
   });
 });
 
@@ -530,7 +570,7 @@ describe("a change an agent asked for", () => {
   });
 
   // Closest: "a second click never lands on the next request", whose card has only the two decisions.
-  test("offers to allow the tool in this thread, and to an admin in the project, as the server says", async () => {
+  test("offers to allow the tool in this thread, and to an admin in the project, as the server says", { timeout: 15_000 }, async () => {
     const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
     vi.useFakeTimers();
     const ready = (name = "Approve once") => {
@@ -564,14 +604,19 @@ describe("a change an agent asked for", () => {
     expect(dialog().getByText(/also approves the change on this card/)).toBeTruthy();
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
+    // The second click of a double click confirms nothing.
+    pick("Always allow in this project");
+    await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
+    expect([allowMock.mock.calls.length, respondMock.mock.calls.length, screen.queryAllByRole("dialog").length]).toEqual([0, 0, 1]);
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     // Without the setting, nothing is approved either.
     allowMock.mockRejectedValueOnce(new Error("changed"));
-    pick("Always allow in this project");
+    pickAndRead("Always allow in this project");
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([1, 0]);
     // With the setting but not the decision, it says both.
     respondMock.mockRejectedValueOnce(new ConvexError("This approval expired"));
-    pick("Always allow in this project");
+    pickAndRead("Always allow in this project");
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(toastMock.mock.lastCall).toEqual(["The tool is now on Always allow, but this change wasn’t approved. This approval expired"]);
     allowMock.mockClear();
@@ -586,14 +631,14 @@ describe("a change an agent asked for", () => {
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. What happened before with this change is different now. Read it on the card first."]);
     show(before);
     ready();
-    pick("Always allow in this project");
+    pickAndRead("Always allow in this project");
     show({ ...before, offers: { thread: false, always: true, automation: null } });
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
     show(before);
     ready();
-    pick("Always allow in this project");
+    pickAndRead("Always allow in this project");
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false, approvalId: "appr_2" });
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: "" });
@@ -602,7 +647,7 @@ describe("a change an agent asked for", () => {
     pendingApprovals = [approval({ offers: { thread: false, always: true, automation: null }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] } })];
     render(<InteractionRequestCards threadId={threadId} />);
     ready();
-    pick("Always allow in this project");
+    pickAndRead("Always allow in this project");
     expect(screen.getByText("This tool can delete or overwrite data.")).toBeTruthy();
     await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Always allow" })));
     expect(allowMock).toHaveBeenLastCalledWith(expect.objectContaining({ permission: "always", destructive: true }));
@@ -611,14 +656,13 @@ describe("a change an agent asked for", () => {
   // Closest: the test above. This one is a single request to the server, so nothing can be saved in part.
   test("offers an admin to allow the tool for the automation, and says for which one", async () => {
     vi.useFakeTimers();
-    const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
     let view!: ReturnType<typeof render>;
     const show = (automation: object, tool: object = {}) => {
       cleanup();
       pendingApprovals = [approval({ offers: { thread: true, always: true, automation }, tool: { ...approval().tool, ...tool } })];
       view = render(<InteractionRequestCards threadId={threadId} />);
       act(() => void vi.advanceTimersByTime(1000));
-      pick("Allow for this automation");
+      pickAndRead("Allow for this automation");
       return within(screen.getByRole("dialog", { name: "Allow “Create page” for this automation?" }));
     };
     const plain = show({ name: "File\u200B bugs", outsideAuthors: false });
@@ -627,7 +671,7 @@ describe("a change an agent asked for", () => {
     fireEvent.click(plain.getByRole("button", { name: "Cancel" }));
     expect(respondMock).not.toHaveBeenCalled();
     // The offer goes while the dialog is open. It still says what the click is for, and the server refuses it.
-    pick("Allow for this automation");
+    pickAndRead("Allow for this automation");
     pendingApprovals = [approval({ offers: { thread: true, always: true, automation: null } })];
     view.rerender(<InteractionRequestCards threadId={threadId} />);
     expect(screen.getByRole("dialog").textContent).toContain("Every thread that “File⟨U+200B⟩ bugs” starts");

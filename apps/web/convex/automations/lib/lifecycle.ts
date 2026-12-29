@@ -69,6 +69,7 @@ import type { AutomationPatch } from "./automationsRepo";
 import type { AutomationEventSubject } from "./validators";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
+import { getSlashCommandById } from "../../slashCommands/lib/slashCommandsRepo";
 import { errors } from "../errors";
 import { automationBranchName, automationThreadTitle } from "./naming";
 import { ACTIVE_LISTS_READ, AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATIONS, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./constants";
@@ -137,6 +138,26 @@ export function readsOf(action: AutomationAction): string[] {
   if (action.kind !== "start_thread" || !isMemberComposer(action.composer)) return [];
   const refs = action.composer.prompt.composerDocument?.refs.map((ref) => ref.id) ?? [];
   return action.projectAgentId ? [action.projectAgentId, ...refs] : refs;
+}
+
+/** What the Action's thread is told when it starts: its prompt, the saved prompts in it, and its Project agent's. `loaded` keeps what others use too. */
+export async function textsOf(ctx: QueryCtx, action: AutomationAction, loaded: Map<string, Promise<string | undefined>>): Promise<string[]> {
+  if (action.kind !== "start_thread" || !isMemberComposer(action.composer)) return [];
+  const once = (id: string, load: () => Promise<string | undefined>) => loaded.get(id) ?? loaded.set(id, load()).get(id)!;
+  const { composer: { prompt }, projectAgentId: agent } = action;
+  const saved = prompt.composerDocument?.refs.flatMap((ref) => (ref.type === "slash-command" ? [ref.id] : [])) ?? [];
+  const texts = await Promise.all([
+    ...saved.map((id) => once(id, async () => (await getSlashCommandById(ctx, id))?.content)),
+    ...(agent ? [once(agent, async () => (await getProjectAgentById(ctx, agent))?.prompt)] : []),
+  ]);
+  return [prompt.displayContent, ...texts.filter((text) => text !== undefined)];
+}
+
+const words = (text: string) => ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(" ")} `;
+
+/** Whether the text names a skill or saved prompt, as whole words, however they are joined. An author in front ("acme:notes") can be left out. */
+export function mentions(text: string, name: string): boolean {
+  return words(text).includes(words(name.split(":").at(-1)!));
 }
 
 /** One more than the page names, so it can say that there are more. */

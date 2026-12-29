@@ -37,7 +37,9 @@ import { ACTIVE_LISTS_READ, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants"
 import { normalizeAutomationName } from "./lib/naming";
 import {
   changedBy,
+  mentions,
   readsOf,
+  textsOf,
   findListUse,
   findProjectSpace,
   isMemberComposer,
@@ -528,15 +530,19 @@ export const update = mutation({
 
 /**
  * Someone edited a Project agent, a saved prompt or a skill. An automation whose threads read it counts as changed, unless a project admin did it
- * (docs/specs/connectors.md#when-the-automation-changes).
+ * (docs/specs/connectors.md#when-the-automation-changes). `names`: what a text can call it, before and after the edit.
  */
 export const noteEdit = internalMutation({
-  args: { projectId: v.id("projects"), by: v.id("users"), id: v.union(v.id("projectAgents"), v.id("slashCommands"), v.id("skills")), change: automationChange },
+  args: { projectId: v.id("projects"), by: v.id("users"), id: v.union(v.id("projectAgents"), v.id("slashCommands"), v.id("skills")), change: automationChange, names: v.optional(v.array(v.string())) },
   returns: v.null(),
-  handler: async (ctx, { projectId, by, id, change }) => {
+  handler: async (ctx, { projectId, by, id, change, names = [] }) => {
     if (await hasProjectAccess(ctx, by, projectId, ProjectPermission.PROJECT_UPDATE)) return null;
+    const loaded = new Map<string, Promise<string | undefined>>();
     for (const row of await listAutomationsByProject(ctx, projectId)) {
-      if (usesIntegrations(row) && row.actions.some((action) => readsOf(action).includes(id))) await patchAutomation(ctx, row._id, changedBy(row, { ...change, by }));
+      if (!usesIntegrations(row)) continue;
+      const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, action, loaded)))).flat() : [];
+      const name = names.find((item) => texts.some((text) => mentions(text, item)));
+      if (name !== undefined || row.actions.some((action) => readsOf(action).includes(id))) await patchAutomation(ctx, row._id, changedBy(row, { ...change, name: name ?? change.name, by }));
     }
     return null;
   },
@@ -549,13 +555,12 @@ export const confirmTools = mutation({
   handler: async (ctx, args): Promise<null> => ctx.runMutation(internal.integrations.automationTools.save, args),
 });
 
-/** The integrations' side saved the list for what the automation does now. Threads that started from an earlier rule don't get it. */
+/** The integrations' side saved the list for what the automation does now, its rule `from`. Threads that started from an earlier rule don't get it. */
 export const openTools = internalMutation({
-  args: { automationId: v.id("automations"), on: v.boolean() },
+  args: { automationId: v.id("automations"), from: v.union(v.number(), v.null()) },
   returns: v.null(),
-  handler: async (ctx, args) => {
-    const row = await ensure(getAutomationById(ctx, args.automationId)).notNull(errors.AUTOMATION_NOT_FOUND);
-    await patchAutomation(ctx, row._id, { tools: args.on ? { from: row.ruleNumber ?? 0 } : undefined });
+  handler: async (ctx, { automationId, from }) => {
+    await patchAutomation(ctx, automationId, { tools: from === null ? undefined : { from } });
     return null;
   },
 });

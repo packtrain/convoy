@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "../connectors/always-allow-dialog";
 import { ServiceIcon } from "../connectors/use-connector-tool";
 import { SplitButton } from "./split-button";
+import { useSettled } from "./use-settled";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
 
@@ -76,20 +77,6 @@ function useMoreBelow() {
     return () => observer.disconnect();
   }, []);
   return { more, ref, measure };
-}
-
-/** False for a moment after `key` changes, so a double click on one request doesn't land on the next one. Null is never settled. */
-export function useSettled(key: string | null) {
-  const [settled, setSettled] = useState<string | null>(null);
-  useEffect(() => {
-    if (key === null) return;
-    const timer = setTimeout(() => setSettled(key), 1000);
-    return () => {
-      clearTimeout(timer);
-      setSettled(null);
-    };
-  }, [key]);
-  return key !== null && settled === key;
 }
 
 /** Whether a deadline passed, also when the computer slept through it. `then` runs when it passes while this is on screen. */

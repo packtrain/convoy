@@ -179,6 +179,8 @@ export default defineSchema({
     access: v.optional(serviceAccess),
     // Absent on rows created before OS-3135.
     connectedBy: v.optional(v.id("users")),
+    // Tools that were turned off with more permissions than one transaction deletes: those given until then are over (docs/specs/connectors.md#ending-many-permissions).
+    ended: v.optional(v.array(v.object({ operation: v.string(), until: v.number() }))),
   })
     .index("by_project", ["projectId"])
     .index("by_route_gatewayAccountId_and_projectId", ["route.gatewayAccountId", "projectId"]),

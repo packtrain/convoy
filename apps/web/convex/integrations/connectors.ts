@@ -16,8 +16,6 @@ import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadC
 import { ensure } from "../lib/shared/ensure";
 import { listActiveProjectsByOrganization } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
-import { endAutomationRequests } from "./lib/connectorAutomationRequestsRepo";
-import { endAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import {
   audit,
   getAudit,
@@ -32,10 +30,9 @@ import { requestChange } from "./approvals";
 import { errors } from "./errors";
 import { composioMode, fixturesEnabled, gatewayBinding, gatewayFailures, inputProblem, openComposio, toToolResult, type ComposioClient } from "./lib/composio";
 import { getApproval, purgeApprovalsBatch, updateApproval } from "./lib/connectorApprovalsRepo";
-import { endGrants } from "./lib/connectorThreadGrantsRepo";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
-import { removeConnection } from "./lib/lifecycle";
+import { endPermissions, permissions, removeConnection } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
 import { authorize, authorizeChange, authorizeOverview } from "./lib/permissions";
 import {
@@ -295,9 +292,7 @@ export const setAccess = mutation({
       ensure(args.capability).eq("agent", errors.unsupported);
       const changed = changeReads(row, args.enabled, args.operations);
       await updateConnection(ctx, row._id, changed);
-      await endGrants(ctx, row._id, changed.writes);
-      await endAutomationTools(ctx, row._id, changed.writes);
-      await endAutomationRequests(ctx, row._id, changed.writes);
+      await endPermissions(ctx, row, { kept: changed.writes });
     } else {
       ensure(args.operations === undefined).isTrue(errors.unsupported);
       ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);
@@ -423,6 +418,17 @@ export const removeProject = internalMutation({
       await auditGateway(ctx, { gatewayAccountId, organizationId, userId, operation: "update", removed: [projectId] });
     }
     await ctx.runMutation(internal.integrations.connectors.purgeAudit, { projectId });
+    return null;
+  },
+});
+
+/** Deletes what `endPermissions` left over, a page at a time. */
+export const sweep = internalMutation({
+  args: { connectionId, kind: v.union(v.literal("thread"), v.literal("automation"), v.literal("request")), cursor: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const cursor = await permissions[args.kind].sweep(ctx, args.connectionId, args.cursor);
+    if (cursor !== null) await ctx.scheduler.runAfter(0, internal.integrations.connectors.sweep, { ...args, cursor });
     return null;
   },
 });

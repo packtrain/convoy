@@ -9,10 +9,8 @@ import { errors } from "./errors";
 import { sha256 } from "./lib/credentials";
 import { toGatewayKey, withComposio } from "./lib/composio";
 import { getApproval } from "./lib/connectorApprovalsRepo";
-import { endAutomationRequests } from "./lib/connectorAutomationRequestsRepo";
-import { endAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import { audit, updateConnection } from "./lib/connectorConnectionsRepo";
-import { endGrants } from "./lib/connectorThreadGrantsRepo";
+import { endPermissions } from "./lib/lifecycle";
 import { authorize, requirePerson } from "./lib/permissions";
 import { canWrite, requireConnected, resolveConnection, resolveRoute, startedByAutomation } from "./lib/resolution";
 import { gatewayKey, toolEffect, toolInfo, type ToolInfo, type ToolProblem } from "./lib/validators";
@@ -287,9 +285,7 @@ export const save = internalMutation({
       access: { ...access, version: next ?? version },
     });
     // What a thread was allowed was for the old version.
-    await endGrants(ctx, row._id, next ? [] : on);
-    await endAutomationTools(ctx, row._id, on);
-    await endAutomationRequests(ctx, row._id, on);
+    await endPermissions(ctx, row, { kept: on, thread: next ? [] : on });
     const entry = { projectId: args.projectId, connectionId: row._id, userId };
     if (next) await audit(ctx, { ...entry, operation: `version:${next}`, removed });
     else for (const id of removed) await audit(ctx, { ...entry, operation: `disable:${id}` });

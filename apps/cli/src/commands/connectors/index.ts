@@ -37,7 +37,7 @@ function parseInput(value: string): string {
   return value;
 }
 
-const run = command("run", "Run a connector operation and print JSON. One that changes data asks first, unless a project admin always allows it (except in a thread that an automation started) or the user allowed it in this thread: the user approves it in Convoy, then --approval runs it once")
+const run = command("run", "Run a connector operation and print JSON. One that changes data asks first, unless the user allowed it in this thread or a project admin always allows it (in a thread that an automation started: allows it for that automation). The user approves it in Convoy, then --approval runs it once")
   .option("--connection <id>", "Connection ID from connectors list")
   .option("--resource <id>", "Granted resource ID")
   .option("--operation <name>", "Operation from connectors list or connectors tools")

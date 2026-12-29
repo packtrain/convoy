@@ -41,11 +41,10 @@ export async function clearAutomationRequests(ctx: MutationCtx, automationId: Id
   for (const { _id } of await listAutomationRequests(ctx, automationId)) await deleteAutomationRequest(ctx, _id);
 }
 
-/** Ends the requests for a connection's tools: every one, or the ones that aren't in `kept`. */
-export async function endAutomationRequests(ctx: MutationCtx, connectionId: Id<"connectorConnections">, kept: string[] = []) {
-  const requests = await ctx.db
+/** What waits for any automation on a connection, newest first. */
+export function connectionAutomationRequests(ctx: QueryCtx, connectionId: Id<"connectorConnections">) {
+  return ctx.db
     .query("connectorAutomationRequests")
     .withIndex("by_connectionId", (range) => range.eq("connectionId", connectionId))
-    .collect();
-  for (const { _id, operation } of requests) if (!kept.includes(operation)) await deleteAutomationRequest(ctx, _id);
+    .order("desc");
 }

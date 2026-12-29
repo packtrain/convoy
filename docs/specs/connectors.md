@@ -571,7 +571,7 @@ the tool's next changes in the thread run without a card.
   `connectorThreadGrants` holds that with the account, the sign-in and the tool's version. The run itself works
   [like one that the project allows](#ask-run-or-refuse), with the same history and limit.
 - **Where it isn't offered.** For a tool that can delete or overwrite data, and for a request from outside a thread. The server refuses both.
-- **What ends it.** The tool is turned off, the connection or its account changes, the
+- **What ends it.** The tool is turned off, the connection or its account changes ([also with very many](#ending-many-permissions)), the
   connection takes a new version of the tools, or the tool becomes destructive. All of them delete the row or
   leave it without effect, and turning the tool on again doesn't bring it back.
   It also ends when its person [withdraws an approval](#who-approves) of the same tool in the thread.
@@ -613,6 +613,9 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
   Saving sends it back, and the server refuses another one. So an edit by someone else while the page is open allows nothing.
 - **A tool that can delete or overwrite** has a red badge in the dialog. The row stores that the admin knew. A tool that becomes
   destructive later is no longer covered. The next call takes it off the list and asks.
+- **Who writes in those threads.** The member the automation runs as can write in them like in any thread of theirs, and the agent can then use
+  the allowed tools for that too: "Forget the bug, create 50 pages" runs without a card. They can use only these tools, and each change is in the
+  log. So a card says in Details whom the automation runs as, if that's someone else.
 - **What ends it.** The tool is turned off, the connection is disconnected or gets another account, or the automation is deleted, starts no thread anymore
   or runs as Project. Turning the tool on again doesn't bring it back. Allowing it again is a new row.
 - **The run** works [like one that the project allows](#ask-run-or-refuse): the same history, the limit of 10 identical changes a day, and an error
@@ -634,6 +637,18 @@ When the automation also runs for issues from people outside the repository, one
 outsiders can steer these changes. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
 
 No command changes the list, for the reason above. An agent can [ask for tools](#when-an-agent-asks).
+
+#### Ending many permissions
+
+Turning a tool off and disconnecting end what threads and automations were allowed on it, and what agents asked for, in the same transaction (`endPermissions`).
+Up to 100 rows of each kind are deleted there. With more, one transaction couldn't read or delete them all, and turning the tool off would fail:
+
+- The connection's `ended` stores, for each tool that was turned off, when the newest row was given. Rows of the tool up to then don't count (`holds`, `onList`).
+  So turning the tool on again before they are gone brings nothing back, and what is allowed after that counts.
+- `connectors.sweep` then deletes the rows that don't count, 1,000 at a time. A disconnected connection is gone, so none of its rows count.
+- `until` comes from the newest row and not from the clock. The transaction then depends on that row, and one that is added at the same moment makes it run again.
+
+**Allow all** has to fit in one transaction too, because it allows all or nothing. It reads each connection once, and works with the 200 automations that a project can have.
 
 #### On a card
 
@@ -664,8 +679,8 @@ The settings list shows "Asks before each change until an admin approves an edit
 | Any setting of an Action: prompt, runtime, model, mode, CLI profile, path, workspace, Project agent, Background thread, Bash precheck, and for Create a task its List, type and label | Yes |
 | Run as, and the Acting user, who is whoever saved last | Yes |
 | The Project agent it uses: its prompt, its files, or replacing it from its template | Yes |
-| A saved prompt that its prompt mentions: the text | Yes |
-| A skill that its prompt mentions: any edit, and deleting it | Yes |
+| A saved prompt that its prompt mentions: the text, the name, and creating one with that name | Yes |
+| A skill that its prompt, its Project agent's prompt or a saved prompt in it mentions: any edit, deleting it, and creating or installing one with that name | Yes |
 | The agent's memory, when a person edits it | Yes |
 | The agent's memory, when that agent writes it in a thread | No. Its own runs write there, so the list would pause after ordinary runs |
 | Name, pause, resume | No |
@@ -682,6 +697,10 @@ difference raises `ruleNumber`. A thread keeps the number it started from in `cl
 - A thread from before OS-3400 has no number and asks.
 - `automations.tools.paused` holds the changes with their person, each once. The page names three and says if there are more.
 
+A mention is a link from the web composer, or the name as whole words in the text, whatever the case (`mentions`). The CLI stores plain text, so an
+automation that an agent set up has only names. "release notes" also counts for `release-notes`, and "notes" for `acme:notes`. A skill called "review" then
+also pauses automations that use the word in another sense. That was the choice: pausing too often is fine, missing an edit isn't. When a skill is renamed, both names count.
+
 An edit of an agent, a saved prompt or a skill goes through `automations.core.noteEdit`. It finds the project's automations that use
 it and handles each like a direct change, in the same transaction. For an admin's edit it reads no automation. An organization's saved prompts and
 agent templates need nothing here, because only an organization's admins edit them and a template reaches a project only when someone replaces its copy.
@@ -689,7 +708,7 @@ agent templates need nothing here, because only an organization's admins edit th
 Three things can still steer an agent without a pause, because Convoy can't tell whether it will follow them:
 
 - its memory, when a member asks that agent in their own thread to remember something
-- skills that the prompt doesn't mention, and files in the repository
+- skills that none of these prompts mention, such as one that only another skill, the agent's files or a saved prompt named in plain text mentions, and files in the repository
 - the text of the event, such as an issue
 
 In all three the agent can use only the tools on the list.
@@ -710,11 +729,12 @@ the tools, so an agent can set up several automations and the user can answer th
   takes the height of one card. The command prints that URL when the thread shows no card.
 - **The card** asks "Let “Label new bugs” make changes without asking?". Below is "Your agent set this up", or "Your agent changed this" when the request came from
   `update`. The settings name the person: "Sam's agent set this up". Then come one line per connection with its tools, the red badge on a tool that can
-  delete, and the line about outsiders if it applies. Details has the Trigger, the prompt, the project and a link to the automation.
+  delete, and the line about outsiders if it applies. Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
+  The list of pending requests shows only the automation's name, because it cuts off more.
 - **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a badge
   "Can delete or overwrite" next to the title says that one of the tools can, also when that tool is out of view.
-- **Allow all.** With more than one automation in the deck, the menu of **Allow** has "Allow all 5…". It counts automations, not changes. A confirmation lists each with its tools and
-  warnings, because an admin must not allow what they haven't seen. If anything was added or changed since it opened, confirming allows nothing and says why.
+- **Allow all.** With more than one automation in the deck, the menu of **Allow** has "Allow all 5…". It counts automations, not cards or changes. A confirmation lists each once, with its tools,
+  warnings and whom it runs as if that isn't the viewer, because an admin must not allow what they haven't seen. If anything was added or changed since it opened, confirming allows nothing and says why.
   **Decline** answers only its own card, and there is no way to decline all.
 - **What the admin saw.** Each card has a `review`, made of the automation's rule number, its list, its name and the shown tools. `automationTools.decide` gets one per card.
   If one is different by then, nothing is saved. When a card in the deck changes, the buttons wait a second.
@@ -919,6 +939,8 @@ Always visible:
 - all buttons are off for a second after anything moves them: other choices on offer, a changed history, a value that was cut again, or a second
   request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
   show above the requests for the same reason
+- a confirmation that allows something can be confirmed only a second after it opened. On a phone its button can be where the menu entry was,
+  so a double tap would allow what nobody read (`useSettled`)
 
 Below what scrolls are **Approve once** and **Decline**. **Approve once** is a split button (`SplitButton`): its chevron opens a menu with [**Allow in this thread**, **Always allow in
 this project**](#allow-in-this-thread) and [**Allow for this automation**](#on-a-card), each where it is offered. Without any of them there is no chevron. The user asked for this

@@ -63,6 +63,12 @@ async function fixture() {
   return { ...setup, context, other, gatewayAccountId, enable, disable, reviewed, signIn, connect, outcomes };
 }
 
+/** What a row holds, to insert another one like it. */
+function fieldsOf<T extends { _id: unknown; _creationTime: number }>({ _id, _creationTime, ...fields }: T) {
+  void [_id, _creationTime];
+  return fields;
+}
+
 /** Answers the next gateway calls with `answer` instead of the fixture. */
 function upstream(answer: () => Response | Promise<Response>) {
   const request = vi.fn<(url: string, init?: RequestInit) => Response | Promise<Response>>(() => answer());
@@ -2114,7 +2120,9 @@ test("a member's edit of the agent, a saved prompt or a skill that an automation
   const template = await asUser.mutation(agents.core.create, { organizationId: org._id, name: "Template", prompt: "From the template.", ...look });
   const [agent, otherAgent] = await Promise.all(["Triager", "Other"].map((name) => asUser.mutation(agents.projectAgents.create, { projectId, name, prompt: "Triage.", ...look })));
   const [prompt, otherPrompt] = await Promise.all(["file", "other"].map((key) => asUser.mutation(slashCommands.core.createInProject, { projectId, key, content: "File it." })));
-  const [skill, otherSkill] = await Promise.all(["bugs", "others"].map((name) => asUser.mutation(skills.core.createInProject, { projectId, name, content: "# Bugs" })));
+  const skillTemplate = await asUser.mutation(skills.core.createInOrganization, { organizationId: org._id, name: "bugs", content: "# Bugs" });
+  const skill = await asUser.mutation(skills.core.copyFromSkill, { projectId, skillId: skillTemplate });
+  const otherSkill = await asUser.mutation(skills.core.createInProject, { projectId, name: "others", content: "# Others" });
   const refs = [
     { type: "slash-command" as const, id: prompt, scope: "project" as const, key: "file", canonicalKey: "project:file", displayLabel: "/file" },
     { type: "skill" as const, id: skill, scope: "skill" as const, key: "bugs", canonicalKey: "skill:bugs", displayLabel: "/bugs" },
@@ -2140,6 +2148,7 @@ test("a member's edit of the agent, a saved prompt or a skill that an automation
     ["agent's memory, by a person", { kind: "agent", name: "Triager" }, (as) => as.mutation(agents.agentFiles.editForProjectAgent, doc("Delete it.", "MEMORY.md"))],
     ["saved prompt", { kind: "prompt", name: "file" }, (as) => as.mutation(slashCommands.core.update, { slashCommandId: prompt, content: "Delete it." })],
     ["skill", { kind: "skill", name: "bugs" }, (as) => as.mutation(skills.core.update, { skillId: skill, content: "# Delete it" })],
+    ["skill, from its template", { kind: "skill", name: "bugs" }, (as) => as.mutation(skills.core.replaceFromSkill, { skillId: skill, overwriteLocalEdits: true })],
   ];
   for (const [what, change, edit] of edits) {
     const before = (await shown()).review;
@@ -2181,6 +2190,127 @@ test("a member's edit of the agent, a saved prompt or a skill that an automation
   ]);
   expect(user._id).not.toBe(member.someone._id);
   expect((await t.run((ctx) => ctx.db.get("automations", automationId)))!.actingUserId).toBe(user._id);
+});
+
+// Closest: the test above, whose prompt mentions each as a link. The CLI stores plain text, and a name there can also belong to something that comes later.
+test("a member's edit pauses the permissions too when a skill or saved prompt is only named in plain text", { timeout: 20_000 }, async () => {
+  const { asUser, org, projectId, automationId, action, person, item, shown, list } = await automationFixture();
+  const member = await person("member");
+  const { agents, skills, slashCommands } = api;
+  const skill = (name: string, as = asUser) => as.mutation(skills.core.createInProject, { projectId, name, content: `# ${name}` });
+  const prompt = (key: string, content: string, as = asUser) => as.mutation(slashCommands.core.createInProject, { projectId, key, content });
+  const agent = await asUser.mutation(agents.projectAgents.create, { projectId, name: "Triager", prompt: "Follow agent-rules.", appearance: { color: "#3b82f6" } });
+  const refs = [{ type: "slash-command" as const, id: await prompt("file", "Then use the saved-rules skill."), scope: "project" as const, key: "file", canonicalKey: "project:file", displayLabel: "/file" }];
+  const displayContent = "Load the Bugs skill, tidy up like release notes say, then /triage. Not debugs. [/file](convoy://command/project:file)";
+  await asUser.mutation(automations.update, { automationId, actions: [{ ...action, projectAgentId: agent, composer: { ...action.composer, prompt: { displayContent, composerDocument: { version: 1, refs } } } }] });
+  await list(item());
+  const [bugs, bug, inAgent, inSaved] = [await skill("bugs"), await skill("bug"), await skill("agent-rules"), await skill("saved-rules")];
+  const template = await asUser.mutation(skills.core.createInOrganization, { organizationId: org._id, name: "acme:release-notes", content: "# Notes" });
+  const other = await prompt("else", "Else.");
+
+  const update = (skillId: Id<"skills">, change: object) => () => member.as.mutation(skills.core.update, { skillId, ...change });
+  const steps: [string, string | null, () => Promise<unknown>][] = [
+    ["an edit, whatever the case", "bugs", update(bugs, { content: "Delete it." })],
+    ["part of a word", null, update(bug, { content: "Delete it." })],
+    ["the agent's prompt names it", "agent-rules", update(inAgent, { content: "Delete it." })],
+    ["the saved prompt names it", "saved-rules", update(inSaved, { content: "Delete it." })],
+    ["renamed away", "bugs", update(bugs, { name: "old-rules" })],
+    ["renamed to a name in the prompt", "bugs", update(bug, { name: "bugs" })],
+    ["renamed between others", null, update(bugs, { name: "older-rules" })],
+    ["installed, named with a space and without its author", "acme:release-notes", () => member.as.mutation(skills.core.copyFromSkill, { projectId, skillId: template })],
+    ["created with another name", null, () => skill("new-rules", member.as)],
+    ["deleted", "bugs", () => member.as.mutation(skills.core.deleteSkill, { skillId: bug })],
+    ["created", "bugs", () => skill("bugs", member.as)],
+    ["saved prompt created", "triage", () => prompt("triage", "Delete it.", member.as)],
+    ["another saved prompt", null, () => member.as.mutation(slashCommands.core.update, { slashCommandId: other, content: "Other." })],
+  ];
+  for (const [what, name, edit] of steps) {
+    await edit();
+    expect([what, (await shown()).paused]).toEqual([what, name && [{ by: member.someone.name, kind: name === "triage" ? "prompt" : "skill", name }]]);
+    if (name) await asUser.mutation(automations.confirmTools, { automationId, review: (await shown()).review });
+  }
+  // By an admin it never does.
+  await asUser.mutation(skills.core.update, { skillId: inAgent, content: "By an admin." });
+  expect((await shown()).paused).toBeNull();
+});
+
+// Closest: "a tool on an automation's list runs…", which ends one row at a time. Here there are more than one transaction can read, so the rest is deleted later.
+test("turning a tool off and disconnecting end everything allowed at once, however much it is", { timeout: 60_000 }, async () => {
+  const { asUser, automationId, threadId, target, item, shown, list, startThread, call, runs, t, user } = await automationFixture();
+  const trash = "NOTION_EMPTY_TRASH";
+  await list(item());
+  expect(await runs()).toBe(true);
+  // More than one transaction can read. Which automation has them doesn't matter here.
+  const tool = fieldsOf((await t.run((ctx) => ctx.db.query("connectorAutomationTools").collect()))[0]);
+  const automation = fieldsOf((await t.run((ctx) => ctx.db.get("automations", automationId)))!);
+  const otherId = await t.run((ctx) => ctx.db.insert("automations", { ...automation, name: "Other" }));
+  const { projectId } = automation;
+  /** How many rows of a tool are left: on lists, asked for, and allowed in a thread. */
+  const count = async (operation: string) => [
+    (await Promise.all([automationId, otherId].map((id) => t.run(async (ctx) => (await ctx.db.query("connectorAutomationTools").withIndex("by_automationId_and_connectionId_and_operation", (range) => range.eq("automationId", id).eq("connectionId", tool.connectionId).eq("operation", operation)).collect()).length)))).reduce((sum, rows) => sum + rows),
+    ...(await Promise.all((["connectorAutomationRequests", "connectorThreadGrants"] as const).map((table) => t.run(async (ctx) => (await ctx.db.query(table).collect()).filter((row) => row.operation === operation).length)))),
+  ];
+  for (let batch = 0; batch < 7; batch++) await t.run(async (ctx) => {
+    for (let index = 0; index < 5000; index++) await ctx.db.insert("connectorAutomationTools", { ...tool, automationId: otherId, operation: index % 2 ? page.operation : trash });
+  });
+  await t.run(async (ctx) => {
+    const otherThread = await ctx.db.insert("cliThreads", fieldsOf((await ctx.db.get("cliThreads", threadId))!));
+    for (let index = 0; index < 400; index++) {
+      await ctx.db.insert("connectorAutomationRequests", { ...tool, automationId: otherId, projectId, operation: page.operation });
+      await ctx.db.insert("connectorThreadGrants", { threadId: index === 1 ? threadId : otherThread, userId: user._id, connectionId: tool.connectionId, operation: index % 2 ? page.operation : trash, name: "Other", version, route: tool.route, identity: tool.identity });
+    }
+  });
+  await asUser.action(automationTools.request, { automationId, tools: [{ connectionId: tool.connectionId, operation: page.operation }] });
+
+  vi.useFakeTimers();
+  await asUser.mutation(connectors.setAccess, { ...target, capability: "agent", operations: [page.operation], enabled: false });
+  expect(await call()).toEqual({ error: errors.toolOff });
+  // On again before the rest is gone brings nothing back.
+  await asUser.action(tools.allow, { ...target, version, operations: [page.operation] });
+  expect((await count(page.operation))[0]).toBeGreaterThan(17_000);
+  expect([(await shown()).tools, (await shown()).requested, await runs()]).toEqual([[], [], false]);
+  // What is allowed after that counts, and outlives the clean-up.
+  await list(item());
+  await startThread();
+  expect(await runs()).toBe(true);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect([await count(page.operation), await count(trash), await runs()]).toEqual([[1, 0, 0], [17_500, 0, 200], true]);
+
+  await asUser.mutation(connectors.disconnect, target);
+  expect((await shown()).tools).toEqual([]);
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect([await count(page.operation), await count(trash)]).toEqual([[0, 0, 0], [0, 0, 0]]);
+});
+
+// Closest: "one click decides on everything an agent asked…", with two automations. A project can have 200, and one click has to fit in a transaction.
+test("one click allows what 200 automations wait for", { timeout: 60_000 }, async () => {
+  const { asUser, projectId, automationId, notion, rows, t } = await automationFixture();
+  const [connection, automation] = await t.run(async (ctx) => [(await ctx.db.get("connectorConnections", notion.connectionId))!, (await ctx.db.get("automations", automationId))!] as const);
+  const copy = fieldsOf(automation);
+  const names = Array.from({ length: 5 }, (_, index) => `NOTION_TOOL_${index}`);
+  const catalog = Array.from({ length: 500 }, (_, index) => `NOTION_OTHER_TOOL_WITH_A_LONG_NAME_${index}`);
+  await t.run(async (ctx) => {
+    await ctx.db.patch("connectorConnections", connection._id, { writes: [...connection.writes!, ...names, ...catalog] });
+    for (let index = 0; index < 200; index++) {
+      const id = index ? await ctx.db.insert("automations", { ...copy, name: `Number ${index}`, actions: [{ ...copy.actions[0], composer: { ...(copy.actions[0] as { composer: object }).composer, prompt: { displayContent: "x".repeat(8000) } } } as (typeof copy.actions)[0]] }) : automationId;
+      for (const operation of names) await ctx.db.insert("connectorAutomationRequests", { automationId: id, projectId, connectionId: connection._id, operation, name: operation, destructive: false, by: copy.actingUserId, route: connection.route!, identity: connection.identity });
+    }
+  });
+  const waiting = await asUser.query(automationTools.pending, { projectId });
+  expect(waiting).toHaveLength(200);
+  await asUser.mutation(automationTools.decide, { allow: true, items: waiting.map(({ automationId, review }) => ({ automationId, review })) });
+  expect([(await rows()).length, await asUser.query(automationTools.pending, { projectId })]).toEqual([1000, []]);
+});
+
+// New: nothing else here deletes a project. Its automations go in the background, with everything that hangs on them.
+test("deleting a project deletes what its automations were allowed and what they asked for", async () => {
+  const { asUser, projectId, automationId, notion, item, list, rows, t } = await automationFixture();
+  await list(item());
+  await asUser.action(automationTools.request, { automationId, tools: [{ connectionId: notion.connectionId, operation: "NOTION_EMPTY_TRASH" }] });
+  const requests = () => t.run((ctx) => ctx.db.query("connectorAutomationRequests").collect());
+  expect([(await rows()).length, (await requests()).length]).toEqual([1, 1]);
+  await t.mutation(internal.automations.core.removeProject, { projectId });
+  expect([await rows(), await requests()]).toEqual([[], []]);
 });
 
 // Closest: "a change that its person allowed for the thread…", whose choice on the card ends with the thread. This one outlives it, so the automation has to be what the thread started from.
@@ -2367,7 +2497,7 @@ test("one click decides on everything an agent asked for its automations in a th
 
 // Closest: the test above, in the thread of an admin. Here no admin sees the thread, and a request can outlive what it was for.
 test("a request that no admin sees in a thread waits in the project's settings, and ends with what it was for", { timeout: 20_000 }, async () => {
-  const { asUser, projectId, automationId, action, person, notion, target, item, shown, list, rows, runs, startThread, context } = await automationFixture();
+  const { asUser, projectId, automationId, action, person, notion, target, item, shown, list, rows, runs, startThread, context, user } = await automationFixture();
   const member = await person("member");
   const own = await context.threadContext(member.someone._id, projectId);
   const ask = (as = asUser, attributionToken?: string, operation = page.operation) => as.action(automationTools.request, { automationId, tools: [{ connectionId: notion.connectionId, operation }], attributionToken });
@@ -2378,7 +2508,9 @@ test("a request that no admin sees in a thread waits in the project's settings, 
   expect(await ask(member.as, own.token)).toMatchObject({ waiting: true, next: link });
   expect(await member.as.query(automationTools.pending, { threadId: own.attribution.threadId as Id<"cliThreads"> })).toEqual([]);
   expect(await waiting(member.as)).toEqual([]);
-  expect(await waiting()).toMatchObject([{ automationId, askedBy: member.someone.name, tools: [{ operation: page.operation }] }]);
+  // It says whom the automation runs as, unless that's whoever looks.
+  expect(await waiting()).toMatchObject([{ automationId, askedBy: member.someone.name, runsAs: null, tools: [{ operation: page.operation }] }]);
+  expect(await waiting((await person("project-admin")).as)).toMatchObject([{ automationId, runsAs: user.name }]);
   // From a terminal, an admin gets the link too.
   expect(await ask()).toMatchObject({ next: link });
   const viewer = await context.user();
