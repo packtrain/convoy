@@ -41,7 +41,7 @@ runs (CLI 0.155.0 and newer).
   id (`cli.messageChunks.listNormalizedByMessages`) for the strip text.
   Edit does not use the client's copy: `removeQueued` reads the text from the
   message's chunk rows before deleting them and returns it (OS-2422).
-- Each strip row also offers **Edit**: `cli.messages.removeQueued({
+- Each strip row, except a [decision on a change](connectors.md#where-they-decide), also offers **Edit**: `cli.messages.removeQueued({
   messageId, preserveAttachments: true })` (web/user-auth) deletes the queued
   message (chunk rows and attachment refs) and recomputes
   `hasPendingUserMessages`, but keeps the attachment blobs: each ref is

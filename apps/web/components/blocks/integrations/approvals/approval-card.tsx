@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useEffectEvent, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { useAction, useMutation } from "convex/react";
 import { format } from "date-fns";
@@ -9,43 +9,16 @@ import { Check, ChevronDown, ChevronRight, ShieldQuestion, X } from "lucide-reac
 import { api } from "@/convex/_generated/api";
 import type { ApprovalCard as Approval } from "@/convex/integrations/lib/validators";
 import { wholeAccount } from "@/convex/lib/contracts/integrations";
-import { findScroller } from "@/components/blocks/thread/message-parts/components/offscreen-rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
+import { changeTitle, visible, visibleName } from "@/lib/integrations/naming";
 import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "../connectors/always-allow-dialog";
-import { actionTitle, ServiceIcon } from "../connectors/use-connector-tool";
+import { ServiceIcon } from "../connectors/use-connector-tool";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
-
-/**
- * Characters that don't show, look like a space or reorder the text around them, and the ⟨ that marks them here. An emoji keeps its color selector.
- * Also every combining character after four in a row: more than writing needs, and enough of them cover the lines around.
- */
-const hidden = /(?!(?<=\p{Extended_Pictographic})\uFE0F|[ \n])[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u27E8]|(?<=\p{M}{4})\p{M}/gu;
-const spaces = (gap: string) => (gap.length === 1 ? "⟨1 space⟩" : `⟨${gap.length} spaces⟩`);
-/** Text as it is sent, with nothing in it that a person can't see. */
-function visible(text: string) {
-  return text
-    .replace(hidden, (char) => `⟨U+${char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}⟩`)
-    // Every gap once, then a look at what follows: `/ +$/` takes seconds for a long one.
-    .replace(/ +/g, (gap, at: number, all: string) => ("\n".includes(all.charAt(at + gap.length)) ? spaces(gap) : gap))
-    .replace(/\n{4,}/g, (gap) => `⟨${gap.length - 1} empty lines⟩`)
-    .replace(/\n$/, "\n⟨empty line⟩");
-}
-
-/** A name on one line. A browser draws several spaces as one, and two accounts can differ only in that. */
-export function visibleName(name: string) {
-  return visible(name).replace(/ {2,}/g, spaces).replaceAll("\n", "⟨new line⟩");
-}
-
-/** What a request does, in the words of the thread's own rows. One from before its service was kept has the catalog's name for it. */
-export function changeTitle({ provider, operation, tool, names }: Pick<Approval, "provider" | "operation"> & { tool: Pick<Approval["tool"], "name">; names: Pick<Approval["names"], "service"> }) {
-  return `${visibleName(provider ? actionTitle(operation, provider) : tool.name)} in ${names.service}`;
-}
 
 const spelled = new Map([["id", "ID"], ["ids", "IDs"], ["url", "URL"], ["urls", "URLs"]]);
 /** The words of a field's name, or none for one that isn't made of plain words. */
@@ -148,66 +121,19 @@ const happened: Record<Entry["outcome"], (when: string) => string> = {
   provider: (when) => `failed on ${when}, and part of it may have happened`,
   declined: (when) => `was declined on ${when}`,
 };
-/** Never "today": a card can stay open past midnight, and what a person ticked has to stay the same. */
+/** Never "today": a card can stay open past midnight. */
 const day = (at: number) => format(at, "d MMM 'at' h:mm a");
 const tell = ({ at, outcome }: Entry) => happened[outcome](day(at));
 
-/** Where each word of an element's text is, and whether it's on screen with nothing over it. */
-function wordsOf(element: HTMLElement) {
-  const text = element.firstChild!;
-  return [...text.textContent!.matchAll(/\S+/g)].map(({ index, 0: word }) => {
-    const range = document.createRange();
-    range.setStart(text, index);
-    range.setEnd(text, index + word.length);
-    const { left, right, top, bottom } = range.getBoundingClientRect();
-    const shows = [top + 2, bottom - 2].every((y) => element.parentElement!.contains(document.elementFromPoint((left + right) / 2, y)));
-    return { index, top, shows };
-  });
-}
-
-/**
- * What already happened to the same change, in the label of the box that accepts it. A press counts only with the whole label on
- * screen, and brings it there otherwise. A change in the history needs a new one of these (a `key`): a press on the old box ends with it.
- */
-function History({ entries, service, checked, disabled, check }: { entries: Entry[]; service: string; checked: boolean; disabled: boolean; check: (checked: boolean) => void }) {
-  const statement = useRef<HTMLSpanElement>(null);
-  // The words that were on screen, by where they start, for a label that never fits at once.
-  const read = useRef<number[]>([]);
-  const [refusals, setRefusals] = useState(0);
-  const settled = useSettled(String(refusals));
+/** What already happened to the same change. It comes before the buttons, so nobody gets to them without passing it. */
+function History({ entries, service, ref }: { entries: Entry[]; service: string; ref: Ref<HTMLDivElement> }) {
   const runs = entries.filter((entry) => entry.outcome !== "declined");
   const [last] = runs.length > 0 ? runs : entries;
-  const happenedBefore = `The same change ${runs.length > 1 ? `may have gone through ${runs.length} times, the last one on ${day(last.at)}` : tell(last)}. Make this change ${runs.length > 0 ? "again" : "anyway"}`;
-  function press(on: boolean) {
-    if (!on) return check(false);
-    if (!settled) return;
-    const label = statement.current!;
-    const seen = new Set(read.current);
-    const look = () => {
-      const words = wordsOf(label);
-      for (const word of words) if (word.shows) seen.add(word.index);
-      return words;
-    };
-    const words = look();
-    if (seen.size === words.length) return check(true);
-    // From the start, box included, then on to the part that wasn't on screen yet.
-    const next = read.current.length === 0 ? label.parentElement!.getBoundingClientRect() : words.find((word) => !seen.has(word.index))!;
-    const scroller = findScroller(label) ?? document.documentElement;
-    scroller.scrollTop += next.top - Math.max(0, scroller.getBoundingClientRect().top);
-    // When it fits, it has to be there as a whole at the next press.
-    read.current = look().every((word) => word.shows) ? [] : [...seen];
-    setRefusals(refusals + 1);
-  }
   return (
     <>
-      <div role="alert" className="mb-2 shrink-0 rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
-        <label className="flex items-start gap-2 font-medium">
-          {/* It stays on after a refused press, or the keyboard would lose it. */}
-          <Checkbox checked={checked} disabled={disabled || (!settled && refusals === 0)} onCheckedChange={(on) => press(on === true)} className="border-current" />
-          <span ref={statement}>{happenedBefore}</span>
-        </label>
-        {refusals > 0 && !checked && <p role="status" className="mt-1 pl-6">Read all of this first, then tick the box.</p>}
-        {runs.length > 0 && <p className="mt-1 pl-6">Check in {service} first, or it may happen twice.</p>}
+      <div ref={ref} role="alert" className="mb-2 shrink-0 rounded-md border border-warning/40 bg-warning-soft p-2 text-warning-foreground">
+        <p className="font-medium">The same change {runs.length > 1 ? `may have gone through ${runs.length} times, the last one on ${day(last.at)}` : tell(last)}.</p>
+        {runs.some((entry) => entry.outcome !== "success") && <p className="mt-1">Check in {service} first, or it may happen twice.</p>}
       </div>
       {entries.length > 1 && (
         <ul aria-label="What happened before" className="mb-2 shrink-0 list-disc pl-4 text-muted-foreground">
@@ -385,25 +311,30 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   const { approvalId, provider, operation, names, tool, history, offers } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const allow = useAction(api.integrations.tools.allow);
-  const [allowing, setAllowing] = useState(false);
+  // The history that was on the card when the dialog opened over it.
+  const [allowing, setAllowing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The tick is for one history. It's gone for good when that changes, also if the old one comes back.
   const { revision } = history;
-  const [tick, setTick] = useState({ revision, on: false });
-  if (tick.revision !== revision) setTick({ revision, on: false });
-  const known = history.entries.length === 0 || tick.on;
+  const warning = useRef<HTMLDivElement>(null);
+  const seen = useRef(revision);
+  // A card opens with its warning in view. One that comes later, or changes, has to get there.
+  useEffect(() => {
+    if (seen.current === revision) return;
+    seen.current = revision;
+    warning.current?.scrollIntoView({ block: "nearest" });
+  }, [revision]);
   const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
-  const locked = !useSettled(disabled ? null : approvalId) || busy || over;
+  const settled = useSettled(disabled ? null : approvalId);
   // Everything that can move the buttons while the pointer is on one. The next click must not land on another.
   const [cuts, setCuts] = useState(0);
   const still = useSettled([cuts, revision, offers.thread, offers.always, several].join());
   const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>).sort((one, other) => fieldPlace(one) - fieldPlace(other));
   const labels = fieldLabels([...input.map(([name]) => name), ...tool.unset.map(({ name }) => name)]);
-  const off = locked || !still || !known;
+  const off = !settled || !still || busy || over;
   /** `scope` also allows the tool's next changes, in the project before this one is approved. */
   async function answer(approve: boolean, scope?: "thread" | "project") {
-    if (approve ? off : locked || !still) return;
+    if (off) return;
     setBusy(true);
     let allowed = false;
     try {
@@ -423,8 +354,8 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   }
   /** The card can change behind the open dialog. */
   function confirmProject() {
-    if (!off) return void answer(true, "project");
-    const why = over ? "The time to decide is over." : !known ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
+    if (!off && allowing === revision) return void answer(true, "project");
+    const why = over ? "The time to decide is over." : allowing !== revision ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
     toast.error(`Nothing was allowed or approved. ${why}`);
   }
   return (
@@ -440,7 +371,7 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
         <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">{accountLine(approval)}</p>
       </div>
       {history.entries.length > 0 && (
-        <History key={revision} entries={history.entries} service={names.service} checked={known} disabled={locked} check={(on) => setTick({ revision, on })} />
+        <History entries={history.entries} service={names.service} ref={warning} />
       )}
       {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too.
           `basis-[content]` with a height: it shrinks to 8 rem, and a shorter change is only as tall as its text. */}
@@ -469,24 +400,22 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
           </Button>
         )}
         {offers.always && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing(true)}>
+          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing(revision)}>
             Always allow in this project
           </Button>
         )}
-        <Button size="sm" variant="outline" disabled={locked || !still} onClick={() => void answer(false)}>
+        <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>
         {over && <span className="text-muted-foreground">The time to decide is over.</span>}
-        {/* It keeps its place after the tick, or the buttons would move. */}
-        {!over && history.entries.length > 0 && <span className={cn("text-muted-foreground", known && "invisible")}>Tick the box at the top first.</span>}
       </div>
-      {allowing && (
+      {allowing !== null && (
         <AlwaysAllowDialog
           connection={visibleName(names.connection)}
           tool={{ name: visibleName(tool.name), destructive: tool.destructive }}
           note="This also approves the change on this card."
           confirm={confirmProject}
-          cancel={() => setAllowing(false)}
+          cancel={() => setAllowing(null)}
         />
       )}
     </div>

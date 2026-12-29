@@ -122,13 +122,35 @@ describe("buildThreadMarkdown", () => {
     ["pullRequestWatch", "GitHub"],
     ["usageLimit", "Convoy"],
     ["apiError", "Convoy"],
+    // One from before its line was kept.
+    ["connectorApproval", "Approval"],
   ] as const)("labels a %s message %s", (kind, label) => {
     const markdown = build({
       envelopes: [envelope({ _id: "u1", role: "user", sentBy: { kind } })],
       userTextById: new Map([["u1", "Checks failed"]]),
     });
 
-    expect(markdown).toContain(`**${label}** · 2026-08-14 15:30`);
+    expect(markdown).toContain(`**${label}** · 2026-08-14 15:30\n\nChecks failed`);
+  });
+
+  // Closest: the test above, where the message keeps its own text.
+  test.each([
+    [{ decision: "approved" }, "Approved: Create issue in Linear"],
+    [{ decision: "thread" }, "Approved, and allowed in this thread: Create issue in Linear"],
+    [{ decision: "always" }, "Approved, and always allowed in this project: Create issue in Linear"],
+    [{ decision: "declined" }, "Declined: Create issue in Linear"],
+    [{ decision: "withdrawn" }, "Approval taken back: Create issue in Linear"],
+    // From before its service was kept: the catalog's name. A service writes these names, so they can't add Markdown or hide anything.
+    [{ decision: "approved", provider: undefined, tool: "[a](http://x)\n# b\u202e", service: "*S*  t" }, "Approved: \\[a\\](http://x)⟨new line⟩\\# b⟨U+202E⟩ in \\*S\\*⟨2 spaces⟩t"],
+  ] as const)("says a decision on a change in one line (%o)", (change, line) => {
+    const input = {
+      envelopes: [envelope({ _id: "u1", role: "user" as const, sentBy: { kind: "connectorApproval" as const, change: { provider: "linear", operation: "LINEAR_CREATE_LINEAR_ISSUE", tool: "Create Linear issue", service: "Linear", ...change } } })],
+      userTextById: new Map([["u1", "I approved the change you asked for"]]),
+    };
+    expect(build(input)).toContain(`**Approval** · 2026-08-14 15:30\n\n${line}\n`);
+    expect(build(input)).not.toContain("I approved");
+    // An agent reads a handoff, so it gets what the first one got.
+    expect(buildHandoffMarkdown({ title: "T", exportedAt: EXPORTED_AT, hasUnreachableHistory: false, partsByMessageId: new Map(), fullFileName: "full.md", ...input }).capped).toContain("I approved the change you asked for");
   });
 
   test("lists an agent reply's attachments, including an attachment-only reply (OS-2091)", () => {

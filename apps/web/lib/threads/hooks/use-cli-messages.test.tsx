@@ -1043,6 +1043,12 @@ describe("useCliMessages", () => {
     mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed", [], [artifact]) });
     rerender();
     await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.artifacts).toEqual([artifact]));
+
+    // So is a decision on a change, for its short line.
+    const sentBy = { kind: "connectorApproval" as const, change: { decision: "approved" as const, operation: "NOTION_CREATE_PAGE", tool: "create page", service: "Notion" } };
+    mockCliQueryRouter({ ...options, envelopes: envelopesAt("completed", []).map((item) => (item._id === "message_steer" ? { ...item, sentBy } : item)) });
+    rerender();
+    await waitFor(() => expect(result.current.getSteeredUserMessage("message_steer")?.sentBy).toEqual(sentBy));
   });
 
   test("lists a reply that failed before any output while messages wait in the strip behind it (OS-3288)", async () => {

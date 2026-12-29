@@ -33,7 +33,7 @@ A [thread subscription](thread-subscriptions.md#the-message-badge) message
 (`kind: "threadSubscription"`) has a `BellRing` icon and "Subscription", and
 its badge opens a menu with Unsubscribe. A decision on a
 [connector approval](connectors.md#approvals) (`kind: "connectorApproval"`) has a
-`ShieldCheck` icon and "Approval".
+`ShieldCheck` icon and "Approval". Its bubble shows [one line](connectors.md#where-they-decide), and a click opens the whole text.
 
 ## Bubble background
 

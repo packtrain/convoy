@@ -71,7 +71,7 @@ export function QueuedMessageRow({
               {fileNames.length === 1 ? fileNames[0] : `${fileNames.length} attachments`}
             </span>
           ) : (
-            <UserMessageText text={message.text} attachmentFiles={attachments} oneLine />
+            <UserMessageText text={message.text} sentBy={message.automatedSender} attachmentFiles={attachments} oneLine />
           )}
         </span>
       </QueuedMessagePreview>
@@ -107,20 +107,22 @@ export function QueuedMessageRow({
               <span className="max-sm:sr-only">Steer</span>
             </Button>
           )}
-          <span title={editDisabledReason ?? "Edit: move back into the composer"}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="cursor-pointer text-muted-foreground hover:text-foreground"
-              aria-label="Edit queued message"
-              data-action="edit"
-              disabled={editDisabledReason !== undefined}
-              onClick={() => void onEdit(message._id)}
-            >
-              <Pencil className="size-3.5" />
-            </Button>
-          </span>
+          {message.automatedSender?.kind !== "connectorApproval" && (
+            <span title={editDisabledReason ?? "Edit: move back into the composer"}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="cursor-pointer text-muted-foreground hover:text-foreground"
+                aria-label="Edit queued message"
+                data-action="edit"
+                disabled={editDisabledReason !== undefined}
+                onClick={() => void onEdit(message._id)}
+              >
+                <Pencil className="size-3.5" />
+              </Button>
+            </span>
+          )}
           <Button
             type="button"
             variant="ghost"

@@ -588,7 +588,7 @@ the tool's next changes in the thread run without a card.
 A project admin also gets **Always allow in this project**. It opens the confirmation of
 [Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
 approved. If only the approval fails, the message says that the tool is on Always allow and the change wasn't approved. When the card changed
-behind the open confirmation, confirming does nothing and says why. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
+behind the open confirmation, confirming does nothing and says why. A changed history counts for as long as the confirmation is open, because it covers the warning. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
 started the choice shows too, and the confirmation says that those threads keep asking.
 
 ### Tool presets
@@ -718,6 +718,19 @@ approval** for that, and the message in the thread links to it.
   message couldn't reach the thread. The link works for a request from a thread too, for example on a
   phone.
 
+The message is written for the agent, so the person sees one line of it, and a click opens the rest:
+"Approved: Create issue in Linear", "Approved, and allowed in this thread: …", "Approved, and always allowed in this project: …", "Declined: …" or
+"Approval taken back: …". `decide` stores the decision and the names on the message, as `change` in its `sentBy`. The line has the
+words of the card's title and treats the names as untrusted, like the card (`apps/web/lib/integrations/naming.ts`).
+
+- "Always" comes from the connection's setting at that moment (`decideCall`), not from the button. So it also shows when an admin set it in the meantime.
+  In a thread that an automation started the line only says "Approved", because that thread keeps asking.
+- The line replaces the text in the thread, also when the message is steered into a run, in its queued row, in the run timeline and in
+  [the Markdown export](cli-thread-markdown-export.md). A queued row shows the whole text on hover.
+- Whatever an agent reads keeps the whole text: the prompt, a handoff, `convoy threads messages` and `list_thread_messages`.
+- The person can't edit such a message, because it says what they decided. They can delete it while it is queued.
+- Messages from before `change` was stored show their whole text.
+
 The message names the request by its ID. The link back to the thread shows only while the
 person can open that thread. The agent gets the link instead of being told to wait when they can't open its thread, or when Convoy can't queue a
 message there because the thread or its CLI profile is gone (`getReachableThread`, which the message queue uses too).
@@ -753,17 +766,13 @@ Always visible:
   text, 12 px above the buttons. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,
   because a pile of them covers the lines around it. Each name and value is also clipped to its own box, so it can't paint over the next field or its button
-- a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
-  through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
-  list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
-  ticks it, and a line next to the buttons says so. That line keeps its place after the tick, so the buttons don't move
-- a press on that checkbox ticks it only when every word of its label is on screen with nothing over it, such as the navigation bar of a phone.
-  Otherwise the press scrolls the label into view, asks the person to read it, and the next press works after a second. The checkbox is never
-  turned off for this, so it works the same with a mouse, a finger, the keyboard and a screen reader. With large text or a high zoom the
-  label can be taller than the card. Each press then shows the next part, and it ticks once every part was on screen. The label doesn't stick
-  to the top, because one that tall would cover both buttons
-- when anything in the history changes, the checkbox is replaced by a new one without a tick, also when an earlier history comes back.
-  A press on the old one ends with it, and the new one works after a second. **Decline** never needs the tick
+- a warning when the change has [a history](#the-history-of-a-change), such as "The same change went through on 27 Dec at 2:02 PM." With several
+  runs it says how many may have gone through and when the last one was sent, and a list below has all of them. When the result of one isn't sure,
+  a second line says to check in the service first. The date is never "today", because a card can stay open past midnight.
+  The warning has nothing to tick. It once had a checkbox that turned the buttons on, and the user found the text enough
+- the warning is between the title and what scrolls, so scrolling the inputs doesn't hide it, and a card opens with it in view. On a screen so
+  short that the whole card scrolls, and on the request page, it comes before the buttons. When it appears or changes while it is out of
+  view, the card scrolls to it
 - all buttons are off for a second after anything moves them: other choices on offer, a changed history, a value that was cut again, or a second
   request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
   show above the requests for the same reason
@@ -833,7 +842,7 @@ read from the stored requests each time, by `getHistory` alone. No request keeps
 - Its revision is made of all its entries with their outcomes, so it changes when one is added, removed or gets another
   outcome. It covers the earlier declines too.
 
-The card and the page show the history. `decide` takes the revision that the person accepted, refuses an approval with
+The card and the page show the history. `decide` takes the revision that the card showed, refuses an approval with
 another one and stores it on the request. The transaction that starts a run computes it again. If it isn't the stored one,
 nothing runs, and the agent hears that the person has to decide again. It asks again, which makes a new request with the whole history.
 

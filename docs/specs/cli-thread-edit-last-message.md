@@ -21,7 +21,8 @@ behind), `cli-steering.md` (queued-message Edit/Delete in the strip),
   first (Stop parks the queue held, the thread goes idle, and the pencil
   appears). Only that message is editable — no history rewriting.
   Attachment-only and task-only messages can be edited. Interactive
-  question-response bubbles do not offer it.
+  question-response bubbles do not offer it, and neither does a
+  [decision on a change](connectors.md#where-they-decide).
 - Clicking Edit swaps the bubble for `EditLastMessage`, which hosts the shared
   `ThreadComposer`. It restores text, command and skill pills, task, attachments,
   mode, model, and effort. Commands, skills, file mentions, and attachments use

@@ -300,6 +300,21 @@ describe("MessageQueue: queued rows", () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
+  // Closest: the test above, whose row can be edited.
+  test("a waiting decision shows its short line and can't be edited", () => {
+    const change = { decision: "declined", provider: "linear", operation: "LINEAR_CREATE_LINEAR_ISSUE", tool: "Create issue", service: "Linear" } as const;
+    const row = { _id: "q1" as Id<"cliMessages">, text: "I declined the change", steerRequested: false };
+    const { rerender } = render(<Strip queued={[{ ...row, automatedSender: { kind: "connectorApproval", change } }]} />);
+    expect(screen.getByText("Declined: Create issue in Linear")).toBeTruthy();
+    expect(screen.queryByText("I declined the change")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete queued message" })).toBeTruthy();
+    // One from before the line was kept has its full text.
+    rerender(<Strip queued={[{ ...row, automatedSender: { kind: "connectorApproval" } }]} />);
+    expect(screen.getByText("I declined the change")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
+  });
+
   test("held queue: the first row's Steer slot is Send now (OS-2171)", () => {
     const onSendNow = vi.fn();
 

@@ -880,10 +880,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
         const isPending = message.status === "pending";
         // Edit is offered on the newest user message only while no response is in flight — the
         // user must Stop first (OS-1374). Queued and held messages edit from the strip.
+        // Never on a decision on a change: the text would no longer be what the person decided.
         const showEditLastAction =
           onSubmitEditLast !== undefined &&
           message.role === "user" &&
           message._id === latestUserMessageId &&
+          message.sentBy?.kind !== "connectorApproval" &&
           !isThreadProcessing;
         const isEditingThis =
           showEditLastAction && editingMessageId === message._id;
@@ -1172,7 +1174,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                     <UserMessageText text={textContent} messageId={message._id} attachments={message.attachments} projectId={projectId} />
                                   </span>
                                 ) : (
-                                  <UserMessageText text={textContent} messageId={message._id} attachments={message.attachments} projectId={projectId} />
+                                  <UserMessageText text={textContent} sentBy={message.sentBy} messageId={message._id} attachments={message.attachments} projectId={projectId} />
                                 )}
                               </MessageContent>
                             )

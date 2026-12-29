@@ -129,7 +129,7 @@ type MessageEnvelope = FunctionReturnType<
   typeof api.cli.messages.listLiveEnvelopesByThread
 >["envelopes"][number];
 
-type SteeredUserFiles = Pick<MessageEnvelope, "attachments" | "artifacts">;
+type SteeredUserFiles = Pick<MessageEnvelope, "attachments" | "artifacts" | "sentBy">;
 
 type ChunkCursor = NonNullable<
   FunctionReturnType<typeof api.cli.messageChunks.listLiveByThread>["nextCursor"]
@@ -985,13 +985,13 @@ export function useCliMessages(
     [envelopes]
   );
 
-  // Keyed by the user envelopes that carry files, so a reply starting or completing keeps it (OS-3191).
+  // Keyed by the user envelopes that carry files or a decision, so a reply starting or completing keeps it (OS-3191).
   const steeredFilesKey = useMemo(
     () =>
       JSON.stringify(
-        envelopes.flatMap(({ _id, role, attachments, artifacts }) =>
-          role === "user" && (attachments.length > 0 || (artifacts?.length ?? 0) > 0)
-            ? [[_id, { attachments, artifacts }]]
+        envelopes.flatMap(({ _id, role, attachments, artifacts, sentBy }) =>
+          role === "user" && (attachments.length > 0 || (artifacts?.length ?? 0) > 0 || sentBy?.kind === "connectorApproval")
+            ? [[_id, { attachments, artifacts, sentBy }]]
             : []
         )
       ),

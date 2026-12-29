@@ -10,6 +10,7 @@ import { getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
 import { approvalTool, callOutcome, connectionRoute, coversTool } from "../lib/contracts/integrations";
+import type { DecidedChange } from "../lib/contracts/validators";
 import { getAppUrlBase } from "../lib/shared/appUrl";
 import { ensure } from "../lib/shared/ensure";
 import { getReachableThread } from "../cli/lib/permissions";
@@ -285,9 +286,14 @@ export const decide = mutation({
     }
     ensure(row.status === "pending" || (row.status === "approved" && !args.approve)).isTrue(errors.approvalDecided);
     const now = Date.now();
+    let decision: DecidedChange["decision"] = row.status === "approved" ? "withdrawn" : "declined";
     if (args.approve) {
       ensure(row.expiresAt).gt(now, errors.approvalExpired);
-      ensure(sameNames(row.names, await toNames(ctx, project, await requireBound(ctx, project, row), row))).isTrue(errors.approvalStale);
+      const connection = await requireBound(ctx, project, row);
+      ensure(sameNames(row.names, await toNames(ctx, project, connection, row))).isTrue(errors.approvalStale);
+      const asks = row.threadId ? startedByAutomation(await getThreadById(ctx, row.threadId)) : false;
+      const always = decideCall(connection, row.operation, { destructive: row.tool.destructive, asks, grant: null }).kind === "always";
+      decision = args.thread ? "thread" : always ? "always" : "approved";
       ensure((await getHistory(ctx, row)).revision === args.revision).isTrue(errors.approvalSeen);
     }
     await updateApproval(ctx, row._id, { status, acknowledged: args.approve ? args.revision : undefined, changedAt: now, expiresAt: Math.min(row.expiresAt, now + approvalLifetimeMs) });
@@ -307,7 +313,7 @@ export const decide = mutation({
       const no = row.status === "approved" ? `I took back my approval ${row._id} for ${operation}.` : `I declined the change ${row._id} that you asked for with ${operation}.`;
       const next = args.thread ? ` I also allowed every other change with ${operation} on connection ${connectionId} in this thread. Call it as usual, and it runs at once.` : "";
       const content = args.approve ? `I approved the change you asked for with ${operation}. ${run}${next}` : `${no} It didn't run. Don't ask for it again unless I say so.`;
-      const sent = await ctx.runMutation(internal.cli.messages.sendForConnectorApproval, { threadId, content });
+      const sent = await ctx.runMutation(internal.cli.messages.sendForConnectorApproval, { threadId, content, change: { decision, provider: row.provider, operation, tool: tool.name, service: row.names.service } });
       await updateApproval(ctx, row._id, { told: sent ? true : undefined });
     }
     return null;

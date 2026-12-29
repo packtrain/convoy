@@ -73,6 +73,16 @@ describe("SteeredMessagePart", () => {
     expect(screen.getByText("Spec")).toBeDefined();
   });
 
+  // Closest: thread-message-list.test.tsx, "a decision on a change is one line". A decision steered into a run has no row there.
+  test("shows a decision's short line, with the full text a click away", () => {
+    const change = { decision: "approved", provider: "notion", operation: "NOTION_CREATE_PAGE", tool: "create page", service: "Notion" } as const;
+    render(<SteeredMessagePart part={{ ...basePart, detailsJson: '{"messageId":"m1"}' }} getSteeredUserMessage={() => ({ attachments: [], sentBy: { kind: "connectorApproval", change } })} />);
+
+    const line = screen.getByText("Approved: Create page in Notion");
+    expect(line.closest("details")?.open).toBe(false);
+    expect(line.closest("details")?.textContent).toContain("steer me");
+  });
+
   test("renders text-only for legacy markers without a messageId", () => {
     render(<SteeredMessagePart part={basePart} />);
 

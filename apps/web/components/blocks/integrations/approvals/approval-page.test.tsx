@@ -13,9 +13,7 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({ organizationSlug: "acme", projectAlias: "OS", approvalId: "appr_1" }),
 }));
 afterEach(cleanup);
-// jsdom has no layout: the whole label shows.
-Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => document.querySelector("label") });
-Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() });
+Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
 
 const approval = (over: object = {}) => ({
   projectId: "p", connectionId: "c", version: "v1", offers: { thread: false, always: false },
@@ -38,12 +36,9 @@ test("a request opened by its link is decided there, and says what came of it", 
   await waitFor(() => expect(approve.disabled).toBe(false), { timeout: 2000 });
   await act(async () => fireEvent.click(approve));
   expect(screen.getByRole("alert").textContent).toContain("The same change went through");
-  // The warning has to be accepted first.
   const again = screen.getByRole<HTMLButtonElement>("button", { name: "Approve once" });
   expect(again.disabled).toBe(true);
-  const box = screen.getByRole<HTMLButtonElement>("checkbox", { name: /Make this change again$/ });
-  await waitFor(() => expect(box.disabled).toBe(false), { timeout: 2000 });
-  fireEvent.click(box);
+  await waitFor(() => expect(again.disabled).toBe(false), { timeout: 2000 });
   await act(async () => fireEvent.click(again));
   expect(decide).toHaveBeenLastCalledWith({ approvalId: "appr_1", approve: true, revision: "a" });
   // Nothing tells an agent outside a thread.

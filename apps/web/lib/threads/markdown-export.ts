@@ -1,4 +1,6 @@
 import type { CliUiPart } from "@/lib/cli-stream-ui";
+import type { DecidedChange } from "@/convex/lib/contracts/validators";
+import { decisionLine } from "@/lib/integrations/naming";
 import { formatFileSize } from "@/lib/tasks/files";
 
 /**
@@ -12,7 +14,7 @@ export interface ThreadExportEnvelope {
   status?: string;
   errorMessage?: string;
   /** Another thread's agent (OS-1631), a Pull request watch, or a usage-limit continuation posted this message. */
-  sentBy?: { kind: "thread"; threadId: string } | { kind: "pullRequestWatch" } | { kind: "usageLimit" } | { kind: "apiError" } | { kind: "automation"; automationId: string } | { kind: "threadSubscription"; threadId: string } | { kind: "connectorApproval" };
+  sentBy?: { kind: "thread"; threadId: string } | { kind: "pullRequestWatch" } | { kind: "usageLimit" } | { kind: "apiError" } | { kind: "automation"; automationId: string } | { kind: "threadSubscription"; threadId: string } | { kind: "connectorApproval"; change?: DecidedChange };
   attachments?: Array<{ fileName: string; fileSize: number }>;
 }
 
@@ -51,9 +53,13 @@ function authorLabel(
 
 function messageText(
   envelope: ThreadExportEnvelope,
-  input: ThreadMarkdownInput
+  input: ThreadMarkdownInput,
+  forAgent: boolean
 ): string {
   if (envelope.role === "user") {
+    const line = forAgent ? null : decisionLine(envelope.sentBy);
+    // A service wrote the names in it, so they must not turn into Markdown.
+    if (line !== null) return line.replace(/[\\`*_[\]<>#|~]/g, "\\$&");
     return (input.userTextById.get(envelope._id) ?? "").trim();
   }
 
@@ -74,14 +80,14 @@ function authorLine(
   return withMessageId ? `${line} · message ${envelope._id}` : line;
 }
 
-/** One turn's block, or null when the message contributes nothing readable. */
+/** One turn's block, or null when the message contributes nothing readable. For an agent it has the message's ID and its whole text. */
 function renderTurn(
   envelope: ThreadExportEnvelope,
   input: ThreadMarkdownInput,
-  withMessageId = false
+  forAgent = false
 ): string | null {
   const body: string[] = [];
-  const text = messageText(envelope, input);
+  const text = messageText(envelope, input, forAgent);
   if (text.length > 0) {
     body.push(text);
   }
@@ -106,7 +112,7 @@ function renderTurn(
     return null;
   }
 
-  return [authorLine(envelope, input, withMessageId), ...body].join("\n\n");
+  return [authorLine(envelope, input, forAgent), ...body].join("\n\n");
 }
 
 /**

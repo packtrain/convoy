@@ -1272,12 +1272,14 @@ async function changeFixture(on = ["NOTION_CREATE_PAGE", "NOTION_SEARCH_PAGES"])
     return () => request.mock.calls.filter(([url]) => String(url).includes("/tools/execute/")).map(([, init]) => JSON.parse(String(init?.body)).arguments);
   };
   const stored = (approvalId: Id<"connectorApprovals">) => t.run((ctx) => ctx.db.get("connectorApprovals", approvalId));
-  return { ...base, at, notion, token, threadId, ask, cards, decide, run, approved, sent, stored };
+  /** What the thread's messages say in short, oldest first. */
+  const told = async () => (await t.run((ctx) => ctx.db.query("cliMessages").collect())).flatMap(({ sentBy }) => (sentBy?.kind === "connectorApproval" ? [sentBy.change] : []));
+  return { ...base, at, notion, token, threadId, ask, cards, decide, run, approved, sent, stored, told };
 }
 
 // Closest: "agents find and run only the tools an admin turned on by name", where a tool that is on runs at once.
 test("a change waits for its person, then runs once with exactly what they saw", async () => {
-  const { context, asUser, org, project, projectId, other: sandbox, at, notion, token, threadId, cards, decide, run, sent, audited, t } = await changeFixture();
+  const { context, asUser, org, project, projectId, other: sandbox, at, notion, token, threadId, cards, decide, run, sent, audited, t, told } = await changeFixture();
   const calls = sent();
   const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "Agent", expiresAt: Date.now() + 86400000 });
   expect(await context.mcpCall(key, "list_connectors", { projectId })).toMatchObject([{ operations: ["NOTION_SEARCH_PAGES", "NOTION_CREATE_PAGE"], writes: ["NOTION_CREATE_PAGE"] }]);
@@ -1321,12 +1323,14 @@ test("a change waits for its person, then runs once with exactly what they saw",
   await decide(approvalId);
   await decide(approvalId);
   expect(await cards()).toEqual([]);
-  const told = await t.run(async (ctx) => {
+  // In short for the person, with the names on the card.
+  expect(await told()).toEqual([{ decision: "approved", provider: "notion", operation: "NOTION_CREATE_PAGE", tool: "create page", service: "Notion" }]);
+  const inThread = await t.run(async (ctx) => {
     const messages = (await ctx.db.query("cliMessages").collect()).filter((message) => message.sentBy?.kind === "connectorApproval");
     const chunks = (await ctx.db.query("cliMessageChunks").collect()).filter((chunk) => messages.some((message) => message._id === chunk.messageId));
     return { threads: messages.map((message) => message.threadId), text: JSON.stringify(chunks) };
   });
-  expect(told).toEqual({ threads: [threadId], text: expect.stringContaining(`projectId ${projectId} and approvalId ${approvalId}`) });
+  expect(inThread).toEqual({ threads: [threadId], text: expect.stringContaining(`projectId ${projectId} and approvalId ${approvalId}`) });
   expect(await asUser.query(approvals.get, { ...at, approvalId })).toMatchObject({ status: "approved", told: true });
   await expect(other.action(approvals.run, { projectId, approvalId })).rejects.toThrow(errors.approvalMissing);
   // Two attempts at once: one goes through.
@@ -1361,7 +1365,7 @@ async function alwaysFixture(on?: string[]) {
 
 // Closest: "a change waits for its person, then runs once", whose tool asks first. The rows below are the rule's, in its order (docs/specs/connectors.md#ask-run-or-refuse).
 test("a tool on Always allow runs at once, except when it's off or an automation's thread asks", async () => {
-  const { context, asUser, org, project, projectId, user, notion, token, threadId, target, permit, call, always, off, requests, log, sent, cards, stored, t } = await alwaysFixture();
+  const { context, asUser, org, project, projectId, user, notion, token, threadId, target, permit, call, always, off, requests, log, sent, cards, stored, t, ask, decide, told } = await alwaysFixture();
   const calls = sent();
   const row = async () => (await requests()).at(-1)!;
 
@@ -1420,6 +1424,14 @@ test("a tool on Always allow runs at once, except when it's off or an automation
   expect(await asUser.action(approvals.run, { projectId, approvalId, attributionToken: token })).toHaveProperty("result");
   expect((await log()).at(-1)).toMatchObject({ permission: { kind: "once", by: user._id } });
   expect(await stored(approvalId)).toMatchObject({ status: "used" });
+
+  // The message says "always" when the setting does. An automation's thread asks all the same, so it doesn't say so there.
+  const waiting = [await ask({ input: JSON.stringify({ query: "one" }) }), await ask({ input: JSON.stringify({ query: "two" }) })];
+  await permit("always");
+  await decide(waiting[0].approvalId);
+  await t.run((ctx) => ctx.db.patch("cliThreads", threadId, { automationId }));
+  await decide(waiting[1].approvalId);
+  expect((await told()).map((change) => change?.decision)).toEqual(["approved", "always", "approved"]);
 });
 
 // Closest: the test above, where Convoy knows the thread. Here the context may be lost on the way, over MCP and from the CLI.
@@ -1660,7 +1672,7 @@ test("a tool on Always allow that becomes destructive goes back to Ask first, at
 
 // Closest: "a tool on Always allow runs at once…", which holds for the whole project. This is the rule's row for one thread, and everything that ends it.
 test("a change that its person allowed for the thread runs there without a card, and nowhere else", { timeout: 20_000 }, async () => {
-  const { context, asUser, org, project, projectId, user, notion, whole, token, threadId, ask, cards, decide, run, sent, stored, t } = await changeFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
+  const { context, asUser, org, project, projectId, user, notion, whole, token, threadId, ask, cards, decide, run, sent, stored, t, told } = await changeFixture(["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH", "NOTION_SEARCH_PAGES"]);
   const target = { projectId, connectionId: notion.connectionId };
   let count = 0;
   /** A change nobody asked for before. */
@@ -1687,6 +1699,7 @@ test("a change that its person allowed for the thread runs there without a card,
   expect(await stored(approvalId)).toMatchObject({ status: "approved" });
   const said = await t.run((ctx) => ctx.db.query("cliMessageChunks").collect());
   expect(JSON.stringify(said.at(-1))).toMatch(/Run it once.*every other change with NOTION_CREATE_PAGE.*in this thread/);
+  expect((await told()).map((change) => change?.decision)).toEqual(["approved", "thread"]);
   expect(await run(approvalId)).toHaveProperty("result");
   const calls = sent();
   expect(await call()).toHaveProperty("result");
@@ -1795,7 +1808,7 @@ test("a change that its person allowed for the thread runs there without a card,
 
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.
 test("an approval stops counting when anything behind it changes before the run", async () => {
-  const { context, asUser, projectId, notion, enable, disable, approved, ask, cards, decide, run, sent, stored, t, user } = await changeFixture();
+  const { context, asUser, projectId, notion, enable, disable, approved, ask, cards, decide, run, sent, stored, t, user, told } = await changeFixture();
   const { connectionId } = notion;
   const change = (fields: object) => t.run((ctx) => ctx.db.patch("connectorConnections", connectionId, fields));
   const original = (await t.run((ctx) => ctx.db.get("connectorConnections", connectionId)))!;
@@ -1901,6 +1914,8 @@ test("an approval stops counting when anything behind it changes before the run"
   const said = JSON.stringify(await t.run((ctx) => ctx.db.query("cliMessageChunks").collect()));
   expect(said).toContain(`I took back my approval ${back}`);
   expect(said).toMatch(/I declined the change \w+ that you asked for/);
+  expect((await told()).map((change) => change?.decision)).toEqual(expect.arrayContaining(["declined", "approved", "withdrawn"]));
+  expect((await told()).at(-1)?.decision).toBe("withdrawn");
   expect(await run(back)).toEqual({ error: errors.approvalDeclined });
   await expect(decide(back)).rejects.toThrow(errors.approvalDecided);
 

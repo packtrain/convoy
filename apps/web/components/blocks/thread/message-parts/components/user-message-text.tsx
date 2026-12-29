@@ -1,5 +1,6 @@
 import { Fragment } from "react";
 import { useQuery } from "convex/react";
+import { ChevronRight } from "lucide-react";
 import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
@@ -8,6 +9,8 @@ import { SentMessageText } from "@/components/blocks/thread/sent-attachment-refe
 import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
+import { decisionLine } from "@/lib/integrations/naming";
 import { splitModelMentions } from "@/lib/threads/model-mentions";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
 import { splitAttachmentReferences } from "@/lib/threads/message-attachments";
@@ -18,6 +21,8 @@ import type { ThreadMessageAttachment } from "@/components/blocks/thread/respons
 
 interface UserMessageTextProps {
   text: string;
+  /** Who sent it, when that wasn't a person. A decision on a change shows as one line, and a click opens its text. */
+  sentBy?: CliMessageSentBy;
   messageId?: string;
   attachments?: ThreadMessageAttachment[];
   /** The thread's project; its connected repositories fill the PR chips' hover cards. */
@@ -37,7 +42,24 @@ const NO_FILES: readonly AttachmentFile[] = [];
 
 const NO_REPOS: readonly { owner: string; name: string }[] = [];
 
-export function UserMessageText({ text, messageId, attachments, projectId, oneLine, attachmentFiles = NO_FILES }: UserMessageTextProps) {
+export function UserMessageText({ sentBy, ...props }: UserMessageTextProps) {
+  const line = decisionLine(sentBy);
+  if (line === null) return <MessageText {...props} />;
+  if (props.oneLine) return line;
+  return (
+    <details className="group/decision">
+      <summary className="flex cursor-pointer list-none items-start gap-1.5 rounded-sm wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+        <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground group-open/decision:rotate-90" />
+        <span className="min-w-0">{line}</span>
+      </summary>
+      <div className="mt-2 pl-5.5 text-foreground/75">
+        <MessageText {...props} />
+      </div>
+    </details>
+  );
+}
+
+function MessageText({ text, messageId, attachments, projectId, oneLine, attachmentFiles = NO_FILES }: Omit<UserMessageTextProps, "sentBy">) {
   const route = useOptionalCurrentOrgProject();
   // One subscription per organization, shared with PullRequestLink and the composer's `#` menu.
   const repos = useQuery(api.integrations.github.core.listLinkTargets, route ? { organizationId: route.organizationId } : "skip") ?? NO_REPOS;

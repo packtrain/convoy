@@ -58,7 +58,7 @@ agent reads files and diffs from disk.
 `HANDOFF_BYTE_CAP` is 64,000 UTF-8 bytes, about 16k tokens. When the
 transcript fits, it ships as one file. When it does not:
 
-1. Every user message stays, including messages other agents sent. The first
+1. Every user message stays with its whole text, including messages other agents sent. The first
    message carries the intent and later ones carry the corrections.
 2. The first and the last assistant reply stay.
 3. The other assistant replies are replaced with a stub, oldest first, until

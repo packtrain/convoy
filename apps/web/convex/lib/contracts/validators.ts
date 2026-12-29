@@ -633,6 +633,15 @@ export type CliMessageThreadSender = Infer<typeof cliMessageThreadSenderValidato
 export const cliMessageUsageLimitSenderValidator = v.object({ kind: v.literal("usageLimit") });
 /** Convoy queued it after a run failed on a transient API error (OS-2798). */
 export const cliMessageApiErrorSenderValidator = v.object({ kind: v.literal("apiError") });
+/** What a person decided and on which change, for its short line in the thread. The message itself is for the agent. */
+export const decidedChangeValidator = v.object({
+  decision: v.union(v.literal("approved"), v.literal("thread"), v.literal("always"), v.literal("declined"), v.literal("withdrawn")),
+  provider: v.optional(v.string()),
+  operation: v.string(),
+  tool: v.string(),
+  service: v.string(),
+});
+export type DecidedChange = Infer<typeof decidedChangeValidator>;
 export const cliMessageSentByValidator = v.union(
   cliMessageThreadSenderValidator,
   v.object({ kind: v.literal("pullRequestWatch") }),
@@ -643,7 +652,8 @@ export const cliMessageSentByValidator = v.union(
   // A status change of a thread this one subscribed to; `threadId` is that thread (docs/specs/thread-subscriptions.md).
   v.object({ kind: v.literal("threadSubscription"), threadId: v.id("cliThreads") }),
   // A person decided on a change this thread's agent asked for (docs/specs/connectors.md#approvals).
-  v.object({ kind: v.literal("connectorApproval") })
+  // Messages from before `change` don't have it.
+  v.object({ kind: v.literal("connectorApproval"), change: v.optional(decidedChangeValidator) })
 );
 export type CliMessageSentBy = Infer<typeof cliMessageSentByValidator>;
 

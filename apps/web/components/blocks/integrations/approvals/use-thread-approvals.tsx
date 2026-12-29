@@ -3,7 +3,8 @@
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
-import { ApprovalCard, changeTitle } from "./approval-card";
+import { changeTitle } from "@/lib/integrations/naming";
+import { ApprovalCard } from "./approval-card";
 
 /** The changes this thread's agent asked for and nobody decided on yet, as cards for the thread's request deck. */
 export function useThreadApprovals(threadId: Id<"cliThreads">) {
