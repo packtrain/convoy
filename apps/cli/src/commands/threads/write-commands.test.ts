@@ -48,6 +48,7 @@ import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createThreadCommand } from "./create.js";
 import { markThreadDoneCommand } from "./done.js";
+import { renameThreadCommand } from "./rename.js";
 import { stopThreadCommand } from "./stop.js";
 import { sendThreadMessageCommand } from "./send.js";
 import { attachToResponseCommand } from "./attach.js";
@@ -117,6 +118,7 @@ describe("threads write commands", () => {
     resetCommandOptions(createThreadCommand);
     resetCommandOptions(sendThreadMessageCommand);
     resetCommandOptions(markThreadDoneCommand);
+    resetCommandOptions(renameThreadCommand);
     resetCommandOptions(stopThreadCommand);
     resetCommandOptions(attachToResponseCommand);
     resetCommandOptions(attachTaskToThreadCommand);
@@ -1272,6 +1274,30 @@ describe("threads write commands", () => {
     it("propagates stop errors without printing success", async () => {
       mutation.mockRejectedValueOnce(new Error("Groups and workflow runs cannot be stopped"));
       await expect(invoke(stopThreadCommand, ["thr_1"])).rejects.toThrow("cannot be stopped");
+      expect(console.log).not.toHaveBeenCalled();
+    });
+  });
+
+  // Closest: "threads done" below, whose mutation takes no title.
+  describe("threads rename (OS-3414)", () => {
+    it("sends the title and prints the success marker", async () => {
+      mutation.mockResolvedValue(null);
+      await invoke(renameThreadCommand, ["thr_1", "Fix invoice rounding"]);
+      expect(isFunction(mutation.mock.calls[0][0], api.cli.threads.core.updateTitle)).toBe(true);
+      expect(mutation.mock.calls[0][1]).toEqual({ threadId: "thr_1", title: "Fix invoice rounding" });
+      expect(console.log).toHaveBeenCalledWith(chalk.green("✓") + " Thread renamed");
+    });
+
+    it("prints JSON after success", async () => {
+      mutation.mockResolvedValue(null);
+      renameThreadCommand.setOptionValue("json", true);
+      await invoke(renameThreadCommand, ["thr_1", "Fix invoice rounding"]);
+      expect(console.log).toHaveBeenCalledWith(JSON.stringify({ threadId: "thr_1" }, null, 2));
+    });
+
+    it("propagates rename errors without printing success", async () => {
+      mutation.mockRejectedValueOnce(new Error("Title is required"));
+      await expect(invoke(renameThreadCommand, ["thr_1", " "])).rejects.toThrow("Title is required");
       expect(console.log).not.toHaveBeenCalled();
     });
   });

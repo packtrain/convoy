@@ -502,6 +502,18 @@ pnpm --filter @useconvoy/cli run dev -- threads send <containerId> --attach ./RE
 
 ---
 
+## `threads rename`
+
+```bash
+# With the thread open in the web app, the header and the thread list update without a reload.
+pnpm --filter @useconvoy/cli run dev -- threads rename <threadId> "Fix invoice rounding"
+pnpm --filter @useconvoy/cli run dev -- threads rename <threadId> "Fix invoice rounding" --json
+# Rejected: an empty title.
+pnpm --filter @useconvoy/cli run dev -- threads rename <threadId> " "
+```
+
+---
+
 ## `profiles list`
 
 ```bash

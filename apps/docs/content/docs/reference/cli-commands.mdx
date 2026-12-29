@@ -1555,6 +1555,21 @@ group is marked done on its own once every child is done. Running threads or con
 running members are rejected; wait for execution to finish. New activity makes
 the thread not done again. JSON output is `{ "threadId": "..." }`.
 
+### `convoy threads rename <threadId> <title>`
+
+```bash
+convoy threads rename <threadId> "Fix invoice rounding"
+convoy threads rename "$CONVOY_THREAD_ID" "Fix invoice rounding" --json
+```
+
+Changes the title of a thread you own, running or not. Open pages show the new
+title without a reload. Quote a title with spaces. The title is trimmed and can
+have up to 120 characters. To rename a group, pass the group's thread ID. To
+rename a workflow run, pass the ID `convoy workflows start` prints as `Thread`
+(`containerThreadId` in JSON), not the `Run` ID. The threads inside keep their
+titles. Prints `✓ Thread renamed`. JSON output is
+`{ "threadId": "..." }`.
+
 ### `convoy threads stop <threadId>`
 
 ```bash

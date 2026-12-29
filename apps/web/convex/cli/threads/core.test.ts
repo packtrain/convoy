@@ -1211,6 +1211,44 @@ describe("updateTitle", () => {
     });
   });
 
+  // Closest: "should update title", which signs in on the web and renames an idle thread.
+  test("an API key renames its owner's running thread, normalized, without counting as activity (OS-3414)", async () => {
+    const ctx = createTestContext();
+    const { user, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id, { title: "Original", status: "streaming" });
+    const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 60_000 });
+
+    await t.mutation(api.cli.threads.core.updateTitle, { threadId: thread._id, title: "  Renamed by its agent ", apiKey: key });
+
+    const renamed = await t.run((dbCtx) => dbCtx.db.get("cliThreads", thread._id));
+    expect(renamed).toMatchObject({ title: "Renamed by its agent", status: "streaming", lastActivityAt: thread.lastActivityAt });
+  });
+
+  // Closest: "user cannot update other users chat title", on a web session and an unshared thread.
+  test("rejects another member's API key and a key scoped outside the project (OS-3414)", async () => {
+    const ctx = createTestContext();
+    const { user, org, project, asUser, t } = await ctx.setupProject();
+    const profile = await ctx.cliProfile(user._id, project._id);
+    const thread = await ctx.cliThread(user._id, project._id, profile._id, { title: "Original", sharedAt: Date.now() });
+    const teammate = await ctx.user();
+    await ctx.orgMember(org._id, teammate._id, "member");
+    await ctx.projectMember(project._id, teammate._id, "member");
+    const otherOrg = await ctx.organization(user._id, { name: "Other", slug: "other" });
+    const expiresAt = Date.now() + 60_000;
+    const { key: teammateKey } = await ctx.asUser(teammate).mutation(api.apiKeys.core.create, { name: "CLI", expiresAt });
+    const { key: scopedKey } = await asUser.mutation(api.apiKeys.core.create, {
+      name: "Scoped", expiresAt, scope: { organizationId: otherOrg._id, projectIds: [] },
+    });
+    const rename = (apiKey: string) => t.mutation(api.cli.threads.core.updateTitle, { threadId: thread._id, title: "Nope", apiKey });
+
+    // The teammate can read the shared thread, so only ownership stops the rename.
+    expect(await t.query(api.cli.threads.summaries.getSummary, { threadId: thread._id, apiKey: teammateKey })).toMatchObject({ title: "Original" });
+    await expect(rename(teammateKey)).rejects.toThrow("Not authorized");
+    await expect(rename(scopedKey)).rejects.toThrow("Permission denied: cli:thread");
+    expect((await t.run((dbCtx) => dbCtx.db.get("cliThreads", thread._id)))?.title).toBe("Original");
+  });
+
   test("should reject empty title", async () => {
     const ctx = createTestContext();
     const { user, project, asUser } = await ctx.setupProject();
