@@ -34,12 +34,12 @@ import {
   updateApproval,
 } from "./lib/connectorApprovalsRepo";
 import { audit, getConnection, updateConnection } from "./lib/connectorConnectionsRepo";
-import { deleteGrant, getGrant, getThreadGrant, insertGrant, listThreadGrants } from "./lib/connectorThreadGrantsRepo";
+import { deleteGrant, getThreadGrant, insertGrant } from "./lib/connectorThreadGrantsRepo";
 import { sha256 } from "./lib/credentials";
 import { getGatewayAccount, rejectGatewayKey } from "./lib/gatewayAccountsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
 import { alwaysAsks, decideCall, granted, holds, requireConnected, resolveConnection, sameTarget, startedByAutomation } from "./lib/resolution";
-import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, threadAllowed, toApprovalCard, toolResult, type ApprovalCard, type ApprovalState, type GatewayKey, type ThreadAllowed } from "./lib/validators";
+import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, toApprovalCard, toolResult, type ApprovalCard, type ApprovalState, type GatewayKey } from "./lib/validators";
 
 // A change an agent asks for: one person's decision on it and its single run, or a run that the project or its person allowed before (docs/specs/connectors.md#approvals).
 
@@ -351,37 +351,6 @@ function offersOf(ctx: QueryCtx, userId: Id<"users">) {
     return { thread: !!threadId && !destructive && wouldAsk({ asks, grant }), always: (await admin(projectId)) && wouldAsk({ asks: false, grant: null }) };
   };
 }
-
-/** What the person allowed in the open thread, as long as it holds. */
-export const allowed = query({
-  args: { threadId: v.id("cliThreads") },
-  returns: v.array(threadAllowed),
-  handler: async (ctx, args) => {
-    const user = await getOptionalAuthenticatedUser(ctx);
-    if (!user) return [];
-    const found = (await listThreadGrants(ctx, args.threadId, user._id)).map(async (grant): Promise<ThreadAllowed[]> => {
-      const row = await getConnection(ctx, grant.connectionId);
-      if (!row?.access || decideCall(row, grant.operation, { destructive: false, asks: true, grant }).kind !== "thread") return [];
-      return [{ grantId: grant._id, provider: row.provider, operation: grant.operation, name: grant.name, service: row.access.name, connection: row.name }];
-    });
-    return (await Promise.all(found)).flat();
-  },
-});
-
-/** Ends what a person allowed in a thread. The next change asks. */
-export const stop = mutation({
-  args: { grantId: v.id("connectorThreadGrants") },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const user = await requirePerson(ctx);
-    const grant = await ensure(getGrant(ctx, args.grantId)).notNull(errors.threadGrant);
-    ensure(grant.userId).eq(user._id, errors.threadGrant);
-    await deleteGrant(ctx, grant._id);
-    const row = await getConnection(ctx, grant.connectionId);
-    if (row) await audit(ctx, { projectId: row.projectId, connectionId: row._id, userId: user._id, operation: `stop:${grant.operation}` });
-    return null;
-  },
-});
 
 async function toAddress(ctx: QueryCtx, projectId: Id<"projects">) {
   const project = await getActiveProjectById(ctx, projectId);

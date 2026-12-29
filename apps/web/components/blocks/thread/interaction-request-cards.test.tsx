@@ -5,7 +5,6 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { ConvexError } from "convex/values";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
-import { ThreadAllowances } from "@/components/blocks/integrations";
 import { InteractionRequestCards } from "./interaction-request-cards";
 
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
@@ -19,7 +18,6 @@ Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
 let pendingApprovals: unknown[] = [];
-let allowedTools: unknown[] = [];
 const allowMock = vi.fn().mockResolvedValue(null);
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastMock } }));
@@ -27,7 +25,7 @@ vi.mock("sonner", () => ({ toast: { error: toastMock } }));
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn) === "integrations/approvals:allowed" ? allowedTools : getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
     useMutation: () => respondMock,
     useAction: () => allowMock,
   };
@@ -69,7 +67,7 @@ describe("a change an agent asked for", () => {
     vi.useRealTimers();
     respondMock.mockReset().mockResolvedValue(null);
     allowMock.mockReset().mockResolvedValue(null);
-    pendingRequests = pendingApprovals = allowedTools = [];
+    pendingRequests = pendingApprovals = [];
   });
   const approval = (over: object = {}) => ({
     projectId: "project_1", connectionId: "conn_1", version: "v1", offers: { thread: false, always: false },
@@ -95,8 +93,7 @@ describe("a change an agent asked for", () => {
     // The service's name isn't said twice, and two names that a browser would draw alike differ. A connection's name isn't taken for an account.
     expect(card.textContent).toMatch(/^Create page in Notion\?Connection: Team⟨2 spaces⟩wiki · account unknownTitle/);
     expect(card.querySelector("img")?.getAttribute("src")).toBe("/api/connector-logo/notion");
-    // What will be sent without the agent having set it is hinted at.
-    expect(screen.getByRole("button", { name: "Details · 1 default value" }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: "Details" }).getAttribute("aria-expanded")).toBe("false");
     const technical = ["NOTION_CREATE_NOTION_PAGE", "Creates a page.", "Convoy can’t see whose Notion account this is · Whole account", "Composio · Production", "ProjectWebsite (acme/WEB)", "Default valuesnotifytrue", "Not seticon"];
     for (const text of technical) expect(card.textContent).not.toContain(text);
     details();
@@ -293,8 +290,11 @@ describe("a change an agent asked for", () => {
     }
     fireEvent.click(box());
     expect(button().disabled).toBe(true);
-    expect(screen.getByText("Tick the box at the top first.")).toBeTruthy();
+    // It keeps its place once the box is ticked: the buttons would move otherwise.
+    const hint = () => screen.getByText("Tick the box at the top first.").className.includes("invisible");
+    expect(hint()).toBe(false);
     fireEvent.click(box());
+    expect(hint()).toBe(true);
     // What was ticked still says the same after midnight.
     const accepted = screen.getByRole("alert").textContent;
     act(() => void vi.advanceTimersByTime(12 * 3_600_000));
@@ -457,7 +457,8 @@ describe("a change an agent asked for", () => {
     };
     show({ offers: { thread: true, always: false } });
     expect(footer()).toEqual(["Approve once", "Allow in this thread", "Decline"]);
-    expect(screen.getByText(/also runs the next “Create page” changes without asking/)).toBeTruthy();
+    // Nothing explains the buttons below them.
+    expect(screen.getByRole("group", { name: "Pending request: Create page in Notion" }).textContent).toMatch(/Details ?Approve once ?Allow in this thread ?Decline$/);
     ready();
     await act(async () => fireEvent.click(button("Allow in this thread")));
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", thread: true });
@@ -519,17 +520,6 @@ describe("a change an agent asked for", () => {
     expect(screen.getByText("This tool can delete or overwrite data.")).toBeTruthy();
     await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Always allow" })));
     expect(allowMock).toHaveBeenLastCalledWith(expect.objectContaining({ permission: "always", destructive: true }));
-  });
-
-  test("the thread says what is allowed in it, and stops it", async () => {
-    const { container, rerender } = render(<ThreadAllowances threadId={threadId} />);
-    expect(container.textContent).toBe("");
-    const tool = { grantId: "grant_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", name: "Create page", service: "Notion", connection: "Team wiki" };
-    allowedTools = [tool, { ...tool, grantId: "grant_2", connection: "Notion" }];
-    rerender(<ThreadAllowances threadId={threadId} />);
-    expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Create page in Notion · Team wiki is allowed in this threadStop", "Create page in Notion is allowed in this threadStop"]);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Stop allowing Create page in Notion · Team wiki" })));
-    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ grantId: "grant_1" });
   });
 
   test("a field's name can't pass for what Convoy says about it", () => {

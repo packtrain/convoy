@@ -44,7 +44,6 @@ import { deriveUserMessageResponseMap, findLatestRowMessage, findLatestRowUserMe
 import { hasParkedExitPlanMode } from "@/lib/threads/plan-decision";
 import { isParkedAskUserQuestion } from "@/lib/ai-tools/ask-user-question";
 import { CLI_TYPE_MAP } from "@/lib/threads/types";
-import { ThreadAllowances } from "@/components/blocks/integrations";
 import { InteractionRequestCards } from "@/components/blocks/thread/interaction-request-cards";
 import { automatedSender } from "@/components/blocks/thread/message-sent-by-badge";
 import { WorkflowWaitCard } from "@/components/blocks/workflows/workflow-wait-card";
@@ -1143,7 +1142,6 @@ export function ThreadView({
             className={stripClassName}
           />
           {/* All above the requests. Below them, each would move their buttons under the pointer when it comes or goes. */}
-          <ThreadAllowances threadId={threadId} className={stripClassName} />
           {chat.workflowRunId !== undefined ? (
             <WorkflowWaitCard
               runId={chat.workflowRunId}

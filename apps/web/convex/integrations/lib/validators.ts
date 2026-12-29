@@ -191,14 +191,6 @@ export function toApprovalCard({ _id, projectId, connectionId, version, provider
   return { approvalId: _id, projectId, connectionId, version, offers, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
 
-/** One tool that runs without asking in a thread, because its person said so there. */
-export const threadAllowed = v.object({
-  grantId: v.id("connectorThreadGrants"), provider: v.string(), operation: v.string(),
-  /** The tool's name, and those of its service and connection. */
-  name: v.string(), service: v.string(), connection: v.string(),
-});
-export type ThreadAllowed = Infer<typeof threadAllowed>;
-
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({
   ...approvalCard.fields,

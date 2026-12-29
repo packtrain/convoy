@@ -554,7 +554,8 @@ The CLI and MCP work the same. The MCP endpoint replaces a context that doesn't 
 [marks that token](agent-attribution.md#how-a-write-carries-it).
 
 "Runs" means claimed or streaming. Convoy looks through 100 running threads of the user in each state and asks if there are more. A
-call that such a run leaves behind, and that comes without a context after the run ended, counts as one from outside.
+call that such a run leaves behind counts as one from outside when it comes without a context after the run ended, was stopped, lost its CLI
+or its thread was deleted.
 
 The price: a person's own call from a terminal asks too while an automation's thread runs for them. That was the user's decision.
 
@@ -569,20 +570,20 @@ the tool's next changes in the thread run without a card.
   `connectorThreadGrants` holds that with the account, the sign-in and the tool's version. The run itself works
   [like one that the project allows](#ask-run-or-refuse), with the same history and limit.
 - **Where it isn't offered.** For a tool that can delete or overwrite data, and for a request from outside a thread. The server refuses both.
-- **What ends it.** The person stops it, the tool is turned off, the connection or its account changes, the
+- **What ends it.** The tool is turned off, the connection or its account changes, the
   connection takes a new version of the tools, or the tool becomes destructive. All of them delete the row or
   leave it without effect, and turning the tool on again doesn't bring it back.
+- **Taking it back.** There is no button for it. A project admin turns the tool off and on again, which ends it in every
+  thread, or the person goes on in a new thread. The user decided that the thread doesn't show what is allowed. The
+  thread's details sidebar may show it later.
 - **Other threads.** It never passes to a thread that this one starts, forks or groups with, because the row names one thread.
 - **An automation's thread.** One that runs as Me shows cards, so its person can allow a tool there. It ends with that thread. The next run has its own.
 - **Other open cards** of the same tool stay open, because each shows a change that nobody decided on yet.
 - **A change that was approved once already**, for example in another tab, can't be widened to the thread. The person gets an
   error that says it runs once and that nothing else is allowed. Otherwise the click would seem to work, or allow more than the
   message to the agent said.
-- **Where it shows.** A line above the message box names each tool, its service and its connection, with **Stop**
-  (`approvals.allowed` and `approvals.stop`). Only the person who allowed it sees it. The next change after Stop asks.
-  The list takes at most 20% of the window's height and scrolls, so it never pushes the message box off the screen.
 - **The agent** is told in the message about the approval, so it calls the tool as usual.
-- **The audit** has `thread:TOOL` and `stop:TOOL`.
+- **The audit** has `thread:TOOL`.
 
 A project admin also gets **Always allow in this project**. It opens the confirmation of
 [Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
@@ -742,19 +743,20 @@ Always visible:
   Fields that the agent left out count too
 - a long value, text or list, cut to its first six lines as they are on screen. The last ones fade out, and a button below says how much is hidden, such as "Show 42 more lines".
   It says "with marked characters" when one of the marks below comes after the fourth line, where the text is hidden or too faint to read. The button turns into "Show less". When only one or two lines would be hidden, the whole value shows.
-  **Approve once** stays on while a value is cut, and the line next to it says that the change runs with every value in full
+  **Approve once** stays on while a value is cut
 - marks for what a person can't see. Characters that are invisible, look like a space or change the
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
   line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
-  takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one, and
-  a line in the gap above the buttons says when there is more below. The box ends with 12 px of space, and only when more than that is out of sight does the line
-  show, so text is never cut without it. It never moves the buttons. That part is never lower than 8 rem. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
+  takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one. When there is more below,
+  "There is more below." lies over the end of that part, on a fade. It takes no space and never moves the buttons. The scrolling part ends with 12 px of space,
+  and the line shows as soon as more than that is out of sight, so text is never cut without it. That part shrinks to 8 rem at most, and a shorter change is only as tall as its
+  text, 12 px above the buttons. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,
   because a pile of them covers the lines around it. Each name and value is also clipped to its own box, so it can't paint over the next field or its button
 - a warning when the change has [a history](#the-history-of-a-change). It is a checkbox, and its label says what happened: "The same change went
   through on 27 Dec at 2:02 PM. Make this change again". The date is never "today", because a card can stay open past midnight. With several runs it says how many may have gone through and when the last one was sent, and a
   list below has all of them. When the change was only declined, it ends with "Make this change anyway". **Approve once** stays off until the person
-  ticks it, and a line next to it says so
+  ticks it, and a line next to the buttons says so. That line keeps its place after the tick, so the buttons don't move
 - a press on that checkbox ticks it only when every word of its label is on screen with nothing over it, such as the navigation bar of a phone.
   Otherwise the press scrolls the label into view, asks the person to read it, and the next press works after a second. The checkbox is never
   turned off for this, so it works the same with a mouse, a finger, the keyboard and a screen reader. With large text or a high zoom the
@@ -780,8 +782,8 @@ Behind **Details**, which is part of what scrolls:
 "Show more" and **Details** move no button in a thread. "Show less" moves what follows up to the pointer, so **Approve once** and **Decline**
 are off for a second after it, and a double click doesn't decide. It also scrolls the value back into view.
 
-The closed line counts the defaults, such as "Details · 3 default values", so nothing is sent without a hint. What a default does, such as
-notifying people, shows only in Details. On the page of a request the buttons move down, away from the pointer, when either opens.
+The closed line says only "Details", and nothing below the buttons explains them. The user found both a count of the defaults and an explanation
+too much. So what a default does, such as notifying people, shows only in Details, and [how long an approval lasts](#how-long-they-last) only in the docs. On the page of a request the buttons move down, away from the pointer, when either opens.
 
 A request whose input and tool, with its description and defaults, are over 50,000 bytes together is refused, because nobody would read
 it. That is about 50,000 letters in English and 16,000 characters in Chinese. A tool's description is cut at 1,000 characters with an ellipsis.

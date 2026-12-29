@@ -140,7 +140,7 @@ function Loading() {
           </div>
         ))}
         <Skeleton className="h-4 w-2/3" />
-        <Skeleton className="h-6 w-36" />
+        <Skeleton className="h-6 w-14" />
       </div>
       <div className="mt-3 flex gap-2">
         <Skeleton className="h-8 w-28" />

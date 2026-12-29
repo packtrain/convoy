@@ -1666,7 +1666,6 @@ test("a change that its person allowed for the thread runs there without a card,
   /** A change nobody asked for before. */
   const fresh = () => ({ input: JSON.stringify({ query: `Page ${++count}` }) });
   const call = (change: object = {}) => asUser.action(connectors.execute, { ...notion, ...page, attributionToken: token, ...fresh(), ...change });
-  const allowed = () => asUser.query(approvals.allowed, { threadId });
   const grants = () => t.run((ctx) => ctx.db.query("connectorThreadGrants").collect());
   const allow = async () => {
     const { approvalId } = await ask(fresh());
@@ -1692,8 +1691,7 @@ test("a change that its person allowed for the thread runs there without a card,
   const calls = sent();
   expect(await call()).toHaveProperty("result");
   expect([calls().length, await cards()]).toEqual([1, []]);
-  const [grant] = await allowed();
-  expect(await allowed()).toEqual([{ grantId: grant.grantId, provider: "notion", operation: page.operation, name: "create page", service: "Notion", connection: expect.stringContaining("notion") }]);
+  expect(await grants()).toMatchObject([{ threadId, userId: user._id, connectionId: notion.connectionId, operation: page.operation }]);
   const log = async () => (await t.run((ctx) => ctx.db.query("connectorAudit").collect())).map((row) => [row.operation, row.permission]).slice(-1);
   expect(await log()).toEqual([[page.operation, { kind: "thread", by: user._id }]]);
   // An automation's thread shows cards too, so its person can do the same there.
@@ -1712,7 +1710,7 @@ test("a change that its person allowed for the thread runs there without a card,
   const theirs = await context.threadContext(colleague._id, projectId, threadId);
   // A new name changes nothing.
   await asUser.mutation(connectors.edit, { ...target, name: "Team wiki" });
-  expect(await allowed()).toMatchObject([{ connection: "Team wiki" }]);
+  expect(await call()).toHaveProperty("result");
   const other = await whole("notion", ["NOTION_CREATE_PAGE"]);
   for (const answer of [
     call({ attributionToken: spawned.token }),
@@ -1728,7 +1726,6 @@ test("a change that its person allowed for the thread runs there without a card,
   const outside = await t.run(async (ctx) => (await ctx.db.query("connectorApprovals").collect()).find((row) => row.status === "pending" && !row.threadId)!);
   const [deleting] = await cards();
   for (const row of [{ approvalId: outside._id }, deleting]) await expect(asUser.mutation(approvals.decide, { approvalId: row.approvalId, approve: true, revision: "", thread: true })).rejects.toThrow(errors.threadAllow);
-  expect(await context.asUser(colleague).query(approvals.allowed, { threadId })).toEqual([]);
   for (const card of await cards()) await decide(card.approvalId, false);
 
   // Everything that ends it. On again, or back as it was, it doesn't come back.
@@ -1746,8 +1743,6 @@ test("a change that its person allowed for the thread runs there without a card,
     expect(await call()).toHaveProperty("approval");
     vi.stubGlobal("fetch", composioFixture);
   };
-  const stop = () => asUser.mutation(approvals.stop, { grantId: grant.grantId });
-  await expect(context.asUser(colleague).mutation(approvals.stop, { grantId: grant.grantId })).rejects.toThrow(errors.threadGrant);
   const updated = async () => {
     altered((path, answer) => {
       if (path === "/toolkits/notion") return { ...answer, meta: { version: "20261220_00" } };
@@ -1761,7 +1756,7 @@ test("a change that its person allowed for the thread runs there without a card,
   };
   const { route, identity } = (await connection())!;
   for (const [name, end] of Object.entries<() => Promise<unknown>>({
-    stop,
+    // The only way for a person to take it back.
     off: async () => (await access(false, [page.operation]), on()),
     none: async () => (await access(false), on()),
     preset: async () => (await asUser.action(tools.preset, { ...target, preset: "readOnly", review: (await asUser.action(tools.list, target)).review }), on()),
@@ -1770,21 +1765,21 @@ test("a change that its person allowed for the thread runs there without a card,
     identity: patched({ identity: { id: "other", name: identity?.name ?? "" } }),
     stricter,
   })) {
-    if ((await allowed()).length === 0) await allow();
+    if ((await grants()).length === 0) await allow();
     await end();
-    expect([name, await allowed(), (await grants()).length]).toEqual([name, [], 0]);
+    expect([name, await grants()]).toEqual([name, []]);
     expect([name, "approval" in (await call())]).toEqual([name, true]);
     for (const card of await cards()) await decide(card.approvalId, false);
   }
 
-  // Stopping it wins over a call that is about to start.
+  // Turning the tool off and on wins over a call that is about to start.
   await allow();
-  const [{ grantId }] = await allowed();
   let done = false;
   const request = vi.fn(async (url: string, init?: RequestInit) => {
     if (!done) {
       done = true;
-      await asUser.mutation(approvals.stop, { grantId });
+      await access(false, [page.operation]);
+      await on();
     }
     return composioFixture(url, init);
   });
@@ -1795,7 +1790,7 @@ test("a change that its person allowed for the thread runs there without a card,
   vi.stubGlobal("fetch", composioFixture);
   await allow();
   await asUser.mutation(connectors.disconnect, target);
-  expect([await allowed(), await grants()]).toEqual([[], []]);
+  expect(await grants()).toEqual([]);
 });
 
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.

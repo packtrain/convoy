@@ -144,7 +144,7 @@ happens in the service yet. A card in the thread shows which connection it would
 send. Read it, then choose:
 
 - **Approve once.** Convoy tells the agent, which runs the change with exactly
-  what you saw. It runs one time, within an hour.
+  what you saw.
 - **Allow in this thread.** The same, and the agent's next changes with this tool
   run in this thread without asking you.
 - **Always allow in this project.** For project admins. The same, and the tool is
@@ -153,13 +153,16 @@ send. Read it, then choose:
 - **Decline.** Nothing runs, and the agent is told not to ask again.
 
 **Allow in this thread** covers one tool on one connection, and only for you. It
-doesn't pass to other threads, also not to ones that this thread starts. A line
-above the message box shows what you allowed. Select **Stop** there to be asked
-again. It also ends when the tool is turned off or updated, or when the
-connection or its account changes. Tools that can delete or overwrite data don't
-have this choice, and neither does a request from outside a thread.
+doesn't pass to other threads, also not to ones that this thread starts. It ends
+when the tool is turned off or updated, or when the connection or its account
+changes. To be asked again, continue in a new thread, or have a project admin turn
+the tool off and on again. That ends it in every thread. Tools that can delete or
+overwrite data don't have this choice, and neither does a request from outside a
+thread.
 
-A request waits for 24 hours. If the same change ran or was declined in the last
+A request waits for 24 hours. Once you approve it, the approval is valid for an
+hour and runs once. The card shows the inputs that the agent left out, with their
+default values, under **Details**. If the same change ran or was declined in the last
 day, the card says so, and you confirm that you still want it.
 
 An agent working outside a Convoy thread gives you a link to the request

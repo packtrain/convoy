@@ -309,7 +309,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** What a person rarely needs to decide. The closed line says how much will be sent that the agent didn't set. */
+/** What a person rarely needs to decide. */
 function Details({ approval, labels }: { approval: Approval; labels: Map<string, string> }) {
   const { names, identity, signIn, tool, operation } = approval;
   const defaults = tool.unset.filter((field) => field.default !== null);
@@ -318,7 +318,7 @@ function Details({ approval, labels }: { approval: Approval; labels: Map<string,
     <Collapsible>
       <CollapsibleTrigger className="group flex items-center gap-1 rounded py-1 text-muted-foreground hover:text-foreground">
         <ChevronRight className="size-3.5 shrink-0 group-data-[state=open]:rotate-90" />
-        {`Details${defaults.length > 0 ? ` · ${defaults.length} default value${defaults.length > 1 ? "s" : ""}` : ""}`}
+        Details
       </CollapsibleTrigger>
       <CollapsibleContent role="group" aria-label="Details">
         <dl className="mt-1 space-y-1.5 pb-1">
@@ -442,20 +442,24 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
       {history.entries.length > 0 && (
         <History key={revision} entries={history.entries} service={names.service} checked={known} disabled={locked} check={(on) => setTick({ revision, on })} />
       )}
-      {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too. */}
-      <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-32 overflow-y-auto" tabIndex={0}>
-        {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
-        <div className="space-y-2 pb-2">
-          <div role="group" aria-label="What is sent" className="space-y-2">
-            {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
-            <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
+      {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too.
+          `basis-[content]` with a height: it shrinks to 8 rem, and a shorter change is only as tall as its text. */}
+      <div className="relative flex h-32 basis-[content] flex-col">
+        {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
+        <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-0 scroll-pb-16 overflow-y-auto" tabIndex={0}>
+          {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
+          <div className="space-y-2 pb-2">
+            <div role="group" aria-label="What is sent" className="space-y-2">
+              {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
+              <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
+            </div>
+            <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
           </div>
-          <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
         </div>
+        {/* Over the end of the text, so it takes no space and never moves a button. */}
+        {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">There is more below.</p>}
       </div>
-      <div className="relative mt-4 flex shrink-0 flex-wrap items-center gap-2">
-        {/* In the gap and over the end of the box, so it never moves a button to where the other one was. */}
-        {more && <p className="absolute bottom-full left-0 w-full truncate bg-card pb-1.5 text-muted-foreground">There is more below.</p>}
+      <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2">
         <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
           <Check /> Approve once
         </Button>
@@ -472,7 +476,9 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
         <Button size="sm" variant="outline" disabled={locked || !still} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>
-        <span className="text-muted-foreground">{over ? "The time to decide is over." : !known ? "Tick the box at the top first." : `Runs once, within an hour, with every value in full.${offers.thread ? ` “Allow in this thread” also runs the next “${visibleName(provider ? actionTitle(operation, provider) : tool.name)}” changes without asking.` : ""}`}</span>
+        {over && <span className="text-muted-foreground">The time to decide is over.</span>}
+        {/* It keeps its place after the tick, or the buttons would move. */}
+        {!over && history.entries.length > 0 && <span className={cn("text-muted-foreground", known && "invisible")}>Tick the box at the top first.</span>}
       </div>
       {allowing && (
         <AlwaysAllowDialog
