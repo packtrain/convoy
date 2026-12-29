@@ -73,6 +73,7 @@ Commands covered:
 - `convoy threads scheduled <threadId>`
 - `convoy threads unschedule <scheduledMessageId>`
 - `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
+- `convoy threads rename <threadId> <title>`
 - `convoy threads attach-task <threadId> <task>`
 - `convoy threads attach-pr <threadId> <pullRequest>`
 - `convoy threads create-pr <threadId> --title <text> [--body <text> | --body-file <path>] [--base <branch>] [--draft]`
@@ -1087,6 +1088,28 @@ JSON output is `{ threadId }`; text output confirms success. It requires no
 project lookup. Running targets or containers with running children are rejected
 before any writes. Errors return a nonzero exit without a success message.
 See `cli-thread-read-state.md` for ownership, scope, cascade and activity rules.
+
+### `threads rename`
+
+`convoy threads rename <threadId> <title> [--json]` calls
+`api.cli.threads.core.updateTitle`, the mutation behind renaming on the web
+(OS-3414, CLI 0.287.0). The rules are the same: only the owner can rename, they
+need `CLI_THREAD` in the project, the key's scope must cover the project, and
+`normalizeChatTitle` trims the title and refuses an empty one or one over 120
+characters. A thread can be renamed while it runs, so an agent can rename its
+own. A rename doesn't count as thread activity. A container's thread ID renames
+the group or workflow run, not its members. For a workflow run that is
+`containerThreadId`, which `workflows start` prints as `Thread`; the run ID is
+refused. The command requires no project lookup.
+JSON output is `{ threadId }`; text output prints `✓ Thread renamed`. Errors
+exit nonzero without a success message.
+
+Agents rename a thread only when the user asks; the Convoy skill says so. There
+is no MCP tool: an agent running in a thread has a shell, and an MCP client
+without one has no thread of its own to rename. A team environment's agent
+can't rename: `updateTitle` doesn't opt in to
+[its credential](cli-team-environments.md#agent-access-to-convoy). The skill
+says so.
 
 ### `threads create-pr`
 

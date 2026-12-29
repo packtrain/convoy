@@ -8,7 +8,7 @@ import { REGISTRATION_CHANGED, ServiceUnavailableError } from "../service/errors
 import { hasDesktopProject, serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "../service/resolution.js";
 import { chooseEnvironmentMode, environmentMode, managedMounts, refuseSavedOnWindows } from "../environment/resolution.js";
 import type { Enrollment, EnvironmentMode } from "../environment/validators.js";
-import { createManagedFolder, desktopProfileKey, folderIdentity, folderProblem, isDesktopProfileKey, isSameFolder, readLocalEnvironment, type FolderProblem } from "../environment/paths.js";
+import { createManagedFolder, desktopProfileKey, folderIdentity, folderProblem, isDesktopProfileKey, isSameFolder, pausedDesktop, readLocalEnvironment, type FolderProblem } from "../environment/paths.js";
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
@@ -497,24 +497,38 @@ export async function requestReconnect({ url, apiKey }: Pick<Enrollment, "url" |
   if (answer === "no_access") throw new Error("You no longer have permission to run threads in this project. Ask a project admin, then reconnect.");
 }
 
-export type DesktopProject = { profileKey: string; name: string; folder: string; status: string; activeRuns: number;
+/** The shared registrations on this server that aren't this enrollment's Desktop ones, by key: the first of a project's names runs. */
+export function cliProjects({ url, environmentId }: Pick<Enrollment, "url" | "environmentId">, profiles: ConfigFile["profiles"] = readConfig().profiles) {
+  return Object.entries(profiles).filter(([key, profile]) => profile.project_mode && normalizeConvexUrl(profile.url) === normalizeConvexUrl(url) &&
+    key !== desktopProfileKey(url, environmentId, profile.project_id)).sort(([a], [b]) => a.localeCompare(b));
+}
+
+export type DesktopProject = { profileKey: string; projectId: string; /** Added with the CLI; Desktop shows it and changes nothing. */ source?: "cli"; /** The CLI registered it too, under another name that stays when Desktop's goes. */ hasCliProfile?: true; name: string; folder: string; status: string; activeRuns: number;
   /** The folder's, or `access`; the user repairs the first here and asks an admin for the second. */
   problem?: ProjectProblem["reason"] | "access" };
 
-/** The projects Desktop or a one-click setup registered here, for Desktop's Settings. */
-export async function listDesktopProjects(home = homedir()): Promise<{ projects: DesktopProject[]; concurrency: number; applied: boolean }> {
+/** The projects Desktop or a one-click setup registered here, for Desktop's Settings; with `enrolled`, only that enrollment's and the CLI's on its server. */
+export async function listDesktopProjects(home = homedir(), enrolled?: Pick<Enrollment, "url" | "environmentId">): Promise<{ projects: DesktopProject[]; concurrency?: number; applied: boolean }> {
   const live = await liveStatus();
-  const enrollments = readLocalEnvironment(home)?.enrollments ?? [];
+  const enrollments = (readLocalEnvironment(home)?.enrollments ?? []).filter(item => item.scope !== "team" && (!enrolled || item.url === enrolled.url && item.environmentId === enrolled.environmentId));
   const config = readConfig();
-  const projects = Object.entries(config.profiles).flatMap(([profileKey, profile]) => {
-    if (!enrollments.some(item => item.scope !== "team" && profileKey === desktopProfileKey(item.url, item.environmentId, profile.project_id))) return [];
+  const own = Object.entries(config.profiles).filter(([profileKey, profile]) =>
+    enrollments.some(item => profileKey === desktopProfileKey(item.url, item.environmentId, profile.project_id)));
+  const listed = new Set(own.map(([, profile]) => profile.project_id));
+  const byCli = !enrolled || !enrollments.length ? [] : cliProjects(enrolled, config.profiles);
+  const aliased = new Set(byCli.filter(([, profile]) => !profile.disconnected).map(([, profile]) => profile.project_id));
+  const added = byCli.filter(([, { project_id }]) => !listed.has(project_id) && listed.add(project_id));
+  // The service gives a project its worker once the enrollment's first heartbeat is accepted.
+  const starting = enrolled && pausedDesktop(home)?.url !== enrolled.url && live?.enrollments?.some(item => item.url === enrolled.url && item.environmentId === enrolled.environmentId && ["connecting", "online"].includes(item.state));
+  const projects = [...own, ...added].map(([profileKey, profile], index): DesktopProject => {
     const worker = live?.profiles?.find(item => item.profile === profileKey);
     const problem = desktopProjectProblem(profileKey, undefined, home, config);
-    return [{ profileKey, name: profile.name, folder: profile.paths[0], activeRuns: worker?.activeRuns ?? 0,
-      status: profile.disconnected ? "disconnected" : worker?.paused ? "paused" : worker ? statusLabel(worker) : "stopped",
-      ...(problem ? { problem: problem.reason } : worker?.problem === "access" && { problem: "access" as const }) }];
+    return { profileKey, projectId: profile.project_id, ...(index >= own.length ? { source: "cli" } : aliased.has(profile.project_id) && { hasCliProfile: true }), name: profile.name, folder: profile.paths[0], activeRuns: worker?.activeRuns ?? 0,
+      status: profile.disconnected ? "disconnected" : worker?.paused ? "paused" : worker ? statusLabel(worker) : starting && !problem ? "connecting" : "stopped",
+      ...(problem ? { problem: problem.reason } : worker?.problem === "access" && { problem: "access" as const }) };
   });
-  return { projects, concurrency: config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS, applied: isLimitApplied(config, live) };
+  // With only the CLI's projects each has its own limit, so this number would do nothing.
+  return { projects, concurrency: added.length && !hasDesktopProject(config) ? undefined : config.settings?.concurrency ?? DEFAULT_MAX_CONCURRENT_CHATS, applied: isLimitApplied(config, live) };
 }
 
 /** Undefined without a service, null for one that gave no answer. */

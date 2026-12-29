@@ -5,7 +5,7 @@ import { requireHonoredOnWindows } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolve, dirname, isAbsolute } from "node:path";
 import type { ConfigFile } from "../../lib/config/types.js";
-import { isDesktopProfileKey } from "../environment/paths.js";
+import { isDesktopProfileKey, type pausedDesktop } from "../environment/paths.js";
 import type { ServiceProfile } from "./validators.js";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import type { LoadWorker, SharedProject } from "./load/index.js";
@@ -62,6 +62,10 @@ export function isolatedSnapshot(config: ConfigFile, environment: ProjectEnviron
     return uid === undefined ? [] : [{ url, projectId, uid }];
   }) };
 }
+
+/** Whether Desktop's Pause covers this project: every one on the paused server, also one added with the CLI. Spec: docs/specs/desktop-app.md#pause */
+export const isPaused = ({ config }: ServiceProfile, paused: ReturnType<typeof pausedDesktop>) =>
+  paused !== null && normalizeConvexUrl(config.convexUrl) === normalizeConvexUrl(paused.url);
 
 /** Every shared registration, for the machine's load: one whose worker waits still has its folder and leftovers there. */
 export function sharedRegistrations(config: ConfigFile): SharedProject[] {

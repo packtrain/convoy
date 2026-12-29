@@ -166,6 +166,8 @@ export interface ServiceManagement {
   enrollments?(): EnrollmentStatus[];
   /** A worker whose environment was deleted or is in use elsewhere stops now, not when idle. */
   revoked?(entry: ServiceProfile): boolean;
+  /** Desktop paused it: a busy worker takes no new thread, where one whose registration was removed goes on until it is idle. */
+  paused?(entry: ServiceProfile): boolean;
   /** This service process, which its shared workers name when they register. */
   instanceId?: string;
   /** Which registrations sleep until work arrives; without it every worker is always on. */

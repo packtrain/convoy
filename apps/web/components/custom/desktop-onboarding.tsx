@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, ArrowUpRight, Check, ChevronDown, CircleCheck, Loader2, Monitor } from "lucide-react";
 import { MiddleTruncate } from "../ui/middle-truncate";
 import { Input } from "../ui/input";
 import { LogoText } from "./logo/logo-text";
@@ -160,6 +160,17 @@ interface Props {
   skip: () => void;
   busy?: string;
   error?: string;
+  /** Connections the CLI made on this Mac. Welcome offers them in place of the URL. */
+  connections?: {
+    options: (Option & { host: string })[];
+    selected: string;
+    select: (id: string) => void;
+    another: () => void;
+    /** Shows "Not now", when this Mac works without the offer. */
+    decline?: () => void;
+  };
+  /** Welcome's URL form was opened from those connections. */
+  canGoBack?: boolean;
   deployment: string;
   setDeployment: (value: string) => void;
   reviewing?: boolean;
@@ -198,6 +209,8 @@ export function SetupPanel({
   skip,
   busy,
   error,
+  connections,
+  canGoBack,
   deployment,
   setDeployment,
   reviewing,
@@ -211,8 +224,13 @@ export function SetupPanel({
   const [first, second] = installed.length >= 2 ? ranked : choices;
   const agent = selection ?? first;
   const cards = [first, agent === first ? second : agent];
+  const offer = step === 0 && !waiting ? connections : undefined;
   const screens = [
-    {
+    offer ? {
+      title: "Convoy already runs on this Mac",
+      description: `${offer.options.length === 1 ? "Manage it from this app?" : "Which one do you want to manage from this app?"} You’ll see its projects here and can pause it.`,
+      action: "Add to this app",
+    } : {
       title: waiting ? "Check your browser" : "Welcome to Convoy Connect",
       description: waiting
         ? "Sign in or create an account, then approve this computer. Come back here to finish setup."
@@ -245,7 +263,7 @@ export function SetupPanel({
     },
   ];
   const screen = screens[step];
-  const welcome = step === 0 && !waiting;
+  const welcome = step === 0 && !waiting && !offer;
   const target = deploymentUrl(deployment);
   const missingDeployment = welcome && !target;
   const invalid = missingDeployment && Boolean(deployment.trim());
@@ -316,6 +334,34 @@ export function SetupPanel({
             <p id="deployment-hint" className={cn("mt-2 text-[13px]", invalid ? "text-destructive" : "opacity-75")}>
               {hint}
             </p>
+          </div>
+        )}
+        {offer && (
+          <div className="mt-6 text-sm">
+            <div className="grid gap-2">
+              {offer.options.map(({ id, label, host }) => {
+                const single = offer.options.length === 1, selected = id === offer.selected;
+                return (
+                  <button
+                    key={id}
+                    disabled={single}
+                    aria-pressed={single ? undefined : selected}
+                    onClick={() => offer.select(id)}
+                    className={cn(folderCard, !single && "cursor-pointer", !single && selected && "border-current ring-1 ring-current dark:border-current")}
+                  >
+                    <Monitor className="size-6 shrink-0 opacity-75" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium" title={label}>{label}</span>
+                      {!single && <span className="mt-0.5 block truncate text-xs opacity-70" title={host}>{host}</span>}
+                    </span>
+                    {!single && selected && <Check className="size-4 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+            <Button variant="link" className="mt-3 h-auto px-0 text-left text-sm whitespace-normal" onClick={offer.another}>
+              Use a different Convoy server
+            </Button>
           </div>
         )}
         {step === 1 && (
@@ -493,7 +539,7 @@ export function SetupPanel({
         )}
       </div>
       <footer className="flex items-center gap-3">
-        {!reviewing && (step > 0 || waiting || busy) && (
+        {!reviewing && (step > 0 || waiting || canGoBack || (busy && !offer)) && (
           <Button
             variant="outline"
             aria-label="Back"
@@ -504,13 +550,18 @@ export function SetupPanel({
             <ArrowLeft />
           </Button>
         )}
+        {offer?.decline && (
+          <Button variant="outline" disabled={Boolean(busy)} className="h-12 rounded-xl bg-transparent px-5 text-[15px]" onClick={offer.decline}>
+            Not now
+          </Button>
+        )}
         <Button
           disabled={Boolean(busy) || missingDeployment || (step === 2 && incomplete)}
           className="h-auto min-h-12 flex-1 whitespace-normal rounded-xl bg-[#222623] text-[15px] font-medium text-white hover:bg-[#373c38] dark:bg-[#f2f3eb] dark:text-[#202421] dark:hover:bg-white"
           onClick={next}
         >
           {busy || (reviewing ? "Continue" : screen.action)}
-          {busy ? <Loader2 className="animate-spin" /> : (!step && !waiting) || step === 4 ? <ArrowUpRight /> : <ArrowRight />}
+          {busy ? <Loader2 className="animate-spin" /> : welcome || step === 4 ? <ArrowUpRight /> : <ArrowRight />}
         </Button>
       </footer>
     </div>

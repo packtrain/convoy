@@ -312,8 +312,9 @@ A computer connected by Convoy Desktop needs one confirmation per project
 The computer says when it can do this. At `connect` and at each launch, Desktop
 calls `environments.enableManagedSetupByKey` once the running service reports
 the `managed-setup-v1` capability (CLI 0.277.0). That sets `managedSetup` on
-the owner's shared environment. An environment enrolled only through the CLI
-never gets it, so its folder form stays. Team and isolated environments refuse
+the owner's shared environment. An environment enrolled through the CLI gets it
+once Desktop [takes it over](desktop-onboarding.md#a-mac-the-cli-connected).
+Until then its folder form stays. Team and isolated environments refuse
 it.
 
 `setupRequests.createManaged` takes an environment and a project. It checks

@@ -7,7 +7,8 @@ Follow the [Desktop UX guidelines](../../apps/desktop/UX-GUIDELINES.md#onboardin
 `/playground/desktop-onboarding` previews Convoy Connect. Welcome asks for the Convex
 deployment URL. Continue in browser handles both sign-in and signup.
 The preview validates the URL locally and simulates approval without contacting
-the deployment. The preview toolbar switches between account types. After browser approval and agent
+the deployment. The preview toolbar switches between account types, and between a fresh Mac
+and one [the CLI connected](#a-mac-the-cli-connected). After browser approval and agent
 selection, new users name their organization and first project. The project
 key follows the project name until edited. Existing users can select a
 project or connect just the computer, skipping the folder step.
@@ -85,8 +86,10 @@ link. Changing a custom domain requires no Desktop or CLI release. The
 playground simulates discovery without contacting the entered host.
 
 Desktop asks `convoy environment desktop` to check the local environment and
-get the hostname before opening the browser. It leaves an isolated environment,
-an existing enrollment or shared service projects on the same server alone.
+get the hostname before opening the browser. It leaves an isolated environment
+alone. When this Mac already has a connection to that server, it stops and points
+to Add to this app. Projects the CLI service runs with an API key are no
+obstacle: they keep their key.
 
 Start a shared Environment challenge with the existing verifier and polling
 protocol in [CLI browser login](cli-browser-login.md). The auth redirect
@@ -104,6 +107,57 @@ Reopening unfinished setup starts at Agent and checks installed agents again.
 Back from Agent discards the approval so the user can change account or server.
 Completing the connection removes this temporary copy. The CLI owns completed
 enrollments. This window state needs no separate CLI command.
+
+### A Mac the CLI connected
+
+OS-3412, CLI 0.286.0. `convoy environment enroll` saves the same private record
+Desktop does. When Desktop has no connection of its own and finds one, Welcome
+says "Convoy already runs on this Mac" and names the computer. Add to this app
+takes it over and opens [Settings](desktop-app.md#settings), without the browser
+or the other setup steps: the user approved this computer when the CLI connected
+it. With several connections the user picks one, and each shows its server. Use a
+different Convoy server opens the URL form, and Back returns.
+
+A Mac with `convoy connect` profiles gets the same question at launch, plus Not
+now. Those projects work without it, so Not now opens Settings and Desktop
+doesn't ask again. The offer stays on Settings → Overview. On a Mac whose
+profiles Desktop doesn't run, Not now closes the window. Desktop saves the
+answer by environment ID in `~/.config/convoy/desktop-declined.json`, so a
+connection made later is asked about once too. Closing the window isn't an
+answer. When the CLI can't list the connections, for example before 0.286.0,
+Desktop opens Settings without the question and tries again at the next launch.
+
+Without a saved connection, Overview has a Connect button that opens the URL
+form, and Back returns to Settings. That is also the way to connect again after
+signing out on such a Mac. Only one takeover runs at a time, also when the window
+was closed and opened again meanwhile.
+
+The texts name no CLI, profile or server unless the user has to choose between
+servers. Projects that came from the CLI are labeled Set up in Terminal.
+
+- **Only this user's shared connections** are offered. Team and isolated
+  environments aren't.
+- **Taking over** asks the server for the computer's name and the address of
+  the web app, then saves the connection as Desktop's and tells the service to
+  allow [managed setup](cli-user-environments.md#managed-setup). It creates no
+  key and registers no project. It doesn't turn on Launch at login, which is in
+  Preferences.
+- **Projects** the CLI added keep their profile, folder and key, and `convoy`
+  commands keep working on them. [Settings](desktop-app.md#settings) lists them
+  as Set up in Terminal. After a new browser approval, choosing one of them in
+  setup skips the Folder step, registers nothing and shows its folder on Ready.
+- **Deleted on the web.** Desktop says "This connection was removed in Convoy.
+  Connect this Mac again." and opens the URL form with that server filled in. The
+  saved record stays until a new approval replaces it, also when the user stops
+  there. Without the record the service would run the projects on
+  [their own keys](cli-user-environments.md#deleting). `check` and `connect` ask
+  the server again and replace only a record it calls deleted.
+- **An older server** doesn't send its web address. Desktop asks the user to
+  update Convoy there.
+
+The key stays with the CLI: the list and the answer contain the server,
+environment ID and name. There is no new `convoy` command, because the CLI made
+this connection and already has the commands to manage it.
 
 ### Agent
 
@@ -149,7 +203,9 @@ must pick the folder explicitly. A working directory does not isolate files.
 
 ### Ready
 
-The CLI accepts JSON on stdin for `check`, `folder`, `connect` and `resume`.
+The CLI accepts JSON on stdin for `check`, `enrollments`, `adopt`, `folder`,
+`connect`, `registered` and `resume`. `registered` answers with the folder of a
+project the CLI added.
 It stores the key in the standard private enrollment record and asks the
 existing service to reconcile. It starts a background service only when
 none is listening. A project uses shared registration with a stable profile

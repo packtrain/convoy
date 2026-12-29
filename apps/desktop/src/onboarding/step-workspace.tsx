@@ -55,11 +55,13 @@ export function selectOrganization(work: Workspace, slug: string, preferredId?: 
   return { ...work, slug, id: selected?._id ?? "" };
 }
 
+/** Returns the folder of a project the CLI had added here, which keeps it. */
 export async function connect(enrollment: Enrollment, agent: string, destination: string, desktopSetup: boolean, project?: { id: string; folder: string; identity?: string }) {
-  await desktopRequest({ op: "connect", enrollment, agent, destination, project });
+  const { folder } = await desktopRequest<{ folder?: string }>({ op: "connect", enrollment, agent, destination, project });
   if (desktopSetup) {
     await backendClient(enrollment.url).mutation(api.users.core.finishDesktopSetup, { apiKey: enrollment.apiKey });
   }
+  return folder;
 }
 
 export async function createProject({ url, apiKey }: Enrollment, work: Workspace): Promise<string> {

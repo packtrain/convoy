@@ -212,6 +212,7 @@ export async function runService(
     }
     const leave = (reason: string) => { worker.retiring = true; worker.asked = 0; worker.hungSince = undefined; logs.add(state.profile, `${reason}; disconnecting`); child.stdin?.write("D"); };
     if (state.problem) return leave(state.problem === "folder" ? "project folder unavailable" : "no permission to run threads");
+    if (worker.removed && management?.paused?.(worker.entry)) return leave("paused");
     // Only on a computer with Desktop: elsewhere a removed or changed one goes once it is idle.
     if (worker.removed && worker.entry.config.runPermits) return leave("registration removed");
     if (isUnlimited(worker)) return leave("the service limits its runs now");
