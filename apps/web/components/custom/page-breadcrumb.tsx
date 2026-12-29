@@ -1,0 +1,60 @@
+import { Fragment, type ReactNode } from "react";
+
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { AppLink, type RouteTarget } from "@/lib/navigation";
+import { cn } from "@/lib/utils";
+
+export interface PageBreadcrumbParent {
+  label: string;
+  /** Without one the parent is plain text. */
+  href?: RouteTarget | string;
+  title?: string;
+  /** Also applies to the separator after it, so hiding a parent hides both. */
+  className?: string;
+}
+
+/** A page's way back: its parents, then the page itself. A `page` that isn't text brings its own markup. */
+export function PageBreadcrumb({
+  parents,
+  page,
+  pageClassName,
+  className,
+}: {
+  parents: PageBreadcrumbParent[];
+  page: ReactNode;
+  pageClassName?: string;
+  className?: string;
+}) {
+  return (
+    <Breadcrumb className={cn("min-w-0", className)}>
+      <BreadcrumbList className="flex-nowrap">
+        {parents.map((parent) => (
+          <Fragment key={parent.label}>
+            <BreadcrumbItem className={cn("min-w-0 shrink-0", parent.className)}>
+              {parent.href ? (
+                <BreadcrumbLink asChild className="truncate">
+                  <AppLink href={parent.href} title={parent.title}>
+                    {parent.label}
+                  </AppLink>
+                </BreadcrumbLink>
+              ) : (
+                <span className="truncate">{parent.label}</span>
+              )}
+            </BreadcrumbItem>
+            <BreadcrumbSeparator className={cn(parent.className, "shrink-0")} />
+          </Fragment>
+        ))}
+        <BreadcrumbItem className={cn("min-w-0", pageClassName)}>
+          {typeof page === "string" ? <BreadcrumbPage className="truncate">{page}</BreadcrumbPage> : page}
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}

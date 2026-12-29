@@ -67,7 +67,9 @@
 /* settings-layout.tsx: SettingsPageHeader is text-2xl semibold under a text-sm back link; SettingsSectionHeader is text-base semibold over text-sm. */
 .pageHeader { display:flex; flex-direction:column; gap:4px; }
 .pageHeader b { font-size:24px; font-weight:600; line-height:32px; letter-spacing:-.025em; }
-.back { display:flex; align-items:center; gap:2px; margin-left:-4px; color:var(--muted); font-size:14px; }
+.breadcrumb { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:14px; }
+.breadcrumb svg { width:14px; height:14px; }
+.breadcrumb span { color:var(--foreground); }
 .section { display:grid; gap:16px 32px; padding-bottom:24px; border-bottom:1px solid var(--border); }
 .section:last-child { border-bottom:0; padding-bottom:0; }
 @container (min-width: 640px) { .section { grid-template-columns:minmax(0,1fr) minmax(0,2fr); } }

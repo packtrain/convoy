@@ -1,29 +1,28 @@
 "use client";
 
-import { ArrowLeft, FileText } from "lucide-react";
+import { FileText } from "lucide-react";
 import { useState } from "react";
 
 import { SettingsReadonlyMarkdown } from "@/components/blocks/settings-catalog/settings-readonly-markdown";
 import { getCatalogItemCategory } from "@/components/blocks/settings-catalog/settings-catalog-list-utils";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { DialogFooter, TitledDialog } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import type { SkillFile } from "@/convex/lib/contracts/skills";
+import type { RouteTarget } from "@/lib/navigation";
 
 export function SkillReadonlyDetail({
   skill,
-  onBack,
+  listHref,
 }: {
   skill: { name: string; description?: string; category?: string; skillMd: string; files: SkillFile[] };
-  onBack: () => void;
+  listHref: RouteTarget;
 }) {
   const [openFile, setOpenFile] = useState<SkillFile | null>(null);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
-      <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-        <ArrowLeft className="size-4" />
-        Back
-      </Button>
+      <PageBreadcrumb parents={[{ label: "Skills", href: listHref }]} page={`/${skill.name}`} />
 
       <header className="space-y-3">
         <h1 className="text-2xl font-semibold tracking-tight">/{skill.name}</h1>

@@ -1,8 +1,7 @@
-import { ArrowLeft } from "lucide-react";
-
 import { SettingsReadonlyMarkdown } from "@/components/blocks/settings-catalog/settings-readonly-markdown";
-import { Button } from "@/components/ui/button";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { Badge } from "@/components/ui/badge";
+import type { RouteTarget } from "@/lib/navigation";
 import {
   UNCATEGORIZED_CATEGORY,
   getSlashCommandCategory,
@@ -12,18 +11,15 @@ import {
 
 interface SlashCommandReadonlyDetailProps {
   command: SlashCommandListItem;
-  onBack: () => void;
+  listHref: RouteTarget;
 }
 
-export function SlashCommandReadonlyDetail({ command, onBack }: SlashCommandReadonlyDetailProps) {
+export function SlashCommandReadonlyDetail({ command, listHref }: SlashCommandReadonlyDetailProps) {
   const category = getSlashCommandCategory(command);
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
-      <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-        <ArrowLeft className="size-4" />
-        Back
-      </Button>
+      <PageBreadcrumb parents={[{ label: "Prompts", href: listHref }]} page={getSlashCommandDisplayKey(command.key)} />
 
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-2">

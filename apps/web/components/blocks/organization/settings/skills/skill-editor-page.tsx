@@ -198,7 +198,7 @@ export function SkillEditorPage(props: SkillEditorPageProps) {
   if (scopedSkill && !canManage) {
     return (
       <main className={PAGE_CLASS_NAME} data-testid="skill-editor-page" data-mode="detail" data-skill-id={scopedSkill._id}>
-        <SkillReadonlyDetail skill={scopedSkill} onBack={goBack} />
+        <SkillReadonlyDetail skill={scopedSkill} listHref={backTarget} />
       </main>
     );
   }
@@ -213,7 +213,7 @@ export function SkillEditorPage(props: SkillEditorPageProps) {
       <SettingsPageContainer className="flex flex-1 flex-col gap-6">
         <SettingsPageHeader
           title={props.mode === "create" ? "New skill" : "Edit skill"}
-          backLink={{ href: backTarget, label: "Back to skills" }}
+          breadcrumb={{ parent: { href: backTarget, label: "Skills" }, page: props.mode === "create" ? "New" : "Edit" }}
         />
         <SkillForm
           mode={props.mode === "create" ? "create" : "edit"}

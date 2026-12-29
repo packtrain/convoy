@@ -9,24 +9,25 @@ import { SettingsPageHeader, SettingsTwoColumnSection } from "./settings-layout"
 describe("SettingsPageHeader", () => {
   afterEach(cleanup);
 
-  test("renders a named parent link when provided", () => {
+  test("renders a breadcrumb with the parent's link and the current page", () => {
     render(
       <SettingsPageHeader
         title="Edit prompt"
-        backLink={{
-          href: { pathname: "/o/acme/settings/prompts" },
-          label: "Back to prompts",
+        breadcrumb={{
+          parent: { href: { pathname: "/o/acme/settings/prompts" }, label: "Prompts" },
+          page: "Edit",
         }}
       />
     );
 
     expect(screen.getByRole("heading", { name: "Edit prompt" })).toBeDefined();
     expect(
-      screen.getByRole("link", { name: "Back to prompts" }).getAttribute("href")
+      screen.getByRole("link", { name: "Prompts" }).getAttribute("href")
     ).toBe("/o/acme/settings/prompts");
+    expect(screen.getByText("Edit").getAttribute("aria-current")).toBe("page");
   });
 
-  test("omits parent navigation when no link is provided", () => {
+  test("omits parent navigation when no breadcrumb is provided", () => {
     render(<SettingsPageHeader title="General" />);
 
     expect(screen.queryByRole("link")).toBeNull();

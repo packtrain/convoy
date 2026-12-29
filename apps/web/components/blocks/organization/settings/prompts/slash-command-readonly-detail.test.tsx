@@ -35,11 +35,12 @@ describe("SlashCommandReadonlyDetail", () => {
           autoExpand: true,
           autoSubmit: true,
         }}
-        onBack={vi.fn()}
+        listHref={{ pathname: "/o/acme/settings/prompts" }}
       />
     );
 
     expect(screen.getByRole("heading", { name: "/review" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Prompts" }).getAttribute("href")).toBe("/o/acme/settings/prompts");
     expect(screen.getByText("Legal")).toBeDefined();
     expect(screen.getByText("Auto-expand")).toBeDefined();
     expect(screen.getByText("Autosubmit")).toBeDefined();

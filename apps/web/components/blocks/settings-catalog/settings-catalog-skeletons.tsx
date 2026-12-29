@@ -55,7 +55,10 @@ function SettingsCatalogSkeletonRow({ variant }: { variant: CatalogSectionSkelet
 export function SettingsCatalogEditorSkeleton({ label }: CatalogSkeletonProps) {
   return (
     <SettingsPageContainer className="space-y-6" aria-label={label}>
-      <Skeleton className="h-8 w-48 rounded-sm" />
+      <div className="space-y-1">
+        <Skeleton className="h-5 w-28 rounded-sm" />
+        <Skeleton className="h-8 w-48 rounded-sm" />
+      </div>
       <div className="space-y-8">
         <div className="grid gap-6 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)]">
           <div className="space-y-2">

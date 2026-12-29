@@ -317,8 +317,9 @@ delegatedToAgent:
   A missing, unknown or repeated ID opens a blank form. Only **Create** saves
   the organization template. Starters are web form defaults, so they need
   no CLI command.
-- Organization and Project agent create/edit headers include a `Back to agents`
-  link to the owning settings list.
+- Organization and Project agent create/edit headers show a breadcrumb,
+  `Agents > New` or `Agents > Edit`. `Agents` links to the owning settings
+  list. The read-only detail ends in the agent's name.
 - Organization Agent templates render as list rows, not grid cards. Each row
   shows the agent name and description/preview on the left, category as a badge
   on the right, and a `...` actions menu with `Edit` and `Delete` for

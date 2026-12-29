@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ArrowDownToLine, ArrowRight, Bug, Bold, Bot, Check, ChevronDown, ChevronLeft, CircleFadingArrowUp, Code, Ellipsis, FilePenLine, FileText, Italic, GitBranch, List, ListOrdered, Maximize2, MessageSquare, MessageSquarePlus, MousePointerClick, PanelRightOpen, Pencil, Pilcrow, Plug, Plus, Repeat2, Search, Sparkles, SquareCode, SquareTerminal, Strikethrough, TerminalSquare, Trash2, Underline, Wrench } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, Bug, Bold, Bot, Check, ChevronDown, ChevronRight, CircleFadingArrowUp, Code, Ellipsis, FilePenLine, FileText, Italic, GitBranch, List, ListOrdered, Maximize2, MessageSquare, MessageSquarePlus, MousePointerClick, PanelRightOpen, Pencil, Pilcrow, Plug, Plus, Repeat2, Search, Sparkles, SquareCode, SquareTerminal, Strikethrough, TerminalSquare, Trash2, Underline, Wrench } from "lucide-react";
 import { threads } from "../fixtures";
 import { projectAgents } from "../project-organization/fixtures";
 import { PreviewComposer } from "../preview-composer";
@@ -106,7 +106,7 @@ const Field = ({ label, children, wide = false }: { label: string; children: Rea
 
 export function AgentEditor() {
   return <div className={`${styles.settings} ${styles.agentEditor}`} aria-hidden inert>
-    <div className={styles.pageHeader}><span className={styles.back}><ChevronLeft />Back to agents</span><b>Edit agent</b></div>
+    <div className={styles.pageHeader}><span className={styles.breadcrumb}>Agents<ChevronRight /><span>Edit</span></span><b>Edit agent</b></div>
     <Section title="Details" description="Name the agent and choose how it appears in catalogs and assignee surfaces.">
       <div className={styles.grid}>
         <Field label="Agent name"><span className={styles.nameRow}><span className={styles.swatch}><span style={{ background: reviewer.color }} /></span><span className={styles.input}>Reviewer</span></span></Field>

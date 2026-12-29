@@ -477,7 +477,7 @@ export default function AgentEditorLayoutsPlaygroundPage() {
         </header>
 
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-8 rounded-xl border border-dashed border-border p-6">
-          <SettingsPageHeader title="Release captain" backLink={{ href: "#", label: "Back to agents" }} />
+          <SettingsPageHeader title="Release captain" breadcrumb={{ parent: { href: "#", label: "Agents" }, page: "Edit" }} />
           {variant === "page-tabs" ? (
             <Layout docs={docs} />
           ) : (

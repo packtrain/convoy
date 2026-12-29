@@ -259,7 +259,7 @@ case rather than an edge one.
 
 `/o/{organizationSlug}/settings/projects/{projectId}` is a nested settings
 **edit** page built from the same primitives as the prompt and agent editors:
-`SettingsPageHeader` titled "Edit workspace" with a `Back to workspaces` link, then
+`SettingsPageHeader` titled "Edit workspace" with a `Workspaces > Edit` breadcrumb, then
 `SettingsTwoColumnSection` + `SettingsFormGrid` for the form, and
 `SettingsActions` for Delete / Cancel / Save.
 
@@ -270,7 +270,7 @@ case rather than an edge one.
 
 The page has **no Delete and no Cancel**. Delete belongs to the list row's `⋯`
 menu — one destructive entry point per entity, not two. Cancel is redundant with
-the `Back to workspaces` link already in the header. Saving stays on the page (a
+the breadcrumb already in the header. Saving stays on the page (a
 toast confirms) rather than navigating away, since Members is edited here too.
 
 Save calls `projects.core.update`, then `projects.core.updateAlias` **only when

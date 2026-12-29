@@ -86,7 +86,10 @@ export function OrganizationProjectDetailPage({
     return (
       <main className={PAGE_CLASSNAME}>
         <SettingsPageContainer className="flex flex-1 flex-col gap-6">
-          <Skeleton className="h-9 w-64 rounded-md" />
+          <div className="space-y-1">
+            <Skeleton className="h-5 w-28 rounded-sm" />
+            <Skeleton className="h-8 w-48 rounded-sm" />
+          </div>
           <Skeleton className="h-64 w-full rounded-lg" />
         </SettingsPageContainer>
       </main>
@@ -119,7 +122,7 @@ export function OrganizationProjectDetailPage({
       <SettingsPageContainer className="flex flex-1 flex-col gap-6">
         <SettingsPageHeader
           title="Edit workspace"
-          backLink={{ href: backTarget, label: "Back to workspaces" }}
+          breadcrumb={{ parent: { href: backTarget, label: "Workspaces" }, page: "Edit" }}
         />
 
         <OrganizationProjectForm

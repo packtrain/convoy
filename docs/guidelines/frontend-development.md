@@ -402,15 +402,14 @@ header shape as the prompt and agent editors:
     <SettingsPageHeader
       title={entity.name}
       description={entity.description}
-      backLink={{ href: sectionRoute, label: "Back to workspaces" }}
+      breadcrumb={{ parent: { href: sectionRoute, label: "Workspaces" }, page: "Edit" }}
     />
     {/* body */}
   </SettingsPageContainer>
 </main>
 ```
 
-The back link label names its destination (`Back to workspaces`), never a bare
-`Back`. Reference: `SlashCommandEditorPage`, `AgentEditorPage`,
+The header shows a [breadcrumb](#breadcrumbs), never a `Back` link. Reference: `SlashCommandEditorPage`, `AgentEditorPage`,
 `OrganizationProjectDetailPage`.
 
 When the subpage edits the entity (the common case), title it `Edit {thing}`
@@ -433,7 +432,7 @@ Two rules about where the actions go:
   section. Only the last section on the page drops it (`border-b-0 pb-0`).
 
 A settings detail page keeps its own Delete and Cancel even when the owning list
-row already offers `⋯` → Delete and the header has a back link (OS-1793 product
+row already offers `⋯` → Delete and the header has a breadcrumb (OS-1793 product
 call). Someone who opened a record to edit it should be able to finish there —
 delete it, or back out — without navigating up to the list. Reference:
 `SkillForm`, `SlashCommandForm`: Delete on the left of `SettingsActions`, Cancel
@@ -472,7 +471,7 @@ Example:
 <SettingsPageContainer className="flex flex-1 flex-col gap-6">
   <SettingsPageHeader
     title="New prompt"
-    backLink={{ href: promptsRoute, label: "Back to prompts" }}
+    breadcrumb={{ parent: { href: promptsRoute, label: "Prompts" }, page: "New" }}
   />
   {/* settings form */}
 </SettingsPageContainer>
@@ -480,10 +479,24 @@ Example:
 
 The page title and form should be inside this same container.
 
-Nested create and edit routes should give `SettingsPageHeader` a `backLink`
-to their owning settings list. Use a specific label such as `Back to prompts`
-or `Back to agents`, not a generic `Back`, so the destination is clear before
-the user follows it.
+Nested create and edit routes should give `SettingsPageHeader` a `breadcrumb`
+whose parent is their owning settings list, under the name the list has in the
+settings navigation. The page is `New` or `Edit`.
+
+### Breadcrumbs
+
+A page below another page shows where it is with a breadcrumb: `Prompts > Edit`,
+`Connections > GitHub > acme`. Don't add a back arrow or a "Back to …" link to
+its header. Use `PageBreadcrumb` (`apps/web/components/custom/page-breadcrumb.tsx`),
+which wraps shadcn's `components/ui/breadcrumb.tsx`. Never write the `nav` and
+chevrons by hand.
+
+The artifact page is the exception: its name comes first and the parent
+follows, `Release plan ‹ Artifacts` (OS-3360 product call).
+
+These keep their back controls: the settings sidebar, phone headers, and panes
+that swap a list for a detail in place ("All commits"). So do the recovery
+buttons on not-found states.
 
 ### Two-Column Sections
 

@@ -149,7 +149,7 @@ describe("TaskDetailHeader", () => {
 
     render(<TaskDetailHeader {...props} task={{ ...task, list: { type: "list", id: "list_1" as Id<"taskLists">, ref: "NOW", name: "Now", isArchived: false } }} variant="page" />);
 
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" });
     expect([...breadcrumb.querySelectorAll("a")].map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Now", "/o/acme/OS?list=NOW"],
       ["OS-0", "/o/acme/OS/tasks/OS-0"],

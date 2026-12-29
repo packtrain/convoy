@@ -22,8 +22,10 @@ List named connections, not providers, in one list with no heading: every
 connection belongs to the project, and there are no organization-level ones. The search survives the round
 trip through `?connection=ID`. It is the only way to narrow the list: a filter on
 permissions was removed, and an old link with `?filter=` opens the full list. A stale or foreign ID never opens a substitute.
-Switch between accounts of the same service from the breadcrumb, keeping
-the supported tab. Use a popover on desktop and a bottom drawer on phones.
+A connection's page starts with the shared breadcrumb,
+`Connections > service > connection` (the service hides on phones). Switch
+between accounts of the same service from its last item, or from the title on
+catalog connections, keeping the supported tab. Use a popover on desktop and a bottom drawer on phones.
 Keep the desktop service list at its V3 height even with few results. On
 phones, open service selection, setup and site selection in bottom drawers.
 GitHub's repository picker is the exception: the GitHub page shares it, so it

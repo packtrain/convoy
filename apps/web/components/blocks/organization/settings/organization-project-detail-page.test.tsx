@@ -103,12 +103,12 @@ describe("OrganizationProjectDetailPage", () => {
     pushMock.mockReset();
   });
 
-  test("uses the prompt-editor layout: back link plus an Edit title", () => {
+  test("links the Edit workspace breadcrumb to the workspace list", () => {
     useQueryMock.mockReturnValue(PROJECT);
 
     renderPage();
 
-    const back = screen.getByRole("link", { name: "Back to workspaces" });
+    const back = screen.getByRole("link", { name: "Workspaces" });
     expect(back.getAttribute("href")).toBe("/o/acme/settings/projects");
     expect(screen.getByRole("heading", { name: "Edit workspace" })).toBeDefined();
   });

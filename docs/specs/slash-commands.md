@@ -186,8 +186,9 @@ Slash commands without a category render under `Uncategorized`.
 ## Create And Edit UI
 
 - Create and edit use full-page routes, not modal dialogs.
-- Create and edit headers include a `Back to prompts` link to the owning
-  organization- or project-scoped Prompts list.
+- Create and edit headers show a breadcrumb, `Prompts > New` or
+  `Prompts > Edit`. `Prompts` links to the owning organization- or
+  project-scoped Prompts list. The read-only detail ends in the command key.
 - Create and edit use explicit Save/Cancel controls.
 - The command content field uses the shared MDX editor.
 - The inline command content editor has a stable 420px height. Content that

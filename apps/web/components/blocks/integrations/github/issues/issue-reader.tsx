@@ -2,12 +2,14 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useAction, useQuery } from "convex/react";
-import { ArrowUpRight, ChevronRight, CircleDot, RefreshCw, RotateCcw } from "lucide-react";
+import { ArrowUpRight, CircleDot, RefreshCw, RotateCcw } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import { errors } from "@/convex/integrations/github/errors";
 import { toAttachedIssue } from "@/convex/lib/contracts/github";
 import type { Id } from "@/convex/_generated/dataModel";
 import { EmptyState } from "@/components/custom/empty-state";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
+import { BreadcrumbPage } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { getErrorMessage } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation, type RouteTarget } from "@/lib/navigation";
@@ -114,23 +116,19 @@ export function IssueReader({
   // A breadcrumb, as in Linear: the title shows once, in the page. It stays when the issue can't be read.
   const header = (
     <header className="@container/issue-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
-      <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">
-        <AppLink href={listHref} className="shrink-0 text-muted-foreground hover:text-foreground">
-          Issues
-        </AppLink>
-        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
-        {repository ? (
-          <>
-            <span className="hidden min-w-0 truncate text-muted-foreground @md/issue-header:inline">
-              {repository.owner}/{repository.name}
-            </span>
-            <ChevronRight className="hidden size-3.5 shrink-0 text-muted-foreground @md/issue-header:block" />
-          </>
-        ) : null}
-        <span aria-current="page" className="flex shrink-0 items-center gap-1.5 font-medium">
-          {issue ? <IssueStateIcon state={issue.state} className="size-3.5" /> : null}#{number}
-        </span>
-      </nav>
+      <PageBreadcrumb
+        className="flex-1"
+        parents={[
+          { label: "Issues", href: listHref },
+          ...(repository ? [{ label: `${repository.owner}/${repository.name}`, className: "hidden shrink @md/issue-header:inline-flex" }] : []),
+        ]}
+        page={
+          <BreadcrumbPage className="flex items-center gap-1.5 font-medium">
+            {issue ? <IssueStateIcon state={issue.state} className="size-3.5" /> : null}#{number}
+          </BreadcrumbPage>
+        }
+        pageClassName="shrink-0"
+      />
       {issue ? (
         <>
           <IssueStateActions target={{ projectId, repositoryId, number }} issue={issue} commenting={commenting} />

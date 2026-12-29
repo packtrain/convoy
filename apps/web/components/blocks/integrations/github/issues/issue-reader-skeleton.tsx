@@ -1,4 +1,4 @@
-import { ChevronRight } from "lucide-react";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActivitySkeleton, Property, PropertySkeleton } from "../pull-request-overview";
 
@@ -18,11 +18,7 @@ export function IssueReaderSkeleton() {
   return (
     <div aria-label="Loading issue" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="@container/issue-header flex h-14 shrink-0 items-center gap-3 border-b px-4">
-        <div className="flex flex-1 items-center gap-1.5 text-sm">
-          <span className="text-muted-foreground">Issues</span>
-          <ChevronRight className="size-3.5 text-muted-foreground" />
-          <Skeleton className="h-4 w-28" />
-        </div>
+        <PageBreadcrumb className="flex-1" parents={[{ label: "Issues" }]} page={<Skeleton className="h-4 w-28" />} />
         {/* Close issue, Refresh, Open on GitHub. */}
         <Skeleton className="h-8 w-14 @xl/issue-header:w-32" />
         <Skeleton className="size-7" />

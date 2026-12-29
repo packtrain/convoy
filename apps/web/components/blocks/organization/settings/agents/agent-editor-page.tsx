@@ -159,7 +159,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
         data-mode="detail"
         data-agent-id={props.agentId}
       >
-        <AgentReadonlyDetail agent={agent} onBack={goBack} />
+        <AgentReadonlyDetail agent={agent} listHref={backTarget} />
         {agentId ? (
           <div className="mx-auto mt-8 flex w-full max-w-4xl flex-col gap-8 border-t border-border pt-8">
             <AgentFilesSections owner={{ agentId }} canManage={false} />
@@ -179,7 +179,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
       <SettingsPageContainer className="flex flex-1 flex-col gap-6">
         <SettingsPageHeader
           title={pageTitle}
-          backLink={{ href: backTarget, label: "Back to agents" }}
+          breadcrumb={{ parent: { href: backTarget, label: "Agents" }, page: props.mode === "create" ? "New" : "Edit" }}
         />
         <AgentForm
           mode={props.mode === "create" ? "create" : "edit"}

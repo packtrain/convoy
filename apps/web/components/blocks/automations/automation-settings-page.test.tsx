@@ -170,7 +170,7 @@ describe("AutomationSettingsPage", () => {
     const { rerender } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review all PRs" } });
     // Leaving with an unsaved edit asks first, as the Workflows and Agents editors do (UXR OS-2801 #3).
-    fireEvent.click(screen.getByRole("link", { name: "Back to automations" }));
+    fireEvent.click(screen.getByRole("link", { name: "Automations" }));
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Stay" }));
     live.automation = { ...stored, actions: [{ ...stored.actions[0], background: false }] };

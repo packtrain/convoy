@@ -1,7 +1,6 @@
-import { ChevronLeft } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
-import { AppLink, type RouteTarget } from "@/lib/navigation";
+import { PageBreadcrumb, type PageBreadcrumbParent } from "@/components/custom/page-breadcrumb";
 import { cn } from "@/lib/utils";
 
 type SettingsPageContainerProps = ComponentProps<"div">;
@@ -21,29 +20,21 @@ export function SettingsPageContainer({
 interface SettingsPageHeaderProps extends Omit<ComponentProps<"div">, "title"> {
   title: ReactNode;
   description?: ReactNode;
-  backLink?: {
-    href: RouteTarget | string;
-    label: string;
-  };
+  /** For a page under a settings list: "Prompts > Edit". */
+  breadcrumb?: { parent: PageBreadcrumbParent; page: string };
 }
 
 export function SettingsPageHeader({
   title,
   description,
-  backLink,
+  breadcrumb,
   className,
   ...props
 }: SettingsPageHeaderProps) {
   return (
     <div className={cn("space-y-1", className)} {...props}>
-      {backLink ? (
-        <AppLink
-          href={backLink.href}
-          className="-ml-1 inline-flex w-fit cursor-pointer items-center gap-0.5 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-        >
-          <ChevronLeft aria-hidden="true" className="size-4" />
-          {backLink.label}
-        </AppLink>
+      {breadcrumb ? (
+        <PageBreadcrumb parents={[breadcrumb.parent]} page={breadcrumb.page} />
       ) : null}
       <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
       {description ? (

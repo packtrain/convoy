@@ -219,7 +219,7 @@ describe("SlashCommandEditorPage", () => {
 
     expect(screen.getByRole("heading", { name: "New prompt" })).toBeDefined();
     expect(
-      screen.getByRole("link", { name: "Back to prompts" }).getAttribute("href")
+      screen.getByRole("link", { name: "Prompts" }).getAttribute("href")
     ).toBe("/o/acme/settings/prompts");
     fireEvent.click(screen.getByRole("button", { name: "Submit form" }));
 
@@ -250,7 +250,7 @@ describe("SlashCommandEditorPage", () => {
 
     render(<SlashCommandEditorPage mode="create" scope="project" />);
     expect(
-      screen.getByRole("link", { name: "Back to prompts" }).getAttribute("href")
+      screen.getByRole("link", { name: "Prompts" }).getAttribute("href")
     ).toBe("/o/acme/OS/settings/prompts");
     fireEvent.click(screen.getByRole("button", { name: "Submit form" }));
 

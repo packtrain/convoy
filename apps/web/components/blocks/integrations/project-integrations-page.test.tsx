@@ -145,7 +145,8 @@ describe("ProjectIntegrationsPage", () => {
     const docs = { ...activeConnection, repositoryLinkId: "link_2", repositoryId: "repo_2", repository: { ...repository, name: "docs" } };
     const other = { ...activeConnection, repositoryLinkId: "link_3", repositoryId: "repo_3", accountLogin: "globex", repository: { ...repository, owner: "globex" } };
     renderPage(status({ connections: [activeConnection, docs, other] }));
-    expect(screen.getAllByText("GitHub")).toHaveLength(1);
+    // The breadcrumb and the title; the cards don't repeat it.
+    expect(screen.getAllByText("GitHub")).toHaveLength(2);
     const acme = screen.getByRole("region", { name: "acme organization" });
     expect(acme.textContent).toContain("Pull requests synced· 2 repositories");
     expect(acme.textContent).toContain("PR metadata last synced 1 minute ago");
@@ -178,9 +179,8 @@ describe("ProjectIntegrationsPage", () => {
   test("the GitHub page leads back to the index", () => {
     renderPage(status());
     expect(screen.getByRole("heading", { name: "GitHub" })).toBeTruthy();
-    const back = screen.getByRole("link", { name: "Back to integrations" });
+    const back = screen.getByRole("link", { name: "Integrations" });
     expect(back.getAttribute("href")).toBe("/o/org/WEB/settings/integrations");
-    expect(back.querySelector(".lucide-chevron-left")).not.toBeNull();
   });
 
   test("the Guide prompt lives in Settings → Pull requests, not on the GitHub page", () => {

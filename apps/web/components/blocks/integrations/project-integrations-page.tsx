@@ -68,9 +68,9 @@ function GithubIntegration({ projectId, organizationSlug, projectAlias, showIssu
       <SettingsPageHeader
         title="GitHub"
         description="Browse pull requests and code from your connected repositories, right here in Convoy."
-        backLink={{
-          href: appRoute.projectSettings(organizationSlug, projectAlias, "integrations"),
-          label: "Back to integrations",
+        breadcrumb={{
+          parent: { href: appRoute.projectSettings(organizationSlug, projectAlias, "integrations"), label: "Integrations" },
+          page: "GitHub",
         }}
       />
       <IssuesSwitch projectId={projectId} checked={showIssues} />

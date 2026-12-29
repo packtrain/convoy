@@ -255,7 +255,7 @@ export function WorkflowEditorPage({
       <div className="flex w-full shrink-0 flex-col gap-6 border-r border-border p-6 md:w-84">
         <SettingsPageHeader
           title={props.mode === "create" ? "New workflow" : "Edit workflow"}
-          backLink={{ href: backTarget, label: "Back to workflows" }}
+          breadcrumb={{ parent: { href: backTarget, label: "Workflows" }, page: props.mode === "create" ? "New" : "Edit" }}
         />
         <WorkflowForm
           mode={props.mode === "create" ? "create" : "edit"}

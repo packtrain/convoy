@@ -473,7 +473,7 @@ function AutomationForm({
       <SettingsPageHeader
         title={automation ? automation.name : "New automation"}
         description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined)}.`}
-        backLink={{ href: listHref, label: "Back to automations" }}
+        breadcrumb={{ parent: { href: listHref, label: "Automations" }, page: automation ? "Edit" : "New" }}
       />
 
       {problem ? (

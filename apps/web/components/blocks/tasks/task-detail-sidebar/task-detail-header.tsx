@@ -12,9 +12,9 @@ import {
   MoreHorizontal,
   ListTree,
   Maximize2,
-  ChevronRight,
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -339,24 +339,15 @@ function TaskPageBreadcrumb({
   projectAlias: string;
 }) {
   const listName = task.isArchived ? "Archived" : task.list?.ref ? task.list.name : projectAlias;
-  const crumbClass = "truncate text-muted-foreground transition-colors hover:text-foreground";
+  const refClass = "font-mono text-xs";
   return (
-    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1 text-sm">
-      <AppLink href={withTaskList(appRoute.project(organizationSlug, projectAlias).pathname, task)} className={cn(crumbClass, "max-w-48")}>
-        {listName}
-      </AppLink>
-      {parentTask ? (
-        <>
-          <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-          <AppLink href={appRoute.task(organizationSlug, parentTask.refId)} title={parentTask.name} className={cn(crumbClass, "shrink-0 font-mono text-xs")}>
-            {parentTask.refId}
-          </AppLink>
-        </>
-      ) : null}
-      <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      <span aria-current="page" className="shrink-0 font-mono text-xs text-foreground">
-        {task.refId}
-      </span>
-    </nav>
+    <PageBreadcrumb
+      parents={[
+        { label: listName, href: withTaskList(appRoute.project(organizationSlug, projectAlias).pathname, task), className: "max-w-48 shrink" },
+        ...(parentTask ? [{ label: parentTask.refId, href: appRoute.task(organizationSlug, parentTask.refId), title: parentTask.name, className: refClass }] : []),
+      ]}
+      page={task.refId}
+      pageClassName={cn(refClass, "shrink-0")}
+    />
   );
 }

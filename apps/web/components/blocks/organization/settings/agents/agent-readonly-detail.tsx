@@ -1,5 +1,3 @@
-import { ArrowLeft } from "lucide-react";
-
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
 import {
   UNCATEGORIZED_CATEGORY,
@@ -7,24 +5,22 @@ import {
   type AgentListItem,
 } from "@/components/blocks/agents/agent-list-utils";
 import { SettingsReadonlyMarkdown } from "@/components/blocks/settings-catalog/settings-readonly-markdown";
-import { Button } from "@/components/ui/button";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { Badge } from "@/components/ui/badge";
+import type { RouteTarget } from "@/lib/navigation";
 
 interface AgentReadonlyDetailProps {
   agent: AgentListItem;
-  onBack: () => void;
+  listHref: RouteTarget;
 }
 
-export function AgentReadonlyDetail({ agent, onBack }: AgentReadonlyDetailProps) {
+export function AgentReadonlyDetail({ agent, listHref }: AgentReadonlyDetailProps) {
   const category = getAgentCategory(agent);
   const prompt = agent.prompt?.trim();
 
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6">
-      <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-        <ArrowLeft className="size-4" />
-        Back
-      </Button>
+      <PageBreadcrumb parents={[{ label: "Agents", href: listHref }]} page={agent.name} />
 
       <header className="flex items-start gap-4">
         <AgentAvatar

@@ -180,7 +180,7 @@ describe("IssueReader", () => {
       },
     };
     renderReader();
-    const breadcrumb = screen.getByRole("navigation", { name: "Breadcrumb" });
+    const breadcrumb = screen.getByRole("navigation", { name: "breadcrumb" });
     expect(within(breadcrumb).getByRole("link", { name: "Issues" }).getAttribute("href")).toBe("/o/org/WEB/issues");
     expect(within(breadcrumb).getByText("#7")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/issues/7");
@@ -595,7 +595,7 @@ describe("IssueReader", () => {
     expect(await screen.findByText("This issue isn't available")).toBeTruthy();
     expect(screen.getByText("GitHub has no issue with this number in the connected repository")).toBeTruthy();
     // The header keeps its place: where you are, and a way back.
-    expect(within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByText("#404")).toBeTruthy();
+    expect(within(screen.getByRole("navigation", { name: "breadcrumb" })).getByText("#404")).toBeTruthy();
     expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/issues/404");
     expect(screen.getByRole("link", { name: "Back to issues" }).getAttribute("href")).toBe("/o/org/WEB/issues");
     readOverview.mockResolvedValue(overview);

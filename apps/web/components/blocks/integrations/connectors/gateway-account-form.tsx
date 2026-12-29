@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useAction, useMutation, useQueries, useQuery } from "convex/react";
 import type { FunctionArgs } from "convex/server";
-import { ArrowLeft, ChevronRight, Ellipsis, KeyRound, Unplug, Zap } from "lucide-react";
+import { ChevronRight, Ellipsis, KeyRound, Unplug, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -12,6 +12,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
@@ -121,16 +122,7 @@ export function GatewayAccountForm({ organizationId, account, accounts, availabl
 
   return (
     <div className="min-w-0 text-sm">
-      <nav aria-label="Gateway account" className="mb-5 flex items-center gap-2 text-xs text-muted-foreground">
-        <AppLink className="flex shrink-0 items-center gap-2 hover:text-foreground" href={back}>
-          <ArrowLeft className="size-3.5" />
-          Gateway accounts
-        </AppLink>
-        <ChevronRight className="size-3 shrink-0" />
-        <span className="truncate text-foreground" aria-current="page">
-          {account?.name ?? "New account"}
-        </span>
-      </nav>
+      <PageBreadcrumb className="mb-5" parents={[{ label: "Gateway accounts", href: back }]} page={account?.name ?? "New account"} />
       <Hero
         brand={composio}
         title={account?.name ?? "Add gateway account"}

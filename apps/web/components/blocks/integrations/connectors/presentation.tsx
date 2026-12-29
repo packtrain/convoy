@@ -1,13 +1,14 @@
 import { useState, type ComponentType, type CSSProperties, type ReactNode } from "react";
-import { ArrowLeft, Boxes, Check, ChevronDown, ChevronRight, CircleAlert, Github, Plus, Search } from "lucide-react";
+import { Boxes, Check, ChevronDown, CircleAlert, Github, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Command, CommandEmpty, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { PageBreadcrumb } from "@/components/custom/page-breadcrumb";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useMobileNavBarHidden } from "@/components/blocks/mobile/mobile-nav-context";
-import { AppLink, type RouteTarget } from "@/lib/navigation";
+import type { RouteTarget } from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import type { GatewayServiceId, GatewayServices } from "@convoy/integrations";
 import type { ConnectionOverview, GatewayHealth, ManagedConnection } from "@/convex/integrations/lib/validators";
@@ -261,7 +262,7 @@ export function Switcher({
   useMobileNavBarHidden(isMobile && open);
   if (!items.some((item) => item.service.name === current.service.name && item.connectionId !== current.connectionId))
     return (
-      <span className="truncate text-foreground" aria-current="page">
+      <span className="truncate text-foreground" aria-current={heading ? undefined : "page"}>
         {current.name}
       </span>
     );
@@ -344,7 +345,7 @@ export function Switcher({
   );
 }
 
-/** Catalog connections put the account switcher in the title. */
+/** Catalog connections put the account switcher in the title, so their breadcrumb ends in plain text. */
 export function DetailHeader({
   compact = false,
   back,
@@ -370,20 +371,14 @@ export function DetailHeader({
   const switcher = <Switcher heading={compact} items={accounts} current={account} choose={choose} add={add} />;
   return (
     <>
-      <nav aria-label="Connection" className={cn("flex items-center gap-2 text-xs text-muted-foreground", compact ? "mb-3" : "mb-5")}>
-        <AppLink className="flex shrink-0 items-center gap-2 hover:text-foreground" href={back}>
-          <ArrowLeft className="size-3.5" />
-          Connections
-        </AppLink>
-        {!compact && (
-          <>
-            <ChevronRight className="size-3 shrink-0" />
-            <span className="hidden sm:inline">{provider.name}</span>
-            <ChevronRight className="hidden size-3 sm:block" />
-            {switcher}
-          </>
-        )}
-      </nav>
+      <PageBreadcrumb
+        className={compact ? "mb-3" : "mb-5"}
+        parents={[
+          { label: "Connections", href: back },
+          { label: provider.name, className: "hidden sm:inline-flex" },
+        ]}
+        page={compact ? account.name : switcher}
+      />
       <Hero brand={provider} title={account.name} subtitle={subtitle} health={account.health} actions={actions} footer={footer} switcher={compact ? switcher : undefined} />
     </>
   );

@@ -204,7 +204,7 @@ export function SlashCommandEditorPage(props: SlashCommandEditorPageProps) {
         data-mode="detail"
         data-slash-command-id={props.slashCommandId}
       >
-        <SlashCommandReadonlyDetail command={scopedCommand} onBack={goBack} />
+        <SlashCommandReadonlyDetail command={scopedCommand} listHref={backTarget} />
       </main>
     );
   }
@@ -219,7 +219,7 @@ export function SlashCommandEditorPage(props: SlashCommandEditorPageProps) {
       <SettingsPageContainer className="flex flex-1 flex-col gap-6">
         <SettingsPageHeader
           title={pageTitle}
-          backLink={{ href: backTarget, label: "Back to prompts" }}
+          breadcrumb={{ parent: { href: backTarget, label: "Prompts" }, page: props.mode === "create" ? "New" : "Edit" }}
         />
         <SlashCommandForm
           mode={props.mode === "create" ? "create" : "edit"}

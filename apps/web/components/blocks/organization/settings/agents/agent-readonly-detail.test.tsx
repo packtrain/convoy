@@ -43,11 +43,12 @@ describe("AgentReadonlyDetail", () => {
           prompt,
           appearance: { color: "#3b82f6" },
         }}
-        onBack={vi.fn()}
+        listHref={{ pathname: "/o/acme/settings/agents" }}
       />
     );
 
     expect(screen.getByRole("heading", { name: "Code Reviewer" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Agents" }).getAttribute("href")).toBe("/o/acme/settings/agents");
     expect(screen.getByText("Reviews code")).toBeDefined();
     expect(screen.getByText("Engineering")).toBeDefined();
     expect(screen.getByTestId("readonly-markdown")).toBeDefined();

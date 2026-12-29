@@ -238,7 +238,7 @@ describe("SkillEditorPage", () => {
     render(<SkillEditorPage mode="create" />);
 
     expect(screen.getByRole("heading", { name: "New skill" })).toBeDefined();
-    expect(screen.getByRole("link", { name: "Back to skills" }).getAttribute("href")).toBe("/o/acme/settings/skills");
+    expect(screen.getByRole("link", { name: "Skills" }).getAttribute("href")).toBe("/o/acme/settings/skills");
     expect(screen.getByTestId("seeded-file-paths").textContent).toBe("no-files");
     fireEvent.click(screen.getByRole("button", { name: "Submit form" }));
 
@@ -263,7 +263,7 @@ describe("SkillEditorPage", () => {
 
     render(<SkillEditorPage mode="create" scope="project" />);
 
-    expect(screen.getByRole("link", { name: "Back to skills" }).getAttribute("href")).toBe("/o/acme/OS/settings/skills");
+    expect(screen.getByRole("link", { name: "Skills" }).getAttribute("href")).toBe("/o/acme/OS/settings/skills");
     fireEvent.click(screen.getByRole("button", { name: "Submit form" }));
 
     await waitFor(() => {
