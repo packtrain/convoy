@@ -66,7 +66,7 @@ export const errors = {
   threadLate: "This change was already approved once, for example in another tab, so it runs once. Nothing else is allowed in this thread.",
   automation: "Automation not found",
   automationThread: "Only an automation that starts a thread and runs as a member can use integrations without asking",
-  automationStale: "The automation or its integrations changed in the meantime, so nothing was allowed. Look at it again.",
+  automationStale: "The automation or its integrations changed in the meantime, so nothing was allowed. Reload the page and look at it again.",
   automationToolLimit: "An automation can have up to 200 tools",
   person: "Only a person can allow this, in Convoy's web app. The CLI, MCP and API keys can't.",
   inputLong: "The input is too long for one change. Split it into smaller ones.",

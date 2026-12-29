@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useAction, useQuery } from "convex/react";
 import { Pencil, Plus, TriangleAlert, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -26,7 +26,7 @@ type Props = {
   tools: AutomationTool[];
   /** Absent for someone who can only look. */
   onChange?: (tools: AutomationTool[]) => void;
-  /** Whether someone outside the team can write what sets the automation off. */
+  /** Whether people outside the repository set the automation off. */
   outsideText: boolean;
   integrationsHref: RouteTarget;
 };
@@ -48,7 +48,7 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
   return (
     <div className="space-y-3">
       {connections.size > 0 && (
-        <ul className="divide-y rounded-md border text-sm">
+        <ul aria-label="Integrations" className="divide-y rounded-md border text-sm">
           {[...connections].map(([id, own]) => {
             const { connection, provider, service } = own[0];
             const name = visibleName(connection);
@@ -58,11 +58,16 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
                   <ServiceIcon provider={provider} name={service} />
                 </span>
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium">
-                    {name}
-                    {own.some((tool) => tool.destructive) && deletes}
+                  <span className="block font-medium">{name}</span>
+                  <span className="block text-muted-foreground">
+                    {own.map((tool, index) => (
+                      <Fragment key={tool.operation}>
+                        {index > 0 && (own[index - 1].destructive ? " " : ", ")}
+                        {visibleName(actionTitle(tool.operation, provider))}
+                        {tool.destructive && <> <span className="inline-block align-bottom">{deletes}</span></>}
+                      </Fragment>
+                    ))}
                   </span>
-                  <span className="block text-muted-foreground">{own.map((tool) => visibleName(actionTitle(tool.operation, provider))).join(", ")}</span>
                 </span>
                 {onChange && (
                   <span className="-my-1 flex shrink-0">
@@ -168,7 +173,7 @@ function ToolPicker({ projectId, account, chosen, choose, close }: PickerProps) 
     <ConfirmDialog
       open
       size="md"
-      title={`${visibleName(account.name)} without asking`}
+      title={`Changes in ${visibleName(account.name)} without asking`}
       onClose={close}
       confirm={{
         label: "Done",

@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
 import { mutation, query } from "../_generated/server";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -13,7 +14,7 @@ import {
   type OrganizationRecordAccess,
 } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
-import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
+import { buildPatch, changedFields, mapClearable, mapDefined } from "../lib/shared/patch";
 import { errors } from "./errors";
 import {
   normalizeSlashCommandCategory,
@@ -277,6 +278,10 @@ export const update = mutation({
     });
 
     await patchSlashCommand(ctx, args.slashCommandId, patch, user._id);
+    // Only an admin can edit an organization's.
+    if (slashCommand.projectId && changedFields(patch, slashCommand).includes("content")) {
+      await ctx.runMutation(internal.automations.core.noteEdit, { projectId: slashCommand.projectId, by: user._id, id: slashCommand._id, change: { kind: "prompt", name: slashCommand.key } });
+    }
 
     return null;
   },

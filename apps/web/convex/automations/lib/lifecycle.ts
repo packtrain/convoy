@@ -25,6 +25,7 @@ import {
   commitFields,
   conditionsPass,
   type AutomationAction,
+  type AutomationChange,
   type AutomationCondition,
   type AutomationConditionField,
   type AutomationFieldValues,
@@ -64,6 +65,7 @@ import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
 import { getTaskListById, listActiveTaskLists } from "../../tasks/lib/taskListsRepo";
 import { getLabelById } from "../../tasks/lib/taskLabelsRepo";
+import type { AutomationPatch } from "./automationsRepo";
 import type { AutomationEventSubject } from "./validators";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
@@ -123,11 +125,29 @@ export function swapDefaultPrompts(actions: AutomationAction[], from: Automation
  * fit in one transaction (docs/specs/automations.md#conditions). Runtime fields are measured as the reserve, not as stored.
  */
 export function requireStoredSize(automation: Omit<Doc<"automations">, "_id" | "_creationTime"> | Doc<"automations">): void {
-  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ...rule } = automation as Doc<"automations">;
-  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision];
+  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ruleNumber, tools, ...rule } = automation as Doc<"automations">;
+  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ruleNumber, tools];
   const reason = rule.actions.find((action) => action.kind === "start_thread")?.skipReason;
   const lastRunBytes = reason ? new TextEncoder().encode(reason).byteLength : 0;
   ensure(getDocumentSize(rule) + lastRunBytes).lte(MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE, errors.AUTOMATION_TOO_LARGE);
+}
+
+/** What the Action's thread reads from elsewhere when it starts: its Project agent, and the saved prompts and skills its prompt mentions. */
+export function readsOf(action: AutomationAction): string[] {
+  if (action.kind !== "start_thread" || !isMemberComposer(action.composer)) return [];
+  const refs = action.composer.prompt.composerDocument?.refs.map((ref) => ref.id) ?? [];
+  return action.projectAgentId ? [action.projectAgentId, ...refs] : refs;
+}
+
+/** One more than the page names, so it can say that there are more. */
+const NAMED_CHANGES = 4;
+
+/** The patch for a change by someone who isn't an admin: what an admin allowed was for what it did before (docs/specs/connectors.md#when-the-automation-changes). */
+export function changedBy({ ruleNumber = 0, tools }: Doc<"automations">, change: AutomationChange & { by: Id<"users"> }): AutomationPatch {
+  const before = tools?.paused ?? [];
+  const isKnown = before.some((item) => item.by === change.by && item.kind === change.kind && item.name === change.name);
+  const paused = isKnown ? before : [...before, change].slice(0, NAMED_CHANGES);
+  return { ruleNumber: ruleNumber + 1, ...(tools ? { tools: { ...tools, paused } } : {}) };
 }
 
 /** A field the Trigger has, an operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */

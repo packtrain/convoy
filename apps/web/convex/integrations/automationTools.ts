@@ -9,6 +9,7 @@ import { authorizeProjectAccess, requireAuthorizedProject } from "../lib/access/
 import { usesIntegrations } from "../lib/contracts/automations";
 import { chosenTool } from "../lib/contracts/integrations";
 import { ensure } from "../lib/shared/ensure";
+import { getUsersByIds } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { automationToolLimit, deleteAutomationTool, insertAutomationTool, listAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import { audit, getConnection } from "./lib/connectorConnectionsRepo";
@@ -44,7 +45,10 @@ export const get = query({
     const tools = (await listed(ctx, rows)).map(({ tool: { connectionId, operation, name, destructive }, connection }) => ({
       connectionId, operation, name, destructive, connection: connection.name, provider: connection.provider, service: connection.access?.name ?? connection.provider,
     }));
-    return { review: reviewOf(automation.ruleNumber ?? 0, rows), paused: tools.length > 0 && automation.tools?.paused === true, tools };
+    const changes = tools.length > 0 ? automation.tools?.paused : undefined;
+    const people = changes && new Map((await getUsersByIds(ctx, changes.map(({ by }) => by))).flatMap((user) => (user ? [[user._id, user.name ?? user.email] as const] : [])));
+    const paused = changes?.map(({ by, ...change }) => ({ ...change, by: people?.get(by) ?? "Someone" })) ?? null;
+    return { review: reviewOf(automation.ruleNumber ?? 0, rows), paused, tools };
   },
 });
 

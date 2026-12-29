@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { AutomationSettingsPage } from "./automation-settings-page";
@@ -717,7 +717,7 @@ describe("AutomationSettingsPage", () => {
       { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", effect: "read", problem: null },
       { operation: "LINEAR_CREATE_LINEAR_LABEL", name: "Create label", effect: "write", problem: null },
     ];
-    const show = (list: object = { review: "3.a", paused: false, tools: [create] }) => {
+    const show = (list: object = { review: "3.a", paused: null, tools: [create] }) => {
       live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
       integrations.list = list;
       integrations.settings = { accounts: [on, { ...on, connectionId: "conn_2", name: "Reads only", writes: [] }, { ...on, connectionId: "conn_3", name: "Blocked", health: "blocked" }] };
@@ -726,7 +726,7 @@ describe("AutomationSettingsPage", () => {
     };
 
     test("an admin picks from the tools that change data and are on, and Save sends the list with what the page showed", async () => {
-      show({ review: "3", paused: false, tools: [] });
+      show({ review: "3", paused: null, tools: [] });
       expect(screen.queryByText(/outsiders write/)).toBeNull();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
       // Not one with only reads, and not one that doesn't work.
@@ -736,9 +736,16 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(screen.getByRole("checkbox", { name: /Create/ }));
       fireEvent.click(screen.getByRole("checkbox", { name: /Delete/ }));
       fireEvent.click(screen.getByRole("button", { name: "Done" }));
-      expect(screen.getByText("Create issue, Delete issue")).toBeTruthy();
-      expect(screen.getByText("Can delete or overwrite")).toBeTruthy();
+      // The warning belongs to the tool, not to the whole connection.
+      const [row] = within(screen.getByRole("list", { name: "Integrations" })).getAllByRole("listitem");
+      expect(row.textContent).toBe("AcmeCreate issue, Delete issue Can delete or overwrite");
+      // Outsiders set it off only with the box checked.
+      expect(screen.queryByText(/outsiders write/)).toBeNull();
+      const outsiders = screen.getByRole("checkbox", { name: /people outside the repository/ });
+      fireEvent.click(outsiders);
       expect(screen.getByText(/outsiders write/)).toBeTruthy();
+      fireEvent.click(outsiders);
+      expect(screen.queryByText(/outsiders write/)).toBeNull();
       // The one integration there is has its row, so there is none to add.
       expect(screen.queryByRole("button", { name: "Add integration" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -758,8 +765,9 @@ describe("AutomationSettingsPage", () => {
     });
 
     test("a paused list says why, and only an admin confirms it, for what the form opened with", async () => {
-      const paused = { review: "4.a", paused: true, tools: [create] };
+      const paused = { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] };
       const page = show(paused);
+      expect(screen.getByRole("alert").textContent).toBe("Sam changed the agent Triage, so its threads ask until you confirm.Confirm");
       // Someone changes it again behind the open page.
       integrations.list = { ...paused, review: "5.a" };
       page.rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
@@ -767,8 +775,8 @@ describe("AutomationSettingsPage", () => {
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "4.a" }));
       cleanup();
       live.canEditProject = false;
-      show(paused);
-      expect(screen.getByText(/until a project admin confirms it/)).toBeTruthy();
+      show({ ...paused, paused: [{ by: "Sam", kind: "automation" }, { by: "Kim", kind: "prompt", name: "file" }] });
+      expect(screen.getByRole("alert").textContent).toBe("Sam changed this automation and Kim changed the prompt /file, so its threads ask until a project admin confirms.");
       expect(screen.getByText("Create issue")).toBeTruthy();
       for (const name of ["Confirm", "Add integration", "Edit Acme", "Remove Acme"]) expect(screen.queryByRole("button", { name })).toBeNull();
       live.canEditProject = true;

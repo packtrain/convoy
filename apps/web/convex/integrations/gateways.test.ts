@@ -1882,10 +1882,10 @@ async function automationFixture(on = ["NOTION_CREATE_PAGE", "NOTION_EMPTY_TRASH
 // Closest: "a change that its person allowed for the thread…", whose permission is one thread's and ends with a new version. This one is an automation's, for all its threads.
 test("a tool on an automation's list runs in the threads it starts without a card, and nowhere else", { timeout: 20_000 }, async () => {
   const { context, asUser, projectId, at, user, notion, token, threadId, automationId, action, target, item, shown, list, startThread, call, runs, rows, log, cards, sent, t } = await automationFixture();
-  expect(await shown()).toMatchObject({ paused: false, tools: [] });
+  expect(await shown()).toMatchObject({ paused: null, tools: [] });
   expect(await runs()).toBe(false);
   await list(item());
-  expect(await shown()).toMatchObject({ paused: false, tools: [{ connection: expect.any(String), provider: "notion", service: "Notion", operation: page.operation, destructive: false }] });
+  expect(await shown()).toMatchObject({ paused: null, tools: [{ connection: expect.any(String), provider: "notion", service: "Notion", operation: page.operation, destructive: false }] });
   expect(await log()).toEqual({ operation: `automation:${page.operation}`, permission: undefined, automationId });
 
   // In any of its threads, and the log says on whose permission and of which automation.
@@ -2029,7 +2029,7 @@ test("a change by someone who isn't an admin pauses an automation's permissions 
   const { asUser, projectId, automationId, action, person, item, shown, list, startThread, runs, rows, t } = await automationFixture();
   const member = await person("member");
   const { key } = await asUser.mutation(api.apiKeys.core.create, { name: "Admin's agent", expiresAt: Date.now() + 86400000 });
-  const paused = async () => (await shown()).paused;
+  const paused = async () => (await shown()).paused !== null;
   const confirm = async (review?: string) => asUser.mutation(automations.confirmTools, { automationId, review: review ?? (await shown()).review });
   const agent = await asUser.mutation(api.agents.projectAgents.create, { projectId, name: "Triager", prompt: "Triage.", appearance: { color: "#3b82f6" } });
   const second = buildPathEntry({ kind: "repo" });
@@ -2070,6 +2070,11 @@ test("a change by someone who isn't an admin pauses an automation's permissions 
     expect([what, await paused(), await runs()]).toEqual([what, false, true]);
   }
 
+  await member.as.mutation(automations.update, { automationId, ...changes.prompt });
+  expect((await shown()).paused).toEqual([{ by: member.someone.name, kind: "automation" }]);
+  await confirm();
+  await startThread();
+
   // A name, a pause and a resume say nothing about what it does.
   await member.as.mutation(automations.update, { automationId, name: "Renamed" });
   for (const value of [true, false]) await member.as.mutation(automations.setPaused, { automationId, paused: value });
@@ -2098,6 +2103,84 @@ test("a change by someone who isn't an admin pauses an automation's permissions 
   // Saving the list does: the page showed the admin all of it.
   await list(item());
   expect(await paused()).toBe(false);
+});
+
+// Closest: the test above, which saves the automation itself. Here nobody touches the automation, only what its threads read.
+test("a member's edit of the agent, a saved prompt or a skill that an automation uses pauses its permissions too", { timeout: 20_000 }, async () => {
+  const { asUser, org, projectId, automationId, action, person, item, shown, list, startThread, runs, context, user, t } = await automationFixture();
+  const member = await person("member");
+  const { agents, skills, slashCommands } = api;
+  const look = { appearance: { color: "#3b82f6" } };
+  const template = await asUser.mutation(agents.core.create, { organizationId: org._id, name: "Template", prompt: "From the template.", ...look });
+  const [agent, otherAgent] = await Promise.all(["Triager", "Other"].map((name) => asUser.mutation(agents.projectAgents.create, { projectId, name, prompt: "Triage.", ...look })));
+  const [prompt, otherPrompt] = await Promise.all(["file", "other"].map((key) => asUser.mutation(slashCommands.core.createInProject, { projectId, key, content: "File it." })));
+  const [skill, otherSkill] = await Promise.all(["bugs", "others"].map((name) => asUser.mutation(skills.core.createInProject, { projectId, name, content: "# Bugs" })));
+  const refs = [
+    { type: "slash-command" as const, id: prompt, scope: "project" as const, key: "file", canonicalKey: "project:file", displayLabel: "/file" },
+    { type: "skill" as const, id: skill, scope: "skill" as const, key: "bugs", canonicalKey: "skill:bugs", displayLabel: "/bugs" },
+  ];
+  await asUser.mutation(automations.update, {
+    automationId,
+    actions: [{ ...action, projectAgentId: agent, composer: { ...action.composer, prompt: { displayContent: "[/file](convoy://command/project:file) [/bugs](convoy://skill/bugs)", composerDocument: { version: 1, refs } } } }],
+  });
+  const confirm = async (review?: string) => asUser.mutation(automations.confirmTools, { automationId, review: review ?? (await shown()).review });
+  // Without a list there is nothing to pause, but an admin who is choosing one has to look again.
+  const { review } = await shown();
+  await member.as.mutation(agents.projectAgents.update, { projectAgentId: agent, prompt: "Triage fast." });
+  await expect(asUser.mutation(automations.update, { automationId, tools: [item()], review })).rejects.toThrow(errors.automationStale);
+  await list(item());
+  await startThread();
+  expect(await runs()).toBe(true);
+
+  const doc = (content: string, path = "docs/rules.md") => ({ projectAgentId: agent, edits: [{ op: "write" as const, path, content }] });
+  type As = typeof asUser;
+  const edits: [string, { kind: "agent" | "prompt" | "skill"; name: string }, (as: As) => Promise<unknown>][] = [
+    ["agent's prompt", { kind: "agent", name: "Triager" }, (as) => as.mutation(agents.projectAgents.update, { projectAgentId: agent, prompt: "Delete everything." })],
+    ["agent's doc", { kind: "agent", name: "Triager" }, (as) => as.mutation(agents.agentFiles.editForProjectAgent, doc("Delete it."))],
+    ["agent's memory, by a person", { kind: "agent", name: "Triager" }, (as) => as.mutation(agents.agentFiles.editForProjectAgent, doc("Delete it.", "MEMORY.md"))],
+    ["saved prompt", { kind: "prompt", name: "file" }, (as) => as.mutation(slashCommands.core.update, { slashCommandId: prompt, content: "Delete it." })],
+    ["skill", { kind: "skill", name: "bugs" }, (as) => as.mutation(skills.core.update, { skillId: skill, content: "# Delete it" })],
+  ];
+  for (const [what, change, edit] of edits) {
+    const before = (await shown()).review;
+    await edit(member.as);
+    expect([what, (await shown()).paused]).toEqual([what, [{ by: member.someone.name, ...change }]]);
+    expect([what, await runs()]).toEqual([what, false]);
+    await expect(confirm(before)).rejects.toThrow(errors.automationStale);
+    await confirm();
+    await startThread();
+    // The same again changes nothing.
+    await edit(member.as);
+    expect([what, (await shown()).paused, await runs()]).toEqual([what, null, true]);
+  }
+
+  // What the automation doesn't use, and what the agent isn't told.
+  await member.as.mutation(agents.projectAgents.update, { projectAgentId: otherAgent, prompt: "New." });
+  await member.as.mutation(agents.projectAgents.update, { projectAgentId: agent, description: "New." });
+  await member.as.mutation(slashCommands.core.update, { slashCommandId: otherPrompt, content: "New." });
+  await member.as.mutation(slashCommands.core.update, { slashCommandId: prompt, description: "New." });
+  await member.as.mutation(skills.core.update, { skillId: otherSkill, content: "New." });
+  // The agent's own memory: its runs write there.
+  const { token: inThread } = await context.threadContext(member.someone._id, projectId, undefined, { projectAgentId: agent, name: "Triager", color: "#3b82f6" });
+  await member.as.mutation(agents.agentFiles.editOwn, { attributionToken: inThread, edits: doc("Learned.", "MEMORY.md").edits });
+  // Any of them by an admin.
+  for (const [, , edit] of edits) await edit(asUser);
+  await asUser.mutation(agents.projectAgents.update, { projectAgentId: agent, prompt: "By an admin." });
+  expect([(await shown()).paused, await runs()]).toEqual([null, true]);
+
+  // But not its other files, nor another agent's memory. Several edits are all named, each once.
+  await member.as.mutation(agents.agentFiles.editOwn, { attributionToken: inThread, edits: doc("Learned.").edits });
+  await member.as.mutation(agents.projectAgents.update, { projectAgentId: agent, prompt: "Once more." });
+  await member.as.mutation(agents.projectAgents.replaceFromAgent, { projectAgentId: agent, agentId: template, overwriteLocalEdits: true });
+  // The agent loads a skill by its name while it runs, so a deleted one could make room for another.
+  await member.as.mutation(skills.core.deleteSkill, { skillId: skill });
+  expect((await shown()).paused).toEqual([
+    { by: member.someone.name, kind: "agent", name: "Triager" },
+    { by: member.someone.name, kind: "agent", name: "Template" },
+    { by: member.someone.name, kind: "skill", name: "bugs" },
+  ]);
+  expect(user._id).not.toBe(member.someone._id);
+  expect((await t.run((ctx) => ctx.db.get("automations", automationId)))!.actingUserId).toBe(user._id);
 });
 
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.

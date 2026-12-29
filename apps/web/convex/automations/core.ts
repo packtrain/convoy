@@ -9,7 +9,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
-import { authorizeProjectAccess, hasAuthorizedProjectPermission, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
+import { authorizeProjectAccess, hasAuthorizedProjectPermission, hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { canApprovePrecheck } from "../lib/prechecks";
@@ -19,6 +19,7 @@ import {
   MAX_RUNS_PER_HOUR,
   TRIGGER_CATALOG,
   automationActionValidator,
+  automationChange,
   automationRunAsValidator,
   automationTriggerValidator,
   usesIntegrations,
@@ -34,6 +35,8 @@ import { errors } from "./errors";
 import { ACTIVE_LISTS_READ, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
 import {
+  changedBy,
+  readsOf,
   findListUse,
   findProjectSpace,
   isMemberComposer,
@@ -89,7 +92,7 @@ async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"au
   return Promise.all(rows.map(async (row) =>
     toAutomation(row, {
       // Whatever was on the list may be gone by now, and then there is nothing to confirm.
-      toolsPaused: row.tools?.paused === true && (await listAutomationTools(ctx, row._id)).length > 0,
+      toolsPaused: row.tools?.paused !== undefined && (await listAutomationTools(ctx, row._id)).length > 0,
       actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },
       // A project run is a project admin's to change (docs/specs/automations.md#run-as-project).
       canManage: canUpdateProject || (row.runAs === "member" && row.actingUserId === viewerId),
@@ -503,9 +506,8 @@ export const update = mutation({
       if (row.lastRun?.reason === "unavailable" && retargeted) patch.lastRun = undefined;
       const next = { ...row, ...patch };
       if (compareValues(ruleOf(row), ruleOf(next)) !== 0) {
-        patch.ruleNumber = (row.ruleNumber ?? 0) + 1;
-        // What an admin allowed was for what it did before (docs/specs/connectors.md#when-the-automation-changes).
-        if (row.tools && !hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE)) patch.tools = { ...row.tools, paused: true };
+        const isAdmin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
+        Object.assign(patch, isAdmin ? { ruleNumber: (row.ruleNumber ?? 0) + 1 } : changedBy(row, { by: principal.userId, kind: "automation" }));
       }
       if (row.tools && !usesIntegrations(next)) {
         await clearAutomationTools(ctx, row._id);
@@ -518,6 +520,22 @@ export const update = mutation({
     requireStoredSize({ ...row, ...patch });
     await patchAutomation(ctx, row._id, patch);
     if (args.tools) await ctx.runMutation(internal.integrations.automationTools.save, { automationId: row._id, tools: args.tools, review: args.review, rule: row.ruleNumber ?? 0, apiKey: args.apiKey });
+    return null;
+  },
+});
+
+/**
+ * Someone edited a Project agent, a saved prompt or a skill. An automation whose threads read it counts as changed, unless a project admin did it
+ * (docs/specs/connectors.md#when-the-automation-changes).
+ */
+export const noteEdit = internalMutation({
+  args: { projectId: v.id("projects"), by: v.id("users"), id: v.union(v.id("projectAgents"), v.id("slashCommands"), v.id("skills")), change: automationChange },
+  returns: v.null(),
+  handler: async (ctx, { projectId, by, id, change }) => {
+    if (await hasProjectAccess(ctx, by, projectId, ProjectPermission.PROJECT_UPDATE)) return null;
+    for (const row of await listAutomationsByProject(ctx, projectId)) {
+      if (usesIntegrations(row) && row.actions.some((action) => readsOf(action).includes(id))) await patchAutomation(ctx, row._id, changedBy(row, { ...change, by }));
+    }
     return null;
   },
 });

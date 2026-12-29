@@ -1,4 +1,5 @@
 import { ConvexError } from "convex/values";
+import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Attribution } from "../../lib/contracts/attribution";
@@ -155,4 +156,9 @@ export async function planAgentFileRefresh(
 /** A copy row older than the template's was not copied from it: the project wrote it. */
 function isUnbacked(copyRow: Doc<"agentFiles">, templateRow: Doc<"agentFiles">): boolean {
   return copyRow._creationTime < templateRow._creationTime;
+}
+
+/** Tells the automations that use the agent that what it's told changed. */
+export async function noteAgentEdit(ctx: MutationCtx, { _id: id, projectId, name }: Doc<"projectAgents">, by: Id<"users">): Promise<void> {
+  await ctx.runMutation(internal.automations.core.noteEdit, { projectId, by, id, change: { kind: "agent", name } });
 }

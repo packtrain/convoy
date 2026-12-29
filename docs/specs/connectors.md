@@ -618,21 +618,27 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
 - **Allow in this thread** keeps working for a tool that isn't on the list.
 - **The audit** has `automation:TOOL` and `unautomation:TOOL`, and `automationId` on both and on each run that used the list.
 
-The section names tools that change data only, since the threads read what the project allows. An issue Trigger has one line under the list, because someone outside the
-team can write an issue. Everyone who sees the automation sees the list. The picker loads the tools' marks from the gateway when it opens.
+The section names tools that change data only, since the threads read what the project allows. When the automation also runs for issues from people outside the repository, one line under the list warns that
+outsiders can steer these changes. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the list. The picker loads the tools' marks from the gateway when it opens.
 
 No command changes the list, for the reason above.
 
 #### When the automation changes
 
 An admin allowed the tools for what the automation did at that moment. When a member who isn't a project admin changes that, the
-list pauses: its threads ask until an admin clicks **Confirm** on the automation's page. The settings list shows "An admin has to confirm its integrations".
+list pauses: its threads ask until an admin clicks **Confirm** on the automation's page. The page says who changed what, for example
+"Sam changed the agent Triage, so its threads ask until you confirm." The settings list shows "An admin has to confirm its integrations".
 
 | Change | Pauses |
 |---|---|
 | Trigger, conditions, outside authors | Yes |
 | Any setting of an Action: prompt, runtime, model, mode, CLI profile, path, workspace, Project agent, Background thread, Bash precheck, and for Create a task its List, type and label | Yes |
 | Run as, and the Acting user, who is whoever saved last | Yes |
+| The Project agent it uses: its prompt, its files, or replacing it from its template | Yes |
+| A saved prompt that its prompt mentions: the text | Yes |
+| A skill that its prompt mentions: any edit, and deleting it | Yes |
+| The agent's memory, when a person edits it | Yes |
+| The agent's memory, when that agent writes it in a thread | No. Its own runs write there, so the list would pause after ordinary runs |
 | Name, pause, resume | No |
 | A save that changes none of these | No |
 | Any of them by a project admin, also through their agent | No. The user decided that |
@@ -645,6 +651,19 @@ difference raises `ruleNumber`. A thread keeps the number it started from in `cl
 - Confirming keeps the list as it is. Saving another list confirms too.
 - An admin's own edit doesn't confirm a paused list, because they may not have seen what the other person changed.
 - A thread from before OS-3400 has no number and asks.
+- `automations.tools.paused` holds the changes with their person, each once. The page names three and says if there are more.
+
+An edit of an agent, a saved prompt or a skill goes through `automations.core.noteEdit`. It finds the project's automations that use
+it and handles each like a direct change, in the same transaction. For an admin's edit it reads no automation. An organization's saved prompts and
+agent templates need nothing here, because only an organization's admins edit them and a template reaches a project only when someone replaces its copy.
+
+Three things can still steer an agent without a pause, because Convoy can't tell whether it will follow them:
+
+- its memory, when a member asks that agent in their own thread to remember something
+- skills that the prompt doesn't mention, and files in the repository
+- the text of the event, such as an issue
+
+In all three the agent can use only the tools on the list.
 
 ### Tool presets
 

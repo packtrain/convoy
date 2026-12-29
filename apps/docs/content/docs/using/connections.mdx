@@ -119,11 +119,13 @@ project admin can choose the tools that its threads use without asking:
 
 This covers only the threads that this automation starts, not threads that those
 start. The project's setting is still the limit: a tool that is **Off** never
-runs. If someone outside your team can set the automation off, for example by
-opening an issue, what they write can steer these changes.
+runs. If the automation also runs for issues from people outside the repository,
+what they write can steer these changes.
 
 When someone who isn't a project admin changes what the automation does, its
-threads ask again until a project admin opens it and clicks **Confirm**. A new
+threads ask again until a project admin opens it and clicks **Confirm**. That
+includes editing its project agent, or a saved prompt or skill that its prompt
+mentions. The automation's page says who changed what. A new
 name doesn't count, and neither does pausing it. A tool leaves the list when it
 is turned off or becomes able to delete data, or when the connection's account
 changes.

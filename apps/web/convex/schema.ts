@@ -109,6 +109,7 @@ import {
   projectGrantIntegrationValidator,
   projectGrantResourceValidator,
   automationRunWindowValidator,
+  automationChange,
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
@@ -1055,8 +1056,8 @@ export default defineSchema({
     revision: v.optional(v.number()),
     // Counts the changes to what it does, unlike `revision`, which also counts a new name. Its threads keep the number they started from.
     ruleNumber: v.optional(v.number()),
-    // Set while it has tools that run without asking: from which rule on, and whether an admin has to confirm it (docs/specs/connectors.md#when-the-automation-changes).
-    tools: v.optional(v.object({ from: v.number(), paused: v.optional(v.literal(true)) })),
+    // Set while it has tools that run without asking: from which rule on, and which changes an admin has to confirm first (docs/specs/connectors.md#when-the-automation-changes).
+    tools: v.optional(v.object({ from: v.number(), paused: v.optional(v.array(automationChange.extend({ by: v.id("users") }))) })),
     precheckTargets: v.optional(v.array(v.object({ id: v.string(), path: v.string(), repository: v.optional(v.string()) }))),
     // How many `automationRuns` rows are kept, so the oldest goes past the cap.
     runCount: v.optional(v.number()),

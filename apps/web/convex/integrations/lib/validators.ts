@@ -2,6 +2,7 @@ import type { GatewayIssue, GatewayIssues, ToolEffect } from "@convoy/integratio
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
+import { automationChange } from "../../lib/contracts/automations";
 import { installationHealthValidator } from "../../lib/contracts/github";
 import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
@@ -195,8 +196,8 @@ export function toApprovalCard({ _id, projectId, connectionId, version, provider
 export const automationToolList = v.object({
   /** What saving or confirming the list needs, to know that the admin saw this one. */
   review: v.string(),
-  /** Someone who isn't an admin changed the automation, so nothing on the list counts until an admin confirms it. */
-  paused: v.boolean(),
+  /** What people who aren't admins changed. Until an admin confirms it, nothing on the list counts. */
+  paused: v.union(v.array(automationChange.extend({ by: v.string() })), v.null()),
   tools: v.array(chosenTool.extend({ connection: v.string(), provider: v.string(), service: v.string() })),
 });
 export type AutomationToolList = Infer<typeof automationToolList>;

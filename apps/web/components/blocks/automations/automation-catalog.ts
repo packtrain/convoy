@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type {
   AutomationActionKind,
+  AutomationChange,
   AutomationCondition,
   AutomationConditionField,
   AutomationConditionOperator,
@@ -33,6 +34,7 @@ import type {
   AutomationRunAs,
   AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
+import type { AutomationToolList } from "@/convex/integrations/lib/validators";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
 
@@ -222,4 +224,19 @@ export function automationProblem(automation: {
   if (lastRun?.reason === "round_limit") return "Round limit reached";
   if (automation.toolsPaused) return "An admin has to confirm its integrations";
   return null;
+}
+
+const CHANGED: Record<AutomationChange["kind"], (name?: string) => string> = {
+  automation: () => "this automation",
+  agent: (name) => `the agent ${name}`,
+  prompt: (name) => `the prompt /${name}`,
+  skill: (name) => `the skill ${name}`,
+};
+
+/** "Sam changed the agent Triage", for the changes an admin has to confirm. Names three. */
+export function changesText(changes: NonNullable<AutomationToolList["paused"]>): string {
+  const all = new Intl.ListFormat("en");
+  const people = Map.groupBy(changes.slice(0, 3), ({ by }) => by);
+  const text = all.format([...people].map(([by, own]) => `${by} changed ${all.format(own.map(({ kind, name }) => CHANGED[kind](name)))}`));
+  return changes.length > 3 ? `${text}, among other changes` : text;
 }

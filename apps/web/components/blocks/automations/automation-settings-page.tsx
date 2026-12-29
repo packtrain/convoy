@@ -66,7 +66,7 @@ import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
+import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, changesText, problemNextStep, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -781,7 +781,7 @@ function AutomationForm({
                 <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
                   <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
                   <span className="flex-1">
-                    Someone who isn&apos;t a project admin changed this automation. Its threads ask again until {canEditProject ? "you confirm" : "a project admin confirms"} it.
+                    {changesText(toolList.paused)}, so its threads ask until {canEditProject ? "you confirm" : "a project admin confirms"}.
                   </span>
                   {canEditProject ? (
                     <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
@@ -794,7 +794,7 @@ function AutomationForm({
                 projectId={projectId}
                 tools={tools}
                 onChange={canEditProject && canEditRule ? setChosenTools : undefined}
-                outsideText={about === "issue"}
+                outsideText={keptOutsideAuthors}
                 integrationsHref={integrationsHref}
               />
             </div>
