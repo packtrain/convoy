@@ -5,7 +5,7 @@ import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 import { getProjectSettingsNavItems } from "./project-settings-navigation";
 import { isSectionPermitted, resolveAvailableSectionId, type SectionId } from "./project-settings-config";
 
-vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "production" }));
 
 const toHref = (target: RouteTarget | string) =>
   typeof target === "string" ? target : href(target);
@@ -85,7 +85,8 @@ describe("getProjectSettingsNavItems", () => {
 
   test("enables dev-gated sections when the toggle is on", () => {
     const preview = { ...DEV_SETTINGS_ALL_DISABLED, connectionsPreview: true };
-    expect(build(preview).find((item) => item.id === "integrations")?.label).toBe("Connections");
+    const admin = build(preview, (id) => isSectionPermitted(id, "project-admin", "member"));
+    expect(admin.find((item) => item.id === "integrations")?.label).toBe("Connections");
     const viewer = build(preview, (id) => isSectionPermitted(id, "viewer", "member"));
     expect(viewer.find((item) => item.id === "integrations")?.label).toBe("Integrations");
     const items = build({

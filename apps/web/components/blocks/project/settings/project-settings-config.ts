@@ -34,7 +34,6 @@ import {
   ProjectPermission,
 } from "@/lib/authz/permissions";
 import type { OrgRole, ProjectRole } from "@/lib/authz/roles";
-import { APP_ENVIRONMENT } from "@/lib/environment/config";
 
 // SectionId is the routed project settings section union. It is kept in sync
 // with the route-layer ProjectSettingsSection via the assignment below.
@@ -253,7 +252,6 @@ export function isSectionPermitted(
   orgRole: OrgRole | null | undefined
 ): boolean {
   // Delete is an org permission, Archive a project one (docs/specs/project-archive.md).
-  if (id === "connectors" && APP_ENVIRONMENT !== "dev") return false;
   if (id === "danger") {
     return (
       hasOrgPermission(orgRole, OrgPermission.PROJECT_DELETE) ||

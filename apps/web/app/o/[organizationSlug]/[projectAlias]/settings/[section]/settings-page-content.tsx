@@ -25,7 +25,6 @@ import { ProjectAutomationsSection } from "@/components/blocks/automations";
 import { DangerZoneSection } from "@/components/blocks/project/settings/danger-section";
 import { ProjectUsageDashboard } from "@/components/blocks/project/usage/project-usage-dashboard";
 import { Skeleton } from "@/components/ui/skeleton";
-import { APP_ENVIRONMENT } from "@/lib/environment/config";
 import { SettingsPageHeader } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
 import { appRoute, useNavigation, type ProjectSettingsSection } from "@/lib/navigation";
@@ -176,7 +175,7 @@ export function ProjectSettingsPageContent({
     );
   }
   if (section === "integrations" || section === "connectors") {
-    if (APP_ENVIRONMENT === "dev" && devSettings.connectionsPreview && (isLoading || canEditProject)) {
+    if (devSettings.connectionsPreview && (isLoading || canEditProject)) {
       return (
         <ConnectorsSection
           key={projectId}

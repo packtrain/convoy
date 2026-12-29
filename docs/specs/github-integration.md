@@ -1206,7 +1206,7 @@ provider turns each table into a union of complete discriminated objects.
 
 ### Connecting
 
-Development admins who enable Connections preview manage each installation from
+Project admins who enable Connections preview manage each installation from
 the [Connections directory](connectors.md#github) instead. A setup started there returns there.
 Elsewhere Settings → Integrations is an index with one GitHub row. Its badge reads
 Not set up, Not connected, "N repositories connected", or Disconnected, and

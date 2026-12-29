@@ -178,6 +178,22 @@ if [ "$GATE" -ne 0 ] && [ "$GATE" -ne 10 ]; then
   echo "The upgrade check failed, so nothing was deployed. Fix the cause above and run this again."
   exit 1
 fi
+# Encrypts stored service credentials, so the backend's own key is never replaced (docs/specs/connectors.md#the-encryption-key).
+if ! BACKEND_KEYS="$(in_upgrade 'npx convex env get CONNECTOR_KEYS' | tr -d '\r\n')"; then
+  echo "Could not read CONNECTOR_KEYS from the backend, so nothing was deployed. Fix the cause above and run this again."
+  exit 1
+fi
+NEW_CONNECTOR_KEYS=""
+if [ -z "$BACKEND_KEYS" ]; then
+  [ -n "$(env_get CONNECTOR_KEYS)" ] || env_set CONNECTOR_KEYS "{\"v1\":\"$(openssl rand -base64 32)\"}"
+  NEW_CONNECTOR_KEYS="$(env_get CONNECTOR_KEYS)"
+elif [ -z "$(env_get CONNECTOR_KEYS)" ]; then
+  env_set CONNECTOR_KEYS "$BACKEND_KEYS"
+elif [ "$(env_get CONNECTOR_KEYS)" != "$BACKEND_KEYS" ]; then
+  echo "CONNECTOR_KEYS in .env differs from the backend's. The backend keeps its own, and .env stays as it is."
+  echo "See https://docs.convoy.build/docs/deployment/connections#change-the-encryption-key"
+fi
+
 # `<id> <commit>` lines from the gate.
 STOP_IDS=() STOP_SHAS=()
 while read -r id sha; do
@@ -427,12 +443,15 @@ if ! docker compose run --rm --no-deps \
   -e RESEND_API_KEY="$(env_get RESEND_API_KEY)" \
   -e EMAIL_FROM="$(env_get EMAIL_FROM)" \
   -e THREAD_CONTEXT_SECRET="$(env_get THREAD_CONTEXT_SECRET)" \
+  -e NEW_CONNECTOR_KEYS="$NEW_CONNECTOR_KEYS" \
   -e CONVOY_BACKEND_BUILD_ID="$BUILD_ID" \
   web sh -c 'cd apps/web && for k in AUTH_MODE CLERK_JWT_ISSUER_DOMAIN NEXT_PUBLIC_APP_URL \
       AUTH_GOOGLE_CLIENT_ID AUTH_GOOGLE_CLIENT_SECRET AUTH_EMAIL_VERIFICATION RESEND_API_KEY EMAIL_FROM THREAD_CONTEXT_SECRET; do
     v="$(printenv "$k")"
     if [ -n "$v" ]; then npx convex env set "$k" "$v"; else npx convex env remove "$k"; fi || exit 1
-  done && node scripts/convexDeploy.mjs -y'; then
+  done &&
+    { [ -z "$NEW_CONNECTOR_KEYS" ] || npx convex env set CONNECTOR_KEYS "$NEW_CONNECTOR_KEYS"; } &&
+    node scripts/convexDeploy.mjs -y'; then
   echo
   echo "The deploy failed. If the error above is a schema validation error, the upgrade"
   echo "stop manifest is missing a stop. Please report it: https://github.com/packtrain/convoy/issues"

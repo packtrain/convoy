@@ -14,7 +14,6 @@ import { ConnectionOverviewSection, GatewayAccountsSection } from "@/components/
 import { SettingsTwoColumnSection } from "@/components/custom/settings-layout";
 import { api } from "@/convex/_generated/api";
 import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
-import { APP_ENVIRONMENT } from "@/lib/environment/config";
 import {
   appRoute,
   useNavigation,
@@ -84,7 +83,7 @@ export function SettingsPageContent({
   }
 
   if (section === "connections" || section === "gateways") {
-    if (APP_ENVIRONMENT !== "dev" || !connectionsPreview)
+    if (!connectionsPreview)
       return <p className="text-sm text-muted-foreground">This page isn’t available here. It needs the Connections preview.</p>;
     if (section === "connections") return <ConnectionOverviewSection organizationId={organizationId} />;
     return <GatewayAccountsSection organizationId={organizationId} organizationSlug={organizationSlug} />;

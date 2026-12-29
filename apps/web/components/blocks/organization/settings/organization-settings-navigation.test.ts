@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 import { getOrganizationSettingsNavItems } from "./organization-settings-navigation";
 
-vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "production" }));
 
 const DEV_SETTINGS_ALL_DISABLED: DevSettingsSnapshot = {
   extraProjectSettings: false,

@@ -10,7 +10,7 @@ const useQueryMock = vi.hoisted(() => vi.fn());
 
 const devSettings = vi.hoisted(() => ({ connectionsPreview: true }));
 
-vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "dev" }));
+vi.mock("@/lib/environment/config", () => ({ APP_ENVIRONMENT: "production" }));
 vi.mock("@/lib/dev-mode/use-dev-mode", () => ({ useDevSetting: (id: keyof typeof devSettings) => devSettings[id] }));
 vi.mock("convex/react", () => ({
   useQuery: useQueryMock,

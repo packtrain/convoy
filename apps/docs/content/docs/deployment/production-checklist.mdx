@@ -17,7 +17,8 @@ Use this checklist before opening the system to real users.
   - `EMAIL_FROM` (if using email), on a domain verified in Resend
   - `SUPPORT_EMAIL` (if using email; without it emails name no help address)
   - `NEXT_PUBLIC_APP_URL` with its scheme (required in Convex Auth mode; otherwise if email links should target a non-default app host)
-  - `THREAD_CONTEXT_SECRET` (required for [team environments](/docs/cli/team-environments#server-settings); without it their agents can't use git with GitHub or call Convoy)
+  - `THREAD_CONTEXT_SECRET` (required for [team environments](/docs/cli/team-environments#server-settings); without it their agents can't use git with GitHub or call Convoy). [Connections](/docs/deployment/connections) also need it, to show approval cards in threads
+  - `CONNECTOR_KEYS` and `COMPOSIO_MODE=live` (if using [Connections](/docs/deployment/connections#server-settings))
   - The six `GITHUB_APP_*` variables (if using the [GitHub integration](/docs/deployment/github-integration)), and optionally `GITHUB_APP_BOT_USER_ID`, so agents' commits on a team environment name your App's bot
 - [ ] Functions and schema deployed, data migrations started (`pnpm convex:deploy`)
 - [ ] Components tab shows no "unmounted" entries
@@ -74,6 +75,17 @@ their own browser.
 - [ ] A project admin connected it in **Project settings → Environments**
 - [ ] A member's thread on it can push a branch and open a draft pull request
 - [ ] The repository's branch protection applies to your GitHub App, with no bypass
+
+## Connections
+
+Skip this section if no project will connect outside services. Each step is in
+[Set up Connections](/docs/deployment/connections).
+
+- [ ] `THREAD_CONTEXT_SECRET`, `CONNECTOR_KEYS` and `COMPOSIO_MODE` are listed by `npx convex env list --names-only`
+- [ ] A copy of `CONNECTOR_KEYS` is in a secret manager, apart from the database backup
+- [ ] You can vouch for the Composio plan of every organization on the deployment
+- [ ] **Organization settings → Gateway accounts** shows the Composio account **Connected**, with the right projects on
+- [ ] A project admin connected a service, and an agent ran one read through it
 
 ## Operational Readiness
 

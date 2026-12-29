@@ -20,7 +20,6 @@ import {
   ORGANIZATION_SETTINGS_SECTION_LABELS,
   type OrganizationSettingsSection,
 } from "@/lib/navigation";
-import { APP_ENVIRONMENT } from "@/lib/environment/config";
 import type { DevSettingsSnapshot } from "@/lib/dev-mode/use-dev-mode";
 
 interface FutureOrganizationSettingsItem {
@@ -110,8 +109,8 @@ export function getOrganizationSettingsNavItems(
           },
         ]
       : []),
-    // With the project's Connections preview, in the same builds (docs/specs/connectors.md#gateway-accounts).
-    ...(APP_ENVIRONMENT === "dev" && devSettings.connectionsPreview
+    // With the project's Connections preview (docs/specs/connectors.md#gateway-accounts).
+    ...(devSettings.connectionsPreview
       ? [
           {
             id: "connections",

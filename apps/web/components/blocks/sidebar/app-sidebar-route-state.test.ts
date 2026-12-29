@@ -49,6 +49,10 @@ describe("app sidebar route state", () => {
     expect(
       deriveProjectSettingsSidebarState("/o/acme/WEB/settings/danger", "acme")
     ).toEqual({ projectAlias: "WEB", section: "danger" });
+    // The old Connectors URL is the Integrations page.
+    expect(
+      deriveProjectSettingsSidebarState("/o/acme/WEB/settings/connectors", "acme")
+    ).toEqual({ projectAlias: "WEB", section: "integrations" });
   });
 
   test("ignores non-project-settings and invalid project paths", () => {
