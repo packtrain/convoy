@@ -8,7 +8,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { CLI_TYPES } from "../threads/parsers.js";
 import { printAutomation } from "./formatters.js";
-import { requireAutomation } from "./get.js";
+import { readTools, requestTools, requireAutomation } from "./get.js";
 import {
   ACTION_FLAGS,
   TRIGGER_FLAGS,
@@ -17,6 +17,7 @@ import {
   parseTrigger,
   parseWheres,
   conditionNamesFor,
+  resolveAllowedTools,
   resolveProjectAgentId,
   resolveTaskTargets,
   mergeNames,
@@ -59,6 +60,11 @@ export function addAutomationOptions(command: Command): Command {
     .option("--no-agent", "Run without a Project agent")
     .option("--foreground", "Show the threads in the thread list, not only in Background threads")
     .option("--no-foreground", "Keep the threads out of the thread list, the default")
+    .option(
+      "--allow <connection:tool>",
+      "Ask a project admin to let its threads use a tool that changes data without asking, repeatable. The connection by ID, name or service from `connectors list`, and the tool's ID, e.g. linear:LINEAR_CREATE_LINEAR_ISSUE. Only an admin can allow it, in Convoy; until then its threads ask before each change",
+      (value: string, previous: string[] = []) => [...previous, value]
+    )
     .option("--run-as <who>", `Who it runs as: ${Object.keys(RUN_AS_FLAGS).join(", ")}. project runs --do guide as the project's service account, in the project's workspace, with no member's profile`);
 }
 
@@ -81,16 +87,19 @@ export const createAutomationCommand = addGlobalOptions(
     const trigger = parseTrigger(options.on, parsed.conditions, options.outsideAuthors);
     const agentId = typeof options.agent === "string" ? await resolveProjectAgentId(client, projectId, options.agent) : undefined;
     const targets = await resolveTaskTargets(client, projectId, options);
+    const tools = await resolveAllowedTools(client, projectId, options.allow);
     // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
     const actions = buildActions(options, undefined, { agentId, ...targets }) ?? [];
     const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, {
       projectId, name: options.name, trigger, actions, ...(runAs ? { runAs } : {}), ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),
     });
-    const automation = await requireAutomation(client, automationId);
+    const request = await requestTools(client, automationId, tools);
+    const [automation, integrations] = await Promise.all([requireAutomation(client, automationId), readTools(client, automationId)]);
     const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
-    printOutput(resolveOutputMode(options), automation, (value) => {
+    printOutput(resolveOutputMode(options), { ...automation, integrations, request }, (value) => {
       console.log(chalk.green("✓") + " Automation created");
-      printAutomation(value, names);
+      printAutomation(value, names, integrations);
+      if (request) console.log(request.next);
     });
   });
 });

@@ -1,6 +1,7 @@
 import { internal } from "../../_generated/api";
 import type { Doc } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
+import { endAutomationRequests } from "./connectorAutomationRequestsRepo";
 import { endAutomationTools } from "./connectorAutomationToolsRepo";
 import { deleteConnection } from "./connectorConnectionsRepo";
 import { deleteConnectorSetup } from "./connectorSetupsRepo";
@@ -19,6 +20,7 @@ export async function removeConnection(ctx: MutationCtx, row: Doc<"connectorConn
   await deleteConnection(ctx, row._id);
   await endGrants(ctx, row._id);
   await endAutomationTools(ctx, row._id);
+  await endAutomationRequests(ctx, row._id);
   if (row.route) await revoke(ctx, row.route);
 }
 

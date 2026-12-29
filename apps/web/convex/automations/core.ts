@@ -2,6 +2,7 @@ import { compareValues, v, type Infer, type Value } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { updateProject } from "../projects/lib/projectsRepo";
+import { clearAutomationRequests } from "../integrations/lib/connectorAutomationRequestsRepo";
 import { clearAutomationTools, listAutomationTools } from "../integrations/lib/connectorAutomationToolsRepo";
 import { listNewestPullRequests } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { listNewestIssues } from "../integrations/github/lib/integrationIssuesRepo";
@@ -509,8 +510,9 @@ export const update = mutation({
         const isAdmin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
         Object.assign(patch, isAdmin ? { ruleNumber: (row.ruleNumber ?? 0) + 1 } : changedBy(row, { by: principal.userId, kind: "automation" }));
       }
-      if (row.tools && !usesIntegrations(next)) {
+      if (!usesIntegrations(next)) {
         await clearAutomationTools(ctx, row._id);
+        await clearAutomationRequests(ctx, row._id);
         patch.tools = undefined;
       }
     } else {
@@ -582,6 +584,7 @@ export const removeProject = internalMutation({
     for (const row of rows) {
       await deleteAutomationRuns(ctx, row._id);
       await clearAutomationTools(ctx, row._id);
+      await clearAutomationRequests(ctx, row._id);
       await deleteAutomation(ctx, row._id);
     }
     if (rows.length === 20) await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, args);
@@ -598,6 +601,7 @@ export const remove = mutation({
     const row = await requireManaged(ctx, principal, args.automationId);
     await deleteAutomationRuns(ctx, row._id);
     await clearAutomationTools(ctx, row._id);
+    await clearAutomationRequests(ctx, row._id);
     await deleteAutomation(ctx, row._id);
     return null;
   },

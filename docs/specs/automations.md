@@ -1372,7 +1372,7 @@ convoy automations create --name <name> --on <trigger> --do <action>
                           [--prompt <text> | --prompt-file <path>] [--workspace worktree|local]
                           [--agent <id|name>] [--foreground]
                           [--list <list>] [--task-type <type>] [--label <label>] [--start-thread]
-                          [--run-as member|project]
+                          [--run-as member|project] [--allow <connection>:<tool>]...
 convoy automations update <automationId> [the flags of create]
 convoy automations workspace [--retry] [--json]
 convoy automations pause <automationId>
@@ -1402,6 +1402,12 @@ convoy automations limit [<runsPerHour>]
 - `--outside-authors` is for the issue Triggers. It turns on "Also run for
   issues from people outside the repository".
 - `--foreground` turns the Background thread toggle off.
+- `--allow` [asks a project admin](connectors.md#when-an-agent-asks) to let the threads use a tool without
+  asking. It takes the connection by ID, name or service, and the tool's ID after the last colon.
+  A connection that isn't found, or matches several, stops the command before anything is stored. If the
+  request itself is refused, the automation stays, and the command prints the reason and how to ask again on stderr. `update` with
+  only `--allow` changes nothing else, so it doesn't make you the Acting user. `get`, `create` and
+  `update` print what runs without asking and what waits for an admin.
 - `--list`, `--task-type`, `--label`, and `--start-thread` are for `--do
   task`. With `--start-thread` the thread flags are required. `--list` takes
   a ref or name and `--label` a name; the CLI sends the list key and label id,
@@ -1463,6 +1469,7 @@ with its dev setting. The mockup is at `/playground/automations`
 
 The list:
 
+- What agents [asked for](connectors.md#when-an-agent-asks) sits on top, one card per Automation, for project admins.
 - One row per Automation, in two lines. Line one is the name. Line two is
   the rule in words and the last result: "When a pull request opens in
   contoso/convoy into main, start a thread · ran 2 hours ago".
@@ -1610,7 +1617,7 @@ Backend:
 | `convex/integrations/github/` | Emitting pull request and issue events from `commitSync`, the issue read and the Tracked issue import for an Automation run (`trackedIssues.ts` `readIssueForAutomation`, `trackForAutomation`), the review-thread read for Generate a PR Guide (`guides.ts` `readReviewThreadsForAutomation`), and from slice 7 the checks evaluation |
 | `convex/cli/threads/core.ts` | `createForAutomation`, the threads domain's entry for an Automation, and the thread's rounds |
 | `convex/cli/threads/groups.ts` | An agent's spawned thread copies its spawner's rounds |
-| `convex/integrations/automationTools.ts` | The list of tools its threads use without asking. `create`, `update` and `confirmTools` call its `save`, and it calls back `openTools` |
+| `convex/integrations/automationTools.ts` | The list of tools its threads use without asking, and what agents asked for. `create`, `update` and `confirmTools` call its `save`, and it calls back `openTools` |
 | `convex/tasks/` | `core.ts` `createForAutomation`, the internal entry that creates a task for an Automation |
 
 Domains call each other through `internal` callables. Reads of another

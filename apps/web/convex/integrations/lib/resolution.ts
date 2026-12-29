@@ -126,7 +126,7 @@ export function holds({ route, access, identity }: Doc<"connectorConnections">, 
 }
 
 /** Whether what is on an automation's list still is. It covers a tool that can delete only if the admin knew that. */
-export function onList({ route, identity, writes }: Doc<"connectorConnections">, tool: Doc<"connectorAutomationTools">, destructive: boolean) {
+export function onList({ route, identity, writes }: Doc<"connectorConnections">, tool: Pick<Doc<"connectorAutomationTools">, "operation" | "destructive" | "route" | "identity">, destructive: boolean) {
   return !!route && !!writes?.includes(tool.operation) && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
 }
 

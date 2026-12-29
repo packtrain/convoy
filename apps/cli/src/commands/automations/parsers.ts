@@ -245,6 +245,7 @@ export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   // false for --no-prompt: a Guide goes back to the project's Guide prompt.
   prompt?: string | false;
   name?: string;
+  allow?: string[];
   on?: string;
   do?: string;
   promptFile?: string;
@@ -400,6 +401,31 @@ export async function resolveProjectAgentId(client: ConvoyClient, projectId: Id<
   const named = agents.filter((agent) => agent.name.toLowerCase() === value.toLowerCase());
   if (named.length === 1) return named[0]._id;
   throw new Error(named.length > 1 ? `Several agents are named "${value}". Pass its ID.` : `Agent "${value}" not found (see \`project-agents list\`).`);
+}
+
+type Connection = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string | null };
+export type AllowedTool = { connectionId: Id<"connectorConnections">; operation: string };
+
+/** `--allow connection:TOOL`, with the connection by ID, name or service. */
+export async function resolveAllowedTools(client: ConvoyClient, projectId: Id<"projects">, values: string[] | undefined): Promise<AllowedTool[]> {
+  if (!values?.length) return [];
+  const connections: Connection[] = await client.query(api.integrations.connectors.list, { projectId });
+  return values.map((value) => {
+    // A tool's ID has no colon. A connection's name can.
+    const at = value.lastIndexOf(":");
+    const [wanted, operation] = [value.slice(0, Math.max(at, 0)), value.slice(at + 1)];
+    if (!wanted || !operation) throw new Error(`Invalid --allow "${value}". Use connection:TOOL, e.g. linear:LINEAR_CREATE_LINEAR_ISSUE.`);
+    const same = (text: string | null) => text?.toLowerCase() === wanted.toLowerCase();
+    // An ID wins over a name, and a name over a service.
+    const tests: ((item: Connection) => boolean)[] = [(item) => item.connectionId === wanted, (item) => same(item.name), (item) => same(item.provider) || same(item.service)];
+    const matches = tests.map((test) => connections.filter(test)).find((found) => found.length > 0) ?? [];
+    if (matches.length === 1) return { connectionId: matches[0].connectionId, operation };
+    throw new Error(
+      matches.length > 1
+        ? `Several connections match "${wanted}": ${matches.map((item) => `${item.connectionId} (${item.name})`).join(", ")}. Pass an ID.`
+        : `Connection "${wanted}" not found (see \`connectors list\`).`
+    );
+  });
 }
 
 /** `--prompt` or `--prompt-file`, undefined when neither is given. */

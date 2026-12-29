@@ -1,3 +1,5 @@
+import type { AutomationToolList } from "@/convex/integrations/lib/validators";
+import type { AutomationChange } from "@/convex/lib/contracts/automations";
 import type { DecidedChange } from "@/convex/lib/contracts/validators";
 
 // How a change that an agent asked for reads to a person (docs/specs/connectors.md#approvals). A service writes these names, so they are untrusted.
@@ -50,4 +52,19 @@ export function decisionLine(sentBy: { kind: string; change?: DecidedChange } | 
   if (!sentBy?.change) return null;
   const { decision, tool, service, ...change } = sentBy.change;
   return `${decided[decision]}: ${changeTitle({ ...change, tool: { name: tool }, names: { service } })}`;
+}
+
+const edited: Record<AutomationChange["kind"], (name?: string) => string> = {
+  automation: () => "this automation",
+  agent: (name) => `the agent ${name}`,
+  prompt: (name) => `the prompt /${name}`,
+  skill: (name) => `the skill ${name}`,
+};
+
+/** "Sam edited the agent Triage", for what paused an automation's list. Names three edits. */
+export function editsText(edits: NonNullable<AutomationToolList["paused"]>) {
+  const all = new Intl.ListFormat("en");
+  const people = Map.groupBy(edits.slice(0, 3), ({ by }) => by);
+  const who = all.format([...people].map(([by, own]) => `${by} edited ${all.format(own.map(({ kind, name }) => edited[kind](name)))}`));
+  return `${who}${edits.length > 3 ? ", among other edits" : ""}`;
 }

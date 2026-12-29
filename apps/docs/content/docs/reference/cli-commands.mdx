@@ -958,7 +958,7 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
   [--where <condition>]... \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
   [--prompt <text> | --prompt-file <path>] [--workspace worktree|local] \
-  [--agent <id|name>] [--foreground]
+  [--agent <id|name>] [--foreground] [--allow <connection>:<tool>]...
 
 convoy automations create --name "Triage bugs" --on issue-labeled --do task \
   --where "added-label=bug" --list Bugs [--task-type bug] [--label <label>] \
@@ -993,6 +993,15 @@ convoy automations workspace [--retry]
   workspace is still setting up wait as `queued` runs. On `update`,
   `--run-as member` switches back and needs `--profile-id` and `--path-id`;
   leaving the flag out keeps the stored choice.
+- `--allow linear:LINEAR_CREATE_LINEAR_ISSUE` asks a project admin to let the
+  threads of this Automation use a tool that changes data without asking. Repeat
+  it for more tools. Name the connection by its ID, name or service from
+  `convoy connectors list`, and the tool by its ID from
+  `convoy connectors tools`. The command only asks: an admin answers in Convoy,
+  on a card in your agent's thread or in Project settings → Automations. Until
+  then the threads ask before each change. It works on `update` too, and `get`
+  prints which tools run without asking and which ones wait. See
+  [Let an automation make changes](/docs/using/connections#let-an-automation-make-changes).
 - `convoy automations workspace` prints the project's workspace and its
   environment: ready, setting up, waiting for the machine, or failed with the
   error. `--retry` sets up a failed one again.

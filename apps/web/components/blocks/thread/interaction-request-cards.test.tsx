@@ -15,6 +15,7 @@ Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
 let pendingApprovals: unknown[] = [];
+let pendingAutomations: unknown[] = [];
 const allowMock = vi.fn().mockResolvedValue(null);
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastMock } }));
@@ -22,7 +23,10 @@ vi.mock("sonner", () => ({ toast: { error: toastMock } }));
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => {
+      const name = getFunctionName(fn);
+      return name.startsWith("integrations/approvals") ? pendingApprovals : name.startsWith("integrations/automationTools") ? pendingAutomations : pendingRequests;
+    },
     useMutation: () => respondMock,
     useAction: () => allowMock,
   };
@@ -56,6 +60,67 @@ function toolRequest(payload: Record<string, unknown>) {
     payloadJson: JSON.stringify(payload),
   };
 }
+
+// Closest: the changes below. This card has no input or deadline, and one click answers for several automations.
+describe("tools an agent asked for its automations", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    respondMock.mockReset().mockResolvedValue(null);
+    pendingAutomations = [];
+  });
+  const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear" };
+  const asked = (over: object = {}) => ({
+    automationId: "auto_1", name: "File bugs", review: "r1", paused: null, askedBy: ["Sam"], trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
+    tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
+    project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, ...over,
+  });
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+  const wait = () => act(() => vi.advanceTimersByTime(1000));
+
+  test("one card names every automation's tools, and one click answers for all of them as shown", async () => {
+    vi.useFakeTimers();
+    pendingAutomations = [asked()];
+    const view = render(<InteractionRequestCards threadId={threadId} />);
+    const card = () => screen.getByRole("group", { name: /^Pending request/ });
+    expect(within(card()).getByText("Let “File bugs” make changes without asking?")).toBeTruthy();
+    // The connection's name shows its two spaces, and the badge is next to its tool.
+    expect(within(card()).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Acme⟨2 spaces⟩LinearCreate issue, Delete issue Can delete or overwrite"]);
+    expect(button("Allow").disabled).toBe(true);
+    wait();
+    expect(button("Allow").disabled).toBe(false);
+    // The agent asks for another automation while the card is open: the next click has to wait.
+    pendingAutomations = [asked(), asked({ automationId: "auto_2", name: "Label bugs", review: "r2", outsideAuthors: true, paused: [{ by: "Kim", kind: "agent", name: "Triage" }] })];
+    view.rerender(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getAllByRole("group", { name: /^Pending request/ })).toHaveLength(1);
+    expect(within(card()).getByText("Let these automations make changes without asking?")).toBeTruthy();
+    expect(within(card()).getByText("Label bugs")).toBeTruthy();
+    expect(within(card()).getByText("Kim edited the agent Triage. Allow also approves that.")).toBeTruthy();
+    expect(within(card()).getByText(/outsiders write/)).toBeTruthy();
+    fireEvent.click(button("Allow"));
+    expect(respondMock).not.toHaveBeenCalled();
+    wait();
+    respondMock.mockRejectedValueOnce(new Error("changed"));
+    await act(async () => fireEvent.click(button("Allow")));
+    const items = [{ automationId: "auto_1", review: "r1" }, { automationId: "auto_2", review: "r2" }];
+    expect(respondMock).toHaveBeenLastCalledWith({ items, allow: true });
+    // After a refusal it can be answered again.
+    await act(async () => fireEvent.click(button("Decline")));
+    expect(respondMock).toHaveBeenLastCalledWith({ items, allow: false });
+  });
+
+  test("the details say what sets each automation off and what its thread is told", () => {
+    pendingAutomations = [asked()];
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(button("Details"));
+    const details = within(screen.getByRole("group", { name: "Details" }));
+    expect(details.getByText("Issue opened, with conditions")).toBeTruthy();
+    expect(details.getByText("Read the issue⟨U+200B⟩.")).toBeTruthy();
+    expect(details.getByText("Website (acme/WEB)")).toBeTruthy();
+    expect(details.getByText("Sam")).toBeTruthy();
+    expect(details.getByRole("link", { name: "File bugs" }).getAttribute("href")).toBe("/o/acme/WEB/settings/automations/auto_1");
+  });
+});
 
 // Closest: the tool approvals below, which a run waits for. These come from their own query, and a cut value says so.
 describe("a change an agent asked for", () => {

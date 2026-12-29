@@ -621,7 +621,8 @@ under **Integrations**, after **Do**. Only an automation that starts a thread an
 The section has a row per connection with its icon, name and number of tools. **Add integration** offers the connections that work and have a tool on that changes data.
 It and Edit open the same list as the [Agent tools tab](#tool-presets) (`ToolGroups` in `connectors/catalog-tools.tsx`), without the count and the presets:
 
-- Every tool of the connection is there, those that are on for the project first. **Enabled only** hides the others.
+- Every tool of the connection is there, those that are on for the project first. **Enabled only** hides the others. Changes come above Read-only, because only they have a choice.
+  The tab keeps its own order.
 - One that changes data has a dropdown with **Ask first** and **Always allow**, which mean this automation only. Without a choice it asks.
 - One that only reads has no control, because the threads read what the project allows.
 - One that is off for the project is grey and says "Off in this project". So is one that was turned on as a read and changes data now, because it doesn't run.
@@ -631,7 +632,7 @@ It and Edit open the same list as the [Agent tools tab](#tool-presets) (`ToolGro
 When the automation also runs for issues from people outside the repository, one line under the list warns that
 outsiders can steer these changes. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
 
-No command changes the list, for the reason above.
+No command changes the list, for the reason above. An agent can [ask for tools](#when-an-agent-asks).
 
 #### When the automation changes
 
@@ -675,6 +676,29 @@ Three things can still steer an agent without a pause, because Convoy can't tell
 - the text of the event, such as an issue
 
 In all three the agent can use only the tools on the list.
+
+#### When an agent asks
+
+`convoy automations create` and `update` take `--allow CONNECTION:TOOL`, once per tool. That stores the automation first and then asks for
+the tools, so an agent can set up several automations and the user answers once. A request allows nothing. Until an admin answers, the threads ask.
+
+- **What can be asked for.** A tool that changes data and is on for the project (`automationTools.request`). It asks the gateway what the tool does, so
+  the card can warn about one that can delete. A read and a tool that is off are refused with the reason. The automation stays either way.
+- **Where it waits.** One row per tool in `connectorAutomationRequests`, with who asked, the account, and the thread if a valid thread context named one.
+  Asking again replaces the row. An automation can have 200.
+- **In the thread** one card covers everything that this thread's agent asked for and nobody answered. It shows only when the viewer is a project admin.
+- **In the project's Automations settings** an admin sees every request that waits, also those from a terminal and from members who aren't admins. Each automation has
+  its own card there, because the requests can come from different people. The command prints that URL when the thread shows no card.
+- **The card** names each automation with its connections and tools, the red badge on a tool that can delete, the line about outsiders if it applies, and
+  **Allow** and **Decline** for all of it. Details has the Trigger, the prompt, the project, who asked, and a link to the automation.
+- **What the admin saw.** Each automation on the card has a `review`, made of its rule number, its list, its name and the shown tools. `automationTools.decide` gets all of
+  them. If one is different by then, nothing is saved. When the card changes, its buttons wait a second.
+- **Allow** adds the tools to the list through the same `save` as the page. If the list is paused, the card names the edit and all tools
+  on the list, because Allow approves that too.
+- **Decline** deletes the requests. The automation and its list stay as they are.
+- **What ends a request.** What [ends a tool on the list](#allow-for-an-automation), and saving a list that has the tool.
+- **The answer reaches no agent.** It isn't told, because the automation works either way. `convoy automations get` prints what runs without asking and what still waits.
+- **The audit** has `request-automation:TOOL` and `decline-automation:TOOL`. A tool that was allowed has `automation:TOOL`, as from the page.
 
 ### Tool presets
 

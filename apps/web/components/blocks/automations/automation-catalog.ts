@@ -25,7 +25,6 @@ import {
 } from "lucide-react";
 import type {
   AutomationActionKind,
-  AutomationChange,
   AutomationCondition,
   AutomationConditionField,
   AutomationConditionOperator,
@@ -35,6 +34,7 @@ import type {
   AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
+import { editsText } from "@/lib/integrations/naming";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
 
@@ -226,18 +226,8 @@ export function automationProblem(automation: {
   return null;
 }
 
-const EDITED: Record<AutomationChange["kind"], (name?: string) => string> = {
-  automation: () => "this automation",
-  agent: (name) => `the agent ${name}`,
-  prompt: (name) => `the prompt /${name}`,
-  skill: (name) => `the skill ${name}`,
-};
-
-/** "Sam edited the agent Triage. This automation asks before each change until you approve the edit." Names three edits. */
+/** "Sam edited the agent Triage. This automation asks before each change until you approve the edit." */
 export function pausedText(edits: NonNullable<AutomationToolList["paused"]>, admin: boolean): string {
-  const all = new Intl.ListFormat("en");
-  const people = Map.groupBy(edits.slice(0, 3), ({ by }) => by);
-  const who = all.format([...people].map(([by, own]) => `${by} edited ${all.format(own.map(({ kind, name }) => EDITED[kind](name)))}`));
   const it = edits.every(({ kind }) => kind === "automation") ? "It" : "This automation";
-  return `${who}${edits.length > 3 ? ", among other edits" : ""}. ${it} asks before each change until ${admin ? "you approve" : "a project admin approves"} the ${edits.length > 1 ? "edits" : "edit"}.`;
+  return `${editsText(edits)}. ${it} asks before each change until ${admin ? "you approve" : "a project admin approves"} the ${edits.length > 1 ? "edits" : "edit"}.`;
 }

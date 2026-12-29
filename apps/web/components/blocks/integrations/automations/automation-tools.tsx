@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "convex/react";
-import { Pencil, Plus, TriangleAlert, X } from "lucide-react";
+import { Pencil, Plus, X } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationToolList, ManagedConnection } from "@/convex/integrations/lib/validators";
@@ -16,6 +16,7 @@ import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { ChangeSetting, LoadingGroups, noFilter, problems, toolCount, ToolGroups, ToolRow, useTools, type Tool } from "../connectors/catalog-tools";
 import { Notice } from "../connectors/presentation";
 import { ServiceIcon } from "../connectors/use-connector-tool";
+import { OutsideTextWarning } from "./tool-names";
 
 export type AutomationTool = AutomationToolList["tools"][number];
 
@@ -69,12 +70,7 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
           })}
         </ul>
       )}
-      {outsideText && connections.size > 0 && (
-        <p className="flex gap-2 text-sm text-warning-foreground">
-          <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-          What outsiders write in an issue can steer these changes.
-        </p>
-      )}
+      {outsideText && connections.size > 0 && <OutsideTextWarning />}
       {!onChange && connections.size === 0 && <p className="text-sm text-muted-foreground">Its threads ask before each change.</p>}
       {onChange && usable?.length === 0 && connections.size === 0 && (
         <p className="text-sm text-muted-foreground">
@@ -177,7 +173,7 @@ function AutomationToolsDialog({ projectId, account, chosen, choose, href, close
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col">
           {listed ? (
-            <ToolGroups tools={tools} filter={filter} setFilter={setFilter} isRead={isRead} isOn={isOn} isAlways={(id) => always.has(id)} className="min-h-0 flex-1 overflow-y-auto" row={row} />
+            <ToolGroups tools={tools} filter={filter} setFilter={setFilter} isRead={isRead} isOn={isOn} isAlways={(id) => always.has(id)} changesFirst className="min-h-0 flex-1 overflow-y-auto" row={row} />
           ) : error ? (
             <Notice>
               <p>Couldn’t load the tools. {error}</p>
@@ -187,7 +183,7 @@ function AutomationToolsDialog({ projectId, account, chosen, choose, href, close
             </Notice>
           ) : (
             <div role="status" aria-label="Loading tools" className="space-y-4">
-              <LoadingGroups />
+              <LoadingGroups changesFirst />
             </div>
           )}
         </div>

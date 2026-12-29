@@ -2,7 +2,7 @@ import type { GatewayIssue, GatewayIssues, ToolEffect } from "@convoy/integratio
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
-import { automationChange } from "../../lib/contracts/automations";
+import { automationChange, automationTriggerValidator } from "../../lib/contracts/automations";
 import { installationHealthValidator } from "../../lib/contracts/github";
 import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
@@ -192,15 +192,37 @@ export function toApprovalCard({ _id, projectId, connectionId, version, provider
   return { approvalId: _id, projectId, connectionId, version, offers, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
 
+const shownTool = chosenTool.extend({ connection: v.string(), provider: v.string(), service: v.string() });
+
 /** What an automation's threads use without asking, by tool. */
 export const automationToolList = v.object({
   /** What saving or confirming the list needs, to know that the admin saw this one. */
   review: v.string(),
   /** What people who aren't admins changed. Until an admin confirms it, nothing on the list counts. */
   paused: v.union(v.array(automationChange.extend({ by: v.string() })), v.null()),
-  tools: v.array(chosenTool.extend({ connection: v.string(), provider: v.string(), service: v.string() })),
+  tools: v.array(shownTool),
+  /** What an agent asked for and no admin decided on yet. It counts for nothing. */
+  requested: v.array(shownTool),
 });
 export type AutomationToolList = Infer<typeof automationToolList>;
+
+/** One automation on the card that asks an admin for its tools. */
+export const automationRequest = v.object({
+  automationId: v.id("automations"),
+  name: v.string(),
+  /** Stands for everything here, so a click covers only what was shown. */
+  review: v.string(),
+  /** Allowing also confirms these changes, and then `tools` has what is on the list too. */
+  paused: automationToolList.fields.paused,
+  tools: v.array(shownTool),
+  trigger: automationTriggerValidator.fields.kind,
+  hasConditions: v.boolean(),
+  outsideAuthors: v.boolean(),
+  prompt: v.string(),
+  askedBy: v.array(v.string()),
+  project: v.object({ name: v.string(), alias: v.string(), organizationSlug: v.string() }),
+});
+export type AutomationRequest = Infer<typeof automationRequest>;
 
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({

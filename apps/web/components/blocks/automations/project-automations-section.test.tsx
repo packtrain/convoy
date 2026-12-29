@@ -7,16 +7,16 @@ import { appRoute, href } from "@/lib/navigation";
 import { ProjectAutomationsSection } from "./project-automations-section";
 
 // New file: no test renders the list. The row's warning and last result come from the Automation's own fields.
-const live = vi.hoisted(() => ({ automations: [] as unknown[], canChange: true, canUseThreads: true, save: vi.fn(), push: vi.fn() }));
+const live = vi.hoisted(() => ({ automations: [] as unknown[], requests: [] as unknown[], canChange: true, canUseThreads: true, save: vi.fn(), push: vi.fn() }));
 const convexClient = vi.hoisted(() => ({ query: async () => [{ id: "repo_1", name: "acme/web" }] }));
 vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
-    args === "skip" ? undefined : ({ list: live.automations, runLimit: { runsPerHour: 100, canChange: live.canChange } } as Record<string, unknown>)[ref],
+    args === "skip" ? undefined : ({ pending: live.requests, list: live.automations, runLimit: { runsPerHour: 100, canChange: live.canChange } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => ref === "setRunLimit" ? live.save : vi.fn(),
   useConvex: () => convexClient,
 }));
 vi.mock("@/convex/_generated/api", () => ({
-  api: { automations: { core: { list: "list", runLimit: "runLimit", setRunLimit: "setRunLimit", setPaused: "setPaused", remove: "remove", repositories: "repositories" } } },
+  api: { automations: { core: { list: "list", runLimit: "runLimit", setRunLimit: "setRunLimit", setPaused: "setPaused", remove: "remove", repositories: "repositories" } }, integrations: { automationTools: { pending: "pending", decide: "decide" } } },
 }));
 vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: () => ({ canUseThreads: live.canUseThreads }) }));
 vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: live.push }) }));
@@ -41,6 +41,16 @@ describe("ProjectAutomationsSection", () => {
   afterEach(() => {
     cleanup();
     live.canChange = live.canUseThreads = true;
+  });
+
+  test("what agents asked for outside a thread waits above the list, each automation on its own card", () => {
+    const request = { review: "r", paused: null, askedBy: ["Sam"], trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
+    live.automations = [{ ...base, _id: "a1", name: "One" }, { ...base, _id: "a2", name: "Two" }];
+    live.requests = [{ ...request, automationId: "a1", name: "One" }, { ...request, automationId: "a2", name: "Two" }];
+    renderSection();
+    live.requests = [];
+    expect(screen.getAllByText(/make changes without asking/).map((title) => title.textContent)).toEqual(["Let “One” make changes without asking?", "Let “Two” make changes without asking?"]);
+    expect(screen.getAllByRole("button", { name: "Allow" })).toHaveLength(2);
   });
 
   test("each row reads its rule, who it runs as, and its last result, or the warning that takes its place", async () => {

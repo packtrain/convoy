@@ -16,6 +16,7 @@ import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadC
 import { ensure } from "../lib/shared/ensure";
 import { listActiveProjectsByOrganization } from "../projects/lib/projectsRepo";
 import { getUsersByIds } from "../users/lib/usersRepo";
+import { endAutomationRequests } from "./lib/connectorAutomationRequestsRepo";
 import { endAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import {
   audit,
@@ -296,6 +297,7 @@ export const setAccess = mutation({
       await updateConnection(ctx, row._id, changed);
       await endGrants(ctx, row._id, changed.writes);
       await endAutomationTools(ctx, row._id, changed.writes);
+      await endAutomationRequests(ctx, row._id, changed.writes);
     } else {
       ensure(args.operations === undefined).isTrue(errors.unsupported);
       ensure((await ensure(providers().get(row.provider)).notNull(errors.disabled))[args.capability]).isTrue(errors.unsupported);

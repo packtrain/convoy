@@ -5,9 +5,9 @@ import { api } from "../../convex/_generated/api.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { printAutomation } from "./formatters.js";
-import { requireAutomation } from "./get.js";
+import { readTools, requestTools, requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
-import { buildActions, isIssueTrigger, parseActionKind, parseRunAs, parseTrigger, parseWheres, conditionNamesFor, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
+import { buildActions, isIssueTrigger, parseActionKind, parseRunAs, parseTrigger, parseWheres, conditionNamesFor, resolveAllowedTools, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
 
 export const updateAutomationCommand = addGlobalOptions(
   addOutputOptions(
@@ -41,19 +41,23 @@ export const updateAutomationCommand = addGlobalOptions(
     // A new issue Trigger keeps the stored switch; any other Trigger has none.
     const kind = options.on ? parseTrigger(options.on).kind : stored.trigger.kind;
     const outsideAuthors = options.outsideAuthors ?? (isIssueTrigger(kind) ? stored.trigger.outsideAuthors : undefined);
-    await client.mutation(api.automations.core.update, {
-      automationId: stored._id,
+    const tools = await resolveAllowedTools(client, stored.projectId, options.allow);
+    const changes = {
       ...(options.name !== undefined ? { name: options.name } : {}),
       ...(triggerChanged ? { trigger: options.on ? parseTrigger(options.on, conditions, outsideAuthors) : { ...stored.trigger, conditions, outsideAuthors } } : {}),
       ...(actions ? { actions } : {}),
       ...(runAs ? { runAs } : {}),
       ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),
-    });
-    const updated = await requireAutomation(client, automationId);
+    };
+    // Asking for tools alone isn't an edit.
+    if (tools.length === 0 || Object.keys(changes).length > 0) await client.mutation(api.automations.core.update, { automationId: stored._id, ...changes });
+    const request = await requestTools(client, stored._id, tools);
+    const [updated, integrations] = await Promise.all([requireAutomation(client, automationId), readTools(client, automationId)]);
     const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), mergeNames(parsed?.names, targets.names));
-    printOutput(resolveOutputMode(options), updated, (value) => {
+    printOutput(resolveOutputMode(options), { ...updated, integrations, request }, (value) => {
       console.log(chalk.green("✓") + " Automation updated");
-      printAutomation(value, names);
+      printAutomation(value, names, integrations);
+      if (request) console.log(request.next);
     });
   });
 });

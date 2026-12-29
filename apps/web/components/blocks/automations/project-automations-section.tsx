@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { AlertTriangle, MoreHorizontal, Plus, Zap } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
+import { AutomationRequests } from "@/components/blocks/integrations";
 import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,6 +77,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
 
   return (
     <section className="space-y-6">
+      {projectId && <AutomationRequests projectId={projectId} />}
       {empty ? null : projectId && runLimit ? (
         <AutomationRunLimit key={projectId} projectId={projectId} runsPerHour={runLimit.runsPerHour} canChange={runLimit.canChange} />
       ) : (

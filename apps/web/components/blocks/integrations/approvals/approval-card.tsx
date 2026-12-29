@@ -78,7 +78,7 @@ function useMoreBelow() {
 }
 
 /** False for a moment after `key` changes, so a double click on one request doesn't land on the next one. Null is never settled. */
-function useSettled(key: string | null) {
+export function useSettled(key: string | null) {
   const [settled, setSettled] = useState<string | null>(null);
   useEffect(() => {
     if (key === null) return;
@@ -226,7 +226,7 @@ function Fields({ input, labels, cut }: { input: [string, unknown][]; labels: Ma
   });
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-x-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
       <dt className="text-muted-foreground">{label}</dt>
@@ -298,6 +298,25 @@ function accountLine({ identity, signIn, showProject, names }: Approval) {
   ].filter(Boolean).join(" · ");
 }
 
+/**
+ * What a request is about, above its buttons. It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too.
+ * `basis-[content]` with a height: it shrinks to 8 rem, and a shorter one is only as tall as its text.
+ */
+export function CardBody({ label, children }: { label: string; children: ReactNode }) {
+  const { more, ref, measure } = useMoreBelow();
+  return (
+    <div className="relative flex h-32 basis-[content] flex-col">
+      {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
+      <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label={label} className="min-h-0 scroll-pb-16 overflow-y-auto" tabIndex={0}>
+        {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
+        <div className="space-y-2 pb-2">{children}</div>
+      </div>
+      {/* Over the end of the text, so it takes no space and never moves a button. */}
+      {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">There is more below.</p>}
+    </div>
+  );
+}
+
 type ApprovalCardProps = {
   approval: Approval;
   disabled?: boolean;
@@ -323,7 +342,6 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
     seen.current = revision;
     warning.current?.scrollIntoView({ block: "nearest" });
   }, [revision, disabled]);
-  const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
   const settled = useSettled(disabled ? null : approvalId);
   // Everything that can move the buttons while the pointer is on one. The next click must not land on another.
@@ -373,23 +391,13 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
       {history.entries.length > 0 && (
         <History entries={history.entries} service={names.service} ref={warning} />
       )}
-      {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too.
-          `basis-[content]` with a height: it shrinks to 8 rem, and a shorter change is only as tall as its text. */}
-      <div className="relative flex h-32 basis-[content] flex-col">
-        {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
-        <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-0 scroll-pb-16 overflow-y-auto" tabIndex={0}>
-          {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
-          <div className="space-y-2 pb-2">
-            <div role="group" aria-label="What is sent" className="space-y-2">
-              {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
-              <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
-            </div>
-            <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
-          </div>
+      <CardBody label="The change">
+        <div role="group" aria-label="What is sent" className="space-y-2">
+          {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
+          <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
         </div>
-        {/* Over the end of the text, so it takes no space and never moves a button. */}
-        {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">There is more below.</p>}
-      </div>
+        <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
+      </CardBody>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2">
         <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
           <Check /> Approve once

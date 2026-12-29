@@ -259,6 +259,17 @@ export default defineSchema({
   })
     .index("by_automationId_and_connectionId_and_operation", ["automationId", "connectionId", "operation"])
     .index("by_connectionId", ["connectionId"]),
+  // A tool that an agent asked for. It allows nothing: an admin's click turns it into a row above (docs/specs/connectors.md#when-an-agent-asks).
+  connectorAutomationRequests: defineTable({
+    automationId: v.id("automations"), projectId: v.id("projects"), ...chosenTool.fields, by: v.id("users"),
+    // The thread that shows the card. Absent for a call from outside one.
+    threadId: v.optional(v.id("cliThreads")),
+    route: connectionRoute, identity: v.optional(namedResource),
+  })
+    .index("by_automationId", ["automationId"])
+    .index("by_connectionId", ["connectionId"])
+    .index("by_projectId", ["projectId"])
+    .index("by_threadId", ["threadId"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
     userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),

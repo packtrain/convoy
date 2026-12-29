@@ -67,6 +67,8 @@ export const errors = {
   automation: "Automation not found",
   automationThread: "Only an automation that starts a thread and runs as a member can use integrations without asking",
   automationStale: "The automation or its integrations changed in the meantime, so nothing was allowed. Reload the page and look at it again.",
+  automationRead: (operation: string) => `${operation} only reads, so automations can use it already. Ask for tools that change data.`,
+  automationToolOff: (operation: string) => `${operation} is off on this connection, or it isn't one of its tools. A project admin can turn it on. See what is on with \`convoy connectors tools\`.`,
   automationToolLimit: "An automation can have up to 200 tools",
   person: "Only a person can allow this, in Convoy's web app. The CLI, MCP and API keys can't.",
   inputLong: "The input is too long for one change. Split it into smaller ones.",

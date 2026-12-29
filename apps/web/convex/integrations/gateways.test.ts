@@ -2183,6 +2183,130 @@ test("a member's edit of the agent, a saved prompt or a skill that an automation
   expect((await t.run((ctx) => ctx.db.get("automations", automationId)))!.actingUserId).toBe(user._id);
 });
 
+// Closest: "only a project admin in the browser gives an automation tools…", which saves a list. Here an agent asks, for several at once, and that alone gives nothing.
+test("one click decides on everything an agent asked for its automations in a thread, and only on what was shown", { timeout: 20_000 }, async () => {
+  const { asUser, projectId, automationId, action, person, notion, token, threadId, item, shown, list, startThread, runs, rows, log, t } = await automationFixture();
+  const ask = (id: Id<"automations">, ...operations: string[]) =>
+    asUser.action(automationTools.request, { automationId: id, tools: operations.map((operation) => ({ connectionId: notion.connectionId, operation })), attributionToken: token });
+  const cards = async (as: typeof asUser = asUser) => as.query(automationTools.pending, { threadId });
+  const decide = async (allow: boolean, items?: { automationId: Id<"automations">; review: string }[], as = asUser) =>
+    as.mutation(automationTools.decide, { allow, items: items ?? (await cards()).map(({ automationId, review }) => ({ automationId, review })) });
+  const second = await asUser.mutation(automations.create, { projectId, name: "Tidy up", trigger: { kind: "task.created", conditions: [{ field: "title", operator: "contains", values: ["old"] }] }, actions: [action] });
+
+  // A read needs no permission, and one that is off can't get any. Then nothing of it is asked for.
+  await expect(ask(automationId, page.operation, "NOTION_SEARCH_PAGES")).rejects.toThrow(errors.automationRead("NOTION_SEARCH_PAGES"));
+  await expect(ask(automationId, "NOTION_DELETE_PAGE")).rejects.toThrow(errors.automationToolOff("NOTION_DELETE_PAGE"));
+  expect(await cards()).toEqual([]);
+
+  // Asked twice is asked once. The thread has one entry per automation.
+  expect(await ask(automationId, page.operation)).toMatchObject({ waiting: true, next: expect.stringContaining("card in this thread") });
+  await ask(automationId, page.operation);
+  await ask(second, page.operation, "NOTION_EMPTY_TRASH");
+  expect(await cards()).toMatchObject([
+    { automationId, name: "File bugs", paused: null, trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "File the bug.", tools: [{ operation: page.operation, destructive: false, provider: "notion" }] },
+    { automationId: second, name: "Tidy up", hasConditions: true, tools: [{ operation: page.operation, destructive: false }, { operation: "NOTION_EMPTY_TRASH", destructive: true }] },
+  ]);
+  expect((await shown()).requested).toMatchObject([{ operation: page.operation }]);
+  // Asking gives nothing.
+  expect([await rows(), await runs()]).toEqual([[], false]);
+
+  // Only for a project admin in the browser. A request has no thread of its own to see.
+  const member = await person("member");
+  expect(await cards(member.as)).toEqual([]);
+  await expect(decide(true, undefined, member.as)).rejects.toThrow();
+  await expect(decide(false, undefined, member.as)).rejects.toThrow();
+  await expect(decide(true, undefined, t as unknown as typeof asUser)).rejects.toThrow();
+
+  // Anything on the card changed since: the click allows none of them, not even the ones that stayed the same.
+  const changes = {
+    "a new request": () => ask(automationId, "NOTION_EMPTY_TRASH"),
+    "the prompt": () => member.as.mutation(automations.update, { automationId: second, actions: [member.action] }),
+    "the name": () => asUser.mutation(automations.update, { automationId: second, name: "Clean up" }),
+    "the connection's name": () => t.run((ctx) => ctx.db.patch("connectorConnections", notion.connectionId, { name: "Other wiki" })),
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const seen = (await cards()).map(({ automationId, review }) => ({ automationId, review }));
+    await change();
+    await expect(decide(true, seen), what).rejects.toThrow(errors.automationStale);
+    await expect(decide(false, seen), what).rejects.toThrow(errors.automationStale);
+    expect([what, await rows()]).toEqual([what, []]);
+  }
+
+  await startThread();
+  await decide(true);
+  expect((await rows()).sort()).toEqual([page.operation, page.operation, "NOTION_EMPTY_TRASH", "NOTION_EMPTY_TRASH"]);
+  expect([await cards(), await runs(), (await shown()).requested]).toEqual([[], true, []]);
+  expect((await shown()).tools).toHaveLength(2);
+  // What is on the list already isn't asked for again.
+  expect(await ask(automationId, page.operation)).toMatchObject({ waiting: false });
+  expect(await cards()).toEqual([]);
+
+  // Declining keeps the automation and what it had.
+  await list(item());
+  await ask(automationId, "NOTION_EMPTY_TRASH");
+  await decide(false);
+  expect(await log()).toMatchObject({ operation: "decline-automation:NOTION_EMPTY_TRASH", automationId });
+  expect([await cards(), (await shown()).tools.length, await runs()]).toEqual([[], 1, true]);
+});
+
+// Closest: the test above, in the thread of an admin. Here no admin sees the thread, and a request can outlive what it was for.
+test("a request that no admin sees in a thread waits in the project's settings, and ends with what it was for", { timeout: 20_000 }, async () => {
+  const { asUser, projectId, automationId, action, person, notion, target, item, shown, list, rows, runs, startThread, context } = await automationFixture();
+  const member = await person("member");
+  const own = await context.threadContext(member.someone._id, projectId);
+  const ask = (as = asUser, attributionToken?: string, operation = page.operation) => as.action(automationTools.request, { automationId, tools: [{ connectionId: notion.connectionId, operation }], attributionToken });
+  const waiting = (as = asUser) => as.query(automationTools.pending, { projectId });
+  const decide = async (allow: boolean) => asUser.mutation(automationTools.decide, { allow, items: (await waiting()).map(({ automationId, review }) => ({ automationId, review })) });
+
+  const link = expect.stringMatching(/project admin.*\/settings\/automations/);
+  expect(await ask(member.as, own.token)).toMatchObject({ waiting: true, next: link });
+  expect(await member.as.query(automationTools.pending, { threadId: own.attribution.threadId as Id<"cliThreads"> })).toEqual([]);
+  expect(await waiting(member.as)).toEqual([]);
+  expect(await waiting()).toMatchObject([{ automationId, askedBy: [member.someone.name], tools: [{ operation: page.operation }] }]);
+  // From a terminal, an admin gets the link too.
+  expect(await ask()).toMatchObject({ next: link });
+  const viewer = await context.user();
+  await expect(ask(context.asUser(viewer))).rejects.toThrow();
+
+  // Turned off, it's no longer asked for, also after it's on again.
+  const access = (enabled: boolean) => enabled
+    ? asUser.action(api.integrations.tools.allow, { ...target, operations: [page.operation], version: "20261201_00" })
+    : asUser.mutation(connectors.setAccess, { ...target, capability: "agent", operations: [page.operation], enabled });
+  await access(false);
+  expect(await waiting()).toEqual([]);
+  await access(true);
+  expect(await waiting()).toEqual([]);
+
+  // Neither when an admin adds it by hand, or the automation starts no thread anymore.
+  await ask();
+  await list(item());
+  expect(await waiting()).toEqual([]);
+  await ask(asUser, undefined, "NOTION_EMPTY_TRASH");
+  await asUser.mutation(automations.update, { automationId, actions: [{ kind: "create_task", listKey: "system:backlog" }] });
+  await expect(ask()).rejects.toThrow(errors.automationThread);
+  await asUser.mutation(automations.update, { automationId, actions: [action] });
+  expect(await waiting()).toEqual([]);
+
+  // Allowing it for a paused automation also confirms what it had, so the card shows that too.
+  await list(item());
+  await member.as.mutation(automations.update, { automationId, actions: [member.action] });
+  await ask(asUser, undefined, "NOTION_EMPTY_TRASH");
+  expect(await waiting()).toMatchObject([{ paused: [{ by: member.someone.name, kind: "automation" }], tools: [{ operation: page.operation }, { operation: "NOTION_EMPTY_TRASH" }] }]);
+  await decide(false);
+  expect((await shown()).paused).not.toBeNull();
+  await ask(asUser, undefined, "NOTION_EMPTY_TRASH");
+  await decide(true);
+  await asUser.mutation(automations.update, { automationId, actions: [action] });
+  await startThread();
+  expect([(await shown()).paused, await runs(), (await rows()).length]).toEqual([null, true, 2]);
+
+  // Deleting the automation deletes what was asked for it.
+  await list(item());
+  await ask(asUser, undefined, "NOTION_EMPTY_TRASH");
+  await asUser.mutation(automations.remove, { automationId });
+  expect(await waiting()).toEqual([]);
+});
+
 // Closest: "a tool that loses its read-only mark, starts to cost money or disappears is refused before it runs". A change is also bound to what was shown.
 test("an approval stops counting when anything behind it changes before the run", async () => {
   const { context, asUser, projectId, notion, enable, disable, approved, ask, cards, decide, run, sent, stored, t, user, told } = await changeFixture();

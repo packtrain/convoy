@@ -463,13 +463,15 @@ type ToolGroupsProps = {
   isAlways: (id: string) => boolean;
   /** Whether each group says how many of its tools are on. */
   counted?: boolean;
+  /** Where the changes are all there is to choose. */
+  changesFirst?: boolean;
   /** For the groups under the search. */
   className?: string;
   row: (tool: Tool) => ReactNode;
 };
 
 /** A connection's tools in two groups, with the search. Also what an automation picks from (docs/specs/connectors.md#allow-for-an-automation). */
-export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, counted, className, row }: ToolGroupsProps) {
+export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, counted, changesFirst = false, className, row }: ToolGroupsProps) {
   const { query, enabledOnly } = filter;
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const matches = (tool: Tool) => {
@@ -479,7 +481,7 @@ export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, c
     return words.every((word) => text.includes(word));
   };
   const enabled = (own: Tool[]) => own.filter((tool) => isOn(tool.operation)).length;
-  const groups = [true, false].map((read) => {
+  const groups = [!changesFirst, changesFirst].map((read) => {
     const own = tools.filter((tool) => isRead(tool) === read);
     return { read, visible: own.filter(matches), count: counted && `${enabled(own)} of ${own.length} on` };
   });
@@ -738,7 +740,7 @@ function Loading() {
 }
 
 /** `ToolGroups` before its tools are there. */
-export function LoadingGroups() {
+export function LoadingGroups({ changesFirst = false }: { changesFirst?: boolean }) {
   return (
     <>
       <div className="flex gap-2">
@@ -752,7 +754,7 @@ export function LoadingGroups() {
             <div key={index} className="flex h-11 items-center gap-2 px-3">
               <Skeleton className="size-4" />
               <Skeleton className="h-4 w-32" />
-              <Skeleton className="ml-auto h-5 w-8 rounded-full" />
+              <Skeleton className={cn("ml-auto", changesFirst ? "h-7 w-32" : "h-5 w-8 rounded-full")} />
             </div>
           ))}
         </div>

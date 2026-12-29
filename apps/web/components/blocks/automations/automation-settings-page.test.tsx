@@ -749,6 +749,8 @@ describe("AutomationSettingsPage", () => {
       expect(await rows("Tools that only read")).toEqual(["List issues", "Get userOff in this project"]);
       expect(await rows("Tools that change data")).toEqual(["Create issueAsk first", "Delete issueCan delete or overwriteAsk first", "Create labelOff in this project"]);
       expect(dialog.queryByRole("switch")).toBeNull();
+      // What there is to choose comes first here.
+      expect(dialog.getAllByRole("group").map((group) => group.getAttribute("aria-label"))).toEqual(["Tools that change data", "Tools that only read"]);
       expect(dialog.getByRole("link").getAttribute("href")).toBe("/o/acme/WEB/settings/integrations?connection=conn_1&tab=agent");
       fireEvent.click(dialog.getByRole("button", { name: "Create label" }));
       expect(dialog.getByText("Adds a label.")).toBeTruthy();

@@ -79,7 +79,13 @@ export function formatAutomationRow(automation: Automation, names: ConditionOpti
   return `${automation._id}  ${automation.name}${state}\n    ${chalk.dim(rule)}${problem ? chalk.yellow(` · ${problem}`) : chalk.dim(last)}`;
 }
 
-export function printAutomation(automation: Automation, names: ConditionOptions = NO_NAMES): void {
+type ShownTool = { connection: string; operation: string; destructive: boolean };
+export type AutomationTools = { allowed: ShownTool[]; requested: ShownTool[]; paused: boolean };
+
+/** As `--allow` takes them. */
+const formatTools = (tools: ShownTool[]) => tools.map((tool) => `${tool.connection}:${tool.operation}${tool.destructive ? " (can delete or overwrite)" : ""}`).join(", ");
+
+export function printAutomation(automation: Automation, names: ConditionOptions = NO_NAMES, tools?: AutomationTools): void {
   console.log(`${automation.name}${automation.paused ? chalk.yellow(" (paused)") : ""}`);
   console.log(`  ID: ${automation._id}`);
   console.log(`  Rule: ${formatRule(automation)}`);
@@ -88,6 +94,9 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
   const problem = formatProblem(automation);
   if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
   if (automation.trigger.outsideAuthors) console.log("  Outside authors: on");
+  if (tools?.allowed.length) console.log(`  Runs without asking: ${formatTools(tools.allowed)}`);
+  if (tools?.paused) console.log(chalk.yellow("  Warning: Asks before each change until an admin approves an edit"));
+  if (tools?.requested.length) console.log(`  Waiting for an admin: ${formatTools(tools.requested)}`);
   for (const action of automation.actions) {
     if (action.kind === "create_task") {
       const list = names.lists?.find((item) => item.key === action.listKey)?.ref ?? action.listKey;

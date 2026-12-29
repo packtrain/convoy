@@ -263,6 +263,7 @@ import type * as integrations_github_sync from "../integrations/github/sync.js";
 import type * as integrations_github_trackedIssues from "../integrations/github/trackedIssues.js";
 import type * as integrations_lib_composio from "../integrations/lib/composio.js";
 import type * as integrations_lib_connectorApprovalsRepo from "../integrations/lib/connectorApprovalsRepo.js";
+import type * as integrations_lib_connectorAutomationRequestsRepo from "../integrations/lib/connectorAutomationRequestsRepo.js";
 import type * as integrations_lib_connectorAutomationToolsRepo from "../integrations/lib/connectorAutomationToolsRepo.js";
 import type * as integrations_lib_connectorConnectionsRepo from "../integrations/lib/connectorConnectionsRepo.js";
 import type * as integrations_lib_connectorSetupsRepo from "../integrations/lib/connectorSetupsRepo.js";
@@ -758,6 +759,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/trackedIssues": typeof integrations_github_trackedIssues;
   "integrations/lib/composio": typeof integrations_lib_composio;
   "integrations/lib/connectorApprovalsRepo": typeof integrations_lib_connectorApprovalsRepo;
+  "integrations/lib/connectorAutomationRequestsRepo": typeof integrations_lib_connectorAutomationRequestsRepo;
   "integrations/lib/connectorAutomationToolsRepo": typeof integrations_lib_connectorAutomationToolsRepo;
   "integrations/lib/connectorConnectionsRepo": typeof integrations_lib_connectorConnectionsRepo;
   "integrations/lib/connectorSetupsRepo": typeof integrations_lib_connectorSetupsRepo;
