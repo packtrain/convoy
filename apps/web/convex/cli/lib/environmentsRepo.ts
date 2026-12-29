@@ -176,7 +176,7 @@ export async function insertTeamEnvironment(
 export async function patchEnvironment(
   ctx: MutationCtx,
   environmentId: Id<"environments">,
-  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId" | "worktreeCleanup">> | Partial<Pick<TeamEnvironment, "projectIds" | "connectedProjectIds" | "teamKeyRuntimes">> | Pick<UserEnvironment, "managedSetup">
+  patch: Partial<Pick<Doc<"environments">, "name" | "hostname" | "apiKeyId" | "serviceInstanceId" | "worktreeCleanup">> | Partial<Pick<TeamEnvironment, "projectIds" | "connectedProjectIds" | "teamKeyRuntimes">> | Partial<Pick<UserEnvironment, "managedSetup" | "preferredAgent" | "desktopLocation">>
 ): Promise<void> {
   await ctx.db.patch("environments", environmentId, patch);
 }

@@ -179,8 +179,23 @@ export function desktopProfileKey(url: string, environmentId: string, projectId:
 
 export const isDesktopProfileKey = (key: string) => /^desktop-[0-9a-f]{32}$/.test(key);
 
-/** `~/Documents/Convoy`, created when missing; undefined when a part of it is a link or a file. */
+/** The location chosen in Settings for new project folders. */
+export function desktopLocation(home: string) {
+  const file = join(home, ".convoy", "desktop-location");
+  return existsSync(file) ? readFileSync(file, "utf8") : undefined;
+}
+
+export function pausedDesktop(home: string): Pick<Enrollment, "url" | "environmentId"> | null {
+  const file = join(home, ".convoy", "desktop-paused");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+}
+
 export function convoyFolder(home: string): string | undefined {
+  const selected = desktopLocation(home);
+  if (selected && selected !== join(home, "Documents", "Convoy")) {
+    if (!isProjectFolder(selected, home)) throw new Error("Choose a new default location in Settings.");
+    return selected;
+  }
   let folder = home;
   for (const part of ["Documents", "Convoy"]) {
     folder = join(folder, part);

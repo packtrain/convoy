@@ -150,7 +150,7 @@ export const defaults = query({
     const cloneUrl = (await listActiveProfilesByUserAndProject(ctx, user._id, project._id))
       .flatMap((profile) => profile.paths).map((path) => toHttpsCloneUrl(path.gitRemoteUrl)).find((url) => url !== null) ?? undefined;
     const profileKey = await chooseProfileKey(ctx, environment, project, user._id);
-    const folder = environment.managedSetup ? `~/Documents/Convoy/${toManagedFolderName(project.name)}` : `~/convoy/${profileKey}`;
+    const folder = environment.managedSetup ? `${environment.desktopLocation ?? "~/Documents/Convoy"}/${toManagedFolderName(project.name)}` : `~/convoy/${profileKey}`;
     return { profileKey, ...(environment.mode !== "isolated" && { folder }), cloneUrl };
   },
 });

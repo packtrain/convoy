@@ -5,11 +5,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * Desktop app is dark-only (approved onboarding mockup direction): charcoal
- * surface, hairline borders, quiet buttons. index.html sets class="dark" so
- * the shadcn components' dark: variants apply; the token values live here.
- */
+/* Onboarding defaults to dark. Settings supplies its own appearance tokens. */
 :root {
   --background: #16181d;
   --foreground: #e8eaee;

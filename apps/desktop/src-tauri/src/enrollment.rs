@@ -111,7 +111,7 @@ fn request(input: &Value) -> Result<Value, String> {
 #[tauri::command]
 pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Result<Value, String> {
     // Settings lists the projects on its own whenever it gets the focus, and saves the number when it loses it, so neither may take it.
-    let passive = matches!(input["op"].as_str(), Some("projects" | "concurrency"));
+    let passive = matches!(input["op"].as_str(), Some("projects" | "concurrency" | "settings" | "agents"));
     let result = tauri::async_runtime::spawn_blocking(move || {
         if crate::show_onboarding() && saved().is_some() {
             return Err("This Mac already has a Desktop enrollment. Use a separate macOS account to test a new connection.".into());
@@ -122,7 +122,17 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
             Some("forget") => return forget_approval(&pending).map(|_| Value::Null),
             _ => {}
         }
+        if matches!(input["op"].as_str(), Some("settings" | "update" | "pause" | "location" | "signOut" | "add" | "stopRun")) {
+            let computer = saved().ok_or("No Desktop enrollment")?;
+            if input["url"] != computer.url || input["environmentId"] != computer.environment_id {
+                return Err("This computer changed. Reopen Settings.".into());
+            }
+        }
         let result = request(&input)?;
+        if input["op"] == "signOut" {
+            forget_approval(&pending)?;
+            std::fs::remove_file(path().ok_or("Missing home directory")?).map_err(|e| e.to_string())?;
+        }
         if input["op"] == "connect" {
             let enrollment = &input["enrollment"];
             let computer: Computer = serde_json::from_value(json!({
@@ -147,6 +157,14 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
 }
 
 impl Computer {
+    pub fn paused(&self) -> bool {
+        let record: Option<Value> = dirs::home_dir()
+            .and_then(|home| std::fs::read(home.join(".convoy/desktop-paused")).ok())
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+        record.is_some_and(|item| item["url"] == self.url && item["environmentId"] == self.environment_id)
+    }
+
+
     /// Its project's folder now, else the one it was set up with.
     pub fn work_folder(self) -> Option<String> {
         let registered = self.profile_key.as_deref().and_then(config::project_folder);

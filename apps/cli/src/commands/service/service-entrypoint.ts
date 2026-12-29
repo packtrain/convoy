@@ -7,6 +7,7 @@ import { exitAfterFlush } from "../../lib/connect-events.js";
 import { ServiceStartupError, ServiceUnavailableError, startupFailure } from "./errors.js";
 import { readConfig, readRegistrationConfig } from "../../lib/config/toml.js";
 import { inspectProjectEnvironment, inspectProjectEnvironmentAsync, isProjectEnvironment } from "../project/launcher.js";
+import { pausedDesktop, desktopProfileKey } from "../environment/paths.js";
 import { environmentMode } from "../environment/resolution.js";
 import { acquireLock, LockHeldError, servicePaths } from "./paths.js";
 import { serviceRequest } from "./client.js";
@@ -60,7 +61,8 @@ async function main() {
       concurrency = threadsAtOnce(config);
       const next = sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys());
       registered = sharedRegistrations(config);
-      return next;
+      const paused = pausedDesktop(homedir());
+      return paused ? next.filter(({ key, config }) => key !== desktopProfileKey(paused.url, paused.environmentId, config.projectId)) : next;
     };
     snapshot = read();
     management = { mode: "shared", snapshot: read, concurrency: () => concurrency,

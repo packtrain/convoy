@@ -1,51 +1,35 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { TriangleAlert } from "lucide-react";
+import { TriangleAlert, ChevronRight, Ellipsis, FolderClosed } from "lucide-react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AgentsManager } from "@/components/agents-manager";
-import { DragStrip } from "@/components/drag-strip";
+import { SettingSelect, Frame, useComputer, Connect, nativeOpen, projectUrl, type Tab } from "./window";
+import { DropdownMenu } from "radix-ui";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { AGENT_CATALOG } from "@/lib/agent-catalog";
+import { agents } from "../../../web/components/custom/desktop-onboarding";
 import { StatusChip, type StatusTone } from "@/components/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+
 import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
-import { desktopRequest, listProjects, locateProject, setWorkFolder, signOut, type ConfigInfo, type DesktopProject } from "@/lib/backend";
+import {
+  desktopRequest,
+  listProjects,
+  locateProject,
+  setWorkFolder,
+  signOut,
+  type ConfigInfo,
+  type DesktopProject,
+} from "@/lib/backend";
 import { loadComputerName, renameComputer } from "@/lib/computer-name";
 import { cn } from "@/lib/utils";
 
 interface SectionProps {
   config: ConfigInfo;
   onReload: () => Promise<void>;
-}
-
-export function Settings({ config, onReload }: SectionProps) {
-  return (
-    <main className="flex h-screen flex-col">
-      <DragStrip />
-      <div className="min-h-0 flex-1 overflow-y-auto px-10 pb-6">
-        <h1 className="text-[19px] font-semibold tracking-tight">Settings</h1>
-        {config.computer && (
-          <section className="space-y-2 border-b border-border py-4 text-sm">
-            <Label>{config.computer.name}</Label>
-            <p>{config.computer.agent}</p>
-            <p>Manage this Mac in Convoy under Settings → Environments.</p>
-          </section>
-        )}
-        {config.computer && <ProjectsSection />}
-        {config.profiles.length > 0 && <>
-          <ComputerNameRow config={config} />
-          <WorkFolderRow config={config} onReload={onReload} />
-        </>}
-        <LaunchAtLoginRow />
-        <section className="border-b border-border py-4">
-          <Label>Assistants</Label>
-          <AgentsManager />
-        </section>
-        {config.profiles.length > 0 && <SignOutRow config={config} onReload={onReload} />}
-      </div>
-    </main>
-  );
 }
 
 function errorText(error: unknown): string {
@@ -58,7 +42,7 @@ const REFRESH_MS = 5_000;
 
 type Listing = Awaited<ReturnType<typeof listProjects>>;
 
-function ProjectsSection() {
+export function Settings({ config, onReload }: SectionProps) {
   const [projects, setProjects] = useState<DesktopProject[] | null>(null);
   const [limit, setLimit] = useState<{ saved: number; applied: boolean }>();
   const [error, setError] = useState<string | null>(null);
@@ -82,23 +66,40 @@ function ProjectsSection() {
       setSettled(request);
     };
     return listProjects().then(
-      (listed) => { show(listed, null); return request === latest.current ? listed : null; },
-      (reason: unknown) => { show(null, errorText(reason)); return null; },
+      (listed) => {
+        show(listed, null);
+        return request === latest.current ? listed : null;
+      },
+      (reason: unknown) => {
+        show(null, errorText(reason));
+        return null;
+      }
     );
   }, []);
 
+  const state = useComputer(config.computer);
+  const runs = state.status?.runs;
+  const lastRuns = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (config.computer && runs !== undefined && lastRuns.current !== undefined && runs !== lastRuns.current) void load();
+    lastRuns.current = runs;
+  }, [runs, load, config.computer]);
+
   // Someone who just moved a folder in Finder comes back to this window.
   useEffect(() => {
+    if (!config.computer) return;
     void load();
     const refresh = () => void load();
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
-  }, [load]);
+  }, [load, config.computer]);
 
   // Each answer, a failure too, plans the next one, only while something is about to change and someone looks.
   useEffect(() => {
     if (limit?.applied !== false && !projects?.some(({ activeRuns, status }) => activeRuns > 0 || PASSING.includes(status))) return;
-    const timer = setTimeout(() => { if (document.hasFocus()) void load(); }, REFRESH_MS);
+    const timer = setTimeout(() => {
+      if (document.hasFocus()) void load();
+    }, REFRESH_MS);
     return () => clearTimeout(timer);
   }, [projects, limit, settled, load]);
 
@@ -110,28 +111,171 @@ function ProjectsSection() {
     setChecking(false);
   }
 
-  return <>
-    <section ref={section} tabIndex={-1} aria-label="Projects on this Mac" className="border-b border-border pt-4 outline-none">
-      <Label>Projects on this Mac</Label>
-      {error && (
-        <div className="flex items-center gap-3 py-3 text-[12.5px] text-destructive">
-          <span role="alert" className="min-w-0 flex-1">{error}</span>
-          <Button variant="quiet" size="sm" disabled={checking} className="disabled:opacity-100" onClick={() => void checkAgain()}>
-            {checking ? <Pending label="Checking…" /> : "Check again"}
+  const { account, computer, run, request, busy } = state;
+  const [tab, select] = useState<Tab>("Overview");
+  useEffect(() => {
+    if (tab === "Projects" && computer) void load();
+  }, [tab, computer, load]);
+  const agent = agents.find((a) => a.name === computer?.agent)?.kind;
+  const profiles = config.profiles;
+  return (
+    <Frame
+      state={state}
+      tab={tab}
+      select={select}
+      rename={<ComputerNameRow config={config} />}
+      footer={
+        computer ? (
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                if (
+                  !(await ask(
+                    `Sign out of ${account?.email ?? "Convoy"} on ${account?.name ?? computer.name}? This stops active work, removes this computer from Convoy and disconnects its projects. Local files and separate CLI profiles stay.`,
+                    { title: "Sign out", cancelLabel: "Cancel", okLabel: "Sign out", kind: "warning" }
+                  ))
+                )
+                  return;
+                await request({ op: "signOut", confirmed: true });
+                await onReload();
+              })
+            }
+          >
+            Sign out…
           </Button>
-        </div>
+        ) : (
+          <SignOutRow config={config} onReload={onReload} />
+        )
+      }
+    >
+      {(tab === "Overview" || tab === "Projects") && (
+        <>
+          <div className="mb-2 flex flex-wrap items-center justify-between [&_h2]:mb-0">
+            <h2>Connected projects</h2>
+            {tab === "Overview" ? (
+              <Button variant="ghost" size="sm" onClick={() => select("Projects")}>
+                Manage <ChevronRight />
+              </Button>
+            ) : (
+              computer && projects && <Connect state={state} connected={projects.map((p) => p.profileKey)} reload={load} />
+            )}
+          </div>
+          <section ref={section} tabIndex={-1} aria-label="Projects on this Mac" className="group-card">
+            {error && (
+              <div className="line text-destructive">
+                <span role="alert" className="flex-1">
+                  {error}
+                </span>
+                <Button variant="quiet" size="sm" disabled={checking} onClick={() => void checkAgain()}>
+                  Check again
+                </Button>
+              </div>
+            )}
+            {computer &&
+              projects?.map((project) => {
+                const accessible = account?.accessible.find((p) => p.profileKey === project.profileKey);
+                return (
+                  <ProjectRow
+                    key={project.profileKey}
+                    url={accessible && projectUrl(computer, accessible)}
+                    project={account?.paused && project.status !== "disconnected" ? { ...project, status: "paused" } : project}
+                    active={active === project.profileKey}
+                    onActive={() => setActive(project.profileKey)}
+                    onChange={load}
+                  />
+                );
+              })}
+            {profiles.map((p) => (
+              <SettingRow key={p.key} title={p.name} description={p.paths.join(", ")}>
+                <span>Local profile</span>
+              </SettingRow>
+            ))}
+            {!error && !projects?.length && !profiles.length && (
+              <div className="line">{projects ? "No projects connected yet." : "Loading projects…"}</div>
+            )}
+          </section>
+          {tab === "Projects" && account && (
+            <div className="group-card mt-4">
+              <SettingRow
+                title="Default location"
+                icon={<FolderClosed className="size-6 text-muted-foreground" />}
+                description={
+                  <>
+                    {account.location}
+                    <br />
+                    Only for future projects.
+                  </>
+                }
+              >
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  disabled={busy}
+                  onClick={() =>
+                    void run(async () => {
+                      const folder = await openDialog({ directory: true });
+                      if (folder) await request({ op: "location", folder });
+                    })
+                  }
+                >
+                  Change…
+                </Button>
+              </SettingRow>
+            </div>
+          )}
+          {tab === "Projects" && profiles.length > 0 && <WorkFolderRow config={config} onReload={onReload} />}
+        </>
       )}
-      {projects?.map((project) => <ProjectRow key={project.profileKey} project={project} active={active === project.profileKey} onActive={() => setActive(project.profileKey)} onChange={load} />)}
-      {!error && !projects?.length && (
-        <p className="py-4 text-[12.5px] text-muted-foreground">
-          {projects ? "No project connected yet. Start a thread in a Convoy project and choose this Mac." : "Loading…"}
-        </p>
+      {tab === "Agents" && (
+        <>
+          <h2>Agents</h2>
+          <AgentsManager />
+          {account && (
+            <div className="group-card mt-4">
+              <SettingRow title="Preferred agent" description="Used for new threads on this computer when available.">
+                <SettingSelect
+                  label="Preferred agent"
+                  disabled={busy}
+                  value={account.preferredAgent ?? ""}
+                  onChange={(preferredAgent) => void run(() => request({ op: "update", preferredAgent }))}
+                  options={AGENT_CATALOG.map(({ kind, title }) => {
+                    const Icon = agents.find(item => item.kind === kind)?.icon;
+                    return {
+                      value: kind,
+                      title: !account.preferredAgent && agent === kind ? title + " (setup)" : title,
+                      icon: Icon && <Icon width={16} height={16} />,
+                    };
+                  })}
+                />
+              </SettingRow>
+            </div>
+          )}
+        </>
       )}
-    </section>
-    {limit && <ThreadsAtOnceRow limit={limit} onSaved={(saved, applied) => { setLimit({ saved, applied }); void load(); }} onReload={load} />}
-  </>;
+      {tab === "Preferences" && (
+        <>
+          <h2>Preferences</h2>
+          <div className="group-card mb-4">
+            {limit && (
+              <ThreadsAtOnceRow
+                limit={limit}
+                onSaved={(saved, applied) => {
+                  setLimit({ saved, applied });
+                  void load();
+                }}
+                onReload={load}
+              />
+            )}
+            <LaunchAtLoginRow />
+          </div>
+        </>
+      )}
+    </Frame>
+  );
 }
-
 interface ThreadsAtOnceRowProps {
   /** A new object with every read that worked. */
   limit: { saved: number; applied: boolean };
@@ -169,7 +313,8 @@ function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
 
   async function save() {
     if (draft === null || saving) return;
-    const text = draft.trim(), next = Number(text);
+    const text = draft.trim(),
+      next = Number(text);
     if (text === "") return edit(null);
     if (!/^\d+$/.test(text) || next < 1 || next > 50) return setError("range");
     setError(null);
@@ -203,13 +348,17 @@ function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
       description={
         <>
           <span id={helpId}>1 to 50, across all projects on this Mac.</span>
-          <span id={noteId} role="status">{!applied && !saving && <StatusChip tone="muted" label="Not in use yet. If this stays, restart this Mac." />}</span>
+          <span id={noteId} role="status">
+            {!applied && !saving && <StatusChip tone="muted" label="Not in use yet. If this stays, restart this Mac." />}
+          </span>
         </>
       }
       error={error && <span id={errorId}>{errors[error]}</span>}
     >
       <div className="flex items-center gap-3">
-        <span role="status" className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{saving && <Pending label="Saving…" />}</span>
+        <span role="status" className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+          {saving && <Pending label="Saving…" />}
+        </span>
         <Input
           ref={input}
           aria-label="Threads at once"
@@ -223,7 +372,9 @@ function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
           // Not onChange: React skips it when the same number is typed again.
           onInput={(event) => edit(event.currentTarget.value)}
           // Leaving saves a new number. Only Enter repeats a save that failed.
-          onBlur={() => { if (!error) void save(); }}
+          onBlur={() => {
+            if (!error) void save();
+          }}
           onMouseDown={(event) => {
             // The first click selects the number, as Tab does.
             if (document.activeElement === event.currentTarget) return;
@@ -246,7 +397,12 @@ function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
 }
 
 function Pending({ label }: { label: string }) {
-  return <><Spinner aria-hidden className="size-3.5" />{label}</>;
+  return (
+    <>
+      <Spinner aria-hidden className="size-3.5" />
+      {label}
+    </>
+  );
 }
 
 const PROBLEMS: Record<NonNullable<DesktopProject["problem"]>, string> = {
@@ -270,7 +426,10 @@ const STATUSES: Record<string, { label: string; tone: StatusTone }> = {
 };
 
 function ProjectStatus({ project: { problem, status, activeRuns } }: { project: DesktopProject }) {
-  const disconnected = status !== "disconnected" ? [] : ["Disconnected", ...(activeRuns > 0 ? ["Its last turn is finishing"] : problem ? [] : ["Your files are still here"])];
+  const disconnected =
+    status !== "disconnected"
+      ? []
+      : ["Disconnected", ...(activeRuns > 0 ? ["Its last turn is finishing"] : problem ? [] : ["Your files are still here"])];
   if (problem) {
     return (
       <span className="flex items-start gap-1.5 text-destructive">
@@ -280,7 +439,10 @@ function ProjectStatus({ project: { problem, status, activeRuns } }: { project: 
     );
   }
   if (disconnected.length) return <StatusChip tone="muted" label={sentences(...disconnected)} />;
-  const { label, tone } = activeRuns > 0 ? { label: "Working", tone: "success" as const } : (STATUSES[status] ?? { label: "Not connected", tone: "muted" as const });
+  const { label, tone } =
+    activeRuns > 0
+      ? { label: "Working", tone: "success" as const }
+      : (STATUSES[status] ?? { label: "Not connected", tone: "muted" as const });
   return <StatusChip tone={tone} label={label} />;
 }
 
@@ -292,10 +454,24 @@ function sentences(...parts: string[]): string {
 
 /** Breaks after a slash before it breaks a name. */
 function FolderPath({ path }: { path: string }) {
-  return <>{path.split("/").map((part, index) => <Fragment key={index}>{index > 0 && <>/<wbr /></>}{part}</Fragment>)}</>;
+  const parts = path.split("/");
+  return (
+    <>
+      {parts.map((part, index) => (
+        <Fragment key={index}>
+          {index > 0 && (
+            <>
+              /<wbr />
+            </>
+          )}
+          {part}
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
-type Action = "locate" | "recreate" | "disconnect" | "reconnect";
+type Action = "open" | "locate" | "recreate" | "disconnect" | "reconnect";
 
 /** What the row asks the user to confirm. */
 interface Confirmation {
@@ -311,13 +487,14 @@ interface Confirmation {
 const DOUBLE_CLICK_MS = 500;
 
 interface ProjectRowProps {
+  url?: string;
   project: DesktopProject;
   active: boolean;
   onActive: () => void;
   onChange: () => Promise<unknown>;
 }
 
-function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
+function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProps) {
   const { profileKey, name, folder, problem, status } = project;
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [pending, setPending] = useState<{ action: Action | "confirm"; label?: string } | null>(null);
@@ -350,7 +527,9 @@ function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
   // On the window: a click on the question takes the focus out of the row.
   useEffect(() => {
     if (!confirmation || pending) return;
-    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") cancel(); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") cancel();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [confirmation, pending]);
@@ -387,25 +566,44 @@ function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
     const picked = await openDialog({ directory: true, multiple: false, title: `Where is the ${name} folder?` });
     if (typeof picked !== "string") return;
     setPending({ action: "locate", label: "Checking…" });
-    const found = await locateProject(profileKey, picked);
+    const check = (confirmed?: string) =>
+      folderBroken
+        ? locateProject(profileKey, picked, confirmed)
+        : desktopRequest<Awaited<ReturnType<typeof locateProject>>>({
+            op: "change",
+            profileKey,
+            previous: folder,
+            folder: picked,
+            confirmed,
+          });
+    const found = await check();
     ask({
       facts,
-      text: found.same
-        ? <>Use <FolderPath path={found.folder} /> from now on? It is this project's folder. {queuedWork}</>
-        : <>Convoy doesn't recognize <FolderPath path={found.folder} /> as this project's folder. {disconnected ? "Queued work waits until you reconnect it, then runs" : "Queued work would run"} on the files in it. Use it anyway?</>,
+      text: found.same ? (
+        <>
+          Use <FolderPath path={found.folder} /> from now on? It is this project's folder. {queuedWork}
+        </>
+      ) : (
+        <>
+          Convoy doesn't recognize <FolderPath path={found.folder} /> as this project's folder.{" "}
+          {disconnected ? "Queued work waits until you reconnect it, then runs" : "Queued work would run"} on the files in it. Use it
+          anyway?
+        </>
+      ),
       action: "Use this folder",
       pending: "Saving…",
       run: async () => {
-        if (!(await locateProject(profileKey, picked, found.identity)).saved) throw new Error("That folder changed meanwhile. Choose it again.");
+        if (!(await check(found.identity)).saved) throw new Error("That folder changed meanwhile. Choose it again.");
       },
     });
   }
 
   const recreate: Confirmation = {
     facts,
-    text: problem === "missing"
-      ? `Create a new empty folder at its old place, or in Documents/Convoy if that isn't possible? The project's old files won't be in it. ${queuedWork}`
-      : `Create a new empty folder in Documents/Convoy? What is at the path above stays as it is. ${queuedWork}`,
+    text:
+      problem === "missing"
+        ? `Create a new empty folder at its old place, or in the default location if that isn't possible? The project's old files won't be in it. ${queuedWork}`
+        : `Create a new empty folder in the default location? What is at the path above stays as it is. ${queuedWork}`,
     action: "Create folder",
     pending: "Creating…",
     run: () => desktopRequest({ op: "recreate", profileKey, confirmed: true }),
@@ -431,33 +629,69 @@ function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
   };
 
   /** Several rows have the same buttons, and two projects can have the same name: each says its project and folder. */
-  const button = (action: Action, label: string, onClick: () => void, look?: Pick<ComponentProps<typeof Button>, "variant" | "className">) => {
+  const button = (
+    action: Action,
+    label: string,
+    onClick: () => void,
+    look?: Pick<ComponentProps<typeof Button>, "variant" | "className">
+  ) => {
     const busy = pending?.action === action && pending.label;
     return (
-      <Button data-action={action} aria-describedby={pathId} variant="quiet" size="sm" aria-label={busy ? undefined : label.replace(/^\w+/, (verb) => `${verb} ${name}`)}
-        disabled={pending !== null} onClick={onClick} {...look} className={cn(look?.className, busy && "disabled:opacity-100")}>
+      <Button
+        data-action={action}
+        aria-describedby={pathId}
+        variant="quiet"
+        size="sm"
+        aria-label={busy ? undefined : label.replace(/^\w+/, (verb) => `${verb} ${name}`)}
+        disabled={pending !== null}
+        onClick={onClick}
+        {...look}
+        className={cn(look?.className, busy && "disabled:opacity-100")}
+      >
         {busy ? <Pending label={busy} /> : label}
       </Button>
     );
   };
-  const asking = (action: Action, next: Confirmation) => () => { started.current = action; onActive(); ask(next); };
+  const asking = (action: Action, next: Confirmation) => () => {
+    started.current = action;
+    onActive();
+    ask(next);
+  };
 
   return (
     <SettingRow
       title={name}
+      icon={<FolderClosed className="size-6 text-muted-foreground" />}
       description={
         <>
-          <span id={pathId} className="block font-mono text-foreground/80 [overflow-wrap:anywhere]"><FolderPath path={folder} /></span>
-          <span role="status">{!confirmation && <ProjectStatus project={project} />}</span>
-          {confirmation && <span id={questionId} className="block scroll-mb-4 text-foreground [overflow-wrap:anywhere]">{confirmation.text}</span>}
+          <span className="flex flex-wrap items-center gap-x-3">
+            <span id={pathId} className={cn("min-w-0 select-text [overflow-wrap:anywhere]", problem === "missing" && "text-destructive")}>
+              <FolderPath path={folder} />
+            </span>
+            {folderBroken && !confirmation && <span role="status"><ProjectStatus project={project} /></span>}
+          </span>
+          {confirmation && (
+            <span id={questionId} className="block scroll-mb-4 text-foreground [overflow-wrap:anywhere]">
+              {confirmation.text}
+            </span>
+          )}
         </>
       }
       error={error}
     >
-      <div ref={actions} className="flex gap-2">
+      <div ref={actions} className="flex items-center gap-2">
         {confirmation ? (
           <>
-            <Button data-action="cancel" aria-describedby={`${pathId} ${questionId}`} variant="quiet" size="sm" disabled={pending !== null} onClick={cancel}>Cancel</Button>
+            <Button
+              data-action="cancel"
+              aria-describedby={`${pathId} ${questionId}`}
+              variant="quiet"
+              size="sm"
+              disabled={pending !== null}
+              onClick={cancel}
+            >
+              Cancel
+            </Button>
             {/* A click from the keyboard has no click count. */}
             <Button
               aria-describedby={`${pathId} ${questionId}`}
@@ -471,18 +705,67 @@ function ProjectRow({ project, active, onActive, onChange }: ProjectRowProps) {
           </>
         ) : (
           <>
-            {folderBroken && (
-              <>
-                {button("locate", "Locate…", () => void run("locate", undefined, locate), { variant: "link", className: "text-foreground" })}
-                {button("recreate", "Recreate…", asking("recreate", recreate))}
-              </>
+            {pending?.label && pending.action !== "locate" && (
+              <span role="status" className="flex items-center gap-2">
+                <Pending label={pending.label} />
+              </span>
             )}
-            {!disconnected
-              ? button("disconnect", "Disconnect…", asking("disconnect", disconnect))
-              : !folderBroken && button("reconnect", "Reconnect", () => void run("reconnect", "Reconnecting…", async () => {
-                await desktopRequest({ op: "reconnect", profileKey });
-                await onChange();
-              }))}
+            {!folderBroken && !pending?.label && (
+              <span role="status" className="max-w-48 text-right">
+                <ProjectStatus project={project} />
+              </span>
+            )}
+            {folderBroken &&
+              button("locate", "Locate", () => void run("locate", undefined, locate), {
+                variant: "link",
+                className: "pr-0 text-warning",
+              })}
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild>
+                <Button variant="ghost" size="icon" aria-label={"Actions for " + name} aria-describedby={pathId} disabled={!!pending}>
+                  <Ellipsis />
+                </Button>
+              </DropdownMenu.Trigger>
+              <DropdownMenu.Content
+                align="end"
+                sideOffset={4}
+                className="z-10 min-w-44 rounded-xl border bg-card p-1 text-sm text-foreground shadow-lg [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:rounded-lg [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[data-highlighted]]:bg-muted"
+              >
+                {url && (
+                  <DropdownMenu.Item onSelect={() => void run("open", undefined, () => openUrl(url))}>Open project</DropdownMenu.Item>
+                )}
+                {!folderBroken && (
+                  <DropdownMenu.Item onSelect={() => void run("open", undefined, () => nativeOpen("folder", profileKey))}>
+                    Show in Finder
+                  </DropdownMenu.Item>
+                )}
+                {!folderBroken && (
+                  <DropdownMenu.Item onSelect={() => void run("locate", undefined, locate)}>Change folder…</DropdownMenu.Item>
+                )}
+                {folderBroken && <DropdownMenu.Item onSelect={asking("recreate", recreate)}>Recreate…</DropdownMenu.Item>}
+                <DropdownMenu.Item onSelect={() => void run("open", undefined, () => nativeOpen("folder-access"))}>
+                  Folder permissions…
+                </DropdownMenu.Item>
+                {!disconnected ? (
+                  <DropdownMenu.Item className="text-destructive" onSelect={asking("disconnect", disconnect)}>
+                    Disconnect…
+                  </DropdownMenu.Item>
+                ) : (
+                  !folderBroken && (
+                    <DropdownMenu.Item
+                      onSelect={() =>
+                        void run("reconnect", "Reconnecting…", async () => {
+                          await desktopRequest({ op: "reconnect", profileKey });
+                          await onChange();
+                        })
+                      }
+                    >
+                      Reconnect
+                    </DropdownMenu.Item>
+                  )
+                )}
+              </DropdownMenu.Content>
+            </DropdownMenu.Root>
           </>
         )}
       </div>
@@ -580,7 +863,7 @@ function WorkFolderRow({ config, onReload }: SectionProps) {
       title="Work folder"
       description={
         <>
-          <span className="block truncate font-mono text-foreground/80" title={folder}>
+          <span className="block select-text text-foreground/80" title={folder}>
             {folder ?? "No folder"}
           </span>
           {config.profiles.length > 1 ? `Used by ${primary?.name}. Other connections keep their own folders. ` : null}
@@ -618,11 +901,7 @@ function LaunchAtLoginRow() {
   }
 
   return (
-    <SettingRow
-      title="Launch at login"
-      description="Connect this computer when you log in, unless you paused it."
-      error={error}
-    >
+    <SettingRow title="Launch at login" description="Connect this computer when you log in, unless you paused it." error={error}>
       <Switch
         aria-label="Launch at login"
         disabled={enabled === null}
@@ -680,22 +959,29 @@ function SignOutRow({ config, onReload }: SectionProps) {
 }
 
 function SettingRow({
+  icon,
   title,
   description,
   error,
   children,
 }: {
+  icon?: ReactNode;
   title: string;
   description: ReactNode;
   error?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-6 border-b border-border py-4 last:border-b-0">
+    <div className="line">
+      {icon}
       <div className="min-w-0 flex-1">
-        <div className="text-[13.5px] font-medium">{title}</div>
-        <div className="mt-0.5 text-[12.5px] leading-relaxed text-muted-foreground">{description}</div>
-        {error ? <div role="alert" className="mt-1 text-[12.5px] text-destructive">{error}</div> : null}
+        <div className="text-sm font-medium">{title}</div>
+        <div className="mt-0.5 text-[13px] text-muted-foreground">{description}</div>
+        {error ? (
+          <div role="alert" className="mt-1 text-[12.5px] text-destructive">
+            {error}
+          </div>
+        ) : null}
       </div>
       <div className="shrink-0">{children}</div>
     </div>

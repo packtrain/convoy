@@ -2,7 +2,7 @@
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{TrayIcon, TrayIconBuilder};
-use tauri::{AppHandle, Wry};
+use tauri::{AppHandle, Manager, Wry};
 
 use crate::connections::{Row, Snapshot, State};
 
@@ -150,6 +150,11 @@ impl Tray {
 
     pub fn show(&mut self, snapshot: &Snapshot) -> tauri::Result<()> {
         let view = view(snapshot);
+        let status = serde_json::json!({
+            "headline": view.headline, "runs": snapshot.rows.iter().chain(snapshot.computer.iter()).map(|row| row.runs).sum::<usize>(),
+            "paused": view.resume && snapshot.computer.is_none(),
+        });
+        *self.app.state::<std::sync::Mutex<serde_json::Value>>().lock().unwrap() = status;
         self.headline.set_text(&view.headline)?;
         self.activity.set_text(&view.activity)?;
         while self.details.len() > view.details.len() {

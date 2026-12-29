@@ -639,7 +639,7 @@ pub fn dev_cli_command() -> Option<String> {
     Some(format!("'{}' '{}'", tsx.display(), entry.display()))
 }
 
-fn log_dir() -> Option<PathBuf> {
+pub fn log_dir() -> Option<PathBuf> {
     dirs::home_dir().map(|home| home.join(".config").join("convoy").join("logs"))
 }
 

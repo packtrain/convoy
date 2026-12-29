@@ -8,13 +8,15 @@ import { SettingsSchema } from "../../lib/config/types.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
-import { addProject, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, requestReconnect, setConcurrency } from "../project/workflow.js";
+import { publishFile } from "../../lib/paths.js";
+import { sharedRuntimeStates } from "../project/launcher.js";
+import { addProject, removeProject, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, requestReconnect, setConcurrency } from "../project/workflow.js";
 import { ProjectAddError } from "../project/validators.js";
 import { serviceRequest } from "../service/client.js";
-import { reconcileEnrollments } from "./enroll.js";
+import { reconcileEnrollments, unenrollLocal } from "./enroll.js";
 import { isAvailable } from "../service/validators.js";
 import { servicePaths } from "../service/paths.js";
-import { convoyFolder, desktopProfileKey, folderIdentity, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
+import { desktopLocation, pausedDesktop, convoyFolder, desktopProfileKey, folderIdentity, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
 import { enrollmentSchema } from "./validators.js";
 
@@ -46,7 +48,17 @@ export function desktopFolder(name: string, picked?: string, home = homedir()) {
 }
 
 const projectSchema = z.object({ id: z.string().min(1), folder: z.string(), /** What `folder` answered; an older Desktop sends none. */ identity: z.string().optional() });
+const target = { url: z.string().url(), environmentId: z.string().min(1) };
 const requestSchema = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("agents") }),
+  z.object({ op: z.literal("settings"), ...target }),
+  z.object({ op: z.literal("pause"), ...target, paused: z.boolean() }),
+  z.object({ op: z.literal("location"), ...target, folder: z.string().min(1) }),
+  z.object({ op: z.literal("add"), ...target, project: projectSchema }),
+  z.object({ op: z.literal("change"), profileKey: z.string(), previous: z.string(), folder: z.string().min(1), confirmed: z.string().optional() }),
+  z.object({ op: z.literal("signOut"), ...target, confirmed: z.literal(true) }),
+  z.object({ op: z.literal("stopRun"), ...target, threadId: z.string(), runId: z.string().min(1) }),
+  z.object({ op: z.literal("update"), ...target, name: z.string().optional(), preferredAgent: z.enum(["claude-code", "codex", "cursor", "opencode"]).optional() }),
   z.object({ op: z.literal("check"), url: z.string().url() }),
   z.object({ op: z.literal("folder"), name: z.string(), picked: z.string().optional() }),
   z.object({ op: z.literal("connect"), enrollment: enrollmentSchema.omit({ scope: true }).strict(), project: projectSchema.optional() }),
@@ -73,6 +85,64 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success) throw new Error("Invalid Desktop request. Update Convoy Desktop and the CLI.");
   const request = parsed.data;
+  if (request.op === "agents") return sharedRuntimeStates();
+  if (request.op === "change") {
+    return locateProject(request.profileKey, request.folder, request.confirmed, home, request.previous);
+  }
+  if ("environmentId" in request && request.op !== "resume") {
+    const { url, environmentId } = request;
+    const enrollment = readLocalEnvironment(home)?.enrollments?.find(item => item.url === url && item.environmentId === environmentId && !item.scope);
+    if (!enrollment) throw new Error("This Mac is no longer enrolled.");
+    const { apiKey } = enrollment;
+    if (request.op === "location") {
+      const folder = request.folder;
+      if (!isProjectFolder(folder, home) && folder !== join(home, "Documents", "Convoy")) throw new Error("Choose a writable folder.");
+      // Only a display hint for the web confirmation. The service always reads its own file.
+      await createConvexHttpClient({ url, apiKey }).mutation(api.cli.environments.updateDesktopByKey, { apiKey, location: folder });
+      publishFile(join(home, ".convoy", "desktop-location"), folder);
+      return {};
+    }
+    if (request.op === "pause") {
+      const status = await serviceRequest(servicePaths(home).socket, { op: "status" });
+      if (!status.capabilities?.includes("desktop-pause-v1")) throw new Error("Restart this Mac to use Pause with the updated service.");
+      publishFile(join(home, ".convoy", "desktop-paused"), request.paused ? JSON.stringify({ url, environmentId }) : "null");
+      await serviceRequest(servicePaths(home).socket, { op: "reconcile" });
+      return {};
+    }
+    if (request.op === "signOut") {
+      for (const [key, profile] of Object.entries(readConfig().profiles)) {
+        if (profile.project_mode && desktopProfileKey(url, environmentId, profile.project_id) === key) await removeProject(key, true, true);
+      }
+      await unenrollLocal({ url, id: environmentId }, home);
+      return {};
+    }
+    if (request.op === "add") {
+      return desktopRequest({ op: "connect", enrollment, project: request.project }, home);
+    }
+    const client = createConvexHttpClient({ url, apiKey });
+    if (request.op === "update") {
+      await client.mutation(api.cli.environments.updateDesktopByKey, { apiKey, name: request.name, preferredAgent: request.preferredAgent });
+      return {};
+    }
+    if (request.op === "stopRun") {
+      const { runs } = await client.query(api.cli.environments.desktopByKey, { apiKey });
+      const run = runs.find((item: { threadId: string; runId?: string }) => item.threadId === request.threadId && item.runId === request.runId);
+      if (!run) throw new Error("This run has already ended.");
+      await client.mutation(api.cli.threads.runControl.cancelProcessing, { apiKey, threadId: run.threadId, expectedRunId: request.runId });
+      return {};
+    }
+    const [account, projects] = await Promise.all([
+      client.query(api.cli.environments.desktopByKey, { apiKey }),
+      client.query(api.projects.core.listAccessible, { apiKey }),
+    ]);
+    return { ...account, location: desktopLocation(home) ?? join(home, "Documents", "Convoy"),
+      paused: pausedDesktop(home)?.environmentId === environmentId,
+      accessible: projects.filter((project: { isArchived: boolean }) => !project.isArchived).map(({ _id, name, organizationName, organizationSlug, alias }: {
+        _id: string; name: string; organizationName: string; organizationSlug: string; alias: string;
+      }) => ({
+        _id, name, organizationName, organizationSlug, alias, profileKey: desktopProfileKey(url, environmentId, _id),
+      })) };
+  }
   if (request.op === "check") return desktopPreflight(request.url, home);
   // One project of this computer. Spec: docs/specs/cli-user-environments.md#a-moved-folder
   if (request.op === "projects") return listDesktopProjects(home);

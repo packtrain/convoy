@@ -143,11 +143,16 @@ describe("cli/setupRequests", () => {
     await expect(asUser.mutation(api.cli.setupRequests.createManaged, args)).rejects.toThrow(errors.SETUP_NOT_MANAGED);
 
     await t.mutation(api.cli.environments.enableManagedSetupByKey, { apiKey });
+    await t.mutation(api.cli.environments.updateDesktopByKey, { apiKey, name: "Studio", preferredAgent: "codex" });
+    expect(await t.query(api.cli.environments.desktopByKey, { apiKey })).toMatchObject({ name: "Studio", preferredAgent: "codex", runs: [] });
+    await expect(t.query(api.cli.environments.desktopByKey, { apiKey: "invalid" })).rejects.toThrow();
     expect((await asUser.query(api.cli.setupRequests.listOffered, { projectId: project._id })).environments[0]).toMatchObject({ managed: true, request: null });
     // The popup shows the folder the computer makes, cleaned up as the computer does.
     expect(await asUser.query(api.cli.setupRequests.defaults, args)).toEqual({ profileKey: "os", folder: "~/Documents/Convoy/Sales" });
     const odd = await ctx.project(org._id, user._id, { name: " ../Q1: plan. " });
     expect((await asUser.query(api.cli.setupRequests.defaults, { environmentId, projectId: odd._id })).folder).toBe("~/Documents/Convoy/-Q1- plan");
+    await t.mutation(api.cli.environments.updateDesktopByKey, { apiKey, location: "/Volumes/Projects" });
+    expect((await asUser.query(api.cli.setupRequests.defaults, args)).folder).toBe("/Volumes/Projects/Sales");
     const requestId = await asUser.mutation(api.cli.setupRequests.createManaged, args);
     expect(await asUser.mutation(api.cli.setupRequests.createManaged, args)).toBe(requestId);
     const sent = [{ _id: requestId, projectId: project._id, profileKey: "desktop", source: "managed", projectName: "Sales" }];
@@ -158,6 +163,7 @@ describe("cli/setupRequests", () => {
 
     await t.mutation(internal.cli.sessions.register, { instanceId: "w1", userId: user._id, apiKeyId, projectId: project._id, profileKey: "desktop-abc", paths: [{ path: "/Users/me/Documents/Convoy/Sales" }] });
     expect(await t.query(api.cli.setupRequests.listPendingByKey, { apiKey })).toEqual([]);
+    expect((await asUser.query(api.cli.profiles.listByProject, { projectId: project._id }))[0].preferredAgent).toBe("codex");
     await expect(asUser.mutation(api.cli.setupRequests.createManaged, args)).rejects.toThrow(errors.SETUP_ALREADY_DONE);
     // Another project is only offered; nothing is set up until its own confirmation.
     const other = await ctx.project(org._id, user._id, { name: "Marketing" });

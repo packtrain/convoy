@@ -315,6 +315,9 @@ describe("cli/environments", () => {
       await extendThreadClaimLease(db, thread._id, Date.now() + 60_000);
     });
 
+    expect((await t.query(api.cli.environments.desktopByKey, { apiKey })).runs).toMatchObject([
+      { threadId: thread._id, projectId: project._id, agent: thread.cliType, title: thread.title },
+    ]);
     await asUser.mutation(api.cli.environments.remove, { environmentId });
 
     expect(await t.query(internal.apiKeys.core.validateByKey, { apiKey })).toBeNull();

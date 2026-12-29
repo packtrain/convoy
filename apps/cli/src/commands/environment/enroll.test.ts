@@ -259,6 +259,14 @@ it("checks the suggested desktop folder and preserves manual enrollments", async
   // A junction needs no Developer Mode on Windows; other systems ignore the type.
   symlinkSync(folder, join(home, "Documents", "Convoy", "Other"), "junction");
   expect(() => desktopFolder("Other", undefined, home)).toThrow();
+  const { desktopRequest } = await import("./desktop.js");
+  const target = { url: URL_A, environmentId: "env-a" };
+  await expect(desktopRequest({ op: "settings", ...target, environmentId: "env-b" }, home)).rejects.toThrow(/no longer enrolled/);
+  const root = join(home, "Projects");
+  (await import("node:fs")).mkdirSync(root);
+  await desktopRequest({ op: "location", ...target, folder: root }, home);
+  expect(desktopFolder("Next", undefined, home)).toBe(join(root, "Next"));
+  expect(desktopFolder("Sales", folder, home)).toBe(folder);
   expect(urls(home)).toEqual([URL_A, URL_B]);
 });
 
@@ -303,6 +311,17 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     await desktopRequest(request, home);
     expect(mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "sales", ...result });
     expect(urls(home)).toEqual([URL_A, URL_B, enrollment.url]);
+    const mac = { url: enrollment.url, environmentId: "mac" };
+    const pause = { ...mac, op: "pause", paused: true };
+    await expect(desktopRequest(pause, home)).rejects.toThrow(/Restart/);
+    status.capabilities.push("desktop-pause-v1");
+    await desktopRequest(pause, home);
+    const { pausedDesktop } = await import("./paths.js");
+    expect(pausedDesktop(home)).toEqual(mac);
+    await desktopRequest({ ...pause, paused: false }, home);
+    expect(pausedDesktop(home)).toBeNull();
+    await expect(desktopRequest({ ...mac, op: "add", project: request.project }, home)).resolves.toEqual(result);
+    await expect(desktopRequest({ ...mac, op: "signOut" }, home)).rejects.toThrow(/Invalid/);
     availability = profile => ({ profile, status: "online" });
     await expect(desktopRequest(request, home)).resolves.toEqual(result);
     await expect(desktopRequest({ ...request, enrollment: { ...enrollment, apiKey: "other" } }, home)).rejects.toThrow(/already using/);

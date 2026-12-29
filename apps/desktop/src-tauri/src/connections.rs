@@ -132,6 +132,7 @@ pub fn own_profiles() -> Vec<String> {
 }
 
 struct Supervisor {
+    awake: Option<std::process::Child>,
     app: AppHandle,
     tray: Tray,
     desired: Desired,
@@ -178,6 +179,7 @@ pub fn spawn(app: AppHandle, tray: Tray) -> Connections {
             retries: HashMap::new(),
             halted: HashMap::new(),
             shown: None,
+            awake: None,
         };
         supervisor.run(receiver);
     });
@@ -393,6 +395,7 @@ impl Supervisor {
     }
 
     fn notify(&self, title: &str, body: &str) {
+        if !crate::preferences().notifications { return; }
         let _ = self.app.notification().builder().title(title).body(body).show();
     }
 
@@ -440,6 +443,16 @@ impl Supervisor {
                 })
                 .collect(),
         };
+        #[cfg(target_os = "macos")]
+        if snapshot.rows.iter().chain(snapshot.computer.iter()).any(|row| row.runs > 0) && crate::preferences().keep_awake {
+            if self.awake.is_none() {
+                self.awake = std::process::Command::new("/usr/bin/caffeinate")
+                    .args(["-i", "-w", &std::process::id().to_string()]).spawn().ok();
+            }
+        } else if let Some(mut child) = self.awake.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
         if self.shown.as_ref() != Some(&snapshot) && self.tray.show(&snapshot).is_ok() {
             self.shown = Some(snapshot);
         }

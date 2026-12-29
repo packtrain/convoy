@@ -63,6 +63,55 @@ async fn sign_out(connections: State<'_, Connections>, profile_keys: Vec<String>
     .map_err(|error| error.to_string())?
 }
 
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy)]
+#[serde(rename_all = "camelCase")]
+struct Preferences {
+    notifications: bool,
+    keep_awake: bool,
+}
+
+fn preferences() -> Preferences {
+    config::config_path()
+        .and_then(|p| std::fs::read(p.with_file_name("desktop-preferences.json")).ok())
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or(Preferences { notifications: true, keep_awake: false })
+}
+
+#[tauri::command]
+fn desktop_status(state: State<'_, std::sync::Mutex<serde_json::Value>>) -> serde_json::Value {
+    let mut status = state.lock().unwrap().clone();
+    if let Some(computer) = enrollment::saved() {
+        status["paused"] = computer.paused().into();
+    }
+    status
+}
+
+#[tauri::command]
+fn desktop_preferences(value: Option<Preferences>) -> Result<Preferences, String> {
+    if let Some(next) = value {
+        let file = config::config_path().ok_or("Missing home directory")?.with_file_name("desktop-preferences.json");
+        supervisor::try_write_private_json(&file, &next).map_err(|e| e.to_string())?;
+    }
+    Ok(preferences())
+}
+
+#[tauri::command]
+fn desktop_open(app: AppHandle, action: String, profile: Option<String>) -> Result<(), String> {
+    match action.as_str() {
+        "folder" => {
+            let path = profile.as_deref().and_then(config::project_folder).ok_or("Folder unavailable")?;
+            app.opener().open_path(path, None::<&str>).map_err(|e| e.to_string())
+        }
+        "logs" => {
+            let dir = supervisor::log_dir().ok_or("Missing home directory")?;
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+        }
+        "folder-access" | "open-web" | "pause" => { handle_menu_event(&app, &action); Ok(()) }
+        _ => Err("Unknown action".into()),
+    }
+}
+
 fn send(connections: &Connections, command: Command) {
     // Fails only once the supervisor thread is gone, which is at exit.
     let _ = connections.0.send(command);
@@ -78,7 +127,7 @@ fn open_window(app: &AppHandle) {
     set_dock_icon(app, true);
     let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::default())
         .title("Convoy")
-        .inner_size(900.0, 600.0)
+        .inner_size(900.0, if enrollment::saved().is_some() { 720.0 } else { 600.0 })
         .min_inner_size(720.0, 540.0);
     #[cfg(target_os = "macos")]
     let window = window.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
@@ -181,9 +230,10 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_notification::init())
+        .manage(std::sync::Mutex::new(serde_json::Value::Null))
         .manage(supervisor::AgentProcesses::default())
         .invoke_handler(tauri::generate_handler![
-            load_config,
+            load_config, desktop_status, desktop_preferences, desktop_open,
             enrollment::desktop_request,
             agents::detect_agents,
             agents::install_agent,

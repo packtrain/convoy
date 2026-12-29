@@ -34,7 +34,7 @@ Settings / onboarding window (React), built on open, destroyed on close
 With every window closed Desktop is one process. It holds no Convex
 subscription. Connection state and activity come only from the runner.
 
-There is no CLI command for the menu or Settings: pausing is stopping
+Native window controls have no CLI command. For legacy profiles, pausing stops
 `convoy connect`, and folders are `convoy paths`. The rename in Settings has one,
 `convoy profiles rename`.
 
@@ -206,9 +206,48 @@ projects and login switch.
 
 ### Settings
 
+OS-3253. The window uses the [Settings panorama](../../apps/desktop/src/settings/landscape.tsx).
+The cable car moves while work runs unless paused or the Mac requests reduced
+motion. Appearance follows the system until the user picks Light or Dark.
+The header shows the tray connection status, computer name, rename, Pause
+or Resume and Open Convoy.
+
+For an enrolled Mac, Settings uses the CLI 0.284.0 Desktop bridge. The CLI
+matches the saved server and environment ID before using the local key.
+The window never receives that key. The account footer confirms sign-out.
+It removes this enrollment's Desktop registrations, interrupts their work
+and unenrolls the Mac. Local files and separate CLI profiles stay.
+
+- **Overview** shows the owner's streaming tasks on the enrolled Mac with
+  elapsed time and links to their threads. Stop asks first and sends the
+  selected run ID so a later turn cannot be stopped by mistake. Manage
+  opens Projects. Settings checks the tray every two seconds while focused
+  and refreshes account details on focus, activity changes and after edits.
+- **Projects** uses the onboarding picker and the same project keys and
+  folder checks as setup. The menu opens a project, shows its folder in
+  Finder, changes the folder after confirmation or opens macOS permissions.
+  The default location applies to future folders, including managed setup
+  from the web. Changing it leaves all existing mappings alone.
+- **Agents** shows installed versions, setup guides and sign-in steps.
+  Only a positive CLI login check shows Ready. An unavailable check shows
+  unknown. A supported preferred agent takes precedence over the remembered
+  agent in new web threads. A draft's explicit choice wins.
+- **Preferences** includes Threads at once, launch at login, Desktop alerts,
+  keeping the Mac awake during work and appearance. Desktop uses
+  `caffeinate -i` while work runs if requested. The version card has
+  diagnostics to copy and opens the Desktop log folder. Update checks wait
+  for native updater support.
+
+Settings Pause excludes this enrollment's Desktop projects from the shared
+service snapshot, including new connections. Active turns can finish. Resume
+restores connected projects. The service keeps its heartbeat and other
+enrollments. The choice survives service restarts.
+
 An enrolled computer lists its projects with folder and state (OS-3358). A
 project whose folder is missing or was replaced shows a warning with Locate, which
-opens the native folder picker, and Recreate. Each project has Disconnect, or
+opens the native folder picker, and Recreate. The full path of a missing folder
+appears in red, with the warning beside it when space allows. Each project
+has Disconnect, or
 Reconnect once disconnected. Everything but Reconnect asks in the row first and
 says what happens to queued work and files. The project's folder stays in view
 while it asks, because two projects can have the same name. Escape cancels, focus
@@ -225,7 +264,7 @@ isn't in use yet. A failed read doesn't end that. What the actions do is in
 
 #### Threads at once
 
-OS-3392. Under the projects, a number field sets how many threads run at the same
+OS-3392. In Preferences, a number field sets how many threads run at the same
 time on this Mac, across all projects: 1 to 50, 10 until someone changes it. Enter
 or leaving the field saves it. Enter keeps the focus there. Escape and an empty
 field go back to the saved number. Another value shows an error and saves
@@ -243,7 +282,7 @@ what the user is typing. A CLI older than 0.282.0 sends none, and then
 Settings has no field. What it does is in
 [threads at once](cli-user-environments.md#threads-at-once).
 
-The other settings cover the profiles in `connections`, not everything in
+For a Mac without an enrollment, the legacy settings cover the profiles in `connections`, not everything in
 `config.toml`:
 
 - **Computer name**: see below.
@@ -523,17 +562,7 @@ tile on a transparent 1024 px canvas before generating. Keep `tray.png`
 separate, with the five-by-six grid of the C centered on a transparent
 36 px canvas. This visual change adds no CLI action.
 
-## Settings playground proposal
+## Settings playground
 
-`/playground/desktop-settings` previews a separate Settings window. It uses
-sample data and makes no changes to Desktop, so it needs no CLI command.
-The cable car moves while a task runs and stops when idle or paused.
-Overview shows the computer, active work and any folder that needs attention.
-Users can rename the computer, pause or resume, inspect a thread and stop a run.
-
-Projects pairs each project with its local folder. Connect an existing project,
-change or locate a folder, or disconnect without removing files. Changing the
-default location affects future connections only. Agents previews installation,
-sign-in, detection and the preferred agent for new work. Preferences covers
-launch, notifications, sleep, appearance, updates, diagnostics and account
-actions. Preview controls simulate connectivity and reset the sample data.
+`/playground/desktop-settings` is a visual reference with sample data.
+Only the playground includes simulated connectivity and reset controls.

@@ -1,3 +1,4 @@
+import { cliTypeValidator } from "./lib/runtimes/validators";
 import { v } from "convex/values";
 import { query, mutation, internalMutation, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -57,6 +58,7 @@ const pathEntryValidator = cliProfilePathEntryValidator;
 
 // Return validator for a single profile with online status
 const cliProfileItemValidator = v.object({
+  preferredAgent: v.optional(cliTypeValidator),
   _id: v.id("cliProfiles"),
   name: v.string(),
   profileKey: v.optional(v.string()),
@@ -341,6 +343,7 @@ export const listByProject = query({
         availableClis: session?.availableClis ?? profile.lastKnownClis ?? [],
         keyUsageLimits: profile.keyUsageLimits,
         environmentId: profile.environmentId,
+        ...(environment?.scope === "user" && environment.preferredAgent && { preferredAgent: environment.preferredAgent }),
         environment: environment ? toItemEnvironment(environment) : undefined,
       };
     });
