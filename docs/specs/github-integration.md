@@ -288,7 +288,8 @@ Task ([CLI thread task attachments](cli-thread-task-attachments.md)):
 - The thread sidebar adds an Attached pull request tab with the PR reader
   (Overview, Guide, Diff), so the member reads the PR beside the agent.
   Its header title links to the PR's full reader page. A PR clicked in the
-  agent's output, on the composer's badge, or on a thread row opens in the same reader, in a
+  agent's output, on a user message's pill, on the composer's badge, or on a
+  thread row opens in the same reader, in a
   [closable tab](cli-thread-detail-sidebar.md#fixed-tabs-os-1169-tabbed-model-reworked-thread-detail-route)
   next to it (OS-3398).
 - The Overview gets a Threads property, as on the task sidebar: the viewer's

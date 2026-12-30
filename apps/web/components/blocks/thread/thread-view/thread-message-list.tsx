@@ -1128,7 +1128,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                                 />
                               ) : null}
                               {message.pullRequest ? (
-                                <AttachedPullRequestPill pullRequest={message.pullRequest} projectId={projectId} />
+                                <AttachedPullRequestPill pullRequest={message.pullRequest} projectId={projectId} onOpen={onOpenPullRequest} />
                               ) : null}
                               {message.issue ? <AttachedIssuePill issue={message.issue} projectId={projectId} /> : null}
                               {message.artifacts?.map((artifact) => <ThreadArtifactPill key={artifact.artifactId} artifact={artifact} />)}

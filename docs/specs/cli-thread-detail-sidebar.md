@@ -154,7 +154,7 @@ This document defines the reusable task detail presentation infrastructure for t
     `threadPr=<owner/name#number>` is set.
     - It opens from a PR link in the agent's output
       ([message links](cli-thread-message-links.md#navigation)), from the PR
-      badge above the composer, and from the PR badges on a thread row
+      pill above a user message, from the PR badge above the composer, and from the PR badges on a thread row
       ([PR badge](cli-thread-pr-badge.md)). A closed sidebar opens.
     - There is one such tab. Clicking another PR replaces it. It closes like the
       artifact tab.

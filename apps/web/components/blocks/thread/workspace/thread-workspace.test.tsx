@@ -2900,6 +2900,36 @@ describe("ThreadWorkspace", () => {
       expect(screen.queryByText("Pull request reader")).toBeNull();
     });
 
+    test("the pill above a user message opens it too", () => {
+      useCliMessagesMock.mockReturnValue(
+        buildCliMessagesResult({
+          messages: [
+            {
+              _id: "message_user_1" as Id<"cliMessages">,
+              role: "user",
+              status: "completed",
+              cliType: "codex",
+              createdAt: Date.now(),
+              content: [{ type: "text", data: "Every check passed" }],
+              attachments: [],
+              pullRequest: { owner: "acme", name: "web", number: 8, ref: "acme/web#8" },
+            },
+          ],
+        })
+      );
+      const priorQueryImpl = useQueryMock.getMockImplementation()!;
+      useQueryMock.mockImplementation((query: Parameters<typeof getFunctionName>[0], args: unknown) =>
+        args !== "skip" && getFunctionName(query) === "integrations/github/pullRequests:getAttached"
+          ? { number: 8, title: "Fix routing", state: "open", isDraft: false }
+          : priorQueryImpl(query, args)
+      );
+      const { rerender } = renderWithParam();
+
+      fireEvent.click(screen.getByRole("link", { name: "Open acme/web#8" }));
+      rerender();
+      expect(selected("acme/web#8")).toBe("true");
+    });
+
     test("another pull request replaces the open one, and re-opening it brings its tab forward", () => {
       const { rerender } = renderWithParam("acme/web#8");
       // A link copied from the address bar names the repository by ID.

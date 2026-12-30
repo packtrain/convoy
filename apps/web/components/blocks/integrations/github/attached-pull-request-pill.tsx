@@ -5,7 +5,7 @@ import { GitPullRequest } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { attachedPullRequestName, attachedPullRequestUrl, type AttachedPullRequest } from "@/convex/lib/contracts/github";
-import { PullRequestLink } from "./pull-request-link";
+import { PullRequestLink, type OpenPullRequest } from "./pull-request-link";
 import { PullRequestStateIcon } from "./pull-request-state-icon";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { Pill, PillAction, PillContent, PillText } from "@/components/ui/pill";
@@ -18,11 +18,12 @@ type AttachedPullRequestPillProps = {
   projectId?: Id<"projects">;
   /** Composer pills remove instead of linking. */
   onRemove?: () => void;
+  onOpen?: OpenPullRequest;
   className?: string;
 };
 
 /** The PR's live state and title when its repository is connected, else its full `owner/name#number`. */
-export function AttachedPullRequestPill({ pullRequest, projectId, onRemove, className }: AttachedPullRequestPillProps) {
+export function AttachedPullRequestPill({ pullRequest, projectId, onRemove, onOpen, className }: AttachedPullRequestPillProps) {
   const { isAuthenticated } = useAppConvexAuth();
   const { owner, name, number } = pullRequest;
   const live = useQuery(
@@ -50,7 +51,7 @@ export function AttachedPullRequestPill({ pullRequest, projectId, onRemove, clas
         </Pill>
       ) : (
         <Pill className={cn("max-w-[280px] pr-2 hover:bg-muted", className)}>
-          <PullRequestLink url={attachedPullRequestUrl(pullRequest)} className="flex min-w-0" aria-label={`Open ${fullName}`}>
+          <PullRequestLink url={attachedPullRequestUrl(pullRequest)} onOpen={onOpen} className="flex min-w-0" aria-label={`Open ${fullName}`}>
             {content}
           </PullRequestLink>
         </Pill>

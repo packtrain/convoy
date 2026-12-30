@@ -81,7 +81,8 @@ rendering free of per-link reads. To see the current state, open the task.
   artifact the same way (`onOpenArtifact`).
 - Without a host handler, or for a link to another project, the click navigates
   in the app to the URL.
-- A plain left click on a PR link in the agent's output opens the PR in the
+- A plain left click on a PR link in the agent's output, or on the PR pill above
+  a user message, opens the PR in the
   thread sidebar (`onOpenPullRequest`, OS-3398) when the link is to the current
   project and the repository is connected to it. Any other PR link navigates in
   the app to the PR reader. See
