@@ -9,9 +9,9 @@ export function Screenshot({ src, alt, width, height }: { src: string; alt: stri
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <button type="button" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()} className="mt-8 block w-full cursor-zoom-in">
-        {/* 2x PNG or GIF, served as is: re-encoding blurs UI text. */}
-        <Image src={src} alt={alt} width={width} height={height} unoptimized className="h-auto w-full border border-white/10" />
+      <button type="button" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()} className={`mx-auto mt-8 block cursor-zoom-in ${width < 800 ? "" : "w-full"}`}>
+        {/* 2x PNG or GIF, served as is: re-encoding blurs UI text. A tight crop keeps its own width, unstretched. */}
+        <Image src={src} alt={alt} width={width} height={height} unoptimized className={`h-auto border border-white/10 ${width < 800 ? "max-w-full" : "w-full"}`} />
       </button>
       <dialog
         ref={dialog}

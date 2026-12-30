@@ -78,6 +78,12 @@ function Entry({ entry, standalone = false }: { entry: ChangelogEntry; standalon
         {entry.image ? (
           <Screenshot src={entry.image.src} alt={entry.image.alt} {...cssSize(entry.image.src)} />
         ) : null}
+        {entry.features?.map((feature) => (
+          <div key={feature.image.src} className="mt-10">
+            <p className="max-w-[68ch] text-[16px] leading-[1.65] text-[#c6cad3]"><Inline text={feature.text} /></p>
+            <Screenshot src={feature.image.src} alt={feature.image.alt} {...cssSize(feature.image.src)} />
+          </div>
+        ))}
         {entry.sections.map((section) => (
           <section key={section.heading} className="mt-8">
             <h3 className="text-[14px] font-[520] text-[#f2f3f5]">{section.heading}</h3>

@@ -3,6 +3,7 @@
 // Pages hold PAGE_SIZE entries: /changelog, then /changelog/page/2 and on.
 
 export type ChangelogSection = { heading: "New" | "Improvements" | "Fixes"; items: string[] };
+export type ChangelogShot = { src: string; alt: string };
 export type ChangelogEntry = {
   /** UTC day of the commits, YYYY-MM-DD; also the entry's URL, /changelog/<date>. */
   date: string;
@@ -10,11 +11,33 @@ export type ChangelogEntry = {
   summary: string;
   sections: ChangelogSection[];
   /** Screenshot of the headline change, at public/images/changelog/<date>-<slug>.png, or a .gif recording. */
-  image?: { src: string; alt: string };
+  image?: ChangelogShot;
+  /** Other notable features of the day, each a short paragraph with its own tightly cropped shot. */
+  features?: { text: string; image: ChangelogShot }[];
 };
 
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
+  {
+    date: "2026-12-30",
+    title: "Separate default lists",
+    summary:
+      "A project can now open on one list and send new tasks to another. Open on the current sprint while unsorted tasks go to Inbox.",
+    image: {
+      src: "/images/changelog/2026-12-30-default-lists.png",
+      alt: "General project settings, with Default task list set to Inbox and Default view list set to Sprint 14",
+    },
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Set Default task list and Default view list in Project settings → General, or from a list's menu.",
+          "Backlog can be either one.",
+          "Agents and scripts can change them with `convoy lists set-default`.",
+        ],
+      },
+    ],
+  },
   {
     date: "2026-12-29",
     title: "Open pull requests beside the thread",
@@ -24,19 +47,39 @@ export const changelog: ChangelogEntry[] = [
       src: "/images/changelog/2026-12-29-pull-request-sidebar.png",
       alt: "A thread listing two pull requests ready for review, with the first one, about webhook retries, open in a sidebar tab beside the conversation",
     },
+    features: [
+      {
+        text: "Pin projects from any organization as tiles at the top of the sidebar. Click one to return to the page you left, or drag to reorder.",
+        image: {
+          src: "/images/changelog/2026-12-29-pinned-projects.png",
+          alt: "The sidebar with five pinned projects as colored tiles under the project switcher, and a tooltip naming one from another organization",
+        },
+      },
+    ],
     sections: [
       {
         heading: "New",
         items: [
-          "It works from pull request previews in messages, the badge above the composer and the badges in the thread list. Connect the repository to the project first.",
+          "Open a pull request from its preview in a message, the badge above the composer or its badge in the thread list. Connect the repository to the project first.",
           "An agent can subscribe to a thread it started and get a message when that thread asks a question.",
           "Tell the agent to answer for you, and the other thread continues. Approvals and secrets still wait for a person.",
           "Ask an agent to rename its thread, or do it yourself with `convoy threads rename`.",
+          "Pick a color when you create a project. There are now 24 to choose from.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Notes and arrows you draw on an image go into your message when you close it. The save button is gone.",
+          "Notifications moved to a bell at the top of the sidebar. Automations and Invite members are icons on the Settings row.",
         ],
       },
       {
         heading: "Fixes",
-        items: ["Fixed the conversation jumping sideways when you opened a thread with the sidebar open."],
+        items: [
+          "Fixed the conversation jumping sideways when you opened a thread with the sidebar open.",
+          "Fixed sign-in sometimes getting stuck on \"Setting up your account\".",
+        ],
       },
     ],
   },

@@ -34,6 +34,17 @@ Each has:
 - An entry can use a GIF recording instead (`<date>-<slug>.gif`), when motion
   shows the change better than a still. It is recorded at 1x, 800 to 1440
   pixels wide and at most 900 tall, and shows at its own pixel size.
+- `features`, optional: other notable features that shipped the same day. Each
+  is a paragraph of 1 or 2 short sentences with its own image below it, after
+  the headline's image and before the sections. Conductor's
+  [0.97.0 entry](https://www.conductor.build/changelog/0.97.0-first-class-artifacts)
+  is the model. A feature's image is a tight crop of the part that changed, such
+  as the composer with a mention in it, so it can be as narrow as 240px (480
+  device pixels). The other PNG and GIF rules above still apply. An image
+  narrower than 800px shows at its own width, centered in the column. Use a GIF when the reader needs
+  to see how to do it, such as selecting text to mention it. A feature shown
+  here isn't repeated in `sections`. A small change gets no image: it is a line in
+  `sections`.
 
 Items are plain text. Text between backticks renders as code. There are no
 links or other markup.
@@ -132,9 +143,10 @@ arrive. See [landing-seo.md](landing-seo.md).
 
 `node --test lib/changelog.test.mjs` checks the page split, the page-link
 window, that entry dates are unique and newest first, and that each entry
-image is named `<date>-<slug>.png` or `.gif` and exists, that a PNG has
-even sides between 1600 and 2880 pixels wide and at most 1800 tall, that a GIF
-is 800 to 1440 wide and at most 900 tall, and that each image has alt text.
+and feature image is named `<date>-<slug>.png` or `.gif`, exists and is used
+once, that a PNG has even sides between 1600 and 2880 pixels wide and at most
+1800 tall, that a GIF is 800 to 1440 wide and at most 900 tall, and that each
+image has alt text. A feature's PNG can be 480 wide and its GIF 240.
 `pnpm --filter @convoy/landing test:seo` checks the list page's canonical,
 title, one `h1` and one `main`, entries linking to their pages, each entry
 page's canonical, title, `h1` and back link, the page 1 redirect, the homepage
