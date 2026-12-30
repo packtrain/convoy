@@ -4,14 +4,18 @@
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { getFunctionName, type FunctionReference } from "convex/server";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { setStoredDevSetting } from "@/lib/dev-mode/storage";
 import { GeneralSection } from "./general-section";
 
 const updateProjectMock = vi.fn();
+const setDefaultsMock = vi.fn();
 
 vi.mock("convex/react", () => ({
-  useMutation: () => updateProjectMock,
+  useMutation: (mutation: FunctionReference<"mutation">) =>
+    getFunctionName(mutation) === "tasks/lists:setDefaults" ? setDefaultsMock : updateProjectMock,
+  usePaginatedQuery: () => ({ results: [{ _id: "list_inbox", name: "Inbox" }, { _id: "list_sprint", name: "Sprint 1" }], status: "Exhausted", loadMore: vi.fn() }),
 }));
 
 vi.mock("sonner", () => ({
@@ -87,6 +91,29 @@ describe("GeneralSection default view", () => {
       defaultBoardGroupBy: "priority",
       defaultBoardRowGroupBy: "assignee",
     }));
+  });
+
+  // Closest: the test above, whose fields all go out in one project update.
+  test("each default list saves on its own, to a List or Backlog", async () => {
+    // No defaultViewListId, like a project from before the split: both rows show the one default.
+    render(<GeneralSection project={{ ...project, defaultListId: "list_inbox" } as unknown as Doc<"projects">} />);
+    expect(screen.getByText("New tasks go here when no list is chosen.")).toBeTruthy();
+    expect(screen.getByText("The list you see when you open the project.")).toBeTruthy();
+    expect(field("Default task list").dataset.value).toBe("list_inbox");
+    expect(field("Default view list").dataset.value).toBe("list_inbox");
+
+    const save = async (row: string, name: string) => {
+      fireEvent.click(within(field(row)).getByRole("button", { name }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(setDefaultsMock).toHaveBeenCalled());
+      return setDefaultsMock.mock.lastCall?.[0];
+    };
+    expect(await save("Default view list", "Sprint 1")).toEqual({ projectId: "project_1", defaultViewListId: "list_sprint" });
+    cleanup();
+    setDefaultsMock.mockClear();
+
+    render(<GeneralSection project={{ ...project, defaultListId: "list_inbox", defaultViewListId: "list_sprint" } as unknown as Doc<"projects">} />);
+    expect(await save("Default task list", "Backlog")).toEqual({ projectId: "project_1", defaultListId: "backlog" });
   });
 
   test("the auto-close stub shows only with the Extra project settings dev setting", () => {

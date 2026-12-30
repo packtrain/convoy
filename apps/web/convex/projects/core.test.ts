@@ -2,6 +2,7 @@
 import { ConvexError } from "convex/values";
 import { expect, test, describe, vi } from "vitest";
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { createTestContext } from "../../convex-testing";
 import { errors } from "./errors";
 
@@ -1722,7 +1723,7 @@ describe("API-key project creation", () => {
       const project = await c.db.get("projects", id);
       expect(project?.createdBy).toBe(user._id);
       expect(project?.defaultListId).toBeDefined();
-      expect(await c.db.get("taskLists", project!.defaultListId!)).toMatchObject({
+      expect(await c.db.get("taskLists", project!.defaultListId as Id<"taskLists">)).toMatchObject({
         name: "Inbox",
         isPinned: true,
         pinnedBy: user._id,

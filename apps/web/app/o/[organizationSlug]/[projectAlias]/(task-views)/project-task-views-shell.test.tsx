@@ -15,6 +15,7 @@ import { ProjectTaskViewsShell } from "./project-task-views-shell";
 const navigationPushMock = vi.fn();
 const projectHeaderMock = vi.fn();
 const taskListSelectorMock = vi.fn();
+const useTasksMock = vi.fn();
 const useProjectNavigationStateMock = vi.fn();
 const activeTaskResult = {
   tasks: [],
@@ -64,7 +65,9 @@ vi.mock("convex/react", () => ({
       return {
         _id: "project-1",
         name: "Project",
-        defaultListId: "list-1",
+        defaultListId: "list-other",
+        defaultViewListId: "list-1",
+        defaultViewListRef: "INBOX",
         defaultListGroupBy: "owner",
         defaultBoardGroupBy: "label",
       };
@@ -100,7 +103,10 @@ vi.mock("@/components/blocks/project/task-lists/use-task-list-results", () => ({
 }));
 
 vi.mock("@/lib/tasks/hooks/use-tasks", () => ({
-  useTasks: () => activeTaskResult,
+  useTasks: (...args: unknown[]) => {
+    useTasksMock(...args);
+    return activeTaskResult;
+  },
 }));
 
 vi.mock("@/lib/dev-mode/use-dev-mode", () => ({
@@ -274,7 +280,7 @@ describe("ProjectTaskViewsShell", () => {
     expect(taskListSelectorMock).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project-1",
-        defaultListId: "list-1",
+        defaultViewListId: "list-1",
         archiveFilter: "active",
         selectedListRef: null,
         resultsController: taskListResultsController,
@@ -282,6 +288,26 @@ describe("ProjectTaskViewsShell", () => {
         archivedHref: "/o/acme/WEB?archived=true",
       })
     );
+  });
+
+  // Closest: the test above, which checks the selector and not what the page reads or creates in.
+  test.each([
+    ["the default view list, by name", {}, "INBOX", "INBOX"],
+    ["the List in the URL", { selectedListRef: "SPRINT" }, "SPRINT", "SPRINT"],
+    ["no List for a create from Archived", { archiveFilter: "archived" }, "INBOX", null],
+  ])("reads and creates tasks in %s", (_case, navigation, read, create) => {
+    useProjectNavigationStateMock.mockImplementation(() => makeNavigationState(navigation));
+    function CreateProbe() {
+      return <div data-testid="create-in">{String(useMobileNavBarState().pageConfig?.createTaskListRef)}</div>;
+    }
+    render(
+      <MobileNavBarProvider>
+        <ProjectTaskViewsShell><ContextProbe /></ProjectTaskViewsShell>
+        <CreateProbe />
+      </MobileNavBarProvider>
+    );
+    expect(useTasksMock).toHaveBeenLastCalledWith("project-1", "active", "all", read);
+    expect(screen.getByTestId("create-in").textContent).toBe(String(create));
   });
 
   test("view switch links get the project's default grouping for each view", () => {

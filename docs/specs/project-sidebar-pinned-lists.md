@@ -6,7 +6,7 @@ a List without going through the project's default view.
 ## Scope
 
 - Backend: `apps/web/convex/tasks/lists.ts` (`api.tasks.lists.{pin, unpin,
-  pinSystemList, unpinSystemList, listPinnedSystemListKeys,
+  pinSystemList, unpinSystemList, listSystemLists,
   listPinnedForOrganization}`).
 - Sidebar: `apps/web/components/blocks/sidebar/nav-lists.tsx`
 - Pin actions UI: `apps/web/components/blocks/project/task-lists/task-list-row.tsx`
@@ -51,7 +51,7 @@ a List without going through the project's default view.
 4. Archiving a List removes its pin in the same patch. Unarchiving does NOT
    restore the pin.
 5. Deleting a List needs no extra cleanup (pin state lives on the deleted row).
-6. The default List may be pinned like any other active List.
+6. A default List may be pinned like any other active List.
 7. The Backlog system List is pinnable via `pinSystemList`/`unpinSystemList`
    (keyed by `projectId` + system key, not a List id). It shares the same 20-pin
    budget as persisted Lists (`assertPinnedTaskListLimit` counts both), and
@@ -66,18 +66,19 @@ a List without going through the project's default view.
 
 - The sidebar shows the pinned Lists of the
   [current project](app-sidebar.md#current-project) in a **Lists** group. The
-  default List comes first, then the server's order.
-- When the default List isn't pinned, it still leads the group under its own
+  [default view list](task-lists.md#default-lists) comes first, then the
+  server's order.
+- When the default view list isn't pinned, it still leads the group under its own
   name and color, so every project has a way to its tasks. Projects created
   before OS-2191 have no pins. The row has no `+` or `...`. A project without
-  a default List shows a **Tasks** row instead.
+  a default view list shows a **Tasks** row instead.
 - The sidebar subscribes once per organization via
   `api.tasks.lists.listPinnedForOrganization`, which returns pinned Lists grouped by
   project, only for projects the caller can view, and only for projects with at
   least one pinned List. Switching projects therefore reads nothing. Each entry
   is a discriminated union (`type`): persisted Lists carry the full public List
   shape (`type: "list"`); system Lists carry a thin
-  `{ type: "system", key, ref, name }` shape (`pinnedSidebarListValidator`).
+  shape (`systemTaskListPublicValidator`). Both say which defaults they hold.
 - Each row links to the project's task view with `?list={ref}`, resolving
   that List's own default view when it has one and falling back to the project
   default (built with `projectEntryTarget`). A pinned List whose default is
@@ -85,10 +86,10 @@ a List without going through the project's default view.
   and always inherits the project default.
 - The unpinned default row has no `list` param and resolves that List's own view,
   carried on the project row as `defaultListView` by
-  `api.projects.core.listByOrganization`. The same row's `defaultList`
-  carries that List's `ref`, `name` and `color`.
+  `api.projects.core.listByOrganization`. The same row's `defaultViewList`
+  carries that List's `type`, `ref`, `name` and `color`.
 - A row is current when a task view (Table or Board) of the project is on
-  screen and the `list` param matches its ref. The default List's row, pinned or
+  screen and the `list` param matches its ref. The default view list's row, pinned or
   not, is also current without a `list` param.
 - The group's `+` (`list:manage`) opens the create List dialog. The new List
   opens right away in the view it was given, because a member who can't pin would not see it in the
@@ -96,12 +97,12 @@ a List without going through the project's default view.
 - Hovering or focusing a row shows its actions:
   - `+` adds a task to that List (`task:create`).
     The mobile menu leaves it out, since the bottom nav bar has a create button.
-  - `...` has the same items and rules as List management rows (Edit, Set as
-    default, Pin/Unpin, Archive, Delete), from the shared `TaskListActionsMenu`
+  - `...` has the same items and rules as List management rows (Edit, the two
+    default shortcuts, Pin/Unpin, Archive, Delete), from the shared `TaskListActionsMenu`
     and `useTaskListActions` under `components/blocks/project/task-lists/`. On a
     phone it is always visible.
-  - Backlog has an Unpin button instead of `...`, because it has nothing else
-    to edit.
+  - Backlog's `...` has the two default shortcuts and Unpin. A member who can't
+    pin gets it without Unpin.
 - While the pinned query loads, a placeholder label and two placeholder rows
   hold the group's place.
 
@@ -110,8 +111,8 @@ a List without going through the project's default view.
 - Tasks dragged from the task table (single or multi-selection) can be dropped
   onto sidebar targets:
   - a pinned List: moves the dragged tasks to that List;
-  - the unpinned default row: moves them to the project's default List (skipped when
-    the project has no `defaultListId`).
+  - the unpinned default row: moves them to the default view list (skipped when
+    the project has none).
 - Targets accept only drags carrying tasks of their own project (gated via the
   project-scoped drag MIME type, see
   [task-table-drag-and-drop.md](task-table-drag-and-drop.md)). Cross-project
@@ -123,7 +124,7 @@ a List without going through the project's default view.
 - The hovered target highlights (`bg-sidebar-accent` + ring) while a matching
   drag is over it; non-matching drags produce no highlight and no drop.
 - Drops call the existing `tasks.moveToList` mutation with the dragged root
-  task ids (`listRef` for pinned Lists, `listId` for the default List).
+  task ids and the row's `listRef`.
   Success shows a toast with the count and target List name; failures surface
   the server error as a toast.
 - Drops are optimistic: moved tasks are removed from cached task-list views
@@ -140,7 +141,7 @@ a List without going through the project's default view.
 - Entry points: a hover-revealed direct button immediately to the left of the
   List row `...` menu in List management (settings dialog and the header List
   picker), the explicit-save checkbox in the persisted List create/edit dialog,
-  and the `...` menu item after `Set as default`, in the sidebar too.
+  and the `...` menu item after the default shortcuts, in the sidebar too.
 - Labels/icons: `Pin to sidebar` (`Pin`) when unpinned, `Unpin from sidebar`
   (`PinOff`) when pinned. The direct button uses row-specific accessible names
   such as `Pin Sprint 1 to sidebar` and `Unpin Sprint 1 from sidebar`.
@@ -150,12 +151,10 @@ a List without going through the project's default view.
   and only for non-archived persisted Lists. It starts checked when creating,
   and a checked create pins the new List in the same mutation; editing a List pins or unpins it when
   the saved checkbox value changes.
-- Backlog system List: the header List picker (`TaskListPicker`, opted in via
-  `allowSystemPin`) shows a hover-revealed pin/unpin control on the Backlog row,
-  wired to `pinSystemList`/`unpinSystemList` through `useTaskListActions`'
-  `systemActions`. Its current pin state comes from
-  `api.tasks.lists.listPinnedSystemListKeys`. Other `TaskListPicker` surfaces (e.g.
-  task-detail List assignment) do not opt in, so the control is header-only.
+- Backlog's row in the header List picker has the same pin button and `...` as a
+  List row, from the same `rowActions`. Its pin and default state comes from
+  `api.tasks.lists.listSystemLists`. Pickers with `showRowActions={false}`, such as
+  task-detail List assignment, show neither.
 
 ## Acceptance Checklist
 

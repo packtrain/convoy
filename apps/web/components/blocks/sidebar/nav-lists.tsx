@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { useQuery } from "convex/react";
-import type { FunctionReturnType } from "convex/server";
-import { ListChecks, MoreHorizontal, PinOff, Plus } from "lucide-react";
+import { ListChecks, MoreHorizontal, Plus } from "lucide-react";
 import { TaskListActionsMenu } from "@/components/blocks/project/task-lists/task-list-actions-menu";
 import { TaskListFormDialog } from "@/components/blocks/project/task-lists/task-list-form-dialog";
 import { TaskListIdentity } from "@/components/blocks/project/task-lists/task-list-identity";
@@ -29,10 +28,6 @@ import { deriveProjectRouteState, projectTasksTarget } from "./nav-projects-rout
 import { NavListsSkeleton } from "./nav-section";
 import { useSidebarTaskDrop } from "./use-sidebar-task-drop";
 
-type PinnedList = FunctionReturnType<typeof api.tasks.lists.listPinnedForOrganization>[number]["lists"][number];
-
-const isDefaultList = (list: PinnedList) => list.type === "list" && list.isDefault;
-
 interface NavListsProps {
   /** Undefined while loading, null without projects. */
   project: NavProject | null | undefined;
@@ -52,7 +47,7 @@ function ProjectLists({ project, organizationSlug, onAddTask }: NavListsProps & 
   const navigation = useNavigation();
   const { pathname, search } = useNavigationLocation();
   const entries = useQuery(api.tasks.lists.listPinnedForOrganization, { organizationId: project.organizationId });
-  const { canManageLists, rowActions, systemActions, dialogs } = useTaskListActions({ projectId: project._id });
+  const { canManageLists, rowActions, dialogs } = useTaskListActions({ projectId: project._id });
   const { dropTargetKey, getDropTargetProps } = useSidebarTaskDrop(project._id);
   const [isCreating, setIsCreating] = useState(false);
 
@@ -63,8 +58,8 @@ function ProjectLists({ project, organizationSlug, onAddTask }: NavListsProps & 
   const openListRef = parseProjectParams(new URLSearchParams(search)).list ?? null;
 
   const pinned = entries.find((entry) => entry.projectId === project._id)?.lists ?? [];
-  const defaultList = pinned.find(isDefaultList);
-  // The default List leads; the rest keep the order the server gives them.
+  const defaultList = pinned.find((list) => list.isDefaultView);
+  // The default view list leads; the rest keep the order the server gives them.
   const lists = defaultList ? [defaultList, ...pinned.filter((list) => list !== defaultList)] : pinned;
   const canAddTask = onAddTask && hasProjectPermission(project.myRole, ProjectPermission.TASK_CREATE);
 
@@ -77,14 +72,14 @@ function ProjectLists({ project, organizationSlug, onAddTask }: NavListsProps & 
   // Dragged tasks come from the List on screen, so that row takes no drop.
   const dropProps = (isActive: boolean, target: Parameters<typeof getDropTargetProps>[0]) => (isActive ? undefined : getDropTargetProps(target));
 
-  // The default List leads even when it isn't pinned, so its tasks are always one click away.
-  const isDefaultActive = isTaskView && (openListRef === null || openListRef === project.defaultList?.ref);
+  // The default view list leads even when it isn't pinned, so its tasks are always one click away.
+  const isDefaultActive = isTaskView && (openListRef === null || openListRef === project.defaultViewList?.ref);
   const unpinnedDefaultRow = (
-    <SidebarMenuItem {...(project.defaultListId && dropProps(isDefaultActive, { key: "default", listId: project.defaultListId }))}>
-      <SidebarMenuButton asChild tooltip={project.defaultList?.name ?? "Tasks"} isActive={isDefaultActive} className={cn(dropTargetKey === "default" && NAV_DROP_TARGET_CLASS)}>
+    <SidebarMenuItem {...(project.defaultViewList && dropProps(isDefaultActive, { key: "default", listRef: project.defaultViewList.ref }))}>
+      <SidebarMenuButton asChild tooltip={project.defaultViewList?.name ?? "Tasks"} isActive={isDefaultActive} className={cn(dropTargetKey === "default" && NAV_DROP_TARGET_CLASS)}>
         <AppLink href={projectTasksTarget(organizationSlug, project)} aria-current={isDefaultActive ? "page" : undefined}>
-          {project.defaultList ? (
-            <TaskListIdentity list={{ type: "list", ...project.defaultList }} size="compact" />
+          {project.defaultViewList ? (
+            <TaskListIdentity list={project.defaultViewList} size="compact" />
           ) : (
             <>
               <ListChecks className="size-4" />
@@ -107,9 +102,8 @@ function ProjectLists({ project, organizationSlug, onAddTask }: NavListsProps & 
       <SidebarMenu>
         {defaultList ? null : unpinnedDefaultRow}
         {lists.map((list) => {
-          const isActive = isTaskView && (openListRef === list.ref || (openListRef === null && isDefaultList(list)));
-          const { onUnpin } = systemActions;
-          const hasMenu = list.type === "list" ? rowActions !== undefined : onUnpin !== undefined;
+          const isActive = isTaskView && (openListRef === list.ref || (openListRef === null && list.isDefaultView));
+          const hasMenu = rowActions !== undefined;
           return (
             <SidebarMenuItem key={list.ref} {...dropProps(isActive, { key: list.ref, listRef: list.ref })}>
               <SidebarMenuButton
@@ -139,7 +133,7 @@ function ProjectLists({ project, organizationSlug, onAddTask }: NavListsProps & 
                   <Plus />
                 </SidebarMenuAction>
               ) : null}
-              {list.type === "list" && rowActions ? (
+              {rowActions ? (
                 <TaskListActionsMenu
                   list={list}
                   actions={rowActions}
@@ -151,12 +145,6 @@ function ProjectLists({ project, organizationSlug, onAddTask }: NavListsProps & 
                     </SidebarMenuAction>
                   }
                 />
-              ) : null}
-              {/* Backlog has no List row to edit, so Unpin is its only action. */}
-              {list.type === "system" && onUnpin ? (
-                <SidebarMenuAction showOnHover aria-label={`Unpin ${list.name} from sidebar`} title="Unpin from sidebar" onClick={() => onUnpin(list.key)}>
-                  <PinOff />
-                </SidebarMenuAction>
               ) : null}
             </SidebarMenuItem>
           );

@@ -28,6 +28,7 @@ import {
 } from "@/components/blocks/mobile/mobile-nav-context";
 import { useShowTaskListRank } from "@/lib/dev-mode/use-dev-mode";
 import { useListDefaultViewNavigation } from "@/lib/task-lists/hooks/use-list-default-view";
+import { getDefaultViewListId } from "@/lib/task-lists/system-lists";
 import {
   appRoute,
   href,
@@ -139,20 +140,17 @@ export function ProjectTaskViewsShell({ children }: { children: ReactNode }) {
     setSelectedListRef,
     selectedListHref,
   });
-  const defaultList =
-    taskListResultsController.results.find(
-      (list) => list._id === project?.defaultListId
-    ) ?? null;
-  const defaultListRef = defaultList?.ref ?? null;
+  const defaultViewListId = project ? (getDefaultViewListId(project) ?? null) : null;
   // The List whose view is on screen. With no `list` param that is the
-  // project's default List; Backlog and Archived have no List row (OS-1566).
+  // default view list; Backlog and Archived have no List row (OS-1566).
   const viewedList =
     archiveFilter === "archived"
       ? null
       : selectedListRef === null
-        ? defaultList
+        ? (taskListResultsController.results.find((list) => list._id === defaultViewListId) ?? null)
         : (selectedList ?? null);
-  const currentMoveSourceListRef = selectedListRef ?? defaultListRef;
+  // Always named, since a query or create without a List means the default task list.
+  const currentMoveSourceListRef = selectedListRef ?? project?.defaultViewListRef ?? null;
   // With no `listGroupBy` in the URL, a List with sections groups by them (task-sections.md#grouping).
   const derivesListGrouping =
     viewMode === "list" && archiveFilter !== "archived" && !urlNavigationState.params.listGroupBy;
@@ -171,7 +169,7 @@ export function ProjectTaskViewsShell({ children }: { children: ReactNode }) {
     archiveFilter === "active" || viewMode === "board" ? project?._id : undefined,
     "active",
     statusFilter,
-    selectedListRef
+    currentMoveSourceListRef
   );
 
   useEffect(() => {
@@ -284,10 +282,10 @@ export function ProjectTaskViewsShell({ children }: { children: ReactNode }) {
                   listRef
                 ),
             },
-            createTaskListRef: selectedListRef,
+            createTaskListRef: archiveFilter === "archived" ? null : currentMoveSourceListRef,
           }
         : null,
-    [hasResolvedProject, selectedListRef]
+    [archiveFilter, currentMoveSourceListRef, hasResolvedProject]
   );
   useMobileNavBarPageConfig(mobileNavPageConfig);
 
@@ -359,7 +357,7 @@ export function ProjectTaskViewsShell({ children }: { children: ReactNode }) {
             badge={viewOnlyBadge}
             projectId={project._id}
             hiddenTaskTableColumns={project.hiddenTaskTableColumns}
-            defaultListId={project.defaultListId ?? null}
+            defaultViewListId={defaultViewListId}
             isBoardViewAvailable={isBoardViewAvailable}
             organizationSlug={params.organizationSlug}
             projectAlias={params.projectAlias}
@@ -407,7 +405,7 @@ export function ProjectTaskViewsShell({ children }: { children: ReactNode }) {
               // bottom sheet below the md breakpoint.
               <ProjectTaskListDropdown
                 projectId={project._id}
-                defaultListId={project.defaultListId ?? null}
+                defaultViewListId={defaultViewListId}
                 archiveFilter={archiveFilter}
                 selectedListRef={selectedListRef}
                 selectedList={selectedList ?? null}

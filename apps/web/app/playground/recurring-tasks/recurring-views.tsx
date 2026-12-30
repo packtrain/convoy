@@ -1168,6 +1168,7 @@ const LIST_ITEMS = LIST_KEYS.flatMap((key): TaskListItem[] => {
       ref: key.toUpperCase(),
       isArchived: false,
       isDefault: key === "inbox",
+      isDefaultView: key === "inbox",
       isPinned: false,
       createdBy: user,
       updatedBy: user,

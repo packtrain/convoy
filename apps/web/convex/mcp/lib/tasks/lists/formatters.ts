@@ -56,7 +56,9 @@ export type McpTaskListRow = {
   name: string;
   ref: string;
   isArchived: boolean;
+  /** Holds the default task list setting; `isDefaultView` the default view list. */
   isDefault: boolean;
+  isDefaultView: boolean;
   // Absent = the List inherits the project default view (OS-1566).
   defaultViewMode?: TaskListPublic["defaultViewMode"];
   defaultListGroupBy?: TaskListPublic["defaultListGroupBy"];
@@ -78,6 +80,7 @@ export function projectTaskListPage(result: PaginationResult<TaskListPublic>): M
       ref: item.ref,
       isArchived: item.isArchived,
       isDefault: item.isDefault ?? false,
+      isDefaultView: item.isDefaultView ?? false,
       ...(item.defaultViewMode === undefined ? {} : { defaultViewMode: item.defaultViewMode }),
       ...(item.defaultListGroupBy === undefined ? {} : { defaultListGroupBy: item.defaultListGroupBy }),
       ...(item.defaultBoardGroupBy === undefined ? {} : { defaultBoardGroupBy: item.defaultBoardGroupBy }),

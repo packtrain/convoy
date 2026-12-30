@@ -2,6 +2,7 @@ import type { BoardRowGroupBy, ListGroupBy } from "../../lib/contracts/validator
 import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import { BACKLOG_SYSTEM_LIST, getDefaultViewListId } from "@/lib/task-lists/system-lists";
 import { appendRank } from "./ranking";
 import { INBOX_LIST_NAME, INBOX_LIST_REF } from "./lists/resolution";
 import { createTaskListSearchText, normalizeListName, normalizeTaskListRefForLookup } from "./lists/naming";
@@ -15,6 +16,13 @@ export function normalizeTaskListId(ctx: Ctx, id: string): Id<"taskLists"> | nul
 
 export async function getTaskListById(ctx: Ctx, listId: Id<"taskLists">): Promise<Doc<"taskLists"> | null> {
   return ctx.db.get("taskLists", listId);
+}
+
+/** The List the project opens on: its row, or the system List itself. */
+export async function getDefaultViewList(ctx: Ctx, project: Doc<"projects">) {
+  const listId = getDefaultViewListId(project);
+  if (listId === BACKLOG_SYSTEM_LIST.key) return BACKLOG_SYSTEM_LIST;
+  return listId ? getTaskListById(ctx, listId) : null;
 }
 
 export async function getTaskListsByIds(ctx: Ctx, listIds: Id<"taskLists">[]): Promise<(Doc<"taskLists"> | null)[]> {

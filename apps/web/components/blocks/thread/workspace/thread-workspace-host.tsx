@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useState } from "react";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ProjectWithRole } from "@/convex/projects/lib/validators";
 import { appRoute, parseWorktreeChangesTarget, useNavigation, useRouteParams } from "@/lib/navigation";
 import { useCreatedThreadHold } from "@/lib/threads/hooks/use-created-thread-hold";
 import { useOpenThreadWorkspaceTask } from "@/lib/threads/hooks/use-open-thread-workspace-task";
@@ -17,7 +18,7 @@ import { ThreadWorkspace } from "./thread-workspace";
 import { useThreadShellState } from "./use-thread-shell-state";
 
 interface ThreadWorkspaceHostProps {
-  project: Doc<"projects">;
+  project: ProjectWithRole;
   organizationId: Id<"organizations">;
   onSidebarHighlightChange: (highlight: {
     route: Id<"cliThreads">;

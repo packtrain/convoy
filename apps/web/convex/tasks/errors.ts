@@ -75,7 +75,7 @@ export const errors = {
   LIST_IDENTIFIER_CONFLICT: "Provide only one of listId or listRef",
   LIST_IDENTIFIER_REQUIRED: "listId is required",
   LIST_IDENTIFIER_NOT_BARE: "listId must be a raw List ID or bare List ref",
-  DEFAULT_LIST_CANNOT_BE_REMOVED: "The default List cannot be archived or deleted.",
+  DEFAULT_LIST_CANNOT_BE_REMOVED: "The default task list cannot be archived or deleted.",
   LIST_ARCHIVED_CANNOT_BE_DEFAULT: "Archived Lists cannot be set as the default",
   LIST_ARCHIVED_CANNOT_BE_PINNED: "Archived Lists cannot be pinned",
   LAST_ACTIVE_LIST_CANNOT_BE_REMOVED: "A project must always have at least one active List.",

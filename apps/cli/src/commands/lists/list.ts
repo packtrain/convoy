@@ -15,6 +15,7 @@ import { parseOptionalNonEmptyString } from "../../lib/parsers.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
+import { BACKLOG } from "./constants.js";
 
 interface ListTaskListsOptions extends OutputOptions, PaginationOptions {
   org?: string;
@@ -44,13 +45,28 @@ function buildNextCommand(projectId: string, options: ListTaskListsOptions, next
   return segments.join(" ");
 }
 
+/** Backlog has no List row, so what it holds comes from the project. A backend from before the split has no view setting. */
+function toBacklogRow(project: { defaultListId?: string; defaultViewListId?: string }) {
+  return {
+    ref: BACKLOG.ref,
+    name: BACKLOG.name,
+    isDefault: project.defaultListId === BACKLOG.key,
+    isDefaultView: (project.defaultViewListId ?? project.defaultListId) === BACKLOG.key,
+  };
+}
+
+function formatDefaultsSuffix(list: { isDefault?: boolean; isDefaultView?: boolean }): string {
+  const held = [list.isDefault && "task default", list.isDefaultView && "view default"].filter(Boolean);
+  return held.length > 0 ? ` ${chalk.green(held.join(", "))}` : "";
+}
+
 function formatTaskListSummaryLine(list: TaskListSummary): string {
   const archivedSuffix = list.isArchived ? chalk.dim(" archived") : "";
   // Only Lists that override the project default view carry a view suffix.
   const defaultViewSuffix = list.defaultViewMode
     ? chalk.dim(` [${list.defaultViewMode === "board" ? `board:${list.defaultBoardGroupBy ?? "status"}` : "list"}]`)
     : "";
-  return `${chalk.cyan(list.ref.padEnd(12))} ${list.name} ${chalk.dim(`(${list._id})`)}${defaultViewSuffix}${archivedSuffix}`;
+  return `${chalk.cyan(list.ref.padEnd(12))} ${list.name} ${chalk.dim(`(${list._id})`)}${defaultViewSuffix}${archivedSuffix}${formatDefaultsSuffix(list)}`;
 }
 
 export const listTaskListsCommand = addGlobalOptions(
@@ -72,15 +88,22 @@ export const listTaskListsCommand = addGlobalOptions(
     const cursor = parsePaginationCursor(options.cursor);
     const query = parseOptionalNonEmptyString(options.query, "List query");
 
-    const results: ListTaskListsResult = await client.query(api.tasks.lists.list, {
-      projectId,
-      archived: options.archived ?? false,
-      ...(query ? { query } : {}),
-      paginationOpts: {
-        numItems: limit,
-        cursor,
-      },
-    });
+    const showsBacklog = !options.archived && !query && !cursor;
+    const [lists, project]: [ListTaskListsResult, Parameters<typeof toBacklogRow>[0] | null] = await Promise.all([
+      client.query(api.tasks.lists.list, {
+        projectId,
+        archived: options.archived ?? false,
+        ...(query ? { query } : {}),
+        paginationOpts: {
+          numItems: limit,
+          cursor,
+        },
+      }),
+      showsBacklog ? client.query(api.projects.core.getById, { id: projectId }) : null,
+    ]);
+    // Beside the page, so `--limit` and the cursor keep counting only the project's own Lists.
+    const backlog = project ? toBacklogRow(project) : undefined;
+    const results = { ...lists, ...(backlog && { backlog }) };
 
     const nextCommand = buildNextCommand(projectId, options, results.continueCursor);
 
@@ -88,12 +111,14 @@ export const listTaskListsCommand = addGlobalOptions(
       outputMode,
       results,
       (value) => {
-        if (value.page.length === 0) {
+        const count = value.page.length + (backlog ? 1 : 0);
+        if (count === 0) {
           console.log(chalk.dim("\nNo Lists found."));
           return;
         }
 
-        console.log(chalk.bold(`\nFound ${value.page.length} List(s) on this page:\n`));
+        console.log(chalk.bold(`\nFound ${count} List(s) on this page:\n`));
+        if (backlog) console.log(`  ${chalk.cyan(backlog.ref.padEnd(12))} ${backlog.name}${formatDefaultsSuffix(backlog)}`);
         for (const list of value.page) {
           console.log(`  ${formatTaskListSummaryLine(list)}`);
         }

@@ -87,7 +87,7 @@ Picking a project opens the page on screen in that project
 (`projectSwitchTarget`): Threads, Watch Tower, Artifacts, Pull Requests, Issues
 or the same settings section. A page about one thing (a thread, an artifact)
 opens its list. Task views, task pages, and pages the project lacks or the
-caller can't open there go to the project's tasks in its default List and view.
+caller can't open there go to the project's tasks in its default view list and view.
 A settings section the caller can't open there falls back to General, as its
 route does everywhere.
 

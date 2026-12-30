@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Archive, Circle, CircleDashed, Pin, PinOff, Plus } from "lucide-react";
+import { Archive, Circle, CircleDashed, Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -14,7 +14,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import {
   BACKLOG_SYSTEM_LIST,
-  type SystemTaskListKey,
+  type DefaultListId,
 } from "@/lib/task-lists/system-lists";
 import { cn } from "@/lib/utils";
 import { useOptimisticRankReorder } from "@/components/custom/sortable-rank-list";
@@ -28,17 +28,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AppLink } from "@/lib/navigation";
-import type { TaskListItem } from "./task-list-types";
+import type { SystemTaskListItem, TaskListItem } from "./task-list-types";
+import type { TaskListRowActions } from "./task-list-actions-menu";
+import { TaskListRowControls } from "./task-list-row";
 import { TaskListFormDialog, type CreatedTaskList } from "./task-list-form-dialog";
 import {
   filterSystemRows,
   resolveDefaultTaskList,
 } from "./task-list-menu-model";
 import { TaskListResultsList } from "./task-list-results-list";
-import {
-  useTaskListActions,
-  type TaskListSystemActions,
-} from "./use-task-list-actions";
+import { useTaskListActions } from "./use-task-list-actions";
 import { TaskListSearchInput } from "./task-list-search-input";
 import {
   getTaskListPickerItemProps,
@@ -98,7 +97,7 @@ interface TaskListSurfaceProps {
   showEmptyState?: boolean;
   renderToolbarStart?: (openCreateForm: () => void) => ReactNode;
   renderToolbarEnd?: (openCreateForm: () => void) => ReactNode;
-  renderBeforeList?: (systemActions: TaskListSystemActions) => ReactNode;
+  renderBeforeList?: (rowActions: TaskListRowActions | undefined) => ReactNode;
   renderCreateRow?: (openCreateForm: (initialName?: string) => void) => ReactNode;
   onSelectList?: (list: TaskListItem) => void;
   onCreateList?: (list: CreatedTaskList) => void;
@@ -143,7 +142,8 @@ function TaskListSurface({
   searchClassName,
   sortable,
 }: TaskListSurfaceProps) {
-  const { canManageLists, rowActions, systemActions, dialogs } = useTaskListActions({ projectId });
+  const { canManageLists, rowActions: allRowActions, dialogs } = useTaskListActions({ projectId });
+  const rowActions = showRowActions ? allRowActions : undefined;
   const [initialCreateName, setInitialCreateName] = useState("");
   const [isFormOpen, setIsFormOpen] = useState(false);
   if (!canManageLists && isFormOpen) {
@@ -178,7 +178,7 @@ function TaskListSurface({
         compactRows={compactRows}
         createRowPlacement={createRowPlacement}
         emptyText={archived ? "No archived lists" : "No lists found"}
-        beforeList={renderBeforeList?.(systemActions)}
+        beforeList={renderBeforeList?.(rowActions)}
         createRow={renderCreateRow?.(openCreateForm)}
         showEmptyState={showEmptyState}
         onSelectList={onSelectList}
@@ -188,7 +188,7 @@ function TaskListSurface({
         getOpenTasksHref={getOpenTasksHref}
         actionsMenuSide={actionsMenuSide}
         actionsMenuAlign={actionsMenuAlign}
-        rowActions={showRowActions ? rowActions : undefined}
+        rowActions={rowActions}
         sortable={sortable}
       />
 
@@ -210,7 +210,8 @@ function TaskListSurface({
 
 interface TaskListPickerProps {
   projectId?: Id<"projects">;
-  defaultListId?: Id<"taskLists"> | null;
+  /** The List a null selection means; without it, the default task list. */
+  defaultViewListId?: DefaultListId | null;
   onSelectList?: (list: TaskListItem) => void;
   onSelectInbox?: () => void;
   onSelectBacklog?: () => void;
@@ -230,10 +231,6 @@ interface TaskListPickerProps {
     predicate?: (list: TaskListItem) => boolean;
   };
   showRowActions?: boolean;
-  // Enables the hover-revealed pin/unpin control on the Backlog system row.
-  // Only the header List picker opts in; further gated by the list:pin
-  // permission through the resolved system pin actions.
-  allowSystemPin?: boolean;
   rowActionsMenuSide?: "top" | "right" | "bottom" | "left";
   rowActionsMenuAlign?: "start" | "center" | "end";
   autoFocusSearch?: boolean;
@@ -246,43 +243,6 @@ interface TaskListPickerProps {
   leadingRow?: { label: string; icon: ReactNode; selected: boolean; onClick: () => void };
 }
 
-// Hover-revealed pin/unpin control for a system List row, mirroring the
-// persisted List row pin button. Resolved from the picker's system pin actions.
-interface SystemListPinAction {
-  Icon: typeof Pin;
-  label: string;
-  ariaLabel: string;
-  onClick: () => void;
-}
-
-function getSystemListPinAction(
-  systemActions: TaskListSystemActions,
-  key: SystemTaskListKey,
-  name: string,
-  isPinned: boolean
-): SystemListPinAction | undefined {
-  if (isPinned) {
-    if (!systemActions.onUnpin) {
-      return undefined;
-    }
-    return {
-      Icon: PinOff,
-      label: "Unpin from sidebar",
-      ariaLabel: `Unpin ${name} from sidebar`,
-      onClick: () => systemActions.onUnpin?.(key),
-    };
-  }
-  if (!systemActions.onPin) {
-    return undefined;
-  }
-  return {
-    Icon: Pin,
-    label: "Pin to sidebar",
-    ariaLabel: `Pin ${name} to sidebar`,
-    onClick: () => systemActions.onPin?.(key),
-  };
-}
-
 interface SystemListButtonProps {
   label: string;
   selected?: boolean;
@@ -291,7 +251,7 @@ interface SystemListButtonProps {
   onClick?: () => void;
   href?: string;
   disabled?: boolean;
-  pinAction?: SystemListPinAction;
+  controls?: ReactNode;
 }
 
 function SystemListButton({
@@ -302,13 +262,13 @@ function SystemListButton({
   onClick,
   href,
   disabled = false,
-  pinAction,
+  controls,
 }: SystemListButtonProps) {
   const className = cn(
     "flex w-full cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left text-sm text-foreground transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none",
     disabled && "cursor-not-allowed opacity-60 hover:bg-transparent",
     selected && "bg-muted",
-    pinAction && "pr-8"
+    controls && "pr-14"
   );
   const children = content ?? (
     <span className="flex min-w-0 items-center gap-2">
@@ -352,36 +312,21 @@ function SystemListButton({
       </button>
     );
 
-  if (!pinAction) {
+  if (!controls) {
     return core;
   }
 
-  const PinIcon = pinAction.Icon;
   return (
     <div className="group/system-row relative">
       {core}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-xs"
-        aria-label={pinAction.ariaLabel}
-        title={pinAction.label}
-        className="absolute right-1 top-1/2 size-6 -translate-y-1/2 cursor-pointer opacity-0 transition-opacity group-hover/system-row:opacity-100 group-focus-within/system-row:opacity-100"
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          pinAction.onClick();
-        }}
-      >
-        <PinIcon className="size-3" />
-      </Button>
+      {controls}
     </div>
   );
 }
 
 export function TaskListPicker({
   projectId,
-  defaultListId = null,
+  defaultViewListId = null,
   onSelectList,
   onSelectInbox,
   onSelectBacklog,
@@ -397,7 +342,6 @@ export function TaskListPicker({
   archivedHref,
   disabledRows,
   showRowActions = true,
-  allowSystemPin = false,
   rowActionsMenuSide,
   rowActionsMenuAlign,
   autoFocusSearch = false,
@@ -409,15 +353,12 @@ export function TaskListPicker({
     resultsController,
   });
   const { canManageLists } = useProjectPermissions(projectId ?? null);
-  const pinnedSystemKeys = useQuery(
-    api.tasks.lists.listPinnedSystemListKeys,
-    allowSystemPin && projectId ? { projectId } : "skip"
+  const systemItems = useQuery(
+    api.tasks.lists.listSystemLists,
+    showRowActions && projectId ? { projectId } : "skip"
   );
-  const isBacklogPinned = (pinnedSystemKeys ?? []).includes(
-    BACKLOG_SYSTEM_LIST.key
-  );
-  const defaultList = resolveDefaultTaskList(data.results, defaultListId);
-  const effectiveDefaultListId = defaultList?._id ?? defaultListId;
+  const defaultList = resolveDefaultTaskList(data.results, defaultViewListId);
+  const effectiveDefaultListId = defaultList?._id ?? defaultViewListId;
   const defaultListLabel = defaultList?.name ?? "Default list";
   const createSearchName = data.query.trim();
   const normalizedSystemQuery = createSearchName.toLocaleLowerCase();
@@ -438,7 +379,8 @@ export function TaskListPicker({
   const hasProjectListRows = visibleProjectLists.length > 0 || shouldShowCreateRow;
   const systemLists = [
     ...(leadingRow ? [{ key: "leading", ...leadingRow }] : []),
-    ...(defaultList
+    // Holds the default List's place while the Lists load; Backlog has its own row below.
+    ...(defaultList || !data.isLoading || defaultViewListId === BACKLOG_SYSTEM_LIST.key
       ? []
       : [
           {
@@ -537,18 +479,10 @@ export function TaskListPicker({
           }
           onSelectList?.(list);
         }}
-        renderBeforeList={(systemActions) => (
+        renderBeforeList={(rowActions) => (
           <div className="space-y-1">
             {filteredSystemLists.map((list) => {
-              const pinAction =
-                allowSystemPin && list.key === BACKLOG_SYSTEM_LIST.key
-                  ? getSystemListPinAction(
-                      systemActions,
-                      BACKLOG_SYSTEM_LIST.key,
-                      BACKLOG_SYSTEM_LIST.name,
-                      isBacklogPinned
-                    )
-                  : undefined;
+              const systemItem: SystemTaskListItem | undefined = systemItems?.find((item) => item.key === list.key);
               return (
                 <SystemListButton
                   key={list.key}
@@ -559,7 +493,17 @@ export function TaskListPicker({
                   href={"href" in list ? list.href : undefined}
                   onClick={list.onClick}
                   disabled={isSystemRowDisabled(list.key)}
-                  pinAction={pinAction}
+                  controls={
+                    systemItem && rowActions ? (
+                      <TaskListRowControls
+                        list={systemItem}
+                        actions={rowActions}
+                        side={rowActionsMenuSide}
+                        align={rowActionsMenuAlign}
+                        className="absolute right-1 top-1/2 -translate-y-1/2 opacity-0 transition-opacity group-hover/system-row:opacity-100 group-focus-within/system-row:opacity-100 has-[[data-state=open]]:opacity-100"
+                      />
+                    ) : undefined
+                  }
                 />
               );
             })}

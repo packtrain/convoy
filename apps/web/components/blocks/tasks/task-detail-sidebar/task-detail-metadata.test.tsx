@@ -51,6 +51,7 @@ const taskListItemFixture: TaskListItem = {
   color: "#2563eb",
   isArchived: false,
   isDefault: false,
+  isDefaultView: false,
   isPinned: false,
   createdBy: "user_1" as Id<"users">,
   updatedBy: "user_1" as Id<"users">,
@@ -64,6 +65,7 @@ const defaultTaskListItemFixture: TaskListItem = {
   ref: "SPRINT-12",
   color: "#16a34a",
   isDefault: true,
+  isDefaultView: true,
 };
 const secondTaskListItemFixture: TaskListItem = {
   ...taskListItemFixture,

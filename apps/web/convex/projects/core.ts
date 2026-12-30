@@ -34,7 +34,7 @@ import {
 import { PROJECT_COLOR_PALETTE } from "../../lib/colors/palette";
 import { getDisabledTaskStatuses, getInvalidRequiredDisabledStatuses } from "../../lib/tasks/status-policy";
 import { normalizeHiddenTaskTableColumns } from "../../lib/tasks/task-table-columns";
-import { createInboxList, getTaskListById } from "../tasks/lib/taskListsRepo";
+import { createInboxList, getDefaultViewList } from "../tasks/lib/taskListsRepo";
 import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
 import { buildPatch, clearable, mapDefined } from "../lib/shared/patch";
@@ -152,17 +152,21 @@ export const listByOrganization = query({
     );
 
     // Entry links that omit the `list` param land on the project's default
-    // List, so nav rows carry that List's own default-view override (OS-1566).
+    // view list, so nav rows carry that List's own default-view override (OS-1566).
     return Promise.all(
       accessibleProjects.sort(compareProjectsByName).map(async (project): Promise<ProjectNavRow> => {
         const [defaultList, links] = await Promise.all([
-          project.defaultListId ? getTaskListById(ctx, project.defaultListId) : null,
+          getDefaultViewList(ctx, project),
           listActiveRepositoryLinksForProject(ctx, project._id, 1),
         ]);
         return {
           ...project,
           hasActiveRepository: links.length > 0,
-          defaultList: defaultList ? { ref: defaultList.ref, name: defaultList.name, color: defaultList.color } : undefined,
+          defaultViewList: defaultList
+            ? "key" in defaultList
+              ? { type: "system" as const, ref: defaultList.ref, name: defaultList.name }
+              : { type: "list" as const, ref: defaultList.ref, name: defaultList.name, color: defaultList.color }
+            : undefined,
           defaultListView: toDefaultListView(defaultList),
         };
       })
@@ -406,6 +410,7 @@ export const getByAlias = query({
     return {
       ...access.project,
       myRole: access.projectMembership?.role ?? null,
+      defaultViewListRef: (await getDefaultViewList(ctx, access.project))?.ref,
     };
   },
 });

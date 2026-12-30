@@ -70,6 +70,12 @@ with a letter, and must be 2-5 characters. Name separators and punctuation
 such as `/` are treated as word boundaries and must not appear in the generated
 alias.
 
+`Default task list` ("New tasks go here when no list is chosen.") and
+`Default view list` ("The list you see when you open the project.") each pick
+Backlog or an active List. Rules are in
+[task-lists.md](task-lists.md#default-lists). Save sends only the ones that
+changed, through `api.tasks.lists.setDefaults`.
+
 General settings also include the project `Default view` (List or Board),
 `Default list grouping` and `Default board grouping` (columns and rows). They
 are the project-wide fallback only: individual Lists can override them from

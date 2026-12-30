@@ -537,6 +537,7 @@ both steps.
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
+| `lists set-default <list>` | Set the List new tasks go to, the List the project opens on, or both |
 | `labels list` | List project labels (in board-column order) |
 | `sections list` | List a List's sections in board order |
 | `sections create` | Add a section at the end of a List |
@@ -752,7 +753,7 @@ already tracks isn't imported again; the command prints its task.
 
 | Flag | Purpose |
 |---|---|
-| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+| `--list <list>` | List ID or bare List ref (default: the project's default task list) |
 
 ### `convoy tasks link-issue <task> <issue>`
 
@@ -811,7 +812,7 @@ deleted, the repeat skips and `run` fails until you pick another or pass
 `--no-workflow`.
 
 While the chosen List is archived or deleted, new copies go to the project's
-default List. Unarchiving the List sends them there again, and picking another
+default task list. Unarchiving the List sends them there again, and picking another
 List changes where they go.
 
 `convoy tasks recurrence pause <task>` and `resume <task>` stop and restart the
@@ -882,7 +883,18 @@ like `BACKLOG` cannot be updated. Requires at least one flag.
 | `--board-group-by <field>` | Board grouping; requires `--default-view board` |
 | `--clear-default-view` | Inherit the project default view again (mutually exclusive with `--default-view`) |
 
-Archiving, deleting, and changing the default List stay in the web UI.
+### `convoy lists set-default <list>`
+
+`<list>` is a raw List ID, a bare List ref, or `BACKLOG`. Requires at least one
+flag; the default you leave out stays as it is. `convoy lists list` shows which
+List holds each one.
+
+| Flag | Purpose |
+|---|---|
+| `--tasks` | Default task list: new tasks go here when no List is chosen |
+| `--view` | Default view list: the project opens on this List in the web app |
+
+Archiving and deleting Lists stay in the web UI.
 
 ## Project agents
 
@@ -1348,7 +1360,7 @@ and color.
 
 | Flag | Purpose |
 |---|---|
-| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+| `--list <list>` | List ID or bare List ref (default: the project's default task list) |
 
 Supports `--output <text|json>` and `--org <org>`.
 
@@ -1359,7 +1371,7 @@ Add a section at the end of a List. Prints its ID; JSON is `{ sectionId }`.
 | Flag | Purpose |
 |---|---|
 | `--name <name>` | Section name (required, max 100 chars) |
-| `--list <list>` | List ID or bare List ref (default: the project's default List) |
+| `--list <list>` | List ID or bare List ref (default: the project's default task list) |
 | `--color <hex>` | Color from the extended palette (default: none) |
 
 ### `convoy sections update <section>`
@@ -1369,7 +1381,7 @@ ID or exact name, matched case-insensitively, in the List `--list` names.
 
 | Flag | Purpose |
 |---|---|
-| `--list <list>` | The section's List (default: the project's default List) |
+| `--list <list>` | The section's List (default: the project's default task list) |
 | `--name <name>` | New name |
 | `--color <hex>` / `--clear-color` | New color, or none |
 | `--after <section>` / `--before <section>` / `--first` | Move next to another section of the List, or to the top. Pick one |

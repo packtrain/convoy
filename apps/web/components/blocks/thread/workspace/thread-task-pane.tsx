@@ -1,7 +1,9 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ProjectWithRole } from "@/convex/projects/lib/validators";
+import { getDefaultViewListId } from "@/lib/task-lists/system-lists";
 import { getHiddenTaskTableColumns } from "@/lib/tasks/task-table-columns";
 import type { ThreadWorkspaceTaskTarget } from "@/lib/threads/hooks/use-open-thread-workspace-task";
 import type { ThreadWorkspaceTaskSidebar } from "@/lib/threads/hooks/use-thread-workspace-task-sidebar";
@@ -22,7 +24,7 @@ export type ThreadTaskPaneRenderer = (
 
 interface ThreadTaskPaneProps {
   projectId: Id<"projects">;
-  project: Doc<"projects"> | null | undefined;
+  project: ProjectWithRole | null | undefined;
   threadWorkspace: ThreadWorkspaceTaskSidebar;
   openTaskInSidebar: (task: ThreadWorkspaceTaskTarget) => void;
   /** Task details resolved for the `task` tab, or null while it loads. */
@@ -108,7 +110,8 @@ export function ThreadTaskPane({
       projectId={projectId}
       filters={tasksFilters}
       onFiltersChange={onTasksFiltersChange}
-      defaultListId={project?.defaultListId ?? null}
+      defaultViewListId={project ? getDefaultViewListId(project) : null}
+      defaultViewListRef={project?.defaultViewListRef}
       hiddenTaskTableColumns={hiddenTaskTableColumns}
       allowedStatuses={threadWorkspace.allowedStatuses}
       currentUserId={threadWorkspace.currentUserId}

@@ -325,7 +325,8 @@ describe("ThreadTasksPanel", () => {
     render(
       <ThreadTasksPanel
         projectId={"project_1" as Id<"projects">}
-        defaultListId={"list_1" as Id<"taskLists">}
+        defaultViewListId={"list_1" as Id<"taskLists">}
+        defaultViewListRef="INBOX"
         currentUserId="user_1"
         onOpenTask={vi.fn()}
       />
@@ -343,7 +344,7 @@ describe("ThreadTasksPanel", () => {
       "project_1",
       "active",
       "all",
-      null
+      "INBOX"
     );
     expect(useTaskTableControllerMock).toHaveBeenLastCalledWith(
       expect.objectContaining({

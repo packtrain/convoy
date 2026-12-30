@@ -8,7 +8,7 @@ import { getAccessibleProjectsById, requireAuthorizedProject } from "../lib/acce
 import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
 import { getActiveOrganizationsByIds } from "../organizations/lib/organizationsRepo";
-import { getTaskListById } from "../tasks/lib/taskListsRepo";
+import { getDefaultViewList } from "../tasks/lib/taskListsRepo";
 import { getPreferencesByUser, insertPreferences, updatePreferences } from "../users/lib/userPreferencesRepo";
 import { errors } from "./errors";
 import { projectNavRowValidator, toDefaultListView } from "./lib/validators";
@@ -62,7 +62,7 @@ export const list = query({
         defaultBoardGroupBy: project.defaultBoardGroupBy,
         defaultListGroupBy: project.defaultListGroupBy,
         defaultBoardRowGroupBy: project.defaultBoardRowGroupBy,
-        defaultListView: toDefaultListView(project.defaultListId ? await getTaskListById(ctx, project.defaultListId) : null),
+        defaultListView: toDefaultListView(await getDefaultViewList(ctx, project)),
         organizationName: organization.name,
         organizationSlug: organization.slug,
       }))

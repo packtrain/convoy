@@ -39,8 +39,8 @@ that needs one.
 ## Opening a pin
 
 - A tile links to the last page visited in that project in this browser, its
-  query included. Without one it links to the project's tasks in the default List
-  and view.
+  query included. Without one it links to the project's tasks in the
+  [default view list](task-lists.md#default-lists) and that List's view.
 - When the page turns out to be gone, `NotFoundState` replaces it with the
   project's tasks. This happens only for the page a pin opened: following a dead
   link still shows "not found". The pin's link says so in its hash, which works

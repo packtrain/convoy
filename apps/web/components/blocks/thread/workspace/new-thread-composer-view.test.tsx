@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useEffect, type ReactNode } from "react";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ProjectWithRole } from "@/convex/projects/lib/validators";
 import { THREAD_TASKS_SIDEBAR_HOTKEY } from "@/lib/browser/hotkeys";
 import { NewThreadComposerMock } from "@/test-utils/mocks/thread-composer";
 import { createThreadWorkspaceState } from "@/test-utils/mocks/thread-workspace";
@@ -31,7 +32,7 @@ const PROJECT_FIXTURE = {
   _id: "project_1" as Id<"projects">,
   defaultListId: null,
   hiddenTaskTableColumns: undefined,
-} as unknown as Doc<"projects">;
+} as unknown as ProjectWithRole;
 
 const useParamsMock = vi.fn();
 const usePathnameMock = vi.fn();

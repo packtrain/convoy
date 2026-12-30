@@ -11,3 +11,6 @@ export const BOARD_GROUP_BYS = [
   "type",
   "label",
 ] as const;
+
+/** The Backlog system List: `ref` is what people type, `key` what a project's default settings store. */
+export const BACKLOG = { ref: "BACKLOG", key: "backlog", name: "Backlog" } as const;

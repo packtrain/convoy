@@ -19,6 +19,7 @@ import { useMappedTasks } from "@/lib/tasks/hooks/tasks/use-task-view-state";
 import { useDebounce } from "@/hooks/react/use-debounce";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
+import type { DefaultListId } from "@/lib/task-lists/system-lists";
 import type {
   ArchiveFilter,
   AssigneeFilter,
@@ -38,7 +39,7 @@ const NO_TASKS: Task[] = [];
  * remount it — resetting the filters and re-fetching (OS-1660).
  */
 export interface ThreadTasksPanelFilters {
-  /** null means the project's default List. */
+  /** null means the default view list. */
   selectedListRef: string | null;
   archiveFilter: ArchiveFilter;
   statusFilter: StatusFilterKey;
@@ -60,7 +61,8 @@ interface ThreadTasksPanelProps {
   /** Lifted filter state; omit to keep it panel-local. */
   filters?: ThreadTasksPanelFilters;
   onFiltersChange?: (patch: Partial<ThreadTasksPanelFilters>) => void;
-  defaultListId?: Id<"taskLists"> | null;
+  defaultViewListId?: DefaultListId | null;
+  defaultViewListRef?: string;
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
   allowedStatuses?: TaskStatus[];
   currentUserId?: string;
@@ -71,7 +73,8 @@ export function ThreadTasksPanel({
   projectId,
   filters,
   onFiltersChange,
-  defaultListId = null,
+  defaultViewListId = null,
+  defaultViewListRef,
   hiddenTaskTableColumns,
   allowedStatuses,
   currentUserId,
@@ -123,7 +126,9 @@ export function ThreadTasksPanel({
       [patchFilters]
     ),
   });
-  const taskResult = useTasks(projectId, archiveFilter, statusFilter, selectedListRef);
+  // Always named, since a query or create without a List means the default task list.
+  const shownListRef = selectedListRef ?? defaultViewListRef ?? null;
+  const taskResult = useTasks(projectId, archiveFilter, statusFilter, shownListRef);
   const moveToList =
     archiveFilter === "active" ? taskResult.moveToList : undefined;
 
@@ -234,7 +239,7 @@ export function ThreadTasksPanel({
         />
         <ProjectTaskListDropdown
           projectId={projectId}
-          defaultListId={defaultListId}
+          defaultViewListId={defaultViewListId}
           archiveFilter={archiveFilter}
           selectedListRef={selectedListRef}
           selectedList={selectedList ?? null}
@@ -258,7 +263,7 @@ export function ThreadTasksPanel({
         isLoading={isLoading}
         ops={ops}
         archiveFilter={archiveFilter}
-        selectedListRef={isSearching ? null : selectedListRef}
+        selectedListRef={isSearching ? null : shownListRef}
         viewCacheScope="thread-tasks-panel-view"
         tableContainerRef={tableContainerRef}
         hiddenTaskTableColumns={hiddenTaskTableColumns}

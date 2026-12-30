@@ -61,6 +61,7 @@ const activeList: TaskListItem = {
   color: "#ef4444",
   isArchived: false,
   isDefault: false,
+  isDefaultView: false,
   isPinned: false,
   createdBy: "user_123" as Id<"users">,
   updatedBy: "user_123" as Id<"users">,
@@ -74,6 +75,7 @@ const defaultList: TaskListItem = {
   ref: "INBOX",
   rank: defaultRank,
   isDefault: true,
+  isDefaultView: true,
 };
 
 function renderSelector(
@@ -82,7 +84,7 @@ function renderSelector(
   return render(
     <ProjectTaskListDropdown
       projectId={projectId}
-      defaultListId={defaultList._id}
+      defaultViewListId={defaultList._id}
       archiveFilter="active"
       selectedListRef={null}
       onStatusFilterChange={vi.fn()}

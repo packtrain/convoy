@@ -38,10 +38,10 @@ vi.mock("@/components/blocks/project/task-lists/task-list-form-dialog", () => ({
 
 const list = (name: string, fields: object = {}) => ({
   type: "list", _id: `list_${name}`, _creationTime: 1, projectId: "project_web", name, ref: name.toUpperCase(),
-  isArchived: false, isDefault: false, isPinned: true, createdBy: "user_1", updatedBy: "user_1", createdAt: 1, updatedAt: 1, ...fields,
+  isArchived: false, isDefault: false, isDefaultView: false, isPinned: true, createdBy: "user_1", updatedBy: "user_1", createdAt: 1, updatedAt: 1, ...fields,
 });
-const backlog = { type: "system", key: "backlog", ref: "BACKLOG", name: "Backlog" };
-const inbox = list("Inbox", { isDefault: true });
+const backlog = { type: "system", key: "backlog", ref: "BACKLOG", name: "Backlog", isDefault: false, isDefaultView: false, isPinned: true };
+const inbox = list("Inbox", { isDefault: true, isDefaultView: true });
 
 const onAddTask = vi.fn();
 
@@ -80,13 +80,18 @@ afterEach(() => {
 });
 
 describe("NavLists", () => {
-  test("shows only this project's pinned Lists, the default one first", () => {
+  test("shows only this project's pinned Lists, the default view list first", () => {
     renderNavLists({ lists: [backlog, list("Sprint"), inbox] });
     expect(links()).toEqual([
       ["Inbox", "/o/acme/WEB?list=INBOX"],
       ["Backlog", "/o/acme/WEB?list=BACKLOG"],
       ["Sprint", "/o/acme/WEB?list=SPRINT"],
     ]);
+    cleanup();
+
+    // Backlog can be it; the default task list then has no special place.
+    renderNavLists({ lists: [list("Inbox", { isDefault: true }), { ...backlog, isDefaultView: true }] });
+    expect(links().map(([name]) => name)).toEqual(["Backlog", "Inbox"]);
   });
 
   test("a List opens in its own default view, and inherits the project's without one", () => {
@@ -102,7 +107,7 @@ describe("NavLists", () => {
 
   test("an unpinned default List leads under its own name and color, in its own view", () => {
     const project = { defaultViewMode: "list", defaultListView: { defaultViewMode: "board", defaultBoardGroupBy: "label" } };
-    renderNavLists({ lists: [backlog], project: { ...project, defaultList: { ref: "SPRINT", name: "Sprint", color: "#ff0000" } } });
+    renderNavLists({ lists: [backlog], project: { ...project, defaultViewList: { type: "list", ref: "SPRINT", name: "Sprint", color: "#ff0000" } } });
     expect(links()).toEqual([
       ["Sprint", "/o/acme/WEB/kanban?groupBy=label"],
       ["Backlog", "/o/acme/WEB?list=BACKLOG"],
@@ -133,15 +138,25 @@ describe("NavLists", () => {
     expect(onAddTask).toHaveBeenCalledExactlyOnceWith({ projectAlias: "WEB", listRef: "SPRINT" });
   });
 
-  test("a pinned List has a ... menu, and Backlog only Unpin", () => {
+  test("a pinned List and Backlog have a ... menu, and Backlog unpins from it", async () => {
     renderNavLists({ lists: [inbox, backlog], addTask: null });
     expect(screen.getByRole("button", { name: "Actions for Inbox" })).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Actions for Backlog" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Unpin Backlog from sidebar" })).toBeNull();
     // The mobile menu passes no onAddTask: its page has its own create button.
     expect(screen.queryByRole("button", { name: /^Add task/ })).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Unpin Backlog from sidebar" }));
+    const openBacklogMenu = async () => {
+      fireEvent.keyDown(screen.getByRole("button", { name: "Actions for Backlog" }), { key: "Enter" });
+      return (await screen.findAllByRole("menuitem")).map((item) => item.textContent);
+    };
+    expect(await openBacklogMenu()).toEqual(["Set as task default", "Set as view default", "Unpin from sidebar"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin from sidebar" }));
     expect(mocks.unpinSystemList).toHaveBeenCalledWith({ projectId: "project_web", key: "backlog" });
+    cleanup();
+
+    // A member manages Lists but can't pin.
+    renderNavLists({ role: "member", lists: [inbox, backlog] });
+    expect(await openBacklogMenu()).toEqual(["Set as task default", "Set as view default"]);
   });
 
   test("the header's + creates a List and opens it in the view it was given", () => {
@@ -158,7 +173,7 @@ describe("NavLists", () => {
     ["another List", "/o/acme/WEB?list=SPRINT", 1],
   ])("with %s on screen, a task dropped on the unpinned default List moves it unless it is already there", async (_case, url, moves) => {
     openPage(url);
-    renderNavLists({ lists: [], project: { defaultList: { ref: "INBOX", name: "Inbox" } } });
+    renderNavLists({ lists: [], project: { defaultViewList: { type: "list", ref: "INBOX", name: "Inbox" } } });
     const row = screen.getByRole("link", { name: "Inbox" });
     expect(row.getAttribute("aria-current")).toBe(moves ? null : "page");
     const store = new Map<string, string>();
