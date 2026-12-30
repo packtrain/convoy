@@ -458,7 +458,7 @@ describe("AgentFilesSections", () => {
     serve();
     oneShotQueryMock.mockResolvedValue({ path: "notes.md", content: "keep" });
     const onDirtyChange = vi.fn();
-    const leaveGuard = { blockedHref: null as string | null, push: vi.fn(), stay: vi.fn(), leave: vi.fn() };
+    const leaveGuard = { blockedHref: null as string | null, push: vi.fn(), reload: vi.fn(), stay: vi.fn(), leave: vi.fn() };
     const { rerender } = render(<AgentFilesSections owner={{ projectAgentId }} canManage prompt={prompt} onDirtyChange={onDirtyChange} leaveGuard={leaveGuard} />);
 
     expect(screen.getByText("Agent files")).toBeTruthy();

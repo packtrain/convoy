@@ -699,6 +699,7 @@ difference raises `ruleNumber`. A thread keeps the number it started from in `cl
   `automations.tools.from` holds the first number that counts.
 - Approving keeps the list as it is. Saving another list approves the edit too.
 - An admin approves what the page showed when it opened. If someone edits after that, the button says **Reload** instead of **Approve**.
+  With unsaved edits it opens the page's [Unsaved changes dialog](automations.md) first.
 - An admin's own edit doesn't approve the other person's, because they may not have seen it.
 - A thread from before OS-3400 has no number and asks.
 - `automations.tools.paused` holds the changes with their person, each once. The page names three and says if there are more.
@@ -747,8 +748,9 @@ the tools, so an agent can set up several automations and the user can answer th
   **Decline** answers only its own card, and there is no way to decline all.
 - <a id="how-tools-are-listed"></a>**How tools are listed**, on a card and in that confirmation (`ToolNames`). Each has its service's icon and its name, with those that can delete first. Four or more are in columns.
   One that can delete is red, with a trash can. If its name doesn't start with a word like "Delete", it has a warning sign and says "Can delete or overwrite". The connection's name follows the tool
-  only when the icon isn't enough: two connections of that service are in the deck, or the service has no logo. Hovering, focusing or tapping a tool shows it in any case, and a screen reader always hears it.
-- **What the admin saw.** Each card has a `review`, made of the automation's rule number, its list, its name and the shown tools. `automationTools.decide` gets one per card.
+  only when the icon isn't enough: the project has another connection of that service, also one that no card uses, or the service has no logo. The server says so for each tool
+  (`ambiguous`). In a thread, cards of two projects with a connection each also name them. Hovering, focusing or tapping a tool shows it in any case, and a screen reader always hears it.
+- **What the admin saw.** Each card has a `review`, made of the automation's rule number, its list, its name and the shown tools with their connections. `automationTools.decide` gets one per card.
   If one is different by then, nothing is saved. When a card in the deck changes, the buttons wait a second.
 - **Allow** adds the tools to the list through the same `save` as the page. If the list is paused, the card names the edit and all tools
   on the list, because Allow approves that too.
@@ -936,7 +938,8 @@ Always visible:
   reading direction are written out, such as `⟨U+202E⟩`. So are tabs, spaces at the end of a
   line, more than two empty lines in a row and an empty line at the end. Names also show several spaces in a row as a mark, because a browser draws them as one. Text that reads like a number or a yes/no is marked as text. Such a mark is a badge next to the field's name, never part of it, because a name can contain any text. In a thread the card
   takes at most 45% of the window's height. Everything between the account and the buttons scrolls as one. When there is more below,
-  "There is more below." lies over the end of that part, on a fade. It takes no space and never moves the buttons. The scrolling part ends with 12 px of space,
+  "There is more below." lies over the end of that part, on a fade. It says "More warnings below." while a warning in that part isn't in view, which only
+  [an automation's card](#when-an-agent-asks) has: a change's own warnings are above it. It takes no space and never moves the buttons. The scrolling part ends with 12 px of space,
   and the line shows as soon as more than that is out of sight, so text is never cut without it. That part shrinks to 8 rem at most, and a shorter change is only as tall as its
   text, 12 px above the buttons. On a screen too short for it the whole card scrolls, buttons included. Letters that look like others, such as a Cyrillic "а", aren't marked
 - at most four combining characters in a row, which is enough for accents, Thai and Tibetan. The ones after that are written out the same way,

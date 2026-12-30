@@ -216,7 +216,8 @@ export const automationRequest = v.object({
   review: v.string(),
   /** Allowing also confirms these changes, and then `tools` has what is on the list too. */
   paused: automationToolList.fields.paused,
-  tools: v.array(shownTool),
+  /** `ambiguous`: the project has another connection of the same service, so the service alone doesn't say which account it uses. */
+  tools: v.array(shownTool.extend({ ambiguous: v.boolean() })),
   trigger: automationTriggerValidator.fields.kind,
   hasConditions: v.boolean(),
   outsideAuthors: v.boolean(),

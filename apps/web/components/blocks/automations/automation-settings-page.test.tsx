@@ -829,6 +829,23 @@ describe("AutomationSettingsPage", () => {
       integrations.list = { ...paused, review: "5.a" };
       page.rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
       expect(within(screen.getByRole("alert")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"]);
+      // With unsaved edits it asks first, and only once: the browser's own question doesn't follow. Safari on iOS has none.
+      const reload = vi.fn();
+      vi.stubGlobal("location", { ...window.location, origin: window.location.origin, reload });
+      const unload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+      const leaving = () => within(screen.getByRole("dialog", { name: "Unsaved changes" }));
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      fireEvent.click(leaving().getByRole("button", { name: "Stay" }));
+      expect([reload.mock.calls.length, unload(), screen.queryByRole("dialog")]).toEqual([0, true, null]);
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      fireEvent.click(leaving().getByRole("button", { name: "Leave without saving" }));
+      expect([reload.mock.calls.length, unload()]).toEqual([1, false]);
+      // Without edits there is nothing to ask.
+      fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review PRs" } });
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+      expect([reload.mock.calls.length, screen.queryByRole("dialog")]).toEqual([2, null]);
+      vi.unstubAllGlobals();
       cleanup();
       live.canEditProject = false;
       show({ ...paused, paused: [{ by: "Sam", kind: "automation" }, { by: "Kim", kind: "prompt", name: "file" }] });

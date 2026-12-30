@@ -101,7 +101,7 @@ describe("tools an agent asked for its automations", () => {
     respondMock.mockReset().mockResolvedValue(null);
     pendingAutomations = [];
   });
-  const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear" };
+  const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear", ambiguous: false };
   const asked = (over: object = {}) => ({
     automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
     tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
@@ -147,8 +147,18 @@ describe("tools an agent asked for its automations", () => {
     show(second);
     expect(within(card()).getByText("Your agent changed this")).toBeTruthy();
     expect(within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.")).toBeTruthy();
-    expect(within(card()).getByText(/outsiders write/)).toBeTruthy();
+    const outsiders = within(card()).getByText(/outsiders write/).closest("p")!;
     expect(button("Allow").disabled).toBe(true);
+    // The card says when what is out of sight has a warning, and when it has none.
+    const box = within(card()).getByRole("group", { name: "What it may change" });
+    Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 200 } });
+    box.getBoundingClientRect = () => new DOMRect(0, 0, 300, 200);
+    // The second one is in view, but under the fade.
+    for (const [top, line] of [[300, "More warnings below."], [145, "More warnings below."], [20, "There is more below."]] as const) {
+      outsiders.getBoundingClientRect = () => new DOMRect(0, top, 300, 20);
+      fireEvent.scroll(box);
+      expect(box.parentElement!.lastElementChild!.textContent).toBe(line);
+    }
   });
 
   // Closest: the test above, where each click answers one card.
@@ -164,14 +174,15 @@ describe("tools an agent asked for its automations", () => {
     expect(choices()).toEqual(["Allow all 2…"]);
     // Anything that changes closes the menu.
     openMenu();
-    show(asked(), { ...second, review: "r3" });
+    // The project's second Linear connection is named here too.
+    show(asked(), { ...second, review: "r3", tools: [{ ...second.tools[0], ambiguous: true }] });
     expect(screen.queryByRole("menu")).toBeNull();
     wait();
     const dialog = () => within(screen.getByRole("dialog", { name: "Let these automations use the tools below without asking?" }));
     const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
     pick("Allow all 2…");
     for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/, /outsiders write/]) expect(dialog().getByText(text)).toBeTruthy();
-    expect(shown(dialog())).toEqual(["Delete issue", "Create issue", "Create issue"]);
+    expect(shown(dialog())).toEqual(["Delete issue", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
     toastMock.mockClear();
@@ -238,7 +249,7 @@ describe("tools an agent asked for its automations", () => {
   test("a tool names its connection when the icon doesn't tell it apart, and on a tap in any case", async () => {
     vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
     const [create] = asked().tools;
-    const crm = { connectionId: "conn_3", connection: "Sales", provider: "acme_crm", service: "Acme CRM", operation: "ACME_CRM_CREATE_DEAL", name: "z", destructive: false };
+    const crm = { connectionId: "conn_3", connection: "Sales", provider: "acme_crm", service: "Acme CRM", operation: "ACME_CRM_CREATE_DEAL", name: "z", destructive: false, ambiguous: false };
     const show = (...found: object[]) => {
       cleanup();
       pendingAutomations = found;
@@ -250,7 +261,10 @@ describe("tools an agent asked for its automations", () => {
     expect(heard(box)).toEqual(["Create issue in Acme⟨2 spaces⟩Linear", "Create deal in Sales on Acme CRM"]);
     await act(async () => fireEvent.click(box.getByRole("button", { name: /^Create deal/ })));
     expect(screen.getByRole("tooltip").textContent).toBe("Acme CRM · Sales");
-    // Another card in the deck uses a second Linear connection.
+    // The project has a second Linear connection, though nothing in the deck uses it.
+    box = show(asked({ tools: [{ ...create, ambiguous: true }, crm] }));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "Create deal"]);
+    // Each project has one, but the deck has cards of both.
     box = show(asked({ tools: [create, crm] }), asked({ automationId: "auto_2", tools: [{ ...create, connectionId: "conn_2", connection: "Support Linear" }] }));
     expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "Create deal"]);
     // Its logo can't be loaded, so a letter stands in.

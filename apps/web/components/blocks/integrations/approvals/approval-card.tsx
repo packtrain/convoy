@@ -66,16 +66,15 @@ function textMark(value: unknown) {
 
 /**
  * Whether a box has more below what shows, unless that is only its 12 px of space at the end. The scrollbar alone doesn't say so everywhere.
- * "warnings" when a part with `data-warning` is among it.
+ * "warnings" when a part with `data-warning` is among it. `covered` is how many px at the end the notice and its fade make hard to read.
  */
-export function useMoreBelow() {
+export function useMoreBelow(covered: number) {
   const [more, setMore] = useState<false | "text" | "warnings">(false);
-  const measure = (box: HTMLElement) => {
-    // What the notice covers isn't seen either.
-    const end = box.getBoundingClientRect().bottom - 24;
+  const measure = useCallback((box: HTMLElement) => {
+    const end = box.getBoundingClientRect().bottom - covered;
     const unseen = [...box.querySelectorAll("[data-warning]")].some((part) => part.getBoundingClientRect().bottom > end);
     setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 12 && (unseen ? "warnings" : "text"));
-  };
+  }, [covered]);
   const ref = useCallback((box: HTMLElement | null) => {
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure(box));
@@ -83,7 +82,7 @@ export function useMoreBelow() {
     // What's in it grows when the details open.
     observer.observe(box.firstElementChild!);
     return () => observer.disconnect();
-  }, []);
+  }, [measure]);
   return { more, ref, measure };
 }
 
@@ -299,7 +298,7 @@ function accountLine({ identity, signIn, showProject, names }: Approval) {
  * `basis-[content]` with a height: it shrinks to 8 rem, and a shorter one is only as tall as its text.
  */
 export function CardBody({ label, children }: { label: string; children: ReactNode }) {
-  const { more, ref, measure } = useMoreBelow();
+  const { more, ref, measure } = useMoreBelow(40);
   return (
     <div className="relative flex h-32 basis-[content] flex-col">
       {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
@@ -308,7 +307,7 @@ export function CardBody({ label, children }: { label: string; children: ReactNo
         <div className="space-y-2 pb-2">{children}</div>
       </div>
       {/* Over the end of the text, so it takes no space and never moves a button. */}
-      {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">There is more below.</p>}
+      {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">{more === "warnings" ? "More warnings below." : "There is more below."}</p>}
     </div>
   );
 }

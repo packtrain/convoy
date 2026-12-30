@@ -1601,8 +1601,11 @@ the other conditions ("and 2 more conditions pass").
 - Delete is at the bottom left, Cancel and Save at the bottom right, above
   Runs, so a long history never pushes Save off the form.
 - Leaving with unsaved edits asks first, as the Workflows and Agents editors
-  do: an in-app link or Cancel opens the Unsaved changes dialog, and a
-  reload, tab close, or off-site link gets the browser's prompt. The
+  do: an in-app link, Cancel or the page's own Reload button opens the
+  Unsaved changes dialog, and the browser's reload, a tab close, or an
+  off-site link gets the browser's prompt. Leaving through the dialog skips
+  that prompt. The Reload button doesn't rely on it, because Safari on iOS
+  doesn't show one. The
   browser's own Back and Forward are not caught, as on those editors
   ([project settings](project-settings.md)).
 

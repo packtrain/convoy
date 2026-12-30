@@ -2451,6 +2451,14 @@ test("one click decides on everything an agent asked for its automations in a th
   await expect(ask(automationId, "NOTION_DELETE_PAGE")).rejects.toThrow(errors.automationToolOff("NOTION_DELETE_PAGE"));
   expect(await cards()).toEqual([]);
 
+  // Neither another service nor another project's connection makes it unclear which connection a tool uses.
+  const connection = fieldsOf((await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId)))!);
+  const connect = (change: Partial<typeof connection>) => t.run(async (ctx) => void (await ctx.db.insert("connectorConnections", { ...connection, ...change })));
+  const elsewhere = await t.run(async (ctx) => ctx.db.insert("projects", fieldsOf((await ctx.db.get("projects", projectId))!)));
+  await connect({ provider: "typeform", name: "Forms" });
+  await connect({ projectId: elsewhere, owner: { kind: "project", projectId: elsewhere } });
+  const unclear = async () => (await cards()).flatMap(({ tools }) => tools.map(({ ambiguous }) => ambiguous));
+
   // Asked twice is asked once. The thread has one entry per automation.
   expect(await ask(automationId, page.operation)).toMatchObject({ waiting: true, next: expect.stringContaining("card in this thread") });
   await ask(automationId, page.operation);
@@ -2459,6 +2467,7 @@ test("one click decides on everything an agent asked for its automations in a th
     { automationId, name: "File bugs", paused: null, trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "File the bug.", tools: [{ operation: page.operation, destructive: false, provider: "notion" }] },
     { automationId: second, name: "Tidy up", hasConditions: true, tools: [{ operation: page.operation, destructive: false }, { operation: "NOTION_EMPTY_TRASH", destructive: true }] },
   ]);
+  expect(await unclear()).toEqual([false, false, false]);
   expect((await shown()).requested).toMatchObject([{ operation: page.operation }]);
   // Asking gives nothing.
   expect([await rows(), await runs()]).toEqual([[], false]);
@@ -2476,6 +2485,8 @@ test("one click decides on everything an agent asked for its automations in a th
     "the prompt": () => member.as.mutation(automations.update, { automationId: second, actions: [member.action] }),
     "the name": () => asUser.mutation(automations.update, { automationId: second, name: "Clean up" }),
     "the connection's name": () => t.run((ctx) => ctx.db.patch("connectorConnections", notion.connectionId, { name: "Other wiki" })),
+    // It uses none of the tools that wait, and still the card has to say which connection they use from now on.
+    "a second connection of the service": () => connect({ name: "Second wiki" }),
   };
   for (const [what, change] of Object.entries(changes)) {
     const seen = (await cards()).map(({ automationId, review }) => ({ automationId, review }));
@@ -2484,6 +2495,7 @@ test("one click decides on everything an agent asked for its automations in a th
     await expect(decide(false, seen), what).rejects.toThrow(errors.automationStale);
     expect([what, await rows()]).toEqual([what, []]);
   }
+  expect(await unclear()).toEqual([true, true, true, true]);
 
   await startThread();
   await decide(true);

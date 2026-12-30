@@ -22,7 +22,7 @@ import { errors } from "./errors";
 import { withComposio } from "./lib/composio";
 import { deleteAutomationRequest, insertAutomationRequest, listAutomationRequests, listProjectRequests, listThreadRequests } from "./lib/connectorAutomationRequestsRepo";
 import { automationToolLimit, deleteAutomationTool, insertAutomationTool, listAutomationTools } from "./lib/connectorAutomationToolsRepo";
-import { audit } from "./lib/connectorConnectionsRepo";
+import { audit, listConnections } from "./lib/connectorConnectionsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
 import { connectionReader, onList, openAutomation, requireConnected, resolveConnection, type ConnectionReader } from "./lib/resolution";
 import { automationRequest, automationToolList, type AutomationRequest } from "./lib/validators";
@@ -223,18 +223,30 @@ export const add = internalMutation({
   },
 });
 
+/** Whether a project has more than one connection of a service. Reads each project's connections once in a transaction. */
+function ambiguityReader(ctx: QueryCtx) {
+  const found = new Map<Id<"projects">, ReturnType<typeof listConnections>>();
+  return async (id: Id<"projects">) => {
+    const connections = await (found.get(id) ?? found.set(id, listConnections(ctx, id)).get(id)!);
+    return (provider: string) => connections.filter((connection) => connection.provider === provider).length > 1;
+  };
+}
+/** What the cards of one transaction read together. */
+const cardReaders = (ctx: QueryCtx) => ({ read: connectionReader(ctx), ambiguity: ambiguityReader(ctx) });
+type CardReaders = ReturnType<typeof cardReaders>;
+
 const cardOf = ({ threadId, by }: Doc<"connectorAutomationRequests">): string => threadId ?? by;
 
 /** The cards of one automation, without what doesn't count anymore. */
-async function requestsOf(ctx: QueryCtx, automation: Doc<"automations">, viewer: Id<"users">, read: ConnectionReader) {
+async function requestsOf(ctx: QueryCtx, automation: Doc<"automations">, viewer: Id<"users">, readers: CardReaders) {
   const cards = [...Map.groupBy(await listAutomationRequests(ctx, automation._id), cardOf)];
-  const found = await Promise.all(cards.map(async ([card, rows]) => ({ rows, request: await toRequest(ctx, automation, { card, waiting: rows, viewer }, read) })));
+  const found = await Promise.all(cards.map(async ([card, rows]) => ({ rows, request: await toRequest(ctx, automation, { card, waiting: rows, viewer }, readers) })));
   return found.flatMap(({ rows, request }) => (request ? [{ rows, request }] : []));
 }
 
 /** One card, or null when nothing on it counts anymore. */
 async function toRequest(
-  ctx: QueryCtx, automation: Doc<"automations">, { card, waiting, viewer }: { card: string; waiting: Doc<"connectorAutomationRequests">[]; viewer: Id<"users"> }, read: ConnectionReader
+  ctx: QueryCtx, automation: Doc<"automations">, { card, waiting, viewer }: { card: string; waiting: Doc<"connectorAutomationRequests">[]; viewer: Id<"users"> }, { read, ambiguity }: CardReaders
 ): Promise<AutomationRequest | null> {
   const requests = await listed(waiting, read);
   const project = requests.length > 0 ? await getActiveProjectById(ctx, automation.projectId) : null;
@@ -248,14 +260,16 @@ async function toRequest(
   const paused = await pausedBy(ctx, automation, list);
   const existing = paused ? list.filter(({ tool }) => !requests.some((item) => sameTool(item.tool, tool))) : [];
   const shown = [...existing, ...requests];
+  const isAmbiguous = await ambiguity(project._id);
+  const tools = shown.map((item) => ({ ...toShown(item), ambiguous: isAmbiguous(item.connection.provider) }));
   const thread = actions.find((action) => action.kind === "start_thread");
   return {
     automationId: automation._id,
     card,
     name,
-    review: JSON.stringify([reviewOf(automation.ruleNumber ?? 0, rows), name, shown.map(({ tool, connection }) => [tool._id, connection.name])]),
+    review: JSON.stringify([reviewOf(automation.ruleNumber ?? 0, rows), name, shown.map(({ tool }, index) => [tool._id, tools[index].connection, tools[index].ambiguous])]),
     paused,
-    tools: shown.map(toShown),
+    tools,
     trigger: trigger.kind,
     hasConditions: trigger.conditions.length > 0,
     outsideAuthors: trigger.outsideAuthors === true,
@@ -277,10 +291,10 @@ export const pending = query({
     const rows = threadId ? (await listThreadRequests(ctx, threadId)).filter((row) => row.by === user._id) : projectId ? await listProjectRequests(ctx, projectId) : [];
     const admin = new Map(await Promise.all([...new Set(rows.map((row) => row.projectId))].map(async (id) => [id, await hasProjectAccess(ctx, user._id, id, ProjectPermission.PROJECT_UPDATE)] as const)));
     const ids = new Set(rows.filter((row) => admin.get(row.projectId)).map((row) => row.automationId));
-    const read = connectionReader(ctx);
+    const readers = cardReaders(ctx);
     const found = await Promise.all([...ids].map(async (id) => {
       const automation = await getAutomationById(ctx, id);
-      return automation ? requestsOf(ctx, automation, user._id, read) : [];
+      return automation ? requestsOf(ctx, automation, user._id, readers) : [];
     }));
     return found.flat().map(({ request }) => request).filter(({ card }) => !threadId || card === threadId);
   },
@@ -292,7 +306,8 @@ export const decide = mutation({
   returns: v.null(),
   handler: async (ctx, { items, allow }) => {
     await requirePerson(ctx);
-    const read = connectionReader(ctx);
+    const readers = cardReaders(ctx);
+    const { read } = readers;
     const admins = new Map<Id<"projects">, Admin>();
     for (const [automationId, own] of Map.groupBy(items, (item) => item.automationId)) {
       const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
@@ -300,7 +315,7 @@ export const decide = mutation({
       const admin = admins.get(projectId) ?? (await requireAdmin(ctx, projectId));
       admins.set(projectId, admin);
       // A review names its requests, so what others asked for the same automation stays.
-      const answered = (await requestsOf(ctx, automation, admin.userId, read)).filter(({ request }) => own.some(({ review }) => review === request.review));
+      const answered = (await requestsOf(ctx, automation, admin.userId, readers)).filter(({ request }) => own.some(({ review }) => review === request.review));
       ensure(answered.length).eq(own.length, errors.automationStale);
       const requests = answered.flatMap(({ rows }) => rows);
       for (const { _id } of requests) await deleteAutomationRequest(ctx, _id);

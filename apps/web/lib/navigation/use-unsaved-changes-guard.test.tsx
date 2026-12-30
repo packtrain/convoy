@@ -27,6 +27,9 @@ function Harness({ enabled }: { enabled: boolean }) {
       <button type="button" onClick={() => guard.push({ pathname: "/guarded/after-save" })}>
         Push
       </button>
+      <button type="button" onClick={guard.reload}>
+        Reload
+      </button>
     </div>
   );
 }
@@ -88,6 +91,28 @@ describe("useUnsavedChangesGuard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Leave" }));
     expect(pushMock).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/guarded/after-save" }));
+  });
+
+  // Closest: the push above. A reload also sets off the browser's own prompt, which must not follow the dialog.
+  test("a reload runs at once when disabled, and waits for Leave when enabled, without a second prompt", () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    const { rerender } = render(<Harness enabled={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    rerender(<Harness enabled />);
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    expect(screen.queryByText("not blocked")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+    expect([reload.mock.calls.length, dispatchBeforeUnload()]).toEqual([1, true]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect([reload.mock.calls.length, pushMock.mock.calls.length, dispatchBeforeUnload()]).toEqual([2, 0, false]);
+    // Only for that reload. If it was stopped, closing the page asks again.
+    expect(dispatchBeforeUnload()).toBe(true);
+    vi.unstubAllGlobals();
   });
 
   test("leaves clicks alone when disabled, and external links always", () => {

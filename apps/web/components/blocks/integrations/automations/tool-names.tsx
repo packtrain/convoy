@@ -2,21 +2,21 @@
 
 import { useState, type ReactNode } from "react";
 import { Trash2, TriangleAlert } from "lucide-react";
-import type { AutomationToolList } from "@/convex/integrations/lib/validators";
+import type { AutomationRequest } from "@/convex/integrations/lib/validators";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { actionTitle, visibleName } from "@/lib/integrations/naming";
 import { cn } from "@/lib/utils";
 import { ServiceIcon, useHasNoLogo } from "../connectors/use-connector-tool";
 
-type Tool = AutomationToolList["tools"][number];
+type Tool = AutomationRequest["tools"][number];
 
-/** What can delete is first. `among` is everything that shows at once: a second connection of a service in it makes a tool name its own. */
+/** What can delete is first. `among` is everything that shows at once: a thread's cards can be about several projects, with a connection each. */
 export function ToolNames({ tools, among }: { tools: Tool[]; among: Tool[] }) {
   const sorted = tools.toSorted((a, b) => Number(b.destructive) - Number(a.destructive));
   return (
     <ul aria-label="Tools" className={tools.length > 3 ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-1" : "flex flex-wrap items-start gap-x-4 gap-y-1"}>
       {sorted.map((tool) => (
-        <ToolName key={`${tool.connectionId}:${tool.operation}`} tool={tool} shared={among.some((other) => other.provider === tool.provider && other.connectionId !== tool.connectionId)} />
+        <ToolName key={`${tool.connectionId}:${tool.operation}`} tool={tool} shared={tool.ambiguous || among.some((other) => other.provider === tool.provider && other.connectionId !== tool.connectionId)} />
       ))}
     </ul>
   );
@@ -26,17 +26,18 @@ function ToolName({ tool: { operation, provider, service, connection, destructiv
   const [open, setOpen] = useState(false);
   const noLogo = useHasNoLogo(provider);
   const [title, account] = [visibleName(actionTitle(operation, provider)), visibleName(connection)];
-  const named = account.toLowerCase().includes(service.toLowerCase());
+  const saysService = account.toLowerCase().includes(service.toLowerCase());
   const saysSo = /^(delete|remove|erase|purge|destroy|trash)\b/i.test(title);
   const Mark = saysSo ? Trash2 : TriangleAlert;
-  const long = shared || noLogo || (destructive && !saysSo);
+  const named = shared || noLogo;
+  const long = named || (destructive && !saysSo);
   return (
     <li className={cn("flex max-w-full min-w-0", long && "col-span-full")}>
       <Tooltip open={open} onOpenChange={setOpen}>
         <TooltipTrigger
           type="button"
           data-warning={destructive || undefined}
-          aria-label={`${title} in ${account}${named ? "" : ` on ${visibleName(service)}`}${destructive ? ", can delete or overwrite data" : ""}`}
+          aria-label={`${title} in ${account}${saysService ? "" : ` on ${visibleName(service)}`}${destructive ? ", can delete or overwrite data" : ""}`}
           // A tap shows it too. Radix would close it on both events.
           onPointerDown={(event) => event.preventDefault()}
           onClick={(event) => {
@@ -51,12 +52,12 @@ function ToolName({ tool: { operation, provider, service, connection, destructiv
           <span className="flex h-5 shrink-0 items-center"><ServiceIcon provider={provider} name={service} /></span>
           <span className="min-w-0">
             {title}
-            {(shared || noLogo) && <span className={cn("font-medium", !destructive && "text-foreground")}> · {account}</span>}
+            {named && <span className={cn("font-medium", !destructive && "text-foreground")}> · {account}</span>}
             {destructive && !saysSo && " · Can delete or overwrite"}
           </span>
           {destructive && <span className="flex h-5 shrink-0 items-center"><Mark className="size-3 text-destructive" aria-hidden="true" /></span>}
         </TooltipTrigger>
-        <TooltipContent className="[overflow-wrap:anywhere]">{named ? account : `${visibleName(service)} · ${account}`}</TooltipContent>
+        <TooltipContent className="[overflow-wrap:anywhere]">{saysService ? account : `${visibleName(service)} · ${account}`}</TooltipContent>
       </Tooltip>
     </li>
   );

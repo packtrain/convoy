@@ -793,7 +793,7 @@ function AutomationForm({
                         Approve
                       </Button>
                     ) : (
-                      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+                      <Button size="sm" variant="outline" onClick={leaveGuard.reload}>
                         Reload
                       </Button>
                     )

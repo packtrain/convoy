@@ -121,7 +121,7 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
 
 /** Every automation with its tools. It scrolls between the dialog's title and its buttons. */
 function AllAsked({ requests }: { requests: AutomationRequest[] }) {
-  const { more, ref, measure } = useMoreBelow();
+  const { more, ref, measure } = useMoreBelow(24);
   return (
     <div className="relative -mx-4 -mt-1 -mb-4 flex max-h-[65dvh] min-h-0 flex-col border-t">
       <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="Automations and tools" className="min-h-0 scroll-pb-10 overflow-y-auto overscroll-contain px-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" tabIndex={0}>
