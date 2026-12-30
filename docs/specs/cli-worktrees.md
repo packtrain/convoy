@@ -1552,7 +1552,7 @@ It ignores `worktreeSetup` and would create the worktree with no setup. It
 does call `resolveCreated` right after, so that mutation refuses a pending
 worktree whose repo has a setup when the session's `appVersion` is below
 `WORKTREE_SETUP_MIN_CLI_VERSION` (`apps/web/lib/worktrees/cli-version.ts`):
-"This project has a worktree setup script for `<repoKey>`. Update
+"This workspace has a worktree setup script for `<repoKey>`. Update
 @useconvoy/cli to 0.178.0 or later, remove the worktree at `<path>`, then
 retry." The run fails through the retryable path and the thread's worktree
 stays `pending`. The older CLI wrote no marker, so an updated CLI would treat

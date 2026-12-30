@@ -144,7 +144,7 @@ export function MemberRow({
                 <AlertDialogTitle>Remove member?</AlertDialogTitle>
                 <AlertDialogDescription>
                   {member.name || member.email} will be removed from this
-                  organization and all its projects. This action cannot be
+                  organization and all its workspaces. This action cannot be
                   undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>

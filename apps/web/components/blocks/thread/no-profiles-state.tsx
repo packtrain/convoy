@@ -166,8 +166,8 @@ function SetupInstructions({
       </Title>
       <Description className="mt-2 text-center text-sm text-muted-foreground">
         {primary === "setup"
-          ? `Pick an environment to run threads in ${projectName ?? "this project"}.`
-          : "Pick the fastest path to get your CLI online for this project."}
+          ? `Pick an environment to run threads in ${projectName ?? "this workspace"}.`
+          : "Pick the fastest path to get your CLI online for this workspace."}
       </Description>
 
       <div className="mt-6 space-y-4 text-left">
@@ -176,7 +176,7 @@ function SetupInstructions({
           <div>
             <p className="text-sm font-medium text-foreground">Enroll this machine</p>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Enroll once and the machine is offered in every project.
+              Enroll once and the machine is offered in every workspace.
             </p>
             <CommandBlock command={`npx @useconvoy/cli environment enroll --url ${getBackendUrl()}`} />
           </div>

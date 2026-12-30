@@ -20,11 +20,11 @@ describe("OrganizationProjectForm", () => {
   test("side-by-side Details fields stay top-aligned when one shows a validation error", async () => {
     render(<OrganizationProjectForm initialValues={initialValues} onSubmit={vi.fn()} />);
 
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "a" } });
+    fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "a" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByText("Name must be at least 2 characters")).toBeDefined();
     // The name error grows the grid row; a stretched field would sink its label.
-    expect(screen.getByLabelText("Project key").closest("[data-slot='form-item']")?.className).toContain("content-start");
+    expect(screen.getByLabelText("Workspace key").closest("[data-slot='form-item']")?.className).toContain("content-start");
   });
 });

@@ -64,7 +64,7 @@ Resolutions:
 
 ## UI
 
-- **Project settings → Labels** (`labels-section.tsx`): rank-ordered list with
+- **Workspace settings → Labels** (`labels-section.tsx`): rank-ordered list with
   color swatch + name per row; create opens the shared label dialog with name
   input + extended color picker (create is disabled with a "20 of 20 labels
   used" hint at the cap); edit opens the same dialog for rename + recolor;

@@ -2045,7 +2045,7 @@ describe("API key auth on create/addThreadToGroup (OS-1162)", () => {
         sourceThreadId: source._id,
         ...threadArgs(profileB._id),
       })
-    ).rejects.toThrow("cannot span projects");
+    ).rejects.toThrow("cannot span workspaces");
 
     // Nothing was written: no container, and the source is still ungrouped.
     await t.run(async (runCtx) => {
@@ -2075,7 +2075,7 @@ describe("API key auth on create/addThreadToGroup (OS-1162)", () => {
         sourceThreadId: child._id,
         ...threadArgs(profileA._id),
       })
-    ).rejects.toThrow("cannot span projects");
+    ).rejects.toThrow("cannot span workspaces");
   });
 
   /** A concurrent move-out must not silently build a second container (OS-1629). */
@@ -2346,7 +2346,7 @@ describe("project agent binding (OS-1138)", () => {
         content: "Hello",
         projectAgentId,
       })
-    ).rejects.toThrow("Project agent must belong to the thread's project");
+    ).rejects.toThrow("Workspace agent must belong to the thread's workspace");
   });
 
   test("rejects a deleted agent", async () => {
@@ -2367,7 +2367,7 @@ describe("project agent binding (OS-1138)", () => {
         content: "Hello",
         projectAgentId,
       })
-    ).rejects.toThrow("Project agent not found");
+    ).rejects.toThrow("Workspace agent not found");
   });
 
   test("binds an agent without a prompt (attribution only, no snapshot)", async () => {

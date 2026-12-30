@@ -168,14 +168,14 @@ export function ruleInWords(
 /** What an `unavailable` skip found gone (docs/specs/automations.md#automation-runs). `actingUserName` is who it ran as, when known. */
 export function missingText(missing: AutomationMissing, actingUserName?: string): string {
   const text: Record<AutomationMissing, string> = {
-    acting_user: `${actingUserName ?? "The member it ran as"} can no longer run this automation in this project`,
+    acting_user: `${actingUserName ?? "The member it ran as"} can no longer run this automation in this workspace`,
     cli_profile: actingUserName ? `${actingUserName}'s CLI profile is gone` : "The CLI profile is gone",
-    agent: "The project agent is gone",
+    agent: "The workspace agent is gone",
     checkout: "The CLI profile has no checkout of the repository",
     path: "The path it runs in is gone from the CLI profile, or can no longer hold a worktree",
     list: "The List for new tasks is archived or deleted",
-    workspace: "The project's workspace is not ready, or its team environment is no longer connected",
-    grant: "This automation's permissions for the project are gone",
+    workspace: "The automation space is not ready, or its team environment is no longer connected",
+    grant: "This automation's permissions for the workspace are gone",
   };
   return text[missing];
 }
@@ -195,7 +195,7 @@ export function problemNextStep(automation: Parameters<typeof automationProblem>
     agent: "Pick another agent in the composer, or none, and save.",
     checkout: "Add a checkout of the repository to the CLI profile, or pick another path in the composer.",
     path: "Pick another path in the composer and save.",
-    workspace: "Retry the project's workspace below, or ask an admin to connect a team environment.",
+    workspace: "Retry the automation space below, or ask an admin to connect a team environment.",
     // A member's rule holds no grants: its skip was an event accepted as Project before the switch.
     grant: automation.runAs === "project" ? "Pause and resume the automation to grant it again." : "An event from before the switch to Me was dropped. New events run as set below.",
   };

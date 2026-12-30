@@ -14,16 +14,16 @@ type MoveTo = "project" | { taskId: Id<"tasks">; taskRef: string };
 function describeMove(artifact: ResourceDragPayload, to: MoveTo) {
   if (to === "project") {
     return {
-      title: `Move "${artifact.name}" to the project?`,
-      text: `It leaves ${artifact.taskRef ?? "its task"} and joins the project's artifacts as Team, so everyone in the project sees it.`,
-      confirm: "Move to project",
+      title: `Move "${artifact.name}" to the workspace?`,
+      text: `It leaves ${artifact.taskRef ?? "its task"} and joins the workspace's artifacts as Team, so everyone in the workspace sees it.`,
+      confirm: "Move to workspace",
     };
   }
   return {
     title: `Move "${artifact.name}" to ${to.taskRef}?`,
     // Visibility is from drag start and may have changed since, so the Team outcome is always stated.
     // Only project artifacts are pinned, so a move into a task clears a pin (docs/specs/project-artifacts.md#moving).
-    text: `${artifact.isPrivate ? "It's private now. " : ""}It leaves the project's artifacts for ${to.taskRef}'s Resources, where everyone in the project sees it. ${artifact.isPinned ? "It leaves the sidebar." : "If it's pinned, it leaves the sidebar."}`,
+    text: `${artifact.isPrivate ? "It's private now. " : ""}It leaves the workspace's artifacts for ${to.taskRef}'s Resources, where everyone in the workspace sees it. ${artifact.isPinned ? "It leaves the sidebar." : "If it's pinned, it leaves the sidebar."}`,
     confirm: `Move to ${to.taskRef}`,
   };
 }
@@ -83,7 +83,7 @@ export function useArtifactMoveDrop({ projectId, to }: { projectId: string | und
         // Where it was dragged from: the server rejects the move if it moved since.
         expectedTaskId: (artifact.taskId ?? null) as Id<"tasks"> | null,
       });
-      toast.success(`"${artifact.name}" moved to ${to === "project" ? "the project" : to.taskRef}`);
+      toast.success(`"${artifact.name}" moved to ${to === "project" ? "the workspace" : to.taskRef}`);
       setIsOpen(false);
     } catch (error) {
       showConvexErrorToast(error, "Failed to move the artifact");

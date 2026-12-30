@@ -13,7 +13,7 @@ vi.mock("./settings-mobile-header", () => ({
 
 vi.mock("./settings-page-content", () => ({
   ProjectSettingsPageContent: ({ section }: { section: string }) => (
-    <div>Project settings content: {section}</div>
+    <div>Workspace settings content: {section}</div>
   ),
 }));
 
@@ -23,7 +23,7 @@ vi.mock("@/lib/navigation/server", () => ({
 
 describe("ProjectSettingsPage", () => {
   test.each([
-    ["general", "General", "Basic project information and settings."],
+    ["general", "General", "Basic workspace information and settings."],
     ["labels", "Labels", "Each task can have one label. Label order defines the Board column order when grouping by label."],
     ["prompts", "Prompts", undefined],
     ["danger", "Danger zone", "Actions that cannot be undone."],
@@ -39,7 +39,7 @@ describe("ProjectSettingsPage", () => {
     if (description) {
       expect(screen.getByText(description)).toBeDefined();
     }
-    expect(screen.getByText(`Project settings content: ${section}`)).toBeDefined();
+    expect(screen.getByText(`Workspace settings content: ${section}`)).toBeDefined();
     cleanup();
   });
 
@@ -62,7 +62,7 @@ describe("ProjectSettingsPage", () => {
 
     render(page);
 
-    const container = screen.getByText("Project settings content: labels").parentElement!;
+    const container = screen.getByText("Workspace settings content: labels").parentElement!;
     expect(container.className.split(" ")).toEqual(expect.arrayContaining(["flex", "flex-1", "flex-col"]));
     expect(container.parentElement!.tagName).toBe("MAIN");
     cleanup();

@@ -263,7 +263,7 @@ They are not negations of each other and must not be collapsed into one.
 The detail header carries a **Shared** / **Read-only** badge
 (`cli-thread-header.md`). The owner's toggle lives in the shared thread actions
 menu — row dropdown, row right-click and the detail header's `...` — as
-**Share with project team** / **Copy link** / **Stop sharing**
+**Share with workspace team** / **Copy link** / **Stop sharing**
 (`cli-thread-list.md`). Sharing copies the link in the same action.
 
 ## Phase 3: finding what you shared (OS-1576)

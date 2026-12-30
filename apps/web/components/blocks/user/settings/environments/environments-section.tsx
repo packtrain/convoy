@@ -46,19 +46,19 @@ function EnvironmentProjects({ environment }: { environment: Environment }) {
   return (
     <div className="border-t border-border px-3 py-2.5 text-xs">
       <div className="mb-2 space-y-0.5 text-muted-foreground">
-        {environment.mode === "isolated" && <p className="text-foreground">Agents can&apos;t open files from your other projects.</p>}
+        {environment.mode === "isolated" && <p className="text-foreground">Agents can&apos;t open files from your other workspaces.</p>}
         <p>Environment ID <span className="select-all break-all font-mono text-foreground">{environment._id}</span></p>
         <p>Registered {new Date(environment.createdAt).toLocaleString()}</p>
       </div>
       {listed === undefined ? (
-        <div className="space-y-1.5" aria-label="Loading projects">
+        <div className="space-y-1.5" aria-label="Loading workspaces">
           {[0, 1].map((value) => <Skeleton key={value} className="h-4 w-full" />)}
         </div>
       ) : listed.length === 0 ? (
         <p className="text-muted-foreground">
           {projects?.length
-            ? `No projects set up yet. Pick ${environment.name} in a project's working-directory menu to set one up.`
-            : "No projects where you can run threads."}
+            ? `No workspaces set up yet. Pick ${environment.name} in a workspace's working-directory menu to set one up.`
+            : "No workspaces where you can run threads."}
         </p>
       ) : (
         <ul className="space-y-1.5">
@@ -90,12 +90,12 @@ function EnvironmentRow({ environment, onRename, onCleanup, onDelete }: { enviro
   const isMobile = useIsMobile();
   const { online, label } = presence(environment);
   const [open, setOpen] = useState(false);
-  const projects = environment.projectCount === 1 ? "1 project set up" : `${environment.projectCount} projects set up`;
+  const projects = environment.projectCount === 1 ? "1 workspace set up" : `${environment.projectCount} workspaces set up`;
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="rounded-lg border border-border bg-background">
       <div className="flex min-w-0 items-center gap-3 px-3 py-2.5 max-sm:flex-wrap max-sm:gap-y-1">
         <CollapsibleTrigger asChild>
-          <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`${open ? "Hide" : "Show"} projects for ${environment.name}`}>
+          <Button variant="ghost" size="icon-sm" className="shrink-0 cursor-pointer" aria-label={`${open ? "Hide" : "Show"} workspaces for ${environment.name}`}>
             <ChevronRight className={cn("transition-transform", open && "rotate-90")} />
           </Button>
         </CollapsibleTrigger>
@@ -173,7 +173,7 @@ export function EnvironmentsSection({ onOpenProfiles }: { onOpenProfiles: () => 
         <p className="text-sm text-muted-foreground">Machines you enrolled. Each runs your threads in every organization.</p>
         {/* The working-directory menu opens this section, and a profile's Rename and Delete live in that one. */}
         <p className="mt-1 text-sm text-muted-foreground">
-          To rename or delete one project&apos;s connection, open{" "}
+          To rename or delete one workspace&apos;s connection, open{" "}
           <button type="button" className="cursor-pointer text-foreground underline underline-offset-4" onClick={onOpenProfiles}>CLI profiles</button>.
         </p>
       </div>
@@ -188,7 +188,7 @@ export function EnvironmentsSection({ onOpenProfiles }: { onOpenProfiles: () => 
         <EmptyState
           icon={HardDrive}
           title="No environments"
-          description="Enroll a laptop, dev box, VM or container once. It then runs your threads without registering each project by hand."
+          description="Enroll a laptop, dev box, VM or container once. It then runs your threads without registering each workspace by hand."
           action={
             <Button variant="secondary" className="cursor-pointer" onClick={() => setAdding(true)}>
               <Plus className="size-4" />Add environment

@@ -223,7 +223,7 @@ describe("GeneralSection default view", () => {
     render(<GeneralSection project={project} onAliasChanged={onAliasChanged} />);
 
     expect(screen.queryByRole("button", { name: /Update project key/i })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "new" } });
+    fireEvent.change(screen.getByLabelText("Workspace key"), { target: { value: "new" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(onAliasChanged).toHaveBeenCalledWith("NEW"));

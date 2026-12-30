@@ -137,7 +137,7 @@ describe("buildThreadMarkdown", () => {
   test.each([
     [{ decision: "approved" }, "Approved: Create issue in Linear"],
     [{ decision: "thread" }, "Approved, and allowed in this thread: Create issue in Linear"],
-    [{ decision: "always" }, "Approved, and always allowed in this project: Create issue in Linear"],
+    [{ decision: "always" }, "Approved, and always allowed in this workspace: Create issue in Linear"],
     [{ decision: "declined" }, "Declined: Create issue in Linear"],
     [{ decision: "withdrawn" }, "Approval taken back: Create issue in Linear"],
     // From before its service was kept: the catalog's name. A service writes these names, so they can't add Markdown or hide anything.

@@ -21,12 +21,12 @@ OS-2528. Archiving hides a project from navigation. It does not freeze it.
   project the key is already limited to.
 - The API key scope picker never empties a project list by itself, because an
   empty list means every project. When every selected project has been
-  deleted, the stale IDs stay and saving fails with "Project not found".
+  deleted, the stale IDs stay and saving fails with "Workspace not found".
 - Everything else keeps working. The project URL opens, tasks and threads stay
   editable, CLI and MCP calls that name the project succeed, and the GitHub
   connection stays as it is.
 - The alias stays taken. An archived project is not deleted.
-- The project's task views show "This project is archived." above the task
+- The project's task views show "This workspace is archived." above the task
   list. Callers who can archive also get an Unarchive button there.
 - Recurring tasks pause on archive and stay paused on unarchive. The Archive
   confirmation says so, and the Unarchive confirmation repeats it when the
@@ -72,8 +72,8 @@ B cannot archive project A even when its owner is an org owner.
   `listAllForOrganization` already returns archived rows. Each row's menu has
   Archive or Unarchive, opening the same confirmation. The page is for org
   owners and admins, who can always archive. When the organization has no
-  projects, a "No projects yet" panel sits below the heading with **Create
-  project** for users who can create one. Filter misses stay unframed.
+  projects, a "No workspaces yet" panel sits below the heading with **Create
+  workspace** for users who can create one. Filter misses stay unframed.
 
 ## CLI
 

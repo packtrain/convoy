@@ -427,7 +427,7 @@ visibility does not grant transcript access or permission to control a run.
 - **"By task status" grouping** (OS-1254): second lens grouping threads by
   the linked task's status, with a "No task" group pinned last; requires the
   task's `status` in the CLI task summary.
-- Project and time-window filters (the playground mocked "All projects" /
+- Project and time-window filters (the playground mocked "All workspaces" /
   "Last week" toolbar buttons).
 - Per-section pagination ("Recently finished" beyond the global feed).
 

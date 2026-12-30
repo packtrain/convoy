@@ -232,7 +232,7 @@ describe("TaskTimelineComposer order", () => {
     test("a viewer sees a one-line note instead of a dead composer", () => {
       renderComposer({ canComment: false, threadContext: undefined });
 
-      expect(screen.getByText("You have view-only access to this project")).toBeTruthy();
+      expect(screen.getByText("You have view-only access to this workspace")).toBeTruthy();
       expect(screen.queryByLabelText("Comment composer")).toBeNull();
       expect(screen.queryByRole("button")).toBeNull();
     });

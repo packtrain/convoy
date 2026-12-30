@@ -1817,7 +1817,7 @@ describe("ThreadListItem", () => {
       (compactLayout) => {
         renderSharedRow(compactLayout, { sharedAt: 1000 });
 
-        expect(screen.getByTitle("Shared with project")).toBeDefined();
+        expect(screen.getByTitle("Shared with workspace")).toBeDefined();
       }
     );
 
@@ -1826,7 +1826,7 @@ describe("ThreadListItem", () => {
       (compactLayout) => {
         renderSharedRow(compactLayout);
 
-        expect(screen.queryByTitle("Shared with project")).toBeNull();
+        expect(screen.queryByTitle("Shared with workspace")).toBeNull();
       }
     );
 
@@ -1838,7 +1838,7 @@ describe("ThreadListItem", () => {
         // `aria-label` is ignored on a role-less element, and the icon is
         // `aria-hidden`, so without a role the badge has no accessible name.
         expect(
-          screen.getByRole("img", { name: "Shared with project" })
+          screen.getByRole("img", { name: "Shared with workspace" })
         ).toBeDefined();
       }
     );
@@ -1851,7 +1851,7 @@ describe("ThreadListItem", () => {
         // Both row bodies are `pointer-events-none`. Without opting back in,
         // hit-testing skips the badge and its `title` — the only thing that
         // explains an icon-only marker — never shows.
-        expect(screen.getByTitle("Shared with project").className).toContain(
+        expect(screen.getByTitle("Shared with workspace").className).toContain(
           "pointer-events-auto"
         );
       }
@@ -1864,7 +1864,7 @@ describe("ThreadListItem", () => {
 
         // Same amber as the thread header, so the row and the detail view do
         // not disagree about what "shared" looks like (OS-1799).
-        expect(screen.getByTitle("Shared with project").className).toContain(
+        expect(screen.getByTitle("Shared with workspace").className).toContain(
           ARCHIVED_TASK_LIST_ICON_CLASS
         );
       }
@@ -1891,7 +1891,7 @@ describe("ThreadListItem", () => {
           "PR #7 · Open — Share threads"
         )[0];
         const sharedBadge = screen.getAllByRole("img", {
-          name: "Shared with project",
+          name: "Shared with workspace",
         })[0];
 
         // Same relative order in both densities, so toggling the density
@@ -1960,7 +1960,7 @@ describe("ThreadListItem", () => {
       const { rerender } = render(row(chat));
       fireEvent.contextMenu(screen.getByTitle("Live row"));
       expect(
-        screen.getByRole("menuitem", { name: "Share with project team" })
+        screen.getByRole("menuitem", { name: "Share with workspace team" })
       ).toBeTruthy();
 
       // Same row, new subscription payload: only `sharedAt` changed.
@@ -1968,7 +1968,7 @@ describe("ThreadListItem", () => {
 
       expect(screen.getByRole("menuitem", { name: "Stop sharing" })).toBeTruthy();
       expect(
-        screen.queryByRole("menuitem", { name: "Share with project team" })
+        screen.queryByRole("menuitem", { name: "Share with workspace team" })
       ).toBeNull();
     });
 
@@ -1976,7 +1976,7 @@ describe("ThreadListItem", () => {
       renderRow({ title: "Unshared row" });
 
       expect(
-        await screen.findByRole("menuitem", { name: "Share with project team" })
+        await screen.findByRole("menuitem", { name: "Share with workspace team" })
       ).toBeTruthy();
       expect(screen.queryByRole("menuitem", { name: "Stop sharing" })).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Copy link" })).toBeNull();
@@ -1988,7 +1988,7 @@ describe("ThreadListItem", () => {
       expect(await screen.findByRole("menuitem", { name: "Copy link" })).toBeTruthy();
       expect(screen.getByRole("menuitem", { name: "Stop sharing" })).toBeTruthy();
       expect(
-        screen.queryByRole("menuitem", { name: "Share with project team" })
+        screen.queryByRole("menuitem", { name: "Share with workspace team" })
       ).toBeNull();
     });
 
@@ -2014,7 +2014,7 @@ describe("ThreadListItem", () => {
         screen.queryByRole("menuitem", { name: "Share group" })
       ).toBeNull();
       expect(
-        screen.queryByRole("menuitem", { name: "Share with project team" })
+        screen.queryByRole("menuitem", { name: "Share with workspace team" })
       ).toBeNull();
       expect(screen.queryByRole("menuitem", { name: "Copy link" })).toBeNull();
     });
@@ -2086,7 +2086,7 @@ describe("ThreadListItem", () => {
           screen.queryByRole("menuitem", { name: "Share group" })
         ).toBeNull();
         expect(
-          screen.queryByRole("menuitem", { name: "Share with project team" })
+          screen.queryByRole("menuitem", { name: "Share with workspace team" })
         ).toBeNull();
         expect(screen.queryByRole("menuitem", { name: "Copy link" })).toBeNull();
       });

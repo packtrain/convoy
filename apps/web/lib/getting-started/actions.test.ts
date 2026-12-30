@@ -18,7 +18,7 @@ describe("buildSetupGroups", () => {
       "Invite teammates": "/o/acme/WEB/settings/members",
       "Connect your machine": "/o/acme/WEB/threads",
       "Connect GitHub": "/o/acme/WEB/settings/integrations/github",
-      "Project agents": "/o/acme/WEB/settings/agents",
+      "Workspace agents": "/o/acme/WEB/settings/agents",
       Automations: "/o/acme/WEB/settings/automations",
       "Task sections": "sections",
       "Board view": "board",

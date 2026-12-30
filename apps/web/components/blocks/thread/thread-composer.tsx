@@ -882,7 +882,7 @@ const WORKSPACE_KINDS: Record<WorkspaceKind, { label: string; name: string; icon
 const FOLDER_WORKTREE_TOOLTIP = "Pick a repo of this folder in the working directory menu to use a worktree.";
 /** A Space's folder that holds repositories can't run a thread (`spaceWorktree`); an empty Space runs in it. */
 function spaceFolderTooltip(machine: string, hasRepos: boolean) {
-  return hasRepos ? `Pick a repository on ${machine} in the working directory menu to start a thread.` : `Runs in your workspace's folder on ${machine}.`;
+  return hasRepos ? `Pick a repository on ${machine} in the working directory menu to start a thread.` : `Runs in your space's folder on ${machine}.`;
 }
 const WORKTREE_UNAVAILABLE_TOOLTIP =
   "Worktree options are unavailable because no Git origin was detected for this directory. Add an origin remote, then reconnect the CLI.";

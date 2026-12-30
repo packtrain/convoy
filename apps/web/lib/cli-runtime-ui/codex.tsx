@@ -43,7 +43,7 @@ export const codexRuntimeUi: CliRuntimeUiDefinition = {
     {
       value: "auto",
       label: "Sandboxed",
-      description: "Writes only inside the workspace, never asks",
+      description: "Writes only inside the working directory, never asks",
       icon: Shield,
     },
     {

@@ -137,10 +137,10 @@ async function onboardUser(
     throw new Error("Failed to generate unique organization slug");
   }
 
-  const orgId = await insertOrganization(ctx, { name: desktop?.organization ?? `${userName}'s Workspace`, slug: orgSlug }, userId);
+  const orgId = await insertOrganization(ctx, { name: desktop?.organization ?? `${userName}'s Organization`, slug: orgSlug }, userId);
   await insertOrgMembership(ctx, orgId, userId, OrgRole.OWNER);
 
-  const projectId = await insertProject(ctx, { organizationId: orgId, name: desktop?.name ?? "My First Project", alias: desktop?.alias ?? "MFP" }, userId);
+  const projectId = await insertProject(ctx, { organizationId: orgId, name: desktop?.name ?? "My First Workspace", alias: desktop?.alias ?? "MFW" }, userId);
 
   // Every project owns a persisted default "Inbox" List (OS-842).
   const inboxListId = await createInboxList(ctx, { projectId, userId });
@@ -180,10 +180,10 @@ export const createDesktopProject = mutation({
     const organization = args.organization.trim();
     const name = args.name.trim();
     if (![organization, name].every(value => value.length <= 60 && /\S.*\S/.test(value)) || !/^[A-Z][A-Z0-9]{1,4}$/.test(args.alias)) {
-      throw new ConvexError("Enter an organization, project and valid project key.");
+      throw new ConvexError("Enter an organization, workspace and valid workspace key.");
     }
     const result = await onboardUser(ctx, user, true, { organization, name, alias: args.alias });
-    if (!result.projectId) throw new ConvexError("Your memberships changed. Reload projects.");
+    if (!result.projectId) throw new ConvexError("Your memberships changed. Reload workspaces.");
     return result.projectId;
   },
 });

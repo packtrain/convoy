@@ -82,7 +82,7 @@ export function IssuesPage() {
   const readerRepositoryId = resolveRepository(readerRepository, status);
 
   if (project === null) {
-    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
+    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this workspace." />;
   }
   const active = status?.connections.filter((connection) => connection.status === "active") ?? [];
   const integrationHref = appRoute.projectGithubIntegration(organizationSlug, projectAlias);
@@ -150,8 +150,8 @@ export function IssuesPage() {
               variant="panel"
               titleAs="h2"
               icon={Github}
-              title="Issues are off for this project"
-              description={status?.canManage ? "Turn them on in GitHub settings." : "A project admin can turn them on in GitHub settings."}
+              title="Issues are off for this workspace"
+              description={status?.canManage ? "Turn them on in GitHub settings." : "A workspace admin can turn them on in GitHub settings."}
               action={
                 status?.canManage ? (
                   <Button asChild>
@@ -185,7 +185,7 @@ export function IssuesPage() {
               description={
                 status?.canManage
                   ? "Connect GitHub repositories to browse their issues here."
-                  : "A project admin can connect GitHub repositories in Integrations settings."
+                  : "A workspace admin can connect GitHub repositories in Integrations settings."
               }
               action={
                 status?.canManage ? (
@@ -452,7 +452,7 @@ function IssueList({
           ))}
         </SettingsCatalogListFrame>
       ) : allFailed ? (
-        <EmptyState icon={CircleDot} title="Couldn't import issues" description={`${syncErrorText(failed[0].repository)}. A project admin can retry it in Integrations settings.`} />
+        <EmptyState icon={CircleDot} title="Couldn't import issues" description={`${syncErrorText(failed[0].repository)}. A workspace admin can retry it in Integrations settings.`} />
       ) : tab === "open" && scope.some((connection) => !connection.repository.issuesImported) ? (
         <EmptyState icon={CircleDot} title="Importing issues…" description="They appear here as they arrive." />
       ) : status === "CanLoadMore" || status === "LoadingMore" ? (

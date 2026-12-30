@@ -1035,7 +1035,7 @@ function ThreadWorkspaceBody({
     (file: CliRunDiffFile, diffSummary: CliRunDiffSummaryPreview) => {
       const repo = threadRepos.find((entry) => entry.id === repoPathIdOf(diffSummary, file));
       if (diffSummary.repos && !repo) {
-        toast.error("This repository is no longer in the project folder.");
+        toast.error("This repository is no longer in the workspace folder.");
         return;
       }
       if (repo) {

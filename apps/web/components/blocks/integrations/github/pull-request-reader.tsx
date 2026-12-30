@@ -258,7 +258,7 @@ export function PullRequestReader({
         icon={GitPullRequest}
         title="This pull request isn't available"
         description={
-          result === null ? "The project's GitHub connection was removed, or you no longer have access." : diffState.kind === "error" ? diffState.message : ""
+          result === null ? "The workspace's GitHub connection was removed, or you no longer have access." : diffState.kind === "error" ? diffState.message : ""
         }
         action={
           result === null ? null : (

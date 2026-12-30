@@ -50,7 +50,7 @@ export async function ensureProjectServiceAccount(ctx: MutationCtx, projectId: I
   const existing = await getProjectServiceAccount(ctx, projectId);
   if (existing) return existing;
   const now = Date.now();
-  const userId = await ctx.db.insert("users", { email: "", name: "Project", serviceProjectId: projectId, createdAt: now, updatedAt: now });
+  const userId = await ctx.db.insert("users", { email: "", name: "Workspace", serviceProjectId: projectId, createdAt: now, updatedAt: now });
   const user = await ctx.db.get("users", userId);
   if (!user) throw new Error("Failed to load the project's service account after insert");
   return user;

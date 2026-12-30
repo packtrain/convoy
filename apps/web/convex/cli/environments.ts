@@ -501,7 +501,7 @@ export const listSpaces = query({
       .map((space) => {
         const member = users.get(space.userId);
         const project = projects.get(space.projectId);
-        return { ...space, userName: member?.name, userEmail: member?.email, projectName: project?.name ?? "Deleted project", projectAlias: project?.alias,
+        return { ...space, userName: member?.name, userEmail: member?.email, projectName: project?.name ?? "Deleted workspace", projectAlias: project?.alias,
           ...(member?.serviceProjectId ? { isProjectAccount: true as const } : {}) };
       })
       .sort((a, b) => a.projectName.localeCompare(b.projectName) || (a.userName ?? a.userEmail ?? "").localeCompare(b.userName ?? b.userEmail ?? ""));

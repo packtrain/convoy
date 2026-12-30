@@ -141,7 +141,7 @@ Ownership on refresh (`replaceFromAgent`):
   template's row at that path, whose content differs, is local work.
   `replaceFromAgent` then refuses without `overwriteLocalEdits`, as for
   `locallyEdited`, and the confirmation marks those files "changed in this
-  project". Refresh recreates the copy rows it adopts this way, so the
+  workspace". Refresh recreates the copy rows it adopts this way, so the
   template's next update of them reads as its own. A template doc deleted
   and written again counts as new, so a copy of the old one reads as local;
   that over-asks and never overwrites silently.

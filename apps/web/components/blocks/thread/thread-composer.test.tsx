@@ -1095,7 +1095,7 @@ describe("ThreadComposer", () => {
 
     // An empty Space runs in its folder.
     renderSpace([]);
-    expect(tooltip()).toBe("Runs in your workspace's folder on Build box.");
+    expect(tooltip()).toBe("Runs in your space's folder on Build box.");
   });
 
   describe("read-only workspace metadata", () => {

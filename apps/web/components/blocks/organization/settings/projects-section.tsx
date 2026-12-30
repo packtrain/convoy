@@ -42,9 +42,9 @@ type StatusFilter = "active" | "archived" | "all";
 
 // Spec: docs/specs/project-archive.md (Org settings).
 const STATUS_FILTERS: Record<StatusFilter, { label: string; empty: string; matches: (isArchived: boolean) => boolean }> = {
-  active: { label: "Active", empty: "No active projects.", matches: (isArchived) => !isArchived },
-  archived: { label: "Archived", empty: "No archived projects.", matches: (isArchived) => isArchived },
-  all: { label: "All", empty: "No projects.", matches: () => true },
+  active: { label: "Active", empty: "No active workspaces.", matches: (isArchived) => !isArchived },
+  archived: { label: "Archived", empty: "No archived workspaces.", matches: (isArchived) => isArchived },
+  all: { label: "All", empty: "No workspaces.", matches: () => true },
 };
 
 export function ProjectsSection({
@@ -84,7 +84,7 @@ export function ProjectsSection({
       await deleteProject({ id: projectToDelete._id });
       setProjectToDelete(null);
     } catch (error) {
-      showConvexErrorToast(error, "Failed to delete project");
+      showConvexErrorToast(error, "Failed to delete workspace");
     } finally {
       setIsDeleting(false);
     }
@@ -103,7 +103,7 @@ export function ProjectsSection({
 
   if (!canManage) {
     return (
-      <Empty variant="dashed">Only organization owners and admins can manage projects.</Empty>
+      <Empty variant="dashed">Only organization owners and admins can manage workspaces.</Empty>
     );
   }
 
@@ -114,13 +114,13 @@ export function ProjectsSection({
           variant="panel"
           titleAs="h2"
           icon={FolderKanban}
-          title="No projects yet"
-          description="Create a project to start organizing tasks and members."
+          title="No workspaces yet"
+          description="Create a workspace to start organizing tasks and members."
           action={
             canCreate ? (
               <Button onClick={() => projectDialog.open({})}>
                 <Plus className="size-4" />
-                Create project
+                Create workspace
               </Button>
             ) : null
           }
@@ -132,12 +132,12 @@ export function ProjectsSection({
               <SearchInput
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search projects"
-                aria-label="Search projects"
+                placeholder="Search workspaces"
+                aria-label="Search workspaces"
                 className="sm:max-w-sm"
               />
               <Select value={status} onValueChange={(value) => setStatus(value as StatusFilter)}>
-                <SelectTrigger aria-label="Project status" className="w-28 shrink-0">
+                <SelectTrigger aria-label="Workspace status" className="w-28 shrink-0">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -152,14 +152,14 @@ export function ProjectsSection({
             {canCreate ? (
               <Button variant="outline" size="settings" onClick={() => projectDialog.open({})}>
                 <Plus className="size-4" />
-                New project
+                New workspace
               </Button>
             ) : null}
           </div>
 
           {visibleProjects.length === 0 ? (
             <Empty variant="dashed">
-              {query ? "No projects match this search." : STATUS_FILTERS[status].empty}
+              {query ? "No workspaces match this search." : STATUS_FILTERS[status].empty}
             </Empty>
           ) : (
             <SettingsCatalogListFrame>
@@ -188,7 +188,7 @@ export function ProjectsSection({
       <ConfirmDialog
         open={projectToDelete !== null}
         onClose={() => setProjectToDelete(null)}
-        title="Delete project"
+        title="Delete workspace"
         description={`Are you sure you want to delete "${projectToDelete?.name}"? This action cannot be undone.`}
         busy={isDeleting}
         confirm={{

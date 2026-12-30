@@ -287,7 +287,7 @@ and starts threads. Every Recurrence has one, with or without a thread.
   Acting user.
 - When the Acting user is removed from the project or loses access to it,
   nothing is deleted. Every slot is skipped and the Recurring task shows a
-  warning, "Alice is no longer in this project", on its chip and in its
+  warning, "Alice is no longer in this workspace", on its chip and in its
   sidebar. Run now by the Acting user, or by anyone while the switch is off,
   fails with the same message. Another member's Run now with the switch on
   still works, on their own profile (see Run now).
@@ -553,7 +553,7 @@ the chip's `needsAttention` flag is set as for a gone Acting user.
   (`skippedSinceSpawn`, reset by a spawn or Run now), shown in a tooltip on
   Last run.
 - Last run reads "Created OS-12", "Skipped, spawner was late", "Skipped, OS-12
-  is still open", or "Skipped, Alice is no longer in this project", followed by
+  is still open", or "Skipped, Alice is no longer in this workspace", followed by
   the slot time. The stored skip does not name the user: once another member
   has taken over, an `unavailable` skip reads "Skipped, the Acting user had
   left". `tasks get` prints the same words as `Last run:`, with the count of
@@ -858,7 +858,7 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
   fail with "This task does not repeat".
 - `recurrence set --check-script <bash> --check-path <directory>` approves a script. `--no-check-script` clears it.
 - `recurrence run` passes the attribution token and prints the new ref or pending request. When
-  the Acting user is gone it fails with "Alice is no longer in this project".
+  the Acting user is gone it fails with "Alice is no longer in this workspace".
 - `recurrence run --profile-id --path-id` is the caller's own profile and path
   for a member who is not the Acting user (see Run now). In a thread, the
   server falls back to that thread's, so neither flag is needed there. One

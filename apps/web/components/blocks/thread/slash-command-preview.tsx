@@ -78,7 +78,7 @@ export function SlashCommandPreview({
           <div className="flex items-center justify-between gap-3">
             <p className="min-w-0 truncate font-semibold text-foreground">{item.displayLabel}</p>
             <span className="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] text-muted-foreground">
-              {item.scope === "project" ? "Project" : "Organization"}
+              {item.scope === "project" ? "Workspace" : "Organization"}
             </span>
           </div>
           {item.description ? <p className="mt-1 text-xs text-muted-foreground">{item.description}</p> : null}

@@ -269,12 +269,12 @@ describe("ProjectAgentsSection", () => {
 
     renderSection(true);
 
-    const empty = screen.getByRole("region", { name: "No project agents yet" });
+    const empty = screen.getByRole("region", { name: "No workspace agents yet" });
     expect(within(empty).getByRole("heading", { name: "Or import from your organization" })).toBeDefined();
     expect(within(empty).getByRole("checkbox", { name: "Select Template Reviewer" })).toBeDefined();
     expect(within(empty).getByRole("button", { name: "New agent" })).toBeDefined();
     expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
-    expect(screen.queryByRole("searchbox", { name: "Search project agents" })).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Search workspace agents" })).toBeNull();
     const importButton = screen.getByRole("button", { name: "Import" });
     expect(importButton).toHaveProperty("disabled", true);
 
@@ -303,10 +303,10 @@ describe("ProjectAgentsSection", () => {
 
     renderSection(true);
 
-    const empty = screen.getByRole("region", { name: "No project agents yet" });
+    const empty = screen.getByRole("region", { name: "No workspace agents yet" });
     expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Create agent" })).toBeNull();
-    expect(screen.queryByRole("searchbox", { name: "Search project agents" })).toBeNull();
+    expect(screen.queryByRole("searchbox", { name: "Search workspace agents" })).toBeNull();
     expect(screen.queryByText("Or import from your organization")).toBeNull();
 
     fireEvent.click(within(empty).getByRole("button", { name: "New agent" }));
@@ -328,7 +328,7 @@ describe("ProjectAgentsSection", () => {
     expect(screen.getByRole("heading", { name: "From template" })).toBeDefined();
     expect(screen.getByText("Code Reviewer")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Add Template Reviewer to project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Template Reviewer to workspace" }));
 
     await waitFor(() => {
       expect(copyFromAgentMock).toHaveBeenCalledWith({
@@ -348,10 +348,10 @@ describe("ProjectAgentsSection", () => {
     renderSection(true);
     openAgentCreationMenu();
     fireEvent.click(screen.getByRole("menuitem", { name: "From template" }));
-    fireEvent.click(screen.getByRole("button", { name: "Add Template Reviewer to project" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Template Reviewer to workspace" }));
 
     await waitFor(() => {
-      expect(toastSuccessMock).toHaveBeenCalledWith("Agent installed into this project");
+      expect(toastSuccessMock).toHaveBeenCalledWith("Agent installed into this workspace");
     });
     expect(screen.getByRole("heading", { name: "From template" })).toBeDefined();
   });
@@ -373,7 +373,7 @@ describe("ProjectAgentsSection", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: "From template" }));
 
     expect(screen.getByText("Installed")).toBeDefined();
-    expect(screen.queryByRole("button", { name: "Add Template Reviewer to project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Template Reviewer to workspace" })).toBeNull();
   });
 
   test("a template ahead of its installed copy offers an update from the dialog", () => {
@@ -436,7 +436,7 @@ describe("ProjectAgentsSection", () => {
 
     const importButton = screen.getByRole("button", { name: "Import" });
     expect(importButton).toHaveProperty("disabled", true);
-    expect(screen.queryByRole("button", { name: "Add Template Reviewer to project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add Template Reviewer to workspace" })).toBeNull();
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Template Reviewer" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Release Drafter" }));
@@ -596,7 +596,7 @@ describe("ProjectAgentsSection", () => {
     expect(screen.getByRole("radio", { name: /Create with new name/ })).toBeDefined();
     expect(screen.getByText("Import only templates without conflicts.")).toBeDefined();
     expect(screen.getByText("Copy conflicts with a timestamp suffix.")).toBeDefined();
-    expect(screen.getByText("Overwrite their fields and files with the template's. Memory and files only the project has are kept.")).toBeDefined();
+    expect(screen.getByText("Overwrite their fields and files with the template's. Memory and files only the workspace has are kept.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("radio", { name: /Create with new name/ }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
@@ -622,7 +622,7 @@ describe("ProjectAgentsSection", () => {
     });
 
     renderSection(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
 
     expect(screen.getByRole("menuitem", { name: "Edit" }).getAttribute("href")).toBe(
       "/o/acme/WEB/settings/agents/project_agent_1"
@@ -657,7 +657,7 @@ describe("ProjectAgentsSection", () => {
     renderSection(true);
 
     const badge = screen.getByRole("img", {
-      name: "Edited in this project since installing v1",
+      name: "Edited in this workspace since installing v1",
     });
     expect(badge.textContent).toBe("v1");
     expect(badge.className).toContain("text-destructive");
@@ -681,7 +681,7 @@ describe("ProjectAgentsSection", () => {
     expect(badge.textContent).toBe("v3");
     expect(badge.className).not.toContain("text-destructive");
     expect(screen.queryByLabelText(/is available/)).toBeNull();
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     expect(screen.queryByRole("menuitem", { name: "Update" })).toBeNull();
   });
 
@@ -724,7 +724,7 @@ describe("ProjectAgentsSection", () => {
     oneShotQueryMock.mockReturnValueOnce(new Promise((resolve) => (resolvePlan = resolve)));
 
     renderSection(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
 
     // Until the files load, the person has not seen what is overwritten, so the action waits.
@@ -738,7 +738,7 @@ describe("ProjectAgentsSection", () => {
     expect(items("Adds")).toEqual(["checklists/review.md"]);
     expect(screen.getByRole("heading", { name: "Update to v2?" })).toBeDefined();
     // Only what a person needs to decide: what is replaced, and that it is final.
-    expect(screen.getByText("Replaces this project's copy with template v2. Can't be undone.")).toBeDefined();
+    expect(screen.getByText("Replaces this workspace's copy with template v2. Can't be undone.")).toBeDefined();
     expect(screen.queryByText(/kept/)).toBeNull();
     expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false);
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
@@ -763,12 +763,12 @@ describe("ProjectAgentsSection", () => {
     });
 
     renderSection(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
 
     expect(await screen.findByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
-    expect(screen.getByRole("list", { name: "Overwrites" }).textContent).toBe("runbooks/release.md (changed in this project)");
-    expect(screen.getByText("Replaces this project's edits with template v2. Can't be undone.")).toBeDefined();
+    expect(screen.getByRole("list", { name: "Overwrites" }).textContent).toBe("runbooks/release.md (changed in this workspace)");
+    expect(screen.getByText("Replaces this workspace's edits with template v2. Can't be undone.")).toBeDefined();
   });
 
   test("a locally edited copy whose template is current can be reset to it", async () => {
@@ -785,11 +785,11 @@ describe("ProjectAgentsSection", () => {
     });
 
     renderSection(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Reset" }));
 
     expect(screen.getByRole("heading", { name: "Reset to the organization version?" })).toBeDefined();
-    expect(screen.getByText("Replaces this project's edits with the organization template. Can't be undone.")).toBeDefined();
+    expect(screen.getByText("Replaces this workspace's edits with the organization template. Can't be undone.")).toBeDefined();
     await waitFor(() => expect(screen.getByRole("button", { name: "Reset" })).toHaveProperty("disabled", false));
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
@@ -817,7 +817,7 @@ describe("ProjectAgentsSection", () => {
     });
 
     renderSection(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
 
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
@@ -849,10 +849,10 @@ describe("ProjectAgentsSection", () => {
     expect(badge.className).not.toContain("text-destructive");
 
     // ...but the overwrite still has to be confirmed.
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
-    expect(screen.getByText("Replaces any edits made in this project with template v2. Can't be undone.")).toBeDefined();
+    expect(screen.getByText("Replaces any edits made in this workspace with template v2. Can't be undone.")).toBeDefined();
     expect(replaceFromAgentMock).not.toHaveBeenCalled();
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Update" })).toHaveProperty("disabled", false));
@@ -895,11 +895,11 @@ describe("ProjectAgentsSection", () => {
     });
 
     renderSection(true);
-    fireEvent.change(screen.getByLabelText("Search project agents"), {
+    fireEvent.change(screen.getByLabelText("Search workspace agents"), {
       target: { value: "nothing matches this" },
     });
 
-    expect(screen.getByText("No project agents match this search.")).toBeDefined();
+    expect(screen.getByText("No workspace agents match this search.")).toBeDefined();
   });
 
   test("viewers get no refresh action on outdated copies", () => {
@@ -915,7 +915,7 @@ describe("ProjectAgentsSection", () => {
 
     renderSection(false);
 
-    expect(screen.queryByRole("button", { name: "Project agent actions" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Workspace agent actions" })).toBeNull();
   });
 
   test("managers can delete project agents from the row actions menu", async () => {
@@ -926,7 +926,7 @@ describe("ProjectAgentsSection", () => {
     });
 
     renderSection(true);
-    fireEvent.pointerDown(screen.getByRole("button", { name: "Project agent actions" }));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Workspace agent actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
 

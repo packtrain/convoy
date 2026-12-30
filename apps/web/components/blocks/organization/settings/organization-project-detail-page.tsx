@@ -74,9 +74,9 @@ export function OrganizationProjectDetailPage({
       if (values.alias !== project.alias) {
         await updateAlias({ id: project._id, alias: values.alias });
       }
-      toast.success("Project updated");
+      toast.success("Workspace updated");
     } catch (error) {
-      showConvexErrorToast(error, "Failed to update project");
+      showConvexErrorToast(error, "Failed to update workspace");
     } finally {
       setIsSubmitting(false);
     }
@@ -99,10 +99,10 @@ export function OrganizationProjectDetailPage({
     return (
       <main className={PAGE_CLASSNAME}>
         <NotFoundState
-          title="Project not found"
+          title="Workspace not found"
           action={
             <Button type="button" variant="outline" onClick={goBack}>
-              Back to projects
+              Back to workspaces
             </Button>
           }
         />
@@ -118,8 +118,8 @@ export function OrganizationProjectDetailPage({
     >
       <SettingsPageContainer className="flex flex-1 flex-col gap-6">
         <SettingsPageHeader
-          title="Edit project"
-          backLink={{ href: backTarget, label: "Back to projects" }}
+          title="Edit workspace"
+          backLink={{ href: backTarget, label: "Back to workspaces" }}
         />
 
         <OrganizationProjectForm
@@ -130,7 +130,7 @@ export function OrganizationProjectDetailPage({
 
         <SettingsTwoColumnSection
           title="Members"
-          description="Who has access to this project and what they can do."
+          description="Who has access to this workspace and what they can do."
           className="border-b-0 pb-0"
         >
           <MembersSection

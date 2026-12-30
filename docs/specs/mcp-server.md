@@ -2296,7 +2296,7 @@ same user, in **the target's project**, and not a container:
   that thread's liveness from the error channel — a resource the same key cannot
   read via `getSummary`. Cross-project provenance would also be unfollowable for
   its reader, so the narrower rule is the useful one.
-- **The stated invariant is "a live thread of the same user in this project" — not
+- **The stated invariant is "a live thread of the same user in this workspace" — not
   "a row its reader can see".** Those differ: `getViewableThread` admits a project
   teammate to a *shared* thread, `listRecentSummaries` returns `sentBy` to them,
   and a share can be granted *after* the send — so write-time validation cannot

@@ -19,7 +19,7 @@ export function PullRequestSettingsSection({
     <div className="space-y-8">
       {canEdit ? null : (
         <div className="rounded-lg border border-info/40 bg-info-soft p-3">
-          <p className="text-sm text-info-foreground">Only project admins can change pull request settings.</p>
+          <p className="text-sm text-info-foreground">Only workspace admins can change pull request settings.</p>
         </div>
       )}
       <PullRequestChecksSettings projectId={projectId} canEdit={canEdit} publishPullRequestChecks={publishPullRequestChecks} />

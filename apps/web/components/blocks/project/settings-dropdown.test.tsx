@@ -421,7 +421,7 @@ describe("SettingsDropdown", () => {
     );
     expect(
       screen.queryByRole("button", {
-        name: 'Reset "Sprint 1" to project default',
+        name: 'Reset "Sprint 1" to workspace default',
       })
     ).toBeNull();
     unmount();
@@ -434,7 +434,7 @@ describe("SettingsDropdown", () => {
     );
     fireEvent.click(
       screen.getByRole("button", {
-        name: 'Reset "Sprint 1" to project default',
+        name: 'Reset "Sprint 1" to workspace default',
       })
     );
 
@@ -445,7 +445,7 @@ describe("SettingsDropdown", () => {
       });
     });
     expect(toastSuccessMock).toHaveBeenCalledWith(
-      '"Sprint 1" now uses the project default view'
+      '"Sprint 1" now uses the workspace default view'
     );
   });
 
@@ -507,7 +507,7 @@ describe("SettingsDropdown", () => {
       expect(writeText).toHaveBeenCalledWith("http://localhost:3000/o/acme/ABC");
     });
     expect(toastSuccessMock).toHaveBeenCalledWith(
-      "Project link copied to clipboard"
+      "Workspace link copied to clipboard"
     );
   });
 

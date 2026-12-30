@@ -170,7 +170,7 @@ owner is currently a member with `CLI_THREAD`, the permission that runs threads
 today. The check runs on every read. Worker issuance from a manual key keeps
 `PROJECT_UPDATE`; from an environment key it needs `CLI_THREAD`.
 
-Availability is an environment setting. "All my projects" is the default.
+Availability is an environment setting. "All my workspaces" is the default.
 "Selected projects" (OS-2304) limits it to the projects picked. Deselecting a
 set-up project removes its setup through the same path as Delete on the
 profile.
@@ -200,10 +200,9 @@ the project folder. Source is a two-option control above the folder: Empty
 folder, the default, or Clone from URL. Choosing Clone adds one field,
 Repository URL, and nothing else. On an isolated environment the popup has
 the Source control but no folder: the profile key names the folder, and a line
-under the title says so: "Convoy creates an empty folder for this project in
-the workspace on {environment}", or with Clone chosen "Convoy clones the
+under the title says so: "Convoy creates an empty folder for this workspace on {environment}", or with Clone chosen "Convoy clones the
 repository into a new folder…". There the URL field's hint reads "A private
-GitHub repository clones only when it is connected to this project in
+GitHub repository clones only when it is connected to this workspace in
 Integrations settings.", with "Integrations settings" linking the project's
 GitHub integration page in a new tab, so the popup keeps what was typed. An empty URL keeps Set up enabled; submitting marks the
 field with "Enter the repository's URL, like https://github.com/acme/app.git."
@@ -211,7 +210,7 @@ A field's error shows right under the field, above its hint, and is read first.
 The popup scrolls inside a short viewport and opens at its top. Set up takes focus once the defaults load, and on
 Retry. Defaults that arrive after the user has pressed a key or clicked in the
 popup leave focus where it is. A (?) beside the folder label explains it:
-"The folder on {environment} where this project's threads run. If it already
+"The folder on {environment} where this workspace's threads run. If it already
 exists, Convoy uses it as it is." With Clone chosen, the second sentence reads
 "Convoy clones the repository into it, so it must be missing or empty." The
 profile key sits under a collapsed Advanced, with the hint "Names this setup in
@@ -979,7 +978,7 @@ project's. One that became a link is reported again, and never run in.
 - A precheck whose path changed fails, as before. One on a worktree gets its
   repository's path with the claim, and the worker compares the two right before
   Bash. On a mismatch the check fails with "The checkout no longer belongs to the
-  project's repository". A worker whose worktree scan failed still takes work,
+  workspace's repository". A worker whose worktree scan failed still takes work,
   because each kind of work checks its own checkout.
 - A thread on a repository or worktree that the new folder lacks runs in the
   project's folder, with the [vanished repo](cli-multi-repo-projects.md#vanished-repo)
@@ -1077,7 +1076,7 @@ A name cut short shows in full on hover. On a phone it wraps beside its status d
 Each row shows the last five characters of its environment ID beside the name,
 as the working-directory menu does for two machines of one name. Expand it for
 the full ID and the local registration time. An isolated environment also says
-"Agents can't open files from your other projects." A shared one says nothing
+"Agents can't open files from your other workspaces." A shared one says nothing
 about its mode: it works as people expect their own computer to, and there is
 nothing to decide there. Delete repeats the full ID and includes `--id` in the
 unenroll command so the CLI refuses a different enrollment at the same URL.

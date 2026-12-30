@@ -60,17 +60,17 @@ test("a closed popup's late defaults never fill the next one (CR #6)", async () 
   view.rerender(<SetupDialog projectId={projectId} projectName="Alpha" environment={environment("b")} onClose={vi.fn()} onSubmitted={vi.fn()} />);
 
   await act(async () => { pending.get("a")!({ profileKey: "from-a", folder: "~/convoy/from-a" }); });
-  expect((screen.getByLabelText("Project folder") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Workspace folder") as HTMLInputElement).value).toBe("");
   await act(async () => { pending.get("b")!({ profileKey: "from-b", folder: "~/convoy/from-b" }); });
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   expect((screen.getByLabelText("Profile key") as HTMLInputElement).value).toBe("from-b");
-  expect((screen.getByLabelText("Project folder") as HTMLInputElement).value).toBe("~/convoy/from-b");
+  expect((screen.getByLabelText("Workspace folder") as HTMLInputElement).value).toBe("~/convoy/from-b");
 });
 
 test("Folder takes focus once the defaults arrive (UX round 1)", async () => {
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={environment("a")} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("a")!({ profileKey: "a", folder: "~/convoy/a" }); });
-  expect(document.activeElement).toBe(screen.getByLabelText("Project folder"));
+  expect(document.activeElement).toBe(screen.getByLabelText("Workspace folder"));
 });
 
 // Closest test, "Folder takes focus once the defaults arrive", covers an untouched popup; here the user moved first.
@@ -97,7 +97,7 @@ test("a rejected folder is marked on the field, not toasted (UX round 1)", async
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={failed} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
 
-  const folder = screen.getByLabelText("Project folder");
+  const folder = screen.getByLabelText("Workspace folder");
   expect(folder.getAttribute("aria-invalid")).toBe("true");
   expect(document.getElementById(folder.getAttribute("aria-describedby")!)?.textContent).toBe(errors.SETUP_FOLDER_INVALID);
   expect(document.activeElement).toBe(folder);
@@ -110,7 +110,7 @@ test("a taken profile key is marked on the key field (UX round 1)", async () => 
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
   const key = screen.getByLabelText("Profile key");
   expect(key.getAttribute("aria-invalid")).toBe("true");
-  expect(screen.getByLabelText("Project folder").getAttribute("aria-invalid")).toBeNull();
+  expect(screen.getByLabelText("Workspace folder").getAttribute("aria-invalid")).toBeNull();
   // The error sits right under the field, above its hint, and is read first.
   const [error, hint] = key.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)!);
   expect(error.textContent).toBe(errors.SETUP_PROFILE_KEY_TAKEN);
@@ -138,8 +138,8 @@ test("a field error clears once that field is edited (UX round 2)", async () => 
   create.mockRejectedValue(new ConvexError(errors.SETUP_FOLDER_INVALID));
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={failed} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
-  fireEvent.change(screen.getByLabelText("Project folder"), { target: { value: "~/convoy/x" } });
-  expect(screen.getByLabelText("Project folder").getAttribute("aria-invalid")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Workspace folder"), { target: { value: "~/convoy/x" } });
+  expect(screen.getByLabelText("Workspace folder").getAttribute("aria-invalid")).toBeNull();
   expect(screen.queryByText(errors.SETUP_FOLDER_INVALID)).toBeNull();
 });
 
@@ -151,8 +151,8 @@ test("the popup asks only for the folder: it names the project, explains the fol
   expect(screen.queryByLabelText("Repository URL")).toBeNull();
   expect(screen.queryByLabelText("Profile key")).toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: "About the project folder" }));
-  expect(screen.getByText("The folder on mbp where this project's threads run. If it already exists, Convoy uses it as it is.")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "About the workspace folder" }));
+  expect(screen.getByText("The folder on mbp where this workspace's threads run. If it already exists, Convoy uses it as it is.")).toBeDefined();
 
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   expect(document.getElementById("environment-setup-key-hint")?.textContent).toBe("Names this setup in CLI commands, like convoy connect --profile alpha.");
@@ -182,9 +182,9 @@ test("Clone from URL adds only the URL field, prefilled; the folder help says it
   expect(url.value).toBe("https://github.com/acme/alpha.git");
   expect(document.activeElement).toBe(url);
   expect(screen.queryByLabelText("Profile key")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "About the project folder" }));
-  expect(screen.getByText("The folder on mbp where this project's threads run. Convoy clones the repository into it, so it must be missing or empty.")).toBeDefined();
-  fireEvent.click(screen.getByRole("button", { name: "About the project folder" }));
+  fireEvent.click(screen.getByRole("button", { name: "About the workspace folder" }));
+  expect(screen.getByText("The folder on mbp where this workspace's threads run. Convoy clones the repository into it, so it must be missing or empty.")).toBeDefined();
+  fireEvent.click(screen.getByRole("button", { name: "About the workspace folder" }));
 
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "mbp", projectId, folder: "~/convoy/alpha", profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" });
@@ -210,17 +210,17 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   const view = render(<SetupDialog projectId={projectId} projectName="Alpha" projectAlias="AL" environment={isolated} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("box")!({ profileKey: "alpha", cloneUrl: "https://github.com/acme/alpha.git" }); });
   // Says what Set up does with Advanced closed (UX round 1).
-  const description = screen.getByText("Convoy creates an empty folder for this project in the workspace on box.");
+  const description = screen.getByText("Convoy creates an empty folder for this workspace on box.");
   expect(screen.getByRole("dialog").getAttribute("aria-describedby")).toBe(description.id);
-  expect(screen.queryByLabelText("Project folder")).toBeNull();
+  expect(screen.queryByLabelText("Workspace folder")).toBeNull();
   expect(document.activeElement).toBe(screen.getByText("Set up").closest("button"));
 
   // Clone from URL (OS-2675), prefilled as on shared; a private GitHub repository needs the project's integration.
   await chooseSource("Clone from URL");
   expect((screen.getByLabelText("Repository URL") as HTMLInputElement).value).toBe("https://github.com/acme/alpha.git");
-  expect(description.textContent).toBe("Convoy clones the repository into a new folder for this project in the workspace on box.");
+  expect(description.textContent).toBe("Convoy clones the repository into a new folder for this workspace on box.");
   expect(document.getElementById("environment-setup-url-hint")?.textContent)
-    .toBe("A private GitHub repository clones only when it is connected to this project in Integrations settings.");
+    .toBe("A private GitHub repository clones only when it is connected to this workspace in Integrations settings.");
   // The hint links the page it names (OS-2675 UX round 1).
   const link = screen.getByRole("link", { name: "Integrations settings" });
   expect(link.getAttribute("href")).toBe("/o/acme/AL/settings/integrations/github");
@@ -231,7 +231,7 @@ test("isolated: the source and the key, which names the folder; Set up takes foc
   await chooseSource("Empty folder");
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   expect(document.getElementById("environment-setup-key-hint")?.textContent)
-    .toBe("Names this setup and its folder in the workspace. CLI commands use it, like convoy connect --profile alpha.");
+    .toBe("Names this setup and its folder. CLI commands use it, like convoy connect --profile alpha.");
 
   await act(async () => { fireEvent.click(screen.getByText("Set up").closest("button")!); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "box", projectId, profileKey: "alpha" });
@@ -251,7 +251,7 @@ test("a computer Convoy Desktop connected shows its folder, and Set up sends no 
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={{ ...mac, isOnline: false }} onClose={vi.fn()} onSubmitted={onSubmitted} />);
   await act(async () => { pending.get("mac")!({ profileKey: "alpha", folder: "~/Documents/Convoy/Alpha" }); });
   const dialog = screen.getByRole("dialog", { name: "Set up Alpha on mac" });
-  expect((screen.getByLabelText("Project folder") as HTMLInputElement).value).toBe("~/Documents/Convoy/Alpha");
+  expect((screen.getByLabelText("Workspace folder") as HTMLInputElement).value).toBe("~/Documents/Convoy/Alpha");
   expect(dialog.textContent).toContain("mac is offline. Setup starts when it is back online.");
   // Source and key are for the few who need them.
   expect(screen.queryByRole("combobox")).toBeNull();
@@ -265,11 +265,11 @@ test("a computer Convoy Desktop connected shows its folder, and Set up sends no 
 test("on that computer an edited folder or a clone URL is sent from the same popup (OS-3155)", async () => {
   render(<SetupDialog projectId={projectId} projectName="Alpha" environment={mac} onClose={vi.fn()} onSubmitted={vi.fn()} />);
   await act(async () => { pending.get("mac")!({ profileKey: "alpha", folder: "~/Documents/Convoy/Alpha" }); });
-  fireEvent.change(screen.getByLabelText("Project folder"), { target: { value: "~/code/alpha" } });
+  fireEvent.change(screen.getByLabelText("Workspace folder"), { target: { value: "~/code/alpha" } });
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
   expect(create).toHaveBeenLastCalledWith({ environmentId: "mac", projectId, profileKey: "alpha", folder: "~/code/alpha" });
 
-  fireEvent.change(screen.getByLabelText("Project folder"), { target: { value: "~/Documents/Convoy/Alpha" } });
+  fireEvent.change(screen.getByLabelText("Workspace folder"), { target: { value: "~/Documents/Convoy/Alpha" } });
   fireEvent.click(screen.getByRole("button", { name: "Advanced" }));
   // The computer names its own setup, so there is no key to show until the folder or a clone is chosen here.
   expect(screen.queryByLabelText("Profile key")).toBeNull();

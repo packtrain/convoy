@@ -119,8 +119,8 @@ export function InviteMemberDialog({
             </Select>
             <p className="text-xs text-muted-foreground">
               {form.watch("role") === "admin"
-                ? "Admins can manage members and settings. They have access to all projects in the org."
-                : "Members can create projects and manage tasks. They only have access to projects they create or are invited to."}
+                ? "Admins can manage members and settings. They have access to all workspaces in the org."
+                : "Members can create workspaces and manage tasks. They only have access to workspaces they create or are invited to."}
             </p>
           </div>
 

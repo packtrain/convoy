@@ -75,7 +75,7 @@ const outcomes: Record<NonNullable<Approval["outcome"]>, string> = {
 };
 
 const stillRunning: Record<NonNullable<Approval["stillRuns"]>, string> = {
-  always: "This tool is on Always allow for this project, so the agent could still make the change.",
+  always: "This tool is on Always allow for this workspace, so the agent could still make the change.",
   thread: "You allowed this tool in the thread, so the agent could still make the change.",
 };
 

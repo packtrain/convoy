@@ -264,7 +264,7 @@ describe("ProjectTaskViewsShell", () => {
     expect(badges).toHaveLength(count);
     for (const badge of badges) {
       expect(badge.getAttribute("title")).toBe(
-        "You're a Viewer in this project. Ask a project admin for edit access."
+        "You're a Viewer in this workspace. Ask a workspace admin for edit access."
       );
     }
   });

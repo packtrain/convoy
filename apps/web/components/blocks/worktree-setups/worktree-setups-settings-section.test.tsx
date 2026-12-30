@@ -71,7 +71,7 @@ describe("WorktreeSetupsSettingsSection", () => {
     data.rows = rows;
     render(<WorktreeSetupsSettingsSection projectId={projectId} canEdit={false} />);
 
-    expect(screen.getByText("Only project admins can edit setup scripts.")).toBeDefined();
+    expect(screen.getByText("Only workspace admins can edit setup scripts.")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: /^packtrain\/convoy(,|$)/ }));
 
     expect(screen.getByLabelText("Setup script").hasAttribute("readonly")).toBe(true);

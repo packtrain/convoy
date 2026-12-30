@@ -126,7 +126,7 @@ export function useDefaultViewAction({
         id: viewedList._id,
         defaultViewMode: null,
       });
-      toast.success(`"${viewedList.name}" now uses the project default view`);
+      toast.success(`"${viewedList.name}" now uses the workspace default view`);
     } catch {
       toast.error("Failed to reset default view");
     }

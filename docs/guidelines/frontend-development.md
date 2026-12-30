@@ -126,17 +126,21 @@ control as well as the debug copy action.
 ## Copy
 
 - Use sentence case for buttons, headings, labels, menu items, dialog titles,
-  tooltips, `aria-label`s and toasts: "Delete project", "Organization settings",
+  tooltips, `aria-label`s and toasts: "Delete workspace", "Organization settings",
   "Save changes". Only the first word and proper nouns are capitalized. Product
   and vendor names stay as written: Convoy, Watch Tower, Claude Code, Codex,
   GitHub, CLI, MCP, API.
 - Domain nouns from `CONTEXT.md` are lowercase mid-sentence in UI copy ("Create
   list", "No assignee"), even though the specs capitalize them.
 - Use the `CONTEXT.md` name for each thing, and only that name: "No assignee"
-  (not Unassigned), "Agents" (not AI Agents), "Project key" (not Alias), "CLI
+  (not Unassigned), "Agents" (not AI Agents), "Workspace key" (not Alias), "CLI
   profiles" (not Profiles). Call the CLI and its
   connection "CLI", never "agent": "CLI offline", "Fetching from CLI…". "Agent"
   means an AI agent.
+- A Project is called "workspace" in the UI and "project" everywhere else: code,
+  URLs, CLI, MCP and specs. So `ProjectDialog` renders "New workspace". Call a
+  team environment's Space "space", never "workspace". See **Project** and
+  **Space** in `CONTEXT.md`.
 - A table cell, badge or metadata field with no value shows `—` in
   `text-muted-foreground`, not "None", "N/A" or an empty gap. Use `EmptyValue`
   from `components/blocks/tasks/task-table/badges.tsx` in task surfaces.
@@ -398,14 +402,14 @@ header shape as the prompt and agent editors:
     <SettingsPageHeader
       title={entity.name}
       description={entity.description}
-      backLink={{ href: sectionRoute, label: "Back to projects" }}
+      backLink={{ href: sectionRoute, label: "Back to workspaces" }}
     />
     {/* body */}
   </SettingsPageContainer>
 </main>
 ```
 
-The back link label names its destination (`Back to projects`), never a bare
+The back link label names its destination (`Back to workspaces`), never a bare
 `Back`. Reference: `SlashCommandEditorPage`, `AgentEditorPage`,
 `OrganizationProjectDetailPage`.
 

@@ -27,7 +27,7 @@ const OUTCOME_LOOK: Record<"ran" | "pending" | "queued" | NonNullable<Automation
 /** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
 function outcomeText(run: AutomationRunReturn): string {
   if (run.outcome === "ran") return "Ran";
-  if (run.outcome === "queued") return "Queued: waiting for the project's workspace";
+  if (run.outcome === "queued") return "Queued: waiting for the automation space";
   if (run.outcome === "pending") return "Precheck pending";
   if (run.reason === "precheck") return `Skipped: ${run.error ?? "Precheck returned exit 1"}`;
   if (run.reason === "precheck_failed") return `Precheck failed: ${run.error ?? "the check did not finish"}`;

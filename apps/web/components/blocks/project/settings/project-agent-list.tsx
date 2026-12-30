@@ -34,7 +34,7 @@ export function ProjectAgentRow({
   onRefresh,
   refreshLabel = "Update",
   templateState,
-  actionsAriaLabel = "Project agent actions",
+  actionsAriaLabel = "Workspace agent actions",
   showActionsMenu = true,
 }: {
   agent: AgentListItem;
@@ -126,7 +126,7 @@ function AgentVersionBadge({ state }: { state: AgentTemplateState }) {
   const label = isTemplate
     ? `Organization template v${version}`
     : locallyEdited
-      ? `Edited in this project since installing v${version}`
+      ? `Edited in this workspace since installing v${version}`
       : `Installed from organization template v${version}`;
 
   return <SettingsCatalogVersionBadge version={version} label={label} diverged={locallyEdited} />;

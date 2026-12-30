@@ -157,7 +157,7 @@ export function IssueReader({
           fill
           icon={CircleDot}
           title="This issue isn't available"
-          description={result === null ? "The project's GitHub connection was removed, or you no longer have access." : state.kind === "error" ? state.message : ""}
+          description={result === null ? "The workspace's GitHub connection was removed, or you no longer have access." : state.kind === "error" ? state.message : ""}
           action={
             <div className="flex gap-2">
               {result === null ? null : (

@@ -147,7 +147,7 @@ function ProjectSelectorDropdown({
             compactGhostButtonClassName,
             "max-w-[240px] min-w-0 justify-start gap-2"
           )}
-          aria-label="Project"
+          aria-label="Workspace"
         >
           {selectedProject ? (
             <>
@@ -160,7 +160,7 @@ function ProjectSelectorDropdown({
             </>
           ) : (
             <span className="truncate text-sm text-muted-foreground">
-              Project
+              Workspace
             </span>
           )}
           <ChevronDown className="ml-auto h-3 w-3 shrink-0 text-muted-foreground" />
@@ -173,7 +173,7 @@ function ProjectSelectorDropdown({
         >
           <CommandInput
             ref={inputRef}
-            placeholder="Search projects..."
+            placeholder="Search workspaces..."
             value={query}
             onValueChange={setQuery}
             className="h-auto py-3.5"
@@ -190,7 +190,7 @@ function ProjectSelectorDropdown({
           />
           <CommandList>
             {filteredProjects.length === 0 ? (
-              <CommandEmpty className="py-2.5">No projects found.</CommandEmpty>
+              <CommandEmpty className="py-2.5">No workspaces found.</CommandEmpty>
             ) : (
               <CommandGroup>
                 {filteredProjects.map((project) => {

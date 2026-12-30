@@ -1182,7 +1182,7 @@ describe("TaskArtifactPanel", () => {
     fireEvent.click(await screen.findByRole("menuitemradio", { name: /Team/ }));
     expect(updateArtifactMock).toHaveBeenCalledWith({ artifactId: "artifact_p", visibility: "team" });
     // The switch changes who sees it, so it says so.
-    await waitFor(() => expect(success).toHaveBeenLastCalledWith("Now Team: everyone in the project can see it"));
+    await waitFor(() => expect(success).toHaveBeenLastCalledWith("Now Team: everyone in the workspace can see it"));
 
     // Team → Private also drops the team's pin, and says that too.
     pinned.ids = ["artifact_p"];

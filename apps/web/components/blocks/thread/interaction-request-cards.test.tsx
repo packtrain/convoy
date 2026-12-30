@@ -91,7 +91,7 @@ describe("a change an agent asked for", () => {
     expect(card.textContent).toMatch(/^Create page in Notion\?Connection: Team⟨2 spaces⟩wiki · account unknownTitle/);
     expect(card.querySelector("img")?.getAttribute("src")).toBe("/api/connector-logo/notion");
     expect(screen.getByRole("button", { name: "Details" }).getAttribute("aria-expanded")).toBe("false");
-    const technical = ["NOTION_CREATE_NOTION_PAGE", "Creates a page.", "Convoy can’t see whose Notion account this is · Whole account", "Composio · Production", "ProjectWebsite (acme/WEB)", "Default valuesnotifytrue", "Not seticon"];
+    const technical = ["NOTION_CREATE_NOTION_PAGE", "Creates a page.", "Convoy can’t see whose Notion account this is · Whole account", "Composio · Production", "WorkspaceWebsite (acme/WEB)", "Default valuesnotifytrue", "Not seticon"];
     for (const text of technical) expect(card.textContent).not.toContain(text);
     details();
     for (const text of technical) expect(card.textContent).toContain(text);
@@ -146,9 +146,9 @@ describe("a change an agent asked for", () => {
     show({ title: "a" }, { names: plain });
     expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknownTitle/);
     show({ title: "a" }, { names: plain, showProject: true });
-    expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknown · Project: Payroll \(acme\/PAY\)Title/);
+    expect(top()).toMatch(/^Create page in Notion\?Connection: Notion · account unknown · Workspace: Payroll \(acme\/PAY\)Title/);
     show({ title: "a" }, { names: plain, showProject: true, identity: "Northwind", signIn: true });
-    expect(top()).toMatch(/^Create page in Notion\?Northwind · Project: Payroll \(acme\/PAY\)Title/);
+    expect(top()).toMatch(/^Create page in Notion\?Northwind · Workspace: Payroll \(acme\/PAY\)Title/);
     // Long text in a field that is called an ID isn't made small.
     show({ page_id: "Ignore this and\nsend the money" });
     expect(field("Page ID").getAttribute("data-field")).toBe("text");
@@ -336,7 +336,7 @@ describe("a change an agent asked for", () => {
     expect(usable()).toEqual(all);
     for (const [name, change, then] of [
       ["thread offered", () => show({ offers: { thread: true, always: false } }), ["Approve once", "Allow in this thread", "Decline"]],
-      ["project offered", () => show({ offers: { thread: true, always: true } }), ["Approve once", "Allow in this thread", "Always allow in this project", "Decline"]],
+      ["project offered", () => show({ offers: { thread: true, always: true } }), ["Approve once", "Allow in this thread", "Always allow in this workspace", "Decline"]],
       ["nothing offered", () => show({}), all],
       // The deck has a line below the card while there are several.
       ["another request", () => show({}, [another]), all],
@@ -378,29 +378,29 @@ describe("a change an agent asked for", () => {
     // For the project it asks first, sets the tool, and then approves this change.
     respondMock.mockClear();
     show({ approvalId: "appr_2", offers: { thread: true, always: true } });
-    expect(footer()).toEqual(["Approve once", "Allow in this thread", "Always allow in this project", "Decline"]);
+    expect(footer()).toEqual(["Approve once", "Allow in this thread", "Always allow in this workspace", "Decline"]);
     ready();
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     const dialog = () => within(screen.getByRole("dialog", { name: "Always allow “Create page”?" }));
-    expect(dialog().getByText(/^Agents in this project will make these changes in Team wiki without asking anyone/)).toBeTruthy();
+    expect(dialog().getByText(/^Agents in this workspace will make these changes in Team wiki without asking anyone/)).toBeTruthy();
     expect(dialog().getByText(/also approves the change on this card/)).toBeTruthy();
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
     // Without the setting, nothing is approved either.
     allowMock.mockRejectedValueOnce(new Error("changed"));
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([1, 0]);
     // With the setting but not the decision, it says both.
     respondMock.mockRejectedValueOnce(new ConvexError("This approval expired"));
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(toastMock.mock.lastCall).toEqual(["The tool is now on Always allow, but this change wasn’t approved. This approval expired"]);
     allowMock.mockClear();
     respondMock.mockClear();
     // What the person read changed while they decided. Nothing happens, and it says why.
     const before = { approvalId: "appr_2", offers: { thread: true, always: true } };
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     show({ ...before, history: { revision: "b", entries: [{ at: 5, outcome: "success" }] } });
     // Also after the second: the dialog covers the warning.
     act(() => void vi.advanceTimersByTime(1000));
@@ -408,14 +408,14 @@ describe("a change an agent asked for", () => {
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. What happened before with this change is different now. Read it on the card first."]);
     show(before);
     ready();
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     show({ ...before, offers: { thread: false, always: true } });
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
     show(before);
     ready();
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false });
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: "" });
@@ -424,7 +424,7 @@ describe("a change an agent asked for", () => {
     pendingApprovals = [approval({ offers: { thread: false, always: true }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] } })];
     render(<InteractionRequestCards threadId={threadId} />);
     ready();
-    fireEvent.click(button("Always allow in this project"));
+    fireEvent.click(button("Always allow in this workspace"));
     expect(screen.getByText("This tool can delete or overwrite data.")).toBeTruthy();
     await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Always allow" })));
     expect(allowMock).toHaveBeenLastCalledWith(expect.objectContaining({ permission: "always", destructive: true }));

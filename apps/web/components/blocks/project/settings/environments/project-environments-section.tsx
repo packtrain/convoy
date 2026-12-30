@@ -51,7 +51,7 @@ function EnvironmentRow({ environment, projectId, actionButton, onConnect, onDis
       {online && <EnvironmentLoad.Button environmentId={environment._id} projectId={projectId} name={environment.name} level={environment.loadLevel} />}
       {environment.connected ? (
         <>
-          {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Workspaces</Button>}
+          {environment.enrolled && <Button variant="ghost" size="sm" className="shrink-0 cursor-pointer" onClick={onSpaces}>Spaces</Button>}
           <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground"><Check className="size-3.5" aria-hidden /><span className="max-sm:sr-only">Connected</span></span>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -147,13 +147,13 @@ export function ProjectEnvironmentsSection({ projectId, organizationId, organiza
       </EnvironmentList>
       {!!environments?.length && (
         <p className="pt-2 text-xs text-muted-foreground">
-          Each project on a machine gets its own workspaces, but network access isn&apos;t isolated: runs can reach services on the machine&apos;s network.
+          Each workspace on a machine gets its own spaces, but network access isn&apos;t isolated: runs can reach services on the machine&apos;s network.
         </p>
       )}
       {disconnectRow && toDisconnect && toDisconnect.running !== null && projectId && (
         <DisconnectDialog
           title={`Disconnect ${disconnectRow.name}`}
-          subject="Members of this project can no longer run agents on it."
+          subject="Members of this workspace can no longer run agents on it."
           running={toDisconnect.running}
           busy={disconnecting}
           onConfirm={() => {

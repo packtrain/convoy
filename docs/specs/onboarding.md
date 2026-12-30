@@ -35,8 +35,8 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
 
 ## Welcome to Convoy
 
-- Prefilled with the stored names (`<name>'s Workspace`, `My First Project`,
-  `MFP`). The prefix follows the project name (`generateAliasFromName`) until
+- Prefilled with the stored names (`<name>'s Organization`, `My First Workspace`,
+  `MFW`). The prefix follows the project name (`generateAliasFromName`) until
   the user types one; Auto restores the suggestion.
 - Continue saves only the fields this tab edited since its last save, so an
   untouched tab never writes back over names another tab saved. It uses the
@@ -148,10 +148,10 @@ Code: `components/blocks/onboarding/` (UI, entry `OnboardingWizard`),
 - While a thread is linked, `/onboarding` shows it: the real thread
   (`ThreadMiniPreview`, messages, approvals and composer) on the right, or
   under the left column below `lg`. The left says the agent is planning, and
-  **Open project now** ends setup and opens the Inbox. A refresh, or the next
+  **Open workspace now** ends setup and opens the Inbox. A refresh, or the next
   sign-in, comes back to the thread.
 - When the thread reaches `completed`, the left says "Your tasks are ready".
-  The wizard never redirects on its own: **Open project now** ends setup and
+  The wizard never redirects on its own: **Open workspace now** ends setup and
   opens the Inbox. `waiting_input` (the agent asked the user something) and an
   approval mid-run (still `streaming`) keep the planning copy.
 - A failed run (`failed`) keeps setup open and the tasks it created. The left

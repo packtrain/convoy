@@ -172,7 +172,7 @@ export function WorktreeCleanupDialog({ environment, onClose }: { environment: C
               </div>
               <p id="worktree-cleanup-enabled-hint" className="mt-1.5 text-xs text-muted-foreground">
                 {enabled
-                  ? `Remove folders 24 hours after all threads are done or after the idle period below. Cleanup can start after one idle hour if disk space falls below ${WORKTREE_CLEANUP_DISK_FREE_PERCENT}% or a project has more than ${WORKTREE_CLEANUP_PROJECT_CAP} worktrees.`
+                  ? `Remove folders 24 hours after all threads are done or after the idle period below. Cleanup can start after one idle hour if disk space falls below ${WORKTREE_CLEANUP_DISK_FREE_PERCENT}% or a workspace has more than ${WORKTREE_CLEANUP_PROJECT_CAP} worktrees.`
                   : "Keep all worktree folders, even when disk space runs low."}
               </p>
             </div>

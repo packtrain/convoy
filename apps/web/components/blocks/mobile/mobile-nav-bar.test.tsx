@@ -50,7 +50,7 @@ describe("MobileNavBar + slot", () => {
   });
 
   test.each([
-    ["the projects load", "/o/acme/WEB", undefined, null],
+    ["the workspaces load", "/o/acme/WEB", undefined, null],
     ["a member is on task views", "/o/acme/WEB", project("member"), "Create task"],
     ["a viewer is on task views", "/o/acme/WEB", project("viewer"), null],
     ["a member is in threads", "/o/acme/WEB/threads", project("member"), "New thread"],
@@ -74,7 +74,7 @@ describe("MobileNavBar Threads tab", () => {
   });
 
   test.each([
-    ["the projects load", undefined, false],
+    ["the workspaces load", undefined, false],
     ["a member's project resolves", project("member"), true],
     ["a viewer's project resolves", project("viewer"), false],
     ["the menu's first project is view-only", [{ _id: "p2", alias: "OPS", myRole: "viewer" }], false],

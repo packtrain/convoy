@@ -493,7 +493,7 @@ describe("ThreadMessageList blocked worktree setup (OS-2584)", () => {
       projectId: PROJECT_ID,
       visibleMessages: [
         createUserMessage(),
-        createAssistantMessage({ status: "failed", errorMessage: "This project has a worktree setup script for packtrain/convoy that you haven't approved." }),
+        createAssistantMessage({ status: "failed", errorMessage: "This workspace has a worktree setup script for packtrain/convoy that you haven't approved." }),
       ],
       renderStateByMessageId: new Map([[ASSISTANT_MESSAGE_ID, blockedRender()]]),
       onRetryWithoutConfirm: vi.fn().mockResolvedValue(undefined),

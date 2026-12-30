@@ -189,9 +189,9 @@ export default function ProjectPreview({ project, prefix }: PreviewProps) {
   return (
     <section className="hidden min-h-[650px] min-w-0 flex-col overflow-hidden border-l border-border/50 bg-black/[0.01] dark:bg-black/10 pt-[clamp(40px,8vh,70px)] pl-12 lg:flex">
       <div className="mb-10 max-w-lg pr-8">
-        <h2 className="text-xl font-semibold tracking-tight">What goes in a project?</h2>
+        <h2 className="text-xl font-semibold tracking-tight">What goes in a workspace?</h2>
         <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          Start with something you’re building, like a mobile app. Its tasks, agent threads, and pull requests stay together in one project.
+          Start with something you’re building, like a mobile app. Its tasks, agent threads, and pull requests stay together in one workspace.
         </p>
       </div>
       <div className="relative flex-1">

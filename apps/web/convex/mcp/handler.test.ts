@@ -8401,7 +8401,7 @@ describe("handleMcpRequest create_thread", () => {
       );
 
       expect(response?.error?.code).toBe(-32602);
-      expect(response?.error?.message).toContain("Project agent must belong to the thread's project");
+      expect(response?.error?.message).toContain("Workspace agent must belong to the thread's workspace");
     });
 
     test("rejects a deleted agent", async () => {
@@ -8426,7 +8426,7 @@ describe("handleMcpRequest create_thread", () => {
       );
 
       expect(response?.error?.code).toBe(-32602);
-      expect(response?.error?.message).toContain("Project agent not found");
+      expect(response?.error?.message).toContain("Workspace agent not found");
     });
 
     // `v.id("projectAgents")` rejects a foreign-table id in the *argument validator*,

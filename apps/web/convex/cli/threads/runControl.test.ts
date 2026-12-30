@@ -2295,7 +2295,7 @@ describe("service cancellation", () => {
     const otherProfile = await ctx.cliProfile(user._id, otherProject._id);
     const source = await ctx.cliThread(user._id, otherProject._id, otherProfile._id);
     await expect(t.mutation(api.cli.threads.runControl.cancelProcessing, { threadId: thread._id, apiKey, stoppedBy: { kind: "thread", threadId: source._id } }))
-      .rejects.toThrow("The source thread is in another project");
+      .rejects.toThrow("The source thread is in another workspace");
     expect((await t.run(c => c.db.get("cliMessages", message._id)))?.status).toBe("streaming");
   });
 

@@ -143,7 +143,7 @@ describe("EvidencePanel empty states (OS-2293)", () => {
     queries.role = "member";
     render(<EvidencePanel threadId={threadId} thread={{ taskId }} isOwner projectRoute={route} projectId={projectId} />);
     expect(screen.queryByRole("link", { name: "Add checks" })).toBeNull();
-    expect(screen.getByText(/Ask a project admin/)).toBeDefined();
+    expect(screen.getByText(/Ask a workspace admin/)).toBeDefined();
   });
 
   test("a viewer sees the empty states without actions", () => {
@@ -153,7 +153,7 @@ describe("EvidencePanel empty states (OS-2293)", () => {
     render(<EvidencePanel threadId={threadId} thread={{ taskId }} projectRoute={route} projectId={projectId} />);
     expect(screen.getByText("No checks yet")).toBeDefined();
     expect(screen.queryByRole("link", { name: "Add checks" })).toBeNull();
-    expect(screen.queryByText(/Ask a project admin/)).toBeNull();
+    expect(screen.queryByText(/Ask a workspace admin/)).toBeNull();
   });
 
   test("a viewer sees the Checks heading read-only when the thread has No checks picked", () => {

@@ -40,7 +40,7 @@ export function toDefaultViewValue(settings: DefaultViewSettings | null | undefi
 
 export function defaultViewTriggerLabel(value: DefaultViewValue): string {
   if (value === "inherit") {
-    return "Project default";
+    return "Workspace default";
   }
   for (const group of LIST_DEFAULT_VIEW_GROUPS) {
     const option = group.options.find((candidate) => candidate.value === value);

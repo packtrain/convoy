@@ -72,7 +72,7 @@ export function MembersSection({
           titleAs="h2"
           icon={Users}
           title="No members yet"
-          description="Add members to give them access to this project."
+          description="Add members to give them access to this workspace."
           action={
             canManageMembers ? (
               <Button onClick={() => setAddDialogOpen(true)}>

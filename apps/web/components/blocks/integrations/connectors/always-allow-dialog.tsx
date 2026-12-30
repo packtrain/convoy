@@ -24,7 +24,7 @@ export function AlwaysAllowDialog({ connection, tool, deleting = 0, note, confir
       size="md"
       dialogContentClassName="[overflow-wrap:anywhere]"
       title={tool ? `Always allow “${tool.name}”?` : "Always allow all tools?"}
-      description={`Agents in this project will make ${tool ? "these changes" : "changes"} in ${connection} without asking anyone. In threads that an automation starts, they still ask.${note ? ` ${note}` : ""}`}
+      description={`Agents in this workspace will make ${tool ? "these changes" : "changes"} in ${connection} without asking anyone. In threads that an automation starts, they still ask.${note ? ` ${note}` : ""}`}
       onClose={cancel}
       confirm={{ label: "Always allow", onClick: () => confirm(tool ? tool.destructive : included) }}
     >

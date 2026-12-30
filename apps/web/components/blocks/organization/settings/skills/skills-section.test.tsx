@@ -533,7 +533,7 @@ describe("SkillsSection", () => {
     // An update overwrites the copy's files, so even a clean copy is warned first.
     expect(refreshMutationMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Update to v5?" })).toBeDefined();
-    expect(screen.getByText("Replaces this project's copy with template v5. Can't be undone.")).toBeDefined();
+    expect(screen.getByText("Replaces this workspace's copy with template v5. Can't be undone.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 
@@ -561,7 +561,7 @@ describe("SkillsSection", () => {
 
     expect(refreshMutationMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Reset to the organization version?" })).toBeDefined();
-    expect(screen.getByText("Replaces this project's edits with the organization template. Can't be undone.")).toBeDefined();
+    expect(screen.getByText("Replaces this workspace's edits with the organization template. Can't be undone.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
@@ -582,14 +582,14 @@ describe("SkillsSection", () => {
       organizationSkills: [skill({ _id: "skill_template" as Id<"skills">, version: 5 })],
     });
 
-    expect(screen.getAllByLabelText("Edited in this project since installing v2")).toHaveLength(2);
+    expect(screen.getAllByLabelText("Edited in this workspace since installing v2")).toHaveLength(2);
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Skill actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Update" }));
 
     expect(refreshMutationMock).not.toHaveBeenCalled();
     expect(screen.getByRole("heading", { name: "Overwrite local changes?" })).toBeDefined();
-    expect(screen.getByText("Replaces this project's edits with template v5. Can't be undone.")).toBeDefined();
+    expect(screen.getByText("Replaces this workspace's edits with template v5. Can't be undone.")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "Update" }));
 

@@ -440,7 +440,7 @@ function ThreadActionMenuItems({
     }
 
     await copyThreadShareLink(organizationSlug, projectAlias, shareTargetId, {
-      success: "Link copied — anyone on this project can open it",
+      success: "Link copied — anyone on this workspace can open it",
       error: sharesWholeGroup
         ? "Group shared, but the link could not be copied — use Copy link"
         : "Thread shared, but the link could not be copied — use Copy link",
@@ -595,7 +595,7 @@ function ThreadActionMenuItems({
                 "Stop sharing group", which never named the audience either —
                 the toast and the header badge tooltip both say who can open
                 it. */}
-            {sharesWholeGroup ? "Share group" : "Share with project team"}
+            {sharesWholeGroup ? "Share group" : "Share with workspace team"}
           </Item>
         ))}
       {onExportMarkdownRequest && (

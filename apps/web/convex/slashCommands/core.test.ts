@@ -79,7 +79,7 @@ describe("slashCommands", () => {
     expect(await ctx.asUser(otherProjectMember).query(api.slashCommands.core.get, { slashCommandId })).toBeNull();
     // Asking for a project's list is still a denial: that page needs the project.
     await expect(ctx.asUser(orgAdmin).query(api.slashCommands.core.listByProject, { projectId: project._id })).rejects.toThrow(
-      "Not a member of this project"
+      "Not a member of this workspace"
     );
   });
 
@@ -582,7 +582,7 @@ describe("slashCommands", () => {
     });
 
     const { key: projectKey } = await asUser.mutation(api.apiKeys.core.create, {
-      name: "Project key",
+      name: "Workspace key",
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
       scope: { organizationId: org._id, projectIds: [project._id] },
     });
@@ -602,7 +602,7 @@ describe("slashCommands", () => {
         ...validSlashCommandInput,
         apiKey: projectKey,
       })
-    ).rejects.toThrow("API key is scoped to specific projects");
+    ).rejects.toThrow("API key is scoped to specific workspaces");
 
     // ...or read them.
     await expect(
@@ -610,7 +610,7 @@ describe("slashCommands", () => {
         organizationId: org._id,
         apiKey: projectKey,
       })
-    ).rejects.toThrow("API key is scoped to specific projects");
+    ).rejects.toThrow("API key is scoped to specific workspaces");
   });
 
   test("requires content", async () => {

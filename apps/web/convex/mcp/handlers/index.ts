@@ -211,8 +211,8 @@ export const TEAM_AGENT_TOOLS: ReadonlySet<ToolName> = new Set<ToolName>([
 
 /** Refused before anything is written: a repeat is written after its task, and auto-merge needs the member's GitHub account. */
 const TEAM_AGENT_REFUSED_ARGUMENTS: Record<string, string> = {
-  recurrence: "A team workspace's agent can't set a repeat. Ask the person to set it in Convoy.",
-  autoMerge: "A team workspace's agent can't turn on auto-merge. Ask the person to turn it on in GitHub.",
+  recurrence: "A team space's agent can't set a repeat. Ask the person to set it in Convoy.",
+  autoMerge: "A team space's agent can't turn on auto-merge. Ask the person to turn it on in GitHub.",
 };
 
 function isToolResult(result: unknown): result is ToolResult {

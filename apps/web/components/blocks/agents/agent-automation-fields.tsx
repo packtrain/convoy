@@ -205,8 +205,8 @@ export function WorkspacePreferenceSelector({
           disabled={disabled}
           // A new worktree must be noticed, as in the live picker.
           className={cn("min-w-0 max-w-40 cursor-pointer gap-1.5 px-2", value === "worktree" && "text-info hover:text-info")}
-          aria-label={`Workspace: ${WORKSPACE_LABELS[value]}`}
-          title={`Workspace: ${WORKSPACE_LABELS[value]}`}
+          aria-label={`Worktree: ${WORKSPACE_LABELS[value]}`}
+          title={`Worktree: ${WORKSPACE_LABELS[value]}`}
         >
           <Icon className={cn("size-3.5 shrink-0", value === "local" && "opacity-70")} />
           <span className="min-w-0 truncate">{WORKSPACE_LABELS[value]}</span>

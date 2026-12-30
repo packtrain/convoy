@@ -235,7 +235,7 @@ describe("checks on a thread with no task (OS-2293)", () => {
       taskTypeKeys: [],
     });
     await expect(asUser.mutation(api.cli.threads.core.setChecklist, { threadId: chat._id, checklistId: foreign })).rejects.toThrow(
-      "Checklist must belong to the task's project"
+      "Checklist must belong to the task's workspace"
     );
   });
 
@@ -395,7 +395,7 @@ describe("a result's artifact (OS-2385)", () => {
     const ownPrivate = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Mine", visibility: "private" });
     await expect(attach({ key: "tests", status: "passed", artifactId: ownPrivate })).rejects.toThrow(errors.checkArtifactPrivate(ownPrivate));
 
-    await expect(attach({ key: "tests", status: "passed", artifactId: elsewhere })).rejects.toThrow("Artifact must belong to this project");
+    await expect(attach({ key: "tests", status: "passed", artifactId: elsewhere })).rejects.toThrow("Artifact must belong to this workspace");
     await expect(attach({ key: "tests", status: "passed", artifactId: hidden })).rejects.toThrow(`Artifact '${hidden}' was not found`);
     await expect(attach({ key: "tests", status: "passed", artifactId: onDeletedTask })).rejects.toThrow(
       `Artifact '${onDeletedTask}' was not found`

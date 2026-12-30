@@ -131,10 +131,10 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Pin Runbook to sidebar" }));
     expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.pinArtifact), { artifactId: "a1" });
     // A pin is team-wide, so it says who sees it.
-    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Pinned to the sidebar for everyone in the project"));
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Pinned to the sidebar for everyone in the workspace"));
     fireEvent.click(screen.getByRole("button", { name: "Unpin Plan from sidebar" }));
     expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.unpinArtifact), { artifactId: "a2" });
-    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Unpinned from the sidebar for everyone in the project"));
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith("Unpinned from the sidebar for everyone in the workspace"));
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Actions for Plan" }), { button: 0, ctrlKey: false });
     fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin from sidebar" }));

@@ -328,7 +328,7 @@ describe("apiKeys", () => {
             projectIds: [project._id],
           },
         })
-      ).rejects.toThrow("Project not found");
+      ).rejects.toThrow("Workspace not found");
     });
   });
 
@@ -717,7 +717,7 @@ describe("apiKeys", () => {
             projectIds: [otherProject._id],
           },
         })
-      ).rejects.toThrow("Selected projects must belong");
+      ).rejects.toThrow("Selected workspaces must belong");
 
       await t.run(async (runCtx) => {
         const apiKey = await runCtx.db.get("apiKeys", result.id);

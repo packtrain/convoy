@@ -61,8 +61,8 @@ describe("DangerZoneSection", () => {
     renderSection("owner");
 
     expect(screen.queryByRole("heading", { name: "Danger zone" })).toBeNull();
-    expect(screen.getByRole("heading", { name: /Archive project/, level: 4 })).toBeDefined();
-    expect(screen.getByRole("heading", { name: /Delete project/, level: 4 })).toBeDefined();
+    expect(screen.getByRole("heading", { name: /Archive workspace/, level: 4 })).toBeDefined();
+    expect(screen.getByRole("heading", { name: /Delete workspace/, level: 4 })).toBeDefined();
   });
 
   test("archives the project after confirmation and stays on the page", async () => {
@@ -74,7 +74,7 @@ describe("DangerZoneSection", () => {
     expect(screen.getByRole("dialog").textContent).toContain('"Website"');
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Archive project" }));
+      fireEvent.click(screen.getByRole("button", { name: "Archive workspace" }));
     });
 
     expect(setArchivedMock).toHaveBeenCalledWith({ id: "p_1", isArchived: true });
@@ -85,10 +85,10 @@ describe("DangerZoneSection", () => {
     setArchivedMock.mockResolvedValue(null);
     renderSection("member", { isArchived: true });
 
-    expect(screen.getByRole("heading", { name: /Unarchive project/, level: 4 })).toBeDefined();
+    expect(screen.getByRole("heading", { name: /Unarchive workspace/, level: 4 })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Unarchive project" }));
+      fireEvent.click(screen.getByRole("button", { name: "Unarchive workspace" }));
     });
 
     expect(setArchivedMock).toHaveBeenCalledWith({ id: "p_1", isArchived: false });
@@ -118,7 +118,7 @@ describe("DangerZoneSection", () => {
     expect(dialog.textContent).toContain('"Website"');
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Delete project" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete workspace" }));
     });
 
     expect(removeMock).toHaveBeenCalledWith({ id: "p_1" });
@@ -131,7 +131,7 @@ describe("DangerZoneSection", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Delete project" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete workspace" }));
     });
 
     expect(replaceMock).not.toHaveBeenCalled();

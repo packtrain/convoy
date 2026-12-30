@@ -72,8 +72,8 @@ const mutation = (ref: FunctionReference<"mutation">) => {
   return state.mutations.get(name)!;
 };
 const setup = {
-  organization: { _id: "org1", name: "Ada's Workspace", slug: "ada-xyz" },
-  project: { _id: "proj1", name: "My First Project", alias: "MFP" },
+  organization: { _id: "org1", name: "Ada's Organization", slug: "ada-xyz" },
+  project: { _id: "proj1", name: "My First Workspace", alias: "MFW" },
 };
 const onlineProfile = {
   _id: "prof1",
@@ -110,7 +110,7 @@ describe("OnboardingWizard", () => {
     const header = () => container.querySelector('[data-scene="Forest"]');
     expect(header()).not.toBeNull();
     expect(header()?.querySelector("#horizon")).toBeNull();
-    fireEvent.change(screen.getByLabelText("Project name"), { target: { value: "Orbit Mobile" } });
+    fireEvent.change(screen.getByLabelText("Workspace name"), { target: { value: "Orbit Mobile" } });
     expect(screen.getByLabelText<HTMLInputElement>("Prefix").value).toBe("OM");
 
     fireEvent.click(continueButton());
@@ -127,7 +127,7 @@ describe("OnboardingWizard", () => {
     expect(continueButton()).toHaveProperty("disabled", true);
 
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
-    expect(screen.getByLabelText<HTMLInputElement>("Project name").value).toBe("Orbit Mobile");
+    expect(screen.getByLabelText<HTMLInputElement>("Workspace name").value).toBe("Orbit Mobile");
     expect(header()).not.toBeNull();
     expect(header()?.querySelector("#horizon")).toBeNull();
   });
@@ -150,7 +150,7 @@ describe("OnboardingWizard", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
 
-    await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/o/ada-xyz/MFP", { scroll: false }));
+    await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/o/ada-xyz/MFW", { scroll: false }));
     expect(mutation(api.users.core.finishSetup)).toHaveBeenCalledTimes(1);
     expect(mutation(api.cli.threads.core.create)).not.toHaveBeenCalled();
   });
@@ -179,7 +179,7 @@ describe("OnboardingWizard", () => {
         profileId: "prof1",
         pathId: "repo",
         cliType: "codex",
-        content: buildSetupThreadPrompt({ projectId: "proj1", projectName: "My First Project", goal: SETUP_GOAL_EXAMPLE }),
+        content: buildSetupThreadPrompt({ projectId: "proj1", projectName: "My First Workspace", goal: SETUP_GOAL_EXAMPLE }),
       })
     );
     expect(mutation(api.users.core.linkSetupThread)).toHaveBeenCalledWith({ threadId: "thread1" });
@@ -208,8 +208,8 @@ describe("OnboardingWizard", () => {
     expect(screen.getByRole("heading", { name: "Your tasks are ready" })).toBeDefined();
     expect(mutation(api.users.core.finishSetup)).not.toHaveBeenCalled();
     expect(state.replace).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: /^Open project now/ }));
-    await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/o/ada-xyz/MFP", { scroll: false }));
+    fireEvent.click(screen.getByRole("button", { name: /^Open workspace now/ }));
+    await waitFor(() => expect(state.replace).toHaveBeenCalledWith("/o/ada-xyz/MFW", { scroll: false }));
     expect(mutation(api.users.core.finishSetup)).toHaveBeenCalledTimes(1);
   });
 
@@ -225,9 +225,9 @@ describe("OnboardingWizard", () => {
     expect(composer.value).toContain(SETUP_GOAL_EXAMPLE);
 
     fireEvent.change(composer, { target: { value: "Plan three tasks." } });
-    expect(screen.getByLabelText("Project goal")).toHaveProperty("disabled", true);
+    expect(screen.getByLabelText("Workspace goal")).toHaveProperty("disabled", true);
     fireEvent.change(composer, { target: { value: "" } });
-    expect(screen.getByLabelText("Project goal")).toHaveProperty("disabled", false);
+    expect(screen.getByLabelText("Workspace goal")).toHaveProperty("disabled", false);
     composer = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Follow-up message" });
     await waitFor(() => expect(composer.value).toContain(SETUP_GOAL_EXAMPLE));
     fireEvent.change(composer, { target: { value: "Plan three tasks." } });
@@ -296,7 +296,7 @@ describe("OnboardingWizard", () => {
 
     fireEvent.click(continueButton());
 
-    await waitFor(() => expect(screen.getByLabelText("Project name").matches(":disabled")).toBe(true));
+    await waitFor(() => expect(screen.getByLabelText("Workspace name").matches(":disabled")).toBe(true));
     expect(screen.getByLabelText("Organization name").matches(":disabled")).toBe(true);
   });
 

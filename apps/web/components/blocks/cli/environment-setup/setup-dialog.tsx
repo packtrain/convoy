@@ -279,7 +279,7 @@ function SetupForm({ projectId, projectName, projectAlias, environment, onClose,
           loading={loading}
           placeholder="https://github.com/acme/app.git"
           // Isolated has no git login: the backend mints a token only for a connected repository.
-          hint={isolated ? <>A private GitHub repository clones only when it is connected to this project in {organizationSlug && projectAlias
+          hint={isolated ? <>A private GitHub repository clones only when it is connected to this workspace in {organizationSlug && projectAlias
             ? <AppLink href={appRoute.projectGithubIntegration(organizationSlug, projectAlias)} target="_blank" className="underline underline-offset-2 hover:text-foreground">Integrations settings</AppLink>
             : "Integrations settings"}.</> : undefined}
           error={fieldError?.field === "cloneUrl" ? fieldError.message : undefined}
@@ -293,18 +293,18 @@ function SetupForm({ projectId, projectName, projectAlias, environment, onClose,
       {/* Clear of the close button; a long title wraps. */}
       <DialogHeader>
         <DialogTitle className="pr-6 leading-snug">{request ? `Retry setup on ${environment.name}` : `Set up ${projectName} on ${environment.name}`}</DialogTitle>
-        {isolated && <DialogDescription>Convoy {clone ? "clones the repository into a new" : "creates an empty"} folder for this project in the workspace on {environment.name}.</DialogDescription>}
-        {managed && <DialogDescription>Threads in this project work in this folder. They can also reach other files your account on {environment.name} can open.</DialogDescription>}
+        {isolated && <DialogDescription>Convoy {clone ? "clones the repository into a new" : "creates an empty"} folder for this workspace on {environment.name}.</DialogDescription>}
+        {managed && <DialogDescription>Threads in this workspace work in this folder. They can also reach other files your account on {environment.name} can open.</DialogDescription>}
       </DialogHeader>
       <div className="space-y-4 py-4">
         <LastAttempt request={request} onDiscarded={onClose} />
         {!managed && source}
         {!isolated && <SetupField
           id="environment-setup-folder"
-          label="Project folder"
-          help={`The folder on ${environment.name} where this project's threads run. ${clone ? "Convoy clones the repository into it, so it must be missing or empty."
+          label="Workspace folder"
+          help={`The folder on ${environment.name} where this workspace's threads run. ${clone ? "Convoy clones the repository into it, so it must be missing or empty."
             : custom ? "If it already exists, Convoy uses it as it is."
-            : "If you already chose one there for this project, Convoy keeps using it. If this name is taken, Convoy adds a number to it."}`}
+            : "If you already chose one there for this workspace, Convoy keeps using it. If this name is taken, Convoy adds a number to it."}`}
           hint={managed && !clone && !loading ? (custom ? "Convoy creates this folder if it doesn't exist." : "Convoy creates this folder for you. Edit the path to use another one.") : undefined}
           inputRef={folderRef}
           autoFocus={!managed}
@@ -324,7 +324,7 @@ function SetupForm({ projectId, projectName, projectAlias, environment, onClose,
             {custom && <SetupField
               id="environment-setup-key"
               label="Profile key"
-              hint={<>{isolated ? "Names this setup and its folder in the workspace. CLI commands use it, like" : "Names this setup in CLI commands, like"} <code className="inline-block max-w-full break-all font-mono">convoy connect --profile {(fieldError?.field !== "profileKey" && profileKey) || "<key>"}</code>.</>}
+              hint={<>{isolated ? "Names this setup and its folder. CLI commands use it, like" : "Names this setup in CLI commands, like"} <code className="inline-block max-w-full break-all font-mono">convoy connect --profile {(fieldError?.field !== "profileKey" && profileKey) || "<key>"}</code>.</>}
               inputRef={keyRef}
               value={profileKey}
               onChange={(value) => { setProfileKey(value); if (fieldError?.field === "profileKey") setFieldError(null); }}

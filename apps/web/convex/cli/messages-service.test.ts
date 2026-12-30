@@ -40,7 +40,7 @@ describe("service run readers", () => {
     const { ctx, user, project, profile, thread, key, t } = await fixture();
     const args = { threadId: thread._id, projectId: project._id, apiKey: key.key, paginationOpts: { numItems: 10, cursor: null } };
     const otherProject = await ctx.project(project.organizationId, user._id);
-    await expect(t.query(api.cli.messages.listServiceRuns, { ...args, projectId: otherProject._id })).rejects.toThrow("selected project");
+    await expect(t.query(api.cli.messages.listServiceRuns, { ...args, projectId: otherProject._id })).rejects.toThrow("selected workspace");
     const other = await ctx.user();
     const privateThread = await ctx.cliThread(other._id, project._id, profile._id);
     await expect(t.query(api.cli.messages.listServiceRuns, { ...args, threadId: privateThread._id })).rejects.toThrow();

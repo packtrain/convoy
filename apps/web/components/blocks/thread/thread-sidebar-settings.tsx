@@ -26,7 +26,7 @@ export const THREAD_SIDEBAR_VIEWS: Record<
     icon: Share2,
     label: "Shared threads",
     emptyTitle: "No shared threads",
-    emptyDescription: "Threads you share with your project appear here.",
+    emptyDescription: "Threads you share with your workspace appear here.",
   },
   background: {
     icon: Layers,

@@ -69,11 +69,11 @@ export function OrganizationProjectForm({
         {/* Keeps its default bottom border: it separates Details from Members. */}
         <SettingsTwoColumnSection
           title="Details"
-          description="Name this project and choose how it appears in navigation."
+          description="Name this workspace and choose how it appears in navigation."
         >
           <SettingsFormGrid className="sm:grid-cols-12">
             <div className="grid gap-2 self-start sm:col-span-8">
-              <Label htmlFor="organization-project-name">Project name</Label>
+              <Label htmlFor="organization-project-name">Workspace name</Label>
               <div className="flex gap-2">
                 <ColorPicker
                   value={color}
@@ -102,7 +102,7 @@ export function OrganizationProjectForm({
             <FormFieldExt
               control={form.control}
               name="alias"
-              label="Project key"
+              label="Workspace key"
               className="sm:col-span-4"
               render={({ field }) => (
                 <Input
@@ -128,7 +128,7 @@ export function OrganizationProjectForm({
               className="col-span-full"
               render={({ field }) => (
                 <Textarea
-                  placeholder="What is this project about?"
+                  placeholder="What is this workspace about?"
                   rows={3}
                   disabled={disabled}
                   {...field}
@@ -142,7 +142,7 @@ export function OrganizationProjectForm({
               <span className="font-mono font-medium text-foreground">
                 {alias || "ABC"}-123
               </span>
-              . Changing the project key affects all existing task references.
+              . Changing the workspace key affects all existing task references.
             </p>
 
             <div className="col-span-full flex justify-end">

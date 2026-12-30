@@ -73,7 +73,7 @@ test("only organization admins can add a machine with this project selected from
   expect(screen.getByRole("link", { name: "Organization environments" }).getAttribute("href")).toBe("/o/acme/settings/environments");
   expect(screen.getByRole("region", { name: "No environments" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Add environment" }));
-  expect(screen.getByRole("status", { name: "Loading projects" })).toBeTruthy();
+  expect(screen.getByRole("status", { name: "Loading workspaces" })).toBeTruthy();
   queries.projectsLoaded = true;
   view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
   expect(screen.getByRole("switch", { name: /^Web/ }).getAttribute("aria-checked")).toBe("true");
@@ -89,20 +89,20 @@ test("a connected, enrolled environment's Workspaces lists and removes this proj
   queries.spaces = [{ userId: "u1", userName: "Alice", userEmail: "alice@x.dev", projectId: "p1", projectName: "Web", state: "ready", isOnline: true }];
   const view = render(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
   // A machine that never enrolled has none.
-  expect(screen.getAllByRole("button", { name: "Workspaces" })).toHaveLength(1);
-  fireEvent.click(screen.getByRole("button", { name: "Workspaces" }));
-  expect(screen.getByText("Workspaces on Build box")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: "Spaces" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Spaces" }));
+  expect(screen.getByText("Spaces on Build box")).toBeTruthy();
   expect(listSpacesArgs.at(-1)).toEqual({ environmentId: "e1", projectId: "p1" });
   // One project here, so the row names no project.
   expect(screen.getByText("alice@x.dev")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Remove workspace" }));
-  expect(screen.getByText("Removing this workspace stops its runs but leaves its files on the machine.")).toBeTruthy();
-  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@x.dev's workspace" })); });
+  fireEvent.click(screen.getByRole("button", { name: "Remove space" }));
+  expect(screen.getByText("Removing this space stops its runs but leaves its files on the machine.")).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Confirm removing alice@x.dev's space" })); });
   expect(removeSpace).toHaveBeenCalledWith({ environmentId: "e1", projectId: "p1", userId: "u1" });
 
   queries.environments = [];
   view.rerender(<ProjectEnvironmentsSection projectId={projectId} organizationSlug="acme" organizationId={organizationId} />);
-  expect(screen.queryByText("Workspaces on Build box")).toBeNull();
+  expect(screen.queryByText("Spaces on Build box")).toBeNull();
 });
 
 // Closest is the Connect test above; its rows have no confirmation.

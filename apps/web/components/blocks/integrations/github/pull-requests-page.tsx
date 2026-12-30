@@ -72,7 +72,7 @@ export function PullRequestsPage() {
   const tab = PULL_REQUEST_TABS.find((name) => name === params.get("tab"));
 
   if (project === null) {
-    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
+    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this workspace." />;
   }
   const active = status?.connections.filter((connection) => connection.status === "active") ?? [];
 
@@ -162,7 +162,7 @@ export function PullRequestsPage() {
               description={
                 status?.canManage
                   ? "Connect GitHub repositories to browse their pull requests here."
-                  : "A project admin can connect GitHub repositories in Integrations settings."
+                  : "A workspace admin can connect GitHub repositories in Integrations settings."
               }
               action={
                 status?.canManage ? (
@@ -514,7 +514,7 @@ function EmptyList({
       <EmptyState
         icon={GitPullRequest}
         title="Couldn't import pull requests"
-        description={`${syncErrorText(failed.repository)}. ${canManage ? "Use Sync again in Integrations settings." : "A project admin can retry it in Integrations settings."}`}
+        description={`${syncErrorText(failed.repository)}. ${canManage ? "Use Sync again in Integrations settings." : "A workspace admin can retry it in Integrations settings."}`}
       />
     );
   }

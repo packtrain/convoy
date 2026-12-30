@@ -150,7 +150,7 @@ function TaskListSurface({
     setIsFormOpen(false);
   }
   const listLimitMessage =
-    "Projects can have up to 20 active lists. Archive an existing list before creating another.";
+    "Workspaces can have up to 20 active lists. Archive an existing list before creating another.";
 
   const openCreateForm = (initialName = "") => {
     if (!archived && data.activeListLimitReached) {
@@ -541,7 +541,7 @@ export function TaskListPicker({
                 </div>
               ) : shouldShowListLimitRow ? (
                 <div className="px-1.5 py-1 text-sm text-muted-foreground">
-                  Project list limit reached
+                  Workspace list limit reached
                 </div>
               ) : null}
             </>
@@ -618,7 +618,7 @@ export function TaskListSettingsManagement({
             variant="outline"
             size="settings"
             disabled={!projectId || data.activeListLimitReached}
-            title={data.activeListLimitReached ? "Project list limit reached" : undefined}
+            title={data.activeListLimitReached ? "Workspace list limit reached" : undefined}
             onClick={openCreateForm}
           >
             <Plus className="size-4" />

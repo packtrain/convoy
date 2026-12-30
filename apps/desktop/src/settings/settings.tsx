@@ -140,7 +140,7 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
   const { account, computer, run, request, busy } = state;
   const [tab, select] = useState<Tab>("Overview");
   useEffect(() => {
-    if (tab === "Projects" && computer) void load();
+    if (tab === "Workspaces" && computer) void load();
   }, [tab, computer, load]);
   const agent = agents.find((a) => a.name === computer?.agent)?.kind;
   const profiles = config.profiles;
@@ -162,10 +162,10 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
                 // Asks only with a fresh list, since the question names what else disconnects.
                 const added = (await listProjects(computer)).projects.filter((project) => project.source === "cli" || project.hasCliProfile);
                 const cli = added.length > 0 &&
-                  ` That includes projects set up in Terminal: ${added.map((project) => project.name).join(", ")}. They stay registered on this Mac, and ones added before it was connected can start again with their own keys. Connect this Mac again to bring them back.`;
+                  ` That includes workspaces set up in Terminal: ${added.map((project) => project.name).join(", ")}. They stay registered on this Mac, and ones added before it was connected can start again with their own keys. Connect this Mac again to bring them back.`;
                 if (
                   !(await ask(
-                    `Sign out of ${account?.email ?? "Convoy"} on ${account?.name ?? computer.name}? This stops active work, removes this computer from Convoy and disconnects its projects.${cli || ""} Local files and separate CLI profiles stay.`,
+                    `Sign out of ${account?.email ?? "Convoy"} on ${account?.name ?? computer.name}? This stops active work, removes this computer from Convoy and disconnects its workspaces.${cli || ""} Local files and separate CLI profiles stay.`,
                     { title: "Sign out", cancelLabel: "Cancel", okLabel: "Sign out", kind: "warning" }
                   ))
                 )
@@ -182,22 +182,22 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
         )
       }
     >
-      {(tab === "Overview" || tab === "Projects") && (
+      {(tab === "Overview" || tab === "Workspaces") && (
         <>
           {tab === "Overview" && !computer && connections && (
             <Connections connections={connections} busy={adopting} error={adoptError} onAdopt={(item) => void adopt(item)} onConnect={onConnect} />
           )}
           <div className="mb-2 flex flex-wrap items-center justify-between">
-            <h2 className="mb-0!">Connected projects</h2>
+            <h2 className="mb-0!">Connected workspaces</h2>
             {tab === "Overview" ? (
-              <Button variant="ghost" size="sm" onClick={() => select("Projects")}>
+              <Button variant="ghost" size="sm" onClick={() => select("Workspaces")}>
                 Manage <ChevronRight />
               </Button>
             ) : (
               computer && projects && <Connect state={state} connected={projects} reload={load} />
             )}
           </div>
-          <section ref={section} tabIndex={-1} aria-label="Projects on this Mac" className="group-card">
+          <section ref={section} tabIndex={-1} aria-label="Workspaces on this Mac" className="group-card">
             {error && (
               <div className="line text-destructive">
                 <span role="alert" className="flex-1">
@@ -228,13 +228,13 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
               </SettingRow>
             ))}
             {!error && !projects?.length && !profiles.length && (
-              <div className="line">{projects ? "No projects connected yet." : "Loading projects…"}</div>
+              <div className="line">{projects ? "No workspaces connected yet." : "Loading workspaces…"}</div>
             )}
           </section>
-          {tab === "Projects" && account && (
+          {tab === "Workspaces" && account && (
             <div className="group-card mt-4">
               <SettingRow
-                title="Default location for new projects"
+                title="Default location for new workspaces"
                 icon={<FolderClosed className="size-6 text-muted-foreground" />}
                 description={account.location}
               >
@@ -254,7 +254,7 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
               </SettingRow>
             </div>
           )}
-          {tab === "Projects" && profiles.length > 0 && <WorkFolderRow config={config} onReload={onReload} />}
+          {tab === "Workspaces" && profiles.length > 0 && <WorkFolderRow config={config} onReload={onReload} />}
         </>
       )}
       {tab === "Agents" && (
@@ -325,7 +325,7 @@ function Connections({ connections, busy, error, onAdopt, onConnect }: {
           <SettingRow
             key={connection.url}
             title={`Manage this Mac from the app${connections.length > 1 ? ` · ${new URL(connection.url).host}` : ""}`}
-            description={`Convoy already runs on this Mac as “${connection.name}”. Add it here to see its projects and pause it.`}
+            description={`Convoy already runs on this Mac as “${connection.name}”. Add it here to see its workspaces and pause it.`}
             error={error?.url === connection.url && error.text}
           >
             <Button size="sm" disabled={busy !== undefined} onClick={() => onAdopt(connection)}>
@@ -334,7 +334,7 @@ function Connections({ connections, busy, error, onAdopt, onConnect }: {
           </SettingRow>
         ))}
         {!connections.length && (
-          <SettingRow title="Connect this Mac" description="Sign in through the browser to see and manage this Mac’s projects here.">
+          <SettingRow title="Connect this Mac" description="Sign in through the browser to see and manage this Mac’s workspaces here.">
             <Button variant="quiet" size="sm" onClick={onConnect}>
               Connect…
             </Button>
@@ -445,7 +445,7 @@ function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
       }
       description={
         <>
-          <span id={helpId}>Maximum simultaneous threads across all projects on this Mac (1 to 50).</span>
+          <span id={helpId}>Maximum simultaneous threads across all workspaces on this Mac (1 to 50).</span>
           <span className="sr-only" id={noteId} role="status">
             {!applied && !saving && "The active thread limit may differ from the saved limit."}
           </span>
@@ -507,8 +507,8 @@ const PROBLEMS: Record<NonNullable<DesktopProject["problem"]>, string> = {
   missing: "Folder missing",
   replaced: "Another folder is in its place",
   unusable: "A link, a file, or a folder Convoy can't write in",
-  overlap: "Folder overlaps another project's",
-  access: "You can't run threads in this project. Ask a project admin",
+  overlap: "Folder overlaps another workspace's",
+  access: "You can't run threads in this workspace. Ask a workspace admin",
 };
 
 const STATUSES: Record<string, { label: string; tone: StatusTone }> = {
@@ -681,11 +681,11 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
       facts,
       text: found.same ? (
         <>
-          Use <FolderPath path={found.folder} /> from now on? It is this project's folder. {queuedWork}
+          Use <FolderPath path={found.folder} /> from now on? It is this workspace's folder. {queuedWork}
         </>
       ) : (
         <>
-          Convoy doesn't recognize <FolderPath path={found.folder} /> as this project's folder.{" "}
+          Convoy doesn't recognize <FolderPath path={found.folder} /> as this workspace's folder.{" "}
           {disconnected ? "Queued work waits until you reconnect it, then runs" : "Queued work would run"} on the files in it. Use it
           anyway?
         </>
@@ -702,7 +702,7 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
     facts,
     text:
       problem === "missing"
-        ? `Create a new empty folder at its old place, or in the default location if that isn't possible? The project's old files won't be in it. ${queuedWork}`
+        ? `Create a new empty folder at its old place, or in the default location if that isn't possible? The workspace's old files won't be in it. ${queuedWork}`
         : `Create a new empty folder in the default location? What is at the path above stays as it is. ${queuedWork}`,
     action: "Create folder",
     pending: "Creating…",
@@ -833,7 +833,7 @@ function ProjectRow({ url, project, active, onActive, onChange }: ProjectRowProp
                 className="z-10 min-w-44 rounded-xl border bg-card p-1 text-sm text-foreground shadow-lg [&_[role=menuitem]]:cursor-pointer [&_[role=menuitem]]:rounded-lg [&_[role=menuitem]]:px-3 [&_[role=menuitem]]:py-2 [&_[data-highlighted]]:bg-muted"
               >
                 {url && (
-                  <DropdownMenu.Item onSelect={() => void run("open", undefined, () => openUrl(url))}>Open project</DropdownMenu.Item>
+                  <DropdownMenu.Item onSelect={() => void run("open", undefined, () => openUrl(url))}>Open workspace</DropdownMenu.Item>
                 )}
                 {!folderBroken && (
                   <DropdownMenu.Item onSelect={() => void run("open", undefined, () => nativeOpen("folder", profileKey))}>

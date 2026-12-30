@@ -58,7 +58,7 @@ function CardBody({ pullRequest, projectId }: { pullRequest: PullRequestName; pr
     return (
       <div className="flex flex-col gap-1">
         {heading}
-        <span className="text-muted-foreground">Not synced to this project.</span>
+        <span className="text-muted-foreground">Not synced to this workspace.</span>
         <a href={attachedPullRequestUrl(pullRequest)} target="_blank" rel="noopener noreferrer" className="text-info hover:underline">
           Open on GitHub
         </a>

@@ -813,7 +813,7 @@ describe("taskLists", () => {
         key: "backlog",
       })
     ).rejects.toThrow(
-      `Projects can have up to ${MAX_PINNED_TASK_LISTS} pinned Lists`
+      `Workspaces can have up to ${MAX_PINNED_TASK_LISTS} pinned Lists`
     );
   });
 
@@ -843,7 +843,7 @@ describe("taskLists", () => {
     // The org admin needs a project row like anyone else.
     await expect(
       ctx.asUser(orgAdmin).mutation(api.tasks.lists.pin, { id: listId })
-    ).rejects.toThrow("Not a member of this project");
+    ).rejects.toThrow("Not a member of this workspace");
 
     await ctx.projectMember(project._id, orgAdmin._id, "project-admin");
     await ctx.asUser(orgAdmin).mutation(api.tasks.lists.pin, { id: listId });
@@ -1075,7 +1075,7 @@ describe("taskLists", () => {
     await expect(
       asUser.mutation(api.tasks.lists.pin, { id: extraListId })
     ).rejects.toThrow(
-      `Projects can have up to ${MAX_PINNED_TASK_LISTS} pinned Lists`
+      `Workspaces can have up to ${MAX_PINNED_TASK_LISTS} pinned Lists`
     );
   });
 
@@ -1110,7 +1110,7 @@ describe("taskLists", () => {
         projectId: project._id,
         key: "backlog",
       })
-    ).rejects.toThrow("Not a member of this project");
+    ).rejects.toThrow("Not a member of this workspace");
 
     await ctx.projectMember(project._id, orgAdmin._id, "project-admin");
     await ctx.asUser(orgAdmin).mutation(api.tasks.lists.pinSystemList, {

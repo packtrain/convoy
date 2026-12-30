@@ -51,7 +51,7 @@ export function useCatalog(projectId: Id<"projects"> | null, gateways: readonly 
     setAttempt((count) => count + 1);
   }
   const own = loaded.get(key);
-  const partial = own && !own.complete ? "One of this project’s gateway accounts didn’t answer." : null;
+  const partial = own && !own.complete ? "One of this workspace’s gateway accounts didn’t answer." : null;
   return { services: own?.services ?? null, error: error ?? partial, retry };
 }
 

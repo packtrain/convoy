@@ -515,7 +515,7 @@ kept `occurrences`. Plain tasks make no extra query.
   attribution token and prints `✓ Created <ref> (<id>)`. JSON output is
   `{ taskId, occurrenceId, refId }`. When the Acting user is gone the mutation
   returns `{ ok: false, message }` and the command fails with that message,
-  "Alice is no longer in this project", or "The CLI profile is gone. Pick one
+  "Alice is no longer in this workspace", or "The CLI profile is gone. Pick one
   in Repeat" when the switch is on and its CLI profile or path is gone.
 - The others send no attribution token: they create no task and write no
   activity entry.

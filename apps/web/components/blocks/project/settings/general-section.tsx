@@ -138,7 +138,7 @@ export function GeneralSection({ project, ...props }: GeneralSectionProps) {
   // Loading state when project is loading
   if (project === undefined) {
     return (
-      <div className="space-y-6" aria-label="Loading project settings">
+      <div className="space-y-6" aria-label="Loading workspace settings">
         <div className="space-y-8">
           <div className="space-y-4">
             <Skeleton className="h-4 w-24 rounded-sm" />
@@ -160,7 +160,7 @@ export function GeneralSection({ project, ...props }: GeneralSectionProps) {
   // No project selected
   if (project === null) {
     return (
-      <p className="text-sm text-muted-foreground">No project selected.</p>
+      <p className="text-sm text-muted-foreground">No workspace selected.</p>
     );
   }
 
@@ -239,7 +239,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
       // Sent only when changed, so saving another field keeps a newer interval from someone else.
       ...(autoArchiveDays !== (project.autoArchiveDays ?? null) && { autoArchiveDays }),
     });
-    toast.success("Project settings updated");
+    toast.success("Workspace settings updated");
   };
 
   // One Save covers the form fields and the project key.
@@ -251,13 +251,13 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
       }
       if (isAliasDirty && isAliasValid) {
         await updateAlias({ id: project._id, alias });
-        toast.success("Project key updated");
+        toast.success("Workspace key updated");
         onAliasChanged?.(alias);
       }
       onSaved?.();
     } catch (error) {
-      console.error("Failed to update project:", error);
-      showConvexErrorToast(error, "Failed to update project settings");
+      console.error("Failed to update workspace:", error);
+      showConvexErrorToast(error, "Failed to update workspace settings");
     } finally {
       setIsSubmitting(false);
     }
@@ -275,7 +275,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
       {!canEdit && (
         <div className="rounded-lg border border-info/40 bg-info-soft p-3">
           <p className="text-sm text-info-foreground">
-            Only Project Admins can edit project settings.
+            Only Workspace Admins can edit workspace settings.
           </p>
         </div>
       )}
@@ -288,7 +288,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
           {/* Name, Description, Color */}
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Project name</Label>
+              <Label>Workspace name</Label>
               <div className="flex gap-2">
                 <ColorPicker
                   value={color}
@@ -302,7 +302,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
                   className="flex-1"
                   render={({ field }) => (
                     <Input
-                      placeholder="Enter project name"
+                      placeholder="Enter workspace name"
                       {...field}
                       disabled={isSubmitting || !canEdit}
                     />
@@ -317,7 +317,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
               label="Description"
               render={({ field }) => (
                 <Textarea
-                  placeholder="What is this project about?"
+                  placeholder="What is this workspace about?"
                   rows={3}
                   {...field}
                   disabled={isSubmitting || !canEdit}
@@ -333,7 +333,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
               <div className="space-y-1">
                 <Label>Default view</Label>
                 <p className="text-sm text-muted-foreground">
-                  The view this project opens with.
+                  The view this workspace opens with.
                 </p>
               </div>
               <FormFieldExt
@@ -542,7 +542,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
           {/* Identifier / Project Key */}
           <div>
             <div className="space-y-2">
-              <Label htmlFor="project-alias">Project key</Label>
+              <Label htmlFor="project-alias">Workspace key</Label>
               <div className="flex gap-2 items-center">
                 <Input
                   id="project-alias"
@@ -571,7 +571,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
 
             <div className="rounded-lg border border-warning/40 bg-warning-soft p-3 mt-3">
               <p className="text-xs text-warning-foreground">
-                <strong>Warning:</strong> Changing the project key will affect all
+                <strong>Warning:</strong> Changing the workspace key will affect all
                 existing task references.
               </p>
             </div>

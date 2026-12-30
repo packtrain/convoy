@@ -49,13 +49,13 @@ export default function OrganizationPage() {
           titleAs="h2"
           className="mx-auto w-full max-w-4xl"
           icon={FolderKanban}
-          title="No projects yet"
-          description="Create a project to start organizing tasks and members."
+          title="No workspaces yet"
+          description="Create a workspace to start organizing tasks and members."
           action={
             canCreate && org ? (
               <Button onClick={() => projectDialog.open({})}>
                 <Plus className="size-4" />
-                Create project
+                Create workspace
               </Button>
             ) : null
           }
