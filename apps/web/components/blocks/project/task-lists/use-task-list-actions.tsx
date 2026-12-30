@@ -11,20 +11,9 @@ import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useRouteParams } from "@/lib/navigation";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import {
-  SYSTEM_TASK_LISTS,
-  type SystemTaskListKey,
-} from "@/lib/task-lists/system-lists";
 import type { TaskListRowActions } from "./task-list-actions-menu";
 import { TaskListFormDialog } from "./task-list-form-dialog";
-import type { TaskListItem } from "./task-list-types";
-
-// Pin actions for system (virtual) Lists like Backlog. Present only for users
-// with the list:pin permission, mirroring `TaskListRowActions.onPin/onUnpin`.
-export interface TaskListSystemActions {
-  onPin?: (key: SystemTaskListKey) => void;
-  onUnpin?: (key: SystemTaskListKey) => void;
-}
+import type { DefaultListSetting, SystemTaskListItem, TaskListItem } from "./task-list-types";
 
 interface UseTaskListActionsOptions {
   projectId?: Id<"projects">;
@@ -32,19 +21,28 @@ interface UseTaskListActionsOptions {
 
 interface UseTaskListActionsResult {
   canManageLists: boolean;
-  // Undefined without list:manage, so a viewer gets no row menu at all.
+  // For Lists and Backlog. Undefined without list:manage, so a viewer gets no row menu at all.
   rowActions: TaskListRowActions | undefined;
-  // Pin/unpin handlers for system Lists (Backlog). Separate from rowActions
-  // because system Lists are keyed by project + key, not a List id.
-  systemActions: TaskListSystemActions;
   // Render once alongside the rows that use `rowActions` (edit form dialog +
   // archive/default/delete confirmations).
   dialogs: ReactNode;
 }
 
-function systemListName(key: SystemTaskListKey): string {
-  return SYSTEM_TASK_LISTS.find((list) => list.key === key)?.name ?? "List";
-}
+/** What the confirmation says for each setting (docs/specs/task-lists.md#default-lists). */
+const DEFAULT_LIST_COPY: Record<DefaultListSetting, { title: string; confirm: string; name: string; effect: (list: string) => string }> = {
+  task: {
+    title: "Set default task list",
+    confirm: "Set as task default",
+    name: "default task list",
+    effect: (list) => `New tasks will go to "${list}" when no list is chosen. Existing tasks will not move.`,
+  },
+  view: {
+    title: "Set default view list",
+    confirm: "Set as view default",
+    name: "default view list",
+    effect: (list) => `The project will open on "${list}" for everyone.`,
+  },
+};
 
 const NAMED_AUTOMATIONS = 3;
 
@@ -98,7 +96,7 @@ function AutomationsWarnings({ use, deleting, onFollow }: { use: ListUse; deleti
 export function useTaskListActions({
   projectId,
 }: UseTaskListActionsOptions): UseTaskListActionsResult {
-  const setDefaultList = useMutation(api.tasks.lists.setDefault);
+  const setDefaultLists = useMutation(api.tasks.lists.setDefaults);
   const archiveList = useMutation(api.tasks.lists.archive);
   const unarchiveList = useMutation(api.tasks.lists.unarchive);
   const removeList = useMutation(api.tasks.lists.remove);
@@ -110,7 +108,7 @@ export function useTaskListActions({
   const [editList, setEditList] = useState<TaskListItem | null>(null);
   const [archiveConfirmList, setArchiveConfirmList] = useState<TaskListItem | null>(null);
   const [isArchiving, setIsArchiving] = useState(false);
-  const [defaultConfirmList, setDefaultConfirmList] = useState<TaskListItem | null>(null);
+  const [defaultConfirm, setDefaultConfirm] = useState<{ list: TaskListItem | SystemTaskListItem; setting: DefaultListSetting } | null>(null);
   const [isSettingDefault, setIsSettingDefault] = useState(false);
   const [deleteList, setDeleteList] = useState<TaskListItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -179,15 +177,17 @@ export function useTaskListActions({
   };
 
   const handleSetDefault = async () => {
-    if (!defaultConfirmList) {
+    if (!defaultConfirm || !projectId) {
       return;
     }
+    const { list, setting } = defaultConfirm;
+    const listId = list.type === "system" ? list.key : list._id;
 
     setIsSettingDefault(true);
     try {
-      await setDefaultList({ id: defaultConfirmList._id });
-      toast.success(`"${defaultConfirmList.name}" is now the default list`);
-      setDefaultConfirmList(null);
+      await setDefaultLists({ projectId, ...(setting === "task" ? { defaultListId: listId } : { defaultViewListId: listId }) });
+      toast.success(`"${list.name}" is now the ${DEFAULT_LIST_COPY[setting].name}`);
+      setDefaultConfirm(null);
     } catch (error) {
       showConvexErrorToast(error, "Failed to update default list");
     } finally {
@@ -212,62 +212,42 @@ export function useTaskListActions({
     }
   };
 
-  const handlePin = async (list: TaskListItem) => {
+  const handlePin = async (list: TaskListItem | SystemTaskListItem) => {
+    if (!projectId) {
+      return;
+    }
     try {
-      await pinList({ id: list._id });
+      await (list.type === "system" ? pinSystemList({ projectId, key: list.key }) : pinList({ id: list._id }));
       toast.success(`"${list.name}" pinned to sidebar`);
     } catch (error) {
       showConvexErrorToast(error, "Failed to pin list");
     }
   };
 
-  const handleUnpin = async (list: TaskListItem) => {
+  const handleUnpin = async (list: TaskListItem | SystemTaskListItem) => {
+    if (!projectId) {
+      return;
+    }
     try {
-      await unpinList({ id: list._id });
+      await (list.type === "system" ? unpinSystemList({ projectId, key: list.key }) : unpinList({ id: list._id }));
       toast.success(`"${list.name}" unpinned from sidebar`);
     } catch (error) {
       showConvexErrorToast(error, "Failed to unpin list");
     }
   };
 
-  const handlePinSystem = async (key: SystemTaskListKey) => {
-    if (!projectId) {
-      return;
-    }
-    const name = systemListName(key);
-    try {
-      await pinSystemList({ projectId, key });
-      toast.success(`"${name}" pinned to sidebar`);
-    } catch (error) {
-      showConvexErrorToast(error, "Failed to pin list");
-    }
-  };
-
-  const handleUnpinSystem = async (key: SystemTaskListKey) => {
-    if (!projectId) {
-      return;
-    }
-    const name = systemListName(key);
-    try {
-      await unpinSystemList({ projectId, key });
-      toast.success(`"${name}" unpinned from sidebar`);
-    } catch (error) {
-      showConvexErrorToast(error, "Failed to unpin list");
-    }
-  };
-
   // Losing List access mid-session closes whatever is open, so nothing submits.
-  if (!canManageLists && (editList || archiveConfirmList || defaultConfirmList || deleteList)) {
+  if (!canManageLists && (editList || archiveConfirmList || defaultConfirm || deleteList)) {
     setEditList(null);
     setArchiveConfirmList(null);
-    setDefaultConfirmList(null);
+    setDefaultConfirm(null);
     setDeleteList(null);
   }
 
   const rowActions: TaskListRowActions | undefined = canManageLists
     ? {
         onEdit: setEditList,
-        onSetDefault: setDefaultConfirmList,
+        onSetDefault: (list, setting) => setDefaultConfirm({ list, setting }),
         ...(canPinLists ? { onPin: handlePin, onUnpin: handleUnpin } : {}),
         onArchive: (list) => {
           setArchiveConfirmList(list);
@@ -280,11 +260,6 @@ export function useTaskListActions({
         },
       }
     : undefined;
-
-  const systemActions: TaskListSystemActions =
-    canPinLists && projectId
-      ? { onPin: handlePinSystem, onUnpin: handleUnpinSystem }
-      : {};
 
   const dialogs = (
     <>
@@ -322,17 +297,13 @@ export function useTaskListActions({
       </ConfirmDialog>
 
       <ConfirmDialog
-        open={Boolean(defaultConfirmList)}
-        title="Set default list"
-        text={
-          defaultConfirmList
-            ? `"${defaultConfirmList.name}" will become the default list. New active tasks without an explicit list will be created there, and the default header view will show tasks from "${defaultConfirmList.name}". Existing tasks will not move.`
-            : undefined
-        }
-        onClose={() => setDefaultConfirmList(null)}
+        open={Boolean(defaultConfirm)}
+        title={defaultConfirm ? DEFAULT_LIST_COPY[defaultConfirm.setting].title : ""}
+        text={defaultConfirm ? DEFAULT_LIST_COPY[defaultConfirm.setting].effect(defaultConfirm.list.name) : undefined}
+        onClose={() => setDefaultConfirm(null)}
         busy={isSettingDefault}
         confirm={{
-          label: "Set as default",
+          label: defaultConfirm ? DEFAULT_LIST_COPY[defaultConfirm.setting].confirm : "",
           autoCloseOnClick: false,
           onClick: handleSetDefault,
         }}
@@ -359,5 +330,5 @@ export function useTaskListActions({
     </>
   );
 
-  return { canManageLists, rowActions, systemActions, dialogs };
+  return { canManageLists, rowActions, dialogs };
 }

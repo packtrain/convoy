@@ -1,6 +1,6 @@
 import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../../_generated/server";
-import { createPersistedTaskListKey, parsePersistedTaskListKey, type PersistedTaskListKey } from "../../../lib/contracts/taskListKeys";
+import { createPersistedTaskListKey, parsePersistedTaskListKey } from "../../../lib/contracts/taskListKeys";
 import {
   BACKLOG_SYSTEM_LIST,
   isBacklogListRef,
@@ -153,21 +153,22 @@ export const INBOX_LIST_NAME = "Inbox";
 export const INBOX_LIST_REF = "INBOX";
 
 /**
- * Builds the canonical listKey for a project's default List from the stored
- * `defaultListId`. Every project owns a default List after the OS-842 backfill,
- * so a missing `defaultListId` is a broken invariant, not a supported state —
- * this throws rather than falling back.
+ * The listKey of a project's default task list: a List or Backlog. Every project
+ * has one after the OS-842 backfill, so a missing `defaultListId` is a broken
+ * invariant and this throws rather than falling back.
  */
-export function getDefaultListKey(project: Doc<"projects">): PersistedTaskListKey {
+export function getDefaultListKey(project: Pick<Doc<"projects">, "_id" | "defaultListId">): string {
   if (!project.defaultListId) {
     throw new Error(
       `Project ${project._id} has no defaultListId; expected a default List after backfill`
     );
   }
-  return createPersistedTaskListKey(project.defaultListId);
+  return project.defaultListId === BACKLOG_SYSTEM_LIST.key
+    ? BACKLOG_SYSTEM_LIST.listKey
+    : createPersistedTaskListKey(project.defaultListId);
 }
 
-/** Whether `list` is the project-wide default List. Derived from the pointer. */
+/** Whether `list` is the project's default task list. Derived from the pointer. */
 export function isDefaultList(project: Doc<"projects">, list: Doc<"taskLists">): boolean {
   return project.defaultListId === list._id;
 }

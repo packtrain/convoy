@@ -7,8 +7,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import {
   BACKLOG_LIST_REF,
+  BACKLOG_SYSTEM_LIST,
   isBacklogListRef,
   isSystemListRef,
+  type DefaultListId,
 } from "@/lib/task-lists/system-lists";
 import type { ArchiveFilter, StatusFilterKey } from "@/lib/tasks/types";
 import {
@@ -35,7 +37,7 @@ export type TaskListSelectionPreview = Pick<
 
 interface UseTaskListSelectionArgs {
   projectId?: Id<"projects">;
-  defaultListId?: Id<"taskLists"> | null;
+  defaultViewListId?: DefaultListId | null;
   archiveFilter: ArchiveFilter;
   selectedListRef: string | null;
   selectedList?: TaskListItem | null;
@@ -116,15 +118,19 @@ function getTriggerLabel({
  */
 export function useTaskListSelection({
   projectId,
-  defaultListId = null,
+  defaultViewListId = null,
   archiveFilter,
-  selectedListRef,
   selectedList = null,
   resultsController,
   onStatusFilterChange,
   onArchiveFilterChange,
   onSelectedListChange,
+  ...args
 }: UseTaskListSelectionArgs) {
+  // A project that opens on Backlog selects it without a `list` param.
+  const selectedListRef =
+    args.selectedListRef ??
+    (defaultViewListId === BACKLOG_SYSTEM_LIST.key ? BACKLOG_LIST_REF : null);
   const activeResultsController = useResolvedTaskListResultsController({
     projectId,
     resultsController,
@@ -132,7 +138,7 @@ export function useTaskListSelection({
   const [selectedListPreview, setSelectedListPreview] =
     useState<TaskListSelectionPreview | null>(null);
   const defaultList =
-    activeResultsController.results.find((list) => list._id === defaultListId) ??
+    activeResultsController.results.find((list) => list._id === defaultViewListId) ??
     null;
   const effectiveSelectedListPreview =
     selectedListPreview?.ref === selectedListRef ? selectedListPreview : null;

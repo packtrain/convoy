@@ -10,14 +10,14 @@ import { isTaskRecordWithId } from "../../lib/tasks/resolution";
 import type { ToolHandler } from "../context";
 
 const BACKLOG_EMITTED_CURSOR_PREFIX = "__system_backlog_emitted__:";
-const BACKLOG_MCP_ROW: McpTaskListRow = {
+const toBacklogRow = (isDefault: boolean): McpTaskListRow => ({
   _id: BACKLOG_SYSTEM_LIST.ref,
   type: "system",
   name: BACKLOG_SYSTEM_LIST.name,
   ref: BACKLOG_SYSTEM_LIST.ref,
   isArchived: false,
-  isDefault: false,
-};
+  isDefault,
+});
 
 function parseBacklogCursor(cursor: string | null): {
   cursor: string | null;
@@ -61,11 +61,13 @@ export const handleListTaskLists: ToolHandler = async ({ ctx, apiKey, args, getP
   });
   const projected = projectTaskListPage(listResult);
   if (shouldIncludeBacklog) {
+    const project = await ctx.runQuery(api.projects.core.getById, { id: projectId, apiKey });
+    const backlogRow = toBacklogRow(project?.defaultListId === BACKLOG_SYSTEM_LIST.key);
     if (limit === 1) {
       const persistedRowsAvailable = projected.page.length > 0 || !projected.isDone;
       return {
         ...projected,
-        page: [BACKLOG_MCP_ROW],
+        page: [backlogRow],
         isDone: !persistedRowsAvailable,
         continueCursor: persistedRowsAvailable ? createBacklogEmittedCursor(parsedCursor.cursor) : projected.continueCursor,
       };
@@ -73,7 +75,7 @@ export const handleListTaskLists: ToolHandler = async ({ ctx, apiKey, args, getP
 
     return {
       ...projected,
-      page: [BACKLOG_MCP_ROW, ...projected.page],
+      page: [backlogRow, ...projected.page],
       // Mark the cursor so later pages know Backlog was already emitted (and can
       // use the full limit). When there are no more pages, leave it untouched.
       continueCursor: projected.isDone ? projected.continueCursor : createBacklogEmittedCursor(projected.continueCursor),

@@ -120,6 +120,6 @@ export const handleRunRecurringTask: ToolHandler = async ({ ctx, apiKey, attribu
   return {
     occurrenceId: result.occurrenceId,
     refId: result.refId,
-    ...(result.fallback ? { note: "The Create in List is gone, so the Occurrence went to the default List." } : {}),
+    ...(result.fallback ? { note: "The Create in List is gone, so the Occurrence went to the default task list." } : {}),
   };
 };

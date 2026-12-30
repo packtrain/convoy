@@ -2,7 +2,7 @@ import type { PaginationOptions, PaginationResult } from "convex/server";
 import type { BoardRowGroupBy, ListGroupBy } from "../../lib/contracts/validators";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
-import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
+import { BACKLOG_SYSTEM_LIST, type DefaultListId } from "@/lib/task-lists/system-lists";
 import type { Status } from "../../../lib/tasks/status";
 import type { TaskTableColumnId } from "../../../lib/tasks/task-table-columns";
 import type { BoardGroupBy, ProjectViewMode } from "../../lib/contracts/validators";
@@ -149,9 +149,9 @@ export type ProjectUpdatePatch = {
   autoArchiveDays?: number;
   // Sidebar pins for system Lists (Backlog etc.), which have no `taskLists` row.
   pinnedSystemLists?: NonNullable<Doc<"projects">["pinnedSystemLists"]>;
-  // The project-wide default List pointer. Use `setProjectDefaultList` for the
-  // creation path (no `updatedAt` stamp); use this when a user changes it.
-  defaultListId?: Id<"taskLists">;
+  // Default task and view lists. `initializeProjectLists` sets them on creation (no `updatedAt` stamp).
+  defaultListId?: DefaultListId;
+  defaultViewListId?: DefaultListId;
   // Runs per hour for each Automation (docs/specs/automations.md#the-run-limit).
   automations?: NonNullable<Doc<"projects">["automations"]>;
 };
@@ -180,7 +180,7 @@ export async function updateProject(ctx: MutationCtx, projectId: Id<"projects">,
 }
 
 /**
- * Point a new project at its default list and pin Backlog to the sidebar. Intentionally
+ * Point a new project's default task and view lists at its Inbox and pin Backlog to the sidebar. Intentionally
  * does not stamp `updatedAt` — this runs during project creation, not as a user edit.
  */
 export async function initializeProjectLists(
@@ -191,6 +191,7 @@ export async function initializeProjectLists(
 ): Promise<void> {
   await ctx.db.patch("projects", projectId, {
     defaultListId,
+    defaultViewListId: defaultListId,
     pinnedSystemLists: [{ key: BACKLOG_SYSTEM_LIST.key, pinnedAt: Date.now(), pinnedBy: userId }],
   });
 }

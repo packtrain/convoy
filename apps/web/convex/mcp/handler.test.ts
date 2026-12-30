@@ -3007,6 +3007,20 @@ describe("handleMcpRequest list_task_lists", () => {
     });
   });
 
+  // Closest: the test above, whose one query result can't make both a List page and Backlog the default.
+  test("reports isDefault: true for Backlog when it is the default task list", async () => {
+    const { ctx } = createActionCtx((_ref: unknown, args: unknown) =>
+      "paginationOpts" in (args as object) ? { page: [], isDone: true, continueCursor: "" } : { defaultListId: "backlog" }
+    );
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 43,
+      method: "tools/call",
+      params: { name: "list_task_lists", arguments: { projectId: "project_123" } },
+    });
+    expect(parseToolContentJson(response)).toMatchObject({ page: [{ ref: "BACKLOG", isDefault: true }] });
+  });
+
   test("counts Backlog against the first active page limit", async () => {
     const mockResult = {
       page: [

@@ -128,7 +128,7 @@ manage them (OS-3103).
   read.
 - `convoy sections list [--list <list>]` and MCP `list_task_sections`
   (`listId`) list the List's sections in rank order, empty ones included:
-  ID, name and color. Both default to the project's default List.
+  ID, name and color. Both default to the project's default task list.
 - A backend that predates the `apiKey` arg on `tasks.sections.list` rejects
   the call. The CLI then prints flat and leaves `section` out, rather than
   reporting No section; other errors still fail the command.
@@ -167,10 +167,10 @@ manage them (OS-3103).
 | `convoy sections delete <section> [--list <list>]` | `delete_task_section` (`section`, `listId`) |
 
 - `create` appends to the List's end and returns the new ID. `--list` /
-  `listId` defaults to the project's default List.
+  `listId` defaults to the project's default task list.
 - `<section>` and the neighbor resolve by ID or exact name, as in
   [Assigning a section](#assigning-a-section), but in the List that `--list`
-  names (default: the project's default List). A section of another List
+  names (default: the project's default task list). A section of another List
   needs its `--list`.
 - `update` with nothing to change fails before any read. `--after`,
   `--before` and `--first` exclude each other, as do `--color` and

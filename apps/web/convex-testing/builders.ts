@@ -7,8 +7,7 @@ import { deriveThreadStatusProjection } from "../convex/cli/lib/watchStatus";
 import { toThreadAccessRow } from "../convex/cli/threads/lib/cliThreadsRepo";
 import { toThreadStreamMetadata } from "../convex/lib/contracts/validators";
 import { OrgRole, ProjectRole, InvitationRole, InvitationStatus } from "../lib/authz/roles";
-import { INBOX_LIST_NAME, INBOX_LIST_REF } from "../convex/tasks/lib/lists/resolution";
-import { createPersistedTaskListKey } from "../convex/lib/contracts/taskListKeys";
+import { getDefaultListKey, INBOX_LIST_NAME, INBOX_LIST_REF } from "../convex/tasks/lib/lists/resolution";
 import { insertTask } from "../convex/tasks/lib/tasksRepo";
 import { createTaskListSearchText, normalizeListName } from "../convex/tasks/lib/lists/naming";
 
@@ -162,7 +161,7 @@ export async function buildTask(db: DB, projectId: Id<"projects">, createdBy: Id
   const isDeleted = overrides.isDeleted ?? false;
   const defaultListKey =
     !hasListKeyOverride && !isArchived && !isDeleted && project.defaultListId
-      ? createPersistedTaskListKey(project.defaultListId)
+      ? getDefaultListKey(project)
       : undefined;
 
   const data = {

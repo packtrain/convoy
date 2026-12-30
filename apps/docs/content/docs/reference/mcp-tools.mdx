@@ -146,7 +146,7 @@ List a List's sections in board order, empty ones included. Returns
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `projectId` | `string` | When not URL-configured | |
-| `listId` | `string` | No | Raw List ID or bare List ref. Default: the project's default List. |
+| `listId` | `string` | No | Raw List ID or bare List ref. Default: the project's default task list. |
 
 ### `create_task_section`
 
@@ -156,7 +156,7 @@ sections per project. Returns `{ sectionId }`.
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `projectId` | `string` | When not URL-configured | |
-| `listId` | `string` | No | Default: the project's default List. |
+| `listId` | `string` | No | Default: the project's default task list. |
 | `name` | `string` | Yes | Max 100 chars. |
 | `color` | enum | No | Color from the extended palette. Default: none. |
 
@@ -168,7 +168,7 @@ Returns `{ sectionId }`.
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `projectId` | `string` | When not URL-configured | |
-| `listId` | `string` | No | The section's List. Default: the project's default List. |
+| `listId` | `string` | No | The section's List. Default: the project's default task list. |
 | `section` | `string` | Yes | Section ID or exact name (case-insensitive). |
 | `name` | `string` | No | |
 | `color` | enum \| `null` | No | `null` clears the color. |
@@ -955,7 +955,7 @@ Soft-delete a task. Deleted tasks are permanently removed after 30 days.
 With a Bash precheck, returns `{ pending: true, requestId }`. Check `get_task` for `recurrence.recentRuns`. Otherwise create an occurrence due now and
 start its thread if the recurrence starts one. Works while paused and does
 not move the schedule. Returns `{ occurrenceId, refId }`, plus a `note` when
-the Create in List is gone and the occurrence went to the default List.
+the Create in List is gone and the occurrence went to the default task list.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|

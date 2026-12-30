@@ -17,9 +17,7 @@ interface SidebarTaskDropTarget {
   // Identifies which target is currently hovered (e.g. a List id or a
   // project-level marker); compared against `dropTargetKey` for highlight.
   key: string;
-  // Target List identifier for tasks.moveToList — exactly one must be set.
-  listId?: string;
-  listRef?: string;
+  listRef: string;
 }
 
 interface SidebarTaskDropProps {
@@ -52,9 +50,7 @@ export function useSidebarTaskDrop(projectId: string): {
           continue;
         }
         const queryRef = queryArgs.listRef?.trim().toUpperCase() ?? null;
-        // Views of the target List keep their rows: a ref target matches the
-        // same ref; a listId target is the default List, shown by the
-        // default view (no listRef).
+        // Views of the target List keep their rows.
         if (queryRef === targetRef) {
           continue;
         }
@@ -109,9 +105,7 @@ export function useSidebarTaskDrop(projectId: string): {
           try {
             const result = await moveToList({
               rootIds,
-              ...(target.listRef
-                ? { listRef: target.listRef }
-                : { listId: target.listId }),
+              listRef: target.listRef,
             });
             toast.success(
               rootIds.length === 1

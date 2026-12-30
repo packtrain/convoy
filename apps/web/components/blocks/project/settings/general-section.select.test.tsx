@@ -7,7 +7,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import type { Doc } from "@/convex/_generated/dataModel";
 import { GeneralSection } from "./general-section";
 
-vi.mock("convex/react", () => ({ useMutation: () => vi.fn() }));
+vi.mock("convex/react", () => ({
+  useMutation: () => vi.fn(),
+  usePaginatedQuery: () => ({ results: [], status: "LoadingFirstPage", loadMore: vi.fn() }),
+}));
 
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 afterEach(cleanup);

@@ -20,7 +20,7 @@ For header navigation rules that clear task deep links, see `docs/specs/project-
   server-assigned ref, must not open task details or write a `task` query param.
 - When Lists are enabled, the `list` query param identifies the selected project List by List ref.
 - Task resolution is project-scoped and is not constrained by the selected List query param.
-- If `list` is missing, the route resolves to the project default List and may canonicalize the URL with that List ref.
+- If `list` is missing, the route resolves to the default view list and may canonicalize the URL with that List ref.
 - In v1, if the resolved task's current List differs from the selected `list`, the app still renders the selected List and opens the task detail surface.
 - Automatic canonicalization from selected List to task current List is deferred.
 - Task search surfaces avoid that mismatch by constructing active-task deep links with the result task's owning List ref; see `docs/specs/task-search-dropdown.md`.

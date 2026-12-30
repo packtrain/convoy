@@ -63,8 +63,8 @@ export async function requireTaskListExists(ctx: MutationCtx, listId: Id<"taskLi
 }
 
 /**
- * The project-wide default List cannot be archived or deleted. A different
- * active List must be made default first (OS-843 owns that UI).
+ * The default task list cannot be archived or deleted; another List must take
+ * the setting first. The default view list can (docs/specs/task-lists.md#default-lists).
  */
 export function assertNotDefaultList(project: Doc<"projects">, list: Doc<"taskLists">) {
   ensure(isDefaultList(project, list)).isFalse(errors.DEFAULT_LIST_CANNOT_BE_REMOVED);

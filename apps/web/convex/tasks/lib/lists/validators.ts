@@ -3,7 +3,9 @@ import type { Doc, Id } from "../../../_generated/dataModel";
 import {
   BACKLOG_SYSTEM_LIST,
   findSystemTaskListByListKey,
+  getDefaultViewListId,
   systemTaskListKeyValidator,
+  type DefaultListId,
   type SystemTaskListKey,
 } from "@/lib/task-lists/system-lists";
 import { parsePersistedTaskListKey } from "../../../lib/contracts/taskListKeys";
@@ -24,7 +26,9 @@ export const taskListPublicValidator = v.object({
   rank: v.optional(v.string()),
   color: v.optional(v.string()),
   isArchived: v.boolean(),
+  /** The default task list. */
   isDefault: v.boolean(),
+  isDefaultView: v.boolean(),
   isPinned: v.boolean(),
   archivedAt: v.optional(v.number()),
   archivedBy: v.optional(v.id("users")),
@@ -43,17 +47,17 @@ export const taskListPublicValidator = v.object({
 // (whose `type: "list"` discriminates the union); system Lists (Backlog) have
 // no `taskLists` row, so they surface as a thin variant identified by their
 // stable key. Discriminated by `type`.
-export const pinnedSidebarListValidator = v.union(
-  v.object({
-    ...taskListPublicValidator.fields,
-  }),
-  v.object({
-    type: v.literal("system"),
-    key: systemTaskListKeyValidator,
-    ref: v.literal(BACKLOG_SYSTEM_LIST.ref),
-    name: v.literal(BACKLOG_SYSTEM_LIST.name),
-  })
-);
+export const systemTaskListPublicValidator = v.object({
+  type: v.literal("system"),
+  key: systemTaskListKeyValidator,
+  ref: v.literal(BACKLOG_SYSTEM_LIST.ref),
+  name: v.literal(BACKLOG_SYSTEM_LIST.name),
+  isDefault: v.boolean(),
+  isDefaultView: v.boolean(),
+  isPinned: v.boolean(),
+});
+
+export const pinnedSidebarListValidator = v.union(taskListPublicValidator, systemTaskListPublicValidator);
 
 export const mcpTaskListSummaryValidator = v.object({
   id: v.union(v.id("taskLists"), v.literal(BACKLOG_SYSTEM_LIST.ref)),
@@ -89,19 +93,17 @@ export const structuredTaskListValidator = v.union(
   })
 );
 
-// The default List is derived from the project pointer, not a flag on the List
-// row, so callers pass the project's `defaultListId` to compute `isDefault`.
-function computeIsDefault(
-  list: Doc<"taskLists">,
-  defaultListId: Id<"taskLists"> | undefined
-): boolean {
-  return defaultListId !== undefined && list._id === defaultListId;
+type ProjectDefaultLists = Pick<Doc<"projects">, "defaultListId" | "defaultViewListId">;
+
+/** Both defaults are project pointers, not flags on the List row. */
+export function toDefaultListFlags(listId: DefaultListId, project: ProjectDefaultLists) {
+  return {
+    isDefault: project.defaultListId === listId,
+    isDefaultView: getDefaultViewListId(project) === listId,
+  };
 }
 
-export function toTaskListPublic(
-  list: Doc<"taskLists">,
-  defaultListId?: Id<"taskLists">
-) {
+export function toTaskListPublic(list: Doc<"taskLists">, project: ProjectDefaultLists) {
   return {
     type: "list" as const,
     _id: list._id,
@@ -112,7 +114,7 @@ export function toTaskListPublic(
     ...(list.rank === undefined ? {} : { rank: list.rank }),
     ...(list.color === undefined ? {} : { color: list.color }),
     isArchived: list.isArchived,
-    isDefault: computeIsDefault(list, defaultListId),
+    ...toDefaultListFlags(list._id, project),
     isPinned: list.isPinned ?? false,
     ...(list.archivedAt === undefined ? {} : { archivedAt: list.archivedAt }),
     ...(list.archivedBy === undefined ? {} : { archivedBy: list.archivedBy }),
@@ -131,17 +133,9 @@ export function toTaskListPublic(
   };
 }
 
-// Tags a persisted public List as the sidebar union's "list" variant.
-export function toPersistedPinnedSidebarList(
-  list: Doc<"taskLists">,
-  defaultListId?: Id<"taskLists">
-) {
-  return toTaskListPublic(list, defaultListId);
-}
-
-// Maps a system List's key to its sidebar union "system" variant. Exhaustive so
+// Maps a system List's key to its public shape. Exhaustive so
 // adding a new system List is a compile error here rather than a silent bug.
-export function toSystemPinnedSidebarList(key: SystemTaskListKey) {
+export function toSystemTaskListPublic(key: SystemTaskListKey, project: ProjectDefaultLists & Pick<Doc<"projects">, "pinnedSystemLists">) {
   switch (key) {
     case BACKLOG_SYSTEM_LIST.key:
       return {
@@ -149,6 +143,8 @@ export function toSystemPinnedSidebarList(key: SystemTaskListKey) {
         key: BACKLOG_SYSTEM_LIST.key,
         ref: BACKLOG_SYSTEM_LIST.ref,
         name: BACKLOG_SYSTEM_LIST.name,
+        ...toDefaultListFlags(key, project),
+        isPinned: (project.pinnedSystemLists ?? []).some((pin) => pin.key === key),
       };
     default: {
       const unhandled: never = key;
@@ -157,25 +153,22 @@ export function toSystemPinnedSidebarList(key: SystemTaskListKey) {
   }
 }
 
-export function toMcpTaskListSummary(
-  list: Doc<"taskLists">,
-  defaultListId?: Id<"taskLists">
-) {
+export function toMcpTaskListSummary(list: Doc<"taskLists">, project: ProjectDefaultLists) {
   return {
     id: list._id,
     ref: list.ref,
     name: list.name,
-    isDefault: computeIsDefault(list, defaultListId),
+    isDefault: project.defaultListId === list._id,
     type: "list" as const,
   };
 }
 
-function toBacklogTaskListSummary() {
+function toBacklogTaskListSummary(project: ProjectDefaultLists) {
   return {
     id: BACKLOG_SYSTEM_LIST.ref,
     ref: BACKLOG_SYSTEM_LIST.ref,
     name: BACKLOG_SYSTEM_LIST.name,
-    isDefault: false,
+    isDefault: project.defaultListId === BACKLOG_SYSTEM_LIST.key,
     type: "system" as const,
   };
 }
@@ -183,10 +176,10 @@ function toBacklogTaskListSummary() {
 // Maps a system List's key to its MCP summary. The exhaustive switch makes
 // adding a new system List a compile error here rather than a silent "treat
 // everything as Backlog" bug.
-export function toSystemTaskListSummary(system: SystemTaskListKey) {
+export function toSystemTaskListSummary(system: SystemTaskListKey, project: ProjectDefaultLists) {
   switch (system) {
     case BACKLOG_SYSTEM_LIST.key:
-      return toBacklogTaskListSummary();
+      return toBacklogTaskListSummary(project);
     default: {
       const unhandled: never = system;
       throw new Error(`Unhandled system List: ${String(unhandled)}`);

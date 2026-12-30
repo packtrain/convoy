@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { MobileSheet } from "@/components/blocks/mobile/mobile-sheet";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { cn } from "@/lib/utils";
+import type { DefaultListId } from "@/lib/task-lists/system-lists";
 import type { ArchiveFilter, StatusFilterKey } from "@/lib/tasks/types";
 import { HeaderMenu } from "../header-menu";
 import { TaskListPicker } from "./task-list-management";
@@ -16,7 +17,7 @@ import { useTaskListSelection } from "./use-task-list-selection";
 
 interface ProjectTaskListDropdownProps {
   projectId?: Id<"projects">;
-  defaultListId?: Id<"taskLists"> | null;
+  defaultViewListId?: DefaultListId | null;
   archiveFilter: ArchiveFilter;
   selectedListRef: string | null;
   selectedList?: TaskListItem | null;
@@ -39,7 +40,7 @@ const activeTriggerClasses = "bg-muted text-foreground hover:bg-muted aria-expan
  */
 export function ProjectTaskListDropdown({
   projectId,
-  defaultListId = null,
+  defaultViewListId = null,
   archiveFilter,
   selectedListRef,
   selectedList = null,
@@ -55,7 +56,7 @@ export function ProjectTaskListDropdown({
   const [isSheetOpen, setSheetOpen] = useState(false);
   const selection = useTaskListSelection({
     projectId,
-    defaultListId,
+    defaultViewListId,
     archiveFilter,
     selectedListRef,
     selectedList,
@@ -128,7 +129,7 @@ export function ProjectTaskListDropdown({
   }) => (
     <TaskListPicker
       projectId={projectId}
-      defaultListId={defaultListId}
+      defaultViewListId={defaultViewListId}
       onSelectList={(list) => handleSelect(close, () => selection.selectList(list))}
       onCreateList={(list) => handleSelect(close, () => selection.selectList(list))}
       onSelectInbox={() => handleSelect(close, selection.selectInbox)}
@@ -142,7 +143,6 @@ export function ProjectTaskListDropdown({
       getListHref={getListHref}
       backlogHref={backlogHref}
       archivedHref={archivedHref}
-      allowSystemPin={!fillHeight}
       rowActionsMenuSide={fillHeight ? undefined : "right"}
       rowActionsMenuAlign={fillHeight ? undefined : "start"}
       // Touch has no hover: row actions would sit permanently next to every

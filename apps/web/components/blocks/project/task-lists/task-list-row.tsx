@@ -8,10 +8,55 @@ import {
   type TaskListRowActions,
 } from "./task-list-actions-menu";
 import { TaskListIdentity } from "./task-list-identity";
-import type { TaskListItem } from "./task-list-types";
+import type { SystemTaskListItem, TaskListItem } from "./task-list-types";
 import { getTaskListPickerItemProps } from "./task-list-picker-keyboard";
 import { AppLink } from "@/lib/navigation";
 import { TaskListPinButton } from "./task-list-pin-button";
+
+/** The pin button and `...` menu a picker or settings row reveals on hover. */
+export function TaskListRowControls({
+  list,
+  actions,
+  side,
+  align,
+  className,
+}: {
+  list: TaskListItem | SystemTaskListItem;
+  actions: TaskListRowActions;
+  side?: TaskListRowProps["actionsMenuSide"];
+  align?: TaskListRowProps["actionsMenuAlign"];
+  className?: string;
+}) {
+  return (
+    <div className={cn("flex shrink-0 items-center gap-0.5", className)}>
+      <TaskListPinButton list={list} actions={actions} />
+      <TaskListActionsMenu
+        list={list}
+        actions={actions}
+        side={side}
+        align={align}
+        trigger={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Actions for ${list.name}`}
+            className="size-5 shrink-0 cursor-pointer"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <MoreHorizontal className="size-3.5" />
+          </Button>
+        }
+      />
+    </div>
+  );
+}
+
+function DefaultBadge({ children }: { children: string }) {
+  return (
+    <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">{children}</span>
+  );
+}
 
 interface TaskListRowProps {
   list: TaskListItem;
@@ -65,6 +110,9 @@ export function TaskListRow({
         size={compact ? "compact" : "default"}
         titleClassName="text-sm text-foreground"
       />
+      {/* Settings only: picker rows are too narrow, and their menu says it. */}
+      {!compact && list.isDefault ? <DefaultBadge>Task default</DefaultBadge> : null}
+      {!compact && list.isDefaultView ? <DefaultBadge>View default</DefaultBadge> : null}
       {list.isArchived ? (
         <span
           aria-hidden="true"
@@ -148,33 +196,13 @@ export function TaskListRow({
         rowContent
       )}
       {actions ? (
-        <div
-          className={cn(
-            "flex shrink-0 items-center gap-0.5",
-            actionsVisibilityClass,
-            compact ? "mr-1" : "mr-2"
-          )}
-        >
-          <TaskListPinButton list={list} actions={actions} />
-          <TaskListActionsMenu
-            list={list}
-            actions={actions}
-            side={actionsMenuSide}
-            align={actionsMenuAlign}
-            trigger={
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Actions for ${list.name}`}
-                className="size-5 shrink-0 cursor-pointer"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <MoreHorizontal className="size-3.5" />
-              </Button>
-            }
-          />
-        </div>
+        <TaskListRowControls
+          list={list}
+          actions={actions}
+          side={actionsMenuSide}
+          align={actionsMenuAlign}
+          className={cn(actionsVisibilityClass, compact ? "mr-1" : "mr-2")}
+        />
       ) : null}
     </div>
   );

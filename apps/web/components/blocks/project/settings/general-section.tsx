@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod/v3";
 import { useMutation } from "convex/react";
@@ -30,6 +30,8 @@ import { FormFieldExt } from "@/components/custom/form-field-ext";
 import { ColorPicker } from "@/components/custom/color-picker";
 import { SettingsActions } from "@/components/custom/settings-layout";
 import { cn } from "@/lib/utils";
+import { BACKLOG_SYSTEM_LIST, getDefaultViewListId, type DefaultListId } from "@/lib/task-lists/system-lists";
+import { useActiveTaskListResults, type TaskListResultsController } from "@/components/blocks/project/task-lists/use-task-list-results";
 import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
 import {
   BOARD_GROUP_BY_OPTIONS,
@@ -61,6 +63,9 @@ const generalFormSchema = z.object({
   description: z.string().optional(),
   color: z.string().nullable(),
   showArtifactsCount: z.boolean(),
+  // Undefined only on a broken project; both values come from the selects below.
+  defaultListId: z.custom<DefaultListId | undefined>(),
+  defaultViewListId: z.custom<DefaultListId | undefined>(),
   defaultViewMode: z.enum(["list", "board"]),
   // Values only come from the selects below.
   defaultListGroupBy: z.custom<ListGroupBy>(),
@@ -168,6 +173,8 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
   const showAutomationStubs = useDevSetting("extraProjectSettings");
   const updateProject = useMutation(api.projects.core.update);
   const updateAlias = useMutation(api.projects.core.updateAlias);
+  const setDefaultLists = useMutation(api.tasks.lists.setDefaults);
+  const lists = useActiveTaskListResults(project._id);
 
   // Alias state (managed separately from form, saved by the same Save)
   const [alias, setAlias] = useState(project.alias);
@@ -179,6 +186,8 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
       description: project.description ?? "",
       color: project.color ?? null,
       showArtifactsCount: project.showArtifactsCount ?? true,
+      defaultListId: project.defaultListId,
+      defaultViewListId: getDefaultViewListId(project),
       ...toDefaultViewFields(project),
       ...toAutoArchiveFields(project.autoArchiveDays),
     },
@@ -191,6 +200,8 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
       description: project.description ?? "",
       color: project.color ?? null,
       showArtifactsCount: project.showArtifactsCount ?? true,
+      defaultListId: project.defaultListId,
+      defaultViewListId: getDefaultViewListId(project),
       ...toDefaultViewFields(project),
       ...toAutoArchiveFields(project.autoArchiveDays),
     });
@@ -207,6 +218,14 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
 
   const saveFields = async (data: GeneralFormValues) => {
     const autoArchiveDays = toAutoArchiveDays(data);
+    // Only what changed, so saving another field keeps a newer pick from someone else.
+    const changedLists = {
+      ...(data.defaultListId !== project.defaultListId && { defaultListId: data.defaultListId }),
+      ...(data.defaultViewListId !== getDefaultViewListId(project) && { defaultViewListId: data.defaultViewListId }),
+    };
+    if (Object.keys(changedLists).length > 0) {
+      await setDefaultLists({ projectId: project._id, ...changedLists });
+    }
     await updateProject({
       id: project._id,
       name: data.name,
@@ -305,6 +324,10 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
                 />
               )}
             />
+
+            <DefaultListRow label="Default task list" help="New tasks go here when no list is chosen." control={form.control} name="defaultListId" lists={lists} disabled={isSubmitting || !canEdit} />
+
+            <DefaultListRow label="Default view list" help="The list you see when you open the project." control={form.control} name="defaultViewListId" lists={lists} disabled={isSubmitting || !canEdit} />
 
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">
@@ -570,6 +593,51 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
           </SettingsActions>
         </form>
       </Form>
+    </div>
+  );
+}
+
+/** One default-list setting: Backlog or any active List (docs/specs/task-lists.md#default-lists). */
+function DefaultListRow({ label, help, control, name, lists, disabled }: {
+  label: string;
+  help: string;
+  control: Control<GeneralFormValues>;
+  name: "defaultListId" | "defaultViewListId";
+  lists: TaskListResultsController;
+  disabled: boolean;
+}) {
+  const options: { id: DefaultListId; name: string }[] = [
+    { id: BACKLOG_SYSTEM_LIST.key, name: BACKLOG_SYSTEM_LIST.name },
+    ...lists.results.map((list) => ({ id: list._id, name: list.name })),
+  ];
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <div className="space-y-1">
+        <Label>{label}</Label>
+        <p className="text-sm text-muted-foreground">{help}</p>
+      </div>
+      <FormFieldExt
+        control={control}
+        name={name}
+        className="min-w-0 shrink-0"
+        render={({ field }) => (
+          // Radix reports "" when the picked List leaves the options, which is not a pick.
+          <Select value={field.value ?? ""} onValueChange={(value) => value && field.onChange(value)} disabled={disabled || lists.isLoading}>
+            <SelectTrigger aria-label={label} variant="badge">
+              <SelectValue>
+                <span className="max-w-48 truncate">
+                  {options.find((option) => option.id === field.value)?.name ?? (lists.isLoading ? <Skeleton className="h-3 w-12" /> : "Choose a list")}
+                </span>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {options.map((option) => (
+                <SelectItem key={option.id} value={option.id}>{option.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+      />
     </div>
   );
 }

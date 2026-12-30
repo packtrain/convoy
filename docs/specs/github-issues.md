@@ -321,8 +321,8 @@ nothing matches it from labels or titles.
 ### Import as task
 
 Import opens a popup that asks only for the List, with the project's
-default List preselected. The List field opens the task's Move to picker
-(search, the default List, Backlog, then the project's Lists, each with
+default task list preselected. The List field opens the task's Move to picker
+(search, the default task list, Backlog, then the project's Lists, each with
 its color), without Archived. It is reached from the reader's Task row (or
 `convoy tasks import-issue`), one Issue at a time. The new Task gets:
 

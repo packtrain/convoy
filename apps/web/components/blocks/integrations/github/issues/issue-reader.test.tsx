@@ -33,6 +33,7 @@ const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error:
 vi.mock("sonner", () => ({ toast }));
 const name = (fn: Parameters<typeof getFunctionName>[0]) => getFunctionName(fn);
 
+let backlogIsDefault = false;
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) => {
     if (name(fn) === name(api.tasks.core.getSummariesByIds)) summaryReads.push(args);
@@ -51,7 +52,7 @@ vi.mock("convex/react", () => ({
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) => (name(fn) === name(api.integrations.github.trackedIssues.unlink) ? unlinkIssue : vi.fn()),
   usePaginatedQuery: () => ({
     results: [
-      { _id: "list_inbox", type: "list", name: "Inbox", ref: "INBOX", isDefault: true },
+      { _id: "list_inbox", type: "list", name: "Inbox", ref: "INBOX", isDefault: !backlogIsDefault },
       { _id: "list_sprint", type: "list", name: "Sprint 1", ref: "SPRINT", isDefault: false },
     ],
     status: "Exhausted",
@@ -550,6 +551,20 @@ describe("IssueReader", () => {
     expect(linkIssue).toHaveBeenCalledWith({ taskId: "task_5", issue: { repositoryId: "repo_1", number: 7 } });
     expect(toast.loading).toHaveBeenCalledWith("Linking #7…");
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Linked #7 to WEB-5", { id: "toast_1" }));
+  });
+
+  // Closest: the test above, whose Lists include the default one.
+  test("import preselects Backlog when it is the default task list", async () => {
+    backlogIsDefault = true;
+    try {
+      stored = { issue, trackedTask: null };
+      renderReader();
+      fireEvent.pointerDown(within(screen.getByRole("complementary", { name: "Issue properties" })).getByRole("button", { name: "Add task" }), { button: 0, pointerType: "mouse" });
+      fireEvent.click(screen.getByRole("menuitem", { name: /Import as task/ }));
+      expect(within(await screen.findByRole("dialog", { name: "Import #7 as a task" })).getByRole("button", { name: "List: Backlog" })).toBeTruthy();
+    } finally {
+      backlogIsDefault = false;
+    }
   });
 
   test("an issue Convoy never stored shows GitHub's live copy", async () => {

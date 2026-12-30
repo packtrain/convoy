@@ -340,8 +340,8 @@ export const toList = mutation({
     return {
       taskIds: movedTasks.map((task) => task._id),
       list: movingToSystemList
-        ? toSystemTaskListSummary(listFilter.system)
-        : toMcpTaskListSummary(listFilter.list, project.defaultListId),
+        ? toSystemTaskListSummary(listFilter.system, project)
+        : toMcpTaskListSummary(listFilter.list, project),
     };
   },
 });

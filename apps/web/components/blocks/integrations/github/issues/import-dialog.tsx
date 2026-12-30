@@ -121,6 +121,8 @@ export function LinkTaskDialog({
   );
 }
 
+const BACKLOG_CHOICE = { ref: BACKLOG_SYSTEM_LIST.ref, list: { type: "system" as const, name: BACKLOG_SYSTEM_LIST.name } };
+
 /** Asks only for the List, the default preselected (docs/specs/github-issues.md#import-as-task); everything else comes from the issue. */
 export function ImportIssueDialog({
   projectId,
@@ -138,11 +140,13 @@ export function ImportIssueDialog({
   const [menuOpen, setMenuOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const defaultList = resolveDefaultTaskList(lists.results);
-  const selected = picked ?? (defaultList ? { ref: defaultList.ref, list: defaultList } : null);
+  // Once every List is loaded and none is the default task list, Backlog is.
+  const isBacklogDefault = !defaultList && !lists.isLoading && !lists.query;
+  const selected = picked ?? (defaultList ? { ref: defaultList.ref, list: defaultList } : isBacklogDefault ? BACKLOG_CHOICE : null);
   const listId = selected?.ref;
   // The ref is read while the picked row is still in the results.
   const pick = (ref: string) => {
-    const list = isBacklogListRef(ref) ? { type: "system" as const, name: BACKLOG_SYSTEM_LIST.name } : lists.results.find((row) => row.ref === ref);
+    const list = isBacklogListRef(ref) ? BACKLOG_CHOICE.list : lists.results.find((row) => row.ref === ref);
     if (list) setPicked({ ref, list });
   };
   const close = () => {

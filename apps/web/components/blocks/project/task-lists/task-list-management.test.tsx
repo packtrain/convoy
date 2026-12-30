@@ -83,6 +83,7 @@ const activeList: TaskListItem = {
   color: "#ef4444",
   isArchived: false,
   isDefault: false,
+  isDefaultView: false,
   isPinned: false,
   createdBy: "user_123" as Id<"users">,
   updatedBy: "user_123" as Id<"users">,
@@ -106,11 +107,12 @@ const defaultList: TaskListItem = {
   ref: "INBOX",
   rank: defaultRank,
   isDefault: true,
+  isDefaultView: true,
 };
 
 const createMock = vi.fn();
 const updateMock = vi.fn();
-const setDefaultMock = vi.fn();
+const setDefaultsMock = vi.fn();
 const archiveMock = vi.fn();
 const unarchiveMock = vi.fn();
 const removeMock = vi.fn();
@@ -156,7 +158,7 @@ beforeEach(() => {
   toastErrorMock.mockReset();
   createMock.mockReset();
   updateMock.mockReset();
-  setDefaultMock.mockReset();
+  setDefaultsMock.mockReset();
   archiveMock.mockReset();
   unarchiveMock.mockReset();
   removeMock.mockReset();
@@ -169,7 +171,7 @@ beforeEach(() => {
 
   createMock.mockResolvedValue("list_new");
   updateMock.mockResolvedValue(null);
-  setDefaultMock.mockResolvedValue(null);
+  setDefaultsMock.mockResolvedValue(null);
   archiveMock.mockResolvedValue(null);
   unarchiveMock.mockResolvedValue(null);
   removeMock.mockResolvedValue(null);
@@ -196,8 +198,8 @@ beforeEach(() => {
     );
     if (functionName === getFunctionName(api.tasks.lists.create)) return createMock;
     if (functionName === getFunctionName(api.tasks.lists.update)) return updateMock;
-    if (functionName === getFunctionName(api.tasks.lists.setDefault)) {
-      return setDefaultMock;
+    if (functionName === getFunctionName(api.tasks.lists.setDefaults)) {
+      return setDefaultsMock;
     }
     if (functionName === getFunctionName(api.tasks.lists.archive)) return archiveMock;
     if (functionName === getFunctionName(api.tasks.lists.unarchive)) return unarchiveMock;
@@ -254,7 +256,7 @@ describe("task List management", () => {
       };
     });
 
-    render(<TaskListPicker projectId={projectId} defaultListId={defaultList._id} />);
+    render(<TaskListPicker projectId={projectId} defaultViewListId={defaultList._id} />);
 
     expect(screen.getByPlaceholderText("Search lists...")).toBeDefined();
     expect(screen.getByRole("option", { name: "Inbox" })).toBeDefined();
@@ -305,16 +307,6 @@ describe("task List management", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Inbox");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-    openActions("Actions for Sprint 1");
-    fireEvent.click(await screen.findByText("Set as default"));
-    expect(screen.getByText(/"Sprint 1" will become the default list/)).toBeDefined();
-    expect(screen.getByText(/Existing tasks will not move/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Set as default" }));
-
-    await waitFor(() => {
-      expect(setDefaultMock).toHaveBeenCalledWith({ id: activeList._id });
-    });
-
     // docs/specs/automations.md#create-a-task: the dialog reads who uses the List once, and archiving stays allowed.
     convexQueryMock.mockResolvedValue({
       projectAlias: "OS",
@@ -351,7 +343,7 @@ describe("task List management", () => {
     );
     useQueryMock.mockImplementation(withProjectRole("viewer"));
 
-    render(<TaskListPicker projectId={projectId} defaultListId={defaultList._id} />);
+    render(<TaskListPicker projectId={projectId} defaultViewListId={defaultList._id} />);
 
     expect(screen.getByText("Sprint 1")).toBeDefined();
     expect(screen.queryByLabelText("Actions for Sprint 1")).toBeNull();
@@ -465,7 +457,7 @@ describe("task List management", () => {
     render(
       <TaskListPicker
         projectId={projectId}
-        defaultListId={defaultList._id}
+        defaultViewListId={defaultList._id}
         onSelectInbox={onSelectInbox}
         onSelectBacklog={onSelectBacklog}
         onSelectArchived={onSelectArchived}
@@ -577,7 +569,7 @@ describe("task List management", () => {
     render(
       <ProjectTaskListDropdown
         projectId={projectId}
-        defaultListId={activeList._id}
+        defaultViewListId={activeList._id}
         archiveFilter="active"
         selectedListRef={null}
         onStatusFilterChange={vi.fn()}
@@ -599,7 +591,7 @@ describe("task List management", () => {
     const { container } = render(
       <ProjectTaskListDropdown
         projectId={projectId}
-        defaultListId={defaultList._id}
+        defaultViewListId={defaultList._id}
         archiveFilter="active"
         selectedListRef={null}
         onStatusFilterChange={vi.fn()}
@@ -613,11 +605,31 @@ describe("task List management", () => {
     expect(container.querySelector('[data-slot="skeleton"]')?.className).toContain("w-14");
   });
 
+  // Closest: the skeleton test above, which has no List to name.
+  test("a project that opens on Backlog names and selects it, with no stand-in default row", () => {
+    render(
+      <ProjectTaskListDropdown
+        projectId={projectId}
+        defaultViewListId="backlog"
+        archiveFilter="active"
+        selectedListRef={null}
+        onStatusFilterChange={vi.fn()}
+        onArchiveFilterChange={vi.fn()}
+        onSelectedListChange={vi.fn()}
+      />
+    );
+    const trigger = screen.getByRole("button", { name: "Open lists" });
+    expect(trigger.textContent).toBe("Backlog");
+    fireEvent.click(trigger);
+    expect(screen.getByRole("button", { name: "Backlog" }).className).toContain("bg-muted");
+    expect(screen.queryByText("Default list")).toBeNull();
+  });
+
   test("labels an archived selected List in the header trigger", () => {
     render(
       <ProjectTaskListDropdown
         projectId={projectId}
-        defaultListId={defaultList._id}
+        defaultViewListId={defaultList._id}
         archiveFilter="active"
         selectedListRef={archivedList.ref}
         selectedList={archivedList}
@@ -791,7 +803,7 @@ describe("task List management", () => {
     render(
       <ProjectTaskListDropdown
         projectId={projectId}
-        defaultListId={defaultList._id}
+        defaultViewListId={defaultList._id}
         archiveFilter="active"
         selectedListRef={null}
         getListHref={(listRef) =>
@@ -985,17 +997,80 @@ describe("task List management", () => {
     });
   });
 
-  test("sets an active List as the default from settings", async () => {
+  test.each([
+    ["Set as task default", /New tasks will go to "Sprint 1".*Existing tasks will not move/, { defaultListId: activeList._id }],
+    ["Set as view default", /The project will open on "Sprint 1"/, { defaultViewListId: activeList._id }],
+  ])("%s changes only that setting", async (label, effect, setting) => {
     render(<TaskListSettingsManagement projectId={projectId} />);
 
     openActions("Actions for Sprint 1");
-    fireEvent.click(await screen.findByText("Set as default"));
-    expect(screen.getByText(/"Sprint 1" will become the default list/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "Set as default" }));
+    fireEvent.click(await screen.findByText(label));
+    expect(screen.getByText(effect)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: label }));
 
     await waitFor(() => {
-      expect(setDefaultMock).toHaveBeenCalledWith({ id: activeList._id });
+      expect(setDefaultsMock).toHaveBeenCalledWith({ projectId, ...setting });
     });
+  });
+
+  // Closest: the test above, whose menu has nothing disabled.
+  test("a setting the List already holds is disabled under its own label", async () => {
+    usePaginatedQueryMock.mockImplementation((_fn: unknown, args: unknown) =>
+      args === "skip"
+        ? { results: undefined, status: "LoadingFirstPage", loadMore: vi.fn() }
+        : { results: [{ ...activeList, isDefaultView: true }], status: "Exhausted", loadMore: loadMoreMock }
+    );
+    render(<TaskListSettingsManagement projectId={projectId} />);
+    openActions("Actions for Sprint 1");
+
+    const held = await screen.findByRole("menuitem", { name: "Default view list" });
+    expect(held.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByRole("menuitem", { name: "Set as task default" }).getAttribute("aria-disabled")).toBeNull();
+    // Only the default task list is protected.
+    expect(screen.getByRole("menuitem", { name: "Archive" }).getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(held);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  // Closest: the test above, which opens the menu; this one reads the closed rows.
+  test("settings rows say which List holds each default, and picker rows don't", () => {
+    const badges = () => screen.queryAllByText(/^(Task|View) default$/).map((badge) => `${badge.closest(".group")?.textContent}`);
+    usePaginatedQueryMock.mockImplementation((_fn: unknown, args: unknown) =>
+      args === "skip"
+        ? { results: undefined, status: "LoadingFirstPage", loadMore: vi.fn() }
+        : { results: [{ ...defaultList, isDefaultView: false }, { ...activeList, isDefaultView: true }], status: "Exhausted", loadMore: loadMoreMock }
+    );
+    render(<TaskListSettingsManagement projectId={projectId} />);
+    expect(badges()).toEqual(["InboxTask default", "Sprint 1View default"]);
+    cleanup();
+
+    render(<TaskListPicker projectId={projectId} />);
+    expect(badges()).toEqual([]);
+  });
+
+  // Closest: "selects system Lists from the header picker", which loads no Backlog state and opens no menu.
+  test.each([
+    ["project-admin", true],
+    ["member", false],
+  ] as const)("Backlog's menu in the header picker sets either default for a %s", async (role, canPin) => {
+    const backlog = { type: "system", key: "backlog", ref: "BACKLOG", name: "Backlog", isDefault: true, isDefaultView: false, isPinned: true };
+    useQueryMock.mockImplementation(
+      withProjectRole(role, (fn, args) =>
+        args !== "skip" && getFunctionName(fn as Parameters<typeof getFunctionName>[0]) === getFunctionName(api.tasks.lists.listSystemLists) ? [backlog] : undefined
+      )
+    );
+    render(<TaskListPicker projectId={projectId} />);
+    expect(screen.queryAllByRole("button", { name: "Unpin Backlog from sidebar" })).toHaveLength(canPin ? 1 : 0);
+
+    openActions("Actions for Backlog");
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
+      "Default task list",
+      "Set as view default",
+      ...(canPin ? ["Unpin from sidebar"] : []),
+    ]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Set as view default" }));
+    fireEvent.click(screen.getByRole("button", { name: "Set as view default" }));
+    await waitFor(() => expect(setDefaultsMock).toHaveBeenCalledWith({ projectId, defaultViewListId: "backlog" }));
   });
 
   test("pins a List to the sidebar from row actions", async () => {
@@ -1333,11 +1408,11 @@ describe("task List management", () => {
 
     expect(archiveMenuItem?.getAttribute("aria-disabled")).toBe("true");
     expect(archiveMenuItem?.getAttribute("title")).toBe(
-      "The default list can't be archived."
+      "The default task list can't be archived."
     );
     expect(deleteMenuItem?.getAttribute("aria-disabled")).toBe("true");
     expect(deleteMenuItem?.getAttribute("title")).toBe(
-      "The default list can't be deleted."
+      "The default task list can't be deleted."
     );
 
     fireEvent.click(archiveItem);

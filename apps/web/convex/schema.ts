@@ -89,7 +89,7 @@ import {
   workflowRunStepStatusValidator,
 } from "./lib/contracts/workflowRuns";
 import { skillScopeValidator, skillSourceValidator } from "./lib/contracts/skills";
-import { pinnedSystemTaskListValidator } from "@/lib/task-lists/system-lists";
+import { defaultListValidator, pinnedSystemTaskListValidator } from "@/lib/task-lists/system-lists";
 import {
   eventTypeValidator,
   changeDetailsValidator,
@@ -457,10 +457,10 @@ export default defineSchema({
     publishPullRequestChecks: v.optional(v.boolean()),
     // Whether the Issues page and sidebar link are on (docs/specs/github-issues.md#turning-issues-on). Absent means off.
     showIssues: v.optional(v.boolean()),
-    // Project-wide default List (the persisted "Inbox"). Optional during the
-    // OS-842 widen/backfill window; OS-844 narrows it to required once
-    // Backlog/Archived also become system Lists.
-    defaultListId: v.optional(v.id("taskLists")),
+    // Default task list: where tasks created without a List go. Optional since the OS-842 widen.
+    defaultListId: v.optional(defaultListValidator),
+    // Default view list: what the project opens on. Absent reads as `defaultListId` (docs/specs/task-lists.md#default-lists).
+    defaultViewListId: v.optional(defaultListValidator),
     // Sidebar pins for system (virtual) Lists like Backlog, which have no
     // `taskLists` row to carry pin state. Persisted Lists pin via their own
     // row (`taskLists.isPinned`); persisted pins follow `taskLists.rank`.

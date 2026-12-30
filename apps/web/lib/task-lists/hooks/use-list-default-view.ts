@@ -1,18 +1,17 @@
 "use client";
 
 import { useCallback } from "react";
-import type { Id } from "@/convex/_generated/dataModel";
 import type { TaskListItem } from "@/components/blocks/project/task-lists/task-list-types";
 import {
   resolveDefaultView,
   type DefaultViewSettings,
   type ResolvedDefaultView,
 } from "@/lib/navigation";
-import { isSystemListRef } from "@/lib/task-lists/system-lists";
+import { getDefaultViewListId, isSystemListRef, type DefaultListId } from "@/lib/task-lists/system-lists";
 
 interface ListDefaultViewNavigationArgs {
   project:
-    | (DefaultViewSettings & { defaultListId?: Id<"taskLists"> })
+    | (DefaultViewSettings & { defaultListId?: DefaultListId; defaultViewListId?: DefaultListId })
     | null
     | undefined;
   results: readonly TaskListItem[];
@@ -40,13 +39,13 @@ export function useListDefaultViewNavigation({
 }: ListDefaultViewNavigationArgs) {
   const resolveFor = useCallback(
     (listRef: string | null): ResolvedDefaultView | undefined => {
-      // `null` is the default-List picker row, which carries no ref — resolve
+      // `null` is the default view list, which carries no ref — resolve
       // it through the project pointer, or its override never applies. System
       // refs (Backlog) have no List row and inherit the project default.
       const list =
         listRef === null
           ? (results.find(
-              (candidate) => candidate._id === project?.defaultListId
+              (candidate) => project && candidate._id === getDefaultViewListId(project)
             ) ?? null)
           : isSystemListRef(listRef)
             ? null

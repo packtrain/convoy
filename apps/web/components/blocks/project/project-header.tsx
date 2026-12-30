@@ -27,6 +27,7 @@ import type {
   TaskSearchSelectHandler,
 } from "@/lib/tasks/task-selector";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
+import type { DefaultListId } from "@/lib/task-lists/system-lists";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
   AppLink,
@@ -43,7 +44,7 @@ interface ProjectHeaderProps {
   badge?: ReactNode;
   projectId?: Id<"projects">;
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
-  defaultListId?: Id<"taskLists"> | null;
+  defaultViewListId?: DefaultListId | null;
   isBoardViewAvailable?: boolean;
   statusFilter: StatusFilterKey;
   assigneeFilter: AssigneeFilter;
@@ -88,7 +89,7 @@ export function ProjectHeader({
   badge,
   projectId,
   hiddenTaskTableColumns,
-  defaultListId = null,
+  defaultViewListId = null,
   isBoardViewAvailable = true,
   statusFilter,
   assigneeFilter,
@@ -211,7 +212,7 @@ export function ProjectHeader({
         ) : null}
         <ProjectTaskListDropdown
           projectId={projectId}
-          defaultListId={defaultListId}
+          defaultViewListId={defaultViewListId}
           archiveFilter={archiveFilter}
           selectedListRef={selectedListRef}
           selectedList={selectedList}

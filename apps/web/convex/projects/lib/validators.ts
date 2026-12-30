@@ -9,7 +9,7 @@ import {
   boardRowGroupByValidator,
   projectRoleValidator,
 } from "../../lib/contracts/validators";
-import { pinnedSystemTaskListValidator } from "@/lib/task-lists/system-lists";
+import { defaultListValidator, pinnedSystemTaskListValidator, type SystemTaskList } from "@/lib/task-lists/system-lists";
 
 export const projectValidator = v.object({
   _id: v.id("projects"),
@@ -28,7 +28,8 @@ export const projectValidator = v.object({
   showArtifactsCount: v.optional(v.boolean()),
   publishPullRequestChecks: v.optional(v.boolean()),
   showIssues: v.optional(v.boolean()),
-  defaultListId: v.optional(v.id("taskLists")),
+  defaultListId: v.optional(defaultListValidator),
+  defaultViewListId: v.optional(defaultListValidator),
   pinnedSystemLists: v.optional(v.array(pinnedSystemTaskListValidator)),
   lastOpenedAt: v.optional(v.number()),
   automations: v.optional(v.object({ runsPerHour: v.number() })),
@@ -49,22 +50,26 @@ export type Project = Infer<typeof projectValidator>;
 export const projectWithRoleValidator = v.object({
   ...projectValidator.fields,
   myRole: v.union(projectRoleValidator, v.null()),
+  /** Ref of the List the project opens on, so the page can ask for its tasks without loading the Lists first. */
+  defaultViewListRef: v.optional(v.string()),
 });
 
 export type ProjectWithRole = Infer<typeof projectWithRoleValidator>;
 
 /**
  * Sidebar/nav rows: the project doc, the caller's role in it, and its default
- * List's own default-view override (OS-1566). Entry links that omit the `list`
+ * view list's own default-view override (OS-1566). Entry links that omit the `list`
  * param land on that List, so they must resolve its override before falling
- * back to the project default. Absent when the default List inherits.
- * `defaultList` names that List where the sidebar shows it unpinned.
+ * back to the project default. Absent when that List inherits.
+ * `defaultViewList` names it where the sidebar shows it unpinned.
  */
 export const projectNavRowValidator = v.object({
   hasActiveRepository: v.boolean(),
   ...projectValidator.fields,
   myRole: projectRoleValidator,
-  defaultList: v.optional(v.object({ ref: v.string(), name: v.string(), color: v.optional(v.string()) })),
+  defaultViewList: v.optional(
+    v.object({ type: v.union(v.literal("list"), v.literal("system")), ref: v.string(), name: v.string(), color: v.optional(v.string()) })
+  ),
   defaultListView: v.optional(
     v.object({
       defaultViewMode: projectViewModeValidator,
@@ -77,9 +82,9 @@ export const projectNavRowValidator = v.object({
 
 export type ProjectNavRow = Infer<typeof projectNavRowValidator>;
 
-/** The default List's own view for `defaultListView`; undefined when it inherits the project's. */
-export function toDefaultListView(list: Doc<"taskLists"> | null): ProjectNavRow["defaultListView"] {
-  if (!list?.defaultViewMode) return undefined;
+/** The default view list's own view for `defaultListView`; undefined when it inherits the project's. */
+export function toDefaultListView(list: Doc<"taskLists"> | SystemTaskList | null): ProjectNavRow["defaultListView"] {
+  if (!list || "key" in list || !list.defaultViewMode) return undefined;
   return {
     defaultViewMode: list.defaultViewMode,
     defaultBoardGroupBy: list.defaultBoardGroupBy,

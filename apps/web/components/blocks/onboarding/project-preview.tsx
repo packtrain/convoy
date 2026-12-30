@@ -208,7 +208,7 @@ export default function ProjectPreview({ project, prefix }: PreviewProps) {
               assigneeFilter={null}
               archiveFilter="active"
               viewMode="list"
-              defaultListId={inboxListId}
+              defaultViewListId={inboxListId}
               taskListResultsController={listResults}
               hiddenTaskTableColumns={hiddenColumns}
               listPath={previewPath}

@@ -798,7 +798,7 @@ describe("taskLists", () => {
     if (!project.defaultListId) {
       throw new Error("expected default List");
     }
-    await asUser.mutation(api.tasks.lists.pin, { id: project.defaultListId });
+    await asUser.mutation(api.tasks.lists.pin, { id: project.defaultListId as Id<"taskLists"> });
     for (let i = 0; i < MAX_PINNED_TASK_LISTS - 1; i++) {
       const listId = await asUser.mutation(api.tasks.lists.create, {
         projectId: project._id,
@@ -948,10 +948,10 @@ describe("taskLists", () => {
     });
 
     expect(
-      await asUser.query(api.tasks.lists.listPinnedSystemListKeys, {
+      await asUser.query(api.tasks.lists.listSystemLists, {
         projectId: project._id,
       })
-    ).toEqual(["backlog"]);
+    ).toEqual([{ type: "system", key: "backlog", ref: "BACKLOG", name: "Backlog", isDefault: false, isDefaultView: false, isPinned: true }]);
 
     const pinnedAt = await t.run(async (runCtx) => {
       const stored = await runCtx.db.get("projects", project._id);
@@ -967,7 +967,7 @@ describe("taskLists", () => {
     });
     const projectEntry = pinned.find((entry) => entry.projectId === project._id);
     expect(projectEntry?.lists).toEqual([
-      { type: "system", key: "backlog", ref: "BACKLOG", name: "Backlog" },
+      { type: "system", key: "backlog", ref: "BACKLOG", name: "Backlog", isDefault: false, isDefaultView: false, isPinned: true },
     ]);
 
     // Idempotent: re-pinning keeps the original pin time and adds no duplicate.
@@ -986,10 +986,10 @@ describe("taskLists", () => {
       key: "backlog",
     });
     expect(
-      await asUser.query(api.tasks.lists.listPinnedSystemListKeys, {
+      await asUser.query(api.tasks.lists.listSystemLists, {
         projectId: project._id,
       })
-    ).toEqual([]);
+    ).toEqual([expect.objectContaining({ key: "backlog", isPinned: false })]);
 
     // Idempotent: unpinning a system List that is not pinned is a no-op.
     await asUser.mutation(api.tasks.lists.unpinSystemList, {
@@ -1055,7 +1055,7 @@ describe("taskLists", () => {
     if (!project.defaultListId) {
       throw new Error("expected default List");
     }
-    await asUser.mutation(api.tasks.lists.pin, { id: project.defaultListId });
+    await asUser.mutation(api.tasks.lists.pin, { id: project.defaultListId as Id<"taskLists"> });
     for (let i = 0; i < MAX_PINNED_TASK_LISTS - 2; i++) {
       const listId = await asUser.mutation(api.tasks.lists.create, {
         projectId: project._id,
@@ -1270,9 +1270,9 @@ describe("taskLists", () => {
     expect(backlog && "defaultViewMode" in backlog).toBe(false);
   });
 
-  // Entry links that omit `list` land on the project's default List, so its
+  // Entry links that omit `list` land on the default view list, so its
   // override rides along on the project nav rows (OS-1566).
-  test("exposes the default List's override on project nav rows", async () => {
+  test("exposes the default view list and its override on project nav rows", async () => {
     const ctx = createTestContext();
     const { org, project, asUser } = await ctx.setupProject();
 
@@ -1292,11 +1292,24 @@ describe("taskLists", () => {
       name: "Sprint 1",
       color: "#3b82f6",
     });
-    expect((await readNavRow()).defaultList).toEqual({ ref: "INBOX", name: "Inbox" });
-    await asUser.mutation(api.tasks.lists.setDefault, { id: listId });
+    const readOpenedRef = async () =>
+      (await asUser.query(api.projects.core.getByAlias, { organizationId: org._id, alias: project.alias }))?.defaultViewListRef;
+    const inbox = { type: "list", ref: "INBOX", name: "Inbox" };
+    expect((await readNavRow()).defaultViewList).toEqual(inbox);
 
-    // The sidebar shows the default List from this row when it isn't pinned (OS-3305).
-    expect((await readNavRow()).defaultList).toEqual({ ref: "SPRINT-1", name: "Sprint 1", color: "#3b82f6" });
+    // Where new tasks go says nothing about where the project opens.
+    await asUser.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultListId: listId });
+    expect((await readNavRow()).defaultViewList).toEqual(inbox);
+    expect(await readOpenedRef()).toBe("INBOX");
+
+    await asUser.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultViewListId: "backlog" });
+    expect((await readNavRow()).defaultViewList).toEqual({ type: "system", ref: "BACKLOG", name: "Backlog" });
+    expect(await readOpenedRef()).toBe("BACKLOG");
+
+    await asUser.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultViewListId: listId });
+    // The sidebar shows the default view list from this row when it isn't pinned (OS-3305).
+    expect((await readNavRow()).defaultViewList).toEqual({ type: "list", ref: "SPRINT-1", name: "Sprint 1", color: "#3b82f6" });
+    expect(await readOpenedRef()).toBe("SPRINT-1");
     // No override yet: the field stays absent so inheriting costs nothing.
     expect("defaultListView" in (await readNavRow())).toBe(false);
 
@@ -1333,7 +1346,7 @@ describe("taskLists", () => {
       name: "Sprint 1",
       defaultViewMode: "board",
     });
-    await asUser.mutation(api.tasks.lists.setDefault, { id: listId });
+    await asUser.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultViewListId: listId });
 
     expect(
       await ctx
