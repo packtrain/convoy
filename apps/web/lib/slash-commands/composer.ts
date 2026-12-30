@@ -1,7 +1,7 @@
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
 import { fileReferenceNodes, type FileReferenceNode } from "@/lib/threads/message-attachments";
-import { splitModelMentions } from "@/lib/threads/model-mentions";
+import { mentionLinkNode, splitMentionLinks, type MentionLinkNode } from "@/lib/threads/mention-links";
 
 export type SlashCommandScope = "organization" | "project" | "personal";
 
@@ -161,7 +161,7 @@ export function createEmptyThreadComposerDocument(): ThreadComposerDocument {
 type ComposerJsonNode =
   | FileReferenceNode
   | { type: "slashCommand"; attrs: { [key: string]: string } }
-  | { type: "modelMention"; attrs: { [key: string]: string } }
+  | MentionLinkNode
   | { type: "quoteBlock"; attrs: { text: string } }
   | { type: "paragraph"; content?: ComposerJsonNode[] };
 
@@ -206,8 +206,8 @@ export function buildComposerJsonFromPromptContent(
   const paragraphs = displayContent.split("\n").map((line) => {
     const content: ComposerJsonNode[] = [];
     const pushText = (text: string) =>
-      content.push(...splitModelMentions(text).flatMap((part): ComposerJsonNode[] =>
-        part.type === "model" ? [{ type: "modelMention", attrs: { ...part.mention } }] : fileReferenceNodes(part.value, files)
+      content.push(...splitMentionLinks(text).flatMap((part): ComposerJsonNode[] =>
+        part.type === "text" ? fileReferenceNodes(part.value, files) : [mentionLinkNode(part)]
       ));
     let lastIndex = 0;
 

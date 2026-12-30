@@ -4,7 +4,8 @@ Typing `@` in a thread composer opens a file autocomplete for the selected
 working directory, served live by the connected CLI. Selecting a file inserts
 an atomic pill that serializes as inline `@path` text — Claude Code / Codex
 resolve `@path` natively, so no structured payload accompanies the message.
-The same menu also lists models; see [Model mentions](#model-mentions-os-2739).
+The same menu lists attachments, artifacts, agents, workflows, automations and
+models; see [Filters](#filters-os-3439).
 
 Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 (`docs/analysis/t3code-file-mentions.md`).
@@ -19,8 +20,10 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 
 - An `@` token at the caret (start of text or after whitespace, no `@` or
   whitespace inside: `/(?:^|\s)(@[^\s@]*)$/`) opens the suggestion menu at the
-  caret, listing up to 50 matching repo files — basename emphasized, directory
-  muted. A bare `@` lists the top files alphabetically.
+  `@`, listing up to 50 matching repo files — basename emphasized, directory
+  muted. A bare `@` lists the top files alphabetically. The menu's left edge
+  follows the `@` rather than the caret, so it holds still while the token
+  grows.
 - A `Shift+Enter` hard line break counts as whitespace for that match, so the
   trigger fires at the start of every continuation line, not just the first
   line of the composer. Slash-command and file-mention pills are the opposite:
@@ -31,19 +34,21 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   composers). No file rows when no profile/path is resolved or the agent is
   **offline**. The Artifacts section still applies offline: for a searchable
   or empty query it shows "Searching artifacts…" or "No artifacts found" and
-  keeps the menu open. Only when no section applies (no attachment or model
-  rows, and a query with nothing to search, like `@./`) does `@` stay plain
-  text.
+  keeps the menu open. Only when no section applies (no row in any category,
+  and a query with nothing to search, like `@./`) does `@` stay plain text.
 - Arrow keys navigate, Enter/Tab select, Escape dismisses — identical to the
-  slash-command menu. Losing editor focus dismisses it too, on the same terms
+  slash-command menu, except that Tab takes a
+  [suggested category](#filters-os-3439) first. Inside a dialog or popover, the
+  first Escape closes only the menu and the second closes the host. Losing editor focus dismisses it too, on the same terms
   (`docs/specs/slash-commands.md` → Composer Behavior). While a newer query is
   loading, the previous results stay rendered. With the agent online, the
   Files section shows from the first keystroke: until rows arrive it holds a
   "Searching files…" row with a spinner, or "No files found", so arriving
   files don't shift the attachments, artifacts and models around them.
   Enter and Tab wait while the open menu has nothing to pick, or while a
-  section above the highlighted row is still searching; Shift+Enter (Enter on
-  touch) still adds a line. The rules are in
+  section above the highlighted row is still searching; while they wait,
+  Shift+Enter (Enter on touch) still adds a line. With a row to pick, those pick
+  it too. The rules are in
   [project-artifacts.md](project-artifacts.md#threads).
 - Selection replaces the `@query` token with a blue pill (same accent as
   slash-command pills) displaying `@path`, plus a trailing space. The pill is
@@ -90,7 +95,9 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
   minutes (`FILE_OP_TTL_MS`). Empty-string queries are valid; a missing query
   is rejected (`SEARCH_FILES_QUERY_MISSING`).
 - One op per debounced keystroke; a newer enqueue replaces the watched op and
-  stale results are never consumed. Accepted v1 caveat: each search
+  stale results are never consumed: one effect owns a search from its request to
+  its result, and the next search stops it. A failed request or read ends the
+  search with no files. Accepted v1 caveat: each search
   round-trips web→Convex→CLI→Convex→web (~300–700 ms debounced). Upgrade path
   if sluggish: the CLI uploads a gzipped file index once per claim and the
   client filters locally.
@@ -121,9 +128,10 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
   the composer renders without a provider in unit tests; the hook is inert
   when the client, context, or query is absent.
 - `prompt-input-tiptap-textarea.tsx` — dual-trigger `getSuggestionState`
-  (`kind: "slash" | "file"`); file results arrive async and are mirrored into
-  a ref for the keyboard handler; `serializeNode` maps `fileMention` nodes to
-  `@path`.
+  (`kind: "slash" | "mention" | "pullRequest"`); `serializeNode` maps
+  `fileMention` nodes to `@path`.
+- `mention-menu/`: the categories, the menu, and its keyboard. See
+  [Filters](#filters-os-3439).
 - `thread-composer.tsx` — derives `FileMentionContext` (profileId, pathId,
   isProfileOnline) from the resolved context selectors and passes it down.
   The agent-automation config editor passes none (no live path) — mentions
@@ -134,19 +142,22 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 - `@` in a new-thread composer with a connected agent lists repo files;
   typing narrows with basename matches first.
 - Enter inserts a blue `@path` pill; the sent message contains plain `@path`.
-- `@` with the agent offline lists only attachments, artifacts and models.
+- `@` with the agent offline lists everything but files; `@f:` says why.
   `@zzz` shows "No artifacts found" and Enter does nothing until Escape;
   `@./` with no attachment or model rows stays plain text.
 - Slash commands still work; `/` and `@` menus never show simultaneously.
 - Backspace deletes a pill atomically.
+- Every prefix and alias opens its category alone. Clicking Models after
+  `@claude` lists only models, and All brings the other sections back.
+- In the task list's Runs popover, `@` lists agents at once and opens no
+  subscription for them.
+- An agent, workflow and automation pill survives a reload, a send, and an edit
+  of the sent message.
 
 ## Attachment mentions
 
-`@` also selects a current attachment locally (OS-2767). Matching attachments
-come first, under an Attachments heading, then artifacts under Artifacts
-([project artifacts](project-artifacts.md#threads), OS-2865), then repository
-paths under Files, then models under Models. A heading shows only when its
-section has rows, except Files while the agent is online.
+`@` also selects a current attachment locally (OS-2767), under an Attachments
+heading. The order of every section is in [Filters](#filters-os-3439).
 Pasting files inserts references immediately, while picker and drop only attach.
 See [attachment references](cli-message-attachments.md#attachment-references-in-the-composer)
 for identity, upload states, naming, and restoration rules.
@@ -162,9 +173,8 @@ command is needed; the CLI already accepts the slug.
 ### Menu
 
 - Same trigger, same token rule, same keyboard handling as file mentions.
-  Models are listed **after** the file results; typing narrows both. A bare
-  `@` therefore shows attachments first, then artifacts, then files, and models
-  at the bottom.
+  Models are the last section of a mixed list, after the files. `@m:` lists
+  them alone.
 - Models are matched by case-insensitive substring on the label and on the
   runtime name, so `@claude` and `@opus` both find Claude Opus 5.5.
 - Sources, read with `getCliModelOptions(runtime, availableClis)` for the
@@ -176,7 +186,7 @@ command is needed; the CLI already accepts the slug.
   - The `default` slot and legacy slots the selector no longer offers are left
     out. OpenCode and Cursor are out of scope.
 - Models need no online agent. With the agent offline or no working directory
-  resolved, the menu shows attachments, artifacts and models only.
+  resolved, the menu leaves out only the files.
 - Each row: runtime icon, model label, muted runtime name.
 
 ### Pill and wire format
@@ -204,3 +214,116 @@ command is needed; the CLI already accepts the slug.
   editor converts as well; Tiptap paste rules skip that case).
 - A thread title derived from the first message (`deriveTitleFromSeed`)
   replaces each token with its label.
+
+## Filters (OS-3439)
+
+A row of filters stays above the results: All, then one per category. A prefix
+typed after `@` does the same.
+
+| Filter | Prefixes | Lists |
+| --- | --- | --- |
+| Agents | `@agent:` `@a:` | the project's agents |
+| Models | `@model:` `@m:` | [models](#model-mentions-os-2739) |
+| Files | `@file:` `@f:` | files of the working directory |
+| Attachments | `@attachment:` `@att:` | the draft's [attachments](#attachment-mentions) |
+| Artifacts | `@artifact:` `@art:` | [artifacts](project-artifacts.md#threads) |
+| Workflows | `@workflow:` `@w:` | the project's workflows |
+| Automations | `@automation:` `@au:` | the project's automations |
+
+- **The token is the filter.** Clicking a filter rewrites the token and keeps
+  the query: Models after `@claude` makes it `@model:claude`, and All makes it
+  `@claude` again. No other state exists, so typing and clicking can't disagree.
+  One limit follows: All can't show a query that itself starts with a prefix
+  (`@file:a:foo` becomes `@a:foo`, which is Agents).
+- A known prefix needs its colon and ignores case. It opens that category even
+  with no query. An unknown prefix (`@foo:bar`) and a path (`@agent/review.ts`)
+  are ordinary searches of everything.
+- While you type a name that starts a prefix, an alias or a filter's label, a
+  "Search in" section above the results suggests those categories with both
+  prefixes. Tab completes the first one, which carries a "Tab" key hint. The
+  highlight starts on the first result, so Enter on `@agents` still inserts
+  `AGENTS.md`. Enter completes a category once the arrow keys are on it, or when
+  the search ends with no result. A click always completes it.
+- Backspace on an empty scoped query (`@model:`) leaves `@` and All.
+- A category with no match says so ("No models found") and never lists another
+  category. The mixed list leaves out a section with no rows, except Artifacts
+  and Files, which say so, and a list that is still loading.
+- A mixed list shows Attachments, Artifacts, Agents, Workflows, Automations,
+  Files, then Models. Files can fill 50 rows, so the short lists go above them.
+  Agents, workflows and automations show at most 8 rows each there, and all of
+  them under their own filter. Artifacts keep their cap of 8 under both, with the
+  attached tasks' first, because each search is a server read; typing narrows it.
+- On a narrow screen the filters scroll sideways.
+- Every composer with an organization has all of it: new threads, task and
+  quick composers, and replies.
+
+`mention-menu/categories.tsx` registers each category once: label, prefixes,
+icon, place in the mixed list, and search. The filters, the parser, the
+sections and the keyboard all read that list. A kind of thing mentioned by ID
+also has a name in `RESOURCE_MENTION_KINDS` (its links) and an entry in
+`resource-mentions/kinds.ts` (icon, query, row details), and the types and one
+test per kind fail while either is missing.
+
+### Agent, workflow and automation mentions
+
+A mention is a reference. It doesn't change the thread's agent, delegate, start
+a workflow, or run or enable an automation.
+
+- A row shows the name and what the item is: an agent's or workflow's
+  description, or an automation's trigger. A paused automation has a "Paused"
+  badge and can still be mentioned.
+- Items of one kind with the same name also show when they were created and the
+  end of their ID, outside the text that gets cut off. The pill's tooltip has
+  the whole ID.
+- The lists hold what the project's own pages list: no deleted items, and
+  nothing from another project.
+- No CLI command is needed. The ID in the mention is what `convoy project-agents`,
+  `convoy workflows` and `convoy automations` take.
+
+### Wire format
+
+The message text carries `@[<name>](<kind>:<id>)`, with `agent`, `workflow` or
+`automation` as the kind, in the form [models](#pill-and-wire-format) use:
+`@[Code Review](agent:pd73…)`. The name is the one at the time of the mention;
+the ID stays right after a rename. Brackets and line breaks are left out of the
+name, since they would end the link early. If nothing is left, the kind stands
+in, or the slug for a model.
+
+The pill shows only the name, so whatever else it carries must not be able to
+hide words from the sender. `toResourceMention` accepts only an ID of lowercase
+letters and digits, `toModelMention` only a slug its runtime takes (retired ones
+included), and both need a name. Links, stored drafts, pasted HTML and thread
+titles all go through them; anything refused stays as its visible text.
+
+`splitMentionLinks` (`lib/threads/mention-links.ts`) reads every such link, so
+drafts, pastes, queued and edited messages, sent messages and thread titles
+treat resources and models alike.
+
+### Reads
+
+- `ResourceMentionSubscriptions`, mounted once in the organization layout, keeps
+  the three lists of the [current project](app-sidebar.md#current-project)
+  subscribed. Composers ask for the same queries
+  with the same arguments, so Convex adds no subscription when a menu opens, and
+  the rows are there on the first keystroke. This covers composers that mount on
+  demand, like the task list's Runs popover.
+- It subscribes only for a role that can run threads (`cli:thread`).
+- A composer reads a list only while an open `@` token searches it. That matters
+  for a composer of a project other than the current one, which has no standing
+  subscription.
+- A query that fails leaves its section saying "Couldn't load agents" and breaks
+  nothing else, as far as the layout and the menu go: `useQueries` returns the
+  error where `useQuery` would throw it through the layout and take every page
+  down. A screen that reads the same list itself, like the agent picker of Quick
+  thread, still shows its own error.
+- Agents and workflows come from the queries their pages use
+  (`agents.projectAgents.listByProject`, `workflows.core.listByProject`). The
+  agents' includes their prompts, but it changes only when someone edits an
+  agent.
+  Automations have `automations.core.listNames`: `list` returns each
+  automation's prompt and last run, so a standing subscription to it would send
+  every prompt again after every run. `listNames` still reads the whole
+  documents and reruns with them, but its result stays the same, so nothing is
+  sent.
+- Files and artifacts are searched only while the token asks for them, so
+  `@m:` never waits for a file search or shows its rows.

@@ -3,10 +3,11 @@
  */
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Editor } from "@tiptap/core";
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { SlashCommandCatalogItem } from "@/lib/slash-commands/composer";
 import { buildSkillComposerItems } from "@/lib/slash-commands/composer";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { mockScrollable } from "@/test-utils/scroll";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
@@ -15,6 +16,7 @@ import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions } from "./pull-request-mentions";
 import type { ArtifactMentionItem } from "./artifact-mentions";
+import type { ResourceMentions } from "./resource-mentions";
 
 const fileSearch = vi.hoisted(() => ({ files: [] as string[], isLoading: false }));
 vi.mock("@/lib/threads/hooks/use-file-mention-search", () => ({
@@ -56,6 +58,15 @@ function artifactMentions(items: ArtifactMentionItem[], status: "searching" | "d
   return { items, status, setQuery: vi.fn(), select: vi.fn(() => true) };
 }
 
+const resourceMentions: ResourceMentions = {
+  items: {
+    agent: [{ kind: "agent", id: "ag1", label: "Claude Reviewer", hint: "Reviews pull requests", color: "#888888" }],
+    workflow: [{ kind: "workflow", id: "wf1", label: "Claude release" }],
+    automation: [{ kind: "automation", id: "au1", label: "Claude nightly", hint: "On a schedule", paused: true }],
+  },
+  setScope: vi.fn(),
+};
+
 const routerPush = vi.fn();
 vi.mock("next/navigation", () => ({
   usePathname: () => "/o/acme/OS/threads",
@@ -92,6 +103,10 @@ const planCommand: SlashCommandCatalogItem = {
   autoExpand: false,
   autoSubmit: true,
 };
+
+/** The `@` menu's buttons that aren't filters. */
+const menuRows = () => screen.queryAllByRole("button").filter((button) => !button.hasAttribute("aria-pressed"));
+const filters = () => screen.getByRole("group", { name: "Mention filters" });
 
 async function renderComposer(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}, { withPullRequests = false } = {}) {
   render(withPullRequests ? <WithPullRequests {...props} /> : <PromptInputTiptapTextarea placeholder="Ask" {...props} />);
@@ -339,12 +354,12 @@ describe("PromptInputTiptapTextarea", () => {
     // The first search holds the Files section open so the rows don't jump on arrival.
     editor.commands.insertContent("ask @opu");
     expect((await screen.findByText("Searching files…")).closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
-    expect((await screen.findAllByRole("button")).map((row) => row.textContent)).toEqual(["Opus planPinned", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
+    expect(menuRows().map((row) => row.textContent)).toEqual(["Opus planPinned", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     fileSearch.files = ["docs/opus-notes.md"];
     fileSearch.isLoading = false;
     editor.commands.insertContent("s");
     await vi.waitFor(() => expect(screen.queryByText("Searching files…")).toBeNull());
-    const rows = await screen.findAllByRole("button");
+    const rows = menuRows();
     expect(rows.map((row) => row.textContent)).toEqual(["Opus planPinned", "opus-notes.mddocs/", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     expect(document.querySelector("[data-artifact-suggestions]")?.firstElementChild?.textContent).toBe("Artifacts");
     fireEvent.click(rows[2]);
@@ -683,6 +698,237 @@ describe("PromptInputTiptapTextarea", () => {
     expect(await screen.findByRole("button", { name: /Claude Haiku 5\.5/ })).toBeDefined();
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(editor.getText()).toContain("Claude Haiku 5.5");
+  });
+
+  // OS-3439. Closest: "lists models when the agent is offline", which has one source and no filters.
+  describe("@ filters", () => {
+    // jsdom has no text layout; focusing after a click measures the caret, even a frame after a test ends.
+    beforeAll(() => {
+      Range.prototype.getClientRects = () => [new DOMRect()] as unknown as DOMRectList;
+      Range.prototype.getBoundingClientRect = () => new DOMRect();
+    });
+    const everything = {
+      fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: true },
+      modelMentions: getModelMentions(),
+      resourceMentions,
+    };
+    const rowNames = () => menuRows().map((row) => row.textContent);
+
+    test("a filter keeps the query, searches only its category, and All brings the rest back", async () => {
+      fileSearch.files = ["src/claude.ts"];
+      const { editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("ask @claude"));
+      await screen.findByRole("button", { name: /claude\.ts/ });
+      expect(within(filters()).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All", "Agents", "Models", "Files", "Attachments", "Artifacts", "Workflows", "Automations"]);
+      expect(rowNames().slice(0, 4)).toEqual(["CClaude ReviewerReviews pull requests", "Claude release", "Claude nightlyOn a schedulePaused", "claude.tssrc/"]);
+
+      fireEvent.click(screen.getByRole("button", { name: "Models" }));
+      expect(editor.getText()).toBe("ask @model:claude");
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "Models" }).getAttribute("aria-pressed")).toBe("true"));
+      expect(rowNames().every((name) => name?.endsWith("Claude Code"))).toBe(true);
+      expect(resourceMentions.setScope).toHaveBeenLastCalledWith("model");
+
+      fireEvent.click(screen.getByRole("button", { name: "Workflows" }));
+      expect(editor.getText()).toBe("ask @workflow:claude");
+      await vi.waitFor(() => expect(rowNames()).toEqual(["Claude release"]));
+
+      fireEvent.click(screen.getByRole("button", { name: "All" }));
+      expect(editor.getText()).toBe("ask @claude");
+      await screen.findByRole("button", { name: /claude\.ts/ });
+    });
+
+    // Closest: the filter test above, which has no layout. A second click in place must land on the same filter.
+    test("the menu stays put when a filter lengthens the token", async () => {
+      const { editor } = await renderComposer(everything);
+      vi.spyOn(editor.view, "coordsAtPos").mockImplementation((pos) => ({ left: pos * 10, right: pos * 10, top: 600, bottom: 620 }));
+      act(() => void editor.commands.insertContent("ask @claude"));
+      const models = await screen.findByRole("button", { name: "Models" });
+      const left = () => screen.getByRole("group", { name: "Mention filters" }).closest<HTMLElement>("div.fixed")?.style.left;
+      const before = left();
+      fireEvent.click(models);
+      await vi.waitFor(() => expect(models.getAttribute("aria-pressed")).toBe("true"));
+      expect(left()).toBe(before);
+    });
+
+    // CR round 1. Closest: the Tab test below, which has no result next to the suggestion.
+    test("Enter takes the first result while a category is suggested; Tab, or moving to it, takes the category", async () => {
+      fileSearch.files = ["AGENTS.md"];
+      const { textbox, editor } = await renderComposer({ fileMention: everything.fileMention });
+      const type = async () => {
+        act(() => void editor.commands.setContent("<p>@agents</p>"));
+        await screen.findByRole("button", { name: /AGENTS\.md/ });
+      };
+      await type();
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(editor.getText()).toBe("@AGENTS.md ");
+      await type();
+      fireEvent.keyDown(textbox, { key: "Tab" });
+      expect(editor.getText()).toBe("@agent:");
+      await type();
+      fireEvent.keyDown(textbox, { key: "ArrowUp" });
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(editor.getText()).toBe("@agent:");
+      // CR round 2: that choice was for the old token; clearing the filter and typing the word again starts over.
+      fireEvent.keyDown(textbox, { key: "Backspace" });
+      act(() => void editor.commands.insertContent("agents"));
+      await screen.findByRole("button", { name: /AGENTS\.md/ });
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(editor.getText()).toBe("@AGENTS.md ");
+      // CR round 3: so does editing the word and putting it back.
+      await type();
+      fireEvent.keyDown(textbox, { key: "ArrowUp" });
+      act(() => void editor.commands.insertContent("x"));
+      act(() => void editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from }));
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(editor.getText()).toBe("@AGENTS.md ");
+
+      // Files may still answer: Enter waits, and a line break still breaks.
+      cleanup();
+      fileSearch.files = [];
+      fileSearch.isLoading = true;
+      const searching = await renderComposer({ fileMention: everything.fileMention });
+      act(() => void searching.editor.commands.insertContent("@agents"));
+      await screen.findByText("Searching files…");
+      fireEvent.keyDown(searching.textbox, { key: "Enter" });
+      expect(searching.editor.getText()).toBe("@agents");
+      fireEvent.keyDown(searching.textbox, { key: "Enter", shiftKey: true });
+      expect(JSON.stringify(searching.editor.getJSON())).toContain('"hardBreak"');
+    });
+
+    // CR round 1. Closest: the round-trip test below, whose links are valid.
+    test.each([
+      ["resource", '<span data-resource-mention-node data-kind="agent" data-id="id) hidden words" data-label="Reviewer">Reviewer</span>'],
+      ["model", '<span data-model-mention-node data-runtime="codex" data-model="gpt) hidden words" data-label="Reviewer">Reviewer</span>'],
+      // CR round 2: a slug no runtime has, and pills without a name.
+      ["unknown-model", '<span data-model-mention-node data-runtime="codex" data-model="demo+notes+for+next+week" data-label="Reviewer">Reviewer</span>'],
+      ["nameless", '<span data-resource-mention-node data-kind="agent" data-id="ab1">Reviewer</span>'],
+      ["blank-model", '<span data-model-mention-node data-runtime="codex" data-model="gpt-6.3-astra" data-label=" ">Reviewer</span>'],
+    ])("a pasted %s pill can't carry text the editor doesn't show", async (_kind, html) => {
+      const onChange = vi.fn();
+      const { editor } = await renderComposer({ onChange });
+      act(() => void editor.view.pasteHTML(`<p>Ask ${html}</p>`, new Event("paste") as ClipboardEvent));
+      expect(onChange).toHaveBeenLastCalledWith("Ask Reviewer");
+    });
+
+    // CR round 3. Closest: the round-trip test below, whose paste starts on its own.
+    test("a pill pasted right after the @ closes the menu, so no filter can overwrite it", async () => {
+      const { editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("@"));
+      await screen.findByRole("group", { name: "Mention filters" });
+      act(() => void editor.view.pasteText("@[Reviewer](agent:ag1)", new Event("paste") as ClipboardEvent));
+      await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Mention filters" })).toBeNull());
+      expect(editor.getText()).toBe("@@[Reviewer](agent:ag1)");
+    });
+
+    // CR round 2. Closest: the paste test above, which goes through the HTML parser; a stored draft doesn't.
+    test("a stored pill that no longer names anything keeps its name in the draft", async () => {
+      const onChange = vi.fn();
+      const node = (type: string, attrs: object) => ({ type, attrs });
+      await renderComposer({
+        onChange,
+        initialContent: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [
+                { type: "text", text: "Use " },
+                node("resourceMention", { kind: "agent", id: "bad-id", label: "Reviewer" }),
+                { type: "text", text: " on " },
+                node("modelMention", { runtime: "codex", model: "gone", label: "Old model" }),
+                { type: "text", text: " and " },
+                node("resourceMention", { kind: "workflow", id: "wf1", label: "Release" }),
+              ],
+            },
+          ],
+        },
+      });
+      await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("Use Reviewer on Old model and @[Release](workflow:wf1)"));
+    });
+
+    // CR round 1. Closest: "Escape closes an empty file-mention menu", which has no dialog to close.
+    test("Escape closes the menu before the dialog around it", async () => {
+      const onOpenChange = vi.fn();
+      render(
+        <Dialog open onOpenChange={onOpenChange}>
+          <DialogContent>
+            <DialogTitle>Quick thread</DialogTitle>
+            <DialogDescription>Compose</DialogDescription>
+            <PromptInputTiptapTextarea placeholder="Ask" {...everything} />
+          </DialogContent>
+        </Dialog>
+      );
+      const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+      act(() => void textbox.editor?.commands.insertContent("@w:"));
+      await screen.findByRole("button", { name: "Claude release" });
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(screen.queryByRole("button", { name: "Claude release" })).toBeNull();
+      expect(textbox.editor?.getText()).toBe("@w:");
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+    });
+
+    test("Tab completes a suggested category, Backspace on its empty query clears it, Escape closes the menu", async () => {
+      const { textbox, editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("@wo"));
+      expect((await screen.findByRole("button", { name: /Workflows.*@w:/ })).textContent).toBe("Workflows@workflow: @w:Tab");
+      fireEvent.keyDown(textbox, { key: "Tab" });
+      expect(editor.getText()).toBe("@workflow:");
+      await vi.waitFor(() => expect(rowNames()).toEqual(["Claude release"]));
+
+      // With a query, Backspace edits it.
+      act(() => void editor.commands.insertContent("zzz"));
+      expect(await screen.findByText("No workflows found")).toBeDefined();
+      expect(fireEvent.keyDown(textbox, { key: "Enter" })).toBe(false);
+      expect(editor.getText()).toBe("@workflow:zzz");
+      act(() => void editor.commands.deleteRange({ from: editor.state.selection.from - 3, to: editor.state.selection.from }));
+      fireEvent.keyDown(textbox, { key: "Backspace" });
+      expect(editor.getText()).toBe("@");
+      await vi.waitFor(() => expect(screen.getByRole("button", { name: "All" }).getAttribute("aria-pressed")).toBe("true"));
+
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      await vi.waitFor(() => expect(screen.queryByRole("group", { name: "Mention filters" })).toBeNull());
+      expect(editor.getText()).toBe("@");
+    });
+
+    test("a model search doesn't wait for files, and a file search says when the agent is offline", async () => {
+      fileSearch.isLoading = true;
+      const { textbox, editor } = await renderComposer({ ...everything, fileMention: { ...everything.fileMention, isProfileOnline: false } });
+      act(() => void editor.commands.insertContent("@f:claude"));
+      expect(await screen.findByText("Can't search files while the agent is offline")).toBeDefined();
+      expect(rowNames()).toEqual([]);
+      act(() => void editor.commands.setContent("<p>@m:haiku</p>"));
+      await screen.findByRole("button", { name: /Claude Haiku 5\.5/ });
+      expect(screen.queryByText("Searching files…")).toBeNull();
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(editor.getText()).toContain("](model:claude-code/haiku-5-5) ");
+    });
+
+    test.each([
+      ["@a:rev", "@[Claude Reviewer](agent:ag1) "],
+      ["@w:", "@[Claude release](workflow:wf1) "],
+      ["@automation:night", "@[Claude nightly](automation:au1) "],
+    ])("%s inserts a pill that carries the name and ID, and comes back from the sent text", async (token, sent) => {
+      const onChange = vi.fn();
+      const { textbox, editor } = await renderComposer({ ...everything, onChange });
+      act(() => void editor.commands.insertContent(token));
+      await screen.findByRole("button", { name: /^Claude/ });
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith(sent));
+      expect(screen.queryByRole("group", { name: "Mention filters" })).toBeNull();
+
+      // A restored draft or an edited message starts from the text, and a paste carries it.
+      cleanup();
+      const restored = await renderComposer({ ...everything, initialContent: sent });
+      await vi.waitFor(() => expect(restored.textbox.querySelector("[data-resource-mention]")?.textContent).toBe(sent.slice(2, sent.indexOf("]"))));
+      expect(restored.editor.getText()).toBe(sent);
+      act(() => {
+        restored.editor.commands.clearContent();
+        restored.editor.view.pasteText(sent, new Event("paste") as ClipboardEvent);
+      });
+      expect(JSON.stringify(restored.editor.getJSON())).toContain('"resourceMention"');
+    });
   });
 
   // OS-2198: the menu portals outside a hosting drawer, whose scroll lock swallowed its scroll.

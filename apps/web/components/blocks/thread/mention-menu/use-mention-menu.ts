@@ -1,0 +1,113 @@
+"use client";
+
+import { useLayoutEffect, useRef, useState } from "react";
+import type { JSONContent } from "@tiptap/react";
+import { buildMentionMenu, mentionToken, type MentionCategory, type MentionMenuModel, type MentionRow, type MentionSources } from "./categories";
+
+const MENU_KEYS = new Set(["Backspace", "ArrowDown", "ArrowUp", "Enter", "Tab"]);
+
+/** The menu's rows and the highlighted one: the user's choice while it shows, else the first result, else the first category. */
+function highlight(menu: MentionMenuModel, choice: string | null) {
+  const rows = menu.sections.flatMap((section) => section.rows);
+  const chosen = rows.findIndex((row) => row.key === choice);
+  const moved = chosen !== -1;
+  const index = moved ? chosen : Math.max(0, rows.findIndex((row) => row.pick.type === "insert"));
+  // Until the user moves, Tab takes the suggested category and Enter the result.
+  const suggested = moved ? undefined : rows.find((row) => row.pick.type === "category");
+  return { rows, index, moved, suggested };
+}
+
+/**
+ * The `@` menu's state and keys. `text` is the token after `@`, null while there is none; the editor owns the token,
+ * so filters and prefixes are the same edit (docs/specs/cli-composer-file-mentions.md#filters-os-3439).
+ */
+export function useMentionMenu({
+  text,
+  sources,
+  onInsert,
+  onReplaceToken,
+}: {
+  text: string | null;
+  sources: MentionSources;
+  /** Replace the token with a pill and a space. */
+  onInsert: (node: JSONContent) => void;
+  /** Rewrite the token, keeping the menu open. */
+  onReplaceToken: (token: string) => void;
+}) {
+  /** The row the user moved to with the arrow keys, until the token changes. */
+  const [choice, setChoice] = useState<string | null>(null);
+  const choiceRef = useRef<string | null>(null);
+  // The editor's key handler outlives a render, so it reads the latest sources here.
+  const sourcesRef = useRef(sources);
+  useLayoutEffect(() => {
+    sourcesRef.current = sources;
+  });
+
+  const choose = (next: string | null) => {
+    choiceRef.current = next;
+    setChoice(next);
+  };
+
+  const pick = ({ pick: action }: MentionRow) => {
+    if (action.type === "category") {
+      onReplaceToken(mentionToken(action.category, ""));
+      return;
+    }
+    const node = action.node();
+    if (node) onInsert(node);
+  };
+
+  /** Whether the menu for `current` took the key. `current` is the token now, which can be newer than `text`. */
+  const handleKeyDown = (event: KeyboardEvent, current: string): boolean => {
+    if (!MENU_KEYS.has(event.key)) return false;
+    const menu = buildMentionMenu(sourcesRef.current, current);
+    if (!menu) return false;
+    const { rows, index, moved, suggested } = highlight(menu, choiceRef.current);
+    const take = () => {
+      event.preventDefault();
+      return true;
+    };
+    if (event.key === "Backspace" && menu.category && menu.query === "" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      onReplaceToken(mentionToken(null, ""));
+      return take();
+    }
+    if ((event.key === "ArrowDown" || event.key === "ArrowUp") && rows.length > 0) {
+      choose(rows[(index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length].key);
+      return take();
+    }
+    if (event.key !== "Enter" && event.key !== "Tab") return false;
+    if (event.key === "Tab" && suggested) {
+      pick(suggested);
+      return take();
+    }
+    // Hold the key rather than send the raw token or take a lower row: there is nothing to pick, or a section above the
+    // highlighted row is still searching. A highlighted category means no result yet, so then any section counts.
+    const row = rows[index];
+    const ahead = row?.pick.type === "category" ? menu.sections : menu.sections.slice(0, menu.sections.findIndex((section) => section.rows.includes(row)));
+    if (!row || (!moved && ahead.some((section) => section.rows.length === 0 && section.note?.searching))) {
+      // A line break still breaks.
+      const lineBreak = event.key === "Enter" && (event.shiftKey || window.matchMedia?.("(pointer: coarse)").matches);
+      return lineBreak ? false : take();
+    }
+    pick(row);
+    return take();
+  };
+
+  const menu = text === null ? null : buildMentionMenu(sources, text);
+  const active = menu ? highlight(menu, choice) : null;
+  return {
+    menu,
+    activeKey: active?.rows[active.index]?.key,
+    /** The category Tab takes. */
+    tabKey: active?.suggested?.key,
+    /** The menu's height in rows, for placing it before it renders. */
+    rowCount: menu ? 1 + menu.sections.reduce((count, section) => count + 1 + Math.max(section.rows.length, 1), 0) : 0,
+    pick,
+    setCategory: (category: MentionCategory | null) => onReplaceToken(mentionToken(category, menu?.query ?? "")),
+    handleKeyDown,
+    /** For a new token, or none. */
+    reset: () => choose(null),
+  };
+}
+
+export type MentionMenuState = ReturnType<typeof useMentionMenu>;

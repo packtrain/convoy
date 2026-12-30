@@ -46,6 +46,7 @@ Object.defineProperty(URL, "revokeObjectURL", {
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
+  useQueries: () => ({}),
   // The top-bar working-directory selector mounts without a provider (OS-1218).
   useMutation: () => vi.fn(),
   useAction: () => vi.fn(),

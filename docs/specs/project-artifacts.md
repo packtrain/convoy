@@ -646,10 +646,13 @@ never its content, and the agent reads it with `convoy artifacts get <id>`.
 Storage, the prompt line, pills, and the drop are in
 [task artifacts](task-artifacts.md#task-sidebar-behavior).
 
-- **`@` in the thread composer** lists an Artifacts section after
-  Attachments and before Files and Models (OS-2865), in this order:
-  1. artifacts of the task attached to the draft, else of the thread's task
-     (`associatedTaskId`), so a reply finds them without re-attaching it;
+- **`@` in the thread composer** lists an Artifacts section right after
+  Attachments (OS-2865), and `@art:` lists it alone
+  ([filters](cli-composer-file-mentions.md#filters-os-3439)), in this order:
+  1. artifacts of the task attached to the draft, then of the thread's task
+     (`associatedTaskId`), so a reply finds them without re-attaching it
+     (OS-3439). An artifact on more than one list shows once, at its first
+     place;
   2. the project's pinned artifacts;
   3. the other project artifacts: the most recently updated with no query,
      the server's name search with one.
@@ -687,7 +690,8 @@ Storage, the prompt line, pills, and the drop are in
   send. Shared threads are read-only
   ([cli-thread-sharing.md](cli-thread-sharing.md)), so the sender is always the
   thread owner and the agent can read what they attach.
-- **Reads:** the three queries subscribe only while an `@` query is open. The
+- **Reads:** the queries subscribe only while an `@` query searches artifacts,
+  with one task query per distinct task. The
   pinned list is the sidebar's own subscription, so it costs nothing extra.
   The project search waits 200 ms after the last keystroke. It is skipped
   when task and pinned matches already fill the 8 rows, since a search reads

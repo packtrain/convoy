@@ -14,6 +14,7 @@ const { queryResults } = vi.hoisted(() => ({ queryResults: new Map<string, unkno
 
 vi.mock("convex/react", () => ({
   useAction: () => vi.fn(),
+  useQueries: () => ({}),
   useMutation: () => Object.assign(vi.fn(), { withOptimisticUpdate: () => vi.fn() }),
   useQuery: (ref: FunctionReference<"query">, args: unknown) => (args === "skip" ? undefined : queryResults.get(getFunctionName(ref))),
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: vi.fn() }),

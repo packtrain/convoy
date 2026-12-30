@@ -14,7 +14,9 @@ vi.mock("convex/react", async () => {
     useQuery: (ref: Parameters<typeof getFunctionName>[0], args: unknown) => {
       const name = getFunctionName(ref).split(":").at(-1)!;
       if (name === "listProjectArtifacts") convex.projectArgs.push(args);
-      return args === "skip" ? undefined : convex.data[name];
+      if (args === "skip") return undefined;
+      const taskId = (args as { taskId?: string }).taskId;
+      return (taskId && convex.data[`${name}:${taskId}`]) || convex.data[name];
     },
   };
 });
@@ -81,7 +83,7 @@ describe("useArtifactMentions", () => {
       listProjectArtifacts: { page: [row("x1", "Spec x", "team")], isDone: true, continueCursor: "" },
     };
     const { result } = renderHook(() =>
-      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskId: "task_1" as Id<"tasks">, onSelect: vi.fn() })
+      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskIds: ["task_1" as Id<"tasks">], onSelect: vi.fn() })
     );
     act(() => result.current?.setQuery("spec"));
     expect(result.current?.items.map((item) => item.source)).toEqual(Array(MAX_ARTIFACT_MENTION_ROWS).fill("task"));
@@ -93,6 +95,36 @@ describe("useArtifactMentions", () => {
   });
 });
 
+// OS-3439. Closest: the test above, which has one task and never changes it.
+test("lists the draft task's artifacts, then the thread task's, and follows the draft task", () => {
+  const projectId = "project_3" as Id<"projects">;
+  const [draft, thread] = ["task_d", "task_t"] as Id<"tasks">[];
+  convex.data = {
+    "listTaskArtifactsByTask:task_d": [row("d1", "Draft plan"), row("s1", "Shared plan")],
+    "listTaskArtifactsByTask:task_t": [row("t1", "Thread plan"), row("s1", "Shared plan")],
+    listPinnedArtifactsForOrganization: [{ projectId, artifacts: [row("s1", "Shared plan")] }],
+    listProjectArtifacts: { page: [row("x1", "Project plan", "team")], isDone: true, continueCursor: "" },
+  };
+  const onSelect = vi.fn();
+  const { result, rerender } = renderHook(
+    ({ taskIds }: { taskIds: readonly [Id<"tasks">?, Id<"tasks">?] }) =>
+      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskIds, onSelect }),
+    { initialProps: { taskIds: [draft, thread] } }
+  );
+  const names = () => result.current?.items.map((item) => item.name);
+  act(() => result.current?.setQuery("plan"));
+  expect(names()).toEqual(["Draft plan", "Shared plan", "Thread plan", "Project plan"]);
+  // The same task on both is one list; removing the draft's task leaves the thread's.
+  rerender({ taskIds: [thread, thread] });
+  expect(names()).toEqual(["Thread plan", "Shared plan", "Project plan"]);
+  rerender({ taskIds: [undefined, thread] });
+  expect(names()).toEqual(["Thread plan", "Shared plan", "Project plan"]);
+  // A second list still loading keeps the section searching.
+  delete convex.data["listTaskArtifactsByTask:task_t"];
+  rerender({ taskIds: [draft, thread] });
+  expect(result.current?.status).toBe("searching");
+});
+
 describe("useArtifactMentions while a search is pending", () => {
   test("hides the last page's rows that don't match, and never lists recent artifacts for `@./`", () => {
     const projectId = "project_2" as Id<"projects">;
@@ -101,7 +133,7 @@ describe("useArtifactMentions while a search is pending", () => {
       listProjectArtifacts: { page: [row("x1", "Budget", "team"), row("x2", "Opus spec", "team")], isDone: true, continueCursor: "" },
     };
     const { result } = renderHook(() =>
-      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskId: undefined, onSelect: vi.fn(), attachedIds: ["x1"] })
+      useArtifactMentions({ projectId, organizationId: "org_1" as Id<"organizations">, taskIds: [], onSelect: vi.fn(), attachedIds: ["x1"] })
     );
     act(() => result.current?.setQuery(""));
     // Attached rows go last, so the highlight starts on one Enter can attach.

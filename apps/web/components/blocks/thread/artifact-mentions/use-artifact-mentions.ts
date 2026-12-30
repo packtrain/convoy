@@ -14,7 +14,7 @@ export interface ArtifactMentionItem {
   artifactId: Id<"artifacts">;
   name: string;
   contentType: "markdown" | "html";
-  /** Which list it came from: the attached task's, the project's pins, or the project's own. */
+  /** Which list it came from: an attached task's, the project's pins, or the project's own. */
   source: "task" | "pinned" | "project";
   isPrivate: boolean;
   /** Already a pill on the draft. */
@@ -65,13 +65,14 @@ export function buildArtifactMentionItems(
 export function useArtifactMentions({
   projectId,
   organizationId,
-  taskId,
+  taskIds: [draftTaskId, threadTaskId],
   onSelect,
   attachedIds = [],
 }: {
   projectId: Id<"projects"> | undefined;
   organizationId: Id<"organizations">;
-  taskId: Id<"tasks"> | undefined;
+  /** The draft's task, then the thread's; a repeat or a gap reads nothing. */
+  taskIds: readonly [draft?: Id<"tasks">, thread?: Id<"tasks">];
   onSelect: ((artifact: CliMessageArtifact) => boolean) | undefined;
   attachedIds?: readonly string[];
 }) {
@@ -79,7 +80,10 @@ export function useArtifactMentions({
   const active = query !== null && projectId !== undefined && onSelect !== undefined;
   const searchable = query !== null && isSearchable(query);
   const search = useDebounce(searchable ? query.trim() : "", 200);
-  const task = useQuery(api.artifacts.artifacts.listTaskArtifactsByTask, active && taskId ? { taskId } : "skip");
+  const otherTaskId = threadTaskId === draftTaskId ? undefined : threadTaskId;
+  const draftTask = useQuery(api.artifacts.artifacts.listTaskArtifactsByTask, active && draftTaskId ? { taskId: draftTaskId } : "skip");
+  const threadTask = useQuery(api.artifacts.artifacts.listTaskArtifactsByTask, active && otherTaskId ? { taskId: otherTaskId } : "skip");
+  const task = useMemo(() => [...(draftTask ?? []), ...(threadTask ?? [])], [draftTask, threadTask]);
   // The sidebar holds the same subscription, so this adds no reads.
   const pinnedEntries = useQuery(api.artifacts.artifacts.listPinnedArtifactsForOrganization, active ? { organizationId } : "skip");
   const pinned = pinnedEntries?.find((entry) => entry.projectId === projectId)?.artifacts;
@@ -102,7 +106,8 @@ export function useArtifactMentions({
   );
   // The section shows for a searchable or empty query: "searching" until every list it needs has answered.
   const pending =
-    (taskId !== undefined && task === undefined) ||
+    (draftTaskId !== undefined && draftTask === undefined) ||
+    (otherTaskId !== undefined && threadTask === undefined) ||
     pinnedEntries === undefined ||
     (needsProject && (projectPage === undefined || search !== (searchable ? query.trim() : "")));
   const status: "searching" | "done" | null = !active || (!needsProject && !sectionFull) ? null : pending ? "searching" : "done";

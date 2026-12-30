@@ -5,13 +5,14 @@ import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
+import { ResourceMentionPill } from "@/components/blocks/thread/resource-mentions";
 import { FileMentionLabel, SentMessageText } from "@/components/blocks/thread/sent-attachment-references";
 import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { CliMessageSentBy } from "@/convex/lib/contracts/validators";
 import { decisionLine } from "@/lib/integrations/naming";
-import { splitModelMentions } from "@/lib/threads/model-mentions";
+import { splitMentionLinks } from "@/lib/threads/mention-links";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
 import { splitAttachmentReferences, splitFileMentions } from "@/lib/threads/message-attachments";
 import { useOptionalCurrentOrgProject } from "@/lib/routing/current-org-project-context";
@@ -79,9 +80,11 @@ function MessageText({ text, messageId, attachments, projectId, oneLine, attachm
           <SentQuote key={chunkIndex} text={chunk.text} first={chunkIndex === 0} last={chunkIndex === chunks.length - 1} />
         ) : (
           <Fragment key={chunkIndex}>
-            {splitModelMentions(chunk.value).map((part, index) =>
+            {splitMentionLinks(chunk.value).map((part, index) =>
               part.type === "model" ? (
                 <ModelMentionPill key={index} mention={part.mention} />
+              ) : part.type === "resource" ? (
+                <ResourceMentionPill key={index} mention={part.mention} />
               ) : (
                 splitPullRequestMentions(part.value, repos).map((segment, segmentIndex) =>
                   segment.type === "pullRequest" ? (

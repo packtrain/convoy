@@ -1,0 +1,54 @@
+import type { FunctionReference, FunctionReturnType } from "convex/server";
+import { Bot, Workflow, Zap, type LucideIcon } from "lucide-react";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
+import type { ResourceMentionKind } from "@/lib/threads/mention-links";
+
+interface ResourceRow {
+  _id: string;
+  name: string;
+  createdAt: number;
+}
+
+/** What a kind adds to a row's name. */
+interface ResourceDetails {
+  hint?: string;
+  color?: string;
+  paused?: boolean;
+}
+
+interface ResourceKind {
+  name: string;
+  icon: LucideIcon;
+  /** Kept subscribed for the current project, so its result should change only on an edit. A function, so showing a pill loads no `api`. */
+  query: () => FunctionReference<"query", "public", { projectId: Id<"projects"> }, ResourceRow[]>;
+  details: (row: ResourceRow) => ResourceDetails;
+}
+
+/** Types `details` by the query's own rows. */
+function resourceKind<TQuery extends ReturnType<ResourceKind["query"]>>(kind: Omit<ResourceKind, "query" | "details"> & { query: () => TQuery; details: (row: FunctionReturnType<TQuery>[number]) => ResourceDetails }): ResourceKind {
+  return kind as unknown as ResourceKind;
+}
+
+/** Everything the composer needs to know about a kind: its pill, its rows and its list. */
+export const RESOURCE_KINDS: Record<ResourceMentionKind, ResourceKind> = {
+  agent: resourceKind({
+    name: "Agent",
+    icon: Bot,
+    query: () => api.agents.projectAgents.listByProject,
+    details: (row) => ({ hint: row.description, color: row.appearance.color }),
+  }),
+  workflow: resourceKind({
+    name: "Workflow",
+    icon: Workflow,
+    query: () => api.workflows.core.listByProject,
+    details: (row) => ({ hint: row.description, color: row.color }),
+  }),
+  automation: resourceKind({
+    name: "Automation",
+    icon: Zap,
+    query: () => api.automations.core.listNames,
+    details: (row) => ({ hint: TRIGGER_CATALOG[row.triggerKind].label, paused: row.paused }),
+  }),
+};

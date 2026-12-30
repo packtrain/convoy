@@ -81,7 +81,8 @@ import {
 } from "@/lib/slash-commands/composer";
 import type { ThreadComposerSerializedContent } from "@/lib/threads/draft-storage";
 import type { FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
-import { getModelMentions, type ModelMention } from "@/lib/threads/model-mentions";
+import type { ModelMention } from "@/lib/threads/mention-links";
+import { getModelMentions } from "@/lib/threads/model-mentions";
 import type { PlanProgress } from "@/lib/threads/plan-progress";
 import {
   ATTACHED_ISSUE_MIN_CLI_VERSION,
@@ -97,6 +98,7 @@ import { AppLink, appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 import { useArtifactMentions, type ArtifactMentions } from "./artifact-mentions";
+import { useResourceMentions, type ResourceMentions } from "./resource-mentions";
 import { useOptionalComposerCatalog } from "./composer-catalog-context";
 import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
@@ -394,8 +396,8 @@ interface ThreadComposerTiptapInputProps {
   onComposerContentChange?: (content: ThreadComposerSerializedContent) => void;
   onComposerDocumentChange: (document: ThreadComposerDocument) => void;
   onAutoSubmit?: () => void;
-  /** The attached task, whose artifacts lead the `@` menu's Artifacts section. */
-  attachedTaskId?: Id<"tasks">;
+  /** The draft's task, then the thread's: their artifacts lead the `@` menu's Artifacts section. */
+  artifactTaskIds: Parameters<typeof useArtifactMentions>[0]["taskIds"];
   /** Attaches an artifact picked from `@`; absent where the composer takes no artifacts (OS-2865). */
   onSelectArtifact?: (artifact: CliMessageArtifact) => boolean;
   /** The draft's artifact pills, which the `@` menu marks as attached. */
@@ -431,7 +433,7 @@ function getAttachmentPresentation({ file, pending }: AttachmentDisplayItem) {
   };
 }
 
-function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, onSelectArtifact, attachedArtifactIds, ...props }: ThreadComposerTiptapInputProps) {
+function ThreadComposerTiptapInput({ projectId, organizationId, artifactTaskIds, onSelectArtifact, attachedArtifactIds, ...props }: ThreadComposerTiptapInputProps) {
   if (!organizationId) {
     return <ThreadComposerTiptapInputBase {...props} slashCommands={[]} />;
   }
@@ -441,7 +443,7 @@ function ThreadComposerTiptapInput({ projectId, organizationId, attachedTaskId, 
       {...props}
       organizationId={organizationId}
       projectId={projectId}
-      attachedTaskId={attachedTaskId}
+      artifactTaskIds={artifactTaskIds}
       onSelectArtifact={onSelectArtifact}
       attachedArtifactIds={attachedArtifactIds}
     />
@@ -465,7 +467,7 @@ function hasSlashInitialContent(
 function ThreadComposerTiptapInputWithCatalog({
   projectId,
   organizationId,
-  attachedTaskId,
+  artifactTaskIds,
   onSelectArtifact,
   attachedArtifactIds,
   onInputChange,
@@ -551,7 +553,8 @@ function ThreadComposerTiptapInputWithCatalog({
   };
 
   const pullRequestMentions = usePullRequestMentions(projectId, organizationId);
-  const artifactMentions = useArtifactMentions({ projectId, organizationId, taskId: attachedTaskId, onSelect: onSelectArtifact, attachedIds: attachedArtifactIds });
+  const artifactMentions = useArtifactMentions({ projectId, organizationId, taskIds: artifactTaskIds, onSelect: onSelectArtifact, attachedIds: attachedArtifactIds });
+  const resourceMentions = useResourceMentions(projectId);
 
   return (
     <div className="w-full" onFocusCapture={activateCatalog}>
@@ -562,6 +565,7 @@ function ThreadComposerTiptapInputWithCatalog({
         getPromptEditHref={getPromptEditHref}
         pullRequestMentions={pullRequestMentions}
         artifactMentions={artifactMentions}
+        resourceMentions={resourceMentions}
       />
     </div>
   );
@@ -588,11 +592,13 @@ function ThreadComposerTiptapInputBase({
   getPromptEditHref,
   pullRequestMentions,
   artifactMentions,
-}: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId" | "attachedTaskId" | "onSelectArtifact" | "attachedArtifactIds"> & {
+  resourceMentions,
+}: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId" | "artifactTaskIds" | "onSelectArtifact" | "attachedArtifactIds"> & {
   slashCommands: ComponentProps<typeof PromptInputTiptapTextarea>["slashCommands"];
   getPromptEditHref?: ComponentProps<typeof PromptInputTiptapTextarea>["getPromptEditHref"];
   pullRequestMentions?: PullRequestMentions;
   artifactMentions?: ArtifactMentions | null;
+  resourceMentions?: ResourceMentions | null;
 }) {
   const initialEditorContent = isTiptapDocJsonContent(initialComposerContent) ? initialComposerContent : initialInput;
   const mergedSlashCommands = useMemo(
@@ -614,6 +620,7 @@ function ThreadComposerTiptapInputBase({
       modelMentions={modelMentions}
       pullRequestMentions={pullRequestMentions}
       artifactMentions={artifactMentions}
+      resourceMentions={resourceMentions}
       mentionApiRef={mentionApiRef}
       onChange={onInputChange}
       onComposerDocumentChange={onComposerDocumentChange}
@@ -624,7 +631,12 @@ function ThreadComposerTiptapInputBase({
 }
 
 function isTiptapDocJsonContent(value: ThreadComposerSerializedContent | undefined): value is JSONContent {
-  return isRecord(value) && value.type === "doc";
+  return isEditorNode(value) && value.type === "doc";
+}
+
+/** A stored draft is whatever JSON was saved; one broken node falls back to the draft's text. */
+function isEditorNode(value: unknown): value is JSONContent {
+  return isRecord(value) && typeof value.type === "string" && (value.content === undefined || (Array.isArray(value.content) && value.content.every(isEditorNode)));
 }
 
 /** Why Send is disabled (an old CLI, too many crops), behind one warning icon. */
@@ -1792,7 +1804,7 @@ function ThreadComposerContent({
                     runtimeSlashCommands={runtimeSlashCommands}
                     fileMention={fileMentionContext}
                     modelMentions={modelMentions}
-                    attachedTaskId={attachedTask?._id ?? threadTaskId ?? undefined}
+                    artifactTaskIds={[attachedTask?._id, threadTaskId ?? undefined]}
                     onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
                     attachedArtifactIds={attachedArtifacts.map((artifact) => artifact.artifactId)}
                     mentionApiRef={mentionApiRef}

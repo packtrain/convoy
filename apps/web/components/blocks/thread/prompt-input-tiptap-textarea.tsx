@@ -20,14 +20,12 @@ import { NodeSelection, TextSelection } from "@tiptap/pm/state";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { StarterKit } from "@tiptap/starter-kit";
-import { Spinner } from "@/components/custom/spinner";
-import { File as FileIcon, Pencil, Sparkles, TerminalSquare } from "lucide-react";
+import { Pencil, Sparkles, TerminalSquare } from "lucide-react";
 import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { usePromptInputAttachments, usePromptInputController } from "@/components/ai-elements/prompt-input";
 import { cn } from "@/lib/utils";
 import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { serializeAttachmentReference, fileReferenceNodes } from "@/lib/threads/message-attachments";
-import { getFileIcon } from "@/lib/tasks/files";
 import type {
   ComposerSlashCommandItem,
   SkillCatalogItem,
@@ -45,23 +43,23 @@ import {
 } from "@/lib/slash-commands/composer";
 import { useFileMentionSearch, type FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import { isRecord } from "@/lib/type-guards";
-import { matchModelMentions, serializeModelMention, splitModelMentions, toModelMention, type ModelMention } from "@/lib/threads/model-mentions";
-import { renderCliIcon, CLI_TYPE_MAP } from "@/lib/cli-runtime-ui/registry";
+import { mentionLinkNode, serializeModelMention, serializeResourceMention, splitMentionLinks, toModelMention, toResourceMention, type ModelMention } from "@/lib/threads/mention-links";
 import { splitPullRequestMentions, toPullRequestMention, type PullRequestMention } from "@/lib/threads/pull-request-mentions";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
+import { keepUnreadableMentionsAsText, MentionLinkPaste } from "./mention-link-node";
+import { MentionMenu, mentionSearch, useMentionMenu } from "./mention-menu";
 import { ModelMentionNode } from "./model-mentions";
 import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMentions } from "./pull-request-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
-import { AttachmentFileMention, AttachmentReferenceProvider, AttachmentReferencePreview, useReferenceFiles } from "./attachment-references";
+import { AttachmentFileMention, AttachmentReferenceProvider, useReferenceFiles } from "./attachment-references";
 import { SlashCommandPreview, useSlashCommandPreview } from "./slash-command-preview";
 import { QuoteBlockNode, quoteBlockMarkdown, splitQuotes } from "./thread-quotes";
-import { ArtifactMentionRows, type ArtifactMentionItem, type ArtifactMentions } from "./artifact-mentions";
-
-const NO_FILES: string[] = [];
+import type { ArtifactMentions } from "./artifact-mentions";
+import { ResourceMentionNode, type ResourceMentions } from "./resource-mentions";
 
 interface SuggestionState {
-  /** Which trigger is active: `/` commands, `@` attachments, artifacts, files and models (OS-1144, OS-2739, OS-2767, OS-2865), `#` pull requests (OS-2768). */
-  kind: "slash" | "file" | "pullRequest";
+  /** Which trigger is active: `/` commands, `@` mentions (OS-3439), `#` pull requests (OS-2768). */
+  kind: "slash" | "mention" | "pullRequest";
   anchor: {
     left: number;
     /** Caret line top (used when the menu flips above the caret). */
@@ -97,12 +95,14 @@ export interface PromptInputTiptapTextareaProps {
   getPromptEditHref?: (item: SlashCommandCatalogItem) => RouteTarget | null;
   /** Enables @-file-mention autocomplete against this profile/path (OS-1144). */
   fileMention?: FileMentionContext | null;
-  /** Models the `@` menu lists after the files (OS-2739). */
+  /** Models the `@` menu lists (OS-2739). */
   modelMentions?: readonly ModelMention[];
   /** The project's open PRs for the `#` menu, from usePullRequestMentions (OS-2768). */
   pullRequestMentions?: PullRequestMentions | null;
-  /** Artifacts the `@` menu lists after the attachments, from useArtifactMentions (OS-2865). */
+  /** Artifacts the `@` menu lists, from useArtifactMentions (OS-2865). */
   artifactMentions?: ArtifactMentions | null;
+  /** The project's agents, workflows and automations for the `@` menu, from useResourceMentions (OS-3439). */
+  resourceMentions?: ResourceMentions | null;
   /** Receives the imperative mention API while mounted (OS-1159). */
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   onChange?: (value: string) => void;
@@ -166,6 +166,10 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
       const mention = toModelMention(node.attrs);
       return mention ? serializeModelMention(mention) : "";
     }
+    case "resourceMention": {
+      const mention = toResourceMention(node.attrs);
+      return mention ? serializeResourceMention(mention) : "";
+    }
     case "pullRequestMention": {
       const mention = toPullRequestMention(node.attrs);
       return mention ? attachedPullRequestName(mention) : "";
@@ -200,8 +204,8 @@ function plainTextToDoc(
   repos: readonly { owner: string; name: string }[] = [],
   commands: readonly ComposerSlashCommandItem[] = []
 ): JSONContent {
-  const mentionContent = (value: string) => value === "" ? [] : splitModelMentions(value).flatMap<JSONContent>(segment => segment.type === "model"
-    ? [{ type: "modelMention", attrs: { ...segment.mention } }]
+  const mentionContent = (value: string) => value === "" ? [] : splitMentionLinks(value).flatMap<JSONContent>(segment => segment.type !== "text"
+    ? [mentionLinkNode(segment)]
     : splitPullRequestMentions(segment.value, repos).flatMap<JSONContent>(part => part.type === "pullRequest" ? [{ type: "pullRequestMention", attrs: { ...part.mention } }] : fileReferenceNodes(part.value, files)));
   // Slash-command links become pills when the catalog knows them; unknown links stay text.
   const lineContent = (line: string) => splitSlashCommandLinks(line, commandRefs(commands)).flatMap<JSONContent>(part =>
@@ -250,9 +254,9 @@ function attachmentNames(doc: ProseMirrorNode): string[] {
   return names;
 }
 
-function getCaretAnchor(editor: NonNullable<ReturnType<typeof useEditor>>): SuggestionState["anchor"] {
+function getAnchor(editor: NonNullable<ReturnType<typeof useEditor>>, pos = editor.state.selection.from): SuggestionState["anchor"] {
   try {
-    const coords = editor.view.coordsAtPos(editor.state.selection.from);
+    const coords = editor.view.coordsAtPos(pos);
     return { left: coords.left, top: coords.top, bottom: coords.bottom };
   } catch {
     const editorRect = editor.view.dom.getBoundingClientRect();
@@ -288,11 +292,6 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
   };
 }
 
-/** Draft attachments whose name contains the `@` query, case-insensitive. */
-function matchAttachments<T extends { filename?: string }>(files: readonly T[], query: string): T[] {
-  return files.filter(file => (file.filename ?? "attachment").toLowerCase().includes(query.toLowerCase()));
-}
-
 function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): SuggestionState | null {
   if (!editor.state.selection.empty) {
     return null;
@@ -311,7 +310,7 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
 
     return {
       kind: "slash",
-      anchor: getCaretAnchor(editor),
+      anchor: getAnchor(editor),
       query: token.slice(1),
       range: {
         from: editor.state.selection.from - token.length,
@@ -320,21 +319,22 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
     };
   }
 
-  const pullRequestMatch = /(?:^|\s)(#[^\s#]*)$/.exec(textBefore);
+  const pullRequestMatch = /(?:^|\s)(#[^\s#\uFFFC]*)$/.exec(textBefore);
   if (pullRequestMatch) {
     const token = pullRequestMatch[1];
-    return { kind: "pullRequest", anchor: getCaretAnchor(editor), query: token.slice(1), range: { from: editor.state.selection.from - token.length, to: editor.state.selection.from } };
+    return { kind: "pullRequest", anchor: getAnchor(editor), query: token.slice(1), range: { from: editor.state.selection.from - token.length, to: editor.state.selection.from } };
   }
 
   // Raw-case match: file paths are case-sensitive-ish; the CLI search
   // lowercases for matching, but the token keeps what the user typed.
-  // Always detected; isMenuOpen decides whether anything shows.
-  const match = /(?:^|\s)(@[^\s@]*)$/.exec(textBefore);
+  // Always detected; the mention menu decides whether anything shows.
+  const match = /(?:^|\s)(@[^\s@\uFFFC]*)$/.exec(textBefore);
   if (match) {
     const token = match[1];
     return {
-      kind: "file",
-      anchor: getCaretAnchor(editor),
+      kind: "mention",
+      // From the left of the `@`, so the filters stay under the pointer when one rewrites the token, and clear of the caret's line.
+      anchor: { ...getAnchor(editor), left: getAnchor(editor, editor.state.selection.from - token.length).left },
       query: token.slice(1),
       range: {
         from: editor.state.selection.from - token.length,
@@ -344,29 +344,6 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
   }
 
   return null;
-}
-
-/** The `@` menu's rows, in order, by identity: a choice follows its row when rows arrive or reorder. */
-function fileMenuRowKeys(
-  attachments: readonly { id: string }[],
-  artifacts: readonly ArtifactMentionItem[],
-  files: readonly string[],
-  models: readonly ModelMention[]
-): string[] {
-  return [
-    ...attachments.map((file) => `attachment:${file.id}`),
-    ...artifacts.map((artifact) => `artifact:${artifact.artifactId}`),
-    ...files.map((path) => `file:${path}`),
-    ...models.map((model) => `model:${model.runtime}/${model.model}`),
-  ];
-}
-
-/** The row the user moved to with the arrow keys for this `@` query; the first row until they do. */
-type FileMenuChoice = { query: string; key: string };
-
-function fileMenuActiveIndex(keys: readonly string[], choice: FileMenuChoice | null, query: string): number {
-  const index = choice?.query === query ? keys.indexOf(choice.key) : -1;
-  return index === -1 ? 0 : index;
 }
 
 function hasOnlySuggestionText(editor: NonNullable<ReturnType<typeof useEditor>>, range: SuggestionState["range"]): boolean {
@@ -388,6 +365,7 @@ export function PromptInputTiptapTextarea({
   modelMentions = [],
   pullRequestMentions = null,
   artifactMentions = null,
+  resourceMentions = null,
   mentionApiRef,
   onChange,
   onComposerDocumentChange,
@@ -405,9 +383,6 @@ export function PromptInputTiptapTextarea({
   // A failed upload can't be sent, so `@` doesn't offer it.
   const failedUploads = new Set(pendingAttachments.filter((item) => item.status === "error").map((item) => item.filePartId));
   const pickableAttachments = attachments.files.filter((file) => !failedUploads.has(file.id));
-  const pickableAttachmentsRef = useRef(pickableAttachments);
-  const isMenuOpenRef = useRef(false);
-  useLayoutEffect(() => { pickableAttachmentsRef.current = pickableAttachments; });
   const [suggestion, setSuggestion] = useState<SuggestionState | null>(null);
   const editorClassName = useMemo(
     () =>
@@ -428,49 +403,53 @@ export function PromptInputTiptapTextarea({
   const consumedAutoSubmitRequestRef = useRef(0);
   const suggestionRef = useRef<SuggestionState | null>(null);
   const activeIndexRef = useRef(0);
-  const [fileMenuChoice, setFileMenuChoice] = useState<FileMenuChoice | null>(null);
-  const fileMenuChoiceRef = useRef<FileMenuChoice | null>(null);
   const editorRef = useRef<NonNullable<ReturnType<typeof useEditor>> | null>(null);
   const lastSyncedTextRef = useRef(controller.textInput.value);
   const slashCommandsRef = useRef(slashCommands);
   const skipInitialProviderSyncRef = useRef(initialContent !== undefined && typeof initialContent !== "string");
   const shouldHydrateInitialDocumentRef = useRef(initialContent !== undefined && typeof initialContent !== "string");
 
-  // File suggestions load async from the connected CLI; results live outside
-  // the (synchronous) suggestion state and are mirrored into a ref for the
-  // keyboard handler.
-  const fileMentionEnabled = fileMention?.isProfileOnline === true;
-  const fileQuery = suggestion?.kind === "file" ? suggestion.query : null;
-  const fileSearch = useFileMentionSearch(fileMention, fileQuery);
-  const fileResults = fileMentionEnabled ? fileSearch.files : NO_FILES;
-  const isFileSearchLoading = fileSearch.isLoading;
-  const fileResultsRef = useRef(fileResults);
-  const isFileSearchingRef = useRef(false);
-  useLayoutEffect(() => { isFileSearchingRef.current = fileMentionEnabled && isFileSearchLoading; }, [fileMentionEnabled, isFileSearchLoading]);
-  const modelMentionsRef = useRef(modelMentions);
+  // Each source searches only while the `@` token asks for its category, so `@m:` never waits for files.
+  const mentionText = suggestion?.kind === "mention" ? suggestion.query : null;
+  const { scope: resourceScope, queryFor } = mentionSearch(mentionText);
+  const fileSearch = useFileMentionSearch(fileMention, queryFor("file"));
   const pullRequestQuery = suggestion?.kind === "pullRequest" ? suggestion.query : null;
   const setPullRequestQuery = pullRequestMentions?.setQuery;
   // The owner subscribes to open PRs only while a `#` query is active.
   useEffect(() => setPullRequestQuery?.(pullRequestQuery), [pullRequestQuery, setPullRequestQuery]);
   const pullRequestsRef = useRef(pullRequestMentions);
   useLayoutEffect(() => { pullRequestsRef.current = pullRequestMentions; }, [pullRequestMentions]);
+  // Like `#`, the owners subscribe only while an `@` token searches their category. Before paint, so a scoped menu never flashes "none found".
   const setArtifactQuery = artifactMentions?.setQuery;
-  // Like `#`, the owner subscribes to artifacts only while an `@` query is active.
-  useEffect(() => setArtifactQuery?.(fileQuery), [fileQuery, setArtifactQuery]);
-  const artifactMentionsRef = useRef(artifactMentions);
-  useLayoutEffect(() => { artifactMentionsRef.current = artifactMentions; }, [artifactMentions]);
+  const artifactQuery = queryFor("artifact");
+  useLayoutEffect(() => setArtifactQuery?.(artifactQuery), [artifactQuery, setArtifactQuery]);
+  const setResourceScope = resourceMentions?.setScope;
+  useLayoutEffect(() => setResourceScope?.(resourceScope), [resourceScope, setResourceScope]);
+  const mentionMenu = useMentionMenu({
+    text: mentionText,
+    sources: {
+      attachments: pickableAttachments,
+      artifacts: artifactMentions,
+      files: fileMention ? { isOnline: fileMention.isProfileOnline, isLoading: fileSearch.isLoading, paths: fileSearch.files } : null,
+      models: modelMentions,
+      resources: resourceMentions,
+    },
+    onInsert: (node) => {
+      const range = suggestionRef.current?.range;
+      if (range) editorRef.current?.chain().focus().deleteRange(range).insertContent([node, { type: "text", text: " " }]).run();
+    },
+    onReplaceToken: (token) => {
+      const range = suggestionRef.current?.range;
+      if (range) editorRef.current?.chain().focus().command(({ tr }) => { tr.insertText(token, range.from, range.to); return true; }).run();
+    },
+  });
+  // The editor's key handler and event listeners outlive a render.
+  const mentionMenuRef = useRef(mentionMenu);
+  useLayoutEffect(() => { mentionMenuRef.current = mentionMenu; });
 
   useEffect(() => {
     slashCommandsRef.current = slashCommands;
   }, [slashCommands]);
-
-  useEffect(() => {
-    modelMentionsRef.current = modelMentions;
-  }, [modelMentions]);
-
-  useEffect(() => {
-    fileResultsRef.current = fileResults;
-  }, [fileResults]);
 
   const selectCommand = useCallback(
     (command: ComposerSlashCommandItem) => {
@@ -519,52 +498,11 @@ export function PromptInputTiptapTextarea({
     onAutoSubmit?.();
   }, [autoSubmitRequest, onAutoSubmit]);
 
-  const selectFile = useCallback((path: string) => {
-    const currentSuggestion = suggestionRef.current;
-    if (!currentSuggestion) {
-      return;
-    }
-
-    editorRef.current
-      ?.chain()
-      .focus()
-      .deleteRange(currentSuggestion.range)
-      .insertFileMention({ type: "file-mention", path })
-      .insertContent(" ")
-      .run();
-  }, []);
-
-  const selectModel = useCallback((mention: ModelMention) => {
-    const currentSuggestion = suggestionRef.current;
-    if (!currentSuggestion) return;
-    editorRef.current?.chain().focus().deleteRange(currentSuggestion.range).insertContent([
-      { type: "modelMention", attrs: { ...mention } },
-      { type: "text", text: " " },
-    ]).run();
-  }, []);
-
   const selectPullRequest = useCallback(({ owner, name, number }: PullRequestMention) => {
     const currentSuggestion = suggestionRef.current;
     if (!currentSuggestion) return;
     editorRef.current?.chain().focus().deleteRange(currentSuggestion.range).insertContent([
       { type: "pullRequestMention", attrs: { owner, name, number } },
-      { type: "text", text: " " },
-    ]).run();
-  }, []);
-
-  const selectArtifact = useCallback((item: ArtifactMentionItem) => {
-    const currentSuggestion = suggestionRef.current;
-    if (!currentSuggestion) return;
-    if (!artifactMentionsRef.current?.select({ artifactId: item.artifactId, name: item.name })) return;
-    selectFile(item.name);
-  }, [selectFile]);
-
-  const selectAttachment = useCallback((id: string) => {
-    const suggestion = suggestionRef.current;
-    const file = attachmentsRef.current.files.find(file => file.id === id);
-    if (!suggestion || !file) return;
-    editorRef.current?.chain().focus().deleteRange(suggestion.range).insertContent([
-      { type: "fileMention", attrs: { kind: "attachment", attachmentId: file.id, path: file.filename ?? "attachment" } },
       { type: "text", text: " " },
     ]).run();
   }, []);
@@ -593,10 +531,12 @@ export function PromptInputTiptapTextarea({
       PromptInputSlashCommand,
       AttachmentFileMention,
       ModelMentionNode,
+      ResourceMentionNode,
+      MentionLinkPaste,
       PullRequestMentionNode.configure({ projectId: pullRequestMentions?.projectId }),
       QuoteBlockNode,
     ],
-    content: typeof initialContent === "object" ? initialContent : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", referenceFiles, pullRequestMentions?.repos, slashCommands),
+    content: typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", referenceFiles, pullRequestMentions?.repos, slashCommands),
     editorProps: {
       handleDOMEvents: { drop: (_view, event) => (event.dataTransfer?.files.length ?? 0) > 0 },
       attributes: {
@@ -616,55 +556,15 @@ export function PromptInputTiptapTextarea({
       handleKeyDown: (_view, event) => {
         if (isComposing || event.isComposing) return false;
         const currentSuggestion = suggestionRef.current;
-        const attachmentItems = currentSuggestion?.kind === "file" ? matchAttachments(pickableAttachmentsRef.current, currentSuggestion.query) : [];
         // Matches are derived, not stored, so a catalog that resolves while the
         // menu is open is already reflected here.
         const slashItems =
           currentSuggestion?.kind === "slash"
             ? matchComposerSlashCommands(slashCommandsRef.current, currentSuggestion.query)
             : [];
-        const modelItems = currentSuggestion?.kind === "file" ? matchModelMentions(modelMentionsRef.current, currentSuggestion.query) : [];
-        const artifactItems = currentSuggestion?.kind === "file" ? artifactMentionsRef.current?.items ?? [] : [];
         const pullRequestItems = currentSuggestion?.kind === "pullRequest" ? pullRequestsRef.current?.items ?? [] : [];
-        const menuLength = currentSuggestion
-          ? currentSuggestion.kind === "file"
-            ? attachmentItems.length + artifactItems.length + fileResultsRef.current.length + modelItems.length
-            : currentSuggestion.kind === "pullRequest" ? pullRequestItems.length : slashItems.length
-          : 0;
-        if (event.key === "Escape" && isMenuOpenRef.current) {
-          event.preventDefault();
-          fileMenuChoiceRef.current = null;
-          setFileMenuChoice(null);
-          suggestionRef.current = null;
-          setSuggestion(null);
-          return true;
-        }
-        const fileKeys =
-          currentSuggestion?.kind === "file" ? fileMenuRowKeys(attachmentItems, artifactItems, fileResultsRef.current, modelItems) : [];
-        if (currentSuggestion?.kind === "file" && fileKeys.length > 0 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
-          event.preventDefault();
-          const index = fileMenuActiveIndex(fileKeys, fileMenuChoiceRef.current, currentSuggestion.query);
-          const next = (index + (event.key === "ArrowDown" ? 1 : -1) + fileKeys.length) % fileKeys.length;
-          fileMenuChoiceRef.current = { query: currentSuggestion.query, key: fileKeys[next] };
-          setFileMenuChoice(fileMenuChoiceRef.current);
-          return true;
-        }
-        // An open `@` menu with nothing to pick, or still searching a section above the highlighted row, holds Enter
-        // and Tab rather than send the raw query or commit a lower row. A row the user moved to that still shows
-        // wins, a line break still breaks, and Escape closes the menu.
-        if (currentSuggestion?.kind === "file" && isMenuOpenRef.current && (event.key === "Enter" || event.key === "Tab")) {
-          const choice = fileMenuChoiceRef.current;
-          const index = fileMenuActiveIndex(fileKeys, choice, currentSuggestion.query);
-          const moved = choice?.query === currentSuggestion.query && fileKeys.includes(choice.key);
-          const searchingAbove =
-            (artifactMentionsRef.current?.status === "searching" && artifactItems.length === 0 && index >= attachmentItems.length) ||
-            (isFileSearchingRef.current && fileResultsRef.current.length === 0 && index >= attachmentItems.length + artifactItems.length);
-          const lineBreak = event.key === "Enter" && (event.shiftKey || window.matchMedia?.("(pointer: coarse)").matches);
-          if (menuLength === 0 ? !lineBreak : searchingAbove && !moved) {
-            event.preventDefault();
-            return true;
-          }
-        }
+        const menuLength = currentSuggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
+        if (currentSuggestion?.kind === "mention" && mentionMenuRef.current.handleKeyDown(event, currentSuggestion.query)) return true;
         if (currentSuggestion && menuLength > 0) {
           switch (event.key) {
             case "ArrowDown":
@@ -686,18 +586,6 @@ export function PromptInputTiptapTextarea({
             case "Enter":
             case "Tab": {
               event.preventDefault();
-              if (currentSuggestion.kind === "file") {
-                // Row order: attachments, artifacts, files, models.
-                const files = fileResultsRef.current;
-                const index = fileMenuActiveIndex(fileKeys, fileMenuChoiceRef.current, currentSuggestion.query);
-                const artifactIndex = index - attachmentItems.length;
-                const fileIndex = artifactIndex - artifactItems.length;
-                if (artifactIndex < 0) selectAttachment(attachmentItems[index].id);
-                else if (fileIndex < 0) selectArtifact(artifactItems[artifactIndex]);
-                else if (fileIndex < files.length) selectFile(files[fileIndex]);
-                else selectModel(modelItems[fileIndex - files.length]);
-                return true;
-              }
               if (currentSuggestion.kind === "pullRequest") {
                 selectPullRequest(pullRequestItems[activeIndexRef.current] ?? pullRequestItems[0]);
                 return true;
@@ -755,13 +643,13 @@ export function PromptInputTiptapTextarea({
     },
     onSelectionUpdate: ({ editor: updatedEditor }) => {
       const nextSuggestion = getSuggestionState(updatedEditor);
+      const previous = suggestionRef.current;
+      if (nextSuggestion?.query !== previous?.query || nextSuggestion?.range.from !== previous?.range.from) mentionMenuRef.current.reset();
       suggestionRef.current = nextSuggestion;
       setSuggestion(nextSuggestion);
       if (!nextSuggestion) {
         activeIndexRef.current = 0;
         setActiveIndex(0);
-        fileMenuChoiceRef.current = null;
-        setFileMenuChoice(null);
       }
     },
   });
@@ -942,21 +830,9 @@ export function PromptInputTiptapTextarea({
     () => (suggestion?.kind === "slash" ? matchComposerSlashCommands(slashCommands, suggestion.query) : []),
     [slashCommands, suggestion]
   );
-  const attachmentItems = suggestion?.kind === "file" ? matchAttachments(pickableAttachments, suggestion.query) : [];
-  const modelItems = suggestion?.kind === "file" ? matchModelMentions(modelMentions, suggestion.query) : [];
-  const artifactItems = suggestion?.kind === "file" ? artifactMentions?.items ?? [] : [];
-  const artifactStatus = suggestion?.kind === "file" ? artifactMentions?.status ?? null : null;
   const pullRequestItems = suggestion?.kind === "pullRequest" ? pullRequestMentions?.items ?? [] : [];
-  const fileRowOffset = attachmentItems.length + artifactItems.length;
-  // Artifact and file rows arrive late and search reorders them, so the `@` menu tracks the chosen row, not its position.
-  const activeRow =
-    suggestion?.kind === "file"
-      ? fileMenuActiveIndex(fileMenuRowKeys(attachmentItems, artifactItems, fileResults, modelItems), fileMenuChoice, suggestion.query)
-      : activeIndex;
   const menuItemCount =
-    suggestion?.kind === "file"
-      ? attachmentItems.length + artifactItems.length + fileResults.length + modelItems.length
-      : suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
+    suggestion?.kind === "mention" ? mentionMenu.rowCount : suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
   // inside the scrollable menu. Stable, so only a moved highlight scrolls: a
@@ -968,24 +844,29 @@ export function PromptInputTiptapTextarea({
     }
   }, []);
 
-  // Each section heading, and the Files status row, takes about one row.
-  const headingRows =
-    suggestion?.kind === "file"
-      ? Number(attachmentItems.length > 0) +
-        (artifactItems.length > 0 ? 1 : artifactStatus !== null ? 2 : 0) +
-        Number(modelItems.length > 0) +
-        (fileMentionEnabled ? 1 + Number(fileResults.length === 0) : 0)
-      : 0;
-  const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount + headingRows);
+  const suggestionPosition = getSuggestionPosition(suggestion, menuItemCount);
 
   // An empty catalog shows nothing rather than an empty menu: a composer with no
   // Prompts, Skills, or agent commands has nothing to suggest behind `/`.
-  // With the agent offline, `@` lists only attachments, artifacts and models; Artifacts holds it open while it applies.
   // `#` opens only once the project has an open PR in a connected repository.
   const isMenuOpen =
     suggestion !== null &&
-    (suggestion.kind === "file" ? fileMentionEnabled || menuItemCount > 0 || artifactStatus !== null : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
-  useLayoutEffect(() => { isMenuOpenRef.current = isMenuOpen; });
+    (suggestion.kind === "mention" ? mentionMenu.menu !== null : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
+  // A dialog or popover around the composer closes on Escape from the document's capture phase, before the editor
+  // sees the key. The window comes first, so an open menu takes it there.
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing || !editorRef.current?.view.dom.contains(event.target as globalThis.Node)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      mentionMenuRef.current.reset();
+      suggestionRef.current = null;
+      setSuggestion(null);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [isMenuOpen]);
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
     suggestion && suggestionPosition && isMenuOpen ? (
@@ -997,7 +878,12 @@ export function PromptInputTiptapTextarea({
         noIsolation
         removeScrollBar={false}
         allowPinchZoom
-        className={cn(POPOVER_SURFACE_CLASS, "pointer-events-auto fixed z-[100] overflow-y-auto p-1")}
+        className={cn(
+          POPOVER_SURFACE_CLASS,
+          "pointer-events-auto fixed z-[100]",
+          // The mention menu scrolls its sections under its filters.
+          suggestion.kind === "mention" ? "flex flex-col overflow-hidden" : "overflow-y-auto p-1"
+        )}
         style={suggestionPosition}
       >
         {suggestion.kind === "pullRequest" ? (
@@ -1008,104 +894,8 @@ export function PromptInputTiptapTextarea({
             activeItemRef={activeItemRef}
             onSelect={selectPullRequest}
           />
-        ) : suggestion.kind === "file" ? (
-          <div className="flex flex-col gap-px">
-            {attachmentItems.length > 0 ? (
-              <div className="flex flex-col gap-px" data-attachment-suggestions>
-                <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Attachments</div>
-                {attachmentItems.map((file, index) => {
-                  const Icon = getFileIcon(file.mediaType);
-                  return (
-                    <AttachmentReferencePreview key={file.id} file={file}>
-                      <button
-                        type="button"
-                        ref={index === activeRow ? activeItemRef : undefined}
-                        className={cn("flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm", index === activeRow ? "bg-muted/80 text-foreground" : "text-muted-foreground hover:bg-muted/60")}
-                        onMouseDown={(event) => event.preventDefault()}
-                        onClick={() => selectAttachment(file.id)}
-                      >
-                        <Icon className="size-4 shrink-0" />
-                        <span className="truncate">{file.filename ?? "attachment"}</span>
-                      </button>
-                    </AttachmentReferencePreview>
-                  );
-                })}
-              </div>
-            ) : null}
-            <ArtifactMentionRows
-              items={artifactItems}
-              status={artifactStatus}
-              rowOffset={attachmentItems.length}
-              activeIndex={activeRow}
-              activeItemRef={activeItemRef}
-              onSelect={selectArtifact}
-            />
-            {/* Shown from the first keystroke so arriving rows don't shift the menu. */}
-            {fileMentionEnabled ? (
-              <div className="flex flex-col gap-px" data-file-suggestions>
-                <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Files</div>
-                {fileResults.length === 0 ? (
-                  <div className="flex h-8 items-center px-3 text-sm text-muted-foreground">
-                    {isFileSearchLoading ? <Spinner text="Searching files…" textPlacement="inline" /> : "No files found"}
-                  </div>
-                ) : null}
-                {fileResults.map((path, fileIndex) => {
-                  const index = fileRowOffset + fileIndex;
-                  const lastSlash = path.lastIndexOf("/");
-                  const dir = lastSlash === -1 ? "" : path.slice(0, lastSlash + 1);
-                  const base = lastSlash === -1 ? path : path.slice(lastSlash + 1);
-                  return (
-                    <button
-                      key={path}
-                      ref={index === activeRow ? activeItemRef : undefined}
-                      type="button"
-                      className={cn(
-                        "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                        index === activeRow
-                          ? "bg-muted/80 text-foreground"
-                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                      )}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => selectFile(path)}
-                    >
-                      <FileIcon className="size-4 shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">
-                        <span className="font-medium text-foreground">{base}</span>
-                        {dir ? <span className="ml-2 text-muted-foreground">{dir}</span> : null}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-            {modelItems.length > 0 ? (
-              <div className="flex flex-col gap-px" data-model-suggestions>
-                <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">Models</div>
-                {modelItems.map((mention, modelIndex) => {
-                  const index = fileRowOffset + fileResults.length + modelIndex;
-                  return (
-                    <button
-                      key={`${mention.runtime}/${mention.model}`}
-                      ref={index === activeRow ? activeItemRef : undefined}
-                      type="button"
-                      className={cn(
-                        "flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                        index === activeRow ? "bg-muted/80" : "hover:bg-muted/60"
-                      )}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => selectModel(mention)}
-                    >
-                      {renderCliIcon(mention.runtime, "size-4 shrink-0")}
-                      <span className="min-w-0 flex-1 truncate">
-                        <span className="font-medium text-foreground">{mention.label}</span>
-                        <span className="ml-2 text-muted-foreground">{CLI_TYPE_MAP[mention.runtime]}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
+        ) : suggestion.kind === "mention" ? (
+          mentionMenu.menu ? <MentionMenu {...mentionMenu} menu={mentionMenu.menu} /> : null
         ) : slashItems.length > 0 ? (
           <div className="flex flex-col gap-px" data-slash-command-menu onPointerLeave={slashPreview.leave}>
             {slashItems.map((item, index) => {

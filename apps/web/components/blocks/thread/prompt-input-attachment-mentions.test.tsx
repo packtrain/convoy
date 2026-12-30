@@ -510,7 +510,7 @@ test("@ lists attachments, files, and models under their own headings, and # sta
   act(() => {
     editor.commands.insertContent(" @opus");
   });
-  const rows = screen.getAllByRole("button").filter((row) => !row.textContent?.startsWith("Remove"));
+  const rows = screen.getAllByRole("button").filter((row) => !row.textContent?.startsWith("Remove") && !row.hasAttribute("aria-pressed"));
   expect(rows[0].textContent).toBe("opus.png");
   expect(rows[1].textContent).toBe("opus.mddocs/");
   expect(rows[2].textContent).toContain("Claude Opus");
