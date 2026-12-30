@@ -111,6 +111,9 @@ describe("tools an agent asked for its automations", () => {
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
   const wait = () => act(() => vi.advanceTimersByTime(1000));
   const card = () => screen.getByRole("group", { name: /^Pending request/ });
+  /** What each row shows, and what a screen reader hears for it. */
+  const shown = (box: Pick<typeof screen, "getAllByRole">) => box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => row.textContent);
+  const heard = (box: Pick<typeof screen, "getAllByRole">) => box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => within(row).getByRole("button").getAttribute("aria-label"));
 
   test("each automation has its own card in the thread's deck, answered on its own", async () => {
     vi.useFakeTimers();
@@ -123,11 +126,9 @@ describe("tools an agent asked for its automations", () => {
     const title = "Let “File bugs” make changes without asking?";
     expect(within(card()).getByText(title)).toBeTruthy();
     expect(within(card()).getByText("Your agent set this up")).toBeTruthy();
-    // The connection's name shows its two spaces, and the badge is next to its tool.
-    expect(within(card()).getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Acme⟨2 spaces⟩LinearCreate issue, Delete issue Can delete or overwrite"]);
-    // A long card scrolls between its title and its buttons, so the title says it too.
-    const warning = () => within(card()).queryAllByText("Can delete or overwrite").filter((badge) => !screen.getByRole("group", { name: "What it may change" }).contains(badge));
-    expect(warning()).toHaveLength(1);
+    // The one that can delete is first, so a long card never hides it. The connection's name shows its two spaces.
+    expect(shown(within(card()))).toEqual(["Delete issue", "Create issue"]);
+    expect(heard(within(card()))).toEqual(["Delete issue in Acme⟨2 spaces⟩Linear, can delete or overwrite data", "Create issue in Acme⟨2 spaces⟩Linear"]);
     expect(button("Allow").disabled).toBe(true);
     wait();
     expect([button("Allow").disabled, more()]).toEqual([false, null]);
@@ -145,9 +146,9 @@ describe("tools an agent asked for its automations", () => {
     expect(respondMock).toHaveBeenLastCalledWith({ items, allow: false });
     show(second);
     expect(within(card()).getByText("Your agent changed this")).toBeTruthy();
-    expect(within(card()).getByText("Kim edited the agent Triage. Allow also approves that.")).toBeTruthy();
+    expect(within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.")).toBeTruthy();
     expect(within(card()).getByText(/outsiders write/)).toBeTruthy();
-    expect([warning(), button("Allow").disabled]).toEqual([[], true]);
+    expect(button("Allow").disabled).toBe(true);
   });
 
   // Closest: the test above, where each click answers one card.
@@ -166,21 +167,20 @@ describe("tools an agent asked for its automations", () => {
     show(asked(), { ...second, review: "r3" });
     expect(screen.queryByRole("menu")).toBeNull();
     wait();
-    const dialog = () => within(screen.getByRole("dialog", { name: "Allow all 2 automations to make changes without asking?" }));
-    const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all" })));
+    const dialog = () => within(screen.getByRole("dialog", { name: "Let these automations use the tools below without asking?" }));
+    const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
     pick("Allow all 2…");
     for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/, /outsiders write/]) expect(dialog().getByText(text)).toBeTruthy();
-    expect(dialog().getAllByRole("listitem")).toHaveLength(2);
+    expect(shown(dialog())).toEqual(["Delete issue", "Create issue", "Create issue"]);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
     toastMock.mockClear();
     // Neither does the second click of a double click: the button can be where the menu was.
-    const confirming = () => dialog().getByRole<HTMLButtonElement>("button", { name: "Allow all" });
+    const confirming = () => dialog().getByRole<HTMLButtonElement>("button", { name: "Allow all 2" });
     await confirm();
     expect([confirming().disabled, respondMock.mock.calls.length, toastMock.mock.calls.length]).toEqual([true, 0, 0]);
     expect(dialog().getAllByText(/^Runs as/).map((line) => line.textContent)).toEqual(["Runs as Kim"]);
-    // Next to the tool, and where it doesn't scroll away.
-    expect(dialog().getAllByText("Can delete or overwrite")).toHaveLength(2);
+    expect(dialog().getByText("Kim edited the agent Triage. Allow all approves that edit too.")).toBeTruthy();
     for (const change of [[asked(), second], [asked(), { ...second, review: "r3" }, asked({ automationId: "auto_3", review: "r4" })]]) {
       show(...change);
       wait();
@@ -200,21 +200,27 @@ describe("tools an agent asked for its automations", () => {
     show(asked({ tools: [create] }), second, asked({ card: "sam", review: "r5", tools: [create, remove] }));
     wait();
     pick("Allow all 2…");
-    expect(dialog().getAllByRole("listitem").map((row) => row.textContent)).toEqual(["Acme⟨2 spaces⟩LinearCreate issue, Delete issue Can delete or overwrite", "Acme⟨2 spaces⟩LinearCreate issue"]);
+    expect(shown(dialog())).toEqual(["Delete issue", "Create issue", "Create issue"]);
     wait();
     await confirm();
     expect(respondMock.mock.lastCall![0].items.map(({ review }: { review: string }) => review)).toEqual(["r1", "r2", "r5"]);
     show(asked({ tools: [create] }), asked({ card: "sam", review: "r5" }));
     wait();
     expect(more()).toBeNull();
-    // One of them asked before the tool became destructive: the badge stays next to it, whoever asked last.
+    // One of them asked before the tool became destructive: it stays marked, whoever asked last. Its name doesn't say it, so the row does.
     for (const [first, last] of [[true, false], [false, true]]) {
       show(asked({ tools: [{ ...create, destructive: first }] }), second, asked({ card: "sam", review: "r5", tools: [{ ...create, destructive: last }] }));
       wait();
       pick("Allow all 2…");
-      expect(dialog().getAllByRole("listitem")[0].textContent).toBe("Acme⟨2 spaces⟩LinearCreate issue Can delete or overwrite");
+      expect(shown(dialog())).toEqual(["Create issue · Can delete or overwrite", "Create issue"]);
       fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     }
+    // First what can delete, then what outsiders or an edit can steer, then the rest.
+    show(asked({ automationId: "auto_4", name: "Greet", tools: [create] }), second, asked({ automationId: "auto_5", name: "Follow", tools: [create], outsideAuthors: true }), asked());
+    wait();
+    pick("Allow all 4…");
+    expect(dialog().getAllByRole("heading", { level: 3 }).map((name) => name.textContent)).toEqual(["File bugs", "Label bugs", "Follow", "Greet"]);
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     // Changes that wait in the same deck aren't counted.
     pendingApprovals = [{ ...changeAsked(), approvalId: "appr_9" }];
     show(asked());
@@ -226,6 +232,31 @@ describe("tools an agent asked for its automations", () => {
     fireEvent.click(button("Open request: File bugs"));
     expect(more()).toBeNull();
     pendingApprovals = [];
+  });
+
+  // Closest: the first test, with one connection and a known logo. Here the row needs more than the icon and the tool.
+  test("a tool names its connection when the icon doesn't tell it apart, and on a tap in any case", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const [create] = asked().tools;
+    const crm = { connectionId: "conn_3", connection: "Sales", provider: "acme_crm", service: "Acme CRM", operation: "ACME_CRM_CREATE_DEAL", name: "z", destructive: false };
+    const show = (...found: object[]) => {
+      cleanup();
+      pendingAutomations = found;
+      render(<InteractionRequestCards threadId={threadId} />);
+      return within(card());
+    };
+    let box = show(asked({ tools: [create, crm] }));
+    expect(shown(box)).toEqual(["Create issue", "Create deal"]);
+    expect(heard(box)).toEqual(["Create issue in Acme⟨2 spaces⟩Linear", "Create deal in Sales on Acme CRM"]);
+    await act(async () => fireEvent.click(box.getByRole("button", { name: /^Create deal/ })));
+    expect(screen.getByRole("tooltip").textContent).toBe("Acme CRM · Sales");
+    // Another card in the deck uses a second Linear connection.
+    box = show(asked({ tools: [create, crm] }), asked({ automationId: "auto_2", tools: [{ ...create, connectionId: "conn_2", connection: "Support Linear" }] }));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "Create deal"]);
+    // Its logo can't be loaded, so a letter stands in.
+    act(() => void fireEvent.error(card().querySelector("img")!));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "ACreate deal · Sales"]);
+    vi.unstubAllGlobals();
   });
 
   test("the details say what sets the automation off and what its thread is told", () => {

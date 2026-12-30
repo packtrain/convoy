@@ -735,14 +735,19 @@ the tools, so an agent can set up several automations and the user can answer th
 - **In the project's Automations settings** the same deck is on top, with every request that waits, also those from a terminal and from members who aren't admins. It
   takes the height of one card. The command prints that URL when the thread shows no card.
 - **The card** asks "Let “Label new bugs” make changes without asking?". Below is "Your agent set this up", or "Your agent changed this" when the request came from
-  `update`. The settings name the person: "Sam's agent set this up". Then come one line per connection with its tools, the red badge on a tool that can
-  delete, and the line about outsiders if it applies. Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
+  `update`. The settings name the person: "Sam's agent set this up". Then come [its tools](#how-tools-are-listed)
+  and the line about outsiders if it applies. Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
   The list of pending requests shows only the automation's name, because it cuts off more.
-- **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a badge
-  "Can delete or overwrite" next to the title says that one of the tools can, also when that tool is out of view.
-- **Allow all.** With more than one automation in the deck, the menu of **Allow** has "Allow all 5…". It counts automations, not cards or changes. A confirmation lists each once, with its tools,
-  warnings and whom it runs as if that isn't the viewer, because an admin must not allow what they haven't seen. If anything was added or changed since it opened, confirming allows nothing and says why.
+- **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a tool that can
+  delete is first, where it shows without scrolling.
+- **Allow all.** With more than one automation in the deck, the menu of **Allow** has "Allow all 5…". It counts automations, not cards or changes. A confirmation asks "Let these
+  automations use the tools below without asking?" and has a block for each, because an admin must not allow what they haven't seen: its name, its tools, whom it runs as if that
+  isn't the viewer, and its warnings. First come those with a tool that can delete, then those that outsiders or an edit can steer, then the rest. The blocks scroll between the title and
+  the buttons. "More below" shows while there is more, or "More warnings below" while one of them isn't in view yet. If anything was added or changed since it opened, confirming allows nothing and says why.
   **Decline** answers only its own card, and there is no way to decline all.
+- <a id="how-tools-are-listed"></a>**How tools are listed**, on a card and in that confirmation (`ToolNames`). Each has its service's icon and its name, with those that can delete first. Four or more are in columns.
+  One that can delete is red, with a trash can. If its name doesn't start with a word like "Delete", it has a warning sign and says "Can delete or overwrite". The connection's name follows the tool
+  only when the icon isn't enough: two connections of that service are in the deck, or the service has no logo. Hovering, focusing or tapping a tool shows it in any case, and a screen reader always hears it.
 - **What the admin saw.** Each card has a `review`, made of the automation's rule number, its list, its name and the shown tools. `automationTools.decide` gets one per card.
   If one is different by then, nothing is saved. When a card in the deck changes, the buttons wait a second.
 - **Allow** adds the tools to the list through the same `save` as the page. If the list is paused, the card names the edit and all tools

@@ -64,10 +64,18 @@ function textMark(value: unknown) {
   }
 }
 
-/** Whether a box has more below what shows, unless that is only its 12 px of space at the end. The scrollbar alone doesn't say so everywhere. */
-function useMoreBelow() {
-  const [more, setMore] = useState(false);
-  const measure = (box: HTMLElement) => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 12);
+/**
+ * Whether a box has more below what shows, unless that is only its 12 px of space at the end. The scrollbar alone doesn't say so everywhere.
+ * "warnings" when a part with `data-warning` is among it.
+ */
+export function useMoreBelow() {
+  const [more, setMore] = useState<false | "text" | "warnings">(false);
+  const measure = (box: HTMLElement) => {
+    // What the notice covers isn't seen either.
+    const end = box.getBoundingClientRect().bottom - 24;
+    const unseen = [...box.querySelectorAll("[data-warning]")].some((part) => part.getBoundingClientRect().bottom > end);
+    setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 12 && (unseen ? "warnings" : "text"));
+  };
   const ref = useCallback((box: HTMLElement | null) => {
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure(box));
@@ -295,7 +303,7 @@ export function CardBody({ label, children }: { label: string; children: ReactNo
   return (
     <div className="relative flex h-32 basis-[content] flex-col">
       {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
-      <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label={label} className="min-h-0 scroll-pb-16 overflow-y-auto" tabIndex={0}>
+      <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label={label} className="-mx-1.5 min-h-0 scroll-pb-16 overflow-y-auto px-1.5" tabIndex={0}>
         {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
         <div className="space-y-2 pb-2">{children}</div>
       </div>

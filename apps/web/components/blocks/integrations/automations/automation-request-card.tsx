@@ -2,23 +2,22 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Check, ChevronRight, X, Zap } from "lucide-react";
+import { ArrowDown, Check, ChevronRight, X, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationRequest } from "@/convex/integrations/lib/validators";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { showConvexErrorToast } from "@/lib/errors";
 import { editsText, visible, visibleName } from "@/lib/integrations/naming";
 import { AppLink, appRoute } from "@/lib/navigation";
-import { CardBody, Row } from "../approvals/approval-card";
+import { CardBody, Row, useMoreBelow } from "../approvals/approval-card";
 import { SplitButton } from "../approvals/split-button";
 import { useSettled } from "../approvals/use-settled";
-import { OutsideTextWarning, ToolNames } from "./tool-names";
+import { ToolNames, ToolsWarning } from "./tool-names";
 
 const titleOf = ({ name }: AutomationRequest) => `Let “${visibleName(name)}” make changes without asking?`;
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
@@ -31,6 +30,9 @@ const once = (tools: AutomationRequest["tools"]) =>
 /** Each automation once, with everything that anyone asked for it. */
 const byAutomation = (requests: AutomationRequest[]) =>
   [...Map.groupBy(requests, ({ automationId }) => automationId).values()].map((own) => ({ ...own[0], tools: once(own.flatMap(({ tools }) => tools)) }));
+
+/** What can delete, then what an edit or someone outside can steer, then the rest. */
+const urgency = (request: AutomationRequest) => (deletes([request]) ? 0 : request.paused || request.outsideAuthors ? 1 : 2);
 
 type CardProps = {
   request: AutomationRequest;
@@ -72,18 +74,14 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
   return (
     <div className="flex max-h-[45dvh] min-w-0 flex-col overflow-y-auto rounded-lg border border-border bg-card p-3 text-xs">
       <div className="mb-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-          <div className="flex min-w-0 gap-2">
-            <span className="flex h-5 shrink-0 items-center"><Zap className="size-4" /></span>
-            <span className="min-w-0 [overflow-wrap:anywhere]">{titleOf(request)}</span>
-          </div>
-          {/* Also here, because the tool that can may be out of view. */}
-          {destructive && <Badge variant="destructive">Can delete or overwrite</Badge>}
+        <div className="flex min-w-0 gap-2 text-sm font-medium">
+          <span className="flex h-5 shrink-0 items-center"><Zap className="size-4" /></span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">{titleOf(request)}</span>
         </div>
         <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">{whose} agent {request.created ? "set" : "changed"} this{request.created && " up"}</p>
       </div>
       <CardBody label="What it may change">
-        <Asked request={request} />
+        <Asked request={request} among={waiting} />
         <Details request={request} />
       </CardBody>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2">
@@ -104,43 +102,55 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
         <ConfirmDialog
           open
           size="lg"
-          dialogContentClassName="[&_[data-slot=dialog-title]]:pr-6"
-          title={`Allow all ${byAutomation(listed).length} automations to make changes without asking?`}
+          dialogContentClassName="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] pt-3 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]>button]:flex-1 sm:[&_[data-slot=dialog-footer]>button]:flex-none [&_[data-slot=dialog-title]]:pr-7 [&_[data-slot=dialog-title]]:leading-5 [&_[data-slot=dialog-title]]:font-semibold [&_[data-slot=dialog-title]]:text-balance"
+          title="Let these automations use the tools below without asking?"
           // The dialog itself, not the list: that would open with an outline around it.
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus();
           }}
           onClose={() => setListed(null)}
-          confirm={{ label: "Allow all", disabled: !read, variant: deletes(listed) ? "destructive" : "default", onClick: () => allowListed(listed) }}
+          confirm={{ label: `Allow all ${byAutomation(listed).length}`, disabled: !read, variant: deletes(listed) ? "destructive" : "default", onClick: () => allowListed(listed) }}
         >
-          <div className="flex max-h-[55dvh] min-w-0 flex-col text-xs">
-            {deletes(listed) && <Badge variant="destructive" className="mb-2">Can delete or overwrite</Badge>}
-            <CardBody label="What they may change">
-              <div className="space-y-3">
-                {byAutomation(listed).map((item) => (
-                  <div key={item.automationId} className="space-y-1.5">
-                    <p className="text-sm font-medium [overflow-wrap:anywhere]">{visibleName(item.name)}</p>
-                    {item.runsAs !== null && <p className="text-muted-foreground [overflow-wrap:anywhere]">Runs as {visibleName(item.runsAs)}</p>}
-                    <Asked request={item} />
-                  </div>
-                ))}
-              </div>
-            </CardBody>
-          </div>
+          <AllAsked requests={listed} />
         </ConfirmDialog>
       )}
     </div>
   );
 }
 
-/** What an admin has to see before they allow it. */
-function Asked({ request: { tools, paused, outsideAuthors } }: { request: AutomationRequest }) {
+/** Every automation with its tools. It scrolls between the dialog's title and its buttons. */
+function AllAsked({ requests }: { requests: AutomationRequest[] }) {
+  const { more, ref, measure } = useMoreBelow();
   return (
-    <div className="space-y-1.5 text-sm">
-      <ToolNames tools={tools} />
-      {paused && <p className="text-warning-foreground [overflow-wrap:anywhere]">{visible(editsText(paused))}. Allow also approves that.</p>}
-      {outsideAuthors && <OutsideTextWarning />}
+    <div className="relative -mx-4 -mt-1 -mb-4 flex max-h-[65dvh] min-h-0 flex-col border-t">
+      <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="Automations and tools" className="min-h-0 scroll-pb-10 overflow-y-auto overscroll-contain px-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" tabIndex={0}>
+        <ul className="divide-y">
+          {byAutomation(requests).toSorted((a, b) => urgency(a) - urgency(b)).map((item) => (
+            <li key={item.automationId} className="py-2">
+              <h3 className="font-medium [overflow-wrap:anywhere]">{visibleName(item.name)}</h3>
+              <div className="mt-0.5"><Asked request={item} among={requests} all /></div>
+            </li>
+          ))}
+        </ul>
+      </div>
+      {more && (
+        <p className="pointer-events-none absolute inset-x-0 bottom-0 flex h-8 items-end justify-center gap-1 bg-linear-to-t from-background from-50% to-transparent pb-0.5 text-xs text-muted-foreground">
+          {more === "warnings" ? "More warnings below" : "More below"} <ArrowDown className="mb-px size-3.5" aria-hidden="true" />
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What an admin has to see before they allow it. `among` is every request that shows at the same time. */
+function Asked({ request: { tools, paused, outsideAuthors, runsAs }, among, all = false }: { request: AutomationRequest; among: AutomationRequest[]; all?: boolean }) {
+  return (
+    <div className="space-y-1">
+      <ToolNames tools={tools} among={among.flatMap((request) => request.tools)} />
+      {all && runsAs !== null && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Runs as <span className="font-medium">{visibleName(runsAs)}</span></p>}
+      {outsideAuthors && <ToolsWarning>What outsiders write in issues can steer this.</ToolsWarning>}
+      {paused && <ToolsWarning>{visible(editsText(paused))}. Allow{all && " all"} approves {paused.length > 1 ? "those edits" : "that edit"} too.</ToolsWarning>}
     </div>
   );
 }
