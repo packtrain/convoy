@@ -80,7 +80,6 @@ export type {
   CliModeDefinition,
   CliTypeSlug,
 };
-export type CliModelOption = CliRuntimeModelOption;
 
 function getCliRuntimeUi(
   cliType: CliTypeSlug,

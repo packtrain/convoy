@@ -285,8 +285,8 @@ Notion-style inbox living in the app sidebar
 (`components/blocks/sidebar/notifications-subpage.tsx`), following the
 settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
 
-- The **Notifications bell** in the sidebar footer toggles the panel; a
-  red pill badge shows the unread count ("99+" cap). Unlike the
+- The **Notifications bell** in the [sidebar header](app-sidebar.md#header) opens
+  the panel. A red dot indicates unread notifications. Unlike the
   route-driven settings subpages, the panel is **state-driven**: it opens
   over any page without navigating, and the back button restores the normal
   sidebar leaving the main content untouched. When open on desktop it renders
@@ -294,7 +294,7 @@ settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
   settings subpage; on mobile it opens in the shared bottom drawer from the
   mobile menu's bell.
 - On desktop, clicking outside the inbox closes it and still activates the
-  clicked control on the first click. The bell remains a toggle. The inbox
+  clicked control on the first click. The rail hides the bell. The inbox
   body, its filter menu, and its per-row settings menus count as inside,
   including menu content rendered in portals. Read actions and pagination
   leave the inbox open. Dismissal never changes read state.
@@ -310,7 +310,7 @@ settings sub-sidebar pattern (`docs/specs/app-sidebar.md`):
 - Outside clicks use a document capture listener while the desktop inbox is
   open, so stopped propagation cannot leave it stuck. Dismissal runs in the
   next timer task after click activation; closing or unmounting cancels pending
-  dismissal. A per-instance boundary identifies the inbox, its menus, and bell.
+  dismissal. A per-instance boundary identifies the inbox and its menus.
   Main sidebar controls stay mounted across split-layout changes, so an open
   menu survives until dismissed or selected.
 - Header: back button + "Notifications" title, a mark-all-as-read button

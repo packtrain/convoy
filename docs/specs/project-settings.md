@@ -96,13 +96,16 @@ Project color is UI identity metadata used in project navigation and related
 project surfaces. It does not affect project permissions, task ordering, task
 search, or API key scope.
 
-When set through public mutations, project color must be one of the supported
-default palette values selected by the UI:
-`#ef4444`, `#f97316`, `#eab308`, `#84cc16`, `#22c55e`, `#14b8a6`,
-`#06b6d4`, `#3b82f6`, `#6366f1`, `#8b5cf6`, or `#ec4899`.
+The color pickers in the New project dialog, project settings and a project's
+page in organization settings offer the extended palette, the same one Lists
+use (values in [task-lists.md](task-lists.md)). Public mutations accept those values plus the
+three older project colors the extended palette lacks: `#84cc16` (lime),
+`#06b6d4` (cyan) and `#6366f1` (indigo). A project that already has one keeps
+it, and its settings still save, until someone picks another color.
 
-Passing `null` clears the project color. Omitting the color field preserves the
-existing project color.
+On update, passing `null` clears the project color and omitting the field
+preserves it. On create, color is optional and a project without one has no
+color. Color is only visual, so it has no CLI command.
 
 ## Members
 

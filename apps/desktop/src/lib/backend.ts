@@ -36,9 +36,9 @@ export function loadConfig(): Promise<ConfigInfo> {
   return invoke<ConfigInfo>("load_config");
 }
 
-/** Replaces the profile's first folder and reconnects it if it is running. */
-export function setWorkFolder(profileKey: string, folder: string): Promise<void> {
-  return invoke<void>("set_work_folder", { profileKey, folder });
+/** Returns false without writing when active runs need confirmation. */
+export function setWorkFolder(profileKey: string, folder: string, confirmed = false): Promise<boolean> {
+  return invoke<boolean>("set_work_folder", { profileKey, folder, confirmed });
 }
 
 /** Stops these connections, then removes them and their Convoy keys from config.toml. */

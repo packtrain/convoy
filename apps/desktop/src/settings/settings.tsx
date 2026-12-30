@@ -1,10 +1,10 @@
 import { Fragment, useCallback, useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from "react";
-import { TriangleAlert, ChevronRight, Ellipsis, FolderClosed } from "lucide-react";
+import { LogOut, TriangleAlert, ChevronRight, Ellipsis, FolderClosed } from "lucide-react";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AgentsManager } from "@/components/agents-manager";
 import { SettingSelect, Frame, useComputer, Connect, isSameProject, nativeOpen, projectUrl, type Tab } from "./window";
-import { DropdownMenu } from "radix-ui";
+import { DropdownMenu, Popover } from "radix-ui";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { AGENT_CATALOG } from "@/lib/agent-catalog";
@@ -153,7 +153,8 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
       footer={
         computer ? (
           <Button
-            variant="ghost"
+            variant="outline"
+            className="gap-2 border-border-strong bg-card text-foreground shadow-xs dark:bg-card"
             size="sm"
             disabled={busy}
             onClick={() =>
@@ -174,7 +175,7 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
               })
             }
           >
-            Sign out…
+            <LogOut className="size-3.5" /> Sign out…
           </Button>
         ) : (
           <SignOutRow config={config} onReload={onReload} />
@@ -186,8 +187,8 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
           {tab === "Overview" && !computer && connections && (
             <Connections connections={connections} busy={adopting} error={adoptError} onAdopt={(item) => void adopt(item)} onConnect={onConnect} />
           )}
-          <div className="mb-2 flex flex-wrap items-center justify-between [&_h2]:mb-0">
-            <h2>Connected projects</h2>
+          <div className="mb-2 flex flex-wrap items-center justify-between">
+            <h2 className="mb-0!">Connected projects</h2>
             {tab === "Overview" ? (
               <Button variant="ghost" size="sm" onClick={() => select("Projects")}>
                 Manage <ChevronRight />
@@ -233,15 +234,9 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
           {tab === "Projects" && account && (
             <div className="group-card mt-4">
               <SettingRow
-                title="Default location"
+                title="Default location for new projects"
                 icon={<FolderClosed className="size-6 text-muted-foreground" />}
-                description={
-                  <>
-                    {account.location}
-                    <br />
-                    Only for future projects.
-                  </>
-                }
+                description={account.location}
               >
                 <Button
                   size="sm"
@@ -268,17 +263,21 @@ export function Settings({ config, connections, onAdopt, onConnect, onReload }: 
           <AgentsManager />
           {account && (
             <div className="group-card mt-4">
-              <SettingRow title="Preferred agent" description="Used for new threads on this computer when available.">
+              <SettingRow title="Preferred agent" description={
+                state.agentError ? <span role="alert" className="text-destructive">Couldn’t save preferred agent. {state.agentError}</span>
+                  : state.pendingAgent ? <span role="status">Saving…</span>
+                  : "Used for new threads on this computer when available."
+              }>
                 <SettingSelect
                   label="Preferred agent"
-                  disabled={busy}
-                  value={account.preferredAgent ?? ""}
-                  onChange={(preferredAgent) => void run(() => request({ op: "update", preferredAgent }))}
+                  disabled={busy || !!state.pendingAgent}
+                  value={state.pendingAgent ?? account.preferredAgent ?? ""}
+                  onChange={state.chooseAgent}
                   options={AGENT_CATALOG.map(({ kind, title }) => {
                     const Icon = agents.find(item => item.kind === kind)?.icon;
                     return {
                       value: kind,
-                      title: !account.preferredAgent && agent === kind ? title + " (setup)" : title,
+                      title: !state.pendingAgent && !account.preferredAgent && agent === kind ? title + " (setup)" : title,
                       icon: Icon && <Icon width={16} height={16} />,
                     };
                   })}
@@ -419,12 +418,36 @@ function ThreadsAtOnceRow({ limit, onSaved, onReload }: ThreadsAtOnceRowProps) {
 
   return (
     <SettingRow
-      title="Threads at once"
+      title={
+        <span className="flex items-center gap-1">
+          Threads at once
+          {!applied && !saving && (
+            <Popover.Root>
+              <Popover.Trigger
+                aria-label="Thread limit may differ"
+                className="grid size-5 cursor-pointer place-items-center rounded text-warning hover:bg-muted focus-visible:ring-2"
+              >
+                <TriangleAlert size={15} />
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content
+                  aria-label="Thread limit may differ"
+                  sideOffset={6}
+                  className="z-50 w-72 rounded-xl border bg-card p-3 text-[13px] text-foreground shadow-lg"
+                >
+                  <strong>Saved {saved}-thread limit</strong>
+                  <p>The background service reported a different limit or didn’t send one. Convoy checks again every 5 seconds.</p>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+          )}
+        </span>
+      }
       description={
         <>
-          <span id={helpId}>1 to 50, across all projects on this Mac.</span>
-          <span id={noteId} role="status">
-            {!applied && !saving && <StatusChip tone="muted" label="Not in use yet. If this stays, restart this Mac." />}
+          <span id={helpId}>Maximum simultaneous threads across all projects on this Mac (1 to 50).</span>
+          <span className="sr-only" id={noteId} role="status">
+            {!applied && !saving && "The active thread limit may differ from the saved limit."}
           </span>
         </>
       }
@@ -929,7 +952,14 @@ function WorkFolderRow({ config, onReload }: SectionProps) {
     try {
       const picked = await openDialog({ directory: true, multiple: false, defaultPath: folder, title: "Choose a work folder" });
       if (typeof picked !== "string" || picked === folder) return;
-      await setWorkFolder(primary.key, picked);
+      if (!(await setWorkFolder(primary.key, picked))) {
+        const confirmed = await ask(
+          `Changing the work folder reconnects ${primary.name} and stops its active runs. Your files stay where they are.`,
+          { title: "Change work folder?", kind: "warning", okLabel: "Stop runs and change folder", cancelLabel: "Cancel" }
+        );
+        if (!confirmed) return;
+        await setWorkFolder(primary.key, picked, true);
+      }
       await onReload();
     } catch (reason) {
       setError(errorText(reason));
@@ -938,16 +968,8 @@ function WorkFolderRow({ config, onReload }: SectionProps) {
 
   return (
     <SettingRow
-      title="Work folder"
-      description={
-        <>
-          <span className="block select-text text-foreground/80" title={folder}>
-            {folder ?? "No folder"}
-          </span>
-          {config.profiles.length > 1 ? `Used by ${primary?.name}. Other connections keep their own folders. ` : null}
-          Changing it reconnects this computer and stops its active runs.
-        </>
-      }
+      title={config.profiles.length > 1 && primary ? `Work folder for ${primary.name}` : "Work folder"}
+      description={<span className="select-text" title={folder}>{folder ?? "No folder"}</span>}
       error={error}
     >
       <Button variant="quiet" size="sm" onClick={() => void change()}>
@@ -1009,8 +1031,8 @@ function SignOutRow({ config, onReload }: SectionProps) {
 
   if (!confirming) {
     return (
-      <Button variant="quiet" size="sm" onClick={() => setConfirming(true)}>
-        Sign out…
+      <Button variant="outline" className="gap-2 border-border-strong text-foreground" size="sm" onClick={() => setConfirming(true)}>
+        <LogOut className="size-3.5" /> Sign out…
       </Button>
     );
   }
@@ -1041,7 +1063,7 @@ function SettingRow({
   children,
 }: {
   icon?: ReactNode;
-  title: string;
+  title: ReactNode;
   description: ReactNode;
   error?: ReactNode;
   children: ReactNode;

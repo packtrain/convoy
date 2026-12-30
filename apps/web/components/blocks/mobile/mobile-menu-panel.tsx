@@ -7,6 +7,7 @@ import { NavFooter } from "@/components/blocks/sidebar/nav-footer";
 import { NavLists } from "@/components/blocks/sidebar/nav-lists";
 import { NavMain } from "@/components/blocks/sidebar/nav-main";
 import { NavProjects } from "@/components/blocks/sidebar/nav-projects";
+import { PinnedProjects } from "@/components/blocks/sidebar/pinned-projects";
 import { NavUser } from "@/components/blocks/sidebar/nav-user";
 import { NotificationsSubpage } from "@/components/blocks/sidebar/notifications-subpage";
 import { useCurrentProject } from "@/lib/routing/use-current-project";
@@ -39,14 +40,14 @@ export function MobileMenuPanel({
         <NavProjects organizationId={organizationId} organizationSlug={organizationSlug} project={project} projects={projects} />
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-        <NavMain project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
+        <PinnedProjects currentProjectId={project?._id} isLoading={project === undefined} />
+        <NavMain compact project={project} organizationSlug={organizationSlug} onAddTask={onAddTask} />
         <NavLists project={project} organizationSlug={organizationSlug} />
         {/* At the bottom while the rows fit, after them once they don't. */}
         <div className="mt-auto px-2 pt-6">
           <GettingStartedCard compact organizationId={organizationId} organizationSlug={organizationSlug} />
           {project ? (
             <NavFooter
-              compact
               project={project}
               organizationSlug={organizationSlug}
               notificationsActive={notificationsDrawerOpen}

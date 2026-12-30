@@ -5,11 +5,8 @@ import { useEffect, useEffectEvent } from "react";
 // A slide change can remount the annotator in the same React commit.
 let pendingRelease: { url: string; id: string } | null = null;
 
-export function useLightboxBack(active: boolean, onClose: () => void, unsaved = false) {
-  const requestClose = useEffectEvent(() => {
-    onClose();
-    return unsaved;
-  });
+export function useLightboxBack(active: boolean, onClose: () => void) {
+  const requestClose = useEffectEvent(onClose);
 
   useEffect(() => {
     if (!active) return;
@@ -20,13 +17,11 @@ export function useLightboxBack(active: boolean, onClose: () => void, unsaved = 
       : null;
     const id = reused ?? crypto.getRandomValues(new Uint32Array(4)).join("-");
     pendingRelease = null;
-    const push = () => history.pushState({ ...history.state, lightboxId: id }, "");
-    if (!reused) push();
+    if (!reused) history.pushState({ ...history.state, lightboxId: id }, "");
 
     function handleBack() {
       if (window.location.href !== url || history.state?.lightboxId === id) return;
-      // Unsaved marks keep the viewer open behind the discard prompt.
-      if (requestClose()) push();
+      requestClose();
     }
 
     window.addEventListener("popstate", handleBack);

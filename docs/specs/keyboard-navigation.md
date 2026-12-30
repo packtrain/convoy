@@ -38,6 +38,7 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | J / K                     | Task panel open (not while typing, table does not own the key)    | Open the next / previous task in view order                       |
 | ?                         | Global (no editable field, dialog or menu focused)                | Open the keyboard shortcuts sheet                                 |
 | G, then I/W/T/S           | Global (no editable field, dialog or menu focused)                | Go to inbox, Watch Tower, threads or settings                     |
+| Alt + ← / →               | Project pin focused in the sidebar                                | Move the pin one place ([project pins](project-pins.md#reordering)) |
 | Shift + N                 | Global (no editable field, dialog or menu focused)                | Open the quick-thread composer                                    |
 | Cmd/Ctrl + Enter          | Quick-thread composer                                             | Start the thread and open it                                      |
 | Cmd/Ctrl + Enter          | Row                                                               | Open details sidebar                                              |
@@ -60,10 +61,11 @@ can return focus to tasks. See [task list grouping](task-list-grouping.md).
 | Shift + K / Shift + J     | Pull request reader on a stack Layer (no editable field focused)  | Open the Layer above / below                                      |
 | V / N / A / L / R / F / D     | Image annotator (no comment box focused)                          | Select, Note, Arrow, Line, Rectangle, Filled rectangle or Draw tool ([spec](cli-thread-image-annotations.md#keyboard)) |
 | Cmd/Ctrl + Z / Backspace  | Image annotator (no comment box focused)                          | Undo / delete the selected mark                                   |
+| (Cmd/Ctrl +) Backspace    | Image annotator, empty comment box                                | Remove the note                                                   |
 | + or = / - / 0            | Image annotator (no comment box focused)                          | Zoom in / zoom out / fit the image                                 |
 | Shift + drag              | Image annotator, drawing a line or moving its endpoint | Snap to horizontal or vertical |
 | Space + drag              | Image annotator (no comment box focused)                          | Pan a zoomed image with any tool                                   |
-| Left / Right              | Image annotator (no unsaved marks, no comment box focused)        | Previous / next image in the message                              |
+| Left / Right              | Image annotator (no comment box focused)                          | Previous / next image in the message                              |
 | Escape                    | Image annotator                                                   | Close the comment box, then close                                 |
 | Cmd/Ctrl + U              | Thread composer                                                   | Attach files or photos                                            |
 | Cmd/Ctrl + Shift + , / .  | Thread composer                                                   | Lower / raise reasoning effort one level ([spec](cli-thread-effort-selection.md#ui)) |

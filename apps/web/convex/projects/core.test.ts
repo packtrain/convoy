@@ -48,6 +48,7 @@ describe("projects", () => {
         name: "Test Project",
         alias: "TEST",
         description: "A test project",
+        color: "#fca5a5",
       });
 
       expect(projectId).toBeDefined();
@@ -59,6 +60,7 @@ describe("projects", () => {
         expect(project?.name).toBe("Test Project");
         expect(project?.alias).toBe("TEST");
         expect(project?.description).toBe("A test project");
+        expect(project?.color).toBe("#fca5a5");
         expect(project?.isDeleted).toBe(false);
         expect(project?.createdBy).toBe(user._id);
       });
@@ -892,18 +894,23 @@ describe("projects", () => {
       });
     });
 
-    test("should update project color", async () => {
+    test.each([
+      ["in both palettes", "#ef4444"],
+      ["only in the extended palette", "#fca5a5"],
+      // Settings forms resend the stored color, so projects saved before the extended palette must still save.
+      ["only in the default palette", "#84cc16"],
+    ])("should update project color %s", async (_label, color) => {
       const ctx = createTestContext();
       const { project, asUser, t } = await ctx.setupProject();
 
       await asUser.mutation(api.projects.core.update, {
         id: project._id,
-        color: "#ef4444",
+        color,
       });
 
       await t.run(async (runCtx) => {
         const updatedProject = await runCtx.db.get("projects", project._id);
-        expect(updatedProject?.color).toBe("#ef4444");
+        expect(updatedProject?.color).toBe(color);
       });
     });
 
@@ -1017,11 +1024,19 @@ describe("projects", () => {
 
     test("should reject project colors outside the selected palette", async () => {
       const ctx = createTestContext();
-      const { project, asUser } = await ctx.setupProject();
+      const { org, project, asUser } = await ctx.setupProject();
 
       await expect(
         asUser.mutation(api.projects.core.update, {
           id: project._id,
+          color: "#ffffff",
+        })
+      ).rejects.toThrow("Project color must be one of the supported palette colors");
+      await expect(
+        asUser.mutation(api.projects.core.create, {
+          organizationId: org._id,
+          name: "White",
+          alias: "WHITE",
           color: "#ffffff",
         })
       ).rejects.toThrow("Project color must be one of the supported palette colors");

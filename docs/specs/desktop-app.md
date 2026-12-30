@@ -239,17 +239,37 @@ brings them back.
   in Terminal. Their menu opens the project, its folder or macOS permissions.
   Moving, repairing and disconnecting them stays in the CLI. Connect project
   leaves out every project in the list.
-  The default location applies to future folders, including managed setup
+  Center Connect project vertically with the heading. Show the default location
+  and work folder as a label and path each. The default location applies to future folders, including managed setup
   from the web. Changing it leaves all existing mappings alone.
 - **Agents** shows installed versions, setup guides and sign-in steps.
   Only a positive CLI login check shows Ready. An unavailable check shows
   unknown. A supported preferred agent takes precedence over the remembered
   agent in new web threads. A draft's explicit choice wins.
+  The picker shows the choice immediately. Only the picker waits for the
+  save. On failure it restores the saved choice and shows the error beside it.
+  The sign-in panel pairs the Terminal command with Check sign-in. The footer
+  uses an outlined Sign out button. These Settings changes add no CLI action.
 - **Preferences** includes Threads at once, launch at login, Desktop alerts,
   keeping the Mac awake during work and appearance. Desktop uses
   `caffeinate -i` while work runs if requested. The version card has
-  diagnostics to copy and opens the Desktop log folder. Update checks wait
-  for native updater support.
+  diagnostics to copy and opens the Desktop log folder. Desktop and the background service have
+  separate versions. Desktop itself still has no native updater.
+
+Keep Pause and Open Convoy beside the computer name at every supported
+width. Truncate a long name before moving the actions.
+
+#### Background service updates
+
+Preferences reads the running version and pending restart from the local
+service socket. It compares the running version with npm latest for
+`@useconvoy/cli`. A failed lookup leaves the running version visible.
+Only offer Update service for a newer release. Confirm the machine-wide
+CLI installation and explain that active runs finish before restart.
+Use [convoy update](cli-update-notice.md#local-service-restart-os-3299)
+with the confirmed release. Leave checkout builds alone. Show a pending
+restart until the service reports the new version. An unavailable service
+has no known running version. Never substitute the Desktop version.
 
 #### Pause
 
@@ -302,9 +322,9 @@ which number is still saved; when that read fails too, it says that it may not b
 saved, until a later read has that number. Enter or typing the number again repeats the save, leaving the field
 doesn't. The CLI's own error goes to the webview's console. While the service uses
 another number, because it is older than the setting for example, or doesn't
-answer, the row says
-"Not in use yet", as a status and not as an error, and the page refreshes every
-5 seconds. The number and that state come with the project list,
+answer, a warning icon appears beside Threads at once. Open it to see
+the saved limit, possible reasons for the mismatch and the five-second
+retry interval. Confirmation removes the icon. The number and that state come with the project list,
 so a refresh also shows a change made with `convoy service set`, but never over
 what the user is typing. A CLI older than 0.282.0 sends none, and then
 Settings has no field. A Mac with only projects the CLI added has no field
@@ -317,6 +337,10 @@ For a Mac without an enrollment, the legacy settings cover the profiles in `conn
 - **Computer name**: see below.
 - **Work folder**: the default profile's first folder. Change replaces that
   folder in `paths`, keeps the others, and reconnects the profile if it runs.
+  After the user picks a different folder, Desktop checks that profile for
+  active runs before writing. If any are active, ask before stopping them.
+  Cancel leaves the folder and runs alone. This confirmation is specific to
+  the Desktop picker and adds no CLI action.
 - **Launch at login**: a LaunchAgent on macOS.
 - **Assistants**: finds, installs and gives sign-in steps for the agent CLIs.
 - **Sign out**: after a confirmation that names them, stops every connection on

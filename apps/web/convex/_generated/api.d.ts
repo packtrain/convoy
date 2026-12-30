@@ -405,6 +405,7 @@ import type * as projects_lib_projectFilesRepo from "../projects/lib/projectFile
 import type * as projects_lib_projectsRepo from "../projects/lib/projectsRepo.js";
 import type * as projects_lib_validators from "../projects/lib/validators.js";
 import type * as projects_members from "../projects/members.js";
+import type * as projects_pinned from "../projects/pinned.js";
 import type * as skills_core from "../skills/core.js";
 import type * as skills_errors from "../skills/errors.js";
 import type * as skills_lib_normalize from "../skills/lib/normalize.js";
@@ -901,6 +902,7 @@ declare const fullApi: ApiFromModules<{
   "projects/lib/projectsRepo": typeof projects_lib_projectsRepo;
   "projects/lib/validators": typeof projects_lib_validators;
   "projects/members": typeof projects_members;
+  "projects/pinned": typeof projects_pinned;
   "skills/core": typeof skills_core;
   "skills/errors": typeof skills_errors;
   "skills/lib/normalize": typeof skills_lib_normalize;

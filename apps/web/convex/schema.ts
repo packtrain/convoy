@@ -2153,6 +2153,8 @@ export default defineSchema({
     continueAfterApiError: v.optional(v.boolean()),
     // When the user dismissed the Getting started card, for every project (docs/specs/getting-started.md).
     gettingStartedDismissedAt: v.optional(v.number()),
+    // Projects in the sidebar's pin grid, in order, across organizations (docs/specs/project-pins.md).
+    pinnedProjectIds: v.optional(v.array(v.id("projects"))),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 

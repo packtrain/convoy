@@ -31,11 +31,11 @@ vi.mock("convex/react", () => ({
 
 const onAddTask = vi.fn();
 
-function renderNavMain(project: Record<string, unknown> | null | undefined) {
+function renderNavMain(project: Record<string, unknown> | null | undefined, expanded = true) {
   cleanup();
   const navProject = project && ({ _id: "project_web", organizationId: "org_1", alias: "WEB", name: "Website", isArchived: false, ...project } as unknown as NavProject);
   return render(
-    <SidebarProvider>
+    <SidebarProvider defaultOpen={expanded}>
       <NavMain project={navProject} organizationSlug="acme" onAddTask={onAddTask} />
     </SidebarProvider>
   );
@@ -46,7 +46,7 @@ function openPage(pathname: string) {
   window.history.replaceState(null, "", pathname);
 }
 
-const links = () => screen.queryAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")]);
+const links = () => screen.queryAllByRole("link").map((link) => [link.getAttribute("aria-label") ?? link.textContent, link.getAttribute("href")]);
 
 beforeEach(() => {
   openPage("/o/acme/WEB");
@@ -58,23 +58,50 @@ afterEach(() => {
 });
 
 describe("NavMain", () => {
+  test("Invite members opens the project's Members settings, for people who can add them", () => {
+    openPage("/o/acme/WEB/settings/members");
+    renderNavMain({ myRole: ProjectRole.PROJECT_ADMIN });
+    expect(links().slice(-3)).toEqual([
+      ["Settings", "/o/acme/WEB/settings/general"],
+      ["Automations", "/o/acme/WEB/settings/automations"],
+      ["Invite members", "/o/acme/WEB/settings/members"],
+    ]);
+    const row = screen.getByRole("link", { name: "Settings" }).closest("li");
+    for (const name of ["Automations", "Invite members"]) {
+      const shortcut = screen.getByRole("link", { name });
+      expect(shortcut.closest("li")).toBe(row);
+      expect(shortcut.textContent).toBe("");
+    }
+    // It is a shortcut into Settings, so Settings keeps the highlight.
+    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Settings");
+
+    renderNavMain({ myRole: ProjectRole.PROJECT_ADMIN }, false);
+    expect(links().map(([label]) => label)).toEqual(["Watch Tower", "Threads", "Artifacts", "Settings"]);
+
+    renderNavMain({ myRole: "member" });
+    expect(links().slice(-2).map(([label]) => label)).toEqual(["Settings", "Automations"]);
+  });
+
   test("lists the project's pages, with Developer pages only where they are set up", () => {
     renderNavMain({ myRole: "member", hasActiveRepository: true, showIssues: true });
     expect(links()).toEqual([
       ["Watch Tower", "/o/acme/WEB/watch-tower"],
       ["Threads", "/o/acme/WEB/threads"],
       ["Artifacts", "/o/acme/WEB/artifacts"],
+      ["Settings", "/o/acme/WEB/settings/general"],
+      ["Automations", "/o/acme/WEB/settings/automations"],
       ["Pull Requests", "/o/acme/WEB/pull-requests"],
       ["Issues", "/o/acme/WEB/issues"],
     ]);
 
     renderNavMain({ myRole: "member" });
     expect(screen.queryByText("Developer")).toBeNull();
+    expect(screen.queryByText("Project")).toBeNull();
   });
 
   test("a viewer gets the pages they can read, and no Add task", () => {
     renderNavMain({ myRole: "viewer", hasActiveRepository: true });
-    expect(links().map(([label]) => label)).toEqual(["Artifacts", "Pull Requests"]);
+    expect(links().map(([label]) => label)).toEqual(["Artifacts", "Settings", "Pull Requests"]);
     expect(screen.queryByRole("button", { name: "Add task" })).toBeNull();
   });
 
@@ -87,7 +114,7 @@ describe("NavMain", () => {
 
   test("shows placeholder rows while the project loads, and nothing without one", () => {
     renderNavMain(undefined);
-    expect(screen.getAllByTestId("nav-item-skeleton")).toHaveLength(4);
+    expect(screen.getAllByTestId("nav-item-skeleton")).toHaveLength(5);
     renderNavMain(null);
     expect(screen.queryAllByTestId("nav-item-skeleton")).toHaveLength(0);
     expect(links()).toEqual([]);
@@ -140,7 +167,7 @@ describe("NavMain", () => {
     expect(screen.queryByRole("button", { name: "Unpin Runbook from sidebar" })).toBeNull();
 
     renderNavMain({ myRole: "member" });
-    expect(links().slice(-2)).toEqual([["Artifacts", "/o/acme/WEB/artifacts"], ["Runbook", "/o/acme/WEB/artifacts/artifact_1"]]);
+    expect(links().slice(2, 4)).toEqual([["Artifacts", "/o/acme/WEB/artifacts"], ["Runbook", "/o/acme/WEB/artifacts/artifact_1"]]);
     const runbook = screen.getByRole("link", { name: "Runbook" });
     expect(screen.getByRole("link", { current: "page" })).toBe(runbook);
     // The drag says it's pinned, so the move dialog can say it leaves the sidebar.
@@ -157,34 +184,19 @@ describe("NavMain", () => {
 });
 
 describe("NavFooter", () => {
-  const renderNavFooter = (myRole: string, compact?: boolean) => {
+  const renderNavFooter = (myRole: string) => {
     cleanup();
     const project = { _id: "project_web", organizationId: "org_1", alias: "WEB", name: "Website", isArchived: false, myRole } as unknown as NavProject;
     render(
       <SidebarProvider>
-        <NavFooter compact={compact} project={project} organizationSlug="acme" notificationsActive={false} onToggleNotifications={vi.fn()} />
+        <NavFooter project={project} organizationSlug="acme" notificationsActive={false} onToggleNotifications={vi.fn()} />
       </SidebarProvider>
     );
   };
 
-  test("Invite members opens the project's Members settings, for people who can add them", () => {
-    openPage("/o/acme/WEB/settings/members");
-    renderNavFooter(ProjectRole.PROJECT_ADMIN);
-    expect(links()).toEqual([
-      ["Automations", "/o/acme/WEB/settings/automations"],
-      ["Invite members", "/o/acme/WEB/settings/members"],
-      ["Settings", "/o/acme/WEB/settings/general"],
-    ]);
-    // It is a shortcut into Settings, so Settings keeps the highlight.
-    expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Settings");
-
-    renderNavFooter("member");
-    expect(links().map(([label]) => label)).toEqual(["Automations", "Settings"]);
-  });
-
   test("the mobile menu leaves Automations and invites to Settings, which is highlighted for both", () => {
     openPage("/o/acme/WEB/settings/automations");
-    renderNavFooter(ProjectRole.PROJECT_ADMIN, true);
+    renderNavFooter(ProjectRole.PROJECT_ADMIN);
     expect(links()).toEqual([["Settings", "/o/acme/WEB/settings/general"]]);
     expect(screen.getByRole("link", { current: "page" }).textContent).toBe("Settings");
   });

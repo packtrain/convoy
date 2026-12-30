@@ -41,7 +41,7 @@ test("a note's Done closes its comment box and never submits the composer the vi
 
   render(
     <form onSubmit={submit}>
-      <ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />
+      <ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} onSave={vi.fn()} onClose={vi.fn()} />
     </form>
   );
   await screen.findByRole("button", { name: /Arrow/ });
@@ -58,9 +58,10 @@ test("the viewer opens with its tools ready; tool keys never reach the page's ow
   stubImage();
   const pageShortcut = vi.fn();
   const onClose = vi.fn();
+  const onSave = vi.fn();
   document.addEventListener("keydown", pageShortcut);
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={onClose} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} onSave={onSave} onClose={onClose} />);
   const arrow = await screen.findByRole("button", { name: /Arrow/ });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "a" });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "r" });
@@ -87,46 +88,37 @@ test("the viewer opens with its tools ready; tool keys never reach the page's ow
   onClose.mockClear();
   history.back();
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  // Only looking adds nothing to the message.
+  expect(onSave).not.toHaveBeenCalled();
 });
 
 // Its own test: the X test above has no marks and no pointer stubs to edit one.
-test("Save stays dimmed until the marks change; closing with unsaved marks asks before discarding them", async () => {
+test.each([
+  ["the X", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
+  ["the backdrop", () => fireEvent.click(screen.getByRole("button", { name: "Undo" }).parentElement!.parentElement!)],
+  ["browser Back", () => history.back()],
+  ["Escape", () => fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })],
+])("closing with %s saves changed marks and asks nothing", async (_how, close) => {
   stubImage();
   vi.stubGlobal("DOMPoint", class { constructor(public x: number, public y: number) {} matrixTransform() { return this; } });
   Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
   Object.assign(Element.prototype, { setPointerCapture: () => {} });
   const onClose = vi.fn();
+  const onSave = vi.fn();
   const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "Owner" }] };
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={onClose} />);
-  const save = await screen.findByRole("button", { name: "Save" });
-  expect(save.hasAttribute("disabled")).toBe(true);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} onSave={onSave} onClose={onClose} />);
+  await screen.findByRole("button", { name: "Undo" });
   const dot = document.querySelector("svg g circle")!;
   fireEvent.pointerDown(dot, { clientX: 100, clientY: 100 });
   fireEvent.pointerUp(dot.closest("svg")!, { clientX: 100, clientY: 100 });
   fireEvent.change(await screen.findByRole("textbox", { name: "Comment" }), { target: { value: "Owner name" } });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
-  expect(save.hasAttribute("disabled")).toBe(false);
 
-  fireEvent.click(save.parentElement!.parentElement!);
-  expect(await screen.findByText("Discard changes?")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-  fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(await screen.findByText("Discard changes?")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
-  expect(screen.queryByText("Discard changes?")).toBeNull();
-  expect(onClose).not.toHaveBeenCalled();
-
-  history.back();
-  expect(await screen.findByText("Discard changes?")).toBeTruthy();
-  expect(onClose).not.toHaveBeenCalled();
-  history.back();
-  await waitFor(() => expect(screen.queryByText("Discard changes?")).toBeNull());
-  expect(onClose).not.toHaveBeenCalled();
-
-  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
-  expect(onClose).toHaveBeenCalledOnce();
+  close();
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(onSave).toHaveBeenCalledOnce();
+  expect(onSave.mock.calls[0]![0].shapes).toEqual([expect.objectContaining({ comment: "Owner name" })]);
 });
 
 test("an image that fails to load says so instead of spinning", async () => {
@@ -139,7 +131,7 @@ test("an image that fails to load says so instead of spinning", async () => {
       }
     }
   );
-  render(<ImageAnnotator src="blob:gone" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:gone" fileName="shot.png" marks={{ shapes: [] }} onSave={vi.fn()} onClose={vi.fn()} />);
 
   expect(await screen.findByText("Couldn't load this image.")).toBeTruthy();
 });
@@ -163,7 +155,7 @@ test("a tall image fits the screen like any other; the wheel, the zoom buttons a
   Object.assign(SVGElement.prototype, { getScreenCTM: () => ({ inverse: () => ({}) }) });
   Object.assign(Element.prototype, { setPointerCapture: () => {} });
 
-  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:tall" fileName="page.png" marks={{ shapes: [] }} onSave={vi.fn()} onClose={vi.fn()} />);
   await screen.findByRole("button", { name: /Arrow/ });
   const zoomed = document.querySelector('svg[viewBox="0 0 1200 6000"]')!.parentElement!;
   expect(zoomed.parentElement!.className).not.toContain("overflow-y-auto");
@@ -219,7 +211,7 @@ test("Download saves the image the viewer shows, under its file name, without th
   stubImage();
   const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 100, y: 100 }, comment: "Owner" }] };
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} onSave={vi.fn()} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Download" }));
 
   expect(downloadFile).toHaveBeenCalledWith("blob:shot", "shot.png");
@@ -237,7 +229,7 @@ function stubDrawing() {
 test("L draws a line at any angle and Shift snaps it to the dominant axis", async () => {
   stubDrawing();
   const onSave = vi.fn();
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={onSave} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} onSave={onSave} onClose={vi.fn()} />);
   const line = await screen.findByRole("button", { name: "Line" });
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "l" });
   expect(line.getAttribute("aria-pressed")).toBe("true");
@@ -251,7 +243,7 @@ test("L draws a line at any angle and Shift snaps it to the dominant axis", asyn
   draw(80, 230, true);
   draw(230, 60, true);
   expect(svg.querySelector("polygon")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   const from = { x: 200, y: 200 };
   expect(onSave.mock.calls[0]![0].shapes).toMatchObject([
     { kind: "line", from, to: { x: 300, y: 250 } },
@@ -260,12 +252,49 @@ test("L draws a line at any angle and Shift snaps it to the dominant axis", asyn
   ]);
 });
 
+// Closest: "a note's Done closes its comment box", which starts from a saved note with text and a composer form.
+test.each([{ metaKey: false }, { metaKey: true }])("Backspace in an empty comment removes the note (%o); with text, or held down, it only edits; undo brings the note back", async (mod) => {
+  stubDrawing();
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} onSave={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByRole("button", { name: "Undo" });
+  const svg = document.querySelector("svg")!;
+  const dots = () => svg.querySelectorAll("g text").length;
+  fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
+  fireEvent.pointerUp(svg, { clientX: 100, clientY: 100 });
+  const comment = screen.getByRole("textbox", { name: "Comment" });
+
+  fireEvent.change(comment, { target: { value: "Owner" } });
+  fireEvent.keyDown(comment, { key: "Backspace", ...mod });
+  expect(dots()).toBe(1);
+  fireEvent.change(comment, { target: { value: "" } });
+  fireEvent.keyDown(comment, { key: "Backspace", repeat: true, ...mod });
+  expect(dots()).toBe(1);
+
+  fireEvent.keyDown(comment, { key: "Backspace", ...mod });
+  expect(dots()).toBe(0);
+  expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull();
+  // Focus is back on the viewer, so the undo key works at once.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("dialog")));
+  fireEvent.keyDown(document.activeElement!, { key: "z", metaKey: true });
+  expect(dots()).toBe(1);
+
+  // Reopening it and removing it again is one undo step, not two.
+  fireEvent.pointerDown(svg.querySelector("g circle")!, { clientX: 100, clientY: 100 });
+  fireEvent.pointerUp(svg, { clientX: 100, clientY: 100 });
+  fireEvent.keyDown(screen.getByRole("textbox", { name: "Comment" }), { key: "Backspace", ...mod });
+  expect(dots()).toBe(0);
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(dots()).toBe(1);
+  fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(dots()).toBe(0);
+});
+
 test("a filled rectangle is drawn corner to corner and saved; a note added before it still paints on top", async () => {
   stubDrawing();
   const onSave = vi.fn();
   const marks = { shapes: [{ kind: "note" as const, id: "n1", at: { x: 150, y: 150 }, comment: "secret" }] };
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} saveLabel="Save" onSave={onSave} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={marks} onSave={onSave} onClose={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Filled rectangle" }));
   const svg = document.querySelector("svg")!;
   fireEvent.pointerDown(svg, { clientX: 100, clientY: 100 });
@@ -280,7 +309,7 @@ test("a filled rectangle is drawn corner to corner and saved; a note added befor
   const handles = [...svg.querySelectorAll("[data-handle]")];
   expect(handles.map((h) => `${h.getAttribute("cx")},${h.getAttribute("cy")}`).sort()).toEqual(["100,100", "100,200", "300,100", "300,200"]);
   expect(handles[0]!.getAttribute("r")).toBe("7.7");
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onSave.mock.calls[0]![0].shapes.at(-1)).toMatchObject({ kind: "rect", from: { x: 100, y: 100 }, to: { x: 300, y: 200 }, filled: true });
 });
 
@@ -291,7 +320,7 @@ test("a long caption sits in the file name's card, clamped to two lines, and Mor
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(40);
   const caption = "Runs list, bottom right: the top three rows' labels are links (pull request, issue, commit) and the fourth is plain text";
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} position="1/4" caption={caption} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} onSave={vi.fn()} onClose={vi.fn()} position="1/4" caption={caption} />);
 
   const shown = await screen.findByText(caption);
   expect(shown.closest("div.rounded-lg")?.textContent).toContain("shot.png");
@@ -329,7 +358,7 @@ test("on a touch screen the viewer opens in Select; a pinch zooms, and its secon
   stubImage();
   stubTouchScreen();
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} onSave={vi.fn()} onClose={vi.fn()} />);
   expect((await screen.findByRole("button", { name: "Select" })).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Note" }));
   const svg = document.querySelector("svg")!;
@@ -346,12 +375,13 @@ test("on a touch screen the viewer opens in Select; a pinch zooms, and its secon
   expect(svg.parentElement!.style.transform).toContain("scale(2)");
 });
 
-// Closest: annotation-pills' "Next moves on once nothing is unsaved", which clicks the arrows with a mouse.
-test("on a touch screen a sideways swipe in Select moves to the next or previous image, but not while marks are unsaved", async () => {
+// Closest: annotation-pills' "Previous and Next add its marks", which clicks the arrows with a mouse.
+test("on a touch screen a sideways swipe in Select moves to the next or previous image, saving unsaved marks first", async () => {
   stubImage();
   stubTouchScreen();
   const onNext = vi.fn();
   const onPrev = vi.fn();
+  const onSave = vi.fn();
   const swipe = (fromX: number, toX: number) => {
     const svg = document.querySelector("svg")!;
     fireEvent.pointerDown(svg, touch(1, fromX, 200));
@@ -360,12 +390,13 @@ test("on a touch screen a sideways swipe in Select moves to the next or previous
     fireEvent.pointerUp(svg, touch(1, toX, 210));
   };
 
-  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} saveLabel="Save" onSave={vi.fn()} onClose={vi.fn()} position="2/3" onNext={onNext} onPrev={onPrev} />);
+  render(<ImageAnnotator src="blob:shot" fileName="shot.png" marks={{ shapes: [] }} onSave={onSave} onClose={vi.fn()} position="2/3" onNext={onNext} onPrev={onPrev} />);
   await screen.findByRole("button", { name: "Select" });
   swipe(300, 100);
   expect(onNext).toHaveBeenCalledOnce();
   swipe(100, 300);
   expect(onPrev).toHaveBeenCalledOnce();
+  expect(onSave).not.toHaveBeenCalled();
 
   fireEvent.click(screen.getByRole("button", { name: "Note" }));
   const svg = document.querySelector("svg")!;
@@ -373,5 +404,6 @@ test("on a touch screen a sideways swipe in Select moves to the next or previous
   fireEvent.pointerUp(svg, touch(1, 100, 100));
   fireEvent.click(screen.getByRole("button", { name: "Select" }));
   swipe(300, 100);
-  expect(onNext).toHaveBeenCalledOnce();
+  expect(onSave).toHaveBeenCalledOnce();
+  expect(onNext).toHaveBeenCalledTimes(2);
 });

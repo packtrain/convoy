@@ -104,7 +104,7 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
     await t.test("the sidebar shows one project's rows, like the product", async () => {
       const nav = page.getByRole("complementary", {name:"Example workspace navigation"});
       const labels = (await nav.innerText()).split("\n").map(line=>line.trim()).filter(Boolean);
-      assert.deepEqual(labels, ["NS", "Northstar", "Add task", "Watch Tower", "Threads", "Artifacts", "Developer", "Pull Requests", "Issues", "Lists", "Inbox", "Backlog", "Milestone 1", "Milestone 2", "Ideas", "Notifications", "Automations", "Invite members", "Settings", "A", "Alex Morgan", "Northstar"]);
+      assert.deepEqual(labels, ["NS", "Northstar", "Add task", "Watch Tower", "Threads", "Artifacts", "Settings", "Developer", "Pull Requests", "Issues", "Lists", "Inbox", "Backlog", "Milestone 1", "Milestone 2", "Ideas", "A", "Alex Morgan", "Northstar"]);
       assert.equal(await nav.getByRole("button", {name:"Threads",exact:true}).getAttribute("aria-current"), "page");
     });
     await t.test("task sidebar includes activity composer and history", async () => {
@@ -138,9 +138,11 @@ test("hero selection, disclosure, product styles and mobile layout", async (t) =
         assert.equal(await textarea.evaluate(el=>getComputedStyle(el.parentElement).boxShadow), "none");
       }
     });
-    await t.test("notifications use normal navigation contrast", async () => {
-      const color = async (text) => page.getByText(text, { exact: true }).evaluate(el => getComputedStyle(el).color);
-      assert.equal(await color("Notifications"), await color("Add task"));
+    await t.test("the brand row holds Notifications and Settings holds both shortcuts", async () => {
+      const nav = page.getByRole("complementary", {name:"Example workspace navigation"});
+      assert.equal(await nav.locator('[data-group="brand"] [aria-label="Notifications"]').count(), 1);
+      const settings = nav.getByText("Settings", {exact:true});
+      assert.deepEqual(await settings.locator("svg[aria-label]").evaluateAll(icons => icons.map(icon => icon.ariaLabel)), ["Automations", "Invite members"]);
     });
     await t.test("composer context strip has border and workspace details", async () => {
       const strip = composer.locator("[data-composer-context]");

@@ -1,3 +1,4 @@
+import type { Id } from "../_generated/dataModel";
 import { query, mutation } from "../_generated/server";
 import { v, ConvexError } from "convex/values";
 import { getOptionalAuthenticatedUser, getAuthenticatedUser } from "../lib/access/auth";
@@ -24,6 +25,7 @@ const DEFAULTS = {
   sectionHeaderStyle: "compact" as const,
   sectionColorStyle: "tint" as const,
   gettingStartedDismissedAt: null,
+  pinnedProjectIds: [] as Id<"projects">[],
 };
 
 const preferencesReturnValidator = v.object({
@@ -38,6 +40,8 @@ const preferencesReturnValidator = v.object({
   sectionHeaderStyle: sectionHeaderStyleValidator,
   sectionColorStyle: sectionColorStyleValidator,
   gettingStartedDismissedAt: v.union(v.number(), v.null()),
+  /** Read only: api.projects.pinned changes them. */
+  pinnedProjectIds: v.array(v.id("projects")),
 });
 
 export const get = query({
@@ -66,6 +70,7 @@ export const get = query({
       sectionHeaderStyle: prefs.sectionHeaderStyle ?? DEFAULTS.sectionHeaderStyle,
       sectionColorStyle: prefs.sectionColorStyle ?? DEFAULTS.sectionColorStyle,
       gettingStartedDismissedAt: prefs.gettingStartedDismissedAt ?? DEFAULTS.gettingStartedDismissedAt,
+      pinnedProjectIds: prefs.pinnedProjectIds ?? DEFAULTS.pinnedProjectIds,
     };
   },
 });

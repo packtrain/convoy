@@ -274,6 +274,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
                 <ColorPicker
                   value={color}
                   onChange={(c) => form.setValue("color", c, { shouldDirty: true })}
+                  palette="extended"
                   disabled={isSubmitting || !canEdit}
                 />
                 <FormFieldExt

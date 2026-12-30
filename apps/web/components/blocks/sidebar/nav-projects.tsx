@@ -13,9 +13,11 @@ import { hasOrgPermission, OrgPermission } from "@/lib/authz/permissions";
 import { AppLink, appRoute, useNavigation, useNavigationLocation } from "@/lib/navigation";
 import type { NavProject } from "@/lib/routing/use-current-project";
 import { cn, getInitials } from "@/lib/utils";
+import { InitialsTile } from "./initials-tile";
 import { NAV_SUBMENU_CLASS, NavMenu } from "./nav-menu";
 import { projectSwitchTarget } from "./nav-projects-route-state";
 import { NavItemsSkeleton } from "./nav-section";
+import { PinProjectButton } from "./pinned-projects";
 
 const ITEM_CLASS = "gap-2 max-md:min-h-11";
 /** Lines an icon row's text up with the wider project tiles in the drawer. */
@@ -85,7 +87,7 @@ export function NavProjects({ organizationId, organizationSlug, project, project
             </div>
             <div role="group">
               <SheetMenuLabel>Projects</SheetMenuLabel>
-              <ProjectItems currentOrganizationSlug={organizationSlug} organizationSlug={organizationSlug} projects={projects ?? []} currentProjectId={project?._id} />
+              <ProjectItems currentOrganizationSlug={organizationSlug} organization={{ name: organization?.name ?? "", slug: organizationSlug }} projects={projects ?? []} currentProjectId={project?._id} />
               {hasOrgPermission(organization?.role, OrgPermission.PROJECT_CREATE) ? (
                 <SheetMenuItem className={ICON_ITEM_CLASS} onClick={pick(() => projectDialog.open({}))}>
                   <Plus />
@@ -140,12 +142,12 @@ function OtherOrganizationProjects({
   organization,
 }: {
   currentOrganizationSlug: string;
-  organization: { _id: Id<"organizations">; slug: string };
+  organization: { _id: Id<"organizations">; name: string; slug: string };
 }) {
   const projects = useQuery(api.projects.core.listByOrganization, { organizationId: organization._id })?.filter((project) => !project.isArchived);
   if (!projects) return <NavItemsSkeleton count={3} />;
   if (projects.length > 0) {
-    return <ProjectItems currentOrganizationSlug={currentOrganizationSlug} organizationSlug={organization.slug} projects={projects} />;
+    return <ProjectItems currentOrganizationSlug={currentOrganizationSlug} organization={organization} projects={projects} />;
   }
   // The organization's home explains the empty state and creates the first project.
   return (
@@ -157,39 +159,27 @@ function OtherOrganizationProjects({
 
 function ProjectItems({
   currentOrganizationSlug,
-  organizationSlug,
+  organization,
   projects,
   currentProjectId,
 }: {
   currentOrganizationSlug: string;
-  organizationSlug: string;
+  organization: { name: string; slug: string };
   projects: NavProject[];
   currentProjectId?: Id<"projects">;
 }) {
   const { pathname } = useNavigationLocation();
   return projects.map((project) => (
-    <SheetMenuItem key={project._id} asChild className={ITEM_CLASS}>
-      <AppLink href={projectSwitchTarget({ pathname, organizationSlug: currentOrganizationSlug }, organizationSlug, project)} aria-current={project._id === currentProjectId || undefined}>
-        <InitialsTile color={project.color} initials={project.alias.slice(0, 2)} />
-        <span className="min-w-0 flex-1 truncate">{project.name}</span>
-        {project._id === currentProjectId ? <Check /> : null}
-      </AppLink>
-    </SheetMenuItem>
+    // The row takes the highlight, so it covers the pin too.
+    <div key={project._id} role="none" className="relative rounded-md has-data-highlighted:bg-accent max-md:rounded-lg max-md:active:bg-muted max-md:has-focus-visible:bg-muted">
+      <SheetMenuItem asChild className={cn(ITEM_CLASS, "pr-8 focus:bg-transparent max-md:pr-11")}>
+        <AppLink href={projectSwitchTarget({ pathname, organizationSlug: currentOrganizationSlug }, organization.slug, project)} aria-current={project._id === currentProjectId || undefined}>
+          <InitialsTile color={project.color} initials={project.alias.slice(0, 2)} />
+          <span className="min-w-0 flex-1 truncate">{project.name}</span>
+          {project._id === currentProjectId ? <Check /> : null}
+        </AppLink>
+      </SheetMenuItem>
+      <PinProjectButton project={project} organization={organization} />
+    </div>
   ));
-}
-
-function InitialsTile({ color, initials }: { color: string | null | undefined; initials: string }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "flex size-5 shrink-0 items-center justify-center rounded-[5px] font-semibold leading-none",
-        initials.length === 1 ? "text-[10px]" : "text-[9px]",
-        color ? "text-white!" : "bg-icon-muted text-foreground"
-      )}
-      style={color ? { backgroundColor: color } : undefined}
-    >
-      <span className="[text-box:trim-both_cap_alphabetic]">{initials}</span>
-    </span>
-  );
 }

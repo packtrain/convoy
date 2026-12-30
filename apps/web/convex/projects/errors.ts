@@ -1,3 +1,4 @@
+import { MAX_PINNED_PROJECTS } from "../../lib/projects/pinned-projects";
 /**
  * User-facing error messages thrown by the projects domain. Specs and tests
  * assert on these strings — keep them in sync with `docs/specs/`.
@@ -22,5 +23,6 @@ export const errors = {
   PROJECT_FILE_IMAGE_ONLY: "Only image files can be uploaded",
   PROJECT_FILE_TARGET_REQUIRED: "Pass exactly one of taskId or projectId",
   projectFileTooLarge: (maxMb: number) => `Files are limited to ${maxMb} MB`,
+  PINNED_PROJECTS_LIMIT: `You can pin up to ${MAX_PINNED_PROJECTS} projects. Unpin one first.`,
   requiredStatusesCannotBeDisabled: (statuses: string[]) => `Required statuses cannot be disabled: ${statuses.join(", ")}`,
 } as const;

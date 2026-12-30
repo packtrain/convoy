@@ -2,14 +2,18 @@
 .workspace { display: flex; flex-direction: column; min-height: 0; padding: 0 8px; background: var(--sidebar); border-right: 1px solid var(--border); }
 .workspace svg { width: 16px; height: 16px; flex-shrink: 0; }
 .brand { display: flex; align-items: center; justify-content: space-between; height: 56px; flex-shrink: 0; padding: 0 8px; }
-.brand svg:first-child { height: 18px; width: auto; max-width: 112px; }
-.brand svg:last-child { color: var(--muted); }
+.brand > svg:first-child { height: 18px; width: auto; max-width: 112px; }
+.brand > svg:last-child, .bell svg, .settings span svg { opacity: .72; }
+.bell { display: flex; position: relative; margin: 0 20px 0 auto; }
+.bell::after { content: ""; position: absolute; top: -2px; right: -2px; width: 6px; height: 6px; border-radius: 50%; background: #f87171; box-shadow: 0 0 0 1px var(--sidebar); }
 .project { display: flex; align-items: center; gap: 8px; height: 32px; flex-shrink: 0; margin: -2px 0 14px; padding: 0 8px; border-radius: 6px; background: color-mix(in oklab, var(--selected) 60%, transparent); font-weight: 500; }
 .project > svg { margin-left: auto; color: var(--muted); }
 .projectTile { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; background: #3b82f6; color: #fff; font-size: 9px; font-weight: 600; line-height: 1; }
 .navGroup { padding: 4px 0 8px; }
 .navGroup > * { display: flex; align-items: center; gap: 8px; width: 100%; height: 32px; padding: 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; }
-.navGroup > button:hover, .navGroup > button[aria-current="page"] { background: var(--selected); }
+.settings span { display: flex; gap: 12px; margin-left: auto; padding-right: 2px; }
+.settings span svg:hover { opacity: 1; }
+.navGroup > .settings:hover, .navGroup > button:hover, .navGroup > button[aria-current="page"] { background: var(--selected); }
 .navGroup > button[aria-current="page"], .navGroup > .addTask { font-weight: 500; }
 .navGroup > .groupLabel { justify-content: space-between; color: var(--muted); font-size: 12px; font-weight: 500; }
 .footer { margin-top: auto; }

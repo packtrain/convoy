@@ -50,7 +50,7 @@ const hidden = " This includes tools hidden by filters.";
 /** How many rows one page adds. */
 const page = 50;
 
-/** Read when the tab opens or the version changes, not subscribed: the list comes from the gateway. */
+/** Read when the connection opens or the version changes, not subscribed: the list comes from the gateway. */
 export function useTools({ projectId, connectionId }: Target, version: string, connected: boolean) {
   const list = useAction(api.integrations.tools.list);
   const [attempt, setAttempt] = useState(0);
@@ -250,13 +250,16 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
     );
   };
   return (
-    <section className="mt-5">
+    <section className="mt-6">
       {listed && listed.latest !== listed.version && <Update target={target} listed={listed} />}
       <div className="mb-4 flex items-center justify-between gap-3">
         <div aria-live="polite">
-          <h2 className="text-base font-semibold">
-            {listed ? `${on.size} of ${tools.length} tools enabled` : `${toolCount(on.size)} enabled`}
-          </h2>
+          <div className="flex flex-wrap items-baseline gap-x-2.5">
+            <h2 className="text-base font-semibold">Agent tools</h2>
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {listed ? `${on.size} of ${tools.length} tools enabled` : `${toolCount(on.size)} enabled`}
+            </span>
+          </div>
           <p className="mt-0.5 text-xs text-muted-foreground">
             {on.size
               ? `${alone} without approval · ${running.length - alone} requiring approval${stopped.length ? ` · ${stopped.length} can’t run` : ""}`
@@ -731,10 +734,13 @@ function ToolNames({ title, tools }: { title: string; tools: ToolInfo[] }) {
 
 function Loading() {
   return (
-    <div role="status" aria-label="Loading tools" className="mt-5 space-y-4">
+    <div role="status" aria-label="Loading tools" className="mt-6 space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div className="space-y-1.5">
-          <Skeleton className="h-5 w-36" />
+          <div className="flex flex-wrap items-baseline gap-x-2.5">
+            <Skeleton className="h-5 w-20" />
+            <Skeleton className="h-3 w-28" />
+          </div>
           <Skeleton className="h-4 w-40" />
         </div>
         <Skeleton className="h-7 w-24 rounded-lg" />

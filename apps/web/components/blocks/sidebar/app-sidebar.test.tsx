@@ -47,6 +47,7 @@ vi.mock("next/navigation", () => ({
 // The project settings nav resolves the project and both roles to gate sections.
 const queryResults: Record<string, unknown> = {
   "projects/core:listByOrganization": [{ _id: "project_abc", organizationId: "org_1", alias: "ABC", myRole: "member" }],
+  "notifications/core:unreadCount": 3,
   "organizations/core:getBySlug": { _id: "org_1" },
   "projects/core:getByAlias": { _id: "project_web" },
   "projects/members:getMyRole": "member",
@@ -96,6 +97,7 @@ vi.mock("@/lib/environment/config", () => ({
   }),
 }));
 
+vi.mock("./pinned-projects", () => ({ PinnedProjects: () => <div>Pinned projects</div> }));
 vi.mock("./nav-lists", () => ({ NavLists: () => <div>Lists</div> }));
 
 vi.mock("./nav-projects", () => ({
@@ -149,7 +151,7 @@ vi.mock("@/components/ui/sidebar", async () => ({
       {children}
     </aside>
   ),
-  SidebarHeader: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SidebarHeader: ({ children }: { children: ReactNode }) => <header>{children}</header>,
   SidebarContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarFooter: ({ children }: { children: ReactNode }) => <div>{children}</div>,
   SidebarRail: () => <div>Rail</div>,
@@ -242,7 +244,17 @@ describe("AppSidebar", () => {
         {outside}
       </CreateTaskDialogProvider>
     );
-    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    if (sidebarState === "collapsed" || window.location.pathname.includes("/settings/")) {
+      expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
+      fireEvent.keyDown(document.body, { key: "g" });
+      fireEvent.keyDown(document.body, { key: "i" });
+    } else {
+      const bell = screen.getByRole("button", { name: "Notifications" });
+      expect(bell.closest("header")).toBeTruthy();
+      expect(bell.getAttribute("aria-description")).toBe("3 unread");
+      fireEvent.click(bell);
+    }
+    expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeDefined();
     return view;
   }
@@ -362,10 +374,10 @@ describe("AppSidebar", () => {
     expect(screen.getByRole("menu")).toBeDefined();
   });
 
-  test("bell toggles, reopening survives, and notification links close without marking read", async () => {
+  test("Back restores the bell, reopening survives, and notification links close without marking read", async () => {
     setPathname("/o/org/ABC");
     openNotifications();
-    await click(screen.getByRole("button", { name: "Notifications" }));
+    await click(screen.getByRole("button", { name: "Back from notifications" }));
     expect(screen.queryByRole("heading", { name: "Notifications" })).toBeNull();
     await click(screen.getByRole("button", { name: "Notifications" }));
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeDefined();
@@ -379,7 +391,7 @@ describe("AppSidebar", () => {
     setPathname("/o/org/ABC");
     const { unmount } = openNotifications();
     fireEvent.click(document.body);
-    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back from notifications" }));
     fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
     await act(async () => { vi.runOnlyPendingTimers(); });
     expect(screen.getByRole("heading", { name: "Notifications" })).toBeDefined();

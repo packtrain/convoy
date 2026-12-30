@@ -80,6 +80,7 @@ export function OrganizationProjectForm({
                   onChange={(next) =>
                     form.setValue("color", next, { shouldDirty: true })
                   }
+                  palette="extended"
                   disabled={disabled}
                 />
                 <FormFieldExt

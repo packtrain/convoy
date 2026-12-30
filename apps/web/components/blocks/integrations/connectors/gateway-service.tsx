@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useAction, useMutation } from "convex/react";
-import { ArrowUpRight, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowUpRight, ChevronDown, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
@@ -9,6 +9,7 @@ import { wholeAccount } from "@/convex/lib/contracts/integrations";
 import type { GatewayAccountOption } from "@/convex/integrations/lib/validators";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectSeparator, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -29,24 +30,10 @@ type Preview = FunctionReturnType<typeof api.integrations.catalog.describe>;
 /** One line, as the Connect via field shows it. */
 function AccountLabel({ gateway }: { gateway: GatewayAccountOption }) {
   return (
-    <span className="flex min-w-0 items-center gap-2">
+    <span className="flex min-w-0 items-center gap-2 group-aria-expanded/route:items-start">
       <composio.icon className={cn("size-4 shrink-0", composio.tint)} />
-      <span className="truncate">
+      <span className="truncate wrap-anywhere group-aria-expanded/route:whitespace-normal">
         {composio.name} · {gateway.name}
-      </span>
-    </span>
-  );
-}
-
-function RouteLabel({ gateway, detail }: { gateway: GatewayAccountOption; detail: string }) {
-  return (
-    <span className="flex min-w-0 flex-1 items-center gap-3 text-left">
-      <Mark provider={composio} />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate font-medium">
-          {composio.name} · {gateway.name}
-        </span>
-        <span className="block truncate text-xs text-muted-foreground">{detail}</span>
       </span>
     </span>
   );
@@ -75,7 +62,7 @@ function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false 
   if (!signIn) return <>What agents ask {name} passes through Composio, which may keep a log of each call.</>;
   return (
     <>
-      What agents read or change passes through Composio, which also stores the {name} sign-in and may keep a log of each call.{" "}
+      Composio handles each tool call, stores the {name} sign-in and may log the call.{" "}
       {readOnly
         ? `The sign-in asks ${name} for read access only.`
         : extra
@@ -212,22 +199,29 @@ function PreviewDetails({ name, preview, error, retry, write, busy, chooseWrite 
 }
 
 /** Where a connection's data goes. Admins only: agents never see the route. */
-export function GatewayRoute({ account, route }: { account: Account; route: GatewayAccountOption }) {
+export function GatewayRoute({ account, route, defaultOpen }: { account: Account; route: GatewayAccountOption; defaultOpen: boolean }) {
   const { service, access } = account;
   const reviewed = gatewayBrand(account.provider);
   return (
-    <section className="mt-5">
-      <div className={card}>
-        <RouteLabel gateway={route} detail={`This project → Composio → ${service.name}`} />
-      </div>
-      <p className="mt-2 text-xs text-muted-foreground">
-        {access ? (
-          <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} chosen extra={access.limited} />
-        ) : (
-          reviewed && <Custody service={reviewed} />
-        )}
-      </p>
-    </section>
+    <Collapsible defaultOpen={defaultOpen} className="border-t text-xs">
+      <CollapsibleTrigger className="group/route flex w-full cursor-pointer items-start justify-between gap-3 px-4 py-2.5 text-left hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+        <AccountLabel gateway={route} />
+        <span className="flex shrink-0 items-center gap-1.5 text-muted-foreground group-hover/route:text-foreground">
+          <span className="max-sm:sr-only">Connection details</span>
+          <ChevronDown className="size-3.5 group-aria-expanded/route:rotate-180" />
+        </span>
+      </CollapsibleTrigger>
+      <CollapsibleContent className="px-4 pb-3 wrap-anywhere">
+        <p className="mb-1 font-medium">This project → Composio → {service.name}</p>
+        <p className="max-w-prose leading-relaxed text-muted-foreground">
+          {access ? (
+            <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} chosen extra={access.limited} />
+          ) : (
+            reviewed && <Custody service={reviewed} />
+          )}
+        </p>
+      </CollapsibleContent>
+    </Collapsible>
   );
 }
 

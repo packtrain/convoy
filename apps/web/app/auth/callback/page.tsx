@@ -2,7 +2,7 @@
 
 import { useMutation } from "convex/react";
 import { ConvexError } from "convex/values";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { api } from "@/convex/_generated/api";
 import { Centered } from "@/components/custom/centered";
 import { Spinner } from "@/components/custom/spinner";
@@ -34,13 +34,15 @@ function AuthCallbackContent() {
   const onboard = useMutation(api.users.core.onboard);
   const navigation = useNavigation();
   const [onboardingFailure, setOnboardingFailure] = useState<OnboardingFailure | null>(null);
-  const searchParams = useMemo(() => new URLSearchParams(navigation.location.search), [navigation.location.search]);
   const hasProcessed = useRef(false);
 
   useEffect(() => {
     if (authStatus === "loading" || authStatus === "timed-out" || hasProcessed.current) {
       return;
     }
+
+    // Not `navigation.location`: on first render that is still the previous page's, and this runs once.
+    const searchParams = new URLSearchParams(window.location.search);
 
     if (authStatus === "signed-out") {
       navigation.replace(
@@ -77,7 +79,7 @@ function AuthCallbackContent() {
           variant: isAuthenticationOnboardingError(error) ? "auth" : "generic",
         });
       });
-  }, [authStatus, navigation, onboard, searchParams, store]);
+  }, [authStatus, navigation, onboard, store]);
 
   if (onboardingFailure) {
     return <RouteErrorState error={onboardingFailure.error} variant={onboardingFailure.variant} />;

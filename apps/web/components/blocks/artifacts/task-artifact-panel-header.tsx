@@ -128,7 +128,7 @@ export function TaskArtifactPanelHeader({
 
   return (
     <div className="flex items-center justify-between border-b border-border px-4 py-1">
-      {/* Baseline alignment keeps the task ref's text level with the name input's. */}
+      {/* The input's bottom padding lifts the shared text baseline 1px to center it with the icons. */}
       <div className="flex min-w-0 flex-1 items-baseline gap-2 pr-2">
         {isHtml ? (
           <FileCode className="size-4 shrink-0 self-center text-muted-foreground" />
@@ -144,7 +144,7 @@ export function TaskArtifactPanelHeader({
           placeholder={UNTITLED_ARTIFACT_NAME}
           className={cn(
             // A floor, so a narrow header never squeezes the name to nothing.
-            "h-8 min-w-20 bg-transparent text-sm font-medium text-ellipsis text-foreground outline-none placeholder:text-muted-foreground",
+            "h-8 min-w-20 bg-transparent pb-0.5 text-sm font-medium text-ellipsis text-foreground outline-none placeholder:text-muted-foreground",
             // The input hugs the name so the breadcrumb sits right after it; the project one hides on phones.
             taskRefId ? "field-sizing-content" : taskBreadcrumb ? "flex-1 md:flex-none md:field-sizing-content" : "flex-1"
           )}

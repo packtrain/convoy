@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { MarkProjectOpened } from "./mark-project-opened";
+import { RecordLastPage } from "./record-last-page";
 
 interface ProjectLayoutProps {
   children: ReactNode;
@@ -24,6 +25,7 @@ export default function ProjectLayout({ children }: ProjectLayoutProps) {
   return (
     <>
       <MarkProjectOpened />
+      <RecordLastPage />
       {children}
     </>
   );

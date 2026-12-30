@@ -37,17 +37,6 @@ function TableDivBody({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function TableDivFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="table-footer"
-      role="rowgroup"
-      className={cn("bg-muted/50 border-t font-medium *:data-[slot=table-row]:last:border-b-0", className)}
-      {...props}
-    />
-  )
-}
-
 function TableDivRow({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
@@ -81,27 +70,11 @@ function TableDivCell({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
-function TableDivCaption({
-  className,
-  ...props
-}: React.ComponentProps<"div">) {
-  return (
-    <div
-      data-slot="table-caption"
-      role="caption"
-      className={cn("text-muted-foreground mt-4 text-sm", className)}
-      {...props}
-    />
-  )
-}
-
 export {
   TableDiv,
   TableDivHeader,
   TableDivBody,
-  TableDivFooter,
   TableDivHead,
   TableDivRow,
   TableDivCell,
-  TableDivCaption,
 }

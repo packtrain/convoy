@@ -1,7 +1,8 @@
 "use client";
 
-import type { ComponentType, ReactNode } from "react";
+import { useCallback, type ComponentType, type ReactNode } from "react";
 import type { ConvexReactClient } from "convex/react";
+import { clearUserStorage } from "@/lib/browser/local-storage";
 import { authMode, type AuthMode } from "./auth-mode";
 import { clerkAdapter } from "./adapters/clerk";
 import { convexAdapter } from "./adapters/convex";
@@ -15,7 +16,7 @@ import { convexAdapter } from "./adapters/convex";
 export type AppAuthState = {
   isLoaded: boolean;
   isSignedIn: boolean;
-  /** Opaque key for in-memory caches. Not a stable user id: Convex Auth gives the session id. */
+  /** Opaque key for caches. Not a stable user id: Convex Auth gives the session id. */
   userId: string | null;
 };
 
@@ -75,7 +76,17 @@ export const ResetPasswordScreen = adapter.ResetPasswordScreen;
 export const emailChangeHint = adapter.emailChangeHint;
 export const useAppAuth = adapter.useAuth;
 export const useAppUser = adapter.useUser;
-export const useAppSignOut = adapter.useSignOut;
+/** Signs out, and drops what this browser keeps for the user. */
+export function useAppSignOut(): AppSignOut {
+  const signOut = adapter.useSignOut();
+  return useCallback(
+    (options) => {
+      clearUserStorage();
+      return signOut(options);
+    },
+    [signOut]
+  );
+}
 export const useAppUpdateProfileName = adapter.useUpdateProfileName;
 /** Drop-in for convex/react's useConvexAuth. */
 export const useAppConvexAuth = adapter.useConvexAuth;

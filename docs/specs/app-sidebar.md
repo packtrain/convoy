@@ -3,8 +3,11 @@
 ## Header
 
 - The expanded desktop sidebar header starts with a brand row.
-- The brand row shows the Convoy text logo on the left and the sidebar toggle
-  action on the right.
+- The brand row shows the Convoy text logo on the left and a Notifications bell
+  beside the sidebar toggle on the right. The bell shows a red dot for unread
+  notifications and gives the count on hover and to screen readers. It appears
+  only with a current project in the expanded sidebar. Both icon rails hide
+  the bell. G then I still opens the inbox.
 - The brand row keeps the same fixed height in expanded and icon-collapsed
   states so the main navigation does not shift vertically during sidebar
   collapse or expand.
@@ -33,18 +36,21 @@ app, and the CLI already takes a project on every command that needs one.
 
 ## Project navigation
 
-From the top:
+The user's [pinned projects](project-pins.md) come first, across organizations.
+Everything below them is the current project's. From the top:
 
 1. **Add task**, **Watch Tower**, **Threads**, **Artifacts** with the
    [pinned artifacts](project-artifacts.md#pins) under it.
-2. **Developer**: Pull Requests while the project has an active repository,
+2. **Settings** opens General. The hover and active highlights span the full row,
+   including the two icon links on the right. Hovering an icon changes only
+   its color. The shortcuts are
+   Automations for people with thread access and Invite members for people
+   who can add members. Invite members opens Members settings. The icon rail
+   keeps only the Settings gear.
+3. **Developer**: Pull Requests while the project has an active repository,
    Issues once an admin [turns them on](github-issues.md#turning-issues-on).
    The group is left out when it would be empty.
-3. **Lists**: the [pinned Lists](project-sidebar-pinned-lists.md).
-4. In the footer: **Notifications** with the project's unread count
-   ("99+" cap), **Automations**, **Invite members** for people who can add
-   members, and **Settings** (project settings, General). Invite members opens
-   the project's Members settings, where Settings keeps the highlight.
+4. **Lists** shows the [pinned Lists](project-sidebar-pinned-lists.md).
 
 - Rows follow the caller's project role
   ([read-only-viewer-ux.md](read-only-viewer-ux.md)).
@@ -55,7 +61,8 @@ From the top:
 - Archiving and deleting a project live in its settings, under Danger zone. The
   project row and its `...` menu are gone.
 - While projects load, placeholder rows hold each group's place. Without a
-  project the sidebar shows only the header and the profile menu. The
+  project the sidebar shows only the header, the user's
+  [pinned projects](project-pins.md) and the profile menu. The
   organization home (`/o/{organizationSlug}`) then shows the "No projects yet"
   centered panel with a primary "Create project" button, which needs the org
   `project:create` permission. Once a project exists the page redirects to it.
@@ -71,6 +78,7 @@ From the top:
 - Each other organization is a submenu of its projects. They are read when the
   submenu opens, so opening the menu costs one read per organization looked at.
   An organization without projects links to its home.
+- Each project row has a [pin button](project-pins.md#pinning).
 - Creating a project opens it.
 
 ### Switching projects
@@ -108,7 +116,7 @@ route does everywhere.
 ## Environment Notice
 
 - Non-production environments show a compact notice near the bottom of the
-  expanded sidebar, above the footer actions.
+  expanded sidebar, above the profile menu.
 - The notice uses a filled rounded card treatment without a visible border.
 - The notice includes an icon-only dismiss button.
 - Dismissing the notice only affects the current mounted session. The dismissed
@@ -117,7 +125,7 @@ route does everywhere.
 
 ## Getting started
 
-The footer shows the Getting started card above Notifications. See
+The footer shows the Getting started card above the profile menu. See
 [getting-started.md](getting-started.md).
 
 ## Sub-Sidebar Navigation
@@ -130,14 +138,12 @@ The footer shows the Getting started card above Notifications. See
 - The split layout uses the normal expanded sidebar footprint so page content
   does not shift when a sub-sidebar route is active.
 - The Notifications inbox (`docs/specs/notifications.md`) reuses the same
-  split layout but is state-driven, not route-driven: the footer bell
-  toggles it over any page without navigating, its back button only closes
+  split layout but is state-driven, not route-driven: the header bell
+  opens it without navigating, its back button only closes
   the panel, and while open it takes precedence over a settings sub-sidebar.
   Outside-click and navigation dismissal follow `docs/specs/notifications.md`.
   Sidebar controls stay mounted when split mode changes so a menu or dialog
   opened from the rail survives inbox dismissal.
-  The bell shows a red unread-count pill badge ("99+" cap) in the expanded
-  sidebar.
   On mobile, the mobile menu's bell opens the inbox in the shared bottom
   drawer instead.
 - Organization settings is the first sub-sidebar route group:
@@ -152,9 +158,8 @@ The footer shows the Getting started card above Notifications. See
   back to the bare `/o/{organizationSlug}/{projectAlias}` route.
 - Clicking the Settings sub-sidebar Back action immediately exits split sidebar
   mode while the route transition finishes.
-- The main sidebar's Settings row is active on the project's settings routes,
-  except Automations, which has its own row. Organization settings opens from
-  the project switcher.
+- The main sidebar's Settings row is active on the project's settings routes.
+  Organization settings opens from the project switcher.
 - The organization settings nav includes active sections for `General`,
   `Members`, `Projects`, `Prompts`, `Agents`, and `Skills`.
 - Under [`Show unfinished items`](user-settings-developer-section.md#unfinished-items), the
@@ -181,7 +186,7 @@ The footer shows the Getting started card above Notifications. See
 
 - In icon-collapsed desktop mode, the brand row shows the Convoy mark, with the
   current project's tile under it.
-- Every row stays as an icon with a tooltip, Lists included, and the rail
+- Every row stays as an icon with a tooltip, Lists and project pins included, and the rail
   scrolls when they don't fit. Pinned artifacts,
   group labels and the unread count are hidden.
 - Hovering anywhere over the collapsed sidebar fades the mark into the expand

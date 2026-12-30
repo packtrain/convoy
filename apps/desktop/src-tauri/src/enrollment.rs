@@ -171,13 +171,15 @@ static TAKEOVER: Mutex<()> = Mutex::new(());
 #[tauri::command]
 pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Result<Value, String> {
     // Settings lists the projects on its own whenever it gets the focus, and saves the number when it loses it, so neither may take it.
-    let passive = matches!(input["op"].as_str(), Some("projects" | "enrollments" | "concurrency" | "settings" | "agents"));
+    let passive = matches!(input["op"].as_str(), Some("projects" | "enrollments" | "concurrency" | "settings" | "agents" | "serviceVersion" | "updateService"));
     let result = tauri::async_runtime::spawn_blocking(move || {
         if crate::show_onboarding() && saved().is_some() {
             return Err("This Mac already has a Desktop enrollment. Use a separate macOS account to test a new connection.".into());
         }
         let pending = approval_path().ok_or("Missing home directory")?;
         match input["op"].as_str() {
+            Some("serviceVersion") => return Ok(service_version()),
+            Some("updateService") => return update_service(&input),
             Some("remember") => return save_approval(&pending, &input["account"]).map(|_| Value::Null),
             Some("decline") => {
                 let file = declined_path().ok_or("Missing home directory")?;
@@ -292,6 +294,53 @@ fn active_runs(enrollment: Option<&Value>, worker: Option<&Value>) -> usize {
         .flatten()
         .find_map(|item| item["activeRuns"].as_u64())
         .unwrap_or(0) as usize
+}
+
+fn service_version() -> Value {
+    let Some(status) = service_status() else { return Value::Null };
+    let checkout = use_checkout_cli(cfg!(debug_assertions), std::env::var("CONVOY_DESKTOP_CLI").ok().as_deref());
+    let supported = status["capabilities"].as_array().is_some_and(|items| items.iter().any(|item| item == "update-v1"));
+    json!({
+        "version": status["version"],
+        "pendingVersion": status["pendingVersion"],
+        "canUpdate": supported && !checkout && status["stopping"] != true,
+        "checkout": checkout,
+    })
+}
+
+fn release_numbers(value: &Value) -> Option<[u32; 3]> {
+    let mut parts = value.as_str()?.split('.');
+    let mut numbers = [0; 3];
+    for number in &mut numbers {
+        let part = parts.next()?;
+        if !part.bytes().all(|b| b.is_ascii_digit()) { return None; }
+        *number = part.parse().ok()?;
+    }
+    parts.next().is_none().then_some(numbers)
+}
+
+fn update_service(input: &Value) -> Result<Value, String> {
+    let current = service_version();
+    let installed = release_numbers(&current["version"]).ok_or("Service unavailable. Check again.")?;
+    let release = release_numbers(&input["release"]).ok_or("Invalid CLI release.")?;
+    if current["canUpdate"] != true || !current["pendingVersion"].is_null() || release <= installed {
+        return Err("Service status changed. Check again.".into());
+    }
+    let cli = supervisor::cli_launch().ok_or("Convoy CLI is missing.")?;
+    let [major, minor, patch] = release;
+    let mut command = Command::new(agents::login_shell());
+    command.args(["-lc", &format!("exec {cli} update --release {major}.{minor}.{patch}")]);
+    let output = agents::capture(&mut command, Duration::from_secs(300), true, None)
+        .map_err(|_| "Could not finish the CLI update. Check the service version and try again.")?;
+    if !output.status.success() {
+        let message = String::from_utf8_lossy(&output.stderr);
+        eprintln!("Convoy update: {message}");
+        if message.contains("different installation") || message.contains("predates automatic updates") {
+            return Err("Automatic restart unavailable. Restart the service when idle using the updated CLI.".into());
+        }
+        return Err("Couldn’t complete the update. Run convoy update in Terminal for details.".into());
+    }
+    Ok(Value::Null)
 }
 
 // The same newline-delimited hello and status as convoy service status. No child process per tick.

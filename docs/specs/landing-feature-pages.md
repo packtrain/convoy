@@ -369,7 +369,7 @@ on `/playground/agent-threads`.
    stage is the annotator in edit mode on the agent's screenshot of the
    NS-142 deliveries page, drawn as an SVG: two numbered notes, an arrow,
    note 1's comment box open, and the toolbar (Select, Note, Arrow, Draw,
-   Undo, Delete, Cancel, Add to message). It is a `data-fit` stage on the
+   Undo, Delete). It is a `data-fit` stage on the
    annotator's black overlay. Cells: the text block Claude Code reads before
    the image, and the sent message with the image and its numbered notes.
    The body names the crops for long pages, which the stage doesn't show.

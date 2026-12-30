@@ -11,7 +11,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { NavProject } from "@/lib/routing/use-current-project";
 import { NavProjects } from "./nav-projects";
 
-const mocks = vi.hoisted(() => ({ push: vi.fn(), useQuery: vi.fn() }));
+const mocks = vi.hoisted(() => ({ push: vi.fn(), useQuery: vi.fn(), togglePin: vi.fn(() => Promise.resolve(null)) }));
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/o/acme/WEB/threads",
@@ -22,7 +22,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("next/link", () => ({
   default: ({ children, href, ...props }: { children: ReactNode; href: string }) => <a href={href} {...props}>{children}</a>,
 }));
-vi.mock("convex/react", () => ({ useQuery: mocks.useQuery, useMutation: () => vi.fn() }));
+vi.mock("convex/react", () => ({ useQuery: mocks.useQuery, useMutation: () => ({ withOptimisticUpdate: () => mocks.togglePin }) }));
 vi.mock("@/components/blocks/organization/organization-dialog", () => ({
   OrganizationDialog: ({ dialog }: { dialog: { isOpen: boolean } }) => (dialog.isOpen ? <div>New organization dialog</div> : null),
 }));
@@ -60,6 +60,8 @@ beforeEach(() => {
   mocks.useQuery.mockImplementation((query: FunctionReference<"query">, args: { organizationId?: string } | "skip") => {
     if (args === "skip") return undefined;
     switch (getFunctionName(query)) {
+      case getFunctionName(api.users.preferences.get):
+        return { pinnedProjectIds: [] };
       case getFunctionName(api.organizations.core.listForUser):
         return [
           { _id: "org_1", name: "Acme", slug: "acme", role: "member" },
@@ -105,6 +107,12 @@ describe("NavProjects", () => {
     fireEvent.click(beta);
     expect((await item("Lab")).getAttribute("href")).toBe("/o/beta/LAB/threads");
     expect(screen.queryByRole("menuitem", { name: "Old" })).toBeNull();
+
+    // Pinning from the submenu keeps it open and leaves the page alone.
+    fireEvent.click(await item("Pin Lab"));
+    expect(mocks.togglePin).toHaveBeenCalledWith({ projectId: "project_LAB" });
+    expect(await item("Lab")).toBeDefined();
+    expect(mocks.push).not.toHaveBeenCalled();
   });
 
   test("New project opens the created project", async () => {
@@ -149,6 +157,8 @@ describe("NavProjects on a phone", () => {
     fireEvent.click(menu.getByRole("button", { name: "Beta" }));
     expect(menu.getByRole("link", { name: "Lab" }).getAttribute("href")).toBe("/o/beta/LAB/threads");
     expect(menu.queryByRole("link", { name: "Operations" })).toBeNull();
+    fireEvent.click(menu.getByRole("button", { name: "Pin Lab" }));
+    expect(mocks.togglePin).toHaveBeenCalledWith({ projectId: "project_LAB" });
 
     fireEvent.click(menu.getByRole("button", { name: "Back" }));
     expect(menu.getByRole("link", { name: "Operations" })).toBeDefined();

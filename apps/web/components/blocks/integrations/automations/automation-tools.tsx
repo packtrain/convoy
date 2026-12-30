@@ -121,7 +121,7 @@ type SettingsProps = {
   account: ManagedConnection;
   chosen: AutomationTool[];
   choose: (tools: AutomationTool[]) => void;
-  /** The connection's Agent tools tab, where a tool goes on. */
+  /** The connection's Agent tools, where a tool goes on. */
   href: RouteTarget;
   close: () => void;
 };

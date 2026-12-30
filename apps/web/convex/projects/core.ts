@@ -43,6 +43,7 @@ import {
   projectNavRowValidator,
   projectValidator,
   projectWithRoleValidator,
+  toDefaultListView,
   toOrgManagedProject,
   type ProjectNavRow,
 } from "./lib/validators";
@@ -158,25 +159,11 @@ export const listByOrganization = query({
           project.defaultListId ? getTaskListById(ctx, project.defaultListId) : null,
           listActiveRepositoryLinksForProject(ctx, project._id, 1),
         ]);
-        const row = {
+        return {
           ...project,
           hasActiveRepository: links.length > 0,
           defaultList: defaultList ? { ref: defaultList.ref, name: defaultList.name, color: defaultList.color } : undefined,
-        };
-        if (!defaultList?.defaultViewMode) {
-          return row;
-        }
-
-        return {
-          ...row,
-          defaultListView: {
-            defaultViewMode: defaultList.defaultViewMode,
-            ...(defaultList.defaultListGroupBy === undefined ? {} : { defaultListGroupBy: defaultList.defaultListGroupBy }),
-            ...(defaultList.defaultBoardRowGroupBy === undefined ? {} : { defaultBoardRowGroupBy: defaultList.defaultBoardRowGroupBy }),
-            ...(defaultList.defaultBoardGroupBy === undefined
-              ? {}
-              : { defaultBoardGroupBy: defaultList.defaultBoardGroupBy }),
-          },
+          defaultListView: toDefaultListView(defaultList),
         };
       })
     );
@@ -306,7 +293,7 @@ export const create = mutation({
         name: args.name,
         alias,
         description: args.description,
-        color: args.color,
+        color: mapDefined(args.color, validateProjectColor),
       },
       user._id
     );
