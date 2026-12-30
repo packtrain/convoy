@@ -1,5 +1,6 @@
 import { v } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
+import { internal } from "../_generated/api";
 import { mutation, query } from "../_generated/server";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -97,6 +98,11 @@ async function requireManageableSkill(ctx: MutationCtx, skillId: Id<"skills">, a
   await requireSkillManage(ctx, principal, skill);
 
   return { user, skill };
+}
+
+/** Tells the automations that mention the skill, by its old or its new name, that it changed. Only an admin can edit an organization's. */
+async function noteSkillEdit(ctx: MutationCtx, { _id: id, projectId, name }: Pick<Doc<"skills">, "_id" | "projectId" | "name">, by: Id<"users">, renamed = name): Promise<void> {
+  if (projectId) await ctx.runMutation(internal.automations.core.noteEdit, { projectId, by, id, change: { kind: "skill", name }, names: [name, renamed] });
 }
 
 function additionalFiles(files: Doc<"skillFiles">[]): SkillFile[] {
@@ -464,6 +470,8 @@ export const createInProject = mutation({
     for (const file of files) {
       await insertSkillFile(ctx, { skillId, ...file });
     }
+    // The prompt of an automation can name one that didn't exist yet.
+    await noteSkillEdit(ctx, { _id: skillId, projectId: args.projectId, name }, user._id);
 
     return skillId;
   },
@@ -506,6 +514,7 @@ export const copyFromSkill = mutation({
     for (const file of await listSkillFiles(ctx, source._id)) {
       await insertSkillFile(ctx, { skillId, path: file.path, content: file.content });
     }
+    await noteSkillEdit(ctx, { _id: skillId, projectId: args.projectId, name: source.name }, user._id);
 
     return skillId;
   },
@@ -556,6 +565,7 @@ export const replaceFromSkill = mutation({
     // A refresh that found nothing to write is a no-op save like any other.
     if (changed || changedFields(patch, skill).length > 0) {
       await bumpSkillVersion(ctx, skill, patch, user._id);
+      await noteSkillEdit(ctx, skill, user._id, source.name);
     }
 
     return null;
@@ -614,6 +624,7 @@ export const update = mutation({
     }
     if (bumped) {
       await bumpSkillVersion(ctx, skill, patch, user._id);
+      await noteSkillEdit(ctx, skill, user._id, name);
     }
 
     return { ok: true as const, version: skill.version + (bumped ? 1 : 0) };
@@ -626,6 +637,8 @@ export const deleteSkill = mutation({
   handler: async (ctx, args) => {
     const { user, skill } = await requireManageableSkill(ctx, args.skillId, args.apiKey);
     await softDeleteSkill(ctx, skill._id, user._id);
+    // A running thread loads it by its name, which another skill can take now.
+    await noteSkillEdit(ctx, skill, user._id);
 
     return null;
   },

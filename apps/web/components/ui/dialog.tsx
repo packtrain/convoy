@@ -188,6 +188,7 @@ interface TitledDialogProps extends Omit<React.ComponentProps<typeof DialogPrimi
   dismissible?: boolean;
   showCloseButton?: boolean;
   size?: keyof typeof TITLED_DIALOG_SIZE_CLASSES;
+  onOpenAutoFocus?: React.ComponentProps<typeof DialogContent>["onOpenAutoFocus"];
   onCloseAutoFocus?: React.ComponentProps<typeof DialogContent>["onCloseAutoFocus"];
 }
 
@@ -205,6 +206,7 @@ function TitledDialog({
   size = "xl",
   dismissible = true,
   showCloseButton = dismissible,
+  onOpenAutoFocus,
   onCloseAutoFocus,
   ...props
 }: TitledDialogProps) {
@@ -235,6 +237,7 @@ function TitledDialog({
         // Radix's opt-out for a dialog with no description.
         {...(description ? {} : { "aria-describedby": undefined })}
         showCloseButton={showCloseButton}
+        onOpenAutoFocus={onOpenAutoFocus}
         onCloseAutoFocus={onCloseAutoFocus}
         onInteractOutside={dismissible ? undefined : (e) => e.preventDefault()}
       >

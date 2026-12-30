@@ -22,7 +22,7 @@ import {
   normalizeProjectAgentAutomation,
 } from "./lib/normalize";
 import { agentVersion, getAgentById } from "./lib/agentsRepo";
-import { copyAgentFiles, planAgentFileRefresh } from "./lib/lifecycle";
+import { copyAgentFiles, noteAgentEdit, planAgentFileRefresh } from "./lib/lifecycle";
 import {
   getActiveProjectAgentByNormalizedName,
   getProjectAgentById,
@@ -295,6 +295,7 @@ export const replaceFromAgent = mutation({
       user._id
     );
     await copyAgentFiles(ctx, { agentId: agent._id }, projectAgent._id, user._id, { withMemory: false });
+    await noteAgentEdit(ctx, { ...projectAgent, name: agent.name }, user._id);
 
     return null;
   },
@@ -342,6 +343,7 @@ export const update = mutation({
     }
 
     await patchProjectAgent(ctx, args.projectAgentId, patch, user._id);
+    if (changed.includes("prompt")) await noteAgentEdit(ctx, projectAgent, user._id);
 
     return null;
   },

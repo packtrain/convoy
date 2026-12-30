@@ -109,10 +109,11 @@ import {
   projectGrantIntegrationValidator,
   projectGrantResourceValidator,
   automationRunWindowValidator,
+  automationChange,
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -178,6 +179,8 @@ export default defineSchema({
     access: v.optional(serviceAccess),
     // Absent on rows created before OS-3135.
     connectedBy: v.optional(v.id("users")),
+    // Tools that were turned off with more permissions than one transaction deletes: those given until then are over (docs/specs/connectors.md#ending-many-permissions).
+    ended: v.optional(v.array(v.object({ operation: v.string(), until: v.number() }))),
   })
     .index("by_project", ["projectId"])
     .index("by_route_gatewayAccountId_and_projectId", ["route.gatewayAccountId", "projectId"]),
@@ -250,14 +253,37 @@ export default defineSchema({
   })
     .index("by_threadId_and_userId_and_connectionId_and_operation", ["threadId", "userId", "connectionId", "operation"])
     .index("by_connectionId", ["connectionId"]),
+  // One tool that the threads an automation starts use without asking. Every row counts, as above (docs/specs/connectors.md#allow-for-an-automation).
+  connectorAutomationTools: defineTable({
+    automationId: v.id("automations"), ...chosenTool.fields, by: v.id("users"),
+    // What it was allowed for. With any other, it is over.
+    route: connectionRoute, identity: v.optional(namedResource),
+  })
+    .index("by_automationId_and_connectionId_and_operation", ["automationId", "connectionId", "operation"])
+    .index("by_connectionId", ["connectionId"]),
+  // A tool that an agent asked for. It allows nothing: an admin's click turns it into a row above (docs/specs/connectors.md#when-an-agent-asks).
+  connectorAutomationRequests: defineTable({
+    automationId: v.id("automations"), projectId: v.id("projects"), ...chosenTool.fields, by: v.id("users"),
+    // Asked for while creating the automation, not in an update.
+    created: v.optional(v.boolean()),
+    // The thread that shows the card. Absent for a call from outside one.
+    threadId: v.optional(v.id("cliThreads")),
+    route: connectionRoute, identity: v.optional(namedResource),
+  })
+    .index("by_automationId", ["automationId"])
+    .index("by_connectionId", ["connectionId"])
+    .index("by_projectId", ["projectId"])
+    .index("by_threadId", ["threadId"]),
   connectorAudit: defineTable({
     projectId: v.id("projects"), connectionId: v.id("connectorConnections"),
     userId: v.id("users"), operation: v.string(), resourceId: v.optional(v.string()),
     outcome: v.optional(v.union(v.literal("success"), v.literal("denied"), v.literal("credential"), v.literal("unknown"), v.literal("provider"), v.literal("uncertain"))),
     added: v.optional(v.array(v.string())), removed: v.optional(v.array(v.string())),
     attribution: v.optional(attributionValidator),
-    // What a change ran on: one approval, the project's setting, or what the person allowed in the thread. `by` gave it.
-    permission: v.optional(v.object({ kind: v.union(v.literal("once"), v.literal("always"), v.literal("thread")), by: v.id("users") })),
+    // What a change ran on: one approval, the project's setting, an automation's list, or what the person allowed in the thread. `by` gave it.
+    permission: v.optional(v.object({ kind: v.union(v.literal("once"), v.literal("always"), v.literal("automation"), v.literal("thread")), by: v.id("users") })),
+    // Whose list it was, or whose list changed.
+    automationId: v.optional(v.id("automations")),
   }).index("by_project", ["projectId"]),
   // Users (synced from Clerk)
   users: defineTable({
@@ -1043,6 +1069,10 @@ export default defineSchema({
     trigger: automationTriggerValidator,
     actions: v.array(automationActionValidator),
     revision: v.optional(v.number()),
+    // Counts the changes to what it does, unlike `revision`, which also counts a new name. Its threads keep the number they started from.
+    ruleNumber: v.optional(v.number()),
+    // Set while it has tools that run without asking: from which rule on, and which changes an admin has to confirm first (docs/specs/connectors.md#when-the-automation-changes).
+    tools: v.optional(v.object({ from: v.number(), paused: v.optional(v.array(automationChange.extend({ by: v.id("users") }))) })),
     precheckTargets: v.optional(v.array(v.object({ id: v.string(), path: v.string(), repository: v.optional(v.string()) }))),
     // How many `automationRuns` rows are kept, so the oldest goes past the cap.
     runCount: v.optional(v.number()),
@@ -1552,6 +1582,8 @@ export default defineSchema({
     inlineForkOf: v.optional(v.id("cliThreads")),
     // The Automation that started the thread (docs/specs/automations.md#the-thread). Set at creation.
     automationId: v.optional(v.id("automations")),
+    // The `ruleNumber` it started from. Set at creation; absent on threads from before OS-3400.
+    automationRule: v.optional(v.number()),
     // The Automations behind the thread and how often each ran on the way to it, at most 20; set at creation (docs/specs/automations.md#the-round-limit).
     automationRounds: v.optional(automationRoundsValidator),
     // The Recurrence that started the thread (docs/specs/recurring-tasks.md#starting-the-thread). Set at creation.

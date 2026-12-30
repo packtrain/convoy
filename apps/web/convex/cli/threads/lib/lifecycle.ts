@@ -307,7 +307,7 @@ export async function createThreadCore(
     /** A Bash step opening its lane thread (OS-1886): the first message is a script request. */
     scriptRequest?: CliScriptRequest;
     /** An Automation's thread: its first message is sent by the Automation (docs/specs/automations.md#the-thread). */
-    automation?: { automationId: Id<"automations">; background: boolean };
+    automation?: { automationId: Id<"automations">; automationRule: number; background: boolean };
     /** The Automations behind the thread: an Automation's own, or a spawning thread's copied (docs/specs/automations.md#the-round-limit). */
     automationRounds?: AutomationRounds;
     /** A Recurrence's thread on a new Occurrence (docs/specs/recurring-tasks.md#starting-the-thread). */
@@ -382,6 +382,7 @@ export async function createThreadCore(
       workflowLaneId,
       workflowRunStepId: workflowLaneType === "parallel" ? workflowRunStepId : undefined,
       automationId: automation?.automationId,
+      automationRule: automation?.automationRule,
       automationRounds,
       recurrenceId: recurrence?.recurrenceId,
       background: automation?.background || recurrence?.background ? true : undefined,

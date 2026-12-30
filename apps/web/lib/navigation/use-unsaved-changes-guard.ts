@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigation } from "./core";
 import { href, targetFromHref, type RouteTarget } from "./target";
 
@@ -11,19 +11,24 @@ function currentHref() {
 /**
  * Blocks leaving a page that holds unsaved edits: the browser's own prompt for
  * reload, close, and off-site navigation, plus `blockedHref` for in-app link
- * clicks and `push`, which the host answers with a confirm dialog wired to `stay`/`leave`.
+ * clicks, `push` and `reload`, which the host answers with a confirm dialog wired to `stay`/`leave`.
  * Browser Back inside the app is not covered — App Router gives no hook for it.
  */
 export function useUnsavedChangesGuard(enabled: boolean) {
   const navigation = useNavigation();
   const [blockedHref, setBlockedHref] = useState<string | null>(null);
+  // The person answered already, so the browser must not ask again.
+  const reloading = useRef(false);
 
   useEffect(() => {
     if (!enabled) {
       return;
     }
 
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => event.preventDefault();
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!reloading.current) event.preventDefault();
+      reloading.current = false;
+    };
     // Capture phase on the document: the click has to be swallowed before
     // Next's Link (or any host handler) starts navigating.
     const handleClick = (event: MouseEvent) => {
@@ -64,14 +69,19 @@ export function useUnsavedChangesGuard(enabled: boolean) {
   }, [enabled]);
 
   return {
-    /** The in-app href a click asked for while edits were unsaved, or null. */
+    /** The in-app href a click asked for while edits were unsaved, this page's own for a reload, or null. */
     blockedHref,
     /** The host's own navigation (a form's Save or Cancel), held like a link click while edits are unsaved. */
     push: (target: RouteTarget) => (enabled ? setBlockedHref(href(target)) : navigation.push(target)),
+    /** The host's own reload, held the same way. The browser's prompt isn't enough for it: Safari on iOS has none. */
+    reload: () => (enabled ? setBlockedHref(currentHref()) : window.location.reload()),
     stay: () => setBlockedHref(null),
     leave: () => {
       setBlockedHref(null);
-      if (blockedHref) {
+      if (blockedHref === currentHref()) {
+        reloading.current = true;
+        window.location.reload();
+      } else if (blockedHref) {
         navigation.push(targetFromHref(blockedHref));
       }
     },

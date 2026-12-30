@@ -29,6 +29,9 @@ export const alwaysAllowed = v.object({ operation: v.string(), destructive: v.bo
 /** Whether that still covers the tool as it is marked now. One that became destructive since asks again. */
 export const coversTool = (allowed: Infer<typeof alwaysAllowed>, operation: string, destructive: boolean) =>
   allowed.operation === operation && (allowed.destructive || !destructive);
+/** One changing tool that an admin picks for an automation, as it was shown. */
+export const chosenTool = v.object({ connectionId: v.id("connectorConnections"), operation: v.string(), name: v.string(), destructive: v.boolean() });
+export type ChosenTool = Infer<typeof chosenTool>;
 /** What a changing tool does when an agent calls it (docs/specs/connectors.md#ask-run-or-refuse). */
 export const toolPermission = v.union(v.literal("ask"), v.literal("always"));
 export type ToolPermission = Infer<typeof toolPermission>;

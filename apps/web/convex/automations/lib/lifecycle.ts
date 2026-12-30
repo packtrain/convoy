@@ -25,6 +25,7 @@ import {
   commitFields,
   conditionsPass,
   type AutomationAction,
+  type AutomationChange,
   type AutomationCondition,
   type AutomationConditionField,
   type AutomationFieldValues,
@@ -64,9 +65,11 @@ import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
 import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
 import { getTaskListById, listActiveTaskLists } from "../../tasks/lib/taskListsRepo";
 import { getLabelById } from "../../tasks/lib/taskLabelsRepo";
+import type { AutomationPatch } from "./automationsRepo";
 import type { AutomationEventSubject } from "./validators";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
+import { getSlashCommandById } from "../../slashCommands/lib/slashCommandsRepo";
 import { errors } from "../errors";
 import { automationBranchName, automationThreadTitle } from "./naming";
 import { ACTIVE_LISTS_READ, AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATIONS, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./constants";
@@ -123,11 +126,50 @@ export function swapDefaultPrompts(actions: AutomationAction[], from: Automation
  * fit in one transaction (docs/specs/automations.md#conditions). Runtime fields are measured as the reserve, not as stored.
  */
 export function requireStoredSize(automation: Omit<Doc<"automations">, "_id" | "_creationTime"> | Doc<"automations">): void {
-  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ...rule } = automation as Doc<"automations">;
-  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision];
+  const { _id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ruleNumber, tools, ...rule } = automation as Doc<"automations">;
+  void [_id, _creationTime, runCount, runWindow, lastRun, pauseReason, revision, ruleNumber, tools];
   const reason = rule.actions.find((action) => action.kind === "start_thread")?.skipReason;
   const lastRunBytes = reason ? new TextEncoder().encode(reason).byteLength : 0;
   ensure(getDocumentSize(rule) + lastRunBytes).lte(MAX_AUTOMATION_BYTES - AUTOMATION_RUNTIME_RESERVE, errors.AUTOMATION_TOO_LARGE);
+}
+
+/** What the Action's thread reads from elsewhere when it starts: its Project agent, and the saved prompts and skills its prompt mentions. */
+export function readsOf(action: AutomationAction): string[] {
+  if (action.kind !== "start_thread" || !isMemberComposer(action.composer)) return [];
+  const refs = action.composer.prompt.composerDocument?.refs.map((ref) => ref.id) ?? [];
+  return action.projectAgentId ? [action.projectAgentId, ...refs] : refs;
+}
+
+/** What the Action's thread is told when it starts: its prompt, the saved prompts in it, and its Project agent's. `loaded` keeps what others use too. */
+export async function textsOf(ctx: QueryCtx, action: AutomationAction, loaded: Map<string, Promise<string | undefined>>): Promise<string[]> {
+  if (action.kind !== "start_thread" || !isMemberComposer(action.composer)) return [];
+  const once = (id: string, load: () => Promise<string | undefined>) => loaded.get(id) ?? loaded.set(id, load()).get(id)!;
+  const { composer: { prompt }, projectAgentId: agent } = action;
+  const saved = prompt.composerDocument?.refs.flatMap((ref) => (ref.type === "slash-command" ? [ref.id] : [])) ?? [];
+  const texts = await Promise.all([
+    ...saved.map((id) => once(id, async () => (await getSlashCommandById(ctx, id))?.content)),
+    ...(agent ? [once(agent, async () => (await getProjectAgentById(ctx, agent))?.prompt)] : []),
+  ]);
+  return [prompt.displayContent, ...texts.filter((text) => text !== undefined)];
+}
+
+// Names have only these characters, so any other letter ends one: Japanese and Chinese put no space around it.
+const words = (text: string) => ` ${text.toLowerCase().split(/[^a-z0-9]+/).join(" ")} `;
+
+/** Whether the text names a skill or saved prompt, as whole words, however they are joined. An author in front ("acme:notes") can be left out. */
+export function mentions(text: string, name: string): boolean {
+  return words(text).includes(words(name.split(":").at(-1)!));
+}
+
+/** One more than the page names, so it can say that there are more. */
+const NAMED_CHANGES = 4;
+
+/** The patch for a change by someone who isn't an admin: what an admin allowed was for what it did before (docs/specs/connectors.md#when-the-automation-changes). */
+export function changedBy({ ruleNumber = 0, tools }: Doc<"automations">, change: AutomationChange & { by: Id<"users"> }): AutomationPatch {
+  const before = tools?.paused ?? [];
+  const isKnown = before.some((item) => item.by === change.by && item.kind === change.kind && item.name === change.name);
+  const paused = isKnown ? before : [...before, change].slice(0, NAMED_CHANGES);
+  return { ruleNumber: ruleNumber + 1, ...(tools ? { tools: { ...tools, paused } } : {}) };
 }
 
 /** A field the Trigger has, an operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
@@ -701,6 +743,7 @@ export async function startAutomationThread(
   return ctx.runMutation(internal.cli.threads.core.createForAutomation, {
     userId: run.as.userId,
     automationId: automation._id,
+    automationRule: automation.ruleNumber ?? 0,
     background: action.kind === "start_thread" ? action.background : true,
     automationRounds: run.rounds,
     profileId: run.as.profileId,

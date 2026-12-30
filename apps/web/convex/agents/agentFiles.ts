@@ -11,7 +11,7 @@ import { getUserById } from "../users/lib/usersRepo";
 import { errors } from "./errors";
 import { getAgentFileByPath, listAgentFiles } from "./lib/agentFilesRepo";
 import { bumpAgentVersion, getAgentById } from "./lib/agentsRepo";
-import { planAgentFileRefresh, saveAgentFileEdits, type Author } from "./lib/lifecycle";
+import { noteAgentEdit, planAgentFileRefresh, saveAgentFileEdits, type Author } from "./lib/lifecycle";
 import { AGENT_MEMORY_PATH, agentFileByteLength, normalizeAgentFilePath, withHeading } from "./lib/normalize";
 import { getReadableAgent, requireActiveOrganization } from "./lib/permissions";
 import { getProjectAgentById, patchProjectAgent } from "./lib/projectAgentsRepo";
@@ -97,6 +97,9 @@ async function editProjectAgentFiles(
   if (sourceAgentId && !projectAgent.locallyEdited && (await anyTemplateOwned(ctx, sourceAgentId, changedPaths))) {
     await patchProjectAgent(ctx, projectAgent._id, { locallyEdited: true }, author.userId);
   }
+  // Its own runs write its memory all the time.
+  const isOwn = author.attribution?.kind === "thread" && author.attribution.agent?.projectAgentId === projectAgent._id;
+  if (changedPaths.some((path) => !isOwn || path !== AGENT_MEMORY_PATH)) await noteAgentEdit(ctx, projectAgent, author.userId);
   return result;
 }
 

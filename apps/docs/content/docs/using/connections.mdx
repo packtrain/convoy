@@ -26,7 +26,7 @@ Whoever runs it follows [Set up Connections](/docs/deployment/connections).
 | Step | Who |
 | --- | --- |
 | Add a Composio account and choose which projects use it | Organization owner or admin |
-| Connect a service, choose its tools, and let changes run without asking | Project admin |
+| Connect a service, choose its tools, and let changes run without asking, for the project or for one automation | Project admin |
 | Approve or decline a change | The person whose agent asked. Viewers can't ask for changes |
 
 Convoy reaches services through [Composio](https://composio.dev). It stores the
@@ -94,7 +94,9 @@ the browser. The CLI and MCP show the setting and can't change it.
 A few things still ask or stop:
 
 - A thread that an automation started asks for changes, because nobody may
-  be watching it. You can still [allow a tool in that thread](#approve-a-change).
+  be watching it. A project admin can
+  [allow tools for that automation](#let-an-automation-make-changes), and you can still
+  [allow a tool in that thread](#approve-a-change).
 - While such a thread runs for you, your own calls from a terminal or another
   MCP client ask too. They don't say which thread they come from, so Convoy
   can't tell them apart.
@@ -108,6 +110,50 @@ again. That second try doesn't ask you either.
 
 To end it, set the tool to **Ask first** or **Off**. That counts from the next
 change on.
+
+## Let an automation make changes
+
+An automation can start a thread while nobody is there to approve a change. A
+project admin can choose the tools that its threads use without asking:
+
+1. Open **Project settings → Automations** and pick the automation, or create
+   one. It has to start a thread and run as **Me**.
+2. Under **Integrations**, click **Add integration** and pick a connection.
+3. Set each tool that may run without asking to **Always allow**, then click
+   **Done**. This counts for this automation only. A red badge marks a tool that
+   can delete or overwrite data. Tools that only read aren't listed, because they
+   never ask. A tool that is off in the project is grey and can't be chosen.
+4. Click **Save**.
+
+An agent can set up the automations for you and ask for the tools they need:
+
+> Create an automation that files every new bug in Linear, and ask for what it
+> needs.
+
+If you're a project admin, that thread then has a card for each automation, with
+the tools it needs. **Allow** or **Decline** answers that one. To answer all of
+them, open the arrow next to **Allow** and choose **Allow all**. It lists every
+automation with its tools before you confirm. **Project settings → Automations**
+has the same cards, also for other people's threads and for requests from a
+terminal. If you decline, the automation stays, and its threads ask before each
+change.
+
+You can also allow a tool when one of the automation's threads asks for it, with
+[**Allow for this automation**](#approve-a-change) on the card.
+
+This covers only the threads that this automation starts, not threads that those
+start. The project's setting is still the limit: a tool that is **Off** never
+runs. If the automation reads GitHub issues from people outside your team, the
+page and the cards say so, because the text of an issue can steer the agent. The member an automation runs as can
+write in its threads, and the agent can use these tools for that too.
+
+When someone who isn't a project admin changes what the automation does, its
+threads ask again until a project admin opens it and clicks **Approve**. That
+includes editing its project agent, or a saved prompt or skill that its prompt
+names. A skill that the project agent's prompt names counts too. The automation's page says who edited what. A new
+name doesn't count, and neither does pausing it. A tool leaves the list when it
+is turned off or becomes able to delete data, or when the connection's account
+changes.
 
 ## Ask an agent to use it
 
@@ -152,12 +198,21 @@ send. Read it, then choose:
 
 - **Approve once.** Convoy tells the agent, which runs the change with exactly
   what you saw.
+- **Decline.** Nothing runs, and the agent is told not to ask again.
+
+The arrow next to **Approve once** opens the other ways to approve, if you have any:
+
 - **Allow in this thread.** The same, and the agent's next changes with this tool
   run in this thread without asking you.
+- **Allow for this automation.** For project admins, in a thread that an
+  automation started. The same, and the tool joins the
+  [tools that this automation uses without asking](#let-an-automation-make-changes),
+  in all its threads. It doesn't show if the automation was edited since the
+  thread started.
 - **Always allow in this project.** For project admins. The same, and the tool is
   set to [**Always allow**](#let-changes-run-without-asking) for every agent in
-  the project.
-- **Decline.** Nothing runs, and the agent is told not to ask again.
+  the project. It doesn't show in a thread that an automation started, because
+  the setting doesn't cover those.
 
 **Allow in this thread** covers one tool on one connection, and only for you. It
 doesn't pass to other threads, also not to ones that this thread starts. It ends
@@ -182,9 +237,9 @@ instead. Tell the agent once you have decided. The link also lets you
 from a thread, the link is in the message behind that line. Withdrawing there also
 ends **Allow in this thread** for the same tool, so the next change asks you again.
 
-If the tool is on **Always allow**, declining or withdrawing doesn't stop an agent
-from making the change with a new call. Set the tool to **Ask first** or **Off**
-for that.
+If the tool is on **Always allow**, for the project or for the automation that
+started the thread, declining or withdrawing doesn't stop an agent from making the
+change with a new call. Set the tool to **Ask first** or **Off** for that.
 
 Sometimes a service doesn't confirm a change. Convoy then says that it doesn't
 know the result and never sends the change again. Check in the service before

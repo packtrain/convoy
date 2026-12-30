@@ -55,16 +55,19 @@ import {
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
+import type { AutomationToolList } from "@/convex/integrations/lib/validators";
+import { AutomationTools } from "@/components/blocks/integrations";
 import { GUIDE_PROMPT_MAX } from "@/convex/lib/contracts/github";
 import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 import { AutomationTaskFields, type CreateTaskDraft } from "./automation-task-fields";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
+import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, problemNextStep, ruleInWords } from "./automation-catalog";
+import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, pausedText, problemNextStep, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
@@ -78,9 +81,11 @@ export function AutomationSettingsPage(props: Props) {
   const { organizationId, organizationSlug, projectAlias } = useCurrentOrgProject();
   const project = useQuery(api.projects.core.getByAlias, projectAlias ? { organizationId, alias: projectAlias } : "skip");
   const automation = useQuery(api.automations.core.get, props.mode === "detail" ? { automationId: props.automationId } : "skip");
+  // With the automation, so the form opens on what both were at one moment (docs/specs/connectors.md#allow-for-an-automation).
+  const toolList = useQuery(api.integrations.automationTools.get, props.mode === "detail" ? { automationId: props.automationId } : "skip");
   const listHref = appRoute.projectSettings(organizationSlug, projectAlias ?? "", "automations");
 
-  if (project === undefined || (props.mode === "detail" && automation === undefined)) {
+  if (project === undefined || (props.mode === "detail" && (automation === undefined || toolList === undefined))) {
     return (
       <main className={PAGE_CLASS}>
         <AutomationPageSkeleton withRuns={props.mode === "detail"} />
@@ -109,6 +114,7 @@ export function AutomationSettingsPage(props: Props) {
         template={template}
         projectId={project._id}
         automation={automation ?? null}
+        toolList={toolList ?? null}
         listHref={listHref}
         organizationSlug={organizationSlug}
         projectAlias={projectAlias ?? ""}
@@ -149,6 +155,7 @@ function AutomationForm({
   template,
   projectId,
   automation,
+  toolList,
   listHref,
   organizationSlug,
   projectAlias,
@@ -160,6 +167,7 @@ function AutomationForm({
   projectId: Id<"projects">;
   template?: AutomationTemplate;
   automation: AutomationReturn | null;
+  toolList: AutomationToolList | null;
   listHref: ReturnType<typeof appRoute.projectSettings>;
   organizationSlug: string;
   projectAlias: string;
@@ -204,6 +212,7 @@ function AutomationForm({
       startThread: task ? thread !== undefined : false,
       // Only a saved thread has a worktree preference the rescan guard protects.
       hadThread: (thread ?? guide) !== undefined,
+      review: toolList?.review,
     };
   });
   const [name, setName] = useState(initial.name);
@@ -216,6 +225,11 @@ function AutomationForm({
   const [startThread, setStartThread] = useState(initial.startThread);
   const startsThread = actionKind === "start_thread" || (actionKind === "create_task" && startThread);
   const guides = actionKind === "generate_pr_guide";
+  // Null until an admin changes the list here.
+  const [chosenTools, setChosenTools] = useState<AutomationToolList["tools"] | null>(null);
+  const tools = chosenTools ?? toolList?.tools ?? [];
+  // Without the preview nobody can connect a service, so only a list that is there shows.
+  const showsTools = useDevSetting("connectionsPreview") || !!toolList?.tools.length;
   const [runAs, setRunAs] = useState(initial.runAs);
   const [projectComposer, setProjectComposer] = useState<ProjectRunComposer>(initial.projectComposer);
   // A new runtime drops the model and effort, which belong to the old one, as the CLI does; the saved runtime gets its own back.
@@ -314,7 +328,9 @@ function AutomationForm({
   const canEditRule = canUseThreads && (initial.runAs !== "project" || canEditProject);
   const canRename = isNew ? canEditRule : automation.canManage;
   const readOnly = !canEditRule && !canRename;
-  const unchanged = !isNew && !nameChanged && !actionChanged && !triggerChanged;
+  // An automation that starts no thread, or runs as Project, has no list.
+  const toolsChanged = startsThread && !projectRun && chosenTools !== null;
+  const unchanged = !isNew && !nameChanged && !actionChanged && !triggerChanged && !toolsChanged;
   // Each problem blocks Save only where the viewer may fix it, so a rename-only member is never stopped by one they can't see.
   const composerProblems = [profileProblem, guideWorktreeProblem, worktreeProblem, promptProblem].filter((problem): problem is string => problem !== null);
   const ruleProblems = canEditRule ? [...composerProblems, conditionProblem, listProblem] : [];
@@ -327,7 +343,7 @@ function AutomationForm({
     automation !== null && viewer != null && automation.actingUser._id !== viewer._id && canEditRule && !actionChanged && !triggerChanged && !targetGone ? automation.actingUser.name : null;
   // New counts as edited once anything differs from the initial draft.
   const edited = isNew
-    ? name.trim() !== initial.name || triggerKind !== initial.triggerKind || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged
+    ? name.trim() !== initial.name || triggerKind !== initial.triggerKind || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged || toolsChanged
     : !unchanged;
   // A Save in flight navigates on its own.
   const leaveGuard = useUnsavedChangesGuard(!readOnly && !saving && edited);
@@ -382,11 +398,15 @@ function AutomationForm({
     }
     setSaving(true);
     try {
-      const approval = startsThread && check.authorized ? { authorizePrecheck: reviewedPaths } : {};
+      const approval = {
+        ...(startsThread && check.authorized ? { authorizePrecheck: reviewedPaths } : {}),
+        ...(toolsChanged ? { tools: tools.map(({ connectionId, operation, name, destructive }) => ({ connectionId, operation, name, destructive })) } : {}),
+      };
       if (automation) {
         await update({
           ...approval,
           automationId: automation._id,
+          ...(toolsChanged ? { review: initial.review } : {}),
           ...(nameChanged ? { name } : {}),
           ...(triggerChanged ? { trigger } : {}),
           ...(actionChanged ? { actions: actions() } : {}),
@@ -413,6 +433,19 @@ function AutomationForm({
     }
   };
 
+  const confirmTools = useMutation(api.automations.core.confirmTools);
+  const [confirming, setConfirming] = useState(false);
+  const confirmList = async () => {
+    if (!automation || initial.review === undefined) return;
+    setConfirming(true);
+    try {
+      await confirmTools({ automationId: automation._id, review: initial.review });
+    } catch (error) {
+      showConvexErrorToast(error, "Could not approve the edit");
+    } finally {
+      setConfirming(false);
+    }
+  };
   const setPaused = useMutation(api.automations.core.setPaused);
   const resume = async () => {
     if (!automation) return;
@@ -423,7 +456,8 @@ function AutomationForm({
     }
   };
   // The live row, not the form's snapshot: a resume elsewhere clears the warning.
-  const problem = automation ? automationProblem(automation) : null;
+  // The Integrations section has its own warning, with the button for it.
+  const problem = automation ? automationProblem({ ...automation, toolsPaused: undefined }) : null;
   const nextStep = automation ? problemNextStep(automation) : null;
   const listsHref = appRoute.projectSettings(organizationSlug, projectAlias, "lists");
   const lastRunFailed = (automation?.lastRun?.reason === "failed" || automation?.lastRun?.reason === "precheck_failed") && problem !== null && automation.pauseReason !== "run_limit" && !automation.goneList;
@@ -742,6 +776,43 @@ function AutomationForm({
         </SettingsFormGrid>
       </SettingsTwoColumnSection>
 
+      {startsThread && !projectRun && showsTools ? (
+        <SettingsTwoColumnSection title="Integrations" description="What its threads can change without asking.">
+          <SettingsFormGrid>
+            <div className="col-span-full space-y-3">
+              {toolList?.paused && chosenTools === null ? (
+                <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+                  <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+                  <span className="flex-1">
+                    {pausedText(toolList.paused, canEditProject)}
+                  </span>
+                  {/* An edit since the page opened isn't in the form, so Convoy would refuse to approve it. */}
+                  {canEditProject ? (
+                    toolList.review === initial.review ? (
+                      <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
+                        Approve
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={leaveGuard.reload}>
+                        Reload
+                      </Button>
+                    )
+                  ) : null}
+                </div>
+              ) : null}
+              <AutomationTools
+                projectId={projectId}
+                tools={tools}
+                onChange={canEditProject && canEditRule ? setChosenTools : undefined}
+                outsideText={keptOutsideAuthors}
+                integrationsHref={integrationsHref}
+                toolsHref={(connection) => appRoute.projectConnections(organizationSlug, projectAlias, { connection, tab: "agent" })}
+              />
+            </div>
+          </SettingsFormGrid>
+        </SettingsTwoColumnSection>
+      ) : null}
+
       <SettingsTwoColumnSection title="Run as" description="Who the automation acts as when it starts a thread, creates a task or writes a Guide.">
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
@@ -1017,6 +1088,7 @@ function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
           <Skeleton className="col-span-full h-11 rounded-md" />
         </>
       )}
+      {section("integrations", <Skeleton className="col-span-full h-8 w-36 rounded-md" />)}
       {section("run-as", field)}
       <div className="flex items-center justify-between gap-3">
         <Skeleton className="h-9 w-20 rounded-md" />

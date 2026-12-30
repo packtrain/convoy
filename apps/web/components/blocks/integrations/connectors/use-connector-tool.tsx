@@ -23,6 +23,9 @@ export function ServiceIcon({ provider, name }: { provider: string; name: string
   );
 }
 
+/** Whether a service's icon is only a letter, because its logo can't be loaded. */
+export const useHasNoLogo = (provider: string) => useLogoLook(brandOf(provider) ? undefined : provider) === null;
+
 /** Undefined until the project's connections have loaded, and for one that isn't among them. `title` needs an operation. */
 export function useConnectorTool(projectId: Id<"projects">, connectionId: string, operation?: string) {
   const queries = useMemo(() => ({

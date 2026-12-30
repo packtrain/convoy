@@ -51,6 +51,7 @@ const output = () => vi.mocked(console.log).mock.calls.flat().join("\n");
 describe("automations commands", () => {
   const query = vi.fn();
   const mutation = vi.fn();
+  const action = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -58,7 +59,7 @@ describe("automations commands", () => {
     vi.spyOn(console, "log").mockImplementation(() => undefined);
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
-        client: { query, mutation, subscribe: vi.fn(), close: vi.fn(), client: {} as never },
+        client: { query, mutation, action, subscribe: vi.fn(), close: vi.fn(), client: {} as never },
         config: { convexUrl: "https://example.convex.cloud", apiKey: "sk_user_test", projectId: undefined },
       });
     });
@@ -125,6 +126,87 @@ describe("automations commands", () => {
     expect(mutation.mock.lastCall?.[1]).toMatchObject({ actions: [{ ...checked, checkTimeoutSeconds: 180 }], authorizePrecheck: ["acme/web=/repo"] });
     await invoke(updateAutomationCommand, { checkScript: false }, ["auto_1"]);
     expect(mutation.mock.lastCall?.[1].actions).toEqual(stored.actions);
+  });
+
+  // Closest: "create needs --name, --on, --do…". These flags change nothing on the automation: they ask an admin, after it's stored.
+  describe("--allow", () => {
+    const connections = [
+      { connectionId: "conn_1", name: "Acme: Linear", provider: "linear", service: "Linear" },
+      { connectionId: "conn_2", name: "Old", provider: "notion", service: "Notion" },
+      { connectionId: "conn_3", name: "New", provider: "notion", service: "Notion" },
+    ];
+    const shown = { connectionId: "conn_1", connection: "Acme: Linear", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false };
+    let list: unknown;
+    const flags = { name: "File bugs", on: "issue-opened", do: "thread", profileId: "profile_1", pathId: "path_1" };
+    beforeEach(() => {
+      action.mockReset().mockResolvedValue({ waiting: true, next: "The user has to allow it, on the card in this thread." });
+      mutation.mockReset().mockResolvedValue("auto_1");
+      list = { review: "1", paused: null, tools: [], requested: [shown] };
+      query.mockImplementation(async (fn: FunctionReference<"query">) => {
+        const name = getFunctionName(fn);
+        if (name === getFunctionName(api.automations.core.get)) return stored;
+        if (name === getFunctionName(api.integrations.connectors.list)) return connections;
+        if (name !== getFunctionName(api.integrations.automationTools.get)) return projects;
+        if (list instanceof Error) throw list;
+        return list;
+      });
+    });
+
+    it("create stores the automation, then asks for each tool with the thread it runs in", async () => {
+      vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+      // By name, by service without its case, and by ID.
+      await invoke(createAutomationCommand, { ...flags, allow: ["Acme: Linear:LINEAR_CREATE_ISSUE", "linear:LINEAR_DELETE_ISSUE", "conn_2:NOTION_CREATE_PAGE"] });
+      vi.unstubAllEnvs();
+      expect(mutation.mock.lastCall?.[1]).not.toHaveProperty("allow");
+      expect(action).toHaveBeenCalledExactlyOnceWith(api.integrations.automationTools.request, {
+        automationId: "auto_1",
+        created: true,
+        tools: [{ connectionId: "conn_1", operation: "LINEAR_CREATE_ISSUE" }, { connectionId: "conn_1", operation: "LINEAR_DELETE_ISSUE" }, { connectionId: "conn_2", operation: "NOTION_CREATE_PAGE" }],
+        attributionToken: "signed.context",
+      });
+      expect(output()).toContain("Waiting for an admin: Acme: Linear:LINEAR_CREATE_ISSUE");
+      expect(output()).toContain("The user has to allow it, on the card in this thread.");
+    });
+
+    it("a tool that can't be read stops before anything is stored", async () => {
+      for (const [allow, message] of [
+        ["LINEAR_CREATE_ISSUE", 'Invalid --allow "LINEAR_CREATE_ISSUE"'],
+        ["linear:", 'Invalid --allow "linear:"'],
+        ["jira:JIRA_CREATE", 'Connection "jira" not found'],
+        ["notion:NOTION_CREATE_PAGE", 'Several connections match "notion": conn_2 (Old), conn_3 (New)'],
+      ]) await expect(invoke(createAutomationCommand, { ...flags, allow: [allow] })).rejects.toThrow(message);
+      expect(mutation).not.toHaveBeenCalled();
+    });
+
+    it("a refused request keeps the automation and says how to ask again; update with only --allow changes nothing else", async () => {
+      const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      action.mockRejectedValueOnce(new Error("LINEAR_CREATE_ISSUE is off"));
+      await invoke(createAutomationCommand, { ...flags, allow: ["conn_1:LINEAR_CREATE_ISSUE"] });
+      expect(output()).toContain("Automation created");
+      const told = warn.mock.calls.flat().join();
+      expect(told).toContain("LINEAR_CREATE_ISSUE is off");
+      expect(told).toContain("automations update auto_1 --allow");
+      warn.mockRestore();
+      mutation.mockClear();
+      await invoke(updateAutomationCommand, { allow: ["conn_1:LINEAR_CREATE_ISSUE"], json: true }, ["auto_1"]);
+      expect(mutation).not.toHaveBeenCalled();
+      expect(action.mock.lastCall?.[1]).not.toHaveProperty("created", true);
+      expect(JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]))).toMatchObject({ _id: "auto_1", integrations: { allowed: [], requested: [shown] }, request: { waiting: true } });
+      await invoke(updateAutomationCommand, { name: "New", allow: ["conn_1:LINEAR_CREATE_ISSUE"] }, ["auto_1"]);
+      expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, { automationId: "auto_1", name: "New" });
+    });
+
+    it("get prints what runs without asking, and what paused it; an older server has none of it", async () => {
+      list = { review: "1", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [shown], requested: [] };
+      await invoke(getAutomationCommand, {}, ["auto_1"]);
+      expect(output()).toContain("Runs without asking: Acme: Linear:LINEAR_CREATE_ISSUE");
+      expect(output()).toContain("Asks before each change until an admin approves an edit");
+      vi.mocked(console.log).mockClear();
+      list = new Error("Could not find public function");
+      await invoke(getAutomationCommand, {}, ["auto_1"]);
+      expect(output()).toContain("Review PRs");
+      expect(output()).not.toContain("without asking");
+    });
   });
 
   // Closest: "create needs --name, --on, --do…", which sends one Start a thread; this is the other Action and its pair.

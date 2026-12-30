@@ -1,6 +1,7 @@
 import { v } from "convex/values";
+import { internal } from "../_generated/api";
 import { mutation, query } from "../_generated/server";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { OrgPermission, ProjectPermission } from "../../lib/authz/permissions";
 import { getAuthenticatedAccess } from "../lib/access/auth";
@@ -13,7 +14,7 @@ import {
   type OrganizationRecordAccess,
 } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
-import { buildPatch, mapClearable, mapDefined } from "../lib/shared/patch";
+import { buildPatch, changedFields, mapClearable, mapDefined } from "../lib/shared/patch";
 import { errors } from "./errors";
 import {
   normalizeSlashCommandCategory,
@@ -158,6 +159,11 @@ export const get = query({
   },
 });
 
+/** Tells the automations that mention the saved prompt, by its old or its new key, that it changed. Only an admin can edit an organization's. */
+async function noteSlashCommandEdit(ctx: MutationCtx, { _id: id, projectId, key }: Pick<Doc<"slashCommands">, "_id" | "projectId" | "key">, by: Id<"users">, renamed = key): Promise<void> {
+  if (projectId) await ctx.runMutation(internal.automations.core.noteEdit, { projectId, by, id, change: { kind: "prompt", name: key }, names: [key, renamed] });
+}
+
 export const createInOrganization = mutation({
   args: {
     organizationId: v.id("organizations"),
@@ -217,7 +223,7 @@ export const createInProject = mutation({
     const duplicate = await getActiveProjectSlashCommandByKey(ctx, args.projectId, key);
     await ensure(duplicate).isNullOrDeleted(errors.SLASH_COMMAND_KEY_DUPLICATE);
 
-    return insertProjectSlashCommand(
+    const slashCommandId = await insertProjectSlashCommand(
       ctx,
       {
         organizationId: access.project.organizationId,
@@ -231,6 +237,9 @@ export const createInProject = mutation({
       },
       user._id
     );
+    await noteSlashCommandEdit(ctx, { _id: slashCommandId, projectId: args.projectId, key }, user._id);
+
+    return slashCommandId;
   },
 });
 
@@ -277,6 +286,8 @@ export const update = mutation({
     });
 
     await patchSlashCommand(ctx, args.slashCommandId, patch, user._id);
+    const changed = changedFields(patch, slashCommand);
+    if (changed.includes("content") || changed.includes("key")) await noteSlashCommandEdit(ctx, slashCommand, user._id, key);
 
     return null;
   },

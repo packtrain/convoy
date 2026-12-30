@@ -15,6 +15,7 @@ Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: 
 const respondMock = vi.fn().mockResolvedValue(null);
 let pendingRequests: unknown[] = [];
 let pendingApprovals: unknown[] = [];
+let pendingAutomations: unknown[] = [];
 const allowMock = vi.fn().mockResolvedValue(null);
 const toastMock = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { error: toastMock } }));
@@ -22,7 +23,10 @@ vi.mock("sonner", () => ({ toast: { error: toastMock } }));
 vi.mock("convex/react", async () => {
   const { getFunctionName } = await import("convex/server");
   return {
-    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => (getFunctionName(fn).startsWith("integrations/approvals") ? pendingApprovals : pendingRequests),
+    useQuery: (fn: Parameters<typeof getFunctionName>[0]) => {
+      const name = getFunctionName(fn);
+      return name.startsWith("integrations/approvals") ? pendingApprovals : name.startsWith("integrations/automationTools") ? pendingAutomations : pendingRequests;
+    },
     useMutation: () => respondMock,
     useAction: () => allowMock,
   };
@@ -57,6 +61,247 @@ function toolRequest(payload: Record<string, unknown>) {
   };
 }
 
+const changeAsked = (over: object = {}) => ({
+  projectId: "project_1", connectionId: "conn_1", version: "v1", offers: { thread: false, always: false, automation: null },
+  approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, showProject: false, history: { revision: "", entries: [] },
+  tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
+  names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
+  input: JSON.stringify({
+    title: "Launch \u202Eplan\u200B", blocks: [{ text: "a" }], body: `start ${"x".repeat(5000)} end`,
+    note: `Weekly sync${"\n".repeat(60)}Also share it`, rows: "a\tb\n  \nc ", family: "👩\u200D💻", kind: "a\uFE0F b\u00A0c\u034F d\u2800\uE000 ⟨U+202E⟩ ❤️", public: false, draft: "false", empty: "", "na\u200Bme": 1, end: "hello\n", gap: `${" ".repeat(49_000)}a`,
+  }),
+  ...over,
+});
+
+const more = () => screen.queryByRole<HTMLButtonElement>("button", { name: /^More ways to/ });
+const openMenu = () => fireEvent.pointerDown(more()!);
+/** What the menu next to the main button has. Without it, nothing. */
+const choices = () => {
+  if (!more()) return [];
+  openMenu();
+  const items = screen.getAllByRole("menuitem").map((item) => item.textContent);
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  return items;
+};
+const pick = (name: string) => {
+  openMenu();
+  fireEvent.click(screen.getByRole("menuitem", { name }));
+};
+/** Picks one that asks first, and waits until its confirmation can be answered. */
+const pickAndRead = (name: string) => {
+  pick(name);
+  act(() => void vi.advanceTimersByTime(1000));
+};
+
+// Closest: the changes below. This card has no input or deadline, and one click can answer for all of them.
+describe("tools an agent asked for its automations", () => {
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+    respondMock.mockReset().mockResolvedValue(null);
+    pendingAutomations = [];
+  });
+  const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear", ambiguous: false };
+  const asked = (over: object = {}) => ({
+    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
+    tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
+    project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, ...over,
+  });
+  const second = asked({ automationId: "auto_2", name: "Label bugs", created: false, runsAs: "Kim", review: "r2", outsideAuthors: true, paused: [{ by: "Kim", kind: "agent", name: "Triage" }], tools: asked().tools.slice(0, 1) });
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+  const wait = () => act(() => vi.advanceTimersByTime(1000));
+  const card = () => screen.getByRole("group", { name: /^Pending request/ });
+  /** What each row shows, with ⚠ for the triangle, and what a screen reader hears for it. */
+  const shown = (box: Pick<typeof screen, "getAllByRole">) =>
+    box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => [row.textContent, ...[...row.querySelectorAll("svg.lucide-triangle-alert")].map(() => "⚠")].join(" "));
+  const heard = (box: Pick<typeof screen, "getAllByRole">) => box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => within(row).getByRole("button").getAttribute("aria-label"));
+
+  test("each automation has its own card in the thread's deck, answered on its own", async () => {
+    vi.useFakeTimers();
+    pendingAutomations = [asked()];
+    const view = render(<InteractionRequestCards threadId={threadId} />);
+    const show = (...found: object[]) => {
+      pendingAutomations = found;
+      view.rerender(<InteractionRequestCards threadId={threadId} />);
+    };
+    const title = "Let “File bugs” make changes without asking?";
+    expect(within(card()).getByText(title)).toBeTruthy();
+    expect(within(card()).getByText("Your agent set this up")).toBeTruthy();
+    // The one that can delete is first, so a long card never hides it. The connection's name shows its two spaces.
+    expect(shown(within(card()))).toEqual(["Delete issue ⚠", "Create issue"]);
+    expect(heard(within(card()))).toEqual(["Delete issue in Acme⟨2 spaces⟩Linear, can delete or overwrite data", "Create issue in Acme⟨2 spaces⟩Linear"]);
+    expect(button("Allow").disabled).toBe(true);
+    wait();
+    expect([button("Allow").disabled, more()]).toEqual([false, null]);
+    // The agent asks for another automation while the card is open: the next click has to wait.
+    show(asked(), second);
+    expect(button("2 pending requests")).toBeTruthy();
+    expect([button("Allow").disabled, more()!.disabled, button("Decline").disabled]).toEqual([true, true, true]);
+    wait();
+    respondMock.mockRejectedValueOnce(new Error("changed"));
+    await act(async () => fireEvent.click(button("Allow")));
+    const items = [{ automationId: "auto_1", review: "r1" }];
+    expect(respondMock).toHaveBeenLastCalledWith({ items, allow: true });
+    // After a refusal it can be answered again.
+    await act(async () => fireEvent.click(button("Decline")));
+    expect(respondMock).toHaveBeenLastCalledWith({ items, allow: false });
+    show(second);
+    expect(within(card()).getByText("Your agent changed this")).toBeTruthy();
+    const edited = within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.").closest("p")!;
+    // It's about the automation, so it's above the tools. The edit is below them.
+    const order = (box: HTMLElement) => [...box.querySelectorAll("[data-warning], ul[aria-label=Tools]")].map((part) => part.textContent);
+    expect(order(card())).toEqual(["Reads GitHub issues from people outside your team, which can steer it.", "Create issue", edited.textContent]);
+    expect(button("Allow").disabled).toBe(true);
+    // The card says when what is out of sight has a warning, and when it has none.
+    const box = within(card()).getByRole("group", { name: "What it may change" });
+    Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 200 } });
+    box.getBoundingClientRect = () => new DOMRect(0, 0, 300, 200);
+    // The second one is in view, but under the fade.
+    for (const [top, line] of [[300, "More warnings below."], [145, "More warnings below."], [20, "There is more below."]] as const) {
+      edited.getBoundingClientRect = () => new DOMRect(0, top, 300, 20);
+      fireEvent.scroll(box);
+      expect(box.parentElement!.lastElementChild!.textContent).toBe(line);
+    }
+  });
+
+  // Closest: the test above, where each click answers one card.
+  test("Allow all lists every automation first, and allows only what it listed", { timeout: 15_000 }, async () => {
+    vi.useFakeTimers();
+    pendingAutomations = [asked(), second];
+    const view = render(<InteractionRequestCards threadId={threadId} />);
+    const show = (...found: object[]) => {
+      pendingAutomations = found;
+      view.rerender(<InteractionRequestCards threadId={threadId} />);
+    };
+    wait();
+    expect(choices()).toEqual(["Allow all 2…"]);
+    // Anything that changes closes the menu.
+    openMenu();
+    // The project's second Linear connection is named here too.
+    show(asked(), { ...second, review: "r3", tools: [{ ...second.tools[0], ambiguous: true }] });
+    expect(screen.queryByRole("menu")).toBeNull();
+    wait();
+    const dialog = () => within(screen.getByRole("dialog", { name: "Let these automations use the tools below without asking?" }));
+    const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
+    pick("Allow all 2…");
+    for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/]) expect(dialog().getByText(text)).toBeTruthy();
+    expect(dialog().getByText("Reads GitHub issues from people outside your team, which can steer it.").closest("li")!.textContent).toMatch(/^Label bugsReads GitHub issues .* steer it\.Create issue/);
+    expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
+    // Enter right after the menu's Enter confirms nothing.
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    toastMock.mockClear();
+    // Neither does the second click of a double click: the button can be where the menu was.
+    const confirming = () => dialog().getByRole<HTMLButtonElement>("button", { name: "Allow all 2" });
+    await confirm();
+    expect([confirming().disabled, respondMock.mock.calls.length, toastMock.mock.calls.length]).toEqual([true, 0, 0]);
+    expect(dialog().getAllByText(/^Runs as/).map((line) => line.textContent)).toEqual(["Runs as Kim"]);
+    expect(dialog().getByText("Kim edited the agent Triage. Allow all approves that edit too.")).toBeTruthy();
+    for (const change of [[asked(), second], [asked(), { ...second, review: "r3" }, asked({ automationId: "auto_3", review: "r4" })]]) {
+      show(...change);
+      wait();
+      await confirm();
+      expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed. What was asked for just changed. Look at it again."]);
+      expect(respondMock).not.toHaveBeenCalled();
+      show(asked(), { ...second, review: "r3" });
+      wait();
+      pick("Allow all 2…");
+      wait();
+    }
+    await confirm();
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ items: [{ automationId: "auto_1", review: "r1" }, { automationId: "auto_2", review: "r3" }], allow: true });
+    // Two people asked for one automation: it's one automation, with both cards' tools once each, and both are answered.
+    respondMock.mockClear();
+    const [create, remove] = asked().tools;
+    show(asked({ tools: [create] }), second, asked({ card: "sam", review: "r5", tools: [create, remove] }));
+    wait();
+    pick("Allow all 2…");
+    expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue"]);
+    wait();
+    await confirm();
+    expect(respondMock.mock.lastCall![0].items.map(({ review }: { review: string }) => review)).toEqual(["r1", "r2", "r5"]);
+    show(asked({ tools: [create] }), asked({ card: "sam", review: "r5" }));
+    wait();
+    expect(more()).toBeNull();
+    // One of them asked before the tool became destructive: it stays marked, whoever asked last.
+    for (const [first, last] of [[true, false], [false, true]]) {
+      show(asked({ tools: [{ ...create, destructive: first }] }), second, asked({ card: "sam", review: "r5", tools: [{ ...create, destructive: last }] }));
+      wait();
+      pick("Allow all 2…");
+      expect(shown(dialog())).toEqual(["Create issue ⚠", "Create issue"]);
+      fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    }
+    // First what can delete, then what outsiders or an edit can steer, then the rest.
+    show(asked({ automationId: "auto_4", name: "Greet", tools: [create] }), second, asked({ automationId: "auto_5", name: "Follow", tools: [create], outsideAuthors: true }), asked());
+    wait();
+    pick("Allow all 4…");
+    expect(dialog().getAllByRole("heading", { level: 3 }).map((name) => name.textContent)).toEqual(["File bugs", "Label bugs", "Follow", "Greet"]);
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    // Changes that wait in the same deck aren't counted.
+    pendingApprovals = [{ ...changeAsked(), approvalId: "appr_9" }];
+    show(asked());
+    expect(button("2 pending requests")).toBeTruthy();
+    // The list of requests has only the automation's name, which fits.
+    fireEvent.pointerDown(button("2 pending requests"));
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.textContent)).toEqual([expect.stringContaining("Create page"), "File bugs"]);
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    fireEvent.click(button("Open request: File bugs"));
+    expect(more()).toBeNull();
+    pendingApprovals = [];
+  });
+
+  // Closest: the first test, with one connection and a known logo. Here the row needs more than the icon and the tool.
+  test("a tool names its connection when the icon doesn't tell it apart, and on a tap in any case", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    const [create] = asked().tools;
+    const crm = { connectionId: "conn_3", connection: "Sales", provider: "acme_crm", service: "Acme CRM", operation: "ACME_CRM_CREATE_DEAL", name: "z", destructive: false, ambiguous: false };
+    const show = (...found: object[]) => {
+      cleanup();
+      pendingAutomations = found;
+      render(<InteractionRequestCards threadId={threadId} />);
+      return within(card());
+    };
+    let box = show(asked({ tools: [create, crm] }));
+    expect(shown(box)).toEqual(["Create issue", "Create deal"]);
+    expect(heard(box)).toEqual(["Create issue in Acme⟨2 spaces⟩Linear", "Create deal in Sales on Acme CRM"]);
+    await act(async () => fireEvent.click(box.getByRole("button", { name: /^Create deal/ })));
+    expect(screen.getByRole("tooltip").textContent).toBe("Acme CRM · Sales");
+    // The project has a second Linear connection, though nothing in the deck uses it. The triangle's words are in the tooltip.
+    box = show(asked({ tools: [{ ...create, ambiguous: true, destructive: true }, crm] }));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear ⚠", "Create deal"]);
+    await act(async () => fireEvent.click(box.getByRole("button", { name: /^Create issue/ })));
+    expect(screen.getByRole("tooltip").textContent).toBe("Acme⟨2 spaces⟩Linear · Can delete or overwrite");
+    // Each project has one, but the deck has cards of both.
+    box = show(asked({ tools: [create, crm] }), asked({ automationId: "auto_2", tools: [{ ...create, connectionId: "conn_2", connection: "Support Linear" }] }));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "Create deal"]);
+    // Its logo can't be loaded, so a letter stands in.
+    act(() => void fireEvent.error(card().querySelector("img")!));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "ACreate deal · Sales"]);
+    vi.unstubAllGlobals();
+  });
+
+  test("the details say what sets the automation off and what its thread is told", () => {
+    pendingAutomations = [asked()];
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(button("Details"));
+    const details = within(screen.getByRole("group", { name: "Details" }));
+    expect(details.getByText("Issue opened, with conditions")).toBeTruthy();
+    expect(details.getByText("Read the issue⟨U+200B⟩.")).toBeTruthy();
+    expect(details.getByText("Website (acme/WEB)")).toBeTruthy();
+    // The viewer knows what runs as themselves.
+    expect(details.queryByText("Runs as")).toBeNull();
+    cleanup();
+    pendingAutomations = [second];
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(button("Details"));
+    expect(screen.getByText("Runs as").parentElement!.textContent).toBe("Runs asKim");
+    cleanup();
+    pendingAutomations = [asked()];
+    render(<InteractionRequestCards threadId={threadId} />);
+    fireEvent.click(button("Details"));
+    expect(within(screen.getByRole("group", { name: "Details" })).getByRole("link", { name: "File bugs" }).getAttribute("href")).toBe("/o/acme/WEB/settings/automations/auto_1");
+  });
+});
+
 // Closest: the tool approvals below, which a run waits for. These come from their own query, and a cut value says so.
 describe("a change an agent asked for", () => {
   afterEach(() => {
@@ -66,17 +311,7 @@ describe("a change an agent asked for", () => {
     allowMock.mockReset().mockResolvedValue(null);
     pendingRequests = pendingApprovals = [];
   });
-  const approval = (over: object = {}) => ({
-    projectId: "project_1", connectionId: "conn_1", version: "v1", offers: { thread: false, always: false },
-    approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_NOTION_PAGE", status: "pending", outcome: null, told: false, expiresAt: 9e15, identity: null, signIn: true, showProject: false, history: { revision: "", entries: [] },
-    tool: { name: "Create page", description: "Creates a page.", destructive: false, unset: [{ name: "notify", default: "true" }, { name: "icon", default: null }] },
-    names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/WEB)" },
-    input: JSON.stringify({
-      title: "Launch \u202Eplan\u200B", blocks: [{ text: "a" }], body: `start ${"x".repeat(5000)} end`,
-      note: `Weekly sync${"\n".repeat(60)}Also share it`, rows: "a\tb\n  \nc ", family: "👩\u200D💻", kind: "a\uFE0F b\u00A0c\u034F d\u2800\uE000 ⟨U+202E⟩ ❤️", public: false, draft: "false", empty: "", "na\u200Bme": 1, end: "hello\n", gap: `${" ".repeat(49_000)}a`,
-    }),
-    ...over,
-  });
+  const approval = changeAsked;
 
   const details = () => fireEvent.click(screen.getByRole("button", { name: /^Details/ }));
 
@@ -322,7 +557,7 @@ describe("a change an agent asked for", () => {
     const none = { thread: false, always: false };
     const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
     const card = () => within(screen.getByRole("group", { name: "Pending request: Create page in Notion" }));
-    const usable = () => card().getAllByRole<HTMLButtonElement>("button").filter((item) => /^ ?(Approve|Allow|Always|Decline)/.test(item.textContent!) && !item.disabled).map((item) => item.textContent!.trim());
+    const usable = () => card().getAllByRole<HTMLButtonElement>("button").filter((item) => !item.disabled && item.textContent !== "Details" && !item.hasAttribute("aria-expanded") || item === more() && !item.disabled).map((item) => item.getAttribute("aria-label") ?? item.textContent!.trim());
     const show = (over: object, others: unknown[] = []) => {
       pendingApprovals = [approval({ offers: none, ...over }), ...others];
       rerender(<InteractionRequestCards threadId={threadId} />);
@@ -331,76 +566,123 @@ describe("a change an agent asked for", () => {
     const another = approval({ approvalId: "appr_2", operation: "NOTION_EMPTY_TRASH" });
     const ran = { history: { revision: "a", entries: [{ at: 5, outcome: "success" }] } };
     const all = ["Approve once", "Decline"];
+    const split = ["Approve once", "More ways to approve", "Decline"];
     show({});
     settle();
     expect(usable()).toEqual(all);
-    for (const [name, change, then] of [
-      ["thread offered", () => show({ offers: { thread: true, always: false } }), ["Approve once", "Allow in this thread", "Decline"]],
-      ["project offered", () => show({ offers: { thread: true, always: true } }), ["Approve once", "Allow in this thread", "Always allow in this workspace", "Decline"]],
+    for (const [name, change, then, inMenu = []] of [
+      ["thread offered", () => show({ offers: { thread: true, always: false, automation: null } }), split, ["Allow in this thread"]],
+      ["project offered", () => show({ offers: { thread: true, always: true, automation: null } }), split, ["Allow in this thread", "Always allow in this workspace"]],
+      ["automation offered", () => show({ offers: { thread: true, always: true, automation: { name: "File bugs", outsideAuthors: false } } }), split, ["Allow in this thread", "Allow for this automation", "Always allow in this workspace"]],
       ["nothing offered", () => show({}), all],
       // The deck has a line below the card while there are several.
       ["another request", () => show({}, [another]), all],
       ["it is gone", () => show({}), all],
       ["it ran", () => show(ran), all],
       ["it didn't after all", () => show({}), all],
-    ] as const) {
+    ] as [string, () => void, string[], string[]?][]) {
       change();
       expect([name, usable()]).toEqual([name, []]);
       settle();
-      expect([name, usable()]).toEqual([name, then]);
+      expect([name, usable(), choices()]).toEqual([name, then, inMenu]);
     }
   });
 
+  // Closest: the test above, whose menu is closed when the card changes.
+  test("the menu opens by keyboard, and a card that changes or is replaced closes it for good", async () => {
+    vi.useFakeTimers();
+    const offers = { thread: true, always: true, automation: null };
+    const { rerender } = render(<InteractionRequestCards threadId={threadId} />);
+    const show = (...found: object[]) => {
+      pendingApprovals = found.map((over) => approval({ offers, ...over }));
+      rerender(<InteractionRequestCards threadId={threadId} />);
+    };
+    const settle = () => act(() => void vi.advanceTimersByTime(1000));
+    show({});
+    openMenu();
+    expect(screen.queryByRole("menu")).toBeNull();
+    settle();
+    fireEvent.keyDown(more()!, { key: "ArrowDown" });
+    act(() => void vi.advanceTimersByTime(50));
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Always allow in this workspace" }), { key: "Enter" });
+    expect(screen.getByRole("dialog", { name: "Always allow “Create page”?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    const ran = { history: { revision: "a", entries: [{ at: 5, outcome: "success" }] } };
+    for (const [name, change, back] of [
+      ["it ran", () => show(ran), () => show({})],
+      ["another choice", () => show({ offers: { ...offers, always: false } }), () => show({})],
+      ["another request", () => show({}, { approvalId: "appr_2" }), () => show({})],
+      ["replaced", () => show({ approvalId: "appr_2" }), () => show({ approvalId: "appr_2" })],
+    ] as const) {
+      openMenu();
+      const item = screen.getByRole("menuitem", { name: "Allow in this thread" });
+      change();
+      // It can still be on screen while it fades.
+      fireEvent.click(item);
+      settle();
+      expect([name, screen.queryByRole("menu")]).toEqual([name, null]);
+      back();
+      settle();
+      expect([name, screen.queryByRole("menu")]).toEqual([name, null]);
+    }
+    expect(respondMock).not.toHaveBeenCalled();
+  });
+
   // Closest: "a second click never lands on the next request", whose card has only the two decisions.
-  test("offers to allow the tool in this thread, and to an admin in the project, as the server says", async () => {
+  test("offers to allow the tool in this thread, and to an admin in the project, as the server says", { timeout: 15_000 }, async () => {
     const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
     vi.useFakeTimers();
     const ready = (name = "Approve once") => {
       act(() => void vi.advanceTimersByTime(1000));
       expect(button(name).disabled).toBe(false);
     };
-    const footer = () => screen.getAllByRole("button").map((item) => item.textContent!.trim()).filter((name) => /^(Approve|Allow|Always|Decline)/.test(name));
     pendingApprovals = [approval()];
     const { rerender, unmount } = render(<InteractionRequestCards threadId={threadId} />);
-    expect(footer()).toEqual(["Approve once", "Decline"]);
+    expect(more()).toBeNull();
     const show = (over: object) => {
       pendingApprovals = [approval(over)];
       rerender(<InteractionRequestCards threadId={threadId} />);
     };
-    show({ offers: { thread: true, always: false } });
-    expect(footer()).toEqual(["Approve once", "Allow in this thread", "Decline"]);
+    show({ offers: { thread: true, always: false, automation: null } });
     // Nothing explains the buttons below them.
-    expect(screen.getByRole("group", { name: "Pending request: Create page in Notion" }).textContent).toMatch(/Details ?Approve once ?Allow in this thread ?Decline$/);
+    expect(screen.getByRole("group", { name: "Pending request: Create page in Notion" }).textContent).toMatch(/Details ?Approve once ?Decline$/);
     ready();
-    await act(async () => fireEvent.click(button("Allow in this thread")));
+    expect(choices()).toEqual(["Allow in this thread"]);
+    pick("Allow in this thread");
+    await act(async () => {});
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", thread: true });
 
     // For the project it asks first, sets the tool, and then approves this change.
     respondMock.mockClear();
-    show({ approvalId: "appr_2", offers: { thread: true, always: true } });
-    expect(footer()).toEqual(["Approve once", "Allow in this thread", "Always allow in this workspace", "Decline"]);
+    show({ approvalId: "appr_2", offers: { thread: true, always: true, automation: null } });
     ready();
-    fireEvent.click(button("Always allow in this workspace"));
+    expect(choices()).toEqual(["Allow in this thread", "Always allow in this workspace"]);
+    pick("Always allow in this workspace");
     const dialog = () => within(screen.getByRole("dialog", { name: "Always allow “Create page”?" }));
     expect(dialog().getByText(/^Agents in this workspace will make these changes in Team wiki without asking anyone/)).toBeTruthy();
     expect(dialog().getByText(/also approves the change on this card/)).toBeTruthy();
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
+    // The second click of a double click confirms nothing.
+    pick("Always allow in this workspace");
+    await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
+    expect([allowMock.mock.calls.length, respondMock.mock.calls.length, screen.queryAllByRole("dialog").length]).toEqual([0, 0, 1]);
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     // Without the setting, nothing is approved either.
     allowMock.mockRejectedValueOnce(new Error("changed"));
-    fireEvent.click(button("Always allow in this workspace"));
+    pickAndRead("Always allow in this workspace");
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([1, 0]);
     // With the setting but not the decision, it says both.
     respondMock.mockRejectedValueOnce(new ConvexError("This approval expired"));
-    fireEvent.click(button("Always allow in this workspace"));
+    pickAndRead("Always allow in this workspace");
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(toastMock.mock.lastCall).toEqual(["The tool is now on Always allow, but this change wasn’t approved. This approval expired"]);
     allowMock.mockClear();
     respondMock.mockClear();
     // What the person read changed while they decided. Nothing happens, and it says why.
-    const before = { approvalId: "appr_2", offers: { thread: true, always: true } };
-    fireEvent.click(button("Always allow in this workspace"));
+    const before = { approvalId: "appr_2", offers: { thread: true, always: true, automation: null } };
+    pick("Always allow in this workspace");
     show({ ...before, history: { revision: "b", entries: [{ at: 5, outcome: "success" }] } });
     // Also after the second: the dialog covers the warning.
     act(() => void vi.advanceTimersByTime(1000));
@@ -408,26 +690,59 @@ describe("a change an agent asked for", () => {
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. What happened before with this change is different now. Read it on the card first."]);
     show(before);
     ready();
-    fireEvent.click(button("Always allow in this workspace"));
-    show({ ...before, offers: { thread: false, always: true } });
+    pickAndRead("Always allow in this workspace");
+    show({ ...before, offers: { thread: false, always: true, automation: null } });
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
     expect([allowMock.mock.calls.length, respondMock.mock.calls.length]).toEqual([0, 0]);
     show(before);
     ready();
-    fireEvent.click(button("Always allow in this workspace"));
+    pickAndRead("Always allow in this workspace");
     await act(async () => fireEvent.click(dialog().getByRole("button", { name: "Always allow" })));
-    expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false });
+    expect(allowMock).toHaveBeenLastCalledWith({ projectId: "project_1", connectionId: "conn_1", version: "v1", changes: true, operations: ["NOTION_CREATE_NOTION_PAGE"], permission: "always", destructive: false, approvalId: "appr_2" });
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_2", approve: true, revision: "" });
     unmount();
 
-    pendingApprovals = [approval({ offers: { thread: false, always: true }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] } })];
+    pendingApprovals = [approval({ offers: { thread: false, always: true, automation: null }, tool: { name: "Empty trash", description: "", destructive: true, unset: [] } })];
     render(<InteractionRequestCards threadId={threadId} />);
     ready();
-    fireEvent.click(button("Always allow in this workspace"));
+    pickAndRead("Always allow in this workspace");
     expect(screen.getByText("This tool can delete or overwrite data.")).toBeTruthy();
     await act(async () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Always allow" })));
     expect(allowMock).toHaveBeenLastCalledWith(expect.objectContaining({ permission: "always", destructive: true }));
+  });
+
+  // Closest: the test above. This one is a single request to the server, so nothing can be saved in part.
+  test("offers an admin to allow the tool for the automation, and says for which one", async () => {
+    vi.useFakeTimers();
+    let view!: ReturnType<typeof render>;
+    const show = (automation: object, tool: object = {}) => {
+      cleanup();
+      pendingApprovals = [approval({ offers: { thread: true, always: true, automation }, tool: { ...approval().tool, ...tool } })];
+      view = render(<InteractionRequestCards threadId={threadId} />);
+      act(() => void vi.advanceTimersByTime(1000));
+      pickAndRead("Allow for this automation");
+      return within(screen.getByRole("dialog", { name: "Allow “Create page” for this automation?" }));
+    };
+    const plain = show({ name: "File\u200B bugs", outsideAuthors: false });
+    expect(plain.getByText("Every thread that “File⟨U+200B⟩ bugs” starts will make these changes in Team wiki without asking anyone. This also approves the change on this card.")).toBeTruthy();
+    expect(plain.queryByText(/can delete|people outside/)).toBeNull();
+    fireEvent.click(plain.getByRole("button", { name: "Cancel" }));
+    expect(respondMock).not.toHaveBeenCalled();
+    // The offer goes while the dialog is open. It still says what the click is for, and the server refuses it.
+    pickAndRead("Allow for this automation");
+    pendingApprovals = [approval({ offers: { thread: true, always: true, automation: null } })];
+    view.rerender(<InteractionRequestCards threadId={threadId} />);
+    expect(screen.getByRole("dialog").textContent).toContain("Every thread that “File⟨U+200B⟩ bugs” starts");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Allow" })));
+    expect(respondMock).not.toHaveBeenCalled();
+    expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
+    const warned = show({ name: "File bugs", outsideAuthors: true }, { destructive: true });
+    expect(warned.getByText("This tool can delete or overwrite data.")).toBeTruthy();
+    expect(warned.getByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeTruthy();
+    await act(async () => fireEvent.click(warned.getByRole("button", { name: "Allow" })));
+    expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", automation: true });
+    expect(allowMock).not.toHaveBeenCalled();
   });
 
   test("a field's name can't pass for what Convoy says about it", () => {

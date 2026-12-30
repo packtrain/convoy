@@ -13,6 +13,8 @@ const { save, settings, github, mine, list, remote } = vi.hoisted(() => ({
   mine: vi.fn(),
   list: vi.fn(() => Promise.resolve({ repositories: [], nextCursor: null, installationIds: [77, 88] })),
 }));
+// The second that a confirmation waits is tested with the cards (interaction-request-cards.test.tsx).
+vi.mock("../approvals/use-settled", () => ({ useSettled: () => true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({}), usePathname: () => "/o/acme/OS/settings/integrations" }));
 const section = () => <ConnectorsSection projectId={"project" as never} organizationSlug="acme" projectAlias="OS" />;
 beforeEach(() => {

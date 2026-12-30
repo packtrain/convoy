@@ -16,7 +16,7 @@ afterEach(cleanup);
 Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() });
 
 const approval = (over: object = {}) => ({
-  projectId: "p", connectionId: "c", version: "v1", offers: { thread: false, always: false },
+  projectId: "p", connectionId: "c", version: "v1", offers: { thread: false, always: false, automation: null },
   approvalId: "appr_1", provider: "notion", operation: "NOTION_CREATE_PAGE", status: "pending", outcome: null, thread: null, told: false, expiresAt: 9e15, identity: "acme", signIn: true, showProject: true, outdated: false, stillRuns: null, history: { revision: "", entries: [] }, input: '{"title":"Plan"}',
   tool: { name: "Create page", description: "", destructive: false, unset: [] },
   names: { connection: "Team wiki", service: "Notion", gateway: "Production", resource: "Whole account", project: "Website (acme/OS)" },

@@ -1,14 +1,16 @@
-import { v, type Infer } from "convex/values";
+import { compareValues, v, type Infer, type Value } from "convex/values";
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { EMPTY_PAGE } from "../lib/shared/pagination";
 import { updateProject } from "../projects/lib/projectsRepo";
+import { clearAutomationRequests } from "../integrations/lib/connectorAutomationRequestsRepo";
+import { clearAutomationTools, listAutomationTools } from "../integrations/lib/connectorAutomationToolsRepo";
 import { listNewestPullRequests } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { listNewestIssues } from "../integrations/github/lib/integrationIssuesRepo";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
-import { authorizeProjectAccess, hasAuthorizedProjectPermission, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
+import { authorizeProjectAccess, hasAuthorizedProjectPermission, hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { canApprovePrecheck } from "../lib/prechecks";
@@ -18,12 +20,15 @@ import {
   MAX_RUNS_PER_HOUR,
   TRIGGER_CATALOG,
   automationActionValidator,
+  automationChange,
   automationRunAsValidator,
   automationTriggerValidator,
+  usesIntegrations,
   type AutomationAction,
   type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
+import { chosenTool } from "../lib/contracts/integrations";
 import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -31,6 +36,10 @@ import { errors } from "./errors";
 import { ACTIVE_LISTS_READ, MAX_AUTOMATIONS_PER_PROJECT } from "./lib/constants";
 import { normalizeAutomationName } from "./lib/naming";
 import {
+  changedBy,
+  mentions,
+  readsOf,
+  textsOf,
   findListUse,
   findProjectSpace,
   isMemberComposer,
@@ -83,14 +92,16 @@ async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"au
       user ? [[user._id, { name: user.name ?? user.email ?? "Unknown", ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}) }] as const] : []
     )
   );
-  return rows.map((row) =>
+  return Promise.all(rows.map(async (row) =>
     toAutomation(row, {
+      // Whatever was on the list may be gone by now, and then there is nothing to confirm.
+      toolsPaused: row.tools?.paused !== undefined && (await listAutomationTools(ctx, row._id)).length > 0,
       actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },
       // A project run is a project admin's to change (docs/specs/automations.md#run-as-project).
       canManage: canUpdateProject || (row.runAs === "member" && row.actingUserId === viewerId),
       goneList: findListUse(row, (listKey) => !activeLists.has(listKey)),
     })
-  );
+  ));
 }
 
 /** The project's Automations, oldest first. Empty without `PROJECT_VIEW`. */
@@ -399,6 +410,8 @@ export const create = mutation({
     actions: v.array(automationActionValidator),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
+    /** What its threads use without asking. Only a project admin in the browser can pass it. */
+    tools: v.optional(v.array(chosenTool)),
     apiKey: v.optional(v.string()),
   },
   returns: v.id("automations"),
@@ -419,9 +432,16 @@ export const create = mutation({
     };
     automation.precheckTargets = await precheckTargets(ctx, automation, args);
     requireStoredSize(automation);
-    return insertAutomation(ctx, automation);
+    const automationId = await insertAutomation(ctx, automation);
+    // Nothing is there yet that the admin could have missed.
+    if (args.tools) await ctx.runMutation(internal.integrations.automationTools.save, { automationId, tools: args.tools, review: "0", apiKey: args.apiKey });
+    return automationId;
   },
 });
+
+/** What an Automation does, and as whom. Its name and whether it's paused don't belong to that. Without the keys that have no value. */
+const ruleOf = ({ trigger, actions, runAs, actingUserId, precheckTargets }: AutomationInsert): Value =>
+  JSON.parse(JSON.stringify([trigger, actions, runAs, actingUserId, precheckTargets ?? null]));
 
 /** The Automation the caller may manage: its Acting user, or `PROJECT_UPDATE`. A project run needs `PROJECT_UPDATE`. */
 async function requireManaged(ctx: MutationCtx, principal: AuthenticatedAccess, automationId: Id<"automations">): Promise<Doc<"automations">> {
@@ -444,6 +464,9 @@ export const update = mutation({
     actions: v.optional(v.array(automationActionValidator)),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
+    /** As for `create`, with the `review` of what the admin saw. */
+    tools: v.optional(v.array(chosenTool)),
+    review: v.optional(v.string()),
     apiKey: v.optional(v.string()),
   },
   returns: v.null(),
@@ -484,12 +507,60 @@ export const update = mutation({
         target(row.actions) !== target(rule.actions) ||
         TRIGGER_CATALOG[row.trigger.kind].about !== TRIGGER_CATALOG[rule.trigger.kind].about;
       if (row.lastRun?.reason === "unavailable" && retargeted) patch.lastRun = undefined;
+      const next = { ...row, ...patch };
+      if (compareValues(ruleOf(row), ruleOf(next)) !== 0) {
+        const isAdmin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
+        Object.assign(patch, isAdmin ? { ruleNumber: (row.ruleNumber ?? 0) + 1 } : changedBy(row, { by: principal.userId, kind: "automation" }));
+      }
+      if (!usesIntegrations(next)) {
+        await clearAutomationTools(ctx, row._id);
+        await clearAutomationRequests(ctx, row._id);
+        patch.tools = undefined;
+      }
     } else {
       await requireManaged(ctx, principal, row._id);
     }
     if (args.name !== undefined) patch.name = normalizeAutomationName(args.name);
     requireStoredSize({ ...row, ...patch });
     await patchAutomation(ctx, row._id, patch);
+    if (args.tools) await ctx.runMutation(internal.integrations.automationTools.save, { automationId: row._id, tools: args.tools, review: args.review, rule: row.ruleNumber ?? 0, apiKey: args.apiKey });
+    return null;
+  },
+});
+
+/**
+ * Someone edited a Project agent, a saved prompt or a skill. An automation whose threads read it counts as changed, unless a project admin did it
+ * (docs/specs/connectors.md#when-the-automation-changes). `names`: what a text can call it, before and after the edit.
+ */
+export const noteEdit = internalMutation({
+  args: { projectId: v.id("projects"), by: v.id("users"), id: v.union(v.id("projectAgents"), v.id("slashCommands"), v.id("skills")), change: automationChange, names: v.optional(v.array(v.string())) },
+  returns: v.null(),
+  handler: async (ctx, { projectId, by, id, change, names = [] }) => {
+    if (await hasProjectAccess(ctx, by, projectId, ProjectPermission.PROJECT_UPDATE)) return null;
+    const loaded = new Map<string, Promise<string | undefined>>();
+    for (const row of await listAutomationsByProject(ctx, projectId)) {
+      if (!usesIntegrations(row)) continue;
+      const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, action, loaded)))).flat() : [];
+      const name = names.find((item) => texts.some((text) => mentions(text, item)));
+      if (name !== undefined || row.actions.some((action) => readsOf(action).includes(id))) await patchAutomation(ctx, row._id, changedBy(row, { ...change, name: name ?? change.name, by }));
+    }
+    return null;
+  },
+});
+
+/** An admin's one click that lets a changed automation use its tools again, for the `review` they saw. It takes no API key. */
+export const confirmTools = mutation({
+  args: { automationId: v.id("automations"), review: v.string() },
+  returns: v.null(),
+  handler: async (ctx, args): Promise<null> => ctx.runMutation(internal.integrations.automationTools.save, args),
+});
+
+/** The integrations' side saved the list for what the automation does now, its rule `from`. Threads that started from an earlier rule don't get it. */
+export const openTools = internalMutation({
+  args: { automationId: v.id("automations"), from: v.union(v.number(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { automationId, from }) => {
+    await patchAutomation(ctx, automationId, { tools: from === null ? undefined : { from } });
     return null;
   },
 });
@@ -517,6 +588,8 @@ export const removeProject = internalMutation({
     const rows = await takeAutomationsByProject(ctx, args.projectId, 20);
     for (const row of rows) {
       await deleteAutomationRuns(ctx, row._id);
+      await clearAutomationTools(ctx, row._id);
+      await clearAutomationRequests(ctx, row._id);
       await deleteAutomation(ctx, row._id);
     }
     if (rows.length === 20) await ctx.scheduler.runAfter(0, internal.automations.core.removeProject, args);
@@ -532,6 +605,8 @@ export const remove = mutation({
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const row = await requireManaged(ctx, principal, args.automationId);
     await deleteAutomationRuns(ctx, row._id);
+    await clearAutomationTools(ctx, row._id);
+    await clearAutomationRequests(ctx, row._id);
     await deleteAutomation(ctx, row._id);
     return null;
   },

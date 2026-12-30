@@ -13,19 +13,19 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "./always-allow-dialog";
 import { card, Notice, SearchBox, signsIn, type Account } from "./presentation";
 
 type Listed = FunctionReturnType<typeof api.integrations.tools.list>;
-type Tool = Listed["tools"][number];
+export type Tool = Listed["tools"][number];
 type Changes = FunctionReturnType<typeof api.integrations.tools.update>;
 type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> };
 
-const problems: Record<ToolProblem, string> = {
+export const problems: Record<ToolProblem, string> = {
   unmarked: "Composio doesn’t mark this tool as read-only anymore, so it doesn’t run. Choose Ask first to let agents ask for it.",
   paid: "Composio charges for this tool now, so it doesn’t run.",
   gone: "The newest version of these tools doesn’t have this one, so it doesn’t run.",
@@ -52,7 +52,7 @@ const hidden = " This includes tools hidden by filters.";
 const page = 50;
 
 /** Read when the connection opens or the version changes, not subscribed: the list comes from the gateway. */
-function useTools({ projectId, connectionId }: Target, version: string, connected: boolean) {
+export function useTools({ projectId, connectionId }: Target, version: string, connected: boolean) {
   const list = useAction(api.integrations.tools.list);
   const [attempt, setAttempt] = useState(0);
   const [loaded, setLoaded] = useState<{ version: string; listed?: Listed; error?: string } | null>(null);
@@ -119,8 +119,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   const allow = useAction(api.integrations.tools.allow);
   const choose = useAction(api.integrations.tools.preset);
   const access = useMutation(api.integrations.connectors.setAccess);
-  const [query, search] = useState("");
-  const [enabledOnly, setEnabledOnly] = useState(false);
+  const [filter, setFilter] = useState(noFilter);
   const [pending, setPending] = useState<Preset | null>(null);
   /** The one tool that an admin wants to run without asking. */
   const [allowing, setAllowing] = useState<Tool | null>(null);
@@ -139,16 +138,10 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   const isOn = (id: string) => on.has(id);
   const always = new Set(saving?.always ?? allowed);
 
-  const match = toolSearch(query);
-  const matches = (tool: Tool) => (!enabledOnly || isOn(tool.operation)) && match(tool);
   // A tool enabled as a change keeps its approval requirement even if it now only reads.
   const writes = new Set(saving?.writes ?? account.writes);
   const isRead = (tool: ToolInfo) => tool.effect === "read" && !writes.has(tool.operation);
-  const reads = tools.filter(isRead);
   const changes = tools.filter((tool) => !isRead(tool));
-  const enabledReads = reads.filter((tool) => isOn(tool.operation)).length;
-  const visibleReads = reads.filter(matches);
-  const visibleChanges = changes.filter(matches);
 
   async function save(next: Next, run: () => Promise<unknown>) {
     const started = { ...next, from: account.operations };
@@ -226,9 +219,37 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
     return mild.every((tool) => always.has(tool.operation)) ? "always" : "custom";
   }
   const noChanges = !listed ? null : !canWrite ? "This sign-in can only read." : changers.length === 0 ? "No tool here changes data." : null;
-  const filtered = enabledOnly || !!query.trim();
+  const filtered = filter.enabledOnly || !!filter.query.trim();
   const locked = (enabled: boolean) => saving !== null || (!listed && !enabled);
-  const shared = { isOn, problemOf, wasChange: (id: string) => writes.has(id), isAlways: (id: string) => always.has(id), canWrite, locked, set };
+  const row = (tool: Tool) => {
+    const { name, operation } = tool;
+    const checked = isOn(operation);
+    const problem = problemOf(tool);
+    const wasChange = writes.has(operation);
+    const disabled = locked(checked) || (!!problem && !checked);
+    const offered = !locked(false) && canWrite && tool.offered && (!problem || problem === "unmarked");
+    return (
+      <ToolRow
+        key={operation}
+        tool={tool}
+        warning={problem === "unmarked" && !canWrite ? readsOnly : problem && problems[problem]}
+        needsApproval={tool.effect === "read" && wasChange && !always.has(operation)}
+      >
+        {isRead(tool) ? (
+          <Switch aria-label={name} checked={checked} disabled={disabled} onCheckedChange={(next) => set(tool, next ? "on" : "off")} />
+        ) : (
+          <ChangeSetting
+            name={name}
+            // One that is on as a read, and changes data now, does neither.
+            value={!checked ? "off" : !wasChange ? null : always.has(operation) ? "always" : "ask"}
+            disabled={disabled}
+            can={{ off: true, ask: offered || (!locked(false) && wasChange), always: offered }}
+            set={(setting) => set(tool, setting)}
+          />
+        )}
+      </ToolRow>
+    );
+  };
   return (
     <section className="mt-6">
       {listed && listed.latest !== listed.version && <Update target={target} listed={listed} />}
@@ -277,39 +298,8 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
           cancel={() => setPending(null)}
         />
       )}
-      {(tools.length > 1 || query || enabledOnly) && (
-        <div className="mb-4 flex items-center gap-2">
-          <div className="min-w-0 flex-1">
-            <SearchBox label="Search tools" value={query} change={search} />
-          </div>
-          <Button variant={enabledOnly ? "default" : "outline"} aria-pressed={enabledOnly} onClick={() => setEnabledOnly(!enabledOnly)}>
-            Enabled only
-          </Button>
-        </div>
-      )}
-      {!visibleReads.length && !visibleChanges.length && (
-        <div className="mb-4 py-6 text-center text-muted-foreground">
-          <p>{!tools.length || (enabledOnly && !on.size) ? "No tools enabled yet." : "No tools match these filters."}</p>
-          {!!tools.length && (
-            <Button
-              variant="link"
-              onClick={() => {
-                search("");
-                setEnabledOnly(false);
-              }}
-            >
-              Show all tools
-            </Button>
-          )}
-        </div>
-      )}
-      {!!visibleReads.length && (
-        <ToolGroup key={`reads ${query} ${enabledOnly}`} read tools={visibleReads} total={reads.length} enabled={enabledReads} {...shared} />
-      )}
-      {!!visibleChanges.length && (
-        <ToolGroup key={`changes ${query} ${enabledOnly}`} read={false} tools={visibleChanges} total={changes.length} enabled={on.size - enabledReads} {...shared} />
-      )}
-      {!!listed?.locked && !query && !enabledOnly && (
+      <ToolGroups tools={tools} filter={filter} setFilter={setFilter} isRead={isRead} isOn={isOn} isAlways={(id) => always.has(id)} counted row={row} />
+      {!!listed?.locked && !filter.query && !filter.enabledOnly && (
         <div className={cn(card, "mb-6")}>
           <span className="min-w-0 flex-1">
             <span className="block font-medium">
@@ -334,7 +324,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   );
 }
 
-function toolCount(n: number) {
+export function toolCount(n: number) {
   return n === 1 ? "1 tool" : `${n} tools`;
 }
 
@@ -465,19 +455,65 @@ function Presets({ current, noChanges, locked, pick }: PresetsProps) {
   );
 }
 
-type GroupProps = {
-  read: boolean;
-  enabled: number;
-  total: number;
+type Filter = { query: string; enabledOnly: boolean };
+export const noFilter: Filter = { query: "", enabledOnly: false };
+
+type ToolGroupsProps = {
   tools: Tool[];
+  filter: Filter;
+  setFilter: (filter: Filter) => void;
+  isRead: (tool: Tool) => boolean;
   isOn: (id: string) => boolean;
-  problemOf: (tool: Tool) => ToolProblem | null;
-  wasChange: (id: string) => boolean;
   isAlways: (id: string) => boolean;
-  canWrite: boolean;
-  locked: (enabled: boolean) => boolean;
-  set: (tool: Tool, setting: Setting | "on") => void;
+  /** Whether each group says how many of its tools are on. */
+  counted?: boolean;
+  /** Without the groups' headers, for tools that are all of one kind. */
+  plain?: boolean;
+  /** For the groups under the search. */
+  className?: string;
+  row: (tool: Tool) => ReactNode;
 };
+
+/** A connection's tools in two groups, with the search. An automation picks from the changes alone (docs/specs/connectors.md#allow-for-an-automation). */
+export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, counted, plain, className, row }: ToolGroupsProps) {
+  const { query, enabledOnly } = filter;
+  const match = toolSearch(query);
+  const matches = (tool: Tool) => (!enabledOnly || isOn(tool.operation)) && match(tool);
+  const enabled = (own: Tool[]) => own.filter((tool) => isOn(tool.operation)).length;
+  const groups = [true, false].map((read) => {
+    const own = tools.filter((tool) => isRead(tool) === read);
+    return { read, visible: own.filter(matches), count: counted && `${enabled(own)} of ${own.length} on` };
+  });
+  return (
+    <>
+      {(tools.length > 1 || query || enabledOnly) && (
+        <div className="mb-4 flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchBox label="Search tools" value={query} change={(query) => setFilter({ ...filter, query })} />
+          </div>
+          <Button variant={enabledOnly ? "default" : "outline"} aria-pressed={enabledOnly} onClick={() => setFilter({ ...filter, enabledOnly: !enabledOnly })}>
+            Enabled only
+          </Button>
+        </div>
+      )}
+      <div className={className}>
+        {groups.every(({ visible }) => !visible.length) && (
+          <div className="mb-4 py-6 text-center text-muted-foreground">
+            <p>{!tools.length || (enabledOnly && !enabled(tools)) ? "No tools enabled yet." : "No tools match these filters."}</p>
+            {!!tools.length && (
+              <Button variant="link" onClick={() => setFilter(noFilter)}>
+                Show all tools
+              </Button>
+            )}
+          </div>
+        )}
+        {groups.map(({ read, visible, count }) => !!visible.length && (
+          <ToolGroup key={`${read} ${query} ${enabledOnly}`} read={read} tools={visible} count={count} plain={plain} isAlways={isAlways} row={row} />
+        ))}
+      </div>
+    </>
+  );
+}
 
 const disclosure = "size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90";
 
@@ -510,9 +546,7 @@ export function ConnectionTabs({ tools, children }: { tools?: ToolInfo[]; childr
           {[true, false].map((read) => {
             const group = matches.filter((tool) => (tool.effect === "read") === read);
             return group.length > 0 && (
-              <ToolGroupList key={String(read)} read={read} tools={group} count={group.length}>
-                {(tool) => <ToolRow key={tool.operation} tool={tool} />}
-              </ToolGroupList>
+              <ToolGroup key={String(read)} read={read} tools={group} count={group.length} row={(tool) => <ToolRow key={tool.operation} tool={tool} />} />
             );
           })}
         </div>
@@ -521,74 +555,43 @@ export function ConnectionTabs({ tools, children }: { tools?: ToolInfo[]; childr
   );
 }
 
-function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, isAlways, canWrite, locked, set }: GroupProps) {
-  const alone = tools.filter((tool) => isAlways(tool.operation)).length;
-  const hint = read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval";
-  return (
-    <ToolGroupList read={read} tools={tools} count={`${enabled} of ${total} on`} hint={hint}>
-      {(tool) => {
-        const checked = isOn(tool.operation);
-        const problem = problemOf(tool);
-        const needsApproval = wasChange(tool.operation) && !isAlways(tool.operation);
-        const disabled = locked(checked) || (!!problem && !checked);
-        const { name, operation } = tool;
-        const offered = !locked(false) && canWrite && tool.offered && (!problem || problem === "unmarked");
-        return (
-          <ToolRow
-            key={tool.operation}
-            tool={tool}
-            warning={problem === "unmarked" && !canWrite ? readsOnly : problem && problems[problem]}
-            needsApproval={tool.effect === "read" && needsApproval}
-          >
-            {read ? (
-              <Switch aria-label={name} checked={checked} disabled={disabled} onCheckedChange={(next) => set(tool, next ? "on" : "off")} />
-            ) : (
-              <ChangeSetting
-                name={name}
-                // One that is on as a read, and changes data now, does neither.
-                value={!checked ? "off" : !wasChange(operation) ? null : isAlways(operation) ? "always" : "ask"}
-                disabled={disabled}
-                always={offered}
-                ask={offered || (!locked(false) && wasChange(operation))}
-                set={(setting) => set(tool, setting)}
-              />
-            )}
-          </ToolRow>
-        );
-      }}
-    </ToolGroupList>
-  );
-}
-
-function ToolGroupList<T extends ToolInfo>({ read, tools, count, hint, children }: {
+type GroupProps<T> = {
   read: boolean;
   tools: T[];
-  count: ReactNode;
-  hint?: string;
-  children: (tool: T) => ReactNode;
-}) {
+  count?: ReactNode;
+  plain?: boolean;
+  /** Absent before there is a connection: then the group says nothing about approval. */
+  isAlways?: (id: string) => boolean;
+  row: (tool: T) => ReactNode;
+};
+
+function ToolGroup<T extends ToolInfo>({ read, tools, count, plain, isAlways, row }: GroupProps<T>) {
   const [shown, show] = useState(page);
+  const alone = isAlways && tools.filter((tool) => isAlways(tool.operation)).length;
   const visible = tools.slice(0, shown);
+  const label = read ? "Tools that only read" : "Tools that change data";
+  const list = (
+    <>
+      <ul className="divide-y">{visible.map(row)}</ul>
+      {tools.length > visible.length && (
+        <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => show(shown + page)}>
+          Show {Math.min(page, tools.length - visible.length)} more of {tools.length}
+        </Button>
+      )}
+    </>
+  );
+  if (plain) return <div role="group" aria-label={label}>{list}</div>;
   return (
-    <Collapsible defaultOpen className="mb-4" role="group" aria-label={read ? "Tools that only read" : "Tools that change data"}>
+    <Collapsible defaultOpen className="mb-4" role="group" aria-label={label}>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-center gap-2 rounded-lg bg-muted px-3 py-2 text-left hover:bg-accent">
         <ChevronRight className={disclosure} />
         <span className="flex flex-1 flex-wrap items-center gap-x-2">
           <span className="font-medium">{read ? "Read-only" : "Changes"}</span>
-          {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+          {isAlways && <span className="text-xs text-muted-foreground">{read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval"}</span>}
         </span>
-        <span className="text-xs whitespace-nowrap text-muted-foreground">{count}</span>
+        {count && <span className="text-xs whitespace-nowrap text-muted-foreground">{count}</span>}
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="divide-y">
-          {visible.map(children)}
-        </ul>
-        {tools.length > visible.length && (
-          <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => show(shown + page)}>
-            Show {Math.min(page, tools.length - visible.length)} more of {tools.length}
-          </Button>
-        )}
-      </CollapsibleContent>
+      <CollapsibleContent>{list}</CollapsibleContent>
     </Collapsible>
   );
 }
@@ -597,6 +600,8 @@ type ToolRowProps = {
   tool: ToolInfo;
   warning?: string | null;
   needsApproval?: boolean;
+  /** Greyed out, for one that is off where it can't be turned on. */
+  muted?: boolean;
   /** The control at the end. */
   children?: ReactNode;
 };
@@ -605,15 +610,14 @@ type ChangeSettingProps = {
   name: string;
   /** Null for one that is on but neither asks nor runs. */
   value: Setting | null;
-  disabled: boolean;
-  /** Whether it can go there. One that isn't on offer anymore can still go back to asking. */
-  ask: boolean;
-  always: boolean;
+  disabled?: boolean;
+  /** The settings it lists, and whether it can go there. One that isn't on offer anymore can still go back to asking. */
+  can: Partial<Record<Setting, boolean>>;
   set: (setting: Setting) => void;
 };
 
 /** What a tool that changes data does: nothing, ask each time, or run. */
-function ChangeSetting({ name, value, disabled, set, ...can }: ChangeSettingProps) {
+export function ChangeSetting({ name, value, disabled = false, can, set }: ChangeSettingProps) {
   // Only after the select returned the focus, because Always allow opens a dialog.
   const selection = useRef<Setting | null>(null);
   const [open, setOpen] = useState(false);
@@ -648,8 +652,8 @@ function ChangeSetting({ name, value, disabled, set, ...can }: ChangeSettingProp
           selection.current = null;
         }}
       >
-        {(Object.keys(settings) as Setting[]).map((setting) => (
-          <SelectItem key={setting} value={setting} disabled={setting !== "off" && !can[setting]}>
+        {(Object.keys(can) as Setting[]).map((setting) => (
+          <SelectItem key={setting} value={setting} disabled={!can[setting]}>
             {settings[setting]}
           </SelectItem>
         ))}
@@ -658,7 +662,7 @@ function ChangeSetting({ name, value, disabled, set, ...can }: ChangeSettingProp
   );
 }
 
-function ToolRow({ tool, warning, needsApproval, children }: ToolRowProps) {
+export function ToolRow({ tool, warning, needsApproval, muted, children }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false);
   const { name, operation, description, effect } = tool;
   const details = name !== operation || !!description;
@@ -673,7 +677,7 @@ function ToolRow({ tool, warning, needsApproval, children }: ToolRowProps) {
           onClick={() => setExpanded(!expanded)}
         >
           <ChevronRight className={cn(disclosure, !details && "invisible")} />
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", muted && "opacity-60")}>
             <span className="font-medium [overflow-wrap:anywhere]">{name}</span>
             {effect === "destructive" && <Badge variant="destructive" className="whitespace-normal">Can delete or overwrite</Badge>}
           </span>
@@ -783,22 +787,31 @@ function Loading() {
         </div>
         <Skeleton className="h-7 w-24 rounded-lg" />
       </div>
+      <LoadingGroups />
+    </div>
+  );
+}
+
+/** `ToolGroups` before its tools are there. */
+export function LoadingGroups({ plain = false }: { plain?: boolean }) {
+  return (
+    <>
       <div className="flex gap-2">
         <Skeleton className="h-8 flex-1" />
         <Skeleton className="h-8 w-28" />
       </div>
       <div>
-        <Skeleton className="h-9 w-full" />
+        {!plain && <Skeleton className="h-9 w-full" />}
         <div className="divide-y">
           {[1, 2, 3, 4, 5].map((index) => (
             <div key={index} className="flex h-11 items-center gap-2 px-3">
               <Skeleton className="size-4" />
               <Skeleton className="h-4 w-32" />
-              <Skeleton className="ml-auto h-5 w-8 rounded-full" />
+              <Skeleton className={cn("ml-auto", plain ? "h-7 w-32" : "h-5 w-8 rounded-full")} />
             </div>
           ))}
         </div>
       </div>
-    </div>
+    </>
   );
 }

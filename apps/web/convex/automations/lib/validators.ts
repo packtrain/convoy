@@ -32,12 +32,14 @@ export const automationReturnValidator = v.object({
   runWindow: v.optional(automationRunWindowValidator),
   /** It names an archived or deleted List: as Create a task's List, or in a List condition. */
   goneList: v.optional(v.union(v.literal("create_task"), v.literal("condition"))),
+  /** Its threads ask again before they use its integrations, until a project admin confirms a change (docs/specs/connectors.md#when-the-automation-changes). */
+  toolsPaused: v.optional(v.literal(true)),
 });
 export type AutomationReturn = Infer<typeof automationReturnValidator>;
 
 export function toAutomation(
   row: Doc<"automations">,
-  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"] }
+  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"]; toolsPaused: boolean }
 ): AutomationReturn {
   return {
     _id: row._id,
@@ -54,6 +56,7 @@ export function toAutomation(
     ...(row.lastRun ? { lastRun: row.lastRun } : {}),
     ...(row.runWindow ? { runWindow: row.runWindow } : {}),
     ...(extra.goneList ? { goneList: extra.goneList } : {}),
+    ...(extra.toolsPaused ? { toolsPaused: true as const } : {}),
   };
 }
 

@@ -17,6 +17,8 @@ import { changeTitle, visible, visibleName } from "@/lib/integrations/naming";
 import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "../connectors/always-allow-dialog";
 import { ServiceIcon } from "../connectors/use-connector-tool";
+import { SplitButton } from "./split-button";
+import { useSettled } from "./use-settled";
 
 // Everything one approval is bound to, for the person who decides (docs/specs/connectors.md#approvals).
 
@@ -62,10 +64,17 @@ function textMark(value: unknown) {
   }
 }
 
-/** Whether a box has more below what shows, unless that is only its 12 px of space at the end. The scrollbar alone doesn't say so everywhere. */
-function useMoreBelow() {
-  const [more, setMore] = useState(false);
-  const measure = (box: HTMLElement) => setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 12);
+/**
+ * Whether a box has more below what shows, unless that is only its 12 px of space at the end. The scrollbar alone doesn't say so everywhere.
+ * "warnings" when a part with `data-warning` is among it. `covered` is how many px at the end the notice and its fade make hard to read.
+ */
+export function useMoreBelow(covered: number) {
+  const [more, setMore] = useState<false | "text" | "warnings">(false);
+  const measure = useCallback((box: HTMLElement) => {
+    const end = box.getBoundingClientRect().bottom - covered;
+    const unseen = [...box.querySelectorAll("[data-warning]")].some((part) => part.getBoundingClientRect().bottom > end);
+    setMore(box.scrollHeight - box.scrollTop - box.clientHeight > 12 && (unseen ? "warnings" : "text"));
+  }, [covered]);
   const ref = useCallback((box: HTMLElement | null) => {
     if (!box || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => measure(box));
@@ -73,22 +82,8 @@ function useMoreBelow() {
     // What's in it grows when the details open.
     observer.observe(box.firstElementChild!);
     return () => observer.disconnect();
-  }, []);
+  }, [measure]);
   return { more, ref, measure };
-}
-
-/** False for a moment after `key` changes, so a double click on one request doesn't land on the next one. Null is never settled. */
-function useSettled(key: string | null) {
-  const [settled, setSettled] = useState<string | null>(null);
-  useEffect(() => {
-    if (key === null) return;
-    const timer = setTimeout(() => setSettled(key), 1000);
-    return () => {
-      clearTimeout(timer);
-      setSettled(null);
-    };
-  }, [key]);
-  return key !== null && settled === key;
 }
 
 /** Whether a deadline passed, also when the computer slept through it. `then` runs when it passes while this is on screen. */
@@ -226,7 +221,7 @@ function Fields({ input, labels, cut }: { input: [string, unknown][]; labels: Ma
   });
 }
 
-function Row({ label, children }: { label: string; children: ReactNode }) {
+export function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="grid gap-x-3 sm:grid-cols-[7rem_minmax(0,1fr)]">
       <dt className="text-muted-foreground">{label}</dt>
@@ -298,6 +293,25 @@ function accountLine({ identity, signIn, showProject, names }: Approval) {
   ].filter(Boolean).join(" · ");
 }
 
+/**
+ * What a request is about, above its buttons. It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too.
+ * `basis-[content]` with a height: it shrinks to 8 rem, and a shorter one is only as tall as its text.
+ */
+export function CardBody({ label, children }: { label: string; children: ReactNode }) {
+  const { more, ref, measure } = useMoreBelow(40);
+  return (
+    <div className="relative flex h-32 basis-[content] flex-col">
+      {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
+      <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label={label} className="-mx-1.5 min-h-0 scroll-pb-16 overflow-y-auto px-1.5" tabIndex={0}>
+        {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
+        <div className="space-y-2 pb-2">{children}</div>
+      </div>
+      {/* Over the end of the text, so it takes no space and never moves a button. */}
+      {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">{more === "warnings" ? "More warnings below." : "There is more below."}</p>}
+    </div>
+  );
+}
+
 type ApprovalCardProps = {
   approval: Approval;
   disabled?: boolean;
@@ -311,8 +325,8 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   const { approvalId, provider, operation, names, tool, history, offers } = approval;
   const decide = useMutation(api.integrations.approvals.decide);
   const allow = useAction(api.integrations.tools.allow);
-  // The history that was on the card when the dialog opened over it.
-  const [allowing, setAllowing] = useState<string | null>(null);
+  // What the open dialog is about, and the history that was on the card then.
+  const [allowing, setAllowing] = useState<{ revision: string; automation?: NonNullable<Approval["offers"]["automation"]> } | null>(null);
   const [busy, setBusy] = useState(false);
   const { revision } = history;
   const warning = useRef<HTMLDivElement>(null);
@@ -323,27 +337,26 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
     seen.current = revision;
     warning.current?.scrollIntoView({ block: "nearest" });
   }, [revision, disabled]);
-  const { more, ref, measure } = useMoreBelow();
   const { passed: over } = usePassed(approval.expiresAt, decided);
   const settled = useSettled(disabled ? null : approvalId);
   // Everything that can move the buttons while the pointer is on one. The next click must not land on another.
   const [cuts, setCuts] = useState(0);
-  const still = useSettled([cuts, revision, offers.thread, offers.always, several].join());
+  const still = useSettled([cuts, revision, offers.thread, offers.always, JSON.stringify(offers.automation), several].join());
   const input = Object.entries(JSON.parse(approval.input) as Record<string, unknown>).sort((one, other) => fieldPlace(one) - fieldPlace(other));
   const labels = fieldLabels([...input.map(([name]) => name), ...tool.unset.map(({ name }) => name)]);
   const off = !settled || !still || busy || over;
-  /** `scope` also allows the tool's next changes, in the project before this one is approved. */
-  async function answer(approve: boolean, scope?: "thread" | "project") {
+  /** `scope` also allows the tool's next changes, for the project in a call of its own before this one is approved. */
+  async function answer(approve: boolean, scope?: "thread" | "automation" | "project") {
     if (off) return;
     setBusy(true);
     let allowed = false;
     try {
       const { projectId, connectionId, version } = approval;
       if (scope === "project") {
-        await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive });
+        await allow({ projectId, connectionId, version, changes: true, operations: [operation], permission: "always", destructive: tool.destructive, approvalId });
         allowed = true;
       }
-      await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" ? { thread: true } : {}) });
+      await decide({ approvalId, approve, ...(approve ? { revision } : {}), ...(scope === "thread" || scope === "automation" ? { [scope]: true } : {}) });
     } catch (error) {
       if (allowed) toast.error(`The tool is now on Always allow, but this change wasn’t approved. ${getMutationErrorMessage(error, "Try Approve once.")}`);
       else showConvexErrorToast(error, "Could not save your decision");
@@ -352,10 +365,15 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
     // Also after a refusal: what the card shows may be out of date.
     decided?.();
   }
+  const choices = [
+    ...(offers.thread ? [{ label: "Allow in this thread", onSelect: () => void answer(true, "thread") }] : []),
+    ...(offers.automation ? [{ label: "Allow for this automation", onSelect: () => setAllowing({ revision, automation: offers.automation! }) }] : []),
+    ...(offers.always ? [{ label: "Always allow in this workspace", onSelect: () => setAllowing({ revision }) }] : []),
+  ];
   /** The card can change behind the open dialog. */
-  function confirmProject() {
-    if (!off && allowing === revision) return void answer(true, "project");
-    const why = over ? "The time to decide is over." : allowing !== revision ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
+  function confirmScope() {
+    if (!off && allowing?.revision === revision) return void answer(true, allowing.automation ? "automation" : "project");
+    const why = over ? "The time to decide is over." : allowing?.revision !== revision ? "What happened before with this change is different now. Read it on the card first." : "The card just changed. Look at it again.";
     toast.error(`Nothing was allowed or approved. ${why}`);
   }
   return (
@@ -373,37 +391,17 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
       {history.entries.length > 0 && (
         <History entries={history.entries} service={names.service} ref={warning} />
       )}
-      {/* It scrolls on its own, so the buttons stay in reach. On a screen too short for both, the whole card scrolls too.
-          `basis-[content]` with a height: it shrinks to 8 rem, and a shorter change is only as tall as its text. */}
-      <div className="relative flex h-32 basis-[content] flex-col">
-        {/* `scroll-pb`: what the keyboard reaches isn't left under the notice. */}
-        <div ref={ref} onScroll={(event) => measure(event.currentTarget)} role="group" aria-label="The change" className="min-h-0 scroll-pb-16 overflow-y-auto" tabIndex={0}>
-          {/* With the 4 px that Details ends with, open or not, 12 px without text (`useMoreBelow`). */}
-          <div className="space-y-2 pb-2">
-            <div role="group" aria-label="What is sent" className="space-y-2">
-              {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
-              <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
-            </div>
-            <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
-          </div>
+      <CardBody label="The change">
+        <div role="group" aria-label="What is sent" className="space-y-2">
+          {input.length === 0 && <p className="text-muted-foreground">{tool.unset.some((field) => field.default !== null) ? "The agent set nothing. The service uses its default values, listed in the details." : "Nothing besides the action itself."}</p>}
+          <Fields input={input} labels={labels} cut={() => setCuts((count) => count + 1)} />
         </div>
-        {/* Over the end of the text, so it takes no space and never moves a button. */}
-        {more && <p className="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-card from-40% to-transparent pt-10 pb-1.5 text-muted-foreground">There is more below.</p>}
-      </div>
+        <Details approval={approval} labels={new Map(input.flatMap(([name]) => (labels.has(name) ? [[name, labels.get(name)!] as const] : [])))} />
+      </CardBody>
       <div className="mt-1 flex shrink-0 flex-wrap items-center gap-2">
-        <Button size="sm" variant={tool.destructive ? "destructive" : "default"} disabled={off} onClick={() => void answer(true)}>
+        <SplitButton destructive={tool.destructive} disabled={off} onClick={() => void answer(true)} more="More ways to approve" choices={choices}>
           <Check /> Approve once
-        </Button>
-        {offers.thread && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(true, "thread")}>
-            Allow in this thread
-          </Button>
-        )}
-        {offers.always && (
-          <Button size="sm" variant="outline" disabled={off} onClick={() => setAllowing(revision)}>
-            Always allow in this workspace
-          </Button>
-        )}
+        </SplitButton>
         <Button size="sm" variant="outline" disabled={off} onClick={() => void answer(false)}>
           <X /> Decline
         </Button>
@@ -413,8 +411,9 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
         <AlwaysAllowDialog
           connection={visibleName(names.connection)}
           tool={{ name: visibleName(tool.name), destructive: tool.destructive }}
+          automation={allowing.automation && { ...allowing.automation, name: visibleName(allowing.automation.name) }}
           note="This also approves the change on this card."
-          confirm={confirmProject}
+          confirm={confirmScope}
           cancel={() => setAllowing(null)}
         />
       )}

@@ -2,8 +2,9 @@ import type { CatalogTool, GatewayIssue, GatewayIssues, ToolEffect } from "@conv
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
+import { automationChange, automationTriggerValidator } from "../../lib/contracts/automations";
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
@@ -184,8 +185,8 @@ export const approvalCard = v.object({
   signIn: v.boolean(),
   /** Whether to name the project before the details: it isn't the one of the thread that shows the card. Always on the request's page. */
   showProject: v.boolean(),
-  /** What the person could allow from here on, besides this one change: the tool in this thread, or in the project for its admins. */
-  offers: v.object({ thread: v.boolean(), always: v.boolean() }),
+  /** What the person could allow from here on, besides this one change: the tool in this thread, or for its admins in the project or the automation that started the thread. */
+  offers: v.object({ thread: v.boolean(), always: v.boolean(), automation: v.union(v.object({ name: v.string(), outsideAuthors: v.boolean() }), v.null()) }),
   /** For `tools.allow`. */
   projectId: v.id("projects"), connectionId: v.id("connectorConnections"), version: v.string(),
   history: changeHistory,
@@ -199,13 +200,52 @@ export function toApprovalCard({ _id, projectId, connectionId, version, provider
   return { approvalId: _id, projectId, connectionId, version, offers, provider: provider ?? null, operation, status, outcome: outcome ?? null, tool, input, names, identity: identity?.name ?? null, signIn: route.accountId !== undefined, showProject, history, told: told ?? false, expiresAt };
 }
 
+const shownTool = chosenTool.extend({ connection: v.string(), provider: v.string(), service: v.string() });
+
+/** What an automation's threads use without asking, by tool. */
+export const automationToolList = v.object({
+  /** What saving or confirming the list needs, to know that the admin saw this one. */
+  review: v.string(),
+  /** What people who aren't admins changed. Until an admin confirms it, nothing on the list counts. */
+  paused: v.union(v.array(automationChange.extend({ by: v.string() })), v.null()),
+  tools: v.array(shownTool),
+  /** What an agent asked for and no admin decided on yet. It counts for nothing. */
+  requested: v.array(shownTool),
+});
+export type AutomationToolList = Infer<typeof automationToolList>;
+
+/** A card that asks an admin for one automation's tools. */
+export const automationRequest = v.object({
+  automationId: v.id("automations"),
+  /** Who asked: the thread, or the person for a call from outside one. An automation has a card for each. */
+  card: v.string(),
+  name: v.string(),
+  /** Stands for everything here, so a click covers only what was shown. */
+  review: v.string(),
+  /** Allowing also confirms these changes, and then `tools` has what is on the list too. */
+  paused: automationToolList.fields.paused,
+  /** `ambiguous`: the project has another connection of the same service, so the service alone doesn't say which account it uses. */
+  tools: v.array(shownTool.extend({ ambiguous: v.boolean() })),
+  trigger: automationTriggerValidator.fields.kind,
+  hasConditions: v.boolean(),
+  outsideAuthors: v.boolean(),
+  prompt: v.string(),
+  askedBy: v.string(),
+  /** Who the automation runs as. Null when it's the viewer. */
+  runsAs: v.union(v.string(), v.null()),
+  /** Whether they asked while creating the automation. */
+  created: v.boolean(),
+  project: v.object({ name: v.string(), alias: v.string(), organizationSlug: v.string() }),
+});
+export type AutomationRequest = Infer<typeof automationRequest>;
+
 /** One request with the thread whose agent asked. Null for a call from outside one, and once the thread is gone. */
 export const approvalPage = v.object({
   ...approvalCard.fields,
   /** Approved with another history than the change has now, so it can't run. */
   outdated: v.boolean(),
-  /** Declined, but the project's setting or what its person allowed in the thread runs the same change without a card. */
-  stillRuns: v.union(v.literal("always"), v.literal("thread"), v.null()),
+  /** Declined, but the project's setting, the automation's list or what its person allowed in the thread runs the same change without a card. */
+  stillRuns: v.union(v.literal("always"), v.literal("automation"), v.literal("thread"), v.null()),
   thread: v.union(v.object({ organizationSlug: v.string(), projectAlias: v.string(), threadId: v.id("cliThreads") }), v.null()),
 });
 export type ApprovalPage = Infer<typeof approvalPage>;

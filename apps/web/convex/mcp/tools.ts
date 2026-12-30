@@ -555,7 +555,7 @@ export function getToolDefinitions(
     },
     {
       name: "list_connectors",
-      description: "List project connection IDs, permitted resource IDs and operations. The ones in writes change data and need a person's approval for each run, except those also in always or allowed by the user in this thread. Ask which account to use when ambiguous.",
+      description: "List project connection IDs, permitted resource IDs and operations. The ones in writes change data and need a person's approval for each run, except those also in always, or allowed in this thread or for the automation that started it. Ask which account to use when ambiguous.",
       inputSchema: { type: "object", properties: { projectId: projectIdProperty } },
     },
     {
@@ -573,7 +573,7 @@ export function getToolDefinitions(
     },
     {
       name: "run_connector",
-      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data either runs at once, when a project admin always allows it (except in a thread that an automation started) or the user allowed it in this thread, or answers with an approval request whose `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once. If the outcome of a change is unclear, check in the service before you try again.",
+      description: "Run a project connector operation using IDs from list_connectors. Reuse those IDs for scheduled reads. Never supply credentials. An operation that changes data runs at once if the user allowed it in this thread, or a project admin always allows it. In a thread that an automation started, always allow doesn't count, but what an admin allowed for that automation does. Otherwise it answers with an approval request whose `next` says what to do. Once the person approved it in Convoy, pass only its projectId and approvalId to run it once. If the outcome of a change is unclear, check in the service before you try again.",
       inputSchema: {
         type: "object",
         properties: {

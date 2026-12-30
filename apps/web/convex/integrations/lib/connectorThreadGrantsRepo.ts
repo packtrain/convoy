@@ -18,12 +18,10 @@ export function deleteGrant(ctx: MutationCtx, id: Id<"connectorThreadGrants">) {
   return ctx.db.delete("connectorThreadGrants", id);
 }
 
-// ponytail: reads every grant on the connection, so tens of thousands near a transaction's limit; count generations on the connection then.
-/** Ends what threads were allowed on a connection: every tool, or the ones that aren't in `kept`. In the caller's transaction, so none comes back with its tool. */
-export async function endGrants(ctx: MutationCtx, connectionId: Id<"connectorConnections">, kept: string[] = []) {
-  const grants = await ctx.db
+/** What threads were allowed on a connection, newest first. */
+export function connectionGrants(ctx: QueryCtx, connectionId: Id<"connectorConnections">) {
+  return ctx.db
     .query("connectorThreadGrants")
     .withIndex("by_connectionId", (range) => range.eq("connectionId", connectionId))
-    .collect();
-  for (const { _id, operation } of grants) if (!kept.includes(operation)) await deleteGrant(ctx, _id);
+    .order("desc");
 }

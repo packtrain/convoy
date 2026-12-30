@@ -169,6 +169,8 @@ describe("pull request opened starts a thread", () => {
     const [thread] = await threads(setup);
     expect(thread.isBackground).toBeUndefined();
     expect(thread.automationId).toBe(setup.automationId);
+    // Which of its rules it started from: an edit makes it another one, a rename doesn't.
+    expect(thread.automationRule).toBe(0);
   });
 
   test.each([undefined, "exit 0"])("a new worktree starts from the remote's copy of the PR branch, or the target branch for a fork (check: %s)", async (checkScript) => {

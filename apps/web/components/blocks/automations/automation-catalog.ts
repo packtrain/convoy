@@ -33,6 +33,8 @@ import type {
   AutomationRunAs,
   AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
+import type { AutomationToolList } from "@/convex/integrations/lib/validators";
+import { editsText } from "@/lib/integrations/naming";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
 
@@ -209,6 +211,7 @@ export function automationProblem(automation: {
   lastRun?: AutomationLastRun;
   actingUser: { name: string };
   goneList?: "create_task" | "condition";
+  toolsPaused?: true;
 }): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
   if (automation.goneList === "create_task") return missingText("list");
@@ -219,5 +222,12 @@ export function automationProblem(automation: {
   if (lastRun?.reason === "precheck_failed") return "The last precheck failed";
   if (lastRun?.reason === "failed") return "The last run failed";
   if (lastRun?.reason === "round_limit") return "Round limit reached";
+  if (automation.toolsPaused) return "Asks before each change until an admin approves an edit";
   return null;
+}
+
+/** "Sam edited the agent Triage. This automation asks before each change until you approve the edit." */
+export function pausedText(edits: NonNullable<AutomationToolList["paused"]>, admin: boolean): string {
+  const it = edits.every(({ kind }) => kind === "automation") ? "It" : "This automation";
+  return `${editsText(edits)}. ${it} asks before each change until ${admin ? "you approve" : "a workspace admin approves"} the ${edits.length > 1 ? "edits" : "edit"}.`;
 }

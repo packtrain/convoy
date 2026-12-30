@@ -2,15 +2,17 @@ import type { CatalogTool, ToolEffect } from "@convoy/integrations";
 import { ConvexError, v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import { action, internalMutation, internalQuery } from "../_generated/server";
+import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { alwaysAllowed, coversTool, serviceAccess, toolPermission } from "../lib/contracts/integrations";
 import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
 import { sha256 } from "./lib/credentials";
 import { toGatewayKey, withComposio } from "./lib/composio";
+import { getApproval } from "./lib/connectorApprovalsRepo";
 import { audit, updateConnection } from "./lib/connectorConnectionsRepo";
-import { endGrants } from "./lib/connectorThreadGrantsRepo";
+import { endPermissions } from "./lib/lifecycle";
 import { authorize, requirePerson } from "./lib/permissions";
-import { canWrite, requireConnected, resolveConnection, resolveRoute } from "./lib/resolution";
+import { canWrite, requireConnected, resolveConnection, resolveRoute, startedByAutomation } from "./lib/resolution";
 import { gatewayKey, toToolInfo, toolEffect, toolInfo, type ToolInfo, type ToolProblem } from "./lib/validators";
 
 // Which tools of a whole-account connection agents may use, read from the gateway's catalog (docs/specs/connectors.md#tools-from-the-catalog).
@@ -129,12 +131,12 @@ export const find = action({
 /**
  * Turns tools on by name, after checking each one's marks at the connection's version, the one that was shown, and the newest.
  * What isn't a read goes on as a change that asks. `changes` says in which group the admin saw them. With `permission`, which only a person
- * can pass, they ask or run without asking; `destructive` says the admin knows that they can delete.
+ * can pass, they ask or run without asking; `destructive` says the admin knows that they can delete. `approvalId` is the card it was chosen on.
  */
 export const allow = action({
-  args: { ...target, operations, version: v.string(), changes: v.optional(v.boolean()), permission: v.optional(toolPermission), destructive: v.optional(v.boolean()) },
+  args: { ...target, operations, version: v.string(), changes: v.optional(v.boolean()), permission: v.optional(toolPermission), destructive: v.optional(v.boolean()), approvalId: v.optional(v.id("connectorApprovals")) },
   returns: v.null(),
-  handler: async (ctx, { operations, version, changes, permission, destructive, ...args }): Promise<null> => {
+  handler: async (ctx, { operations, version, changes, permission, destructive, approvalId, ...args }): Promise<null> => {
     const names = [...new Set(operations)];
     ensure(names.length > 0 && names.length <= 1000).isTrue(errors.toolNames);
     const person = permission !== undefined;
@@ -152,7 +154,7 @@ export const allow = action({
     const always = permission === "always" ? names.map((id) => ({ operation: id, destructive: effects.get(id) === "destructive" })) : [];
     ensure(destructive || always.every((item) => !item.destructive)).isTrue(errors.reviewAgain);
     await ctx.runMutation(internal.integrations.tools.save, {
-      ...args, person, version: access.version, allowed: names, changing: names.filter((id) => changing.has(id)), always, asking: permission === "ask" ? names : [],
+      ...args, person, version: access.version, allowed: names, changing: names.filter((id) => changing.has(id)), always, asking: permission === "ask" ? names : [], approvalId,
     });
     return null;
   },
@@ -243,11 +245,13 @@ export const update = action({
 export const save = internalMutation({
   args: {
     ...target, version: v.string(), allowed: v.optional(operations), changing: v.optional(operations), next: v.optional(v.string()), removed: v.optional(operations), reviewed: v.optional(operations),
-    person: v.optional(v.boolean()), always: v.optional(v.array(alwaysAllowed)), asking: v.optional(operations),
+    person: v.optional(v.boolean()), always: v.optional(v.array(alwaysAllowed)), asking: v.optional(operations), approvalId: v.optional(v.id("connectorApprovals")),
   },
   returns: v.null(),
-  handler: async (ctx, { allowed = [], changing = [], removed = [], always = [], asking = [], reviewed, next, version, person, ...args }) => {
+  handler: async (ctx, { allowed = [], changing = [], removed = [], always = [], asking = [], reviewed, next, version, person, approvalId, ...args }) => {
     if (person) await requirePerson(ctx, args);
+    const card = approvalId ? await getApproval(ctx, approvalId) : null;
+    ensure(!!card?.threadId && startedByAutomation(await getThreadById(ctx, card.threadId))).isFalse(errors.projectAllow);
     const { userId, project } = await authorize(ctx, args, true);
     const row = await resolveConnection(ctx, args);
     await requireConnected(ctx, row, project);
@@ -273,7 +277,7 @@ export const save = internalMutation({
       access: { ...access, version: next ?? version },
     });
     // What a thread was allowed was for the old version.
-    await endGrants(ctx, row._id, next ? [] : on);
+    await endPermissions(ctx, row, { kept: on, thread: next ? [] : on });
     const entry = { projectId: args.projectId, connectionId: row._id, userId };
     if (next) await audit(ctx, { ...entry, operation: `version:${next}`, removed });
     else for (const id of removed) await audit(ctx, { ...entry, operation: `disable:${id}` });

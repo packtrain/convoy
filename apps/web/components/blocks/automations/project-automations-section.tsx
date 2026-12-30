@@ -5,6 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 import { AlertTriangle, MoreHorizontal, Plus, Zap } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
+import { useAutomationRequests } from "@/components/blocks/integrations";
+import { InteractionRequestStack } from "@/components/blocks/thread/interaction-request-stack";
 import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,6 +40,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
   const [isDeleting, setIsDeleting] = useState(false);
   const runLimit = useQuery(api.automations.core.runLimit, projectId ? { projectId } : "skip");
   const repositoryNames = useRepositoryNames(projectId);
+  const requests = useAutomationRequests(projectId ? { projectId } : "skip");
   const navigation = useNavigation();
   const newHref = appRoute.projectAutomationNew(organizationSlug, projectAlias);
 
@@ -76,6 +79,7 @@ export function ProjectAutomationsSection({ projectId, organizationSlug, project
 
   return (
     <section className="space-y-6">
+      {requests.length > 0 && <InteractionRequestStack items={requests} noun="requests" />}
       {empty ? null : projectId && runLimit ? (
         <AutomationRunLimit key={projectId} projectId={projectId} runsPerHour={runLimit.runsPerHour} canChange={runLimit.canChange} />
       ) : (

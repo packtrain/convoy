@@ -268,6 +268,16 @@ export type AutomationAction = Infer<typeof automationActionValidator>;
 export const automationRunAsValidator = v.union(v.literal("member"), v.literal("project"));
 export type AutomationRunAs = Infer<typeof automationRunAsValidator>;
 
+/** Whether its threads can use integrations without asking: it starts one, as a member (docs/specs/connectors.md#allow-for-an-automation). */
+export const usesIntegrations = ({ runAs, actions }: { runAs: AutomationRunAs; actions: { kind: string }[] }) => runAs === "member" && actions.some(({ kind }) => kind === "start_thread");
+
+/** A change to what an automation does, or to what its threads read. `name` is the agent's, the saved prompt's or the skill's. */
+export const automationChange = v.object({
+  kind: v.union(v.literal("automation"), v.literal("agent"), v.literal("prompt"), v.literal("skill")),
+  name: v.optional(v.string()),
+});
+export type AutomationChange = Infer<typeof automationChange>;
+
 /** The thing an event was about, kept on its run. */
 // What the runs list links it by, with no read: a repository ID survives a rename; a commit's GitHub URL needs `owner/name`.
 // Optional for rows written before OS-3107.

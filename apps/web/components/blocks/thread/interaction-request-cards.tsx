@@ -28,7 +28,7 @@ import { isRecord } from "@/lib/type-guards";
 import { McpElicitationCard } from "./mcp-elicitation-card";
 import { ChangeDiff } from "./message-parts/apply-changes-tool-part";
 import { ToolSurface } from "./message-parts/components/tool-surface";
-import { useThreadApprovals } from "@/components/blocks/integrations";
+import { useAutomationRequests, useThreadApprovals } from "@/components/blocks/integrations";
 import { InteractionRequestStack } from "./interaction-request-stack";
 import { cn } from "@/lib/utils";
 
@@ -631,7 +631,7 @@ export function InteractionRequestCards({
     threadId,
   });
   // These outlive the run that asked, so they aren't interaction requests (docs/specs/connectors.md#approvals).
-  const approvals = useThreadApprovals(threadId);
+  const approvals = [...useThreadApprovals(threadId), ...useAutomationRequests({ threadId })];
   const respond = useMutation(api.cli.interactionRequests.respond);
   const [respondingIds, setRespondingIds] = useState<Set<string>>(new Set());
 
