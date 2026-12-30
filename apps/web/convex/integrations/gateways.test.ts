@@ -788,6 +788,13 @@ test("the catalog is read from the gateway once a day, for each account and only
 test("any service connects as a whole account, says what its sign-in can do and starts with every tool off", async () => {
   const { asUser, projectId, gatewayAccountId, signIn, connect, whole, t } = await catalogFixture();
   const describe = (service: string) => asUser.action(catalog.describe, { projectId, gatewayAccountId, service });
+  const preview = await asUser.action(catalog.describe, { projectId, gatewayAccountId, service: "typeform", includeTools: true });
+  expect(preview.available).toHaveLength(3);
+  expect(preview.available).toEqual(expect.arrayContaining([
+    expect.objectContaining({ operation: "TYPEFORM_GET_FORM", requiresWrite: false }),
+    expect.objectContaining({ operation: "TYPEFORM_LIST_DRAFTS", requiresWrite: true }),
+    expect.objectContaining({ operation: "TYPEFORM_CREATE_FORM", requiresWrite: true }),
+  ]));
   expect(await describe("typeform")).toEqual({ name: "Typeform", signIn: true, readOnly: true, tools: 1, allTools: 2, writes: 1, limited: true, scopes: ["forms:read", "offline"] });
   expect(await describe("notion")).toEqual({ name: "Notion", signIn: true, readOnly: false, tools: 2, allTools: 2, writes: 2, limited: false, scopes: null });
   expect(await describe("hackernews")).toEqual({ name: "Hacker News", signIn: false, readOnly: true, tools: 1, allTools: 1, writes: 0, limited: false, scopes: null });

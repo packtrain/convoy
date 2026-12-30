@@ -1084,7 +1084,15 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   show({ operations: [], access: { name: "Notion", version: "v1", scopes: ["read"], readOnly: true } });
   remote.tools.mockResolvedValue({ version: "v1", latest: "v1", review: "v1.seen", locked: 4, tools: [tool("GET", "read")] });
   remote.catalog.mockResolvedValue({ complete: true, services: [service("notion", "Notion")] });
-  remote.describe.mockReset().mockResolvedValue({ name: "Notion", signIn: true, readOnly: true, tools: 1, allTools: 3, writes: 4, limited: true, scopes: ["read"] });
+  remote.describe.mockReset().mockResolvedValue({
+    name: "Notion", signIn: true, readOnly: true, tools: 1, allTools: 3, writes: 4, limited: true, scopes: ["read"],
+    available: [
+      { ...tool("GET", "read"), requiresWrite: false },
+      { ...tool("DRAFTS", "read"), requiresWrite: true },
+      { ...tool("LIST", "read"), requiresWrite: true },
+      ...["CREATE", "EDIT", "MOVE", "COPY"].map((id) => ({ ...tool(id, "write"), description: "Change pages", requiresWrite: true })),
+    ],
+  });
   save.mockReset().mockReturnValue(new Promise(() => {}));
   render(<ConnectorsSection projectId={"wider" as never} organizationSlug="acme" projectAlias="OS" />);
   expect(await screen.findByText("4 more tools change data")).toBeTruthy();
@@ -1094,7 +1102,28 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   const panel = within(await screen.findByRole("dialog", { name: "Connect Notion" }));
   expect((await panel.findByRole<HTMLInputElement>("radio", { name: /Read and change/ })).checked).toBe(true);
   expect(panel.getByText("This sign-in can also change data")).toBeTruthy();
+  expect(remote.describe).toHaveBeenCalledWith(expect.objectContaining({ service: "notion", includeTools: true }));
+  expect(panel.queryByRole("searchbox")).toBeNull();
+  const connection = () => panel.getByRole("tab", { name: "Connection" });
+  expect(connection().getAttribute("aria-selected")).toBe("true");
+  fireEvent.mouseDown(panel.getByRole("tab", { name: "Tools (7)" }), { button: 0 });
+  expect(panel.queryByRole("radio")).toBeNull();
+  expect(panel.getByRole("button", { name: "Connect Notion" })).toBeTruthy();
+  expect(panel.getByText("drafts")).toBeTruthy();
+  expect(panel.queryByRole("switch")).toBeNull();
+  const search = panel.getByRole("searchbox", { name: "Search tools" });
+  fireEvent.change(search, { target: { value: "PAGES cre" } });
+  expect(panel.queryByText("edit")).toBeNull();
+  fireEvent.click(panel.getByText("create"));
+  expect(panel.getByText("Change pages")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "" } });
+  fireEvent.mouseDown(connection(), { button: 0 });
   fireEvent.click(panel.getByRole("radio", { name: /Read only/ }));
+  fireEvent.mouseDown(panel.getByRole("tab", { name: "Tools (1)" }), { button: 0 });
+  expect(panel.queryByText("drafts")).toBeNull();
+  expect(panel.queryByText("create")).toBeNull();
+  expect(panel.getByText("get")).toBeTruthy();
+  fireEvent.mouseDown(connection(), { button: 0 });
   expect(panel.getByText("Read-only sign-in")).toBeTruthy();
   expect(panel.getByText(/^1 tool that only reads to choose from/)).toBeTruthy();
   fireEvent.click(panel.getByRole("radio", { name: /Read and change/ }));

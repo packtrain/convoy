@@ -19,6 +19,7 @@ import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { useLeavingForSignIn } from "../github/linked-github-account";
 import { usePicker } from "@/hooks/ui/use-picker";
+import { ConnectionTabs } from "./catalog-tools";
 import type { Target } from "./pickers";
 import { card, composio, gatewayBrand, group, Mark, Notice, row, signsIn, type Account, type GatewayBrand } from "./presentation";
 
@@ -113,7 +114,7 @@ function usePreview(projectId: Id<"projects">, gatewayAccountId: string | undefi
   useEffect(() => {
     if (!gatewayAccountId || !service) return;
     let current = true;
-    describe({ projectId, gatewayAccountId: gatewayAccountId as Id<"gatewayAccounts">, service })
+    describe({ projectId, gatewayAccountId: gatewayAccountId as Id<"gatewayAccounts">, service, ...(!gatewayBrand(service) && { includeTools: true }) })
       .then((preview) => current && setLoaded({ gatewayAccountId, preview }))
       .catch((error: unknown) => {
         if (current) setLoaded({ gatewayAccountId, preview: null, error: getMutationErrorMessage(error, "Composio didn’t answer.") });
@@ -368,66 +369,68 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
           </>
         ) : (
           <>
-            <div className="space-y-2">
-              {gateways.length === 1 && selected ? (
-                <>
-                  <p className="font-medium">Connect via</p>
-                  <div className="flex h-8 items-center rounded-lg border px-2.5 text-sm">
-                    <AccountLabel gateway={selected} />
-                  </div>
-                </>
-              ) : (
-                <>
-                  <label htmlFor="connect-via" className="block font-medium">
-                    Connect via
-                  </label>
-                  <Select
-                    value={selected?.gatewayAccountId ?? ""}
-                    onValueChange={(value) => {
-                      choose(value);
-                      setProblem(null);
-                    }}
-                    disabled={busy}
-                  >
-                    <SelectTrigger id="connect-via" className="w-full">
-                      <SelectValue placeholder="Choose an account" />
-                    </SelectTrigger>
-                    <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
-                      {gateways.map((gateway) => (
-                        <SelectItem
-                          key={gateway.gatewayAccountId}
-                          value={gateway.gatewayAccountId}
-                          textValue={gateway.name}
-                        >
-                          <AccountLabel gateway={gateway} />
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </>
-              )}
-            </div>
-            {reviewed && <AccessChoice name={name} write={write} disabled={busy} choose={setWrite} />}
-            {reviewed && write && <WholeAccountWarning name={name} />}
-            {reviewed && (
-              <p className="text-xs text-muted-foreground">
-                {write ? (
+            <ConnectionTabs tools={preview?.available?.filter((tool) => write || !tool.requiresWrite)}>
+              <div className="space-y-2">
+                {gateways.length === 1 && selected ? (
                   <>
-                    This always covers the {reviewed.whole.toLowerCase()}. For one {reviewed.resource}, choose read only.{" "}
-                    <CatalogCustody name={name} signIn readOnly={false} chosen />
+                    <p className="font-medium">Connect via</p>
+                    <div className="flex h-8 items-center rounded-lg border px-2.5 text-sm">
+                      <AccountLabel gateway={selected} />
+                    </div>
                   </>
                 ) : (
                   <>
-                    You choose one {reviewed.resource}, or the {reviewed.whole.toLowerCase()}, after you sign in. With the{" "}
-                    {reviewed.whole.toLowerCase()}, agents can read everything this account can. For that, sign in with a separate account that
-                    has access only to what agents need. <Custody service={reviewed} scopes={preview?.scopes ?? []} />
+                    <label htmlFor="connect-via" className="block font-medium">
+                      Connect via
+                    </label>
+                    <Select
+                      value={selected?.gatewayAccountId ?? ""}
+                      onValueChange={(value) => {
+                        choose(value);
+                        setProblem(null);
+                      }}
+                      disabled={busy}
+                    >
+                      <SelectTrigger id="connect-via" className="w-full">
+                        <SelectValue placeholder="Choose an account" />
+                      </SelectTrigger>
+                      <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
+                        {gateways.map((gateway) => (
+                          <SelectItem
+                            key={gateway.gatewayAccountId}
+                            value={gateway.gatewayAccountId}
+                            textValue={gateway.name}
+                          >
+                            <AccountLabel gateway={gateway} />
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </>
                 )}
-              </p>
-            )}
-            {!reviewed && selected && (
-              <PreviewDetails name={name} preview={preview} error={unknown} retry={retry} write={write} busy={busy} chooseWrite={setWrite} />
-            )}
+              </div>
+              {reviewed && <AccessChoice name={name} write={write} disabled={busy} choose={setWrite} />}
+              {reviewed && write && <WholeAccountWarning name={name} />}
+              {reviewed && (
+                <p className="text-xs text-muted-foreground">
+                  {write ? (
+                    <>
+                      This always covers the {reviewed.whole.toLowerCase()}. For one {reviewed.resource}, choose read only.{" "}
+                      <CatalogCustody name={name} signIn readOnly={false} chosen />
+                    </>
+                  ) : (
+                    <>
+                      You choose one {reviewed.resource}, or the {reviewed.whole.toLowerCase()}, after you sign in. With the{" "}
+                      {reviewed.whole.toLowerCase()}, agents can read everything this account can. For that, sign in with a separate account that
+                      has access only to what agents need. <Custody service={reviewed} scopes={preview?.scopes ?? []} />
+                    </>
+                  )}
+                </p>
+              )}
+              {!reviewed && selected && (
+                <PreviewDetails name={name} preview={preview} error={unknown} retry={retry} write={write} busy={busy} chooseWrite={setWrite} />
+              )}
+            </ConnectionTabs>
             {choice !== null && !selected && <Notice>This project can’t use the account shown before. Choose another one.</Notice>}
             {problem && <Notice>{problem}</Notice>}
             <DialogFooter>

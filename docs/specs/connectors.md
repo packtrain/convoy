@@ -443,6 +443,18 @@ another one Convoy can't tell, so it accepts what Composio reports.
 
 A connection to a whole account can use Composio's own tools for that service.
 
+The Connect dialog for a catalog service opens on **Connection**. When tools
+are available, the **Tools** tab shows the count for the selected access.
+Cancel and Connect stay available on both tabs. Switch to Tools to search
+names, descriptions and operation IDs in the same Read-only and Changes groups
+as the connection editor. Expand a row to see its description and ID. Changing
+access updates the list, including any extra reads that need the wider sign-in.
+Only the editor lets an admin turn tools on.
+
+The dialog asks `catalog.describe` for tool details with `includeTools`. The
+gateway already reads them to count tools. The CLI keeps its existing summary
+because this change only adds a read-only view to the dialog.
+
 - **What is offered.** Every tool except one that Composio charges for (`paid`,
   `premium` or an Instant tool), a deprecated one and one whose scopes the sign-in
   doesn't have. The page counts the last kind when they change data.

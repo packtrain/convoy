@@ -1,5 +1,5 @@
 import { gatewayService, type CatalogService } from "@convoy/integrations";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 import { internal } from "../_generated/api";
 import { action, internalMutation, internalQuery } from "../_generated/server";
 import { catalogService } from "../lib/contracts/integrations";
@@ -9,7 +9,7 @@ import { toGatewayKey, withComposio } from "./lib/composio";
 import { getGatewayAccount, getGatewayCatalog, listGatewayAccounts, saveGatewayCatalog } from "./lib/gatewayAccountsRepo";
 import { authorize } from "./lib/permissions";
 import { gatewayHealth } from "./lib/resolution";
-import { gatewayKey } from "./lib/validators";
+import { gatewayKey, toToolInfo, toolInfo } from "./lib/validators";
 
 // The services a project can connect through a gateway account (docs/specs/connectors.md#the-catalog).
 
@@ -76,31 +76,35 @@ export const save = internalMutation({
   },
 });
 
+const preview = v.object({
+  available: v.optional(v.array(toolInfo.extend({ requiresWrite: v.boolean() }))),
+  name: v.string(),
+  signIn: v.boolean(),
+  /** False when the service has no read-only sign-in that covers most of its tools, so its account could also change data. */
+  readOnly: v.boolean(),
+  /** How many tools only read with this sign-in, how many do with the widest one, and how many change data. */
+  tools: v.number(),
+  allTools: v.number(),
+  writes: v.number(),
+  /** True when the sign-in asks only for reading, so changing data takes one with more access (`setups.begin`'s `write`). */
+  limited: v.boolean(),
+  /** What the sign-in asks for, with what the gateway adds. Null when Convoy leaves that to the gateway. */
+  scopes: v.union(v.array(v.string()), v.null()),
+});
+
 /** What a sign-in would ask for and offer, to show before anyone signs in. */
 export const describe = action({
-  args: { ...target, gatewayAccountId: v.id("gatewayAccounts"), service: v.string() },
-  returns: v.object({
-    name: v.string(),
-    signIn: v.boolean(),
-    /** False when the service has no read-only sign-in that covers most of its tools, so its account could also change data. */
-    readOnly: v.boolean(),
-    /** How many tools only read with this sign-in, how many do with the widest one, and how many change data. */
-    tools: v.number(),
-    allTools: v.number(),
-    writes: v.number(),
-    /** True when the sign-in asks only for reading, so changing data takes one with more access (`setups.begin`'s `write`). */
-    limited: v.boolean(),
-    /** What the sign-in asks for, with what the gateway adds. Null when Convoy leaves that to the gateway. */
-    scopes: v.union(v.array(v.string()), v.null()),
-  }),
-  handler: async (ctx, { service, ...args }): Promise<{ name: string; signIn: boolean; readOnly: boolean; tools: number; allTools: number; writes: number; limited: boolean; scopes: string[] | null }> => {
+  args: { ...target, gatewayAccountId: v.id("gatewayAccounts"), service: v.string(), includeTools: v.optional(v.boolean()) },
+  returns: preview,
+  handler: async (ctx, { service, includeTools, ...args }): Promise<Infer<typeof preview>> => {
     const [{ key }] = await ctx.runQuery(internal.integrations.catalog.stored, args);
-    const { name, signIn, readOnly, tools, allTools, writes, scopes, extra } = await withComposio(ctx, key, async (client) => ensure(await client.plan(service)).notNull(errors.service));
+    const { name, signIn, readOnly, tools, allTools, writes, available, scopes, extra } = await withComposio(ctx, key, async (client) => ensure(await client.plan(service, false, includeTools)).notNull(errors.service));
     // Convoy's own services ask for fixed read-only scopes.
     const own = gatewayService(service);
     const asked = own?.scopes ?? scopes;
     return {
       name, signIn, tools, allTools, writes,
+      ...(available && { available: available.map(({ tool, requiresWrite }) => ({ ...toToolInfo(tool), requiresWrite })) }),
       readOnly: own ? extra.every((scope) => own.scopes.includes(scope)) : readOnly,
       limited: asked !== null,
       scopes: asked && [...new Set([...asked, ...extra])],

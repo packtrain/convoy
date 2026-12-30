@@ -14,6 +14,7 @@ import { ConfirmDialog } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { AlwaysAllowDialog } from "./always-allow-dialog";
@@ -476,13 +477,8 @@ type ToolGroupsProps = {
 /** A connection's tools in two groups, with the search. An automation picks from the changes alone (docs/specs/connectors.md#allow-for-an-automation). */
 export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, counted, plain, className, row }: ToolGroupsProps) {
   const { query, enabledOnly } = filter;
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (tool: Tool) => {
-    if (enabledOnly && !isOn(tool.operation)) return false;
-    if (!words.length) return true;
-    const text = `${tool.operation} ${tool.name} ${tool.description}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  };
+  const match = toolSearch(query);
+  const matches = (tool: Tool) => (!enabledOnly || isOn(tool.operation)) && match(tool);
   const enabled = (own: Tool[]) => own.filter((tool) => isOn(tool.operation)).length;
   const groups = [true, false].map((read) => {
     const own = tools.filter((tool) => isRead(tool) === read);
@@ -521,11 +517,57 @@ export function ToolGroups({ tools, filter, setFilter, isRead, isOn, isAlways, c
 
 const disclosure = "size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90";
 
-type GroupProps = Pick<ToolGroupsProps, "tools" | "plain" | "isAlways" | "row"> & { read: boolean; count?: string | false };
+function toolSearch(query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (tool: ToolInfo) => {
+    if (!words.length) return true;
+    const text = `${tool.operation} ${tool.name} ${tool.description}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+}
 
-function ToolGroup({ read, tools, count, plain, isAlways, row }: GroupProps) {
+export function ConnectionTabs({ tools, children }: { tools?: ToolInfo[]; children: ReactNode }) {
+  const [query, search] = useState("");
+  if (!tools?.length) return children;
+  const matches = tools.filter(toolSearch(query));
+  return (
+    <Tabs defaultValue="connection" className="gap-4">
+      <TabsList variant="underline" aria-label="Connection setup">
+        <TabsTrigger value="connection">Connection</TabsTrigger>
+        <TabsTrigger value="tools">Tools ({tools.length})</TabsTrigger>
+      </TabsList>
+      <TabsContent value="connection" className="space-y-5">
+        {children}
+      </TabsContent>
+      <TabsContent value="tools" className="space-y-3">
+        <SearchBox label="Search tools" value={query} change={search} />
+        <div key={query} className="h-[min(40dvh,22rem)] overflow-y-auto">
+          {!matches.length && <p className="text-muted-foreground">No tools match your search.</p>}
+          {[true, false].map((read) => {
+            const group = matches.filter((tool) => (tool.effect === "read") === read);
+            return group.length > 0 && (
+              <ToolGroup key={String(read)} read={read} tools={group} count={group.length} row={(tool) => <ToolRow key={tool.operation} tool={tool} />} />
+            );
+          })}
+        </div>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+type GroupProps<T> = {
+  read: boolean;
+  tools: T[];
+  count?: ReactNode;
+  plain?: boolean;
+  /** Absent before there is a connection: then the group says nothing about approval. */
+  isAlways?: (id: string) => boolean;
+  row: (tool: T) => ReactNode;
+};
+
+function ToolGroup<T extends ToolInfo>({ read, tools, count, plain, isAlways, row }: GroupProps<T>) {
   const [shown, show] = useState(page);
-  const alone = tools.filter((tool) => isAlways(tool.operation)).length;
+  const alone = isAlways && tools.filter((tool) => isAlways(tool.operation)).length;
   const visible = tools.slice(0, shown);
   const label = read ? "Tools that only read" : "Tools that change data";
   const list = (
@@ -545,7 +587,7 @@ function ToolGroup({ read, tools, count, plain, isAlways, row }: GroupProps) {
         <ChevronRight className={disclosure} />
         <span className="flex flex-1 flex-wrap items-center gap-x-2">
           <span className="font-medium">{read ? "Read-only" : "Changes"}</span>
-          <span className="text-xs text-muted-foreground">{read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval"}</span>
+          {isAlways && <span className="text-xs text-muted-foreground">{read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval"}</span>}
         </span>
         {count && <span className="text-xs whitespace-nowrap text-muted-foreground">{count}</span>}
       </CollapsibleTrigger>
@@ -555,8 +597,8 @@ function ToolGroup({ read, tools, count, plain, isAlways, row }: GroupProps) {
 }
 
 type ToolRowProps = {
-  tool: Tool;
-  warning: string | null;
+  tool: ToolInfo;
+  warning?: string | null;
   needsApproval?: boolean;
   /** Greyed out, for one that is off where it can't be turned on. */
   muted?: boolean;
