@@ -138,7 +138,7 @@ control as well as the debug copy action.
   connection "CLI", never "agent": "CLI offline", "Fetching from CLI…". "Agent"
   means an AI agent.
 - A Project is called "workspace" in the UI and "project" everywhere else: code,
-  URLs, CLI, MCP and specs. So `ProjectDialog` renders "New workspace". Call a
+  URLs, MCP, specs and the CLI, which also takes "workspace" as a second name. So `ProjectDialog` renders "New workspace". Call a
   team environment's Space "space", never "workspace". See **Project** and
   **Space** in `CONTEXT.md`.
 - A table cell, badge or metadata field with no value shows `—` in

@@ -42,7 +42,7 @@ export const updateProjectAgentCommand = addGlobalOptions(
       .option("--automation-cli-model <model>", "Preferred CLI model")
       .option("--automation-cli-effort <effort>", "Preferred reasoning effort")
       .option("--automation-mode <mode>", "Preferred CLI mode")
-      .option("--automation-workspace <workspace>", "Preferred workspace: local|worktree")
+      .option("--automation-run-in <where>", "Where its threads run: local|worktree")
       .option("--clear-automation", "Clear assignment automation")
   )
 ).action(async (projectAgentId: string, options: UpdateProjectAgentOptions, cmd: Command) => {

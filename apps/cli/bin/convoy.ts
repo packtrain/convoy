@@ -15,7 +15,7 @@ import {
 import { promptUnmatchedFolder } from "../src/commands/setup/prompts.js";
 import { canPromptToConnect } from "../src/commands/connect/prompts.js";
 import { emitConnectEvent, exitAfterFlush } from "../src/lib/connect-events.js";
-import { normalizeCommandArgv } from "../src/lib/argv.js";
+import { normalizeCommandArgv, workspaceOption } from "../src/lib/argv.js";
 import chalk from "chalk";
 import { isProjectEnvironment } from "../src/commands/project/launcher.js";
 import { refuseSavedOnWindows } from "../src/commands/environment/resolution.js";
@@ -36,6 +36,7 @@ program
   .option("--api-key <key>", "API key (overrides config)")
   .option("--profile <name>", "Profile key (for profile lookup)")
   .option("--project <id>", "Project ID (overrides config)")
+  .addOption(workspaceOption())
   .option(
     "--buffered",
     "Send whole agent events only, instead of streaming partial (delta) events for live token streaming in the web UI"

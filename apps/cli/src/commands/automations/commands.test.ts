@@ -72,7 +72,7 @@ describe("automations commands", () => {
 
     query.mockImplementation(async (fn: FunctionReference<"query">) => (getFunctionName(fn) === getFunctionName(api.automations.core.get) ? stored : projects));
     mutation.mockResolvedValueOnce("auto_1");
-    // Without --workspace, a new worktree per run, as in the form.
+    // Without --run-in, a new worktree per run, as in the form.
     await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", foreground: true });
     expect(mutation).toHaveBeenCalledWith(api.automations.core.create, {
       projectId: "proj_1",
@@ -85,7 +85,7 @@ describe("automations commands", () => {
     await invoke(createAutomationCommand, { name: "Review", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", checkScript: "exit 1", checkPath: ["acme/web=/repo"], skipReason: "No work" });
     expect(mutation.mock.lastCall?.[1]).toMatchObject({ authorizePrecheck: ["acme/web=/repo"], actions: [{ checkScript: "exit 1", skipReason: "No work" }] });
     mutation.mockResolvedValueOnce("auto_1");
-    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", workspace: "local" });
+    await invoke(createAutomationCommand, { name: "Review PRs", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", runIn: "local" });
     expect(mutation.mock.lastCall?.[1].actions).toEqual([
       { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
     ]);
@@ -191,7 +191,7 @@ describe("automations commands", () => {
       );
     }
     await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", taskType: "bug" })).rejects.toThrow("are for --do task");
-    await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", workspace: "local" })).rejects.toThrow(
+    await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide", profileId: "profile_1", pathId: "path_1", runIn: "local" })).rejects.toThrow(
       "A Guide runs in a new worktree"
     );
     await expect(invoke(createAutomationCommand, { name: "Guide", on: "pr-opened", do: "guide" })).rejects.toThrow("--profile-id and --path-id are required");
@@ -250,7 +250,7 @@ describe("automations commands", () => {
     });
     const base = { name: "Guide", on: "pr-opened", do: "guide", runAs: "project" };
     await expect(invoke(createAutomationCommand, { ...base, do: "thread" })).rejects.toThrow("--run-as project is for --do guide");
-    for (const flag of [{ profileId: "profile_1" }, { pathId: "path_1" }, { workspace: "worktree" }, { agent: "Reviewer" }, { foreground: true }]) {
+    for (const flag of [{ profileId: "profile_1" }, { pathId: "path_1" }, { runIn: "worktree" }, { agent: "Reviewer" }, { foreground: true }]) {
       await expect(invoke(createAutomationCommand, { ...base, ...flag })).rejects.toThrow("not for --run-as project");
     }
     await expect(invoke(createAutomationCommand, { ...base, runAs: "team" })).rejects.toThrow('Invalid --run-as "team"');
@@ -324,7 +324,7 @@ describe("automations commands", () => {
       sorted,
       { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "worktree" }, background: true },
     ]);
-    await invoke(updateAutomationCommand, { do: "thread", profileId: "profile_1", pathId: "path_1", workspace: "local" }, ["auto_1"]);
+    await invoke(updateAutomationCommand, { do: "thread", profileId: "profile_1", pathId: "path_1", runIn: "local" }, ["auto_1"]);
     expect(mutation.mock.lastCall?.[1].actions).toEqual([
       { kind: "start_thread", composer: { prompt: { displayContent: "" }, profileId: "profile_1", pathId: "path_1", workspace: "local" }, background: true },
     ]);

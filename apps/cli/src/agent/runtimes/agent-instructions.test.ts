@@ -6,6 +6,7 @@ import {
   AGENT_FILES_INSTRUCTIONS,
   agentInstructionsBlock,
   convoyInstructions,
+  WORKSPACE_INSTRUCTION,
   recordConvoyInstructions,
   withFirstMessageAgentInstructions,
   withRunAttachmentInstructions,
@@ -22,6 +23,8 @@ describe("convoyInstructions (OS-3292)", () => {
     const cli = convoyInstructions(signed, false);
     for (const text of [mcp, cli]) {
       expect(text.startsWith(`Your Convoy thread ID is ${THREAD_ID}.`)).toBe(true);
+      // The app says "workspace" for a project (OS-3431).
+      expect(text).toContain(`\n\n${WORKSPACE_INSTRUCTION}\n\n<convoy-guide>`);
       expect(text.match(/<convoy-guide>/g)).toHaveLength(1);
       expect(text).not.toContain("signed.context");
       // Without it, Claude Code used its own wakeup, which is lost when the run ends.
@@ -54,7 +57,7 @@ describe("convoyInstructions (OS-3292)", () => {
     for (const text of [team, convoyInstructions({ ...signed, team: true }, false)]) expect(text).toContain("`convoy threads create-pr`");
     expect(convoyInstructions(signed, true)).not.toContain("create-pr");
     expect(team).not.toMatch(/create_thread|send_thread_message|recurrence|automations|attach_task_to_thread|convoy threads attach/);
-    const identity = `Your Convoy thread ID is ${THREAD_ID}. Reference it when calling Convoy MCP thread tools about the current thread.`;
+    const identity = `Your Convoy thread ID is ${THREAD_ID}. Reference it when calling Convoy MCP thread tools about the current thread.\n\n${WORKSPACE_INSTRUCTION}`;
     expect(convoyInstructions({ threadId: THREAD_ID, team: true }, true)).toBe(identity);
     expect(convoyInstructions({ ...signed, team: true, projectRun: true }, true)).toBe(identity);
     // The server refuses a workflow step's subscriptions, self-messages and PR watches.

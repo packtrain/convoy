@@ -85,7 +85,7 @@ pnpm --filter @useconvoy/cli run dev -- task-types list --project <projectId> --
 pnpm --filter @useconvoy/cli run dev -- project-agents list --project WEB
 pnpm --filter @useconvoy/cli run dev -- project-agents list --project WEB --json
 pnpm --filter @useconvoy/cli run dev -- project-agents create --project WEB --name "Reviewer" --color "#3b82f6"
-pnpm --filter @useconvoy/cli run dev -- project-agents create --project WEB --name "Planner" --color "#8b5cf6" --automation enabled --automation-cli-type codex --automation-workspace worktree
+pnpm --filter @useconvoy/cli run dev -- project-agents create --project WEB --name "Planner" --color "#8b5cf6" --automation enabled --automation-cli-type codex --automation-run-in worktree
 pnpm --filter @useconvoy/cli run dev -- project-agents update <projectAgentId> --description "Reviews pull requests"
 pnpm --filter @useconvoy/cli run dev -- project-agents update <projectAgentId> --automation disabled
 pnpm --filter @useconvoy/cli run dev -- project-agents update <projectAgentId> --clear-automation --json
@@ -390,9 +390,9 @@ pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WE
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --start-thread --profile-id <id> --path-id <id> --prompt "Triage" --cli-type codex   # Runs on: <profile> · <path>, as <you>
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # a thread starts on the new Occurrence
 pnpm --filter @useconvoy/cli run dev -- tasks occurrences WEB-12 --project WEB   # newest row ends with thread: pending
-pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --workspace worktree   # Runs on: <profile> · <path> · new worktree, as <you>
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --run-in worktree   # Runs on: <profile> · <path> · new worktree, as <you>
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # the thread gets a worktree on feat/web-<n>-<name>
-pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --workspace cloud   # fails: Invalid --workspace "cloud"
+pnpm --filter @useconvoy/cli run dev -- tasks recurrence set WEB-12 --project WEB --run-in cloud   # fails: Invalid --run-in "cloud"
 pnpm --filter @useconvoy/cli run dev -- tasks update WEB-12 --project WEB --delegate-to-agent <agentId>   # the next thread runs as that agent
 # Delete that agent in project settings, then:
 pnpm --filter @useconvoy/cli run dev -- tasks recurrence run WEB-12 --project WEB   # fails: The agent is gone. Pick another in Repeat

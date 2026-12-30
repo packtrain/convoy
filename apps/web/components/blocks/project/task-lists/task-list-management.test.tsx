@@ -999,7 +999,7 @@ describe("task List management", () => {
 
   test.each([
     ["Set as task default", /New tasks will go to "Sprint 1".*Existing tasks will not move/, { defaultListId: activeList._id }],
-    ["Set as view default", /The project will open on "Sprint 1"/, { defaultViewListId: activeList._id }],
+    ["Set as view default", /The workspace will open on "Sprint 1"/, { defaultViewListId: activeList._id }],
   ])("%s changes only that setting", async (label, effect, setting) => {
     render(<TaskListSettingsManagement projectId={projectId} />);
 

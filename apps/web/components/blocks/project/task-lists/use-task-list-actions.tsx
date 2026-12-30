@@ -40,7 +40,7 @@ const DEFAULT_LIST_COPY: Record<DefaultListSetting, { title: string; confirm: st
     title: "Set default view list",
     confirm: "Set as view default",
     name: "default view list",
-    effect: (list) => `The project will open on "${list}" for everyone.`,
+    effect: (list) => `The workspace will open on "${list}" for everyone.`,
   },
 };
 

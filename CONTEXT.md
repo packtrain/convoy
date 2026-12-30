@@ -5,7 +5,7 @@ Convoy is a project management system for organizing project work across task vi
 ## Language
 
 **Project**:
-The container an organization divides its work into, with its own members, Lists, Tasks, threads and settings. The UI calls it "workspace": web app, Desktop, emails and the errors they show. Code, URLs, the CLI, MCP tools, agent prompts and the specs keep "project", and so does this glossary.
+The container an organization divides its work into, with its own members, Lists, Tasks, threads and settings. The UI calls it "workspace": web app, Desktop, emails and the errors they show. Code, URLs, MCP tools, agent prompts and the specs keep "project", and so does this glossary. The CLI says "project" and takes both names (`--workspace`, `convoy workspaces`). Every thread's prompt tells the agent that a workspace is a project.
 _Avoid_: "project" in UI copy, except for someone else's (a Sentry project, a Composio project) and for the folder of code on disk; "workspace" in code for this concept
 
 **Integration**:
@@ -932,7 +932,7 @@ _Avoid_: Run detail page, full run view
 
 ## Flagged ambiguities
 
-- "workspace" means two things: in UI copy it is a **Project** (OS-3431), and in code it is where a thread runs, such as the `workspace: "local" | "worktree"` field. Resolved: the UI never uses it for a **Space**, a worktree choice or an organization. A UI label such as "Workspace agent" is the **Project agent** of this glossary.
+- "workspace" means two things: in UI copy it is a **Project** (OS-3431), and in code it is where a thread runs, such as the `workspace: "local" | "worktree"` field, which the CLI calls `--run-in`. Resolved: the UI never uses it for a **Space**, a worktree choice or an organization. A UI label such as "Workspace agent" is the **Project agent** of this glossary.
 - "attribution" once credited an **Agent execution**, which needs a Project agent. Resolved: **Attribution** credits the **CLI thread**, with or without a Project agent. Agent execution stays an open OS-1040 topic.
 - "agent" was ambiguous: CLI runtime language used it for connected execution surfaces, MCP discussion used it for any tool caller, while task assignment needs an organization-owned actor. Resolved: **Agent** is the organization-owned template, **Project agent** is the editable project-local copy, **Agent execution** is a concrete run, and **MCP client** is the generic tool caller.
 - "list" was ambiguous: existing product language used `List` for a table-like rendering mode, while OS-819 used "lists" for task containers. Resolved: use **Table** and **Board** for rendering modes, and **List** for task containers.

@@ -408,6 +408,10 @@ With `?project=org-slug/ALIAS`, the `initialize` instructions also tell agents
 how to link tasks and artifacts in replies, using the project's task URL
 prefix. See [cli-thread-message-links.md](cli-thread-message-links.md).
 
+The `initialize` instructions always say that the app calls a project a
+workspace, so an agent knows what a user means by "workspace" (OS-3431). Tool
+names and arguments keep "project".
+
 ## Tools
 
 ### Overview
@@ -1150,7 +1154,7 @@ The task detail shape matches `get_task`, except `isArchived` is retained so cal
 | `backgroundThread` | boolean | `--background` / `--no-background` | Keep each Occurrence's thread out of the thread list, in Background threads; default `false`. A Workflow run ignores it |
 | `prompt` | string | `--prompt` | |
 | `profileId`, `pathId` | string | `--profile-id`, `--path-id` | The caller's own CLI profile; the caller becomes the Acting user |
-| `workspace` | string | `--workspace` | `local` or `worktree` |
+| `workspace` | string | `--run-in` | `local` or `worktree` |
 | `workflow` | string \| null | `--workflow` / `--no-workflow` | Workflow ID or name |
 | `cliType`, `cliModel`, `cliEffort`, `cliMode` | string | same | A new `cliType` drops the stored model, effort and mode |
 

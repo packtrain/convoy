@@ -126,7 +126,7 @@ describe("project-agents commands", () => {
     );
     createProjectAgentCommand.setOptionValue("automationCliType", "codex");
     createProjectAgentCommand.setOptionValue(
-      "automationWorkspace",
+      "automationRunIn",
       "worktree"
     );
 

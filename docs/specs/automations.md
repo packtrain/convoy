@@ -1365,7 +1365,7 @@ convoy automations create --name <name> --on <trigger> --do <action>
                           [--where <condition>]... [--outside-authors]
                           --profile-id <profileId> --path-id <pathId> [--cli-type <type>]
                           [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
-                          [--prompt <text> | --prompt-file <path>] [--workspace worktree|local]
+                          [--prompt <text> | --prompt-file <path>] [--run-in worktree|local]
                           [--agent <id|name>] [--foreground]
                           [--list <list>] [--task-type <type>] [--label <label>] [--start-thread]
                           [--run-as member|project]
@@ -1383,7 +1383,7 @@ convoy automations limit [<runsPerHour>]
   `checks-failed`. Each arrives in its Trigger's slice.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
   refused with the server's message. `--do guide` refuses `--agent`,
-  `--foreground`, and `--workspace local`. Its `--prompt` or `--prompt-file`
+  `--foreground`, and `--run-in local`. Its `--prompt` or `--prompt-file`
   is a custom Guide prompt; with neither, `create` uses the project's, and
   `update` keeps the stored one. `--no-prompt` on `update` goes back to the
   project's; it is refused for a thread and beside `--prompt-file`. On
@@ -1413,7 +1413,7 @@ convoy automations limit [<runsPerHour>]
   `--where branch=main`.
 - `create` of a thread without `--prompt` or `--prompt-file` stores the
   Trigger's default prompt, and without
-  `--workspace` a new worktree per run, as the form does. `--workspace local`
+  `--run-in` a new worktree per run, as the form does. `--run-in local`
   stores the path as is. `update` keeps the stored workspace.
 - Without `--cli-type`, the server stores its default runtime.
 - `--profile-id` and `--path-id` must be the caller's own, so the caller
@@ -1425,7 +1425,7 @@ convoy automations limit [<runsPerHour>]
   agent, and `--no-foreground` turns the Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
 - `--run-as project` takes `--do guide` only, refuses `--profile-id`,
-  `--path-id`, `--workspace`, `--agent` and `--foreground`, and stores the
+  `--path-id`, `--run-in`, `--agent` and `--foreground`, and stores the
   runtime flags, `--cli-type` defaulting to `claude-code`. `workspace` prints
   the project's Space and its state; `--retry` sets a failed one up again.
   A failed one shows the machine's error to a project admin only; everyone

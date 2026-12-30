@@ -812,7 +812,7 @@ convoy tasks recurrence set <taskId|ref> --every <n><h|d|w|mo|y> [--at HH:mm] [-
                                          [--start-thread | --no-start-thread] [--background | --no-background]
                                          [--check-script <bash> --check-path <directory> [--check-timeout <seconds>] | --no-check-script] [--skip-reason <text>]
                                          [--prompt <text>] [--profile-id <id> --path-id <id>]
-                                         [--workspace local|worktree] [--workflow <id|name> | --no-workflow]
+                                         [--run-in local|worktree] [--workflow <id|name> | --no-workflow]
                                          [--cli-type <type>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
 convoy tasks recurrence pause <taskId|ref>
 convoy tasks recurrence resume <taskId|ref>
@@ -838,8 +838,8 @@ convoy tasks occurrences <taskId|ref> [--limit <n>] [--json]   # kept Occurrence
 - The thread flags patch the stored composer: flags that are left out keep
   their value, and a new `--cli-type` drops the model, effort and mode.
   `--prompt` wraps the text as composer content.
-- `--workspace local|worktree` is the workspace. Any other value fails with
-  `Invalid --workspace "<value>". Use local or worktree.`
+- `--run-in local|worktree` is where the thread runs. Any other value fails with
+  `Invalid --run-in "<value>". Use local or worktree.`
 - The agent of the composer is the task's delegated agent, set with
   `convoy tasks update --delegate-to-agent`.
 - `--workflow` takes a Workflow ID or a name, matched without case against the

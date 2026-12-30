@@ -1,3 +1,5 @@
+// First: the command modules below call addGlobalOptions, which uses it, while this file still loads.
+import { workspaceOption } from "./lib/argv.js";
 import { registerEnvironmentCommands } from "./commands/environment/index.js";
 import { registerRemoteCommands } from "./commands/remote/index.js";
 import { Command, InvalidArgumentError, Option } from "commander";
@@ -39,7 +41,7 @@ import { serviceCommand } from "./commands/service/command.js";
 import { gitCredentialCommand } from "./commands/git-credential/command.js";
 
 /**
- * Add global CLI options (--profile, --url, --api-key, --project) to a command.
+ * Add global CLI options (--profile, --url, --api-key, --project and its other name, --workspace) to a command.
  * These mirror the root program options so they can be placed after subcommands.
  * Only `artifacts create` takes a bare `--project` (docs/specs/project-artifacts.md#cli).
  */
@@ -48,13 +50,17 @@ export function addGlobalOptions<T extends Command>(cmd: T, project: "--project 
     .option("--profile <name>", "Profile key (for profile lookup)")
     .option("--url <url>", "Convex backend URL (overrides config)")
     .option("--api-key <key>", "API key (overrides config)");
-  if (project === "--project <id>") return withGlobals.option(project, "Project ID (overrides config)") as T;
+  if (project === "--project <id>") return withGlobals.option(project, "Project ID (overrides config)").addOption(workspaceOption()) as T;
   // Bare means "the project named so far": it never replaces a named one, and an empty value is an error.
-  const option = new Option(project, "Project ID (overrides config)").preset(true).argParser((value: string | true, previous?: string | true) => {
-    if (value === "") throw new InvalidArgumentError("Pass a project ID or alias, or --project alone for the configured project.");
-    return value === true && typeof previous === "string" ? previous : value;
-  });
-  return withGlobals.addOption(option) as T;
+  for (const option of [new Option(project, "Project ID (overrides config)"), workspaceOption("--workspace [id]")]) {
+    withGlobals.addOption(
+      option.preset(true).argParser((value: string | true, previous?: string | true) => {
+        if (value === "") throw new InvalidArgumentError("Pass a project ID or alias, or --project alone for the configured project.");
+        return value === true && typeof previous === "string" ? previous : value;
+      })
+    );
+  }
+  return withGlobals as T;
 }
 
 export function registerCommands(program: Command): void {

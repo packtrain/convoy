@@ -17,6 +17,11 @@ Available on every command (and repeatable after subcommands):
 | `--url <url>` | Convex backend URL (overrides config) |
 | `--api-key <key>` | API key (overrides config) |
 | `--project <id>` | Project ID (overrides config) |
+| `--workspace <id>` | Same as `--project` |
+
+The Convoy app calls a project a workspace. The CLI takes both words:
+`convoy workspaces`, `convoy workspace` and `convoy workspace-agents` run
+`convoy projects`, `convoy project` and `convoy project-agents`.
 
 Environment variables:
 
@@ -796,7 +801,7 @@ repeats, flags you leave out keep their value.
 | `--prompt <text>` | First message of each thread; may be empty |
 | `--profile-id <id>` | One of your CLI profiles (`convoy profiles list`); the repeat then acts as you |
 | `--path-id <id>` | Working path on that profile |
-| `--workspace <local\|worktree>` | `local` works in the path as is; `worktree` gives every copy's thread a new worktree, on a branch named after that copy |
+| `--run-in <local\|worktree>` | `local` works in the path as is; `worktree` gives every copy's thread a new worktree, on a branch named after that copy |
 | `--cli-type <type>` | Runtime for each thread |
 | `--cli-model <model>` | Model for that runtime |
 | `--cli-effort <effort>` | Reasoning effort |
@@ -914,7 +919,7 @@ Assignment automation is a whole-value configuration:
 - `--automation-cli-model <model>`
 - `--automation-cli-effort <effort>`
 - `--automation-mode <mode>`
-- `--automation-workspace local|worktree`
+- `--automation-run-in local|worktree`
 
 ### `convoy project-agents update <projectAgentId>`
 
@@ -969,7 +974,7 @@ The commands use the standard `--project` / `--org` resolution and support
 convoy automations create --name "Review PRs" --on pr-opened --do thread \
   [--where <condition>]... \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
-  [--prompt <text> | --prompt-file <path>] [--workspace worktree|local] \
+  [--prompt <text> | --prompt-file <path>] [--run-in worktree|local] \
   [--agent <id|name>] [--foreground]
 
 convoy automations create --name "Triage bugs" --on issue-labeled --do task \
@@ -1000,7 +1005,7 @@ convoy automations workspace [--retry]
 - `--run-as project` runs a Guide as the project instead of as you, in the
   project's workspace on a team environment connected to the project. It
   takes `--do guide` only and refuses `--profile-id`, `--path-id`,
-  `--workspace`, `--agent`, and `--foreground`. `--cli-type` defaults to
+  `--run-in`, `--agent`, and `--foreground`. `--cli-type` defaults to
   `claude-code`. It needs project admin rights. Events that arrive while the
   workspace is still setting up wait as `queued` runs. On `update`,
   `--run-as member` switches back and needs `--profile-id` and `--path-id`;
@@ -1033,7 +1038,7 @@ convoy automations workspace [--retry]
   the task attached.
 - A new thread without `--prompt` or `--prompt-file` stores the Trigger's
   default prompt. Without
-  `--workspace`, each run gets a new worktree: from the pull request's branch
+  `--run-in`, each run gets a new worktree: from the pull request's branch
   when it opens, from its target branch when it is merged or closed, since
   its branch may be deleted by then, and from the path's current commit for a
   task.

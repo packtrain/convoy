@@ -327,7 +327,7 @@ function GeneralForm({ project, onSaved, onAliasChanged, canEdit = true }: Gener
 
             <DefaultListRow label="Default task list" help="New tasks go here when no list is chosen." control={form.control} name="defaultListId" lists={lists} disabled={isSubmitting || !canEdit} />
 
-            <DefaultListRow label="Default view list" help="The list you see when you open the project." control={form.control} name="defaultViewListId" lists={lists} disabled={isSubmitting || !canEdit} />
+            <DefaultListRow label="Default view list" help="The list you see when you open the workspace." control={form.control} name="defaultViewListId" lists={lists} disabled={isSubmitting || !canEdit} />
 
             <div className="flex items-start justify-between gap-4">
               <div className="space-y-1">

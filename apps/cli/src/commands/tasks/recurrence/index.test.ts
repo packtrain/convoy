@@ -127,10 +127,10 @@ describe("tasks recurrence commands", () => {
     expect(mutation.mock.lastCall?.[1].thread).toEqual({ prompt: { displayContent: "Old" }, profileId: "profile_1", pathId: "path_1", cliType: "claude-code" });
     await run(setRecurrenceCommand, { startThread: false } as never);
     expect(mutation).toHaveBeenLastCalledWith(api.tasks.recurrences.core.set, { taskId: "task_1", rule, timezone: "Asia/Tokyo", startThread: false });
-    // --workspace patches the composer too; only local and worktree are valid.
-    await run(setRecurrenceCommand, { workspace: "worktree" } as never);
+    // --run-in patches the composer too; only local and worktree are valid.
+    await run(setRecurrenceCommand, { runIn: "worktree" } as never);
     expect(mutation.mock.lastCall?.[1].thread).toMatchObject({ profileId: "profile_1", cliModel: "gpt-5", workspace: "worktree" });
-    await expect(run(setRecurrenceCommand, { workspace: "cloud" } as never)).rejects.toThrow('Invalid --workspace "cloud". Use local or worktree.');
+    await expect(run(setRecurrenceCommand, { runIn: "cloud" } as never)).rejects.toThrow('Invalid --run-in "cloud". Use local or worktree.');
     expect(formatRunsOn({ startThread: true, thread: { ...thread, workspace: "worktree" }, actingUser: stored.actingUser, agentGone: true })).toBe(
       "laptop · /code · new worktree, as Alice: the agent is gone, set another with `tasks update --delegate-to-agent`"
     );
