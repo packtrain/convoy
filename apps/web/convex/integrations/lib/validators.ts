@@ -1,4 +1,4 @@
-import type { GatewayIssue, GatewayIssues, ToolEffect } from "@convoy/integrations";
+import type { CatalogTool, GatewayIssue, GatewayIssues, ToolEffect } from "@convoy/integrations";
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
@@ -60,6 +60,14 @@ export const toolInfo = v.object({
   operation: v.string(), name: v.string(), description: v.string(), effect: toolEffect, problem: v.union(toolProblem, v.null()),
 });
 export type ToolInfo = Infer<typeof toolInfo>;
+
+export const toToolInfo = ({ slug, name, description, effect }: CatalogTool, problem: ToolProblem | null = null): ToolInfo => ({
+  operation: slug,
+  name,
+  description: description.length > 400 ? `${description.slice(0, 399)}…` : description,
+  effect,
+  problem,
+});
 
 /** `expired`: the key needs replacing. `off`: gateway calls are off. The last two: the account was added in the other mode. */
 const accountHealth = v.union(v.literal("connected"), v.literal("expired"), v.literal("off"), v.literal("addedInTest"), v.literal("addedInLive"));

@@ -87,6 +87,7 @@ If something breaks on your platform, issues and pull requests are welcome.
 | Checks and evidence | Give tasks checklists, inspect agent-reported results and evidence, and request another check run. Try the interactive preview on the landing page. | Available |
 | Attachments and task documents | Share files and keep plans, reviews and notes with tasks. Play audio and MP4 attachments without downloading them. Type `@` in a thread to mention a task or project artifact inline and attach it by reference. Type `/` in a Markdown artifact to format a block or insert content. Compare two versions of an artifact from its Version history. | Available |
 | Pinned projects | Pin projects from any organization to the sidebar, drag them into order, and return to the last page you had open in each. | Available |
+| [Connections](docs/specs/connectors.md) | Preview and search the tools a Composio catalog service offers before connecting. | Available |
 | Project permissions | Manage organizations, roles and invitations. | Available |
 | CLI and MCP server | Manage tasks, place them in order, see and set a task's section, manage sections, and connect external AI tools to Convoy. | Available |
 | Terminal UI | Browse environments, projects and execution history with `convoy tui`. | Available |

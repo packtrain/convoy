@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { getMutationErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -138,13 +139,8 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
   const isOn = (id: string) => on.has(id);
   const always = new Set(saving?.always ?? allowed);
 
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const matches = (tool: Tool) => {
-    if (enabledOnly && !isOn(tool.operation)) return false;
-    if (!words.length) return true;
-    const text = `${tool.operation} ${tool.name} ${tool.description}`.toLowerCase();
-    return words.every((word) => text.includes(word));
-  };
+  const match = toolSearch(query);
+  const matches = (tool: Tool) => (!enabledOnly || isOn(tool.operation)) && match(tool);
   // A tool enabled as a change keeps its approval requirement even if it now only reads.
   const writes = new Set(saving?.writes ?? account.writes);
   const isRead = (tool: ToolInfo) => tool.effect === "read" && !writes.has(tool.operation);
@@ -230,7 +226,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
     return mild.every((tool) => always.has(tool.operation)) ? "always" : "custom";
   }
   const noChanges = !listed ? null : !canWrite ? "This sign-in can only read." : changers.length === 0 ? "No tool here changes data." : null;
-  const filtered = enabledOnly || !!words.length;
+  const filtered = enabledOnly || !!query.trim();
   const locked = (enabled: boolean) => saving !== null || (!listed && !enabled);
   const shared = { isOn, problemOf, wasChange: (id: string) => writes.has(id), isAlways: (id: string) => always.has(id), canWrite, locked, set };
   return (
@@ -485,9 +481,93 @@ type GroupProps = {
 
 const disclosure = "size-4 shrink-0 text-muted-foreground group-aria-expanded:rotate-90";
 
+function toolSearch(query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return (tool: ToolInfo) => {
+    if (!words.length) return true;
+    const text = `${tool.operation} ${tool.name} ${tool.description}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  };
+}
+
+export function ConnectionTabs({ tools, children }: { tools?: ToolInfo[]; children: ReactNode }) {
+  const [query, search] = useState("");
+  if (!tools?.length) return children;
+  const matches = tools.filter(toolSearch(query));
+  return (
+    <Tabs defaultValue="connection" className="gap-4">
+      <TabsList variant="underline" aria-label="Connection setup">
+        <TabsTrigger value="connection">Connection</TabsTrigger>
+        <TabsTrigger value="tools">Tools ({tools.length})</TabsTrigger>
+      </TabsList>
+      <TabsContent value="connection" className="space-y-5">
+        {children}
+      </TabsContent>
+      <TabsContent value="tools" className="space-y-3">
+        <SearchBox label="Search tools" value={query} change={search} />
+        <div key={query} className="h-[min(40dvh,22rem)] overflow-y-auto">
+          {!matches.length && <p className="text-muted-foreground">No tools match your search.</p>}
+          {[true, false].map((read) => {
+            const group = matches.filter((tool) => (tool.effect === "read") === read);
+            return group.length > 0 && (
+              <ToolGroupList key={String(read)} read={read} tools={group} count={group.length}>
+                {(tool) => <ToolRow key={tool.operation} tool={tool} />}
+              </ToolGroupList>
+            );
+          })}
+        </div>
+      </TabsContent>
+    </Tabs>
+  );
+}
+
 function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, isAlways, canWrite, locked, set }: GroupProps) {
-  const [shown, show] = useState(page);
   const alone = tools.filter((tool) => isAlways(tool.operation)).length;
+  const hint = read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval";
+  return (
+    <ToolGroupList read={read} tools={tools} count={`${enabled} of ${total} on`} hint={hint}>
+      {(tool) => {
+        const checked = isOn(tool.operation);
+        const problem = problemOf(tool);
+        const needsApproval = wasChange(tool.operation) && !isAlways(tool.operation);
+        const disabled = locked(checked) || (!!problem && !checked);
+        const { name, operation } = tool;
+        const offered = !locked(false) && canWrite && tool.offered && (!problem || problem === "unmarked");
+        return (
+          <ToolRow
+            key={tool.operation}
+            tool={tool}
+            warning={problem === "unmarked" && !canWrite ? readsOnly : problem && problems[problem]}
+            needsApproval={tool.effect === "read" && needsApproval}
+          >
+            {read ? (
+              <Switch aria-label={name} checked={checked} disabled={disabled} onCheckedChange={(next) => set(tool, next ? "on" : "off")} />
+            ) : (
+              <ChangeSetting
+                name={name}
+                // One that is on as a read, and changes data now, does neither.
+                value={!checked ? "off" : !wasChange(operation) ? null : isAlways(operation) ? "always" : "ask"}
+                disabled={disabled}
+                always={offered}
+                ask={offered || (!locked(false) && wasChange(operation))}
+                set={(setting) => set(tool, setting)}
+              />
+            )}
+          </ToolRow>
+        );
+      }}
+    </ToolGroupList>
+  );
+}
+
+function ToolGroupList<T extends ToolInfo>({ read, tools, count, hint, children }: {
+  read: boolean;
+  tools: T[];
+  count: ReactNode;
+  hint?: string;
+  children: (tool: T) => ReactNode;
+}) {
+  const [shown, show] = useState(page);
   const visible = tools.slice(0, shown);
   return (
     <Collapsible defaultOpen className="mb-4" role="group" aria-label={read ? "Tools that only read" : "Tools that change data"}>
@@ -495,42 +575,13 @@ function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, is
         <ChevronRight className={disclosure} />
         <span className="flex flex-1 flex-wrap items-center gap-x-2">
           <span className="font-medium">{read ? "Read-only" : "Changes"}</span>
-          <span className="text-xs text-muted-foreground">{read ? "No approval needed" : alone ? `${alone} without approval` : "Each change needs approval"}</span>
+          {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
         </span>
-        <span className="text-xs whitespace-nowrap text-muted-foreground">{enabled} of {total} on</span>
+        <span className="text-xs whitespace-nowrap text-muted-foreground">{count}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
         <ul className="divide-y">
-          {visible.map((tool) => {
-            const checked = isOn(tool.operation);
-            const problem = problemOf(tool);
-            const needsApproval = wasChange(tool.operation) && !isAlways(tool.operation);
-            const disabled = locked(checked) || (!!problem && !checked);
-            const { name, operation } = tool;
-            const offered = !locked(false) && canWrite && tool.offered && (!problem || problem === "unmarked");
-            return (
-              <ToolRow
-                key={tool.operation}
-                tool={tool}
-                warning={problem === "unmarked" && !canWrite ? readsOnly : problem && problems[problem]}
-                needsApproval={tool.effect === "read" && needsApproval}
-              >
-                {read ? (
-                  <Switch aria-label={name} checked={checked} disabled={disabled} onCheckedChange={(next) => set(tool, next ? "on" : "off")} />
-                ) : (
-                  <ChangeSetting
-                    name={name}
-                    // One that is on as a read, and changes data now, does neither.
-                    value={!checked ? "off" : !wasChange(operation) ? null : isAlways(operation) ? "always" : "ask"}
-                    disabled={disabled}
-                    always={offered}
-                    ask={offered || (!locked(false) && wasChange(operation))}
-                    set={(setting) => set(tool, setting)}
-                  />
-                )}
-              </ToolRow>
-            );
-          })}
+          {visible.map(children)}
         </ul>
         {tools.length > visible.length && (
           <Button variant="outline" size="sm" className="mt-3 w-full" onClick={() => show(shown + page)}>
@@ -543,11 +594,11 @@ function ToolGroup({ read, enabled, total, tools, isOn, problemOf, wasChange, is
 }
 
 type ToolRowProps = {
-  tool: Tool;
-  warning: string | null;
-  needsApproval: boolean;
+  tool: ToolInfo;
+  warning?: string | null;
+  needsApproval?: boolean;
   /** The control at the end. */
-  children: ReactNode;
+  children?: ReactNode;
 };
 
 type ChangeSettingProps = {

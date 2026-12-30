@@ -226,7 +226,10 @@ export function composio(key: string, request: typeof fetch = fetch) {
      * are the ones that only read with the widest sign-in.
      * With `write` it leaves the scopes to Composio, which is the only sign-in that can change data. Null for a service outside the catalog.
      */
-    async plan(toolkit: string, write = false): Promise<(SignInPlan & Pick<CatalogService, "name" | "signIn"> & { tools: number; allTools: number; writes: number }) | null> {
+    async plan(toolkit: string, write = false, includeTools = false): Promise<(SignInPlan & Pick<CatalogService, "name" | "signIn"> & {
+      tools: number; allTools: number; writes: number;
+      available?: { tool: CatalogTool; requiresWrite: boolean }[];
+    }) | null> {
       const [detail, tools] = await Promise.all([
         call("GET", `/toolkits/${encodeURIComponent(toolkit)}`, undefined, { missing: "gone" }).catch(orNull),
         listTools(toolkit),
@@ -238,9 +241,13 @@ export function composio(key: string, request: typeof fetch = fetch) {
       if (service?.slug !== toolkit) return null;
       const plan = planSignIn(detail, tools, service.signIn);
       if (write && plan.scopes) Object.assign(plan, { scopes: null, readOnly: false });
-      const reads = (scopes: readonly string[]) => offeredTools(tools, scopes).filter(({ effect }) => effect === "read").length;
-      const writes = offeredTools(tools, []).filter(({ effect }) => effect !== "read").length;
-      return { ...plan, name: service.name, signIn: service.signIn, tools: reads(plan.scopes ?? []), allTools: reads([]), writes };
+      const offered = offeredTools(tools, []);
+      const reads = new Set(offeredTools(offered, plan.scopes ?? []).filter(({ effect }) => effect === "read"));
+      const allTools = offered.filter(({ effect }) => effect === "read").length;
+      return {
+        ...plan, name: service.name, signIn: service.signIn, tools: reads.size, allTools, writes: offered.length - allTools,
+        ...(includeTools && { available: offered.map((tool) => ({ tool, requiresWrite: plan.scopes !== null && !reads.has(tool) })) }),
+      };
     },
 
     /** The newest version of a service's tools, and the scopes that Composio adds to every sign-in. */
