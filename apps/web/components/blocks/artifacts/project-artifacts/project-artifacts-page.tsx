@@ -261,10 +261,9 @@ export function ProjectArtifactsPage() {
             <ArtifactsSkeleton layout={layout} />
           ) : shown.length === 0 ? (
             <EmptyState
-              fill={!isFiltered}
               variant={isFiltered ? "default" : "panel"}
               titleAs={isFiltered ? "h3" : "h2"}
-              className={isFiltered ? undefined : "mx-auto w-full max-w-4xl"}
+              className={isFiltered ? undefined : "mx-auto mt-16 w-full max-w-4xl"}
               icon={FileText}
               title={isFiltered ? "No artifacts match" : "No artifacts yet"}
               description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole workspace show up here."}

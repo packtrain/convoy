@@ -599,7 +599,8 @@ sidebar's **Artifacts** row sits under Threads.
   time gives way to the row's `...`; the pin sits just before it, as on cards
   (in view when pinned, on hover otherwise). Touch screens show `...` in the
   time's place.
-- **Empty states.** A centered "No artifacts yet" panel offers members
+- **Empty states.** The "No artifacts yet" panel sits 80px below the toolbar,
+  centered horizontally. It offers members
   **Write the first document**. A filter or search with no match shows
   an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
