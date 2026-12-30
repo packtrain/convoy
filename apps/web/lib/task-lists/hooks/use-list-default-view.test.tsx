@@ -17,6 +17,7 @@ const listFixture: TaskListItem = {
   ref: "SPRINT-1",
   isArchived: false,
   isDefault: false,
+  isDefaultView: false,
   isPinned: false,
   createdBy: "user_1" as Id<"users">,
   updatedBy: "user_1" as Id<"users">,
@@ -30,6 +31,7 @@ const defaultListFixture: TaskListItem = {
   ref: "INBOX",
   name: "Inbox",
   isDefault: true,
+  isDefaultView: true,
   defaultViewMode: "board",
   defaultBoardGroupBy: "type",
 };
@@ -51,13 +53,13 @@ function renderNavigation(
 }
 
 describe("useListDefaultViewNavigation", () => {
-  test("resolves the default-List row through the project pointer", () => {
-    const { result, setSelectedListRef } = renderNavigation({
-      defaultViewMode: "list",
-      defaultListId: "list_default" as Id<"taskLists">,
-    });
+  test.each([
+    ["the default view list", { defaultListId: "list_1" as Id<"taskLists">, defaultViewListId: "list_default" as Id<"taskLists"> }],
+    ["the default List of a project from before the split", { defaultListId: "list_default" as Id<"taskLists"> }],
+  ])("resolves a null ref as %s", (_case, defaults) => {
+    const { result, setSelectedListRef } = renderNavigation({ defaultViewMode: "list", ...defaults });
 
-    // The default-List picker row carries no ref, so its override would be
+    // A null ref names no List, so its override would be
     // silently skipped if it were only looked up by ref.
     result.current.selectList(null);
 

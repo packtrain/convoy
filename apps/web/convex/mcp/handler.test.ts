@@ -2912,6 +2912,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "BACKLOG",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
         {
           _id: "list_1",
@@ -2920,6 +2921,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "SPRINT-1",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
       ],
       isDone: true,
@@ -2984,6 +2986,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "BACKLOG",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
         {
           _id: "list_inbox",
@@ -2992,6 +2995,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "INBOX",
           isArchived: false,
           isDefault: true,
+          isDefaultView: false,
         },
         {
           _id: "list_sprint",
@@ -3000,10 +3004,31 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "SPRINT-1",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
       ],
       isDone: true,
       continueCursor: "",
+    });
+  });
+
+  // Closest: the test above, whose one query result can't make both a List page and Backlog the default.
+  test("reports which default Backlog and a List hold", async () => {
+    const { ctx } = createActionCtx((_ref: unknown, args: unknown) =>
+      "paginationOpts" in (args as object) ? { page: [{ _id: "list_sprint", name: "Sprint 1", ref: "SPRINT-1", isArchived: false, isDefault: false, isDefaultView: true }], isDone: true, continueCursor: "" }
+        : { defaultListId: "backlog", defaultViewListId: "list_sprint" }
+    );
+    const response = await handleMcpRequest(ctx, "sk_user_test", {
+      jsonrpc: "2.0",
+      id: 43,
+      method: "tools/call",
+      params: { name: "list_task_lists", arguments: { projectId: "project_123" } },
+    });
+    expect(parseToolContentJson(response)).toMatchObject({
+      page: [
+        { ref: "BACKLOG", isDefault: true, isDefaultView: false },
+        { ref: "SPRINT-1", isDefault: false, isDefaultView: true },
+      ],
     });
   });
 
@@ -3060,6 +3085,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "BACKLOG",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
         {
           _id: "list_1",
@@ -3068,6 +3094,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "SPRINT-1",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
       ],
       isDone: false,
@@ -3125,6 +3152,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "BACKLOG",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
       ],
       isDone: false,
@@ -3164,6 +3192,7 @@ describe("handleMcpRequest list_task_lists", () => {
           ref: "SPRINT-1",
           isArchived: false,
           isDefault: false,
+          isDefaultView: false,
         },
       ],
       isDone: false,

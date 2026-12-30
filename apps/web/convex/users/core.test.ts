@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { expect, test, describe } from "vitest";
 import { api } from "../_generated/api";
+import type { Id } from "../_generated/dataModel";
 import { createTestContext, gen } from "../../convex-testing";
 import { errors } from "./errors";
 
@@ -165,7 +166,7 @@ describe("users", () => {
         const project = projects[0];
         expect(project.defaultListId).toBeDefined();
 
-        const inboxList = await runCtx.db.get("taskLists", project.defaultListId!);
+        const inboxList = await runCtx.db.get("taskLists", project.defaultListId as Id<"taskLists">);
         expect(inboxList?.name).toBe("Inbox");
         expect(inboxList?.projectId).toBe(project._id);
         // Spec (project-sidebar-pinned-lists.md): Inbox and Backlog start pinned.

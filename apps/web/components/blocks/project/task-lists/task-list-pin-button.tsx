@@ -4,13 +4,13 @@ import { Pin, PinOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { TaskListRowActions } from "./task-list-actions-menu";
-import type { TaskListItem } from "./task-list-types";
+import type { SystemTaskListItem, TaskListItem } from "./task-list-types";
 
 export function getTaskListPinAction(
-  list: TaskListItem,
+  list: TaskListItem | SystemTaskListItem,
   actions: TaskListRowActions
 ) {
-  if (list.isArchived || !actions.onPin || !actions.onUnpin) {
+  if ((list.type === "list" && list.isArchived) || !actions.onPin || !actions.onUnpin) {
     return null;
   }
 
@@ -32,7 +32,7 @@ export function getTaskListPinAction(
 }
 
 interface TaskListPinButtonProps {
-  list: TaskListItem;
+  list: TaskListItem | SystemTaskListItem;
   actions: TaskListRowActions;
   className?: string;
 }

@@ -34,6 +34,18 @@ describe("pinned", () => {
     expect((await asUser.query(api.users.preferences.get, {})).pinnedProjectIds).toEqual([c._id, b._id]);
   });
 
+  test("a pin opens in the view of the default view list, not of the default task list", async () => {
+    const { ctx, t, user, asUser, a, b } = await setup();
+    const boardId = await asUser.mutation(api.tasks.lists.create, { projectId: a._id, name: "Board", defaultViewMode: "board" });
+    await asUser.mutation(api.tasks.lists.setDefaults, { projectId: a._id, defaultViewListId: boardId });
+    await t.run((runCtx) => runCtx.db.patch("taskLists", b.defaultListId as Id<"taskLists">, { defaultViewMode: "board" }));
+    await asUser.mutation(api.tasks.lists.setDefaults, { projectId: b._id, defaultViewListId: "backlog" });
+    await ctx.userPreferences(user._id, { pinnedProjectIds: [a._id, b._id] });
+
+    const pins = await asUser.query(api.projects.pinned.list, {});
+    expect(pins.map((pin) => pin.defaultListView?.defaultViewMode)).toEqual(["board", undefined]);
+  });
+
   test("the first pin leaves every other preference at its default", async () => {
     const { asUser, a } = await setup();
     const before = await asUser.query(api.users.preferences.get, {});

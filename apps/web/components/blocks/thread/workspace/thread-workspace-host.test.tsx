@@ -3,7 +3,8 @@
  */
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
-import type { Doc, Id } from "@/convex/_generated/dataModel";
+import type { Id } from "@/convex/_generated/dataModel";
+import type { ProjectWithRole } from "@/convex/projects/lib/validators";
 import { ThreadWorkspaceHost } from "./thread-workspace-host";
 
 const route = vi.hoisted(() => ({ threadId: undefined as string | undefined }));
@@ -41,7 +42,7 @@ vi.mock("./thread-workspace", () => ({
   },
 }));
 
-const project = { _id: "project_1" } as Doc<"projects">;
+const project = { _id: "project_1" } as ProjectWithRole;
 const host = () => (
   <ThreadWorkspaceHost project={project} organizationId={"org_1" as Id<"organizations">} onSidebarHighlightChange={vi.fn()} />
 );

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Id } from "@/convex/_generated/dataModel";
+import type { DefaultListId } from "@/lib/task-lists/system-lists";
 import type { TaskListItem } from "./task-list-types";
 
 export interface TaskListSystemRow {
@@ -8,13 +8,14 @@ export interface TaskListSystemRow {
   icon: ReactNode;
 }
 
+/** The List `listId` names, else the default task list. Null when that is Backlog, which has no row. */
 export function resolveDefaultTaskList(
   lists: readonly TaskListItem[],
-  defaultListId?: Id<"taskLists"> | null
+  listId?: DefaultListId | null
 ) {
   return (
     lists.find((list) =>
-      defaultListId ? list._id === defaultListId : list.isDefault
+      listId ? list._id === listId : list.isDefault
     ) ?? null
   );
 }

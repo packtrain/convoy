@@ -84,9 +84,9 @@ export function deriveProjectRouteState(
   };
 }
 
-/** The project's tasks in its default List and view. */
+/** The project's tasks in its default view list and view. */
 export function projectTasksTarget(organizationSlug: string, project: DefaultViewSettings & Pick<NavProject, "alias" | "defaultListView">): RouteTarget {
-  // No `list` param means the default List, so that List's own view override wins (OS-1566).
+  // No `list` param means the default view list, so that List's own view override wins (OS-1566).
   return projectEntryTarget(href(appRoute.project(organizationSlug, project.alias)), project, { list: project.defaultListView });
 }
 

@@ -67,6 +67,7 @@ const listFixture: TaskListItem = {
   ref: "SPRINT-1",
   isArchived: false,
   isDefault: false,
+  isDefaultView: false,
   isPinned: false,
   createdBy: "user_1" as Id<"users">,
   updatedBy: "user_1" as Id<"users">,

@@ -95,8 +95,16 @@ A project-scoped task container that owns task membership and task order.
 _Avoid_: Table view, board view, status
 
 **Inbox**:
-The target required initial project list where new tasks are placed until the project default list changes. Before default Inbox persistence lands, the header Inbox entry is a compatibility/no-list view.
+The list every new project starts with. It is the project's default task list and default view list until someone picks others.
 _Avoid_: Default, All
+
+**Default task list**:
+The list, or Backlog, where new tasks go when no list is chosen.
+_Avoid_: Default list
+
+**Default view list**:
+The list, or Backlog, a project opens on.
+_Avoid_: Default list, default view (that is List or Board)
 
 **List move activity**:
 A task history event recording that a task moved from one list to another.

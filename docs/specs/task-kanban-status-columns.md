@@ -110,13 +110,13 @@ the project-wide default.
   nothing on screen, as do filters, the archive toggle, and the
   Backlog/Archived entries. Otherwise the layout toggle would be unusable in a
   Board-default project: every List switch would undo it.
-- The default-List picker row carries no `list` param, so its override resolves
-  through the project's `defaultListId` rather than by ref.
+- The default view list's picker row carries no `list` param, so its override
+  resolves through the project (`getDefaultViewListId`) rather than by ref.
 - The same applies to every entry link that omits `list` — the project switcher
   row, the mobile Tasks tab, and the project-settings back arrow all open the
-  project's default List, so that List's override wins there too. They read it
+  default view list, so that List's override wins there too. They read it
   from the `defaultListView` field on `api.projects.core.listByOrganization`
-  rows, present only for projects whose default List actually overrides.
+  rows, present only for projects whose default view list actually overrides.
 - Backlog and Archived have no List row and always inherit the project default.
 - Entry links resolve the target List's override too: sidebar pinned-List links
   and the "open tasks" links in project settings → Lists.

@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
 
 export const BACKLOG_SYSTEM_LIST = {
   ref: "BACKLOG",
@@ -22,6 +22,18 @@ export const pinnedSystemTaskListValidator = v.object({
   pinnedAt: v.number(),
   pinnedBy: v.id("users"),
 });
+
+/** What a project's default List settings hold: a List row or a system List (docs/specs/task-lists.md#default-lists). */
+export const defaultListValidator = v.union(v.id("taskLists"), systemTaskListKeyValidator);
+export type DefaultListId = Infer<typeof defaultListValidator>;
+
+/** The List a project opens on. Absent on a project whose defaults were never changed since they split. */
+export function getDefaultViewListId(project: {
+  defaultListId?: DefaultListId;
+  defaultViewListId?: DefaultListId;
+}): DefaultListId | undefined {
+  return project.defaultViewListId ?? project.defaultListId;
+}
 
 export const BACKLOG_LIST_REF = BACKLOG_SYSTEM_LIST.ref;
 export const BACKLOG_SYSTEM_LIST_KEY = BACKLOG_SYSTEM_LIST.listKey;

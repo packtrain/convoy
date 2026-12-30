@@ -6,6 +6,7 @@ import { api } from "../../_generated/api";
 import type { Id } from "../../_generated/dataModel";
 import { createTestContext } from "../../../convex-testing";
 import { createPersistedTaskListKey } from "../../lib/contracts/taskListKeys";
+import { getDefaultListKey } from "../lib/lists/resolution";
 
 // Placing tasks (docs/specs/task-lists.md#placing-tasks-os-3050).
 describe("move.toPosition", () => {
@@ -40,7 +41,7 @@ describe("move.toPosition", () => {
         return rows.map((row) => row.name);
       });
     const get = (id: Id<"tasks">) => t.run((run) => run.db.get("tasks", id));
-    const section = (name: string, rank: string, listKey = createPersistedTaskListKey(project.defaultListId!)) =>
+    const section = (name: string, rank: string, listKey = getDefaultListKey(project)) =>
       t.run((run) =>
         run.db.insert("taskSections", { projectId: project._id, listKey, name, rank, createdBy: user._id, updatedBy: user._id, createdAt: 0, updatedAt: 0 })
       );
@@ -68,7 +69,7 @@ describe("move.toPosition", () => {
     const sectionId = await t.run((run) =>
       run.db.insert("taskSections", {
         projectId: project._id,
-        listKey: createPersistedTaskListKey(project.defaultListId!),
+        listKey: getDefaultListKey(project),
         name: "Now",
         rank: r0,
         createdBy: user._id,
@@ -105,7 +106,7 @@ describe("move.toPosition", () => {
     const sectionId = await t.run((run) =>
       run.db.insert("taskSections", {
         projectId: project._id,
-        listKey: createPersistedTaskListKey(project.defaultListId!),
+        listKey: getDefaultListKey(project),
         name: "Later",
         rank: r0,
         createdBy: user._id,

@@ -432,7 +432,7 @@ export function getToolDefinitions(
     },
     {
       name: "list_task_lists",
-      description: "List project Lists for discovery",
+      description: "List project Lists for discovery. isDefault marks the List new tasks go to, isDefaultView the List the project opens on.",
       inputSchema: {
         type: "object",
         properties: {
@@ -508,7 +508,7 @@ export function getToolDefinitions(
     {
       name: "update_task_list",
       description:
-        "Rename, re-ref, recolor, or set the default view of a project List. Requires List management permissions. Archive/unarchive, delete, and default-List changes are not available via MCP.",
+        "Rename, re-ref, recolor, or set the default view of a project List. Requires List management permissions. Archive/unarchive, delete, and default-List changes are not available via MCP; `convoy lists set-default` changes the defaults.",
       inputSchema: {
         type: "object",
         properties: {
@@ -670,7 +670,7 @@ export function getToolDefinitions(
         type: "object",
         properties: {
           projectId: projectIdProperty,
-          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default task list.` },
         },
       },
     },
@@ -681,7 +681,7 @@ export function getToolDefinitions(
         type: "object",
         properties: {
           projectId: projectIdProperty,
-          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default List.` },
+          listId: { ...listIdSchema, description: `${listIdSchema.description} Defaults to the project's default task list.` },
           name: { type: "string", description: "Section name (max 100 chars)" },
           color: { type: "string", enum: [...EXTENDED_COLOR_PALETTE], description: "Section color from the supported palette (default: none)" },
         },
@@ -696,7 +696,7 @@ export function getToolDefinitions(
         type: "object",
         properties: {
           projectId: projectIdProperty,
-          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default task list.` },
           section: sectionIdentifierSchema,
           name: { type: "string", description: "New section name" },
           color: {
@@ -720,7 +720,7 @@ export function getToolDefinitions(
         type: "object",
         properties: {
           projectId: projectIdProperty,
-          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default List.` },
+          listId: { ...listIdSchema, description: `${listIdSchema.description} The section's List. Defaults to the project's default task list.` },
           section: sectionIdentifierSchema,
         },
         required: ["section"],

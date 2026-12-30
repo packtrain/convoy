@@ -1,6 +1,7 @@
 import { paginationOptsValidator, paginationResultValidator } from "convex/server";
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
+import type { Doc, Id } from "../_generated/dataModel";
+import { type MutationCtx, mutation, query } from "../_generated/server";
 import { AGENT,
   getAuthenticatedAccess,
   getAuthenticatedUser,
@@ -29,14 +30,18 @@ import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
 import {
   pinnedSidebarListValidator,
+  systemTaskListPublicValidator,
   taskListPublicValidator,
-  toPersistedPinnedSidebarList,
-  toSystemPinnedSidebarList,
+  toSystemTaskListPublic,
   toTaskListPublic,
 } from "./lib/lists/validators";
 import {
+  BACKLOG_SYSTEM_LIST,
+  defaultListValidator,
+  getDefaultViewListId,
   systemTaskListKeyValidator,
-  type SystemTaskListKey,
+  type DefaultListId,
+  SYSTEM_TASK_LISTS,
 } from "@/lib/task-lists/system-lists";
 import {
   createTaskListSearchText,
@@ -75,6 +80,7 @@ import { appendRank, validateRank } from "./lib/ranking";
 import {
   listUnarchivedProjectsByOrganization,
   updateProject,
+  type ProjectUpdatePatch,
 } from "../projects/lib/projectsRepo";
 
 function assertDefaultViewGrouping(args: {
@@ -138,7 +144,7 @@ export const list = query({
     return {
       ...results,
       page: results.page.map((list) =>
-        toTaskListPublic(list, project.defaultListId)
+        toTaskListPublic(list, project)
       ),
     };
   },
@@ -175,7 +181,7 @@ export const getByRef = query({
       return null;
     }
 
-    return toTaskListPublic(list, access.project.defaultListId);
+    return toTaskListPublic(list, access.project);
   },
 });
 
@@ -214,7 +220,7 @@ export const resolve = query({
       return null;
     }
 
-    return toTaskListPublic(resolved.list, access.project.defaultListId);
+    return toTaskListPublic(resolved.list, access.project);
   },
 });
 
@@ -467,9 +473,9 @@ export const listPinnedForOrganization = query({
         const systemEntries = (project.pinnedSystemLists ?? [])
           .slice()
           .sort((a, b) => a.pinnedAt - b.pinnedAt)
-          .map((pin) => toSystemPinnedSidebarList(pin.key));
+          .map((pin) => toSystemTaskListPublic(pin.key, project));
         const persistedEntries = pinnedLists.map((list) =>
-          toPersistedPinnedSidebarList(list, project.defaultListId)
+          toTaskListPublic(list, project)
         );
 
         return {
@@ -483,26 +489,44 @@ export const listPinnedForOrganization = query({
   },
 });
 
-export const setDefault = mutation({
-  args: { id: v.id("taskLists") },
+async function assertCanBeDefaultList(ctx: MutationCtx, projectId: Id<"projects">, listId: DefaultListId) {
+  if (listId === BACKLOG_SYSTEM_LIST.key) return;
+  const list = await requireTaskListExists(ctx, listId);
+  ensure(list.projectId).eq(projectId, errors.LIST_NOT_FOUND);
+  ensure(list.isArchived).isFalse(errors.LIST_ARCHIVED_CANNOT_BE_DEFAULT);
+}
+
+/** Changes the default task list, the default view list, or both (docs/specs/task-lists.md#default-lists). */
+export const setDefaults = mutation({
+  args: {
+    projectId: v.id("projects"),
+    defaultListId: v.optional(defaultListValidator),
+    defaultViewListId: v.optional(defaultListValidator),
+    apiKey: v.optional(v.string()),
+  },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
-    const list = await requireTaskListExists(ctx, args.id);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const { project } = await requireAuthorizedProject(
       ctx,
-      user._id,
-      list.projectId,
+      principal,
+      args.projectId,
       ProjectPermission.LIST_MANAGE
     );
 
-    ensure(list.isArchived).isFalse(errors.LIST_ARCHIVED_CANNOT_BE_DEFAULT);
-
-    if (project.defaultListId === list._id) {
-      return null;
+    for (const listId of new Set([args.defaultListId, args.defaultViewListId])) {
+      if (listId !== undefined) await assertCanBeDefaultList(ctx, project._id, listId);
     }
 
-    await updateProject(ctx, list.projectId, { defaultListId: list._id });
+    await updateProject(
+      ctx,
+      project._id,
+      buildPatch<ProjectUpdatePatch>({
+        defaultListId: args.defaultListId,
+        // Always written: while it is absent the view follows the task list, and one must not move the other.
+        defaultViewListId: args.defaultViewListId ?? getDefaultViewListId(project),
+      })
+    );
 
     return null;
   },
@@ -637,11 +661,11 @@ export const unpinSystemList = mutation({
   },
 });
 
-// Pinned system List keys for a single project. Drives the Backlog pin toggle
-// in the header List picker; requires only project:view.
-export const listPinnedSystemListKeys = query({
+// A project's system Lists with their pin and default state, for Backlog's
+// actions in the header List picker; requires only project:view.
+export const listSystemLists = query({
   args: { projectId: v.id("projects") },
-  returns: v.array(systemTaskListKeyValidator),
+  returns: v.array(systemTaskListPublicValidator),
   handler: async (ctx, args) => {
     const user = await getOptionalAuthenticatedUser(ctx);
     if (!user) {
@@ -658,11 +682,16 @@ export const listPinnedSystemListKeys = query({
       return [];
     }
 
-    return (access.project.pinnedSystemLists ?? []).map(
-      (pin): SystemTaskListKey => pin.key
-    );
+    return SYSTEM_TASK_LISTS.map((list) => toSystemTaskListPublic(list.key, access.project));
   },
 });
+
+/** A project whose default view list goes away opens on its default task list. */
+async function releaseDefaultViewList(ctx: MutationCtx, project: Doc<"projects">, listId: Id<"taskLists">) {
+  if (project.defaultViewListId === listId) {
+    await updateProject(ctx, project._id, { defaultViewListId: project.defaultListId });
+  }
+}
 
 export const archive = mutation({
   args: { id: v.id("taskLists") },
@@ -684,6 +713,8 @@ export const archive = mutation({
       // Idempotent: archiving an already archived List is a no-op.
       return null;
     }
+
+    await releaseDefaultViewList(ctx, project, list._id);
 
     await updateTaskList(
       ctx,
@@ -753,6 +784,7 @@ export const remove = mutation({
     for (const section of await listSectionsByList(ctx, project._id, createPersistedTaskListKey(list._id))) {
       await removeSection(ctx, section._id);
     }
+    await releaseDefaultViewList(ctx, project, list._id);
     await deleteTaskList(ctx, list._id);
 
     return null;

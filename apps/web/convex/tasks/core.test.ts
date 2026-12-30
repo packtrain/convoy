@@ -4,6 +4,7 @@ import { api, internal } from "../_generated/api";
 import { createTestContext, gen } from "../../convex-testing";
 import { LexoRank } from "lexorank";
 import { createPersistedTaskListKey } from "../lib/contracts/taskListKeys";
+import { getDefaultListKey } from "./lib/lists/resolution";
 import { BACKLOG_SYSTEM_LIST_KEY } from "@/lib/task-lists/system-lists";
 import { MAX_EXTERNAL_LINKS_PER_TASK } from "@/lib/tasks/external-links";
 
@@ -116,20 +117,14 @@ describe("tasks", () => {
         throw new Error("expected defaultListId");
       }
       const task = await runCtx.db.get("tasks", taskId);
-      expect(task?.listKey).toBe(
-        createPersistedTaskListKey(updatedProject.defaultListId)
-      );
+      expect(task?.listKey).toBe(getDefaultListKey(updatedProject));
     });
   });
 
   describe("selected project Lists", () => {
-    test("empty List selection reads and creates tasks in the current default List", async () => {
+    test("empty List selection reads and creates tasks in the default task list, whatever the default view list is", async () => {
       const ctx = createTestContext();
       const { project, asUser, t } = await ctx.setupProject({ project: { alias: "DEF" } });
-      const originalDefaultListId = project.defaultListId;
-      if (!originalDefaultListId) {
-        throw new Error("expected defaultListId");
-      }
       const sprintId = await asUser.mutation(api.tasks.lists.create, {
         projectId: project._id,
         name: "Sprint 12",
@@ -146,7 +141,8 @@ describe("tasks", () => {
         rank: "a",
       });
 
-      await asUser.mutation(api.tasks.lists.setDefault, { id: sprintId });
+      // The view list stays on Inbox, so a create that followed it would land there.
+      await asUser.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultListId: sprintId });
 
       const { taskId: sprintTaskId } = await asUser.mutation(api.tasks.core.create, {
         projectId: project._id,
@@ -161,9 +157,7 @@ describe("tasks", () => {
       await t.run(async (runCtx) => {
         const inboxTask = await runCtx.db.get("tasks", inboxTaskId);
         const sprintTask = await runCtx.db.get("tasks", sprintTaskId);
-        expect(inboxTask?.listKey).toBe(
-          createPersistedTaskListKey(originalDefaultListId)
-        );
+        expect(inboxTask?.listKey).toBe(getDefaultListKey(project));
         expect(sprintTask?.listKey).toBe(createPersistedTaskListKey(sprintId));
       });
 
@@ -171,6 +165,21 @@ describe("tasks", () => {
         projectId: project._id,
       });
       expect(defaultTasks.map((task) => task.name)).toEqual(["New default task"]);
+
+      await asUser.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultListId: "backlog" });
+      await asUser.mutation(api.tasks.core.create, {
+        projectId: project._id,
+        clientId: gen.clientId(),
+        name: "Backlog default task",
+        priority: "Medium",
+        status: "To Do",
+        tags: [],
+        rank: "c",
+      });
+      const read = async (listRef?: string) =>
+        (await asUser.query(api.tasks.core.listByProject, { projectId: project._id, listRef })).map((task) => task.name);
+      expect(await read()).toEqual(["Backlog default task"]);
+      expect(await read("BACKLOG")).toEqual(["Backlog default task"]);
     });
 
     test("Backlog tasks are created in the system Backlog List", async () => {
