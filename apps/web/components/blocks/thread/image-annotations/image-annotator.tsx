@@ -515,7 +515,7 @@ function AnnotatorContent({
     if (!(await downloadFile(src, fileName))) toast.error(`Download failed: ${fileName}`);
   };
   const closeButton = (
-    <div className={cn("z-10 flex shrink-0 items-center gap-1", !narrow && "absolute top-3 right-3")}>
+    <div className={cn("z-10 flex shrink-0 items-center gap-1", narrow ? "ml-auto" : "absolute top-3 right-3")}>
       <button type="button" aria-label="Download" title="Download" onClick={() => void download()} className={cornerButton}>
         <Download className="size-5" strokeWidth={1.75} />
       </button>
@@ -584,11 +584,11 @@ function AnnotatorContent({
         </div>
       </div>
 
-      <div onClick={onBackdropClick} className={cn("absolute inset-x-0 top-0 z-10 flex items-center", narrow ? "justify-between gap-2 px-3" : "justify-center px-16")} style={{ height: TOP_BAND }}>
+      <div onClick={onBackdropClick} className={cn("absolute inset-x-0 top-0 z-10 flex items-center", narrow ? "gap-2 px-3" : "justify-center px-16")} style={{ height: TOP_BAND }}>
         {narrow ? (
           <>
-            {closeButton}
             {wholeSwitch ? <div className={toolbar}>{wholeSwitch}</div> : null}
+            {closeButton}
           </>
         ) : (
           <div className={toolbar}>

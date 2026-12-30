@@ -112,8 +112,8 @@ or a swipe left a trail of dots and never zoomed or moved on.
   on the tool buttons are hidden on touch.
 - On a screen narrower than 640px the toolbar moves to the bottom, under the
   file name's card, with the tools, Undo and Delete spread across its full
-  width at about 44px each. The top band holds the X and Download on the
-  left and Send whole image (for a tall image) on the right.
+  width at about 44px each. Close sits at the top right with Download
+  immediately to its left. Tall images show Send whole image at the top left.
 - An image that can't load says so, with Close, instead of a spinner.
 - Esc closes an open comment box or drops the selection first, then closes the
   viewer like the X does.
