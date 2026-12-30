@@ -153,7 +153,8 @@ export async function textsOf(ctx: QueryCtx, action: AutomationAction, loaded: M
   return [prompt.displayContent, ...texts.filter((text) => text !== undefined)];
 }
 
-const words = (text: string) => ` ${text.toLowerCase().split(/[^\p{L}\p{N}]+/u).join(" ")} `;
+// Names have only these characters, so any other letter ends one: Japanese and Chinese put no space around it.
+const words = (text: string) => ` ${text.toLowerCase().split(/[^a-z0-9]+/).join(" ")} `;
 
 /** Whether the text names a skill or saved prompt, as whole words, however they are joined. An author in front ("acme:notes") can be left out. */
 export function mentions(text: string, name: string): boolean {

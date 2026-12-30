@@ -207,6 +207,14 @@ describe("tools an agent asked for its automations", () => {
     show(asked({ tools: [create] }), asked({ card: "sam", review: "r5" }));
     wait();
     expect(more()).toBeNull();
+    // One of them asked before the tool became destructive: the badge stays next to it, whoever asked last.
+    for (const [first, last] of [[true, false], [false, true]]) {
+      show(asked({ tools: [{ ...create, destructive: first }] }), second, asked({ card: "sam", review: "r5", tools: [{ ...create, destructive: last }] }));
+      wait();
+      pick("Allow all 2…");
+      expect(dialog().getAllByRole("listitem")[0].textContent).toBe("Acme⟨2 spaces⟩LinearCreate issue Can delete or overwrite");
+      fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    }
     // Changes that wait in the same deck aren't counted.
     pendingApprovals = [{ ...changeAsked(), approvalId: "appr_9" }];
     show(asked());

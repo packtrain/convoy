@@ -24,12 +24,13 @@ const titleOf = ({ name }: AutomationRequest) => `Let “${visibleName(name)}”
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
 const reviews = (requests: AutomationRequest[]) => JSON.stringify(requests.map(({ review }) => review));
 
+/** Each tool once. One that anyone saw as destructive stays that. */
+const once = (tools: AutomationRequest["tools"]) =>
+  [...new Map([...tools, ...tools.filter((tool) => tool.destructive)].map((tool) => [`${tool.connectionId}:${tool.operation}`, tool])).values()];
+
 /** Each automation once, with everything that anyone asked for it. */
 const byAutomation = (requests: AutomationRequest[]) =>
-  [...Map.groupBy(requests, ({ automationId }) => automationId).values()].map((own) => ({
-    ...own[0],
-    tools: [...new Map(own.flatMap(({ tools }) => tools).map((tool) => [`${tool.connectionId}:${tool.operation}`, tool])).values()],
-  }));
+  [...Map.groupBy(requests, ({ automationId }) => automationId).values()].map((own) => ({ ...own[0], tools: once(own.flatMap(({ tools }) => tools)) }));
 
 type CardProps = {
   request: AutomationRequest;

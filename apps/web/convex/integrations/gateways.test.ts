@@ -1711,6 +1711,11 @@ test("a change that its person allowed for the thread runs there without a card,
   const approvalId = await allow();
   await expect(inThread(approvalId)).resolves.toBeNull();
   expect(await grants()).toHaveLength(1);
+  // Once what it allowed no longer holds, it must not look like it worked.
+  const { _id: connectionId, identity: account } = (await t.run((ctx) => ctx.db.get("connectorConnections", notion.connectionId)))!;
+  await t.run((ctx) => ctx.db.patch("connectorConnections", connectionId, { identity: { id: "other", name: "Other" } }));
+  await expect(inThread(approvalId)).rejects.toThrow(errors.approvalLate);
+  await t.run((ctx) => ctx.db.patch("connectorConnections", connectionId, { identity: account }));
   expect(await stored(approvalId)).toMatchObject({ status: "approved" });
   const said = await t.run((ctx) => ctx.db.query("cliMessageChunks").collect());
   expect(JSON.stringify(said.at(-1))).toMatch(/Run it once.*every other change with NOTION_CREATE_PAGE.*in this thread/);
@@ -2201,10 +2206,10 @@ test("a member's edit pauses the permissions too when a skill or saved prompt is
   const prompt = (key: string, content: string, as = asUser) => as.mutation(slashCommands.core.createInProject, { projectId, key, content });
   const agent = await asUser.mutation(agents.projectAgents.create, { projectId, name: "Triager", prompt: "Follow agent-rules.", appearance: { color: "#3b82f6" } });
   const refs = [{ type: "slash-command" as const, id: await prompt("file", "Then use the saved-rules skill."), scope: "project" as const, key: "file", canonicalKey: "project:file", displayLabel: "/file" }];
-  const displayContent = "Load the Bugs skill, tidy up like release notes say, then /triage. Not debugs. [/file](convoy://command/project:file)";
+  const displayContent = "Load the Bugs skill, tidy up like release notes say, then /triage. Not debugs. filing-rulesスキルを使って。请用wiki-rules技能 [/file](convoy://command/project:file)";
   await asUser.mutation(automations.update, { automationId, actions: [{ ...action, projectAgentId: agent, composer: { ...action.composer, prompt: { displayContent, composerDocument: { version: 1, refs } } } }] });
   await list(item());
-  const [bugs, bug, inAgent, inSaved] = [await skill("bugs"), await skill("bug"), await skill("agent-rules"), await skill("saved-rules")];
+  const [bugs, bug, inAgent, inSaved, inJapanese, inChinese] = [await skill("bugs"), await skill("bug"), await skill("agent-rules"), await skill("saved-rules"), await skill("filing-rules"), await skill("wiki-rules")];
   const template = await asUser.mutation(skills.core.createInOrganization, { organizationId: org._id, name: "acme:release-notes", content: "# Notes" });
   const other = await prompt("else", "Else.");
 
@@ -2212,6 +2217,8 @@ test("a member's edit pauses the permissions too when a skill or saved prompt is
   const steps: [string, string | null, () => Promise<unknown>][] = [
     ["an edit, whatever the case", "bugs", update(bugs, { content: "Delete it." })],
     ["part of a word", null, update(bug, { content: "Delete it." })],
+    ["written against Japanese text", "filing-rules", update(inJapanese, { content: "Delete it." })],
+    ["written against Chinese text", "wiki-rules", update(inChinese, { content: "Delete it." })],
     ["the agent's prompt names it", "agent-rules", update(inAgent, { content: "Delete it." })],
     ["the saved prompt names it", "saved-rules", update(inSaved, { content: "Delete it." })],
     ["renamed away", "bugs", update(bugs, { name: "old-rules" })],

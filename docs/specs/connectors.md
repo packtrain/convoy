@@ -698,7 +698,8 @@ difference raises `ruleNumber`. A thread keeps the number it started from in `cl
 - `automations.tools.paused` holds the changes with their person, each once. The page names three and says if there are more.
 
 A mention is a link from the web composer, or the name as whole words in the text, whatever the case (`mentions`). The CLI stores plain text, so an
-automation that an agent set up has only names. "release notes" also counts for `release-notes`, and "notes" for `acme:notes`. A skill called "review" then
+automation that an agent set up has only names. "release notes" also counts for `release-notes`, and "notes" for `acme:notes`.
+A name has only a–z, 0–9, hyphens and a colon, so every other character ends a word. Japanese or Chinese text written right against the name doesn't hide it. A skill called "review" then
 also pauses automations that use the word in another sense. That was the choice: pausing too often is fine, missing an edit isn't. When a skill is renamed, both names count.
 
 An edit of an agent, a saved prompt or a skill goes through `automations.core.noteEdit`. It finds the project's automations that use

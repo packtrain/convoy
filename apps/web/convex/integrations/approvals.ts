@@ -289,7 +289,10 @@ export const decide = mutation({
     if (row.status === status) {
       // A second click. One that asks for more than the first allowed must not look like it worked.
       const { threadId, connectionId, operation } = row;
-      if (args.thread) ensure(!!threadId && (await getThreadGrant(ctx, { threadId, userId: user._id, connectionId, operation })) !== null).isTrue(errors.approvalLate);
+      if (args.thread) {
+        const grant = threadId ? await getThreadGrant(ctx, { threadId, userId: user._id, connectionId, operation }) : null;
+        ensure(!!grant && holds(await resolveConnection(ctx, row), grant, row.tool.destructive)).isTrue(errors.approvalLate);
+      }
       if (args.automation) {
         const listed = await listedTool(ctx, threadId ? await getThreadById(ctx, threadId) : null, row);
         ensure(!!listed && onList(await resolveConnection(ctx, row), listed, row.tool.destructive)).isTrue(errors.approvalLate);
