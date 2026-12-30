@@ -502,13 +502,14 @@ export const setDefaults = mutation({
     projectId: v.id("projects"),
     defaultListId: v.optional(defaultListValidator),
     defaultViewListId: v.optional(defaultListValidator),
+    apiKey: v.optional(v.string()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    const user = await getAuthenticatedUser(ctx);
+    const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const { project } = await requireAuthorizedProject(
       ctx,
-      user._id,
+      principal,
       args.projectId,
       ProjectPermission.LIST_MANAGE
     );

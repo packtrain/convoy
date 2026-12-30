@@ -21,6 +21,7 @@ vi.mock("../../cli.js", () => ({
 import { api } from "../../convex/_generated/api.js";
 import { resetCommandOptions } from "../test-helpers.js";
 import { createTaskListCommand } from "./create.js";
+import { setDefaultTaskListCommand } from "./set-default.js";
 import { updateTaskListCommand } from "./update.js";
 
 const accessibleProjects = [
@@ -56,14 +57,14 @@ function invoke(command: Command, args: unknown[] = []) {
   return Reflect.get(command, "_actionHandler").call(command, args);
 }
 
-describe("lists create/update commands", () => {
+describe("lists create/update/set-default commands", () => {
   const query = vi.fn();
   const mutation = vi.fn();
 
   beforeEach(() => {
     vi.clearAllMocks();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
-    for (const command of [createTaskListCommand, updateTaskListCommand]) {
+    for (const command of [createTaskListCommand, updateTaskListCommand, setDefaultTaskListCommand]) {
       resetCommandOptions(command);
     }
 
@@ -267,6 +268,36 @@ describe("lists create/update commands", () => {
     await expect(invoke(updateTaskListCommand, ["NOPE-1"])).rejects.toThrow(
       "did not match any List"
     );
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["--tasks", { tasks: true }, { defaultListId: "list_sprint" }],
+    ["--view", { view: true }, { defaultViewListId: "list_sprint" }],
+    ["both flags", { tasks: true, view: true }, { defaultListId: "list_sprint", defaultViewListId: "list_sprint" }],
+  ])("set-default with %s sends only what was asked", async (_name, flags, expected) => {
+    query.mockResolvedValueOnce(accessibleProjects).mockResolvedValueOnce(resolvedList);
+    mutation.mockResolvedValueOnce(null);
+    for (const [flag, value] of Object.entries(flags)) setDefaultTaskListCommand.setOptionValue(flag, value);
+
+    await invoke(setDefaultTaskListCommand, ["SPRINT-1"]);
+
+    expect(mutation).toHaveBeenCalledWith(api.tasks.lists.setDefaults, { projectId: "proj_web_1", ...expected });
+  });
+
+  it("set-default takes Backlog, which has no List to resolve", async () => {
+    query.mockResolvedValueOnce(accessibleProjects);
+    mutation.mockResolvedValueOnce(null);
+    setDefaultTaskListCommand.setOptionValue("tasks", true);
+
+    await invoke(setDefaultTaskListCommand, ["backlog"]);
+
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(mutation).toHaveBeenCalledWith(api.tasks.lists.setDefaults, { projectId: "proj_web_1", defaultListId: "backlog" });
+  });
+
+  it("set-default needs --tasks or --view", async () => {
+    await expect(invoke(setDefaultTaskListCommand, ["SPRINT-1"])).rejects.toThrow("Pass --tasks, --view, or both");
     expect(mutation).not.toHaveBeenCalled();
   });
 });

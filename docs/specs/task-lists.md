@@ -182,8 +182,9 @@ A project has two settings, and changing one never changes the other (OS-3122).
   List's ref: a query or create without one means the default task list.
   `projects.core.getByAlias` returns `defaultViewListRef`, so the page needs no
   second round trip to learn it.
-- Both are changed on Project settings -> General or from a List's `...` menu.
-  They have no CLI command or MCP tool yet, like archive and delete (OS-896).
+- Both are changed on Project settings -> General, from a List's `...` menu, or
+  with `convoy lists set-default <list> --tasks --view`. No MCP tool changes
+  them: an agent with a shell has the command, and each tool adds to its context.
 - Project settings -> Lists marks the Lists that hold them with `Task default`
   and `View default`. Backlog has no row there.
 
@@ -261,7 +262,8 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
   ID, bare ref, or `BACKLOG`.
 - MCP exposes `create_task_list` and `update_task_list` for List management
   (create, rename, re-ref, recolor, set default view). Archive, unarchive,
-  delete, and changes to the default lists remain UI-only pending OS-896.
+  and delete remain UI-only pending OS-896. Changing the default lists has a CLI
+  command and no MCP tool ([Default lists](#default-lists)).
 - `create_task_list` and `update_task_list` accept optional `defaultViewMode`
   (`list` | `board`) and `defaultBoardGroupBy`. On `update_task_list`,
   `defaultViewMode: null` clears the override so the List inherits the project
@@ -269,6 +271,8 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
 - `list_task_lists` rows carry the stored default-view fields, including
   `defaultBoardRowGroupBy`, only for Lists that override the project default;
   the Backlog row never carries them.
+- `list_task_lists` rows, Backlog's included, carry `isDefault` (default task
+  list) and `isDefaultView` (default view list).
 - CLI exposes `convoy lists list` for List discovery.
 - CLI exposes `convoy lists create` and `convoy lists update <list>` for
   List management, mirroring the MCP tools (`--clear-color` clears the color,
@@ -279,8 +283,15 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
   nothing).
 - `convoy lists list` marks an overriding List with a trailing
   `[list]` / `[board:<groupBy>]` hint and exposes the raw fields in JSON output.
+- `convoy lists list` ends a List's line with `task default`, `view default` or
+  both. The first page of active Lists starts with Backlog. JSON output has it
+  in a `backlog` field beside `page`, so `--limit` and the cursor count only
+  the project's own Lists. A `--query` or `--archived` listing leaves it out.
+- `convoy lists set-default <list>` takes `--tasks`, `--view` or both, and
+  accepts `BACKLOG`. A default it was not asked to change stays as it is.
 - MCP/CLI List management accepts raw List IDs or bare project-scoped refs;
-  scoped refs containing `/` and system Lists (`BACKLOG`) are rejected.
+  scoped refs containing `/` and system Lists (`BACKLOG`) are rejected, except
+  that `convoy lists set-default` accepts `BACKLOG`.
 - CLI task commands mirror MCP List resolution rules through `--list`.
 - CLI task creation without `--list` uses the default task list for active tasks.
 - CLI task listing without `--list` reads the default task list. If `--list`
@@ -292,8 +303,6 @@ MCP and CLI APIs should expose Lists using the same ID-or-ref ergonomics as task
 - The CLI resolves task identifiers first and then calls `tasks.core.move.toList`
   once; it does not loop over one mutation per task.
 - CLI has no per-session selected List state in v1.
-- OS-842 must update MCP/CLI List payloads and text output to expose the real
-  default marker once `projects.defaultListId` is live.
 - List refs are unique within a project and are enforced transactionally by create/rename mutations using indexed normalized lookups.
 - The uniqueness guarantee is application-enforced through Convex mutations, not a database-level unique constraint.
 

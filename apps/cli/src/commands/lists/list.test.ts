@@ -138,4 +138,30 @@ describe("lists list command", () => {
       continueCursor: "cursor_next",
     });
   });
+
+  it("marks the default task list and the default view list, Backlog included", async () => {
+    const list = { projectId: "proj_web_1", isArchived: false, isDefault: false, isDefaultView: false };
+    query
+      .mockReset()
+      .mockResolvedValueOnce(accessibleProjects)
+      .mockResolvedValueOnce({
+        page: [
+          { ...list, _id: "list_1", ref: "SPRINT-1", name: "Sprint 1", isDefaultView: true },
+          { ...list, _id: "list_2", ref: "SPRINT-2", name: "Sprint 2" },
+        ],
+        isDone: true,
+        continueCursor: "",
+      })
+      .mockResolvedValueOnce({ defaultListId: "backlog", defaultViewListId: "list_1" });
+    Reflect.set(listTaskListsCommand, "optsWithGlobals", () => ({ project: "WEB" }));
+
+    await Reflect.get(listTaskListsCommand, "_actionHandler").call(listTaskListsCommand, []);
+
+    const lines = vi.mocked(console.log).mock.calls.flatMap((call) => String(call[0] ?? "").split("\n"));
+    const line = (ref: string) => lines.find((text) => text.includes(ref));
+    expect(line("BACKLOG")).toMatch(/task default$/);
+    expect(line("SPRINT-1")).toMatch(/view default$/);
+    expect(line("SPRINT-2")).not.toContain("default");
+    expect(lines.join("\n")).toContain("Found 3 List(s)");
+  });
 });

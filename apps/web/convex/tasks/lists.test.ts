@@ -1465,6 +1465,9 @@ describe("taskLists with apiKey auth (MCP/CLI)", () => {
     });
     expect(updated?.name).toBe("Sprint Ten");
     expect(updated?.color).toBeUndefined();
+
+    await t.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultListId: "backlog", defaultViewListId: listId, apiKey: key });
+    expect(await t.query(api.projects.core.getById, { id: project._id, apiKey: key })).toMatchObject({ defaultListId: "backlog", defaultViewListId: listId });
   });
 
   test("resolve rejects scoped refs, system Lists, and unknown identifiers", async () => {
@@ -1508,6 +1511,9 @@ describe("taskLists with apiKey auth (MCP/CLI)", () => {
         name: "Nope",
         apiKey: key,
       })
+    ).rejects.toThrow("Permission denied");
+    await expect(
+      t.mutation(api.tasks.lists.setDefaults, { projectId: project._id, defaultViewListId: "backlog", apiKey: key })
     ).rejects.toThrow("Permission denied");
   });
 });

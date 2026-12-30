@@ -32,6 +32,7 @@ Commands covered:
 - `convoy lists list`
 - `convoy lists create`
 - `convoy lists update <list>`
+- `convoy lists set-default <list>`
 - `convoy tasks list`
 - `convoy tasks closed`
 - `convoy tasks search <query>`
@@ -335,9 +336,12 @@ tool: an agent that needs these has a shell.
 - Supports:
   - `--archived`
   - `--query <query>` for List name/ref search
-- Text output includes List ref, name, raw ID, and archived state.
-- JSON output preserves the raw paginated payload shape.
-- Default List markers are deferred until OS-842 adds persisted default Lists.
+- Text output includes List ref, name, raw ID, archived state, and which default
+  the List holds.
+- The first page of active Lists starts with Backlog, read from
+  `api.projects.core.getById`.
+- JSON output preserves the raw paginated payload shape and adds `backlog` on
+  that first page.
 
 ### `lists create`
 
@@ -358,7 +362,15 @@ tool: an agent that needs these has a shell.
   `name`/`ref`/`color` as optional and leaves omitted fields unchanged.
 - Scoped refs containing `/` fail fast in the CLI; system Lists (`BACKLOG`)
   don't resolve.
-- Archive, unarchive, delete, and set-default are not exposed (OS-896).
+- Archive, unarchive and delete are not exposed (OS-896).
+
+### `lists set-default <list>`
+
+- Calls `api.tasks.lists.setDefaults` with `defaultListId` for `--tasks` and
+  `defaultViewListId` for `--view`
+  ([Default lists](task-lists.md#default-lists)). Needs at least one flag.
+- `<list>` resolves like in `lists update`, and `BACKLOG` is accepted.
+- JSON output is `{ listId, tasks, view }`.
 
 ### `tasks list`
 

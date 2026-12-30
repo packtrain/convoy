@@ -639,7 +639,8 @@ project-scoped List refs such as `SPRINT-1`, or the reserved system List ref
 server-side List search may return full-text search relevance order. Rows carry
 `defaultViewMode`, `defaultListGroupBy`, `defaultBoardGroupBy` and
 `defaultBoardRowGroupBy` only when that List stores them; the synthetic Backlog
-row never carries them.
+row never carries them. Every row has `isDefault` (default task list) and
+`isDefaultView` (default view list).
 
 #### create_task_list
 
@@ -671,7 +672,8 @@ Requires `list:manage` and at least one of `name`/`ref`/`color`/`defaultViewMode
 All fields land in one `tasks.lists.update` transaction, so a rename can never
 commit without its view change. System Lists
 (`BACKLOG`) and scoped refs containing `/` are rejected. Archive, unarchive,
-delete, and default-List changes remain UI-only (OS-896). Returns `{ listId }`.
+and delete remain UI-only (OS-896), and the default Lists change through the web
+app or `convoy lists set-default`. Returns `{ listId }`.
 
 #### list_task_labels
 

@@ -537,6 +537,7 @@ both steps.
 | `lists list` | List project Lists (Backlog and friends) |
 | `lists create` | Create a project List |
 | `lists update <list>` | Rename, re-ref, recolor, or set the default view of a project List |
+| `lists set-default <list>` | Set the List new tasks go to, the List the project opens on, or both |
 | `labels list` | List project labels (in board-column order) |
 | `sections list` | List a List's sections in board order |
 | `sections create` | Add a section at the end of a List |
@@ -882,7 +883,18 @@ like `BACKLOG` cannot be updated. Requires at least one flag.
 | `--board-group-by <field>` | Board grouping; requires `--default-view board` |
 | `--clear-default-view` | Inherit the project default view again (mutually exclusive with `--default-view`) |
 
-Archiving, deleting, and changing the default task and view lists stay in the web UI.
+### `convoy lists set-default <list>`
+
+`<list>` is a raw List ID, a bare List ref, or `BACKLOG`. Requires at least one
+flag; the default you leave out stays as it is. `convoy lists list` shows which
+List holds each one.
+
+| Flag | Purpose |
+|---|---|
+| `--tasks` | Default task list: new tasks go here when no List is chosen |
+| `--view` | Default view list: the project opens on this List in the web app |
+
+Archiving and deleting Lists stay in the web UI.
 
 ## Project agents
 

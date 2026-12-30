@@ -432,7 +432,7 @@ export function getToolDefinitions(
     },
     {
       name: "list_task_lists",
-      description: "List project Lists for discovery",
+      description: "List project Lists for discovery. isDefault marks the List new tasks go to, isDefaultView the List the project opens on.",
       inputSchema: {
         type: "object",
         properties: {
@@ -508,7 +508,7 @@ export function getToolDefinitions(
     {
       name: "update_task_list",
       description:
-        "Rename, re-ref, recolor, or set the default view of a project List. Requires List management permissions. Archive/unarchive, delete, and default-List changes are not available via MCP.",
+        "Rename, re-ref, recolor, or set the default view of a project List. Requires List management permissions. Archive/unarchive, delete, and default-List changes are not available via MCP; `convoy lists set-default` changes the defaults.",
       inputSchema: {
         type: "object",
         properties: {

@@ -4,19 +4,19 @@ import type { ActionCtx } from "../../../_generated/server";
 import { should, throwInvalidParams } from "../../lib/should";
 import { DEFAULT_VIEW_MODES, BOARD_GROUP_BYS, LIST_GROUP_BYS } from "../../lib/tasks/lists/defaultView";
 import { projectTaskListPage, type McpTaskListRow } from "../../lib/tasks/lists/formatters";
-import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
+import { BACKLOG_SYSTEM_LIST, getDefaultViewListId } from "@/lib/task-lists/system-lists";
 import { resolveTasksByIdentifiers } from "../../lib/tasks/resolution";
 import { isTaskRecordWithId } from "../../lib/tasks/resolution";
 import type { ToolHandler } from "../context";
 
 const BACKLOG_EMITTED_CURSOR_PREFIX = "__system_backlog_emitted__:";
-const toBacklogRow = (isDefault: boolean): McpTaskListRow => ({
+const toBacklogRow = (flags: Pick<McpTaskListRow, "isDefault" | "isDefaultView">): McpTaskListRow => ({
   _id: BACKLOG_SYSTEM_LIST.ref,
   type: "system",
   name: BACKLOG_SYSTEM_LIST.name,
   ref: BACKLOG_SYSTEM_LIST.ref,
   isArchived: false,
-  isDefault,
+  ...flags,
 });
 
 function parseBacklogCursor(cursor: string | null): {
@@ -62,7 +62,10 @@ export const handleListTaskLists: ToolHandler = async ({ ctx, apiKey, args, getP
   const projected = projectTaskListPage(listResult);
   if (shouldIncludeBacklog) {
     const project = await ctx.runQuery(api.projects.core.getById, { id: projectId, apiKey });
-    const backlogRow = toBacklogRow(project?.defaultListId === BACKLOG_SYSTEM_LIST.key);
+    const backlogRow = toBacklogRow({
+      isDefault: project?.defaultListId === BACKLOG_SYSTEM_LIST.key,
+      isDefaultView: getDefaultViewListId(project ?? {}) === BACKLOG_SYSTEM_LIST.key,
+    });
     if (limit === 1) {
       const persistedRowsAvailable = projected.page.length > 0 || !projected.isDone;
       return {
