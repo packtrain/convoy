@@ -148,7 +148,7 @@ describe("tools an agent asked for its automations", () => {
     show(second);
     expect(within(card()).getByText("Your agent changed this")).toBeTruthy();
     expect(within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.")).toBeTruthy();
-    const outsiders = within(card()).getByText(/outsiders write/).closest("p")!;
+    const outsiders = within(card()).getByText("Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.").closest("p")!;
     expect(button("Allow").disabled).toBe(true);
     // The card says when what is out of sight has a warning, and when it has none.
     const box = within(card()).getByRole("group", { name: "What it may change" });
@@ -182,7 +182,7 @@ describe("tools an agent asked for its automations", () => {
     const dialog = () => within(screen.getByRole("dialog", { name: "Let these automations use the tools below without asking?" }));
     const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
     pick("Allow all 2…");
-    for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/, /outsiders write/]) expect(dialog().getByText(text)).toBeTruthy();
+    for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/, "Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent."]) expect(dialog().getByText(text)).toBeTruthy();
     expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
@@ -723,7 +723,7 @@ describe("a change an agent asked for", () => {
     };
     const plain = show({ name: "File\u200B bugs", outsideAuthors: false });
     expect(plain.getByText("Every thread that “File⟨U+200B⟩ bugs” starts will make these changes in Team wiki without asking anyone. This also approves the change on this card.")).toBeTruthy();
-    expect(plain.queryByText(/can delete|outsiders/)).toBeNull();
+    expect(plain.queryByText(/can delete|people outside/)).toBeNull();
     fireEvent.click(plain.getByRole("button", { name: "Cancel" }));
     expect(respondMock).not.toHaveBeenCalled();
     // The offer goes while the dialog is open. It still says what the click is for, and the server refuses it.
@@ -736,7 +736,7 @@ describe("a change an agent asked for", () => {
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
     const warned = show({ name: "File bugs", outsideAuthors: true }, { destructive: true });
     expect(warned.getByText("This tool can delete or overwrite data.")).toBeTruthy();
-    expect(warned.getByText("What outsiders write in an issue can steer these changes.")).toBeTruthy();
+    expect(warned.getByText("This automation also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.")).toBeTruthy();
     await act(async () => fireEvent.click(warned.getByRole("button", { name: "Allow" })));
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", automation: true });
     expect(allowMock).not.toHaveBeenCalled();

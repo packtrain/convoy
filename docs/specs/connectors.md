@@ -650,8 +650,9 @@ It and Edit open the list of the [Agent tools](#tool-presets) (`ToolGroups` in `
   One link opens the connection's Agent tools. With unsaved edits the page asks before it leaves.
 - A choice goes straight into the automation's form and is stored with Save, so the dialog only has **Done**. On a phone it fills the screen.
 
-When the automation also runs for issues from people outside the repository, one line under the list warns that
-outsiders can steer these changes. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
+When the automation also runs for issues from people outside the repository, a warning under the list says
+"Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent." It names what happens first, because the user didn't understand
+"What outsiders write can steer these changes" alone. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
 
 No command changes the list, for the reason above. An agent can [ask for tools](#when-an-agent-asks).
 
@@ -670,8 +671,8 @@ Up to 100 rows of each kind are deleted there. With more, one transaction couldn
 #### On a card
 
 In a thread that an automation started, the card of a change also has **Allow for this automation** for a project admin. It approves this change
-and adds the tool to the automation's list. A confirmation names the automation, the tool and the connection. It warns about a tool that can delete, and about outsiders
-if the automation runs for their issues.
+and adds the tool to the automation's list. A confirmation names the automation, the tool and the connection. It warns about a tool that can delete. If it applies, it also says
+"This automation also runs on GitHub issues from people outside your team. The text of an issue can steer the agent."
 
 - **When it shows.** The tool isn't on the list, the list isn't paused, and the automation still does what it did when the thread started: the thread's `automationRule`
   is the automation's `ruleNumber` (`openAutomation`). After any edit, also an admin's own, the card doesn't show what the automation does now. The page does.
@@ -749,7 +750,7 @@ the tools, so an agent can set up several automations and the user can answer th
   takes the height of one card. The command prints that URL when the thread shows no card.
 - **The card** asks "Let “Label new bugs” make changes without asking?". Below is "Your agent set this up", or "Your agent changed this" when the request came from
   `update`. The settings name the person: "Sam's agent set this up". Then come [its tools](#how-tools-are-listed)
-  and the line about outsiders if it applies. Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
+  and, if it applies, "Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent." Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
   The list of pending requests shows only the automation's name, because it cuts off more.
 - **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a tool that can
   delete is first, where it shows without scrolling.

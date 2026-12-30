@@ -738,7 +738,7 @@ describe("AutomationSettingsPage", () => {
 
     test("an admin sets tools in a list of those that change data, and Save sends them with what the page showed", async () => {
       show({ review: "3", paused: null, tools: [] });
-      expect(screen.queryByText(/outsiders write/)).toBeNull();
+      expect(screen.queryByText("Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.")).toBeNull();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
       // Not one with only reads, and not one that doesn't work.
       expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Acme"]);
@@ -765,12 +765,12 @@ describe("AutomationSettingsPage", () => {
       const [row] = within(screen.getByRole("list", { name: "Integrations" })).getAllByRole("listitem");
       expect(row.textContent).toBe("Acme2 tools");
       // Outsiders set it off only with the box checked.
-      expect(screen.queryByText(/outsiders write/)).toBeNull();
+      expect(screen.queryByText("Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.")).toBeNull();
       const outsiders = screen.getByRole("checkbox", { name: /people outside the repository/ });
       fireEvent.click(outsiders);
-      expect(screen.getByText(/outsiders write/)).toBeTruthy();
+      expect(screen.getByText("Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.")).toBeTruthy();
       fireEvent.click(outsiders);
-      expect(screen.queryByText(/outsiders write/)).toBeNull();
+      expect(screen.queryByText("Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.")).toBeNull();
       // The one integration there is has its row, so there is none to add.
       expect(screen.queryByRole("button", { name: "Add integration" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));

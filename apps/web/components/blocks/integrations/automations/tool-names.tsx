@@ -67,11 +67,13 @@ export function ToolsWarning({ children }: { children: ReactNode }) {
   );
 }
 
-export function OutsideTextWarning() {
+export const runsForOutsiders = "Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.";
+
+export function OutsideTextWarning({ children = runsForOutsiders }: { children?: string }) {
   return (
     <p className="flex gap-2 text-sm text-warning-foreground">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-      What outsiders write in an issue can steer these changes.
+      {children}
     </p>
   );
 }

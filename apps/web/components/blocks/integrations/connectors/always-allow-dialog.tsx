@@ -35,7 +35,7 @@ export function AlwaysAllowDialog({ connection, tool, automation, deleting = 0, 
       confirm={{ label: automation ? "Allow" : "Always allow", disabled: !settled, onClick: () => confirm(tool ? tool.destructive : included) }}
     >
       {tool?.destructive && <p className="pt-2 text-sm font-medium">This tool can delete or overwrite data.</p>}
-      {automation?.outsideAuthors && <div className="pt-2"><OutsideTextWarning /></div>}
+      {automation?.outsideAuthors && <div className="pt-2"><OutsideTextWarning>This automation also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.</OutsideTextWarning></div>}
       {deleting > 0 && (
         <label className="flex cursor-pointer items-start gap-2 pt-2 text-sm">
           <Checkbox className="mt-0.5" checked={included} onCheckedChange={(checked) => include(checked === true)} />

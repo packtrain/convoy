@@ -17,7 +17,7 @@ import { AppLink, appRoute } from "@/lib/navigation";
 import { CardBody, Row, useMoreBelow } from "../approvals/approval-card";
 import { SplitButton } from "../approvals/split-button";
 import { useSettled } from "../approvals/use-settled";
-import { ToolNames, ToolsWarning } from "./tool-names";
+import { runsForOutsiders, ToolNames, ToolsWarning } from "./tool-names";
 
 const titleOf = ({ name }: AutomationRequest) => `Let “${visibleName(name)}” make changes without asking?`;
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
@@ -149,7 +149,7 @@ function Asked({ request: { tools, paused, outsideAuthors, runsAs }, among, all 
     <div className="space-y-1">
       <ToolNames tools={tools} among={among.flatMap((request) => request.tools)} />
       {all && runsAs !== null && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Runs as <span className="font-medium">{visibleName(runsAs)}</span></p>}
-      {outsideAuthors && <ToolsWarning>What outsiders write in issues can steer this.</ToolsWarning>}
+      {outsideAuthors && <ToolsWarning>{runsForOutsiders}</ToolsWarning>}
       {paused && <ToolsWarning>{visible(editsText(paused))}. Allow{all && " all"} approves {paused.length > 1 ? "those edits" : "that edit"} too.</ToolsWarning>}
     </div>
   );
