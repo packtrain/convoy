@@ -759,7 +759,7 @@ the tools, so an agent can set up several automations and the user can answer th
   the buttons. "More below" shows while there is more, or "More warnings below" while one of them isn't in view yet. If anything was added or changed since it opened, confirming allows nothing and says why.
   **Decline** answers only its own card, and there is no way to decline all.
 - <a id="how-tools-are-listed"></a>**How tools are listed**, on a card and in that confirmation (`ToolNames`). Each has its service's icon and its name, with those that can delete first. Four or more are in columns.
-  One that can delete is red, with a trash can. If its name doesn't start with a word like "Delete", it has a warning sign and says "Can delete or overwrite". The connection's name follows the tool
+  One that can delete looks like the others and has a small red triangle at the end. The user wanted no background or badge. Its tooltip says "Can delete or overwrite", and a screen reader hears it. The connection's name follows the tool
   only when the icon isn't enough: the project has another connection of that service, also one that no card uses, or the service has no logo. The server says so for each tool
   (`ambiguous`). In a thread, cards of two projects with a connection each also name them. Hovering, focusing or tapping a tool shows it in any case, and a screen reader always hears it.
 - **What the admin saw.** Each card has a `review`, made of the automation's rule number, its list, its name and the shown tools with their connections. `automationTools.decide` gets one per card.

@@ -111,8 +111,9 @@ describe("tools an agent asked for its automations", () => {
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
   const wait = () => act(() => vi.advanceTimersByTime(1000));
   const card = () => screen.getByRole("group", { name: /^Pending request/ });
-  /** What each row shows, and what a screen reader hears for it. */
-  const shown = (box: Pick<typeof screen, "getAllByRole">) => box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => row.textContent);
+  /** What each row shows, with ⚠ for the triangle, and what a screen reader hears for it. */
+  const shown = (box: Pick<typeof screen, "getAllByRole">) =>
+    box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => [row.textContent, ...[...row.querySelectorAll("svg.lucide-triangle-alert")].map(() => "⚠")].join(" "));
   const heard = (box: Pick<typeof screen, "getAllByRole">) => box.getAllByRole("listitem").filter((row) => !row.querySelector("li")).map((row) => within(row).getByRole("button").getAttribute("aria-label"));
 
   test("each automation has its own card in the thread's deck, answered on its own", async () => {
@@ -127,7 +128,7 @@ describe("tools an agent asked for its automations", () => {
     expect(within(card()).getByText(title)).toBeTruthy();
     expect(within(card()).getByText("Your agent set this up")).toBeTruthy();
     // The one that can delete is first, so a long card never hides it. The connection's name shows its two spaces.
-    expect(shown(within(card()))).toEqual(["Delete issue", "Create issue"]);
+    expect(shown(within(card()))).toEqual(["Delete issue ⚠", "Create issue"]);
     expect(heard(within(card()))).toEqual(["Delete issue in Acme⟨2 spaces⟩Linear, can delete or overwrite data", "Create issue in Acme⟨2 spaces⟩Linear"]);
     expect(button("Allow").disabled).toBe(true);
     wait();
@@ -182,7 +183,7 @@ describe("tools an agent asked for its automations", () => {
     const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
     pick("Allow all 2…");
     for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/, /outsiders write/]) expect(dialog().getByText(text)).toBeTruthy();
-    expect(shown(dialog())).toEqual(["Delete issue", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
+    expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
     toastMock.mockClear();
@@ -211,19 +212,19 @@ describe("tools an agent asked for its automations", () => {
     show(asked({ tools: [create] }), second, asked({ card: "sam", review: "r5", tools: [create, remove] }));
     wait();
     pick("Allow all 2…");
-    expect(shown(dialog())).toEqual(["Delete issue", "Create issue", "Create issue"]);
+    expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue"]);
     wait();
     await confirm();
     expect(respondMock.mock.lastCall![0].items.map(({ review }: { review: string }) => review)).toEqual(["r1", "r2", "r5"]);
     show(asked({ tools: [create] }), asked({ card: "sam", review: "r5" }));
     wait();
     expect(more()).toBeNull();
-    // One of them asked before the tool became destructive: it stays marked, whoever asked last. Its name doesn't say it, so the row does.
+    // One of them asked before the tool became destructive: it stays marked, whoever asked last.
     for (const [first, last] of [[true, false], [false, true]]) {
       show(asked({ tools: [{ ...create, destructive: first }] }), second, asked({ card: "sam", review: "r5", tools: [{ ...create, destructive: last }] }));
       wait();
       pick("Allow all 2…");
-      expect(shown(dialog())).toEqual(["Create issue · Can delete or overwrite", "Create issue"]);
+      expect(shown(dialog())).toEqual(["Create issue ⚠", "Create issue"]);
       fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     }
     // First what can delete, then what outsiders or an edit can steer, then the rest.
@@ -261,9 +262,11 @@ describe("tools an agent asked for its automations", () => {
     expect(heard(box)).toEqual(["Create issue in Acme⟨2 spaces⟩Linear", "Create deal in Sales on Acme CRM"]);
     await act(async () => fireEvent.click(box.getByRole("button", { name: /^Create deal/ })));
     expect(screen.getByRole("tooltip").textContent).toBe("Acme CRM · Sales");
-    // The project has a second Linear connection, though nothing in the deck uses it.
-    box = show(asked({ tools: [{ ...create, ambiguous: true }, crm] }));
-    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "Create deal"]);
+    // The project has a second Linear connection, though nothing in the deck uses it. The triangle's words are in the tooltip.
+    box = show(asked({ tools: [{ ...create, ambiguous: true, destructive: true }, crm] }));
+    expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear ⚠", "Create deal"]);
+    await act(async () => fireEvent.click(box.getByRole("button", { name: /^Create issue/ })));
+    expect(screen.getByRole("tooltip").textContent).toBe("Acme⟨2 spaces⟩Linear · Can delete or overwrite");
     // Each project has one, but the deck has cards of both.
     box = show(asked({ tools: [create, crm] }), asked({ automationId: "auto_2", tools: [{ ...create, connectionId: "conn_2", connection: "Support Linear" }] }));
     expect(shown(box)).toEqual(["Create issue · Acme⟨2 spaces⟩Linear", "Create deal"]);
