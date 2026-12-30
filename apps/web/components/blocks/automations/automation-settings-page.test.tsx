@@ -823,11 +823,12 @@ describe("AutomationSettingsPage", () => {
       const paused = { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] };
       const page = show(paused);
       expect(screen.getByRole("alert").textContent).toBe("Sam edited the agent Triage. This automation asks before each change until you approve the edit.Approve");
-      // Someone changes it again behind the open page.
-      integrations.list = { ...paused, review: "5.a" };
-      page.rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
       fireEvent.click(screen.getByRole("button", { name: "Approve" }));
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "4.a" }));
+      // Someone changes it again behind the open page, so what the form shows can't be approved anymore.
+      integrations.list = { ...paused, review: "5.a" };
+      page.rerender(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      expect(within(screen.getByRole("alert")).getAllByRole("button").map((button) => button.textContent)).toEqual(["Reload"]);
       cleanup();
       live.canEditProject = false;
       show({ ...paused, paused: [{ by: "Sam", kind: "automation" }, { by: "Kim", kind: "prompt", name: "file" }] });

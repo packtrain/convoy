@@ -786,10 +786,17 @@ function AutomationForm({
                   <span className="flex-1">
                     {pausedText(toolList.paused, canEditProject)}
                   </span>
+                  {/* An edit since the page opened isn't in the form, so Convoy would refuse to approve it. */}
                   {canEditProject ? (
-                    <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
-                      Approve
-                    </Button>
+                    toolList.review === initial.review ? (
+                      <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
+                        Approve
+                      </Button>
+                    ) : (
+                      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+                        Reload
+                      </Button>
+                    )
                   ) : null}
                 </div>
               ) : null}

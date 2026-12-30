@@ -698,6 +698,7 @@ difference raises `ruleNumber`. A thread keeps the number it started from in `cl
 - A thread from before the last approval or save of the list asks, because no admin saw the rule it started from.
   `automations.tools.from` holds the first number that counts.
 - Approving keeps the list as it is. Saving another list approves the edit too.
+- An admin approves what the page showed when it opened. If someone edits after that, the button says **Reload** instead of **Approve**.
 - An admin's own edit doesn't approve the other person's, because they may not have seen it.
 - A thread from before OS-3400 has no number and asks.
 - `automations.tools.paused` holds the changes with their person, each once. The page names three and says if there are more.
