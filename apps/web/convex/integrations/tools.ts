@@ -11,7 +11,7 @@ import { audit, updateConnection } from "./lib/connectorConnectionsRepo";
 import { endGrants } from "./lib/connectorThreadGrantsRepo";
 import { authorize, requirePerson } from "./lib/permissions";
 import { canWrite, requireConnected, resolveConnection, resolveRoute } from "./lib/resolution";
-import { gatewayKey, toolEffect, toolInfo, type ToolInfo, type ToolProblem } from "./lib/validators";
+import { gatewayKey, toToolInfo, toolEffect, toolInfo, type ToolInfo, type ToolProblem } from "./lib/validators";
 
 // Which tools of a whole-account connection agents may use, read from the gateway's catalog (docs/specs/connectors.md#tools-from-the-catalog).
 
@@ -23,14 +23,6 @@ const found = 20;
 
 /** For a tool whose description isn't on offer anymore. */
 const toProblem = (operation: string, effect: ToolEffect, problem: ToolProblem | null): ToolInfo => ({ operation, name: operation, description: "", effect, problem });
-
-const toInfo = ({ slug, name, description, effect }: CatalogTool, problem: ToolProblem | null = null): ToolInfo => ({
-  operation: slug,
-  name,
-  description: description.length > 400 ? `${description.slice(0, 399)}…` : description,
-  effect,
-  problem,
-});
 
 export const opened = internalQuery({
   args: { ...target, admin: v.boolean(), person: v.optional(v.boolean()) },
@@ -79,7 +71,7 @@ export const list = action({
       const lost = (id: string) => (operations.includes(id) && effect(id) !== "read" ? "unmarked" : null);
       // One that only got deprecated, or needs another scope, still runs and has no problem.
       const others = [...operations, ...writes].filter((id) => !known.has(id)).map((id) => ({ ...toProblem(id, effect(id), refusal(id) ?? lost(id)), offered: false }));
-      const shown = offered.map((tool) => ({ ...toInfo(tool, lost(tool.slug)), offered: writable || tool.effect === "read" }));
+      const shown = offered.map((tool) => ({ ...toToolInfo(tool, lost(tool.slug)), offered: writable || tool.effect === "read" }));
       return { version: access.version, latest, review: await reviewOf(access.version, tools), tools: [...others, ...shown].map((tool) => ({ ...tool, always: runsAlone(always, tool.operation, tool.effect) })), locked: writable ? 0 : changing.size };
     });
   },
@@ -129,7 +121,7 @@ export const find = action({
     const offered = operations.length + writes.length > 0 ? (await withComposio(ctx, key, (client) => client.usable(service, access.version, access.scopes))).tools : [];
     const on = offered.filter(({ slug, effect }) => writes.includes(slug) || (operations.includes(slug) && effect === "read"));
     const matches = search(on, query ?? "");
-    const tools = matches.slice(0, found).map((tool) => ({ ...toFound(tool), description: toInfo(tool).description }));
+    const tools = matches.slice(0, found).map((tool) => ({ ...toFound(tool), description: toToolInfo(tool).description }));
     return { total: matches.length, tools, input: null };
   },
 });
@@ -236,7 +228,7 @@ export const update = action({
       const asking = always.filter((item) => !coversTool(item, item.operation, next.effect(item.operation) === "destructive")).map(({ operation }) => operation);
       const shown = [args.connectionId, version, [...operations].sort(), removed, asking, added, changed.map(({ slug, description, input, effect }) => [slug, description, input, effect])];
       const review = `${latest}.${(await sha256(JSON.stringify(shown))).slice(0, 16)}`;
-      return { version, latest, review, changed: changed.map((tool) => toInfo(tool)), removed, asking, added };
+      return { version, latest, review, changed: changed.map((tool) => toToolInfo(tool)), removed, asking, added };
     });
     if (accept === undefined) return result;
     ensure(accept).eq(result.review, errors.reviewAgain);
