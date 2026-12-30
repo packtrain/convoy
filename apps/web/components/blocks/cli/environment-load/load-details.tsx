@@ -69,15 +69,15 @@ function ProjectTable({ load }: { load: Load }) {
   const { otherProjects, other } = load;
   const rows = [
     ...load.projects.map((project) => ({ key: project.projectId as string, ...project, running: project.running as number | undefined })),
-    ...(otherProjects ? [{ key: "projects", name: `Other projects (${otherProjects.count})`, ...otherProjects }] : []),
-    ...(other ? [{ key: "other", name: "Outside projects", ...other, running: undefined }] : []),
+    ...(otherProjects ? [{ key: "projects", name: `Other workspaces (${otherProjects.count})`, ...otherProjects }] : []),
+    ...(other ? [{ key: "other", name: "Outside workspaces", ...other, running: undefined }] : []),
   ];
   if (rows.length === 0) return null;
   return (
     <table className="w-full table-fixed border-t border-border">
       <thead className="text-muted-foreground">
         <tr className="*:pt-2 *:pb-1 *:font-normal">
-          <th scope="col" className="text-left">Project</th>
+          <th scope="col" className="text-left">Workspace</th>
           <th scope="col" className="w-16 text-right">Memory</th>
           <th scope="col" className="w-12 text-right">CPU</th>
           <th scope="col" className="w-16 text-right">Running</th>

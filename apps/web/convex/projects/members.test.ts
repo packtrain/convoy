@@ -647,7 +647,7 @@ describe("projectMembers", () => {
           userId: member._id,
           role: "viewer",
         })
-      ).rejects.toThrow("already a member of this project");
+      ).rejects.toThrow("already a member of this workspace");
 
       expect(sendTransactionalEmailMock).not.toHaveBeenCalled();
     });
@@ -837,7 +837,7 @@ describe("projectMembers", () => {
           userId: member._id,
           role: "viewer",
         })
-      ).rejects.toThrow("not a member of this project");
+      ).rejects.toThrow("not a member of this workspace");
     });
 
     test("a project admin without org authority cannot demote an org owner", async () => {
@@ -977,7 +977,7 @@ describe("projectMembers", () => {
           projectId: project._id,
           userId: member._id,
         })
-      ).rejects.toThrow("not a member of this project");
+      ).rejects.toThrow("not a member of this workspace");
     });
 
     test("viewer cannot remove members", async () => {

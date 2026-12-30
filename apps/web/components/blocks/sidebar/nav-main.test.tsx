@@ -146,7 +146,7 @@ describe("NavMain", () => {
     fireEvent.dragOver(item, { dataTransfer });
     fireEvent.drop(item, { dataTransfer });
 
-    expect(Boolean(screen.queryByText('Move "Plan" to the project?'))).toBe(asks);
+    expect(Boolean(screen.queryByText('Move "Plan" to the workspace?'))).toBe(asks);
   });
 
   // docs/specs/project-artifacts.md#pins
@@ -179,7 +179,7 @@ describe("NavMain", () => {
     fireEvent.click(screen.getByRole("button", { name: "Unpin Runbook from sidebar" }));
     expect(mocks.unpin).toHaveBeenCalledWith({ artifactId: "artifact_1" });
     // The pin is team-wide, so a one-click unpin says so.
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Unpinned from the sidebar for everyone in the project"));
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Unpinned from the sidebar for everyone in the workspace"));
   });
 });
 

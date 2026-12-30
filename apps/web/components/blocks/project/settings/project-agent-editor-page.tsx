@@ -83,7 +83,7 @@ export function ProjectAgentEditorPage({
     api.agents.projectAgents.deleteProjectAgent
   );
   const { isSubmitting, submitAgentForm } = useAgentFormSubmission(
-    "Could not save project agent"
+    "Could not save workspace agent"
   );
 
   const canManage = canManageProjectAgents;
@@ -147,7 +147,7 @@ export function ProjectAgentEditorPage({
       // The drafts went with the agent, so nothing is left to guard.
       navigation.push(backTarget);
     } catch (error) {
-      showConvexErrorToast(error, "Could not delete project agent");
+      showConvexErrorToast(error, "Could not delete workspace agent");
     } finally {
       setIsDeleting(false);
     }
@@ -168,7 +168,7 @@ export function ProjectAgentEditorPage({
       <SettingsPageContainer className="space-y-4 rounded-lg border border-border p-6">
         <h1 className="text-xl font-semibold">Agents</h1>
         <p className="text-sm text-muted-foreground">
-          You do not have permission to create project agents.
+          You do not have permission to create workspace agents.
         </p>
         <Button type="button" variant="outline" onClick={goBack}>
           Back
@@ -263,7 +263,7 @@ export function ProjectAgentEditorPage({
       </SettingsPageContainer>
       {props.mode === "detail" && agent ? (
         <SettingsCatalogDeleteDialog
-          title="Delete project agent?"
+          title="Delete workspace agent?"
           description={`Delete ${agent.name}? Existing task assignments will keep their stored reference.`}
           open={deleteOpen}
           onOpenChange={setDeleteOpen}

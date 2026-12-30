@@ -256,11 +256,11 @@ export function capAgentRole(principal: ProjectAccessPrincipal, role: ProjectRol
 function projectAccessErrorMessage(reason: ProjectAccessDenialReason, permission: ProjectPermission): string {
   switch (reason) {
     case "project-not-found":
-      return "Project not found";
+      return "Workspace not found";
     case "no-org-membership":
       return "Not a member of this organization";
     case "no-project-membership":
-      return "Not a member of this project";
+      return "Not a member of this workspace";
     case "permission-denied":
       return `${PERMISSION_DENIED}: ${permission}`;
   }

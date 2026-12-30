@@ -30,7 +30,7 @@ vi.mock("@/lib/routing/use-last-project", () => ({
 
 vi.mock("@/components/blocks/project/project-dialog", () => ({
   ProjectDialog: ({ dialog }: { dialog: { isOpen: boolean } }) =>
-    dialog.isOpen ? <div role="dialog">New project dialog</div> : null,
+    dialog.isOpen ? <div role="dialog">New workspace dialog</div> : null,
 }));
 
 function renderEmptyOrg(role: string | undefined) {
@@ -51,9 +51,9 @@ describe("OrganizationPage", () => {
   test("offers to create the first project from the empty state", () => {
     renderEmptyOrg("member");
 
-    const panel = screen.getByRole("region", { name: "No projects yet" });
-    fireEvent.click(within(panel).getByRole("button", { name: "Create project" }));
-    expect(screen.getByRole("dialog").textContent).toBe("New project dialog");
+    const panel = screen.getByRole("region", { name: "No workspaces yet" });
+    fireEvent.click(within(panel).getByRole("button", { name: "Create workspace" }));
+    expect(screen.getByRole("dialog").textContent).toBe("New workspace dialog");
   });
 
   test("never redirects into an archived project", () => {
@@ -71,6 +71,6 @@ describe("OrganizationPage", () => {
   test("hides the create action while the role loads", () => {
     renderEmptyOrg(undefined);
 
-    expect(screen.queryByRole("button", { name: "Create project" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create workspace" })).toBeNull();
   });
 });

@@ -56,7 +56,7 @@ describe("email catalog", () => {
     expect(template.id).toBe("project-invitation");
     expect(template.subject).toBe("You've been added to Website Refresh");
     expect(template.details).toEqual([
-      { label: "Project", value: "Website Refresh" },
+      { label: "Workspace", value: "Website Refresh" },
       { label: "Organization", value: "Acme Workspace" },
       { label: "Added by", value: "Jordan Lee" },
       { label: "Role", value: "Member" },

@@ -1450,7 +1450,7 @@ describe("cliSessions", () => {
           hostname: "my-laptop",
         }),
       ).rejects.toThrow(
-        "Another CLI session is already active for this project.",
+        "Another CLI session is already active for this workspace.",
       );
     });
 

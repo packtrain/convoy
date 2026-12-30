@@ -61,7 +61,7 @@ export function ThreadPickerDialog({
       >
         <DialogTitle className="sr-only">Select thread</DialogTitle>
         <DialogDescription className="sr-only">
-          Search project threads and select one.
+          Search workspace threads and select one.
         </DialogDescription>
         <Command className="rounded-xl">
           <CommandInput

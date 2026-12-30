@@ -46,7 +46,7 @@ type Step = "project" | "connect" | "goal";
 type Setup = NonNullable<FunctionReturnType<typeof api.users.core.getSetup>>;
 
 const headings: Record<Step, [string, string]> = {
-  project: ["Welcome to Convoy", "Set up your organization and first project."],
+  project: ["Welcome to Convoy", "Set up your organization and first workspace."],
   connect: ["Connect your machine", ""],
   goal: ["What are you building?", ""],
 };
@@ -169,7 +169,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
 
   const prefix = customPrefix ?? generateAliasFromName(project);
   // After the first step the preview shows the stored names, which the thread prompt uses.
-  const name = (step === "project" ? project.trim() : setup.project.name) || "Your project";
+  const name = (step === "project" ? project.trim() : setup.project.name) || "Your workspace";
   const organizationName = (step === "project" ? organization.trim() : setup.organization.name) || "Your organization";
   const deploymentUrl = process.env.NEXT_PUBLIC_CONVEX_URL;
   const prompt = buildSetupThreadPrompt({ projectId: setup.project._id, projectName: name, goal: goal.trim() || SETUP_GOAL_EXAMPLE });
@@ -204,7 +204,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
       if (next.organization !== saved.organization) await updateOrganization({ id: setup.organization._id, name: next.organization });
       setSaved(next);
       setStep("connect");
-    }, "Couldn't save your project");
+    }, "Couldn't save your workspace");
 
   const skip = () =>
     run(async () => {
@@ -228,7 +228,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
   const running = setup.threadId !== undefined;
   const submit = running ? skip : { project: saveProject, connect: confirmTarget, goal: startThread }[step];
   const canSubmit = running || { project: true, connect: Boolean(target), goal: Boolean(target && agent && (edited || goal.trim()) && !composer.isSubmitting) }[step];
-  const label = running ? "Open project now" : { project: "Continue", connect: "Continue", goal: agent ? `Create tasks with ${CLI_TYPE_MAP[agent.type]}` : "Create tasks" }[step];
+  const label = running ? "Open workspace now" : { project: "Continue", connect: "Continue", goal: agent ? `Create tasks with ${CLI_TYPE_MAP[agent.type]}` : "Create tasks" }[step];
   const back = { project: null, connect: "project", goal: "connect" } as const;
   const welcome = step === "project" && !running;
 
@@ -256,11 +256,11 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
             {running && (
               <div role="status" className="grid gap-3 text-sm text-muted-foreground">
                 {thread?.status === "failed" ? (
-                  <p className="text-destructive">The run failed. Reply in the thread to try again, or open your project.</p>
+                  <p className="text-destructive">The run failed. Reply in the thread to try again, or open your workspace.</p>
                 ) : finished ? (
-                  <p>Your starter tasks are in the project&apos;s Inbox. Reply in the thread to change them, or open your project.</p>
+                  <p>Your starter tasks are in the workspace&apos;s Inbox. Reply in the thread to change them, or open your workspace.</p>
                 ) : (
-                  <p>Follow along and approve commands in the thread. Open your project when the agent finishes.</p>
+                  <p>Follow along and approve commands in the thread. Open your workspace when the agent finishes.</p>
                 )}
                 {!showPreview && setup.threadId && (
                   <Suspense fallback={null}>
@@ -287,7 +287,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
                   />
                 </div>
                 <div className="grid grid-cols-[minmax(0,1fr)_5rem] gap-x-3 gap-y-2">
-                  <Label htmlFor="project">Project name</Label>
+                  <Label htmlFor="project">Workspace name</Label>
                   <Label htmlFor="prefix">Prefix</Label>
                   <Input
                     id="project"
@@ -334,7 +334,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
                 </div>
                 <div className="grid gap-2 text-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="font-medium">3. Link your project</p>
+                    <p className="font-medium">3. Link your workspace</p>
                     <div role="group" aria-label="Setup method" className="flex rounded-lg bg-muted p-1">
                       {["Terminal", "TUI"].map((method) => (
                         <Button
@@ -393,7 +393,7 @@ function SetupFlow({ setup, scene, onLeaving }: { setup: Setup; scene: Landscape
                 <AgentPicker target={target} loading={profiles === undefined} agents={agents} selected={agent} onSelect={composer.setCliType} />
                 <div className="grid gap-2">
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="goal">Project goal</Label>
+                    <Label htmlFor="goal">Workspace goal</Label>
                     <Button type="button" size="xs" variant="ghost" disabled={edited !== null} onClick={() => setGoal(SETUP_GOAL_EXAMPLE)}>
                       Use example
                     </Button>

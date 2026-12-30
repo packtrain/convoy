@@ -17,6 +17,7 @@ vi.mock("./ssh.js", () => ({ sshForward: mocks.forward, remoteVersion: mocks.ver
 vi.mock("../service/client.js", () => ({ configureServiceTransport: mocks.transport }));
 import { stubPlatform } from "../../__tests__/test-helpers.js";
 import { registerRemoteCommands } from "./command.js";
+import { workspaceOption } from "../../lib/argv.js";
 import { readRemotes, saveRemotes } from "./paths.js";
 import { isTailnet, setTargetRemote, targetRemote } from "./resolution.js";
 import { environmentDirectory, saveEnvironment } from "../environment/paths.js";
@@ -26,9 +27,9 @@ beforeEach(() => { home = mkdtempSync(join(tmpdir(), "cv-remote-")); previous = 
 afterEach(() => { setTargetRemote(); process.env.HOME = previous; rmSync(home, { recursive: true, force: true }); process.exitCode = undefined; });
 
 function program() {
-  const root = new Command().exitOverride().option("--project <id>");
+  const root = new Command().exitOverride().option("--project <id>").addOption(workspaceOption());
   const add = vi.fn(), status = vi.fn(), keys = vi.fn();
-  root.command("project").command("add <path>").option("--profile-key <key>").option("--reuse").option("--env, --environment <name>").action(add);
+  root.command("project").alias("workspace").command("add <path>").option("--profile-key <key>").option("--reuse").option("--env, --environment <name>").action(add);
   const service = root.command("service");
   service.command("status").option("--json").action(status);
   service.command("statusline").action(vi.fn());
@@ -130,6 +131,9 @@ it("forwards root options given before the command", async () => {
   const exit = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exited"); });
   await expect(program().root.parseAsync(["--project", "intended", "project", "add", "/srv/repo", "--remote", "vm"], { from: "user" })).rejects.toThrow("exited");
   expect(mocks.forward).toHaveBeenCalledWith({ name: "vm", host: "vm" }, ["--project", "intended", "project", "add", "--", "/srv/repo"]);
+  // The workspace names arrive as the project ones, once, so an older remote CLI knows them.
+  await expect(program().root.parseAsync(["--workspace", "intended", "workspace", "add", "/srv/repo", "--remote", "vm"], { from: "user" })).rejects.toThrow("exited");
+  expect(mocks.forward).toHaveBeenLastCalledWith({ name: "vm", host: "vm" }, ["--project", "intended", "project", "add", "--", "/srv/repo"]);
   exit.mockRestore();
 });
 

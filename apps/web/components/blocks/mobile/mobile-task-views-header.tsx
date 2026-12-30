@@ -53,7 +53,7 @@ export function MobileTaskViewsHeader({
         open={toolbarOpen}
         onClose={() => setToolbarOpen(false)}
         title="View options"
-        description="Filters, view mode, and project shortcuts."
+        description="Filters, view mode, and workspace shortcuts."
       >
         {renderToolbar({ onClose: () => setToolbarOpen(false) })}
       </MobileSheet>

@@ -142,7 +142,7 @@ describe("subscribing at creation (OS-3031)", () => {
     const elsewhere = await s.ctx.project(s.project.organizationId, s.user._id);
     const outside = await s.ctx.cliThread(s.user._id, elsewhere._id, (await s.ctx.cliProfile(s.user._id, elsewhere._id))._id);
     const { token: outsideToken } = await s.ctx.threadContext(s.user._id, elsewhere._id, outside._id);
-    await expect(s.spawn(["finished"], { attributionToken: outsideToken })).rejects.toThrow("A thread can subscribe only to threads in its own project");
+    await expect(s.spawn(["finished"], { attributionToken: outsideToken })).rejects.toThrow("A thread can subscribe only to threads in its own workspace");
     const { runId } = await s.ctx.workflowRun(s.user._id, s.project._id, s.profile._id);
     const lane = await s.ctx.cliThread(s.user._id, s.project._id, s.profile._id, { workflowRunId: runId });
     const { token: laneToken } = await s.ctx.threadContext(s.user._id, s.project._id, lane._id);

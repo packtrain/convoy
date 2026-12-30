@@ -321,7 +321,7 @@ describe("skills", () => {
     expect(await ctx.asUser(otherProjectMember).query(api.skills.core.get, { skillId })).toBeNull();
     // Asking for a project's list is still a denial: that page needs the project.
     await expect(ctx.asUser(orgAdmin).query(api.skills.core.listByProject, { projectId: project._id })).rejects.toThrow(
-      "Not a member of this project"
+      "Not a member of this workspace"
     );
   });
 
@@ -395,10 +395,10 @@ describe("skills", () => {
     // denial is a denial.
     await expect(
       ctx.asUser(orgAdmin).query(api.skills.core.loadByName, { projectId: project._id, name: "pdf-tools" })
-    ).rejects.toThrow("Not a member of this project");
+    ).rejects.toThrow("Not a member of this workspace");
     await expect(
       ctx.asUser(orgAdmin).query(api.skills.core.readFileByName, { projectId: project._id, name: "pdf-tools", path: "a.md" })
-    ).rejects.toThrow("Not a member of this project");
+    ).rejects.toThrow("Not a member of this workspace");
   });
 
   test("a project-scoped API key manages its own project's skills only", async () => {
@@ -407,7 +407,7 @@ describe("skills", () => {
     const otherProject = await ctx.project(org._id, user._id, { name: "Other Project", alias: "OTHR" });
 
     const { key: projectKey } = await asUser.mutation(api.apiKeys.core.create, {
-      name: "Project key",
+      name: "Workspace key",
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
       scope: { organizationId: org._id, projectIds: [project._id] },
     });
@@ -456,17 +456,17 @@ describe("skills", () => {
     const { org, project, asUser, t } = await ctx.setupProject();
 
     const { key: projectKey } = await asUser.mutation(api.apiKeys.core.create, {
-      name: "Project key",
+      name: "Workspace key",
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
       scope: { organizationId: org._id, projectIds: [project._id] },
     });
 
     await expect(
       t.mutation(api.skills.core.createInOrganization, { organizationId: org._id, ...validSkillInput, apiKey: projectKey })
-    ).rejects.toThrow("API key is scoped to specific projects");
+    ).rejects.toThrow("API key is scoped to specific workspaces");
     await expect(
       t.query(api.skills.core.listByOrganization, { organizationId: org._id, apiKey: projectKey })
-    ).rejects.toThrow("API key is scoped to specific projects");
+    ).rejects.toThrow("API key is scoped to specific workspaces");
   });
 
   test("an organization-scoped API key manages skills in its own organization only", async () => {

@@ -146,7 +146,7 @@ describe("worktree change notices (OS-2609)", () => {
     expect(screen.getByRole("button").textContent).toContain("repo removed");
     expect(screen.getByText("new-app").className).toContain("line-through");
     fireEvent.click(screen.getByRole("button"));
-    expect(screen.getByText(/no longer in the project folder/)).toBeDefined();
+    expect(screen.getByText(/no longer in the workspace folder/)).toBeDefined();
   });
 
   test("shows an agent's move without striking the old checkout, which is still there (OS-2622)", () => {

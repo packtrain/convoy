@@ -42,7 +42,7 @@ test("the numbers name the bottleneck and the Docker VM, sum hidden projects, an
   // CPU waited less than half a percent.
   expect(screen.getAllByText("Time spent waiting")).toHaveLength(1);
   expect(screen.getAllByRole("row").map((row) => [...row.children].map((cell) => cell.textContent))).toEqual([
-    ["Project", "Memory", "CPU", "Running"], ["Web", "1 GB", "25%", "3"], ["Other projects (2)", "1.5 GB", "–", "1"], ["Outside projects", "512 MB", "–", "–"],
+    ["Workspace", "Memory", "CPU", "Running"], ["Web", "1 GB", "25%", "3"], ["Other workspaces (2)", "1.5 GB", "–", "1"], ["Outside workspaces", "512 MB", "–", "–"],
   ]);
 });
 

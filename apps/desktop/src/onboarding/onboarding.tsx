@@ -135,7 +135,7 @@ export function Onboarding({ approval, connections, form, onAdopt, onDecline, on
         change({ ...loaded, id });
         if (picked) setFolders({ ...folders, [id]: picked });
       }
-      if (!selected) throw new Error("This project is no longer available. Go back and reload projects.");
+      if (!selected) throw new Error("This workspace is no longer available. Go back and reload workspaces.");
     }
     if (startup) await enable();
     const target = selected
@@ -158,7 +158,7 @@ export function Onboarding({ approval, connections, form, onAdopt, onDecline, on
     if (step === 0 && connection) return run("Connecting…", () => onAdopt(connection));
     if (step === 0) return login();
     if (step === 1 && account)
-      return run("Loading projects…", async () => {
+      return run("Loading workspaces…", async () => {
         const detected = await detectAgents();
         setStatuses(detected);
         choose(agent);

@@ -17,11 +17,11 @@ describe("PullRequestSettingsSection", () => {
     expect(screen.queryByRole("heading", { name: "Checks" })).toBeNull();
     expect(screen.getByText("Checks settings").compareDocumentPosition(separator) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(separator.compareDocumentPosition(screen.getByText("Guide prompt section")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByText("Only project admins can change pull request settings.")).toBeNull();
+    expect(screen.queryByText("Only workspace admins can change pull request settings.")).toBeNull();
   });
 
   test("a member without edit rights sees one note at the top", () => {
     render(<PullRequestSettingsSection projectId={"project_1" as never} canEdit={false} publishPullRequestChecks />);
-    expect(screen.getAllByText("Only project admins can change pull request settings.")).toHaveLength(1);
+    expect(screen.getAllByText("Only workspace admins can change pull request settings.")).toHaveLength(1);
   });
 });

@@ -488,9 +488,9 @@ describe("AutomationSettingsPage", () => {
     live.workspace = { environmentName: "Build box", state: "failed", error: "clone failed" };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Run as" }), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "Project" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Workspace" }));
     expect(screen.queryByRole("button", { name: "Pick the folder" })).toBeNull();
-    expect(screen.getByText("Runs in the project's workspace on Build box. Setup failed: clone failed")).toBeTruthy();
+    expect(screen.getByText("Runs in the automation space on Build box. Setup failed: clone failed")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({ automationId: "auto_1", actions: [{ kind: "generate_pr_guide", composer: { cliType: "claude-code" } }], runAs: "project" });
@@ -519,19 +519,19 @@ describe("AutomationSettingsPage", () => {
     live.automation = stored;
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Run as" }), { key: "Enter" });
-    expect((await screen.findByRole("option", { name: "Project, for Generate a PR Guide" })).getAttribute("aria-disabled")).toBe("true");
+    expect((await screen.findByRole("option", { name: "Workspace, for Generate a PR Guide" })).getAttribute("aria-disabled")).toBe("true");
     cleanup();
     live.canEditProject = false;
     live.automation = { ...stored, actions: [{ kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } }] };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Run as" }), { key: "Enter" });
-    expect((await screen.findByRole("option", { name: "Project, for project admins" })).getAttribute("aria-disabled")).toBe("true");
+    expect((await screen.findByRole("option", { name: "Workspace, for workspace admins" })).getAttribute("aria-disabled")).toBe("true");
     cleanup();
     // A member reads a saved project run's failed setup with no Retry, which only an admin may press (CR round 2 #12).
     live.workspace = { environmentName: "Build box", state: "failed" };
     live.automation = { ...stored, runAs: "project", actions: [{ kind: "generate_pr_guide", composer: { cliType: "codex" } }] };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
-    expect(screen.getByText("Runs in the project's workspace on Build box. Setup failed.")).toBeTruthy();
+    expect(screen.getByText("Runs in the automation space on Build box. Setup failed.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
     cleanup();
     // A grant skip after a switch to Me was an event from before it, not a lost grant (CR round 2 #11).
@@ -546,14 +546,14 @@ describe("AutomationSettingsPage", () => {
     const guide = { kind: "generate_pr_guide", composer: { ...composer, prompt: { displayContent: "" } } };
     live.automation = { ...stored, actions: [guide] };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
-    expect(screen.getByRole("combobox", { name: "Guide prompt" }).textContent).toContain("The project's Guide prompt");
+    expect(screen.getByRole("combobox", { name: "Guide prompt" }).textContent).toContain("The workspace's Guide prompt");
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Custom" }));
     const field = screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement;
     expect(field.value).toBe("Project rules.");
     expect(screen.getByText(/Convoy still adds the pull request, its settled review threads, and how to submit the Guide/)).toBeTruthy();
     fireEvent.change(field, { target: { value: "  " } });
-    await expectRefused("Write a Guide prompt, or use the project's");
+    await expectRefused("Write a Guide prompt, or use the workspace's");
     fireEvent.change(field, { target: { value: "Only check the tests." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [{ ...guide, guidePrompt: "Only check the tests." }] });
@@ -565,7 +565,7 @@ describe("AutomationSettingsPage", () => {
     expect((screen.getByRole("textbox", { name: "Custom Guide prompt" }) as HTMLTextAreaElement).value).toBe("Mine.");
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Guide prompt" }), { key: "Enter" });
-    fireEvent.click(await screen.findByRole("option", { name: "The project's Guide prompt" }));
+    fireEvent.click(await screen.findByRole("option", { name: "The workspace's Guide prompt" }));
     expect(screen.queryByRole("textbox", { name: "Custom Guide prompt" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", actions: [guide] });
@@ -746,7 +746,7 @@ describe("AutomationSettingsPage", () => {
       const dialog = within(await screen.findByRole("dialog", { name: "Acme" }));
       // Those that are on for the project first. The reads aren't here, and the one list needs no header.
       const rows = async () => within(await dialog.findByRole("group", { name: "Tools that change data" })).getAllByRole("listitem").map((row) => row.textContent);
-      expect(await rows()).toEqual(["Create issueAsk first", "Delete issueCan delete or overwriteAsk first", "Create labelOff in this project"]);
+      expect(await rows()).toEqual(["Create issueAsk first", "Delete issueCan delete or overwriteAsk first", "Create labelOff in this workspace"]);
       expect(dialog.queryByRole("switch")).toBeNull();
       expect(dialog.getAllByRole("group")).toHaveLength(1);
       expect(dialog.queryByText(/^Changes|Read-only|approval/)).toBeNull();
@@ -849,11 +849,11 @@ describe("AutomationSettingsPage", () => {
       cleanup();
       live.canEditProject = false;
       show({ ...paused, paused: [{ by: "Sam", kind: "automation" }, { by: "Kim", kind: "prompt", name: "file" }] });
-      expect(screen.getByRole("alert").textContent).toBe("Sam edited this automation and Kim edited the prompt /file. This automation asks before each change until a project admin approves the edits.");
+      expect(screen.getByRole("alert").textContent).toBe("Sam edited this automation and Kim edited the prompt /file. This automation asks before each change until a workspace admin approves the edits.");
       expect(screen.getByText("1 tool")).toBeTruthy();
       cleanup();
       show({ ...paused, paused: [{ by: "Sam", kind: "automation" }] });
-      expect(screen.getByRole("alert").textContent).toBe("Sam edited this automation. It asks before each change until a project admin approves the edit.");
+      expect(screen.getByRole("alert").textContent).toBe("Sam edited this automation. It asks before each change until a workspace admin approves the edit.");
       for (const name of ["Approve", "Add integration", "Edit Acme", "Remove Acme"]) expect(screen.queryByRole("button", { name })).toBeNull();
       live.canEditProject = true;
     });
@@ -893,7 +893,7 @@ describe("AutomationSettingsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
     expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
-    expect(screen.getByText("acme/web#9 PR 9").closest("li")?.textContent).toContain("Queued: waiting for the project's workspace");
+    expect(screen.getByText("acme/web#9 PR 9").closest("li")?.textContent).toContain("Queued: waiting for the automation space");
     expect(screen.getByText("Precheck pending")).toBeTruthy();
     expect(screen.getByText("Skipped: No work")).toBeTruthy();
     expect(screen.getByText("Exit 1")).toBeTruthy();

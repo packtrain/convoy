@@ -56,7 +56,7 @@ export const agents = [
   },
 ];
 type Agent = (typeof agents)[number];
-export const steps = ["Sign in", "Agent", "Project", "Folder", "Ready"];
+export const steps = ["Sign in", "Agent", "Workspace", "Folder", "Ready"];
 
 const folderCard = "flex w-full items-center gap-3 rounded-xl border border-black/10 bg-[#f7f6f0] p-3 text-left dark:border-white/15 dark:bg-white/5";
 
@@ -121,7 +121,7 @@ export function Picker({ id, label, options, value, onChange }: {
           </SelectContent>
         </Select>
       ) : (
-        <p className="mt-2">No active projects yet.</p>
+        <p className="mt-2">No active workspaces yet.</p>
       )}
     </div>
   );
@@ -228,7 +228,7 @@ export function SetupPanel({
   const screens = [
     offer ? {
       title: "Convoy already runs on this Mac",
-      description: `${offer.options.length === 1 ? "Manage it from this app?" : "Which one do you want to manage from this app?"} You’ll see its projects here and can pause it.`,
+      description: `${offer.options.length === 1 ? "Manage it from this app?" : "Which one do you want to manage from this app?"} You’ll see its workspaces here and can pause it.`,
       action: "Add to this app",
     } : {
       title: waiting ? "Check your browser" : "Welcome to Convoy Connect",
@@ -243,21 +243,21 @@ export function SetupPanel({
       action: `I’ve set up ${agent.name}`,
     },
     {
-      title: newAccount ? "Create your first project" : "Choose a project",
+      title: newAccount ? "Create your first workspace" : "Choose a workspace",
       description: newAccount
-        ? "Your organization brings your team’s projects together. Start with one project for your work."
-        : "Choose where to use this computer first. You can connect more projects later in Convoy.",
+        ? "Your organization brings your team’s workspaces together. Start with one workspace for your work."
+        : "Choose where to use this computer first. You can connect more workspaces later in Convoy.",
       action: "Continue",
     },
     {
       title: "Choose a working folder",
       description: `${agent.name} can read and edit files in this folder when you start a task in ${project}.`,
-      action: newAccount ? "Create and connect project" : "Connect project",
+      action: newAccount ? "Create and connect workspace" : "Connect workspace",
     },
     {
-      title: skipped ? "Computer connected" : "Your project is ready",
+      title: skipped ? "Computer connected" : "Your workspace is ready",
       description: skipped
-        ? "Choose this computer when you start a thread in Convoy to connect your first project."
+        ? "Choose this computer when you start a thread in Convoy to connect your first workspace."
         : `Open Convoy to start your first thread with ${agent.name} on this computer.`,
       action: "Open Convoy",
     },
@@ -441,7 +441,7 @@ export function SetupPanel({
             </label>
             <div className="grid grid-cols-[minmax(0,1fr)_6.5rem] gap-3">
               <label className="font-medium">
-                Project name
+                Workspace name
                 <Input
                   className="mt-2 h-11 rounded-xl border-current/20 px-3"
                   placeholder="Marketing"
@@ -451,7 +451,7 @@ export function SetupPanel({
                 />
               </label>
               <label className="font-medium">
-                Project key
+                Workspace key
                 <Input
                   className="mt-2 h-11 rounded-xl border-current/20 px-3 font-mono"
                   placeholder="MAR"
@@ -477,7 +477,7 @@ export function SetupPanel({
                 <Picker id="organization" label="Organization" options={organizations} value={organizationSlug} onChange={setOrganizationSlug} />
               </div>
             )}
-            <Picker id="project" label="Project" options={projects} value={projectId} onChange={setExistingProject} />
+            <Picker id="project" label="Workspace" options={projects} value={projectId} onChange={setExistingProject} />
             <Button variant="link" className="mt-3 h-auto px-0 text-left text-sm whitespace-normal" onClick={skip}>
               Skip and connect only this computer
             </Button>

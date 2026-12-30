@@ -977,7 +977,7 @@ describe("tasks", () => {
         tags: [],
         rank: gen.rank(),
       })
-    ).rejects.toThrow("disabled for this project");
+    ).rejects.toThrow("disabled for this workspace");
   });
 
   test("should return empty array when not authenticated", async () => {
@@ -1205,7 +1205,7 @@ describe("subtasks", () => {
           tags: [],
           rank: gen.rank(),
         })
-      ).rejects.toThrow("Parent task must be in the same project");
+      ).rejects.toThrow("Parent task must be in the same workspace");
     });
 
     test("should reject non-existent parentId", async () => {
@@ -1623,7 +1623,7 @@ describe("subtasks", () => {
           parentId: parentInProject2._id,
           rank: gen.rank(),
         })
-      ).rejects.toThrow("Parent task must be in the same project");
+      ).rejects.toThrow("Parent task must be in the same workspace");
     });
   });
 
@@ -2156,7 +2156,7 @@ describe("update", () => {
         id: task._id,
         status: "Plan Review",
       })
-    ).rejects.toThrow("disabled for this project");
+    ).rejects.toThrow("disabled for this workspace");
   });
 
   test("should update rank", async () => {
@@ -2219,7 +2219,7 @@ describe("update", () => {
         status: "Plan Review",
         rank: "0|100000:",
       })
-    ).rejects.toThrow("disabled for this project");
+    ).rejects.toThrow("disabled for this workspace");
 
     await t.run(async (runCtx) => {
       const unchanged = await runCtx.db.get("tasks", task._id);
@@ -2410,14 +2410,14 @@ describe("update", () => {
         id: task._id,
         delegatedToAgentId: otherProjectAgentId,
       })
-    ).rejects.toThrow("Project agent assignee must belong to the task's project");
+    ).rejects.toThrow("Workspace agent assignee must belong to the task's workspace");
 
     await expect(
       asUser.mutation(api.tasks.core.update, {
         id: task._id,
         delegatedToAgentId: projectAgentId,
       })
-    ).rejects.toThrow("Project agent assignee not found");
+    ).rejects.toThrow("Workspace agent assignee not found");
   });
 
   test("should update tags", async () => {

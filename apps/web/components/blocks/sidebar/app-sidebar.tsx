@@ -315,7 +315,7 @@ function ProjectSettingsSubpage({
 
   return (
     <SidebarSubpage
-      title="Project settings"
+      title="Workspace settings"
       backHref={appRoute.project(organizationSlug, projectAlias)}
       onBackClick={onBack}
       items={getProjectSettingsNavItems({

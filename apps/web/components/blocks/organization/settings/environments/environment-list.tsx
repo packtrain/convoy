@@ -38,8 +38,8 @@ export function EnvironmentList<Row extends { name: string }>({ environments, or
           icon={HardDrive}
           title="No environments"
           description={organizationId
-            ? "Add a machine where team members can run agents in private workspaces."
-            : "Ask an organization admin to allow this project to use a team machine."}
+            ? "Add a machine where team members can run agents in private spaces."
+            : "Ask an organization admin to allow this workspace to use a team machine."}
           action={(
             <>
               {add}

@@ -286,7 +286,7 @@ export async function resolveTaskTargets(
 }
 
 /** The flags that change a thread: on a Create a task automation they need `--start-thread` or a stored thread. */
-const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "workspace", "agent", "foreground", "checkScript", "checkTimeout", "skipReason"] as const;
+const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "runIn", "agent", "foreground", "checkScript", "checkTimeout", "skipReason"] as const;
 const TASK_FLAGS = ["list", "taskType", "label", "startThread"] as const;
 const anySet = (flags: AutomationFlags, names: readonly (keyof AutomationFlags)[]) => names.some((name) => flags[name] !== undefined);
 
@@ -319,8 +319,8 @@ export function buildActions(
   if (flags.prompt === false && flags.promptFile !== undefined) throw new Error("Cannot use --no-prompt and --prompt-file together.");
   if (runAs === "project") {
     if (kind !== "generate_pr_guide") throw new Error("--run-as project is for --do guide: only a PR Guide runs as the project.");
-    if (anySet(flags, ["profileId", "pathId", "workspace"]) || typeof flags.agent === "string" || flags.foreground === true) {
-      throw new Error("--profile-id, --path-id, --workspace, --agent, and --foreground are not for --run-as project: it runs in the project's workspace, in a new worktree.");
+    if (anySet(flags, ["profileId", "pathId", "runIn"]) || typeof flags.agent === "string" || flags.foreground === true) {
+      throw new Error("--profile-id, --path-id, --run-in, --agent, and --foreground are not for --run-as project: it runs in the project's workspace, in a new worktree.");
     }
   }
   if (kind === "generate_pr_guide") {
@@ -330,7 +330,7 @@ export function buildActions(
     if (typeof flags.agent === "string" || flags.foreground === true) {
       throw new Error("--agent and --foreground are not for --do guide: a Guide runs in the background, without an agent.");
     }
-    if (flags.workspace !== undefined && flags.workspace !== "worktree") throw new Error("A Guide runs in a new worktree, since its agent checks out the pull request.");
+    if (flags.runIn !== undefined && flags.runIn !== "worktree") throw new Error("A Guide runs in a new worktree, since its agent checks out the pull request.");
     if (stored && !flags.do && !runAsChanged && !anySet(flags, THREAD_FLAGS)) return undefined;
     // --prompt replaces only the project's Guide prompt; left out, a stored one stays (docs/specs/automations.md#generate-a-pr-guide).
     const guidePrompt = flags.prompt === false ? undefined : (readPrompt(flags) ?? storedGuide?.guidePrompt);
@@ -354,7 +354,7 @@ export function buildActions(
   const thread = () =>
     seed
       ? (buildStartThreadAction(flags, seed, resolved.agentId) ?? seed)
-      : requireThread(buildStartThreadAction({ ...flags, workspace: flags.workspace ?? "worktree" }, undefined, resolved.agentId));
+      : requireThread(buildStartThreadAction({ ...flags, runIn: flags.runIn ?? "worktree" }, undefined, resolved.agentId));
   if (kind === "start_thread") {
     if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
     if (stored && !flags.do && !anySet(flags, THREAD_FLAGS)) return undefined;

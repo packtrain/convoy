@@ -144,7 +144,7 @@ function AutomationToolsDialog({ projectId, account, chosen, choose, href, close
     if (!isOn(operation)) {
       return (
         <ToolRow key={operation} tool={tool} warning={null} muted>
-          <span className="shrink-0 text-xs text-muted-foreground">Off in this project</span>
+          <span className="shrink-0 text-xs text-muted-foreground">Off in this workspace</span>
         </ToolRow>
       );
     }

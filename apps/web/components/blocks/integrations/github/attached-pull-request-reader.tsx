@@ -45,7 +45,7 @@ export function AttachedPullRequestReader({
         fill
         icon={GitPullRequest}
         title={attachedPullRequestName(pullRequest)}
-        description="This repository isn't connected to the project, so the pull request opens on GitHub."
+        description="This repository isn't connected to the workspace, so the pull request opens on GitHub."
         action={
           <Button variant="outline" asChild>
             <a href={attachedPullRequestUrl(pullRequest)} target="_blank" rel="noreferrer">

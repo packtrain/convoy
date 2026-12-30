@@ -11,7 +11,7 @@ export function ViewOnlyBadge({ role }: { role: ProjectRole | null | undefined }
     <Badge
       variant="outline"
       className="shrink-0 text-muted-foreground"
-      title={`You're a ${getProjectRoleLabel(role)} in this project. Ask a project admin for edit access.`}
+      title={`You're a ${getProjectRoleLabel(role)} in this workspace. Ask a workspace admin for edit access.`}
     >
       View only
     </Badge>

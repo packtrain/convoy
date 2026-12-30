@@ -188,7 +188,7 @@ function AutomationRow({
           </span>
           <span className="block truncate text-xs text-muted-foreground">
             {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
-            {automation.runAs === "project" ? "Project" : automation.actingUser.name}
+            {automation.runAs === "project" ? "Workspace" : automation.actingUser.name}
             {problem ? null : lastResult ? ` · ${lastResult}` : null}
           </span>
         </span>

@@ -1272,7 +1272,7 @@ selection by arrow keys, Esc back to the sidebar and Details on the environment 
 ### Project loading row, CLI 0.116.0, OS-2197
 
 Until the selected environment's first service snapshot arrives, the sidebar shows
-a spinner and "Loading projects…" where its projects go. The row cannot be selected.
+a spinner and "Loading workspaces…" where its projects go. The row cannot be selected.
 It goes away when the snapshot arrives or the attach fails, and the attach failure
 shows its error instead.
 It stays gone through the 3-second retries: a retry keeps the environment

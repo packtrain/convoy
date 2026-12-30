@@ -103,7 +103,7 @@ describe("ProjectAutomationsSection", () => {
     expect(quiet.querySelector("[data-automation-tile-warning]")).toBeNull();
     expect(quiet.querySelector("[data-automation-tile-trigger]")!.getAttribute("class") ?? "").not.toContain("hidden");
     expect(screen.getByRole("switch", { name: "Run Ran" })).toBeTruthy();
-    expect(row("Gone")).toContain("Alice can no longer run this automation in this project");
+    expect(row("Gone")).toContain("Alice can no longer run this automation in this workspace");
     expect(row("Failed")).toContain("The last run failed");
     expect(row("Ran")).not.toContain("could not");
     expect(row("Bounce")).toContain("BounceRound limit reachedWhen a task's status changes from To Do to In Progress, start a thread · as Alice");
@@ -111,7 +111,7 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Matcher")).toContain("A List in its conditions is archived or deleted");
     expect(row("Restored")).toContain("skipped 5m ago");
     expect(row("Restored")).not.toContain("archived or deleted");
-    expect(row("Waiting")).toContain("as Project · queued 2m ago");
+    expect(row("Waiting")).toContain("as Workspace · queued 2m ago");
   });
 
   test("with no automations, templates open drafts and Runs per hour is hidden", async () => {

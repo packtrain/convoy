@@ -30,7 +30,7 @@ export function ConnectionOverviewSection({ organizationId }: { organizationId: 
   const [filters, filter] = useState(noFilters);
 
   if (role !== undefined && !canReview)
-    return <p className="text-sm text-muted-foreground">Only organization owners and admins can review every project’s connections.</p>;
+    return <p className="text-sm text-muted-foreground">Only organization owners and admins can review every workspace’s connections.</p>;
   if (rows === undefined) return <Loading />;
   if (rows === null)
     return (
@@ -53,8 +53,8 @@ export function ConnectionOverviewSection({ organizationId }: { organizationId: 
         variant="panel"
         titleAs="h2"
         icon={Plug}
-        title="No project connections yet"
-        description="Connections appear here when project admins add them in their project’s settings."
+        title="No workspace connections yet"
+        description="Connections appear here when workspace admins add them in their workspace’s settings."
       />
     );
 
@@ -69,7 +69,7 @@ export function ConnectionOverviewSection({ organizationId }: { organizationId: 
   );
   const projects = new Map(items.map((item) => [item.project.projectId, item.project]));
   const choices = [
-    { key: "project", title: "Project", all: "All projects", items: [...projects.values()].map((project) => ({ value: project.projectId as string, label: <ProjectName {...project} /> })) },
+    { key: "project", title: "Workspace", all: "All workspaces", items: [...projects.values()].map((project) => ({ value: project.projectId as string, label: <ProjectName {...project} /> })) },
     { key: "service", title: "Service", all: "All services", items: distinct(items.map((item) => item.service.name)) },
     { key: "health", title: "Status", all: "Any status", items: distinct(items.map((item) => item.health)) },
   ] as const;
@@ -155,7 +155,7 @@ export function ConnectionOverviewSection({ organizationId }: { organizationId: 
           className="mt-6"
           icon={Search}
           title="No matching connections"
-          description="Try another name, or clear your filters to see every project’s connections."
+          description="Try another name, or clear your filters to see every workspace’s connections."
           action={
             <Button
               size="sm"

@@ -22,7 +22,7 @@ export function ProjectArchiveDialog({
   const [isBusy, setIsBusy] = useState(false);
   // `project` is the caller's snapshot, so the copy doesn't flip mid-mutation.
   const archiving = !project?.isArchived;
-  const label = archiving ? "Archive project" : "Unarchive project";
+  const label = archiving ? "Archive workspace" : "Unarchive workspace";
   // Subscribed only while the Unarchive confirmation is open (docs/specs/recurring-tasks.md#archived-project).
   const hasPausedRecurringTasks = useQuery(
     api.projects.core.hasPausedRecurringTasks,
@@ -38,7 +38,7 @@ export function ProjectArchiveDialog({
       await setArchived({ id: project._id, isArchived: archiving });
       onClose();
     } catch (error) {
-      showConvexErrorToast(error, `Failed to ${archiving ? "archive" : "unarchive"} project`);
+      showConvexErrorToast(error, `Failed to ${archiving ? "archive" : "unarchive"} workspace`);
     } finally {
       setIsBusy(false);
     }
@@ -51,8 +51,8 @@ export function ProjectArchiveDialog({
       title={label}
       description={
         archiving
-          ? `"${project?.name}" will be hidden from the sidebar and project pickers. Its tasks, threads, and links keep working, and you can unarchive it at any time. Any Recurring tasks and Automations in it are paused and stay paused after you unarchive it. Any team environment it uses is disconnected: threads running there fail, and files stay on the machine.`
-          : `"${project?.name}" will show in the sidebar and project pickers again.${
+          ? `"${project?.name}" will be hidden from the sidebar and workspace pickers. Its tasks, threads, and links keep working, and you can unarchive it at any time. Any Recurring tasks and Automations in it are paused and stay paused after you unarchive it. Any team environment it uses is disconnected: threads running there fail, and files stay on the machine.`
+          : `"${project?.name}" will show in the sidebar and workspace pickers again.${
               hasPausedRecurringTasks ? " Its Recurring tasks stay paused. Resume them one by one." : ""
             }`
       }

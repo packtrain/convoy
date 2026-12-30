@@ -93,7 +93,7 @@ describe("project authorization helpers", () => {
       expect(await authorizeProjectAccess(runCtx, admin._id, project._id, ProjectPermission.PROJECT_VIEW)).toBeNull();
       await expect(
         requireAuthorizedProject(runCtx, admin._id, project._id, ProjectPermission.PROJECT_UPDATE)
-      ).rejects.toThrow("Not a member of this project");
+      ).rejects.toThrow("Not a member of this workspace");
     });
   });
 
@@ -124,7 +124,7 @@ describe("project authorization helpers", () => {
 
       expect(access).toBeNull();
       await expect(requireAuthorizedProject(runCtx, member._id, project._id, ProjectPermission.PROJECT_VIEW)).rejects.toThrow(
-        "Not a member of this project"
+        "Not a member of this workspace"
       );
     });
   });
@@ -204,7 +204,7 @@ describe("project authorization helpers", () => {
 
       expect(access).toBeNull();
       await expect(requireAuthorizedProject(runCtx, user._id, project._id, ProjectPermission.PROJECT_VIEW)).rejects.toThrow(
-        "Project not found"
+        "Workspace not found"
       );
     });
   });

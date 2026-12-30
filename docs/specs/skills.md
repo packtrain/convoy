@@ -187,8 +187,8 @@ Mirrors Agents exactly (OS-1759).
 - Refresh always confirms first, clean copy or not: it replaces the copy's content
   wholesale and cannot be undone. The dialog says so in one sentence, worded
   as the Project agent one ([agents.md](agents.md#template-versions-and-refresh-os-1759)):
-  "Replaces this project's edits with template v5. Can't be undone." for a
-  `locallyEdited` copy, "this project's copy" otherwise, "the organization
+  "Replaces this workspace's edits with template v5. Can't be undone." for a
+  `locallyEdited` copy, "this workspace's copy" otherwise, "the organization
   template" for a reset. The mutation enforces the dirty rule rather than trusting
   the caller's snapshot: a dirty copy needs an explicit `overwriteLocalEdits`, so a
   concurrent edit cannot be clobbered from a stale client read (OS-1759).

@@ -524,7 +524,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
 
     expect(screen.queryByText(/Not set up in/)).toBeNull();
     fireEvent.click(screen.getByText("Set up"));
-    const folder = await screen.findByLabelText("Project folder");
+    const folder = await screen.findByLabelText("Workspace folder");
     await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
     expect(createSetupMock).toHaveBeenCalledWith({ environmentId: "env_1", projectId: "project_1", folder: "~/convoy/os", profileKey: "os" });
@@ -543,7 +543,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     await act(async () => { fireEvent.click(screen.getByText("Build box")); });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(createTeamSetupMock).toHaveBeenCalledWith({ environmentId: "env_team", projectId: "project_1" });
-    expect(screen.queryByLabelText("Project folder")).toBeNull();
+    expect(screen.queryByLabelText("Workspace folder")).toBeNull();
 
     offered.value = { projectName: "Alpha", environments: [] };
     const teamProfile = { ...environmentProfile, _id: "profile_team" as Id<"cliProfiles">, environmentId: "env_team" as Id<"environments">, environment: { name: "Build box", mode: "isolated" as const } };
@@ -593,9 +593,9 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
       offered.value = { projectName: "Alpha", environments: [{ ...teamRunner, request: pending }] };
       render(selector());
       fireEvent.click(screen.getByText("CI runner"));
-      const dialog = screen.getByRole("dialog", { name: "Workspace on CI runner" });
+      const dialog = screen.getByRole("dialog", { name: "Space on CI runner" });
       expect(dialog.getAttribute("data-slot")).toBe(slot);
-      expect(screen.getByText("Preparing your workspace…")).toBeTruthy();
+      expect(screen.getByText("Preparing your space…")).toBeTruthy();
       expect(removeSetupMock).not.toHaveBeenCalled();
       await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel" })); });
       expect(removeSetupMock).toHaveBeenCalledWith({ requestId: "r1" });
@@ -653,7 +653,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     const onChange = vi.fn();
     const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     fireEvent.click(screen.getByText("Set up"));
-    const folder = await screen.findByLabelText("Project folder");
+    const folder = await screen.findByLabelText("Workspace folder");
     await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
 
@@ -669,7 +669,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     const onChange = vi.fn();
     const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     fireEvent.click(screen.getByText("Set up"));
-    const folder = await screen.findByLabelText("Project folder");
+    const folder = await screen.findByLabelText("Workspace folder");
     await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
 
@@ -695,7 +695,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     expect(screen.getByRole("option", { name: /laptop.*Setup failed/ })).toBeDefined();
     expect(screen.queryByText("git clone failed")).toBeNull();
     fireEvent.click(screen.getByText("laptop"));
-    expect(((await screen.findByLabelText("Project folder")) as HTMLInputElement).value).toBe("/srv/lap");
+    expect(((await screen.findByLabelText("Workspace folder")) as HTMLInputElement).value).toBe("/srv/lap");
     expect(screen.getByRole("alert").textContent).toContain("git clone failed");
     expect(screen.getByRole("button", { name: "Retry" })).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Discard setup" })); });
@@ -728,7 +728,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     view.rerender(selector());
     expect(within(screen.getByRole("dialog", { name: "Setup on devbox" })).getByText("Disk full")).toBeDefined();
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Retry" })); });
-    expect(((await screen.findByLabelText("Project folder")) as HTMLInputElement).value).toBe("/srv/os");
+    expect(((await screen.findByLabelText("Workspace folder")) as HTMLInputElement).value).toBe("/srv/os");
     expect(createSetupMock).not.toHaveBeenCalled();
   });
 
@@ -736,7 +736,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     offered.value = { projectName: "Alpha", environments: [environment] };
     render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
     fireEvent.click(screen.getByText("Set up"));
-    await screen.findByLabelText("Project folder");
+    await screen.findByLabelText("Workspace folder");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Cancel" })); });
     await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("project on Default profile"));
   });
@@ -753,7 +753,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={vi.fn()} projectId={projectId} />);
     const trigger = screen.getByRole("button", { name: "project on Default profile" });
     fireEvent.click(screen.getByText("Set up"));
-    await screen.findByLabelText("Project folder");
+    await screen.findByLabelText("Workspace folder");
     vi.useFakeTimers();
     try {
       act(() => {
@@ -783,7 +783,7 @@ describe("WorkingDirectorySelector environments (OS-2298)", () => {
     const view = render(<WorkingDirectorySelector profiles={singleOptionProfiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     const rerender = (profiles: ComponentPropsWithoutRef<typeof WorkingDirectorySelector>["profiles"] = singleOptionProfiles) => view.rerender(<WorkingDirectorySelector profiles={profiles} profileId="profile_1" pathId="path_1" onChange={onChange} projectId={projectId} />);
     fireEvent.click(screen.getByText("Set up"));
-    const folder = await screen.findByLabelText("Project folder");
+    const folder = await screen.findByLabelText("Workspace folder");
     await vi.waitFor(() => expect((folder as HTMLInputElement).value).toBe("~/convoy/os"));
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Set up" })); });
 

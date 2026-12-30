@@ -64,7 +64,7 @@ describe("Convex Auth email and password, verification off", () => {
 
     const result = await asSession(t, tokens.accessToken).mutation(api.users.core.onboard, {});
     const org = await t.run((ctx) => ctx.db.get("organizations", result.organizationId));
-    expect(org?.name).toBe("robin's Workspace");
+    expect(org?.name).toBe("robin's Organization");
   });
 
   test("sign-in with the right password returns the same user, a wrong one does not", async () => {
@@ -344,7 +344,7 @@ describe("Convex Auth on a former demo install", () => {
         updatedAt: now,
       });
       const organizationId = await ctx.db.insert("organizations", {
-        name: "Demo User's Workspace",
+        name: "Demo User's Organization",
         slug: "demo-user-abcdefgh",
         createdBy: userId,
         createdAt: now,

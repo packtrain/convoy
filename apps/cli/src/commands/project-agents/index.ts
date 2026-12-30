@@ -5,6 +5,7 @@ import { listProjectAgentsCommand } from "./list.js";
 import { updateProjectAgentCommand } from "./update.js";
 
 export const projectAgentsCommand = new Command("project-agents")
+  .alias("workspace-agents")
   .description("Project agent commands")
   .addCommand(listProjectAgentsCommand)
   .addCommand(createProjectAgentCommand)

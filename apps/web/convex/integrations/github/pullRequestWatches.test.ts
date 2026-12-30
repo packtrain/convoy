@@ -183,7 +183,7 @@ describe("watch-pr", () => {
     Object.assign(pull(github, 2), { state: "closed", merged: true });
     const second = await createThread();
     await expect(watch("acme/repo-1#2", second)).rejects.toThrow("Pull request #2 is already merged.");
-    await expect(watch("acme/other#3", second)).rejects.toThrow("Convoy can only watch pull requests in a repository connected to this project.");
+    await expect(watch("acme/other#3", second)).rejects.toThrow("Convoy can only watch pull requests in a repository connected to this workspace.");
     await asUser.mutation(api.cli.threads.core.markDone, { threadId: second });
     await expect(watch("acme/repo-1#1", second)).rejects.toThrow("This thread is done.");
   });

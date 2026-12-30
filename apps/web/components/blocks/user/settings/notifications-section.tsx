@@ -186,7 +186,7 @@ export function NotificationsSection() {
       <div>
         <h2 className="text-lg font-semibold">Notifications</h2>
         <p className="text-sm text-muted-foreground">
-          Choose which notifications you receive and through which channels. Applies across all your projects.
+          Choose which notifications you receive and through which channels. Applies across all your workspaces.
         </p>
       </div>
 

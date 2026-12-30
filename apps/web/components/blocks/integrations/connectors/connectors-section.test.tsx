@@ -145,7 +145,7 @@ test("the reference connector's test service and rows are never shown", async ()
   expect(screen.getByRole("status", { name: "Loading connections" })).toBeTruthy();
   expect(settings).toHaveBeenLastCalledWith(expect.anything(), "skip");
   rerender(section());
-  const empty = within(screen.getByRole("region", { name: "No project connections yet" }));
+  const empty = within(screen.getByRole("region", { name: "No workspace connections yet" }));
   expect(empty.getByRole("button", { name: /GitHub/ })).toBeTruthy();
   expect(empty.getByRole("button", { name: /Linear/ })).toBeTruthy();
   fireEvent.click(screen.getByText("Add connection"));
@@ -233,7 +233,7 @@ test("each GitHub installation is its own row and detail, isolated from the othe
   github.mockReturnValue(githubStatus());
   save.mockReset().mockResolvedValue(null);
   const { rerender } = render(section());
-  expect(screen.queryByRole("region", { name: "No project connections yet" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "No workspace connections yet" })).toBeNull();
   expect(screen.queryByText("Manage GitHub repositories")).toBeNull();
   const cell = (row: string) => screen.getByRole("link", { name: new RegExp(row) }).textContent;
   expect(cell("acme")).toContain("2 repositories");
@@ -997,7 +997,7 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   remote.allow.mockClear();
   await permit("create", "Always allow");
   const one = within(await screen.findByRole("dialog", { name: "Always allow “create”?" }));
-  expect(one.getByText("Agents in this project will make these changes in Team wiki without asking anyone. In threads that an automation starts, they still ask.")).toBeTruthy();
+  expect(one.getByText("Agents in this workspace will make these changes in Team wiki without asking anyone. In threads that an automation starts, they still ask.")).toBeTruthy();
   fireEvent.click(one.getByRole("button", { name: "Cancel" }));
   expect([remote.allow.mock.calls.length, setting("create")]).toEqual([0, "Ask first"]);
   for (const [name, sent] of [["create", {}], ["trash", { destructive: true }]] as const) {

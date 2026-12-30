@@ -475,7 +475,7 @@ export const getByRefs = query({
 
     const access = await authorizeProjectAccess(ctx, principal, args.projectId, ProjectPermission.TASK_VIEW);
     if (!access) {
-      return allRefsError(args.refs, "Project not found or no access");
+      return allRefsError(args.refs, "Workspace not found or no access");
     }
 
     const project = access.project;
@@ -496,7 +496,7 @@ export const getByRefs = query({
         }
 
         if (alias !== projectAlias) {
-          return makeGetByRefLookupResult(ref, null, "Alias does not match project");
+          return makeGetByRefLookupResult(ref, null, "Alias does not match workspace");
         }
 
         // Look up active task first

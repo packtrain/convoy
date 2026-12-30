@@ -90,7 +90,7 @@ export function AgentsSection({ organizationId, organizationSlug }: { organizati
           description={
             canManage
               ? "Give your agent a name and a prompt."
-              : "An organization owner or admin can create agent templates for your projects."
+              : "An organization owner or admin can create agent templates for your workspaces."
           }
           action={
             canManage ? (
@@ -176,7 +176,7 @@ export function AgentsSection({ organizationId, organizationSlug }: { organizati
       )}
       <SettingsCatalogDeleteDialog
         title="Delete agent?"
-        description={`Delete ${selectedAgentToDelete?.name ?? "this agent"}? Existing copied project agents will remain unchanged.`}
+        description={`Delete ${selectedAgentToDelete?.name ?? "this agent"}? Existing copied workspace agents will remain unchanged.`}
         open={agentToDelete !== null}
         onOpenChange={(open) => {
           if (!open) {

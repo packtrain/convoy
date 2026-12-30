@@ -214,7 +214,7 @@ export function GatewayAccountForm({ organizationId, account, accounts, availabl
               </div>
               <p className="text-xs text-muted-foreground">
                 {account
-                  ? "Use another key of the same Composio project. Connections and project access stay as they are."
+                  ? "Use another key of the same Composio project. Connections and workspace access stay as they are."
                   : "A project API key, from Composio’s project settings. It reaches everything in that project, so use one made for Convoy."}
               </p>
             </div>
@@ -237,7 +237,7 @@ export function GatewayAccountForm({ organizationId, account, accounts, availabl
         {account ? (
           <section className="mt-7">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h2 className="font-medium">Project access</h2>
+              <h2 className="font-medium">Workspace access</h2>
               <span className="text-xs text-muted-foreground">
                 {projects.filter((project) => toggled[project.projectId] ?? project.enabled).length} of {projects.length} on
               </span>
@@ -284,17 +284,17 @@ export function GatewayAccountForm({ organizationId, account, accounts, availabl
                     {!on && project.connections > 0 && (
                       <p className="pb-3 text-xs text-warning">
                         {project.enabled ? `Saving will block ${count(project.connections)}.` : `${count(project.connections)} blocked.`} Other
-                        projects aren’t affected.
+                        workspaces aren’t affected.
                       </p>
                     )}
                   </div>
                 );
               })}
             </div>
-            <p className="mt-2 text-xs text-muted-foreground">Each project signs in to its own services. It never sees the API key.</p>
+            <p className="mt-2 text-xs text-muted-foreground">Each workspace signs in to its own services. It never sees the API key.</p>
           </section>
         ) : (
-          <p className="mt-5 text-muted-foreground">No project can use the account until you turn it on in the next step.</p>
+          <p className="mt-5 text-muted-foreground">No workspace can use the account until you turn it on in the next step.</p>
         )}
         <div className="mt-5 flex justify-end gap-2">
           {account ? (

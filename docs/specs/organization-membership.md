@@ -246,11 +246,11 @@ case rather than an edge one.
 
 | Aspect | Behavior |
 | --- | --- |
-| **Nav visibility** | Shown to every org member; non-owners/admins see "Only organization owners and admins can manage projects." |
+| **Nav visibility** | Shown to every org member; non-owners/admins see "Only organization owners and admins can manage workspaces." |
 | **Layout** | Divided rows (`SettingsCatalogListFrame`), no section heading — the settings shell renders the title |
 | **Row content** | Line 1: name, alias badge, archived badge. Line 2: `created by {name}, {n} days ago`. **No member count** — it would cost one membership read per row |
 | **Search** | Matches project name or alias |
-| **Create** | "New project" button in the toolbar; in the empty state, "Create project" inside it. Opens the shared `ProjectDialog`, gated on `project:create` |
+| **Create** | "New workspace" button in the toolbar; in the empty state, "Create workspace" inside it. Opens the shared `ProjectDialog`, gated on `project:create` |
 | **Open** | A row navigates to `/o/{slug}/settings/projects/{projectId}`. Rows do not expand |
 | **Row actions** | Trailing `⋯` menu: Manage (same as clicking the row) and Delete, the latter gated on `project:delete` with a confirm dialog |
 | **Payload** | Metadata only; no task, list, or thread data (see [permissions-system.md](permissions-system.md)) |
@@ -259,7 +259,7 @@ case rather than an edge one.
 
 `/o/{organizationSlug}/settings/projects/{projectId}` is a nested settings
 **edit** page built from the same primitives as the prompt and agent editors:
-`SettingsPageHeader` titled "Edit project" with a `Back to projects` link, then
+`SettingsPageHeader` titled "Edit workspace" with a `Back to workspaces` link, then
 `SettingsTwoColumnSection` + `SettingsFormGrid` for the form, and
 `SettingsActions` for Delete / Cancel / Save.
 
@@ -270,7 +270,7 @@ case rather than an edge one.
 
 The page has **no Delete and no Cancel**. Delete belongs to the list row's `⋯`
 menu — one destructive entry point per entity, not two. Cancel is redundant with
-the `Back to projects` link already in the header. Saving stays on the page (a
+the `Back to workspaces` link already in the header. Saving stays on the page (a
 toast confirms) rather than navigating away, since Members is edited here too.
 
 Save calls `projects.core.update`, then `projects.core.updateAlias` **only when
@@ -283,7 +283,7 @@ edit a project they are not a member of.
 Backed by `projects.core.getForOrganizationManagement`, which carries the same
 authority and metadata-only contract as the list. It returns `null` for missing,
 deleted, and unauthorized alike, so a caller without `projects:manage_all`
-cannot learn whether a project exists; the page shows "Project not found".
+cannot learn whether a project exists; the page shows "Workspace not found".
 
 "Add member" here means adding an existing org member to a project. Inviting a
 new person to the organization by email stays in Settings → Members.

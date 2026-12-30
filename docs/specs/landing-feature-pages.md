@@ -422,7 +422,7 @@ Copy follows the product where the outline did not:
   CLI section claims starting, messaging and reading threads, not "every
   action on the page".
 - Sharing is with project teammates and read-only; there is no public link.
-  "Anyone on the project can open it" is the share toast's own wording.
+  "Anyone on the workspace can open it" is the share toast's own wording.
 - Fork needs Claude Code or Codex; handoff works between any runtimes.
 - Usage-limit continuation covers Claude Code and Codex on a subscription,
   and is off until the user turns on "Continue after a usage limit"
@@ -565,7 +565,7 @@ seen 2 days ago" (`formatDistanceToNow` says "about" for hours).
 
 Copy follows the product where a draft did not:
 
-- Availability is "All my projects" only (`availability: v.literal("all")`),
+- Availability is "All my workspaces" only (`availability: v.literal("all")`),
   so the page claims every project and never "selected projects".
 - Enrolling needs a browser approval, so the CLI cell scripts creating a
   container, adding a project and saving a remote, not enrolling.
@@ -1029,7 +1029,7 @@ the product below `sm`.
    the thread title and the question, View, and Sonner's close button on the
    top-left corner. Section 6 answers the same question from the terminal.
    Toasts follow the current project (`notifications.md`), so the caption says
-   "an agent in the project". The toast sits 24px from the window's corner, and spans it below 480px.
+   "an agent in the workspace". The toast sits 24px from the window's corner, and spans it below 480px.
 3. **Sections** (three steps): "Clear the queue in order". Steps 1 and 2 are
    Board columns (`thread-board.tsx`, `thread-card.tsx`), so each card shows
    Waiting or Failed in its color: Waiting for your input and Failed, two
@@ -1066,7 +1066,7 @@ the product below `sm`.
 
 Copy follows the product where the outline did not:
 
-- The CLI heading was "Check the project from the terminal"; the CLI has no
+- The CLI heading was "Check the workspace from the terminal"; the CLI has no
   team view, so it is about your own queue.
 - The outline's "Watch it your way" stage became a Details row (section 4).
 - No Watch Tower docs page exists, so the docs link is AI threads.
@@ -1124,7 +1124,7 @@ page and the homepage preview still draw the older card.
    above NS-142's task checks (1 failed, 3 passed, 1 not run) with Fix. The
    first caption is the practice: put the ref in the branch.
 3. **Pull request list** (`wide` split): "See every pull request in the
-   project". A 540px frame: the reader's left pane (`pull-request-browser.tsx`)
+   workspace". A 540px frame: the reader's left pane (`pull-request-browser.tsx`)
    in its card layout, Open with five rows (Stack badges, a conflict mark),
    Drafts and Closed folded, beside the top of #128's Overview down to its Pull
    request checks card. The filter menu stays closed: open under its button, as

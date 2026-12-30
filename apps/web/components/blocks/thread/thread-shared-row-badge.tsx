@@ -21,8 +21,8 @@ export function ThreadSharedRowBadge({ className }: { className?: string }) {
   return (
     <span
       role="img"
-      title="Shared with project"
-      aria-label="Shared with project"
+      title="Shared with workspace"
+      aria-label="Shared with workspace"
       className={cn(
         "pointer-events-auto inline-flex shrink-0 items-center",
         ARCHIVED_TASK_LIST_ICON_CLASS,

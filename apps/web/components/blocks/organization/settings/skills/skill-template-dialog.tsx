@@ -70,7 +70,7 @@ export function SkillTemplateDialog({
       <DialogContent className="flex h-[min(90vh,720px)] flex-col overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 px-4 py-4 pr-12">
           <DialogTitle>Install org skill</DialogTitle>
-          <DialogDescription>Installing copies the skill into this project. The copy is yours to edit.</DialogDescription>
+          <DialogDescription>Installing copies the skill into this workspace. The copy is yours to edit.</DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4">
           <SearchInput

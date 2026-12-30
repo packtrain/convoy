@@ -127,7 +127,7 @@ export function PinnedProjects({ currentProjectId, isLoading }: { currentProject
         onDragCancel={() => setDraggedId(null)}
       >
         <SortableContext items={pins.map((pin) => pin._id)} strategy={rectSortingStrategy}>
-          <div role="group" aria-label="Pinned projects" className={GRID_CLASS}>
+          <div role="group" aria-label="Pinned workspaces" className={GRID_CLASS}>
             {pins.map((pin, index) => (
               <PinTile
                 key={pin._id}

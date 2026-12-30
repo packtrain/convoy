@@ -295,8 +295,8 @@ function WatchTowerContent({ organizationSlug, projectAlias }: { organizationSlu
       title="Nothing to watch yet"
       description={
         projectAlias
-          ? "Agent runs in this project will appear here."
-          : "Your agent runs across this organization's projects will appear here."
+          ? "Agent runs in this workspace will appear here."
+          : "Your agent runs across this organization's workspaces will appear here."
       }
       action={
         threadsAlias ? (

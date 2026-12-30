@@ -188,7 +188,7 @@ describe("parseConvoyArtifactToolPart", () => {
       input: { artifactId: "k123abc", taskId: null },
       output: textBlocks(null),
     } as const);
-    expect(toProject).toMatchObject({ action: "Moved artifact to the project", artifactId: "k123abc" });
+    expect(toProject).toMatchObject({ action: "Moved artifact to the workspace", artifactId: "k123abc" });
     expect(toProject).not.toHaveProperty("taskRef");
   });
 

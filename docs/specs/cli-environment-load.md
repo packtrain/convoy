@@ -41,7 +41,7 @@ from the last read.
   is the bottleneck."
 - Running and queued threads.
 - One row per set-up project: memory, CPU, running threads. A sleeping project
-  uses nothing, so it has no row; its waiting threads count as queued. "Outside projects"
+  uses nothing, so it has no row; its waiting threads count as queued. "Outside workspaces"
   is the environment's total minus the projects. A long list scrolls inside the
   panel, and long names and values wrap.
 
@@ -159,7 +159,7 @@ environment on its own if one gets close.
 
 The service takes one sample per heartbeat round and uses it for every backend it
 is enrolled on. Each backend gets only its own projects; work for another
-backend is part of "Outside projects". CPU is the difference between two samples, so it is
+backend is part of "Outside workspaces". CPU is the difference between two samples, so it is
 missing from the first, and from a project whose processes are new since the last.
 
 ### Totals
@@ -197,14 +197,14 @@ A container on cgroup v1 reports the host's numbers only.
 - **Isolated, without scopes.** Every process of those accounts, found by UID in
   `/proc`, detached ones included.
 - **Shared.** The worker process and everything below it. A daemon that left the
-  tree falls into "Outside projects".
+  tree falls into "Outside workspaces".
 - **Shared, one registered project in a container.** The container's cgroup. A
   second registered project ends that, even while its worker is stopped, because
   what it left running isn't the first one's.
 - **Windows.** No project rows.
 
 Without a cgroup, memory is the sum of resident sizes. Shared pages count once
-per process, so a project can read high, and "Outside projects" stops at zero.
+per process, so a project can read high, and "Outside workspaces" stops at zero.
 
 ### Levels
 

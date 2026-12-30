@@ -46,7 +46,7 @@ export function DangerZoneSection({
       // Replace, so Back does not return to the deleted project's settings.
       navigation.replace(appRoute.organization(organizationSlug));
     } catch (error) {
-      showConvexErrorToast(error, "Failed to delete project");
+      showConvexErrorToast(error, "Failed to delete workspace");
       setIsDeleting(false);
     }
   }
@@ -55,11 +55,11 @@ export function DangerZoneSection({
     <div className="space-y-6">
       <SettingsDangerRow
         icon={<Archive />}
-        title={project?.isArchived ? "Unarchive project" : "Archive project"}
+        title={project?.isArchived ? "Unarchive workspace" : "Archive workspace"}
         description={
           project?.isArchived
-            ? "Show this project in the sidebar and project pickers again."
-            : "Hide this project from the sidebar and project pickers. You can unarchive it later."
+            ? "Show this workspace in the sidebar and workspace pickers again."
+            : "Hide this workspace from the sidebar and workspace pickers. You can unarchive it later."
         }
         action={
           <Button
@@ -74,8 +74,8 @@ export function DangerZoneSection({
       />
       <SettingsDangerRow
         icon={<Trash2 />}
-        title="Delete project"
-        description="Permanently delete this project and all its data."
+        title="Delete workspace"
+        description="Permanently delete this workspace and all its data."
         action={
           <Button
             variant="destructive"
@@ -92,11 +92,11 @@ export function DangerZoneSection({
       <ConfirmDialog
         open={projectToDelete !== null}
         onClose={() => setProjectToDelete(null)}
-        title="Delete project"
+        title="Delete workspace"
         description={`Are you sure you want to delete "${projectToDelete?.name}"? This action cannot be undone.`}
         busy={isDeleting}
         confirm={{
-          label: "Delete project",
+          label: "Delete workspace",
           variant: "destructive",
           onClick: handleDelete,
           autoCloseOnClick: false,

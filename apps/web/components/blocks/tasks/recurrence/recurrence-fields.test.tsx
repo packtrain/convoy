@@ -213,7 +213,7 @@ describe("RecurrenceFields", () => {
     const lastRun = { outcome: "skipped", reason: "unavailable", slotAt: Date.parse("2029-12-31T00:00:00Z") };
     useQueryMock.mockReturnValue({ ...stored, lastRun, actingUser: { name: "Alice", isMember: false } });
     render(<RecurrenceFields task={recurringTask} />);
-    expect(screen.getByText("Skipped, Alice is no longer in this project")).toBeTruthy();
+    expect(screen.getByText("Skipped, Alice is no longer in this workspace")).toBeTruthy();
     cleanup();
 
     // Bob saved Repeat and took over; the stored skip is about the user before him.
@@ -349,13 +349,13 @@ describe("RecurrenceFields", () => {
     expect(screen.getByText("Prompt: Build it")).toBeTruthy();
     // A folder cannot hold a worktree: the choice hides and the thread works locally.
     await click(screen.getByRole("button", { name: "Pick folder" }));
-    expect(screen.queryByRole("button", { name: "Workspace: New worktree" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Worktree: New worktree" })).toBeNull();
     await click(screen.getByRole("button", { name: "Make recurring" }));
     expect(setMock.mock.lastCall?.[0].thread).not.toHaveProperty("workspace");
     await click(screen.getByRole("button", { name: /Does not repeat/ }));
     await click(screen.getByRole("button", { name: "Pick Builder" }));
     await click(screen.getByRole("button", { name: "Pick path" }));
-    expect(screen.getByRole("button", { name: "Workspace: New worktree" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Worktree: New worktree" })).toBeTruthy();
     await click(screen.getByRole("button", { name: "Make recurring" }));
     // One call: the agent is written in the same transaction.
     expect(setMock).toHaveBeenLastCalledWith(
@@ -514,10 +514,10 @@ describe("RecurrenceFields", () => {
       expect(toastMock.success).toHaveBeenLastCalledWith(text);
     }
 
-    runNowMock.mockResolvedValue({ ok: false, message: "Alice is no longer in this project" });
+    runNowMock.mockResolvedValue({ ok: false, message: "Alice is no longer in this workspace" });
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
     await click(screen.getByRole("button", { name: "Run now" }));
-    expect(toastMock.error).toHaveBeenCalledWith("Alice is no longer in this project");
+    expect(toastMock.error).toHaveBeenCalledWith("Alice is no longer in this workspace");
     cleanup();
     const lastRun = { outcome: "precheck", precheck: "skipped", message: "No work", slotAt: 1 };
     useQueryMock.mockReturnValue({ ...stored, startThread: true, checkScript: "exit 1", lastRun, recentRuns: [lastRun] });
@@ -534,10 +534,10 @@ describe("RecurrenceFields", () => {
   test("a gone Acting user is named in the sidebar and the popup, and Save is on without a change", async () => {
     useQueryMock.mockReturnValue({ ...stored, actingUser: { name: "Alice", isMember: false } });
     render(<RecurrenceFields task={recurringTask} />);
-    expect(screen.getByText("Alice is no longer in this project")).toBeTruthy();
+    expect(screen.getByText("Alice is no longer in this workspace")).toBeTruthy();
 
     await click(screen.getByRole("button", { name: /Every week on Mon at 09:00/ }));
-    expect(screen.getAllByText("Alice is no longer in this project")).toHaveLength(2);
+    expect(screen.getAllByText("Alice is no longer in this workspace")).toHaveLength(2);
     await click(screen.getByRole("button", { name: "Save" }));
     expect(setMock).toHaveBeenCalledWith({ taskId, rule, timezone: "Asia/Tokyo" });
   });

@@ -138,7 +138,7 @@ describe("tasks.sync", () => {
 
     await t.run((runCtx) => runCtx.db.delete("projectMembers", membership._id));
 
-    await expect(asOther.query(api.tasks.sync.listPresence, { id: task._id })).rejects.toThrow("Not a member of this project");
+    await expect(asOther.query(api.tasks.sync.listPresence, { id: task._id })).rejects.toThrow("Not a member of this workspace");
   });
 
   test("submitSteps refuses a client ID that names another user", async () => {

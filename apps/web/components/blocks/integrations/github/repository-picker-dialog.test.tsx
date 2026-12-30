@@ -80,7 +80,7 @@ function picker(connections: ReturnType<typeof connection>[] = [], onClose = vi.
 }
 const renderPicker = (...args: Parameters<typeof picker>) => render(picker(...args));
 
-const consent = () => screen.getByRole("checkbox", { name: /Every member of this project/ });
+const consent = () => screen.getByRole("checkbox", { name: /Every member of this workspace/ });
 
 describe("RepositoryPickerDialog", () => {
   test("loads every page before listing, with no Load more, even if the tab regains focus", async () => {
@@ -266,7 +266,7 @@ describe("RepositoryPickerDialog", () => {
     renderPicker([connection(1)], onClose);
     // A connected repository stays removable without GitHub admin access.
     fireEvent.click(await screen.findByRole("checkbox", { name: /acme\/repo-1/ }));
-    expect(screen.queryByRole("checkbox", { name: /Every member of this project/ })).toBeNull();
+    expect(screen.queryByRole("checkbox", { name: /Every member of this workspace/ })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Save repositories" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(saveRepositoriesMock).toHaveBeenCalledWith({ setupId: "setup_1", providerRepositoryIds: [], removeRepositoryLinkIds: ["link_1"] });

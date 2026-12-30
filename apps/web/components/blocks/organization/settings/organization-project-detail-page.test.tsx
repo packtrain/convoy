@@ -108,9 +108,9 @@ describe("OrganizationProjectDetailPage", () => {
 
     renderPage();
 
-    const back = screen.getByRole("link", { name: "Back to projects" });
+    const back = screen.getByRole("link", { name: "Back to workspaces" });
     expect(back.getAttribute("href")).toBe("/o/acme/settings/projects");
-    expect(screen.getByRole("heading", { name: "Edit project" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "Edit workspace" })).toBeDefined();
   });
 
   test("prefills the form from the project and shows the members section", () => {
@@ -118,11 +118,11 @@ describe("OrganizationProjectDetailPage", () => {
 
     renderPage();
 
-    expect(screen.getByLabelText("Project name")).toHaveProperty(
+    expect(screen.getByLabelText("Workspace name")).toHaveProperty(
       "value",
       "Website Redesign"
     );
-    expect(screen.getByLabelText("Project key")).toHaveProperty("value", "WEB");
+    expect(screen.getByLabelText("Workspace key")).toHaveProperty("value", "WEB");
     expect(screen.getByLabelText("Description")).toHaveProperty(
       "value",
       "Ships the thing"
@@ -135,7 +135,7 @@ describe("OrganizationProjectDetailPage", () => {
     updateProjectMock.mockResolvedValue(null);
 
     renderPage();
-    fireEvent.change(screen.getByLabelText("Project name"), {
+    fireEvent.change(screen.getByLabelText("Workspace name"), {
       target: { value: "Renamed" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -157,7 +157,7 @@ describe("OrganizationProjectDetailPage", () => {
     updateAliasMock.mockResolvedValue(null);
 
     renderPage();
-    fireEvent.change(screen.getByLabelText("Project key"), {
+    fireEvent.change(screen.getByLabelText("Workspace key"), {
       target: { value: "new" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -171,7 +171,7 @@ describe("OrganizationProjectDetailPage", () => {
     useQueryMock.mockReturnValue(PROJECT);
 
     renderPage();
-    fireEvent.change(screen.getByLabelText("Project key"), {
+    fireEvent.change(screen.getByLabelText("Workspace key"), {
       target: { value: "A" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -204,7 +204,7 @@ describe("OrganizationProjectDetailPage", () => {
       true
     );
 
-    fireEvent.change(screen.getByLabelText("Project name"), {
+    fireEvent.change(screen.getByLabelText("Workspace name"), {
       target: { value: "Renamed" },
     });
     expect(screen.getByRole("button", { name: "Save" })).toHaveProperty(
@@ -218,7 +218,7 @@ describe("OrganizationProjectDetailPage", () => {
     updateProjectMock.mockResolvedValue(null);
 
     renderPage();
-    fireEvent.change(screen.getByLabelText("Project name"), {
+    fireEvent.change(screen.getByLabelText("Workspace name"), {
       target: { value: "Renamed" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -234,7 +234,7 @@ describe("OrganizationProjectDetailPage", () => {
 
     renderPage();
 
-    const heading = screen.getByRole("heading", { level: 1, name: "Project not found" });
+    const heading = screen.getByRole("heading", { level: 1, name: "Workspace not found" });
     expect(heading.closest('[data-slot="empty"]')).not.toBeNull();
     expect(screen.queryByText(/members for/)).toBeNull();
   });

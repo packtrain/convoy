@@ -150,7 +150,7 @@ authoring permission, nothing more.
 
 ## UI
 
-- **Project settings → Packs**: a new section listing installed Packs (name,
+- **Workspace settings → Packs**: a new section listing installed Packs (name,
   avatar, installed items count, update state) with actions: open in Gallery,
   install more items, uninstall Pack.
 - **Gallery**: browse page (cards: avatar, name, description, tags, author,

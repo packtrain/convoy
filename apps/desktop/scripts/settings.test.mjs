@@ -137,7 +137,7 @@ test("only one saved connection can be taken over at a time", async t => {
   await page.getByText("Connecting…", { exact: true }).last().waitFor();
   assert.equal(await use.count(), 1);
   // Also after a look at another tab (round 2 #4).
-  await page.getByRole("button", { name: "Projects" }).click();
+  await page.getByRole("button", { name: "Workspaces" }).click();
   await page.getByRole("button", { name: "Overview" }).click();
   assert.equal(await use.count(), 1);
   assert.ok(await use.isDisabled());
@@ -201,7 +201,7 @@ test("preferred agent updates during save and rolls back on failure", async t =>
 // The agent picker test doesn't exercise native folder changes or confirmation.
 test("work folder changes wait for consent only when the profile is busy", async t => {
   const page = await settings(t);
-  await page.getByRole("button", { name: "Projects" }).click();
+  await page.getByRole("button", { name: "Workspaces" }).click();
   const change = page.getByRole("button", { name: "Change…" }).last();
   await page.evaluate(() => { window.active = true; window.events = []; });
   await change.click();

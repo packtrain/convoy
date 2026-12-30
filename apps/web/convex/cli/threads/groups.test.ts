@@ -883,7 +883,7 @@ describe("group lifecycle (OS-1474)", () => {
       });
     }
     const messages = {
-      owner: "Not authorized", deleted: "Thread not found", project: "cannot span projects",
+      owner: "Not authorized", deleted: "Thread not found", project: "cannot span workspaces",
       "expected container": "left the group", cap: "at most 100",
     };
     await expect(asUser.mutation(api.cli.threads.groups.addThreadToGroup, {

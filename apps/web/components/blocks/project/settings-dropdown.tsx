@@ -167,16 +167,16 @@ export function SettingsDropdown({
 
   const handleCopyLink = async () => {
     if (!projectPath || !navigator.clipboard?.writeText) {
-      toast.error("Failed to copy project link");
+      toast.error("Failed to copy workspace link");
       return;
     }
 
     try {
       const url = new URL(projectPath, window.location.origin).toString();
       await navigator.clipboard.writeText(url);
-      toast.success("Project link copied to clipboard");
+      toast.success("Workspace link copied to clipboard");
     } catch {
-      toast.error("Failed to copy project link");
+      toast.error("Failed to copy workspace link");
     }
   };
 
@@ -310,7 +310,7 @@ export function SettingsDropdown({
           <DropdownMenuItem onClick={() => void clearListDefaultView()}>
             <RotateCcw className="h-4 w-4" />
             <span className="truncate">
-              {`Reset "${viewedListName}" to project default`}
+              {`Reset "${viewedListName}" to workspace default`}
             </span>
           </DropdownMenuItem>
         )}

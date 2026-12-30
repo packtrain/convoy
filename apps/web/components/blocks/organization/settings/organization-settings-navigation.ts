@@ -44,7 +44,7 @@ const FUTURE_ORGANIZATION_SETTINGS_ITEMS: FutureOrganizationSettingsItem[] = [
   },
   {
     id: "project-templates",
-    label: "Project templates",
+    label: "Workspace templates",
     icon: LayoutTemplate,
     disabled: true,
   },

@@ -18,12 +18,12 @@ export const errors = {
   ARTIFACT_TARGET_REQUIRED:
     "Pass a task or a project. Leaving both out works only inside a Convoy thread run, whose context picks the thread's task or a private artifact",
   ARTIFACT_TARGET_AMBIGUOUS: "Pass a task or a project, not both",
-  ARTIFACT_PRIVATE_PROJECT_ONLY: "Only project artifacts can be private; task artifacts are always Team",
+  ARTIFACT_PRIVATE_PROJECT_ONLY: "Only workspace artifacts can be private; task artifacts are always Team",
   ARTIFACT_VISIBILITY_OWNER_ONLY: "Only the artifact's owner can change its visibility",
-  ARTIFACT_PIN_PROJECT_ONLY: "Only project artifacts can be pinned to the sidebar",
+  ARTIFACT_PIN_PROJECT_ONLY: "Only workspace artifacts can be pinned to the sidebar",
   ARTIFACT_PIN_PRIVATE: "Private artifacts can't be pinned. Share it with the team first",
   ARTIFACT_VERSION_NOT_FOUND: "Version not found on this artifact",
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
-  artifactPinLimit: (max: number) => `A project can pin at most ${max} artifacts. Unpin one first`,
+  artifactPinLimit: (max: number) => `A workspace can pin at most ${max} artifacts. Unpin one first`,
   artifactNameTooLong: (max: number) => `Artifact name must be at most ${max} characters`,
 } as const;

@@ -132,7 +132,7 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
             services={services}
             icon={Unplug}
             title="Connection unavailable"
-            description="This connection may have been disconnected or belong to another project."
+            description="This connection may have been disconnected or belong to another workspace."
             action={
               <>
                 <Button size="sm" variant="outline" asChild>
@@ -200,8 +200,8 @@ export function ConnectorsSection({ projectId, organizationSlug, projectAlias, p
             <ConnectionEmpty
               services={services}
               icon={Plug}
-              title="No project connections yet"
-              description="Connect a service to bring its data into this project. You choose what Convoy can show and what agents can access."
+              title="No workspace connections yet"
+              description="Connect a service to bring its data into this workspace. You choose what Convoy can show and what agents can access."
               action={addButton}
             />
           )}
@@ -238,7 +238,7 @@ function UnknownService({ error, retry, close }: { error: string | null; retry: 
     <ConfirmDialog
       open
       title={error ? "Couldn’t load this service" : "This service isn’t available"}
-      text={error ?? "No gateway account of this project offers it. Choose another service in Add connection."}
+      text={error ?? "No gateway account of this workspace offers it. Choose another service in Add connection."}
       onClose={close}
       cancel={{ visible: error !== null }}
       confirm={error ? { label: "Try again", autoCloseOnClick: false, onClick: retry } : { label: "Close" }}

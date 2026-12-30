@@ -109,7 +109,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
   if (!projectId) {
     return (
       <div className="space-y-3">
-        <p className="text-sm text-muted-foreground">No project selected.</p>
+        <p className="text-sm text-muted-foreground">No workspace selected.</p>
       </div>
     );
   }
@@ -139,7 +139,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
       await deleteProjectAgent({ projectAgentId: deleteAgentId });
       handleDeleteOpenChange(false);
     } catch (error) {
-      showConvexErrorToast(error, "Could not delete project agent");
+      showConvexErrorToast(error, "Could not delete workspace agent");
     } finally {
       setIsDeleting(false);
     }
@@ -285,7 +285,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => setImportOpen(true)}>
               <FolderInput className="size-4" />
-              From project
+              From workspace
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -303,11 +303,11 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
             variant="panel"
             titleAs="h2"
             icon={Bot}
-            title="No project agents yet"
+            title="No workspace agents yet"
             description={
               canManage
-                ? "Create an agent for this project, or copy one from your organization or another project."
-                : "No project agents have been added yet."
+                ? "Create an agent for this workspace, or copy one from your organization or another workspace."
+                : "No workspace agents have been added yet."
             }
             action={canManage ? creationActions("default") : null}
             actionClassName="max-sm:[&_button]:h-full max-sm:[&_button:first-child]:flex-1"
@@ -328,8 +328,8 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
             <SearchInput
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search project agents"
-              aria-label="Search project agents"
+              placeholder="Search workspace agents"
+              aria-label="Search workspace agents"
               className="sm:max-w-sm"
             />
             {canManage ? creationActions("outline") : null}
@@ -380,7 +380,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
                   })}
                 </ProjectAgentListFrame>
               ) : (
-                <ProjectAgentEmptyListMessage>No project agents match this search.</ProjectAgentEmptyListMessage>
+                <ProjectAgentEmptyListMessage>No workspace agents match this search.</ProjectAgentEmptyListMessage>
               )}
             </div>
           </div>
@@ -424,7 +424,7 @@ export function ProjectAgentsSection({ projectId, organizationId, organizationSl
         }}
       />
       <SettingsCatalogDeleteDialog
-        title="Delete project agent?"
+        title="Delete workspace agent?"
         description={`Delete ${deletingAgent?.name ?? "this agent"}? Existing task assignments will keep their stored reference.`}
         open={deleteOpen}
         onOpenChange={handleDeleteOpenChange}
@@ -492,7 +492,7 @@ function ProjectAgentRefreshDialogBody({
   const action = availableVersion === undefined ? "Reset" : "Update";
   // Before versioning nobody knows what changed, hence "any edits".
   const replaced =
-    knownEdited || localFiles.size > 0 ? "this project's edits" : preVersioning ? "any edits made in this project" : "this project's copy";
+    knownEdited || localFiles.size > 0 ? "this workspace's edits" : preVersioning ? "any edits made in this workspace" : "this workspace's copy";
   const title =
     availableVersion === undefined
       ? "Reset to the organization version?"
@@ -545,7 +545,7 @@ function RefreshFileList({ label, paths, localFiles }: { label: string; paths: s
         {paths.map((path) => (
           <li key={path} className="break-all">
             {path}
-            {localFiles.has(path) ? <span className="font-sans"> (changed in this project)</span> : null}
+            {localFiles.has(path) ? <span className="font-sans"> (changed in this workspace)</span> : null}
           </li>
         ))}
       </ul>

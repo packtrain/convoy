@@ -206,7 +206,7 @@ describe("IssuesPage", () => {
     status = { configured: true, installUrl: null, canManage: true, setup: null, connections: [link(1, "web")] };
     results = [issue(412)];
     render(<IssuesPage />);
-    const panel = screen.getByRole("region", { name: "Issues are off for this project" });
+    const panel = screen.getByRole("region", { name: "Issues are off for this workspace" });
     const action = within(panel).getByRole("link", { name: "Open GitHub settings" });
     expect(action.getAttribute("data-variant")).toBe("default");
     expect(screen.queryByRole("link", { name: "Issue 412" })).toBeNull();
@@ -217,7 +217,7 @@ describe("IssuesPage", () => {
     search = "?repo=repo_1&issue=412";
     status = { configured: true, installUrl: null, canManage: false, setup: null, connections: [link(1, "web")] };
     render(<IssuesPage />);
-    expect(screen.getByRole("region", { name: "Issues are off for this project" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Issues are off for this workspace" })).toBeTruthy();
     expect(screen.queryByLabelText("Issue reader")).toBeNull();
     expect(screen.queryByRole("link", { name: "Open GitHub settings" })).toBeNull();
   });

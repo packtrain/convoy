@@ -58,7 +58,7 @@ async function fetchValidTasksForBulkOp(
 
   const projectId = validTasks[0].projectId;
   if (validTasks.some((task) => task.projectId !== projectId)) {
-    throw new ConvexError("Tasks must be in the same project");
+    throw new ConvexError("Tasks must be in the same workspace");
   }
 
   const { project } = await requireAuthorizedProject(ctx, userId, projectId, permission);

@@ -209,7 +209,7 @@ export function ProjectUsageDashboard({
         titleAs="h2"
         icon={Coins}
         title="No usage recorded yet"
-        description="Costs appear here after agent threads run in this project."
+        description="Costs appear here after agent threads run in this workspace."
       />
     );
   }

@@ -175,7 +175,7 @@ export function TaskListFormDialog({
       description={
         isEditing
           ? "Rename this list or change its key."
-          : "Create a project list for future task grouping."
+          : "Create a workspace list for future task grouping."
       }
       size="md"
     >
@@ -228,7 +228,7 @@ export function TaskListFormDialog({
               <SelectValue>{defaultViewTriggerLabel(defaultView)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="inherit">Project default</SelectItem>
+              <SelectItem value="inherit">Workspace default</SelectItem>
               {LIST_DEFAULT_VIEW_GROUPS.map((group) => (
                 <SelectGroup key={group.label}>
                   <SelectLabel>{group.label}</SelectLabel>
@@ -242,7 +242,7 @@ export function TaskListFormDialog({
             </SelectContent>
           </Select>
           <p className="text-sm text-muted-foreground">
-            How this list opens. Project default follows the project setting.
+            How this list opens. Workspace default follows the workspace setting.
           </p>
         </div>
 
@@ -259,7 +259,7 @@ export function TaskListFormDialog({
                 Pin to sidebar
               </span>
               <span className="text-sm leading-6 text-muted-foreground">
-                Show this list under the project in the sidebar.
+                Show this list under the workspace in the sidebar.
               </span>
             </span>
           </label>

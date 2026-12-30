@@ -195,7 +195,7 @@ describe("taskLabels", () => {
     const foreign = await asUser.mutation(api.tasks.labels.create, { projectId: otherProject._id, name: "Foreign" });
     await expect(
       asUser.mutation(api.tasks.labels.remove, { labelId: from, resolution: "reassign", reassignToLabelId: foreign })
-    ).rejects.toThrow("Label belongs to a different project");
+    ).rejects.toThrow("Label belongs to a different workspace");
 
     await asUser.mutation(api.tasks.labels.remove, { labelId: from, resolution: "reassign", reassignToLabelId: to });
 
@@ -275,7 +275,7 @@ describe("tasks.core with labels", () => {
         tags: [],
         labelId: foreign,
       })
-    ).rejects.toThrow("Label belongs to a different project");
+    ).rejects.toThrow("Label belongs to a different workspace");
 
     const created = await asUser.mutation(api.tasks.core.create, {
       projectId: project._id,
@@ -345,7 +345,7 @@ describe("tasks.core with labels", () => {
     const task = await ctx.task(project._id, user._id);
 
     await expect(asUser.mutation(api.tasks.core.update, { id: task._id, labelId: foreign })).rejects.toThrow(
-      "Label belongs to a different project"
+      "Label belongs to a different workspace"
     );
   });
 

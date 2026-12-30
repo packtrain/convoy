@@ -152,7 +152,7 @@ describe("guides", () => {
     const [guide] = (await list())!;
     const other = await member();
     await expect(other.mutation(api.integrations.github.guides.remove, { guideId: guide._id })).rejects.toThrow(
-      "Only the requester and project admins can delete a guide"
+      "Only the requester and workspace admins can delete a guide"
     );
     await asUser.mutation(api.integrations.github.guides.remove, { guideId: guide._id });
     expect(await list()).toEqual([]);
@@ -220,7 +220,7 @@ describe("guides", () => {
   test("a submit after the repository was disconnected is refused", async () => {
     const { asUser, project, repositoryLinkId, submit } = await setupGuideRun();
     await asUser.mutation(api.integrations.github.core.disconnect, { projectId: project._id, repositoryLinkId });
-    await expect(submit([step("All", ["convex/schema.ts", "src/reader.tsx"])])).rejects.toThrow("This project has no connected repository");
+    await expect(submit([step("All", ["convex/schema.ts", "src/reader.tsx"])])).rejects.toThrow("This workspace has no connected repository");
   });
 
   test("a PR with more than 100 files is read page by page", async () => {

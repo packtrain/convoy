@@ -183,7 +183,7 @@ export function ProjectArtifactsPage() {
   };
 
   if (project === null) {
-    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
+    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this workspace." />;
   }
 
   const isFiltered = search !== "" || type !== "all" || owner !== "anyone";
@@ -267,7 +267,7 @@ export function ProjectArtifactsPage() {
               className={isFiltered ? undefined : "mx-auto w-full max-w-4xl"}
               icon={FileText}
               title={isFiltered ? "No artifacts match" : "No artifacts yet"}
-              description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole project show up here."}
+              description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole workspace show up here."}
               action={
                 isFiltered ? (
                   <Button variant="secondary" onClick={clearFilters}>

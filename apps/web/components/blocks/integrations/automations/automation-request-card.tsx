@@ -173,7 +173,7 @@ function Details({ request: { automationId, name, trigger, hasConditions, prompt
           {runsAs !== null && <Row label="Runs as">{visibleName(runsAs)}</Row>}
           <Row label="Trigger">{TRIGGER_CATALOG[trigger].label}{hasConditions && ", with conditions"}</Row>
           {prompt && <Row label="Prompt"><span className="whitespace-pre-wrap">{visible(prompt)}</span></Row>}
-          <Row label="Project">{visibleName(`${project.name} (${project.organizationSlug}/${project.alias})`)}</Row>
+          <Row label="Workspace">{visibleName(`${project.name} (${project.organizationSlug}/${project.alias})`)}</Row>
         </dl>
       </CollapsibleContent>
     </Collapsible>

@@ -259,15 +259,16 @@ export interface ThreadComposerFlags {
   cliModel?: string;
   cliEffort?: string;
   cliMode?: string;
-  workspace?: string;
+  /** `--run-in`, stored as the composer's `workspace`. */
+  runIn?: string;
 }
 
 const WORKSPACES = ["local", "worktree"] as const;
 
-function parseWorkspace(value: string | undefined): (typeof WORKSPACES)[number] | undefined {
+function parseRunIn(value: string | undefined): (typeof WORKSPACES)[number] | undefined {
   if (value === undefined) return undefined;
   const workspace = WORKSPACES.find((candidate) => candidate === value);
-  if (!workspace) throw new Error(`Invalid --workspace "${value}". Use ${WORKSPACES.join(" or ")}.`);
+  if (!workspace) throw new Error(`Invalid --run-in "${value}". Use ${WORKSPACES.join(" or ")}.`);
   return workspace;
 }
 
@@ -278,8 +279,8 @@ type ThreadArg = NonNullable<FunctionArgs<typeof api.tasks.recurrences.core.set>
  * `workflowId` is the resolved `--workflow`, null for `--no-workflow`.
  */
 export function buildThreadComposer(flags: ThreadComposerFlags, stored: ThreadArg | null, workflowId?: Id<"workflows"> | null): { thread?: ThreadArg } {
-  const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace } = flags;
-  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, workspace, workflowId].every((flag) => flag === undefined)) return {};
+  const { prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, runIn } = flags;
+  if ([prompt, profileId, pathId, cliType, cliModel, cliEffort, cliMode, runIn, workflowId].every((flag) => flag === undefined)) return {};
   const resolvedProfileId = profileId ?? stored?.profileId;
   const resolvedPathId = pathId ?? stored?.pathId;
   if (!resolvedProfileId || !resolvedPathId) throw new Error("--profile-id and --path-id are required when no CLI profile is stored.");
@@ -289,7 +290,7 @@ export function buildThreadComposer(flags: ThreadComposerFlags, stored: ThreadAr
     prompt: prompt === undefined ? (stored?.prompt ?? { displayContent: "" }) : { displayContent: prompt },
     profileId: resolvedProfileId as Id<"cliProfiles">,
     pathId: resolvedPathId,
-    workspace: parseWorkspace(workspace) ?? stored?.workspace,
+    workspace: parseRunIn(runIn) ?? stored?.workspace,
     cliType: parseCliType(cliType) ?? stored?.cliType,
     cliModel: cliModel ?? (runtimeChanged ? undefined : stored?.cliModel),
     cliEffort: cliEffort ?? (runtimeChanged ? undefined : stored?.cliEffort),

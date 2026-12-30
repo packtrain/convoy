@@ -238,9 +238,9 @@ export function ProjectAgentImportDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex h-[min(90vh,720px)] flex-col overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 px-4 py-4 pr-12">
-          <DialogTitle>From project</DialogTitle>
+          <DialogTitle>From workspace</DialogTitle>
           <DialogDescription>
-            Copy AI agents from another project you have access to.
+            Copy AI agents from another workspace you have access to.
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4">
@@ -252,13 +252,13 @@ export function ProjectAgentImportDialog({
             >
               <SelectTrigger
                 className="w-full min-w-0 sm:max-w-xs"
-                aria-label="Source project"
+                aria-label="Source workspace"
               >
                 <SelectValue
                   placeholder={
                     accessibleProjects === undefined
-                      ? "Loading projects…"
-                      : "Select a project"
+                      ? "Loading workspaces…"
+                      : "Select a workspace"
                   }
                 />
               </SelectTrigger>
@@ -288,11 +288,11 @@ export function ProjectAgentImportDialog({
             {!sourceProjectId ? (
               accessibleProjects !== undefined && sourceProjects.length === 0 ? (
                 <ProjectAgentEmptyListMessage className="h-full">
-                  You do not have access to any other projects.
+                  You do not have access to any other workspaces.
                 </ProjectAgentEmptyListMessage>
               ) : (
                 <ProjectAgentEmptyListMessage className="h-full">
-                  Select a project to browse its AI agents.
+                  Select a workspace to browse its AI agents.
                 </ProjectAgentEmptyListMessage>
               )
             ) : sourceAgents === undefined ? (
@@ -319,7 +319,7 @@ export function ProjectAgentImportDialog({
               </ProjectAgentListFrame>
             ) : (
               <ProjectAgentEmptyListMessage className="h-full">
-                This project has no AI agents to import.
+                This workspace has no AI agents to import.
               </ProjectAgentEmptyListMessage>
             )}
           </div>
@@ -337,7 +337,7 @@ export function ProjectAgentImportDialog({
           <DialogHeader>
             <DialogTitle>Agent name conflicts</DialogTitle>
             <DialogDescription>
-              The project already has agents with these names. Choose how to
+              The workspace already has agents with these names. Choose how to
               handle them before importing.
             </DialogDescription>
           </DialogHeader>

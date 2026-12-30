@@ -4,7 +4,7 @@ import { PERMISSION_DENIED } from "@/lib/authz/permissions";
 
 /** Shown in place of the server's `Permission denied: <permission>` (docs/specs/read-only-viewer-ux.md, Soft failures). */
 export const PERMISSION_DENIED_MESSAGE =
-  "You don't have permission to do that in this project. Ask a project admin for access.";
+  "You don't have permission to do that in this workspace. Ask a workspace admin for access.";
 
 const MUTATION_REJECTED_MESSAGE = "Couldn't save your change";
 

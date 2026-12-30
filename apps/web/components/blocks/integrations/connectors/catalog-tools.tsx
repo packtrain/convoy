@@ -317,7 +317,7 @@ function ToolList({ target, account, tools, listed, reload, widen }: ListProps) 
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Project agents use these through Convoy CLI and MCP, on everything {signsIn(account.access!) ? "this account" : account.service.name} can reach.
+        Workspace agents use these through Convoy CLI and MCP, on everything {signsIn(account.access!) ? "this account" : account.service.name} can reach.
         {listed && ` Tools version ${listed.version}.`}
       </p>
     </section>

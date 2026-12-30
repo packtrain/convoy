@@ -47,7 +47,7 @@ const memorySection: Record<AgentFileKind, { title: string; description: string;
   },
   template: {
     title: "Starting memory",
-    description: "Facts a copy starts with. Each project then keeps its own memory, and updating a copy never touches it.",
+    description: "Facts a copy starts with. Each workspace then keeps its own memory, and updating a copy never touches it.",
     saved: "Starting memory saved",
   },
 };
@@ -59,9 +59,9 @@ const otherFiles: Record<AgentFileKind, { description: string; empty: string; sa
     saved: "File saved",
   },
   template: {
-    description: "Files every project gets on install. Updating a copy overwrites them; files only the project has are kept.",
+    description: "Files every workspace gets on install. Updating a copy overwrites them; files only the workspace has are kept.",
     empty: "Runbooks and checklists every copy starts with.",
-    saved: "File saved. Projects get it when they update.",
+    saved: "File saved. Workspaces get it when they update.",
   },
 };
 

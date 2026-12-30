@@ -4,6 +4,7 @@ import { archiveProjectCommand, unarchiveProjectCommand } from "./archive.js";
 import { autoArchiveProjectCommand } from "./auto-archive.js";
 
 export const projectsCommand = new Command("projects")
+  .alias("workspaces")
   .description("Project commands")
   .addCommand(listProjectsCommand)
   .addCommand(archiveProjectCommand)

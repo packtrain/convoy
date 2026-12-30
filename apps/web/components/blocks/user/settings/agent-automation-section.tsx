@@ -79,7 +79,7 @@ export function AgentAutomationSection() {
           ))}
         </div>
       ) : sortedProjects.length === 0 ? (
-        <p className="text-sm text-muted-foreground">You do not have access to any projects yet.</p>
+        <p className="text-sm text-muted-foreground">You do not have access to any workspaces yet.</p>
       ) : (
         <div className="divide-y divide-border rounded-lg border border-border">
           {sortedProjects.map((project) => {

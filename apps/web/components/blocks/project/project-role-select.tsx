@@ -10,7 +10,7 @@ import { ProjectRole } from "@/lib/authz/roles";
 export const PROJECT_ROLES = [
   {
     value: ProjectRole.PROJECT_ADMIN,
-    label: "Project admin",
+    label: "Workspace admin",
     description: "Full access, can manage members",
   },
   {

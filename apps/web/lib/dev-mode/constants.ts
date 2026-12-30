@@ -5,19 +5,19 @@ export const DEV_SETTINGS_STORAGE_EVENT = "convoy:dev-settings-change";
 export const DEV_SETTINGS = {
   connectionsPreview: {
     label: "Connections preview",
-    description: "Show Connections instead of Integrations in projects you manage.",
+    description: "Show Connections instead of Integrations in workspaces you manage.",
     storageKey: "convoy.dev-setting.connections-preview",
   },
   extraProjectSettings: {
-    label: "Extra project settings",
+    label: "Extra workspace settings",
     description:
-      "Enable the in-progress project settings sections and customization tabs.",
+      "Enable the in-progress workspace settings sections and customization tabs.",
     storageKey: "convoy.dev-setting.extra-project-settings",
   },
   taskListShowRank: {
     label: "Task list: Show rank",
     description:
-      "Show each task's raw LexoRank in the main project task list.",
+      "Show each task's raw LexoRank in the main workspace task list.",
     storageKey: "convoy.dev-setting.task-list-show-rank",
   },
   showUnfinishedItems: {
@@ -29,7 +29,7 @@ export const DEV_SETTINGS = {
   teamEnvironments: {
     label: "Team environments",
     description:
-      "Show Environments in Organization and Project settings, where admins add and connect machines the whole team's agents run on.",
+      "Show Environments in Organization and Workspace settings, where admins add and connect machines the whole team's agents run on.",
     storageKey: "convoy.dev-setting.team-environments",
   },
   toolCallDebug: {

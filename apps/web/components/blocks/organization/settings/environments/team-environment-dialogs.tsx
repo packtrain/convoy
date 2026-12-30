@@ -32,9 +32,9 @@ export type Enrollment = { name: string; token: string };
 
 /** Spec: docs/specs/cli-team-environments.md#add-environment */
 const RISKS = [
-  "Root on the machine can read every workspace on its disk.",
+  "Root on the machine can read every space on its disk.",
   "The network is not isolated: runs can reach services on the machine's network that need no login, and a cloud provider's metadata endpoint.",
-  "Hooks and config an agent writes stay in that workspace and can affect later runs there.",
+  "Hooks and config an agent writes stay in that space and can affect later runs there.",
 ];
 
 function enrollCommand(token: string) {
@@ -120,18 +120,18 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
   const focusSearch = autoFocus && searchable && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches;
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-3">
-      <legend className="sr-only">Projects</legend>
+      <legend className="sr-only">Workspaces</legend>
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-1 font-medium">
-          Project access
+          Workspace access
           <Tooltip open={showHelp} onOpenChange={setShowHelp}>
             <TooltipTrigger asChild>
-              <Button type="button" variant="ghost" size="icon" className="size-5 text-muted-foreground" aria-label="About project access"
+              <Button type="button" variant="ghost" size="icon" className="size-5 text-muted-foreground" aria-label="About workspace access"
                 onClick={(event) => { event.preventDefault(); setShowHelp(true); }}>
                 <Info className="size-3.5" />
               </Button>
             </TooltipTrigger>
-            <TooltipContent>Project admins connect each project in Project settings. Nothing runs until a member uses the machine.</TooltipContent>
+            <TooltipContent>Workspace admins connect each workspace in Workspace settings. Nothing runs until a member uses the machine.</TooltipContent>
           </Tooltip>
         </h3>
         {options ? (
@@ -142,15 +142,15 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
       </div>
       <Label className="cursor-pointer justify-between rounded-lg bg-muted/50 px-3 py-2.5 sm:px-4">
         <span className="grid gap-0.5 leading-5">
-          All projects
-          <span className="text-xs font-normal text-muted-foreground">Include new projects automatically</span>
+          All workspaces
+          <span className="text-xs font-normal text-muted-foreground">Include new workspaces automatically</span>
         </span>
-        <Switch aria-label="All projects, including ones added later" autoFocus={autoFocus && !focusSearch}
+        <Switch aria-label="All workspaces, including ones added later" autoFocus={autoFocus && !focusSearch}
           checked={allProjects} onCheckedChange={setAllProjects} />
       </Label>
-      {overLimit && <p role="alert" className="text-xs text-destructive">Pick at most 100 projects, or allow all projects.</p>}
+      {overLimit && <p role="alert" className="text-xs text-destructive">Pick at most 100 workspaces, or allow all workspaces.</p>}
       {options?.length === 0 ? (
-        !allProjects && <p className="text-xs text-muted-foreground">This organization has no active project. Create one, or unarchive one, first.</p>
+        !allProjects && <p className="text-xs text-muted-foreground">This organization has no active workspace. Create one, or unarchive one, first.</p>
       ) : (
         <div className="overflow-hidden rounded-xl border" onKeyDownCapture={(event) => {
           if (!searchable) return;
@@ -160,7 +160,7 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
           {searchable && (
             <DropdownSearchInput
               autoFocus={focusSearch}
-              aria-label="Search projects"
+              aria-label="Search workspaces"
               placeholder="Search by name or alias"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
@@ -170,7 +170,7 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
             />
           )}
           {matches === undefined ? (
-            <div role="status" aria-label="Loading projects" className="divide-y">
+            <div role="status" aria-label="Loading workspaces" className="divide-y">
               {[0, 1, 2].map((i) => (
                 <div key={i} className={PROJECT_ROW}>
                   <Skeleton className="size-4" />
@@ -181,7 +181,7 @@ function ProjectPicker({ state: { options, allProjects, setAllProjects, selected
             </div>
           ) : (
             <div className={cn("divide-y overflow-y-auto overscroll-contain", searchable ? "h-[min(42dvh,24rem)]" : "max-h-[min(48dvh,24rem)]")}>
-              {matches.length === 0 && <p role="status" className="p-4 text-center text-sm text-muted-foreground">No matching projects</p>}
+              {matches.length === 0 && <p role="status" className="p-4 text-center text-sm text-muted-foreground">No matching workspaces</p>}
               {matches.map((project) => {
                 const checked = allProjects || selected.includes(project._id);
                 const isConnected = connected.includes(project._id);
@@ -279,7 +279,7 @@ export function AddTeamEnvironmentDialog({ organizationId, initialProjectId, ope
           <form onSubmit={submit} className="min-w-0 space-y-4">
             <DialogHeader>
               <DialogTitle>Add environment</DialogTitle>
-              <DialogDescription>A machine the organization owns. The projects you allow can connect it and run their agents on it.</DialogDescription>
+              <DialogDescription>A machine the organization owns. The workspaces you allow can connect it and run their agents on it.</DialogDescription>
             </DialogHeader>
             <div className="space-y-2">
               <Label htmlFor="team-environment-name">Name</Label>
@@ -340,10 +340,10 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
     setSaving(true);
     try {
       await setProjects({ environmentId: environment._id, projects: selection, disconnect: dropped.map((project) => project._id) });
-      toast.success("Projects saved");
+      toast.success("Workspaces saved");
       onClose();
     } catch (error) {
-      showConvexErrorToast(error, "Failed to save projects");
+      showConvexErrorToast(error, "Failed to save workspaces");
       setConfirming(null);
     } finally {
       setSaving(false);
@@ -379,7 +379,7 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
         >
           <form onSubmit={(event) => void submit(event)} className="min-w-0 space-y-4">
             <DialogHeader>
-              <DialogTitle className="text-base font-semibold">Edit projects{" "}<span className="sr-only">on {environment.name}</span></DialogTitle>
+              <DialogTitle className="text-base font-semibold">Edit workspaces{" "}<span className="sr-only">on {environment.name}</span></DialogTitle>
               <DialogDescription>{environment.name}</DialogDescription>
             </DialogHeader>
             <ProjectPicker state={projects} autoFocus connected={environment.projects.filter((project) => project.connected).map((project) => project._id)} disabled={busy} />
@@ -392,8 +392,8 @@ export function EditProjectsDialog({ organizationId, environment, returnFocus, o
       </Dialog>
       {confirming && confirming.running !== null && (
         <DisconnectDialog
-          title={confirming.dropped.length === 1 ? "Disconnect 1 project" : `Disconnect ${confirming.dropped.length} projects`}
-          subject={`Members of ${confirming.dropped.length === 1 ? "this project" : "these projects"} can no longer run agents on ${environment.name}.`}
+          title={confirming.dropped.length === 1 ? "Disconnect 1 workspace" : `Disconnect ${confirming.dropped.length} workspaces`}
+          subject={`Members of ${confirming.dropped.length === 1 ? "this workspace" : "these workspaces"} can no longer run agents on ${environment.name}.`}
           running={confirming.running}
           busy={saving}
           onConfirm={() => void save(confirming.selection, confirming.dropped)}
@@ -430,7 +430,7 @@ export function DisconnectDialog({ title, subject, running, busy, returnFocus, o
       description={(
         <>
           {running > 0 && <span className="mb-1 block font-medium text-foreground">{running} running {running === 1 ? "thread" : "threads"} will fail.</span>}
-          {subject} Every workspace there is removed. Project automations that use this machine skip new events until their workspace is set up again. Files stay on the machine.
+          {subject} Every space there is removed. Workspace automations that use this machine skip new events until their space is set up again. Files stay on the machine.
         </>
       )}
       onCloseAutoFocus={(event) => {

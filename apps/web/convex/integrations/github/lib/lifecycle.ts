@@ -196,7 +196,7 @@ export async function trackIssue(
   task: { taskId: Id<"tasks">; refNumber: number }
 ): Promise<void> {
   const { organizationId, provider, host, providerRepositoryId, owner, name } = repository;
-  if (await getTrackedIssue(ctx, link.projectId, repository, link.number)) throw new Error("The project already tracks this issue");
+  if (await getTrackedIssue(ctx, link.projectId, repository, link.number)) throw new Error("The workspace already tracks this issue");
   await insertTrackedIssue(ctx, { organizationId, provider, host, providerRepositoryId, ...link, repository: `${owner}/${name}`, taskId: task.taskId });
   await setTrackedTask(ctx, repository._id, link.number, task.taskId, { projectId: link.projectId, taskId: task.taskId, refNumber: task.refNumber });
 }

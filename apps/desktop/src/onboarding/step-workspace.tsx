@@ -40,7 +40,7 @@ export async function loadWorkspace({ url, apiKey }: Enrollment): Promise<Worksp
     .filter((item: Project) => !item.isArchived);
   const organizations = needsProject ? [] : await backend.query(api.organizations.core.listForUser, { apiKey });
   if (!desktopSetup && !projects.length && !organizations.length) {
-    throw new Error("This server requires you to set up your first project in the web app. Create or join one, then try again.");
+    throw new Error("This server requires you to set up your first workspace in the web app. Create or join one, then try again.");
   }
   return {
     desktopSetup, needsProject, projects, organizations,

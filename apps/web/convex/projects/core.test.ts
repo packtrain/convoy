@@ -152,7 +152,7 @@ describe("projects", () => {
           name: "Second Project",
           alias: "SAME",
         })
-      ).rejects.toThrow("A project with this alias already exists");
+      ).rejects.toThrow("A workspace with this alias already exists");
     });
 
     test("should throw when not org member", async () => {
@@ -1032,7 +1032,7 @@ describe("projects", () => {
           id: project._id,
           color: "#ffffff",
         })
-      ).rejects.toThrow("Project color must be one of the supported palette colors");
+      ).rejects.toThrow("Workspace color must be one of the supported palette colors");
       await expect(
         asUser.mutation(api.projects.core.create, {
           organizationId: org._id,
@@ -1040,7 +1040,7 @@ describe("projects", () => {
           alias: "WHITE",
           color: "#ffffff",
         })
-      ).rejects.toThrow("Project color must be one of the supported palette colors");
+      ).rejects.toThrow("Workspace color must be one of the supported palette colors");
     });
 
     test("should clear project color with null", async () => {
@@ -1196,7 +1196,7 @@ describe("projects", () => {
           id: project._id,
           name: "New Name",
         })
-      ).rejects.toThrow("Project not found");
+      ).rejects.toThrow("Workspace not found");
     });
 
     test("should reject if not authenticated", async () => {
@@ -1291,7 +1291,7 @@ describe("projects", () => {
           id: project._id,
           alias: "P02",
         })
-      ).rejects.toThrow("A project with this alias already exists");
+      ).rejects.toThrow("A workspace with this alias already exists");
     });
 
     test("should allow same alias (no-op)", async () => {

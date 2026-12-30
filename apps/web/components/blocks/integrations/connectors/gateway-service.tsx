@@ -68,7 +68,7 @@ function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false 
         ? `The sign-in asks ${name} for read access only.`
         : extra
           ? `Convoy asks for read access, and ${name} can add more to every sign-in. This connection still only reads.`
-          : `${chosen ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`} can also change data. Every tool starts off. One that changes data asks the person the agent works for each time, unless a project admin allows it for good.`}
+          : `${chosen ? "This sign-in" : `${name} has no read-only sign-in that covers most of its tools, so this one`} can also change data. Every tool starts off. One that changes data asks the person the agent works for each time, unless a workspace admin allows it for good.`}
     </>
   );
 }
@@ -77,7 +77,7 @@ function CatalogCustody({ name, signIn, readOnly, chosen = false, extra = false 
 function AccessChoice({ name, write, disabled, choose }: { name: string; write: boolean; disabled: boolean; choose: (write: boolean) => void }) {
   const options = [
     { value: false, label: "Read only", detail: `The sign-in asks ${name} for read access.` },
-    { value: true, label: "Read and change", detail: "Agents can also change data. Each change needs an approval, unless a project admin allows it for good." },
+    { value: true, label: "Read and change", detail: "Agents can also change data. Each change needs an approval, unless a workspace admin allows it for good." },
   ];
   return (
     <div className={group} role="radiogroup" aria-label="Access">
@@ -213,7 +213,7 @@ export function GatewayRoute({ account, route, defaultOpen }: { account: Account
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent className="px-4 pb-3 wrap-anywhere">
-        <p className="mb-1 font-medium">This project → Composio → {service.name}</p>
+        <p className="mb-1 font-medium">This workspace → Composio → {service.name}</p>
         <p className="max-w-prose leading-relaxed text-muted-foreground">
           {access ? (
             <CatalogCustody name={service.name} readOnly={access.readOnly} signIn={signsIn(access)} chosen extra={access.limited} />
@@ -358,7 +358,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
           <>
             {problem && <Notice>{problem}</Notice>}
             <p className="text-sm text-muted-foreground">
-              No gateway account is on for this project. Ask an organization admin to turn one on in Organization settings → Gateway
+              No gateway account is on for this workspace. Ask an organization admin to turn one on in Organization settings → Gateway
               accounts.
             </p>
             <DialogFooter>
@@ -431,7 +431,7 @@ export function GatewaySetup({ service, projectId, project, gateways, connection
                 <PreviewDetails name={name} preview={preview} error={unknown} retry={retry} write={write} busy={busy} chooseWrite={setWrite} />
               )}
             </ConnectionTabs>
-            {choice !== null && !selected && <Notice>This project can’t use the account shown before. Choose another one.</Notice>}
+            {choice !== null && !selected && <Notice>This workspace can’t use the account shown before. Choose another one.</Notice>}
             {problem && <Notice>{problem}</Notice>}
             <DialogFooter>
               <Button variant="outline" disabled={busy} onClick={leave}>
@@ -652,7 +652,7 @@ function Review({
           }
         />
         <p className="text-xs text-muted-foreground">
-          Project agents run these through Convoy CLI and MCP, on this {service.resourceLabel} only. No write access.
+          Workspace agents run these through Convoy CLI and MCP, on this {service.resourceLabel} only. No write access.
         </p>
       </div>
       )}
@@ -764,7 +764,7 @@ export function GatewayReads({ projectId, service, account }: DetailProps) {
         change={(operations, enabled) => void change(operations, enabled)}
       />
       <p className="mt-2 text-xs text-muted-foreground">
-        Project agents run these through Convoy CLI and MCP, on the allowed {service.resourceLabel} only. No write access.
+        Workspace agents run these through Convoy CLI and MCP, on the allowed {service.resourceLabel} only. No write access.
       </p>
     </section>
   );

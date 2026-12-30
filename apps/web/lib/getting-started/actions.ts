@@ -66,7 +66,7 @@ export function buildSetupGroups({
     setup.github === "connect" && {
       id: "github",
       title: "Connect GitHub",
-      description: "Link a repository to this project.",
+      description: "Link a repository to this workspace.",
       target: github,
     },
     setup.github === "link" && {
@@ -79,7 +79,7 @@ export function buildSetupGroups({
   const delegate: (SetupAction | false)[] = [
     can(ProjectPermission.AGENTS_MANAGE) && {
       id: "agent",
-      title: "Project agents",
+      title: "Workspace agents",
       description: "Set up a code reviewer or bug investigator for the whole team.",
       target: appRoute.projectSettings(organizationSlug, projectAlias, "agents"),
     },

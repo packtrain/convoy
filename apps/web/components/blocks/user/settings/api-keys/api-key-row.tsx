@@ -51,12 +51,12 @@ interface ApiKeyRowProps {
 }
 
 const WORKER_STATUS_REASON: Record<WorkerKeyStatus, string> = {
-  active: "Requires a valid source key that still covers this project.",
-  expired: "Worker key expired. Register this project again with a valid manual setup key.",
-  invalid: "Worker credential or source is invalid. Register this project again with a manual setup key.",
-  "source-deleted": "Source key was deleted. Register this project again with a new manual setup key.",
-  "source-expired": "Source key expired. Register this project again with a new manual setup key.",
-  "source-scope": "Source key no longer covers this project.",
+  active: "Requires a valid source key that still covers this workspace.",
+  expired: "Worker key expired. Register this workspace again with a valid manual setup key.",
+  invalid: "Worker credential or source is invalid. Register this workspace again with a manual setup key.",
+  "source-deleted": "Source key was deleted. Register this workspace again with a new manual setup key.",
+  "source-expired": "Source key expired. Register this workspace again with a new manual setup key.",
+  "source-scope": "Source key no longer covers this workspace.",
 };
 
 export function ApiKeyRow({ apiKey }: ApiKeyRowProps) {
@@ -130,7 +130,7 @@ export function ApiKeyRow({ apiKey }: ApiKeyRowProps) {
                   </div>
                   {apiKey.kind === "project-worker" ? (
                     <div className="space-y-1 border-t pt-2">
-                      <p className="font-medium">Project worker</p>
+                      <p className="font-medium">Workspace worker</p>
                       <p className="break-words">
                         Source: {apiKey.sourceKeyName ?? "Deleted source key"}
                       </p>

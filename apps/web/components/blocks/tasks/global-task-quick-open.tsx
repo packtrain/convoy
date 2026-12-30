@@ -167,7 +167,7 @@ export function GlobalTaskQuickOpen({ organizationId, organizationSlug, projectA
     <Dialog open={dialogOpen} onOpenChange={handleOpenChange}>
       <DialogContent className="h-[32rem] sm:max-w-xl overflow-hidden border-none p-0 outline outline-border" showCloseButton={false}>
         <DialogTitle className="sr-only">Find task</DialogTitle>
-        <DialogDescription className="sr-only">Search project tasks and open one in the task list.</DialogDescription>
+        <DialogDescription className="sr-only">Search workspace tasks and open one in the task list.</DialogDescription>
         <Command shouldFilter={false} className="h-full rounded-xl">
           <DropdownSearchInput
             mode="command"

@@ -35,11 +35,11 @@ export function toApiKeyScopeInput(scope: ApiKeyListScope): ApiKeyScopeInput {
 
 export function formatApiKeyScopeSummary(scope: ApiKeyListScope): string {
   if (scope.kind === "unscoped") {
-    return "All access: all projects you can access";
+    return "All access: all workspaces you can access";
   }
 
   if (scope.projectIds.length === 0) {
-    return `${scope.organizationName}: all projects`;
+    return `${scope.organizationName}: all workspaces`;
   }
 
   if (scope.projects.length <= 2 && scope.unavailableProjectCount === 0) {
@@ -52,7 +52,7 @@ export function formatApiKeyScopeSummary(scope: ApiKeyListScope): string {
     scope.unavailableProjectCount > 0
       ? `, ${scope.unavailableProjectCount} unavailable`
       : "";
-  return `${scope.organizationName}: ${scope.projects.length} projects${unavailableText}`;
+  return `${scope.organizationName}: ${scope.projects.length} workspaces${unavailableText}`;
 }
 
 export function formatProjectSelectionTriggerText({
@@ -65,15 +65,15 @@ export function formatProjectSelectionTriggerText({
   isLoading: boolean;
 }): string {
   if (projectIds.length === 0) {
-    return "All my projects";
+    return "All my workspaces";
   }
 
   if (isLoading) {
-    return "Loading projects…";
+    return "Loading workspaces…";
   }
 
   const firstProject = projects[0];
-  const firstLabel = firstProject?.alias ?? "Unavailable project";
+  const firstLabel = firstProject?.alias ?? "Unavailable workspace";
   const additionalCount = projectIds.length - 1;
 
   if (additionalCount <= 0) {

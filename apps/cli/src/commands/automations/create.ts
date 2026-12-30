@@ -55,7 +55,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--cli-mode <mode>", "Mode, e.g. plan")
     .option("--prompt <text>", "The thread's prompt; the event's details are added below it. --do guide: a custom Guide prompt in place of the project's")
     .option("--prompt-file <path>", "Read the prompt from a file")
-    .option("--workspace <workspace>", "worktree: a new worktree per run, from the pull request's branch when it opens, its target branch when it merges or closes, and the path's HEAD for a task; local: the path as is")
+    .option("--run-in <where>", "worktree: a new worktree per run, from the pull request's branch when it opens, its target branch when it merges or closes, and the path's HEAD for a task; local: the path as is")
     .option("--agent <agent>", "Project agent (ID or name) the thread runs as")
     .option("--no-agent", "Run without a Project agent")
     .option("--foreground", "Show the threads in the thread list, not only in Background threads")
@@ -88,7 +88,7 @@ export const createAutomationCommand = addGlobalOptions(
     const agentId = typeof options.agent === "string" ? await resolveProjectAgentId(client, projectId, options.agent) : undefined;
     const targets = await resolveTaskTargets(client, projectId, options);
     const tools = await resolveAllowedTools(client, projectId, options.allow);
-    // Without --prompt the server stores the Trigger's default prompt; without --workspace, a worktree per run.
+    // Without --prompt the server stores the Trigger's default prompt; without --run-in, a worktree per run.
     const actions = buildActions(options, undefined, { agentId, ...targets }) ?? [];
     const automationId: Id<"automations"> = await client.mutation(api.automations.core.create, {
       projectId, name: options.name, trigger, actions, ...(runAs ? { runAs } : {}), ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),

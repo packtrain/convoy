@@ -16,6 +16,7 @@ version: 0.16.0
 Convoy is a project management platform exposed to agents through an MCP server and a CLI (`convoy`). The tools cover projects, task CRUD and search, comments, external links (commits, branches, pull requests, URLs), labels, Lists, document artifacts with review comments, and file attachments. Discover exact tool names and parameters from the MCP connection itself — this skill describes the working process, not the API. The server also exposes skills, prompts, project agents, and agent threads; discover those from the tool list. The workflow contract below governs task-scoped work.
 
 - Tasks use Jira-style refs: `{PROJECT_ALIAS}-{number}` (for example `WEB-42`).
+- The Convoy app calls a project a workspace. When the user says "workspace", they usually mean the project. MCP tools say "project". `convoy` commands take either name, such as `--workspace WEB` for `--project WEB`.
 - The MCP connection is usually pre-scoped to one project (`?project=` in the server URL), so tools work without a `projectId`. Only call `list_projects` when the user explicitly asks about other projects.
 
 ## Connectors
@@ -191,7 +192,7 @@ convoy tasks recurrence set WEB-42 --every 1w --on mon --at 09:00 --tz Europe/Be
 
 - `--every` takes `<n><h|d|w|mo|y>` (`1d`, `2w`, `1mo`). Weekly rules take `--on mon,thu`, monthly and yearly ones `--day` and `--month`. Confirm the timezone with the user rather than assuming the machine's.
 - `--list <ref>` puts Occurrences in a List instead of under the task. Each Occurrence's name starts with its slot time unless you pass `--no-date-prefix`.
-- To have an agent do the work, add `--start-thread --profile-id <id> --path-id <id> --prompt "<what to do>"`. It starts a thread on every Occurrence, on that CLI profile, and makes you its Acting user. Find the IDs with `convoy profiles list` or `list_cli_profiles`. `--workspace worktree` gives each Occurrence its own worktree, and `--workflow <name>` starts a Workflow run instead of a thread.
+- To have an agent do the work, add `--start-thread --profile-id <id> --path-id <id> --prompt "<what to do>"`. It starts a thread on every Occurrence, on that CLI profile, and makes you its Acting user. Find the IDs with `convoy profiles list` or `list_cli_profiles`. `--run-in worktree` gives each Occurrence its own worktree, and `--workflow <name>` starts a Workflow run instead of a thread.
 - `convoy tasks recurrence pause|resume|run|remove WEB-42` controls the schedule. `run` creates an Occurrence now. `convoy tasks occurrences WEB-42` lists them, and `convoy tasks list --recurring` lists Recurring tasks.
 - A Recurring task that nobody visits for 60 days pauses itself.
 

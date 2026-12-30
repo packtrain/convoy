@@ -158,7 +158,7 @@ export function ThreadListSections({
           <EmptyState
             icon={MessagesSquare}
             title="No threads yet"
-            description="Threads started in this project appear here."
+            description="Threads started in this workspace appear here."
           />
         )}
       {hasMore && (

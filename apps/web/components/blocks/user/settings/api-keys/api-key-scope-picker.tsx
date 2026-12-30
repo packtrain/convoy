@@ -147,7 +147,7 @@ export function ApiKeyScopePicker({ value, onChange }: ApiKeyScopePickerProps) {
           </PopoverTrigger>
           <PopoverContent className="w-72 p-1" align="start">
             {projectChoices === undefined ? (
-              <div aria-label="Loading projects" className="space-y-1 p-1">
+              <div aria-label="Loading workspaces" className="space-y-1 p-1">
                 {[0, 1, 2].map((index) => (
                   <div key={index} className="flex items-center gap-2 px-1 py-1.5">
                     <Skeleton className="size-4 rounded-sm" />
@@ -158,7 +158,7 @@ export function ApiKeyScopePicker({ value, onChange }: ApiKeyScopePickerProps) {
               </div>
             ) : projectChoices.length === 0 ? (
               <p className="px-2 py-3 text-sm text-muted-foreground">
-                No accessible projects.
+                No accessible workspaces.
               </p>
             ) : (
               <div className="max-h-64 overflow-y-auto">
@@ -188,8 +188,8 @@ export function ApiKeyScopePicker({ value, onChange }: ApiKeyScopePickerProps) {
       </div>
       {selectedProjectIds.size > 0 && (
         <p className="text-xs text-muted-foreground">
-          Limiting a key to projects also blocks it from organization prompts,
-          which appear in every project.
+          Limiting a key to workspaces also blocks it from organization prompts,
+          which appear in every workspace.
         </p>
       )}
     </div>

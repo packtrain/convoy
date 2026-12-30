@@ -61,7 +61,7 @@ function groupProfiles(profiles: UserProfile[]): OrganizationGroup[] {
     };
     const project = organization.projects.get(projectKey) ?? {
       key: projectKey,
-      name: profile.project?.name ?? "Unavailable project",
+      name: profile.project?.name ?? "Unavailable workspace",
       alias: profile.project?.alias,
       isArchived: profile.project?.isArchived ?? false,
       profiles: [],
@@ -175,7 +175,7 @@ export function ProfilesSection() {
     <div className="min-w-0 space-y-6">
       <div>
         <h2 className="text-lg font-semibold">CLI profiles</h2>
-        <p className="text-sm text-muted-foreground">Manage the CLI profiles connected to your projects.</p>
+        <p className="text-sm text-muted-foreground">Manage the CLI profiles connected to your workspaces.</p>
       </div>
 
       {profiles === undefined ? <ProfilesLoading /> : profiles.length === 0 ? (

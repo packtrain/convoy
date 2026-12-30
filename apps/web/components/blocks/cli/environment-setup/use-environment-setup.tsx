@@ -69,7 +69,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
       if (!projectId) return;
       createTeam({ environmentId: environment._id, projectId }).then(
         () => setAwaiting({ environmentId: environment._id, seenPending: false }),
-        (error: unknown) => showConvexErrorToast(error, "Failed to start your workspace"),
+        (error: unknown) => showConvexErrorToast(error, "Failed to start your space"),
       );
       return;
     }
@@ -122,7 +122,7 @@ export function useEnvironmentSetup(projectId: Id<"projects"> | undefined): Envi
     discard,
     dialog: followed && status ? (
       <SetupStatusDialog
-        title={`${followed.scope === "team" ? "Workspace" : "Setup"} on ${followed.name}`}
+        title={`${followed.scope === "team" ? "Space" : "Setup"} on ${followed.name}`}
         status={status}
         returnFocus={() => returnFocus.current?.()}
         onClose={() => setEditing(null)}
@@ -162,7 +162,7 @@ export function setupStatus(environment: OfferedEnvironment): { text: string; fa
 /** A team environment's row: the member sees one entry and a workspace that prepares itself, never a setup step. */
 const ROW_LABELS: Record<OfferedEnvironment["scope"], { action: string; pending: string; badge?: string }> = {
   user: { action: "Set up", pending: "Setting up…" },
-  team: { action: "Use", pending: "Preparing your workspace…", badge: "Team" },
+  team: { action: "Use", pending: "Preparing your space…", badge: "Team" },
 };
 
 export function rowLabels(environment: OfferedEnvironment) {

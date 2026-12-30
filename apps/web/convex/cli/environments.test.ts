@@ -1196,7 +1196,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
       });
       // The project's own Space, set up for its automations, is marked so the dialog never shows it as a member.
       const serviceAccount = await t.run(async (db) => {
-        const userId = await db.db.insert("users", { email: "", name: "Project", serviceProjectId: project._id, createdAt: 1, updatedAt: 1 });
+        const userId = await db.db.insert("users", { email: "", name: "Workspace", serviceProjectId: project._id, createdAt: 1, updatedAt: 1 });
         await db.db.insert("setupRequests", { environmentId, userId, projectId: project._id, profileKey: "svc", source: "clone", executionKind: "project", status: "pending" });
         return userId;
       });
@@ -1401,7 +1401,7 @@ describe("team environments slice 3.5: inspect and remove one member's Space (OS
 
       // A deleted project's Space reads as such, as listTeam drops it.
       await t.run(async (db) => db.db.patch("projects", project._id, { isDeleted: true }));
-      expect((await asUser.query(api.cli.environments.listSpaces, { environmentId })).map((row) => row.projectName)).toEqual(["Deleted project"]);
+      expect((await asUser.query(api.cli.environments.listSpaces, { environmentId })).map((row) => row.projectName)).toEqual(["Deleted workspace"]);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -2090,7 +2090,7 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
     try {
       const { t, asUser, project, environmentId, account, registerSpace, openPull, runs, grants, github, user, machineKey, ctx } = await projectRunSetup();
       // The account: no email, no token, no membership, and the project keeps the environment it picked.
-      expect(account).toMatchObject({ name: "Project", email: "", serviceProjectId: project._id });
+      expect(account).toMatchObject({ name: "Workspace", email: "", serviceProjectId: project._id });
       expect(account.tokenIdentifier).toBeUndefined();
       expect(await t.run(async (db) => hasProjectAccess(db, account._id, project._id, ProjectPermission.PROJECT_VIEW))).toBe(false);
       expect((await t.run((db) => db.db.get("projects", project._id)))?.serviceEnvironmentId).toBe(environmentId);
@@ -2182,13 +2182,13 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
     const { t, asUser, project, bob, environmentId } = team;
     const create = (as: AsUser, actions: unknown[]) =>
       as.mutation(api.automations.core.create, { projectId: project._id, name: "Guides", trigger: prOpened, actions: actions as never, runAs: "project" });
-    await expect(create(bob.asUser, [guideAction])).rejects.toThrow("Only a project admin can run an automation as the project");
+    await expect(create(bob.asUser, [guideAction])).rejects.toThrow("Only a workspace admin can run an automation as the workspace");
     const profile = await linked.ctx.cliProfile(team.user._id, project._id, { paths: [buildPathEntry({ gitRemoteUrl: REMOTE })] });
     const memberComposer = { prompt: { displayContent: "Review" }, profileId: profile._id, pathId: profile.paths[0].id, cliType: "claude-code" as const, workspace: "worktree" as const };
-    await expect(create(asUser, [{ kind: "start_thread", composer: memberComposer, background: true }])).rejects.toThrow("Run as Project runs only the Generate a PR Guide action");
-    await expect(create(asUser, [{ kind: "generate_pr_guide", composer: memberComposer }])).rejects.toThrow("A project run uses the project's workspace");
+    await expect(create(asUser, [{ kind: "start_thread", composer: memberComposer, background: true }])).rejects.toThrow("Run as Workspace runs only the Generate a PR Guide action");
+    await expect(create(asUser, [{ kind: "generate_pr_guide", composer: memberComposer }])).rejects.toThrow("A workspace run uses the automation space");
     await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [] }));
-    await expect(create(asUser, [guideAction])).rejects.toThrow("Run as Project needs a team environment connected to this project");
+    await expect(create(asUser, [guideAction])).rejects.toThrow("Run as Workspace needs a team environment connected to this workspace");
     await t.run(async (db) => db.db.patch("environments", environmentId, { connectedProjectIds: [project._id] }));
 
     const automationId = await create(asUser, [guideAction]);
@@ -2200,8 +2200,8 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
     expect(await t.run(async (db) => (await db.db.query("setupRequests").collect()).filter((request) => request.executionKind === "project").length)).toBe(1);
     // A member who saved it can't change, pause, resume or delete it; Bob saving a member rule elsewhere is unaffected.
     await t.run(async (db) => db.db.patch("automations", automationId, { actingUserId: bob.user._id }));
-    await expect(bob.asUser.mutation(api.automations.core.setPaused, { automationId, paused: true })).rejects.toThrow("Only a project admin");
-    await expect(bob.asUser.mutation(api.automations.core.update, { automationId, name: "Mine" })).rejects.toThrow("Only a project admin");
+    await expect(bob.asUser.mutation(api.automations.core.setPaused, { automationId, paused: true })).rejects.toThrow("Only a workspace admin");
+    await expect(bob.asUser.mutation(api.automations.core.update, { automationId, name: "Mine" })).rejects.toThrow("Only a workspace admin");
     // Switching to Me drops the grants; switching back needs the runtime-only composer again.
     await asUser.mutation(api.automations.core.update, { automationId, runAs: "member", actions: [{ kind: "generate_pr_guide", composer: memberComposer }] });
     expect(await grants()).toEqual([]);
@@ -2361,7 +2361,7 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       await t.mutation(api.cli.setupRequests.failByKey, { apiKey: machineKey, requestId: request._id, error: "clone failed" });
       expect(await bob.asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toEqual({ environmentName: "Build box", state: "failed" });
       expect(await asUser.query(api.automations.core.projectWorkspace, { projectId: project._id })).toEqual({ environmentName: "Build box", state: "failed", error: "clone failed" });
-      await expect(bob.asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id })).rejects.toThrow("Only a project admin");
+      await expect(bob.asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id })).rejects.toThrow("Only a workspace admin");
       await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
       const space = await registerSpace();
       // Removed from Workspaces: Retry sets it up again with no edit to the rule.
@@ -2509,7 +2509,7 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       expect(guide.status).toBe("writing");
       await asUser.mutation(api.cli.environments.removeSpace, { environmentId, projectId: project._id, userId: account._id });
       await runScheduled(t);
-      expect((await t.run((db) => db.db.get("integrationPullRequestGuides", guide._id)))).toMatchObject({ status: "failed", failureReason: "Workspace removed by an admin" });
+      expect((await t.run((db) => db.db.get("integrationPullRequestGuides", guide._id)))).toMatchObject({ status: "failed", failureReason: "Space removed by an admin" });
 
       await asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id });
       space = await registerSpace(null);
@@ -2556,7 +2556,7 @@ describe("team environments slice 4.5: automatic Guides run as the project's ser
       await expect(t.mutation(api.cli.setupRequests.createWorkerKeyByKey, { apiKey: machineKey, requestId: stale._id })).rejects.toThrow(errors.SETUP_REQUEST_NOT_FOUND);
       await openPull(4);
       expect(await pull(4)).toMatchObject({ outcome: "skipped", missing: "workspace" });
-      await expect(asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id })).rejects.toThrow("Run as Project needs a team environment");
+      await expect(asUser.mutation(api.automations.core.retryProjectWorkspace, { projectId: project._id })).rejects.toThrow("Run as Workspace needs a team environment");
 
       const reconnect = async () => {
         await asUser.mutation(api.cli.environments.connectProject, target);
@@ -2777,7 +2777,7 @@ describe("team environments slice 7: several projects on one machine (OS-2690)",
     await connect(web._id);
     const accounts = await t.run(async (db) => Promise.all([project._id, web._id].map(async (projectId) => {
       await db.db.patch("projects", projectId, { serviceEnvironmentId: environmentId });
-      return db.db.insert("users", { email: "", name: "Project", serviceProjectId: projectId, createdAt: 0, updatedAt: 0 });
+      return db.db.insert("users", { email: "", name: "Workspace", serviceProjectId: projectId, createdAt: 0, updatedAt: 0 });
     })));
     for (const [index, projectId] of [project._id, web._id].entries()) {
       await t.mutation(internal.cli.setupRequests.requestProjectSpace, { projectId, environmentId, userId: accounts[index] });

@@ -10,7 +10,7 @@ import { isAllowedProjectTaskStatus } from "@/lib/tasks/status-policy";
 
 export function assertProjectAllowsStatus(project: Doc<"projects">, status: Status) {
   if (!isAllowedProjectTaskStatus(project, status)) {
-    throw new ConvexError(`Status '${status}' is disabled for this project`);
+    throw new ConvexError(`Status '${status}' is disabled for this workspace`);
   }
 }
 

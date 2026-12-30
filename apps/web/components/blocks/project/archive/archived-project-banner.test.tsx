@@ -37,7 +37,7 @@ describe("ArchivedProjectBanner", () => {
   test("hides Unarchive from callers who cannot archive", () => {
     render(<ArchivedProjectBanner project={PROJECT as never} canUnarchive={false} />);
 
-    expect(screen.getByRole("status").textContent).toContain("This project is archived.");
+    expect(screen.getByRole("status").textContent).toContain("This workspace is archived.");
     expect(screen.queryByRole("button", { name: "Unarchive" })).toBeNull();
   });
 
@@ -48,7 +48,7 @@ describe("ArchivedProjectBanner", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Unarchive" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Unarchive project" }));
+      fireEvent.click(screen.getByRole("button", { name: "Unarchive workspace" }));
     });
 
     expect(setArchivedMock).toHaveBeenCalledWith({ id: "p_1", isArchived: false });

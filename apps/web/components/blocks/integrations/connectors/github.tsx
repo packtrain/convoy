@@ -139,7 +139,7 @@ export function GithubDetail({ projectId, status, account, accounts, back, self,
         </div>
         <p className="mt-4 flex items-start gap-2 text-xs leading-5 text-muted-foreground">
           <LockKeyhole className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          Connected repositories are readable by every project member, including viewers.
+          Connected repositories are readable by every workspace member, including viewers.
         </p>
       </section>
       <section className="mt-7 border-t pt-6">
@@ -154,7 +154,7 @@ export function GithubDetail({ projectId, status, account, accounts, back, self,
         <ConfirmDialog
           open
           title={`Disconnect ${account.name}?`}
-          text={`Pull requests from ${account.name} disappear from this project right away. Convoy keeps their metadata for 30 days, so reconnecting the same repositories brings them back. Other GitHub accounts and projects keep their access.`}
+          text={`Pull requests from ${account.name} disappear from this workspace right away. Convoy keeps their metadata for 30 days, so reconnecting the same repositories brings them back. Other GitHub accounts and workspaces keep their access.`}
           onClose={() => confirm(false)}
           confirm={{
             label: "Disconnect",

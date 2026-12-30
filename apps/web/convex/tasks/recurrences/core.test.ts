@@ -627,7 +627,7 @@ describe("tasks.recurrences.core", () => {
         isMember: false,
       });
       const failed = await asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id });
-      expect(failed).toEqual({ ok: false, message: "Alice is no longer in this project" });
+      expect(failed).toEqual({ ok: false, message: "Alice is no longer in this workspace" });
       expect((await readTask())?.recurrence?.needsAttention).toBe(true);
       expect((await readRow())?.occurrenceIds).toEqual([]);
 
@@ -1407,7 +1407,7 @@ describe("tasks.recurrences.core", () => {
           asMember.mutation(api.tasks.recurrences.core.runNow, { taskId: task._id, ...args });
 
         expect(await runAs({})).toEqual({ ok: false, needsProfile: true, message: "Pick your CLI profile and path to run this occurrence" });
-        await expect(runAs({ profileId: profile._id, pathId: path.id })).rejects.toThrow("Pick one of your own CLI profiles in this project");
+        await expect(runAs({ profileId: profile._id, pathId: path.id })).rejects.toThrow("Pick one of your own CLI profiles in this workspace");
         await expect(runAs({ profileId: own._id, pathId: "nope" })).rejects.toThrow("That path is not on the CLI profile");
         const folder = await ctx.cliProfile(memberId, project._id, { paths: [{ id: "w", path: "/code/x", label: "x", kind: "worktree", parentPathId: "r" }] });
         await expect(runAs({ profileId: folder._id, pathId: "w" })).rejects.toThrow("That directory cannot hold a worktree. Pick a repository");

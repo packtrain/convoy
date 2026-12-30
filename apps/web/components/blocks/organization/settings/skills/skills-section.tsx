@@ -55,7 +55,7 @@ interface TemplateState {
 function versionLabel(skill: { scope: "organization" | "project"; version: number }, template?: TemplateState): string {
   if (template) {
     return template.locallyEdited
-      ? `Edited in this project since installing v${template.installedVersion}`
+      ? `Edited in this workspace since installing v${template.installedVersion}`
       : `Installed from organization template v${template.installedVersion}`;
   }
 
@@ -227,7 +227,7 @@ export function SkillsSection({
     try {
       // The dialog stays open so several templates can be installed one after another.
       await copyFromSkill({ projectId, skillId });
-      toast.success("Skill installed into this project");
+      toast.success("Skill installed into this workspace");
     } catch (error) {
       showConvexErrorToast(error, "Could not install skill");
     } finally {
@@ -427,7 +427,7 @@ export function SkillsSection({
           <AlertDialogHeader>
             <AlertDialogTitle>{refreshDialogTitle(refreshTemplate)}</AlertDialogTitle>
             <AlertDialogDescription>
-              {`Replaces ${refreshTemplate?.locallyEdited ? "this project's edits" : "this project's copy"} with ${
+              {`Replaces ${refreshTemplate?.locallyEdited ? "this workspace's edits" : "this workspace's copy"} with ${
                 refreshTemplate?.availableVersion === undefined ? "the organization template" : `template v${refreshTemplate.availableVersion}`
               }. Can't be undone.`}
             </AlertDialogDescription>

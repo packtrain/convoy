@@ -364,7 +364,7 @@ type ArtifactVisibility = NonNullable<Doc<"artifacts">["visibility"]>;
 
 const VISIBILITY = {
   private: { label: "Private", icon: Lock, description: "Only you and your agents" },
-  team: { label: "Team", icon: Users, description: "Everyone in the project" },
+  team: { label: "Team", icon: Users, description: "Everyone in the workspace" },
 } as const satisfies Record<ArtifactVisibility, unknown>;
 
 /** A project artifact's Private/Team switch, for its owner only (docs/specs/project-artifacts.md#visibility). */
@@ -388,7 +388,7 @@ function ArtifactVisibilityMenu({
     // It changes who sees the artifact, so it says so (docs/specs/project-artifacts.md#visibility).
     const done =
       next === "team"
-        ? "Now Team: everyone in the project can see it"
+        ? "Now Team: everyone in the workspace can see it"
         : `Now Private${isPinned ? " and unpinned" : ""}: only you and your agents can see it`;
     updateArtifact({ artifactId, visibility: next })
       .then(() => toast.success(done))

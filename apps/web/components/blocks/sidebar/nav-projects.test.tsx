@@ -28,7 +28,7 @@ vi.mock("@/components/blocks/organization/organization-dialog", () => ({
 }));
 vi.mock("@/components/blocks/project/project-dialog", () => ({
   ProjectDialog: ({ dialog, onSuccess }: { dialog: { isOpen: boolean }; onSuccess: (alias: string) => void }) =>
-    dialog.isOpen ? <button onClick={() => onSuccess("NEW")}>Create project</button> : null,
+    dialog.isOpen ? <button onClick={() => onSuccess("NEW")}>Create workspace</button> : null,
 }));
 
 const project = (alias: string, name: string, organizationId = "org_1") =>
@@ -49,7 +49,7 @@ function renderNavProjects(props: Partial<Parameters<typeof NavProjects>[0]> = {
   );
 }
 
-const trigger = () => screen.getByRole("button", { name: /^Switch project/ });
+const trigger = () => screen.getByRole("button", { name: /^Switch workspace/ });
 const item = (name: string) => screen.findByRole("menuitem", { name });
 
 function openMenu() {
@@ -118,8 +118,8 @@ describe("NavProjects", () => {
   test("New project opens the created project", async () => {
     renderNavProjects();
     openMenu();
-    fireEvent.click(await item("New project"));
-    fireEvent.click(await screen.findByRole("button", { name: "Create project" }));
+    fireEvent.click(await item("New workspace"));
+    fireEvent.click(await screen.findByRole("button", { name: "Create workspace" }));
     expect(mocks.push).toHaveBeenCalledWith("/o/acme/NEW", expect.anything());
   });
 
@@ -143,7 +143,7 @@ describe("NavProjects on a phone", () => {
     Reflect.deleteProperty(window, "matchMedia");
   });
 
-  const drawer = () => screen.findByRole("dialog", { name: "Switch project" });
+  const drawer = () => screen.findByRole("dialog", { name: "Switch workspace" });
 
   test("opens as a drawer, with another organization's projects as its next page", async () => {
     renderNavProjects();

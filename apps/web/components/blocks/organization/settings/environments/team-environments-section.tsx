@@ -32,8 +32,8 @@ function presence({ enrolled, isOnline, lastSeenAt }: TeamEnvironment) {
 /** Which projects may use it, and which of them connected it: separate from any member's setup (OS-2690). */
 function projectStates({ allProjects, projects }: TeamEnvironment) {
   const connected = projects.filter((project) => project.connected).length;
-  if (allProjects) return `All projects · ${connected} connected`;
-  if (!projects.length) return "No projects";
+  if (allProjects) return `All workspaces · ${connected} connected`;
+  if (!projects.length) return "No workspaces";
   return `${connected} of ${projects.length} ${projects.length === 1 ? "project" : "projects"} connected`;
 }
 
@@ -94,7 +94,7 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
           {!environment.connected && <DropdownMenuItem onSelect={onNewCommand}><Terminal className="size-3.5" />New command</DropdownMenuItem>}
-          {environment.enrolled && <DropdownMenuItem onSelect={onSpaces}><Users className="size-3.5" />Workspaces</DropdownMenuItem>}
+          {environment.enrolled && <DropdownMenuItem onSelect={onSpaces}><Users className="size-3.5" />Spaces</DropdownMenuItem>}
           <DropdownMenuItem
             onSelect={onProjects}
             onPointerLeave={(event) => {
@@ -102,7 +102,7 @@ function TeamEnvironmentRow({ environment, menuButton, onNewCommand, onSpaces, o
               if (event.currentTarget.closest('[role="menu"]')?.getAttribute("data-state") === "closed") event.preventDefault();
             }}
           >
-            <FolderCog className="size-3.5" />Edit projects
+            <FolderCog className="size-3.5" />Edit workspaces
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onRename}><Pencil className="size-3.5" />Rename</DropdownMenuItem>
           <DropdownMenuItem onSelect={onCleanup}><Eraser className="size-3.5" />Worktree cleanup</DropdownMenuItem>

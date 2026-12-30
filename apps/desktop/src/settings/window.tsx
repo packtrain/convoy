@@ -32,7 +32,7 @@ import { Panorama } from "./landscape";
 
 const tabs = [
   ["Overview", LayoutDashboard],
-  ["Projects", FolderClosed],
+  ["Workspaces", FolderClosed],
   ["Agents", Bot],
   ["Preferences", Settings2],
 ] as const;
@@ -652,7 +652,7 @@ export function Connect({ state, connected, reload }: { state: State; connected:
   if (id === undefined)
     return (
       <Button ref={connectTrigger} size="sm" disabled={!state.account || state.busy} onClick={() => choose(projects[0]?._id ?? "")}>
-        Connect project
+        Connect workspace
       </Button>
     );
   return (
@@ -661,7 +661,7 @@ export function Connect({ state, connected, reload }: { state: State; connected:
     }}>
       <Picker
         id="project"
-        label="Connect project"
+        label="Connect workspace"
         value={project?._id ?? ""}
         options={projects.map((p) => ({ id: p._id, label: p.organizationName + " / " + p.name }))}
         onChange={(value) => {

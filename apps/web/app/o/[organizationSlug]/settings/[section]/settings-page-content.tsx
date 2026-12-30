@@ -93,7 +93,7 @@ export function SettingsPageContent({
     <div className="space-y-8">
       <SettingsTwoColumnSection
         title="Organization"
-        description="Name, URL, and workspace color."
+        description="Name, URL, and color."
       >
         <GeneralSection
           organization={organization}

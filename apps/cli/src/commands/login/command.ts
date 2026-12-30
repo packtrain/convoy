@@ -1,3 +1,4 @@
+import { workspaceOption } from "../../lib/argv.js";
 import { Command } from "commander";
 import { runSetup } from "../setup/workflow.js";
 
@@ -22,6 +23,7 @@ export const loginCommand = new Command("login")
   .option("--profile <name>", "Prefill profile name")
   .option("--profile-key <key>", "Prefill profile key (for config file)")
   .option("--project <id>", "Prefill project ID")
+  .addOption(workspaceOption())
   .option("--path <path>", "Workspace folder path (defaults to current directory)")
   .option("-f, --force", "Overwrite existing profile key")
   .action(async (options: LoginOptions) => {

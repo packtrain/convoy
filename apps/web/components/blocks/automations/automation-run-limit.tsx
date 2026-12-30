@@ -61,7 +61,7 @@ export function AutomationRunLimit({
         <Label htmlFor="automation-runs-per-hour">Runs per hour</Label>
         <p id="automation-limit-description" className="text-sm text-muted-foreground">
           Convoy pauses an automation if it exceeds this limit and notifies the member it runs as.
-          {!canChange && " Only a project admin can change it."}
+          {!canChange && " Only a workspace admin can change it."}
         </p>
         {!valid && (
           <p id="automation-limit-error" role="alert" className="text-xs text-destructive">

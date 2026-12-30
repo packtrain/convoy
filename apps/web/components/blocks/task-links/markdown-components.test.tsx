@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 const app = `${getAppUrlBase()}/o/acme/OS`;
-const MARKDOWN = `I filed [Project default views](${app}?task=OS-2148 "type=feature; status=To Do").
+const MARKDOWN = `I filed [Workspace default views](${app}?task=OS-2148 "type=feature; status=To Do").
 
 - [Add board rows](${app}?task=OS-2138 "type=feature; status=Done")
 - [Add sections](${app}?task=OS-2137 "type=feature; status=In Review")
@@ -63,12 +63,12 @@ describe("task links in messages", () => {
     ]);
     expect(screen.getByTestId("artifact-link-chip").textContent).toBe("Implementation planmd");
     expect(texts(screen.getAllByTestId("task-link-chip"))).toEqual([
-      "OS-2148Project default viewsTo Do",
+      "OS-2148Workspace default viewsTo Do",
       "OS-2099Board cleanup",
       "OS-2100",
       "WEB-1ElsewhereDone",
     ]);
-    expect(screen.queryByRole("button", { name: /Project default views/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Workspace default views/ })).toBeNull();
   });
 
   test("keeps a mixed list as bullets with chips", async () => {

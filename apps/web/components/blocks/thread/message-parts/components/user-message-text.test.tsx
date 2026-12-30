@@ -317,7 +317,7 @@ describe("pull request chips", () => {
     mockGithub(null);
     render(<UserMessageText projectId={"p1" as Id<"projects">} text="acme/web#99" />);
     fireEvent.pointerEnter(screen.getByRole("link").parentElement!);
-    expect(await screen.findByText("Not synced to this project.")).toBeDefined();
+    expect(await screen.findByText("Not synced to this workspace.")).toBeDefined();
     expect(screen.getByRole("link", { name: "Open on GitHub" }).getAttribute("href")).toBe("https://github.com/acme/web/pull/99");
   });
 });

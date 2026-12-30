@@ -253,7 +253,7 @@ function Details({ approval, labels }: { approval: Approval; labels: Map<string,
             {signIn && ` · ${visibleName(names.resource)}`}
           </Row>
           <Row label="Sent through">Composio · {visibleName(names.gateway)}</Row>
-          <Row label="Project">{visibleName(names.project)}</Row>
+          <Row label="Workspace">{visibleName(names.project)}</Row>
           {labels.size > 0 && (
             <Row label="Field names">
               {[...labels].map(([name, label]) => <span key={name} className="block">{label} <span className="font-mono text-muted-foreground">{name}</span></span>)}
@@ -289,7 +289,7 @@ function accountLine({ identity, signIn, showProject, names }: Approval) {
     ...(identity === null ? [`Connection: ${connection}`, signIn ? "account unknown" : "no account needed"] : [visibleName(identity)]),
     identity !== null && ![identity, names.service].includes(names.connection) && connection,
     names.resource !== wholeAccount.name && visibleName(names.resource),
-    showProject && `Project: ${visibleName(names.project)}`,
+    showProject && `Workspace: ${visibleName(names.project)}`,
   ].filter(Boolean).join(" · ");
 }
 
@@ -368,7 +368,7 @@ export function ApprovalCard({ approval, disabled = false, several = false, clas
   const choices = [
     ...(offers.thread ? [{ label: "Allow in this thread", onSelect: () => void answer(true, "thread") }] : []),
     ...(offers.automation ? [{ label: "Allow for this automation", onSelect: () => setAllowing({ revision, automation: offers.automation! }) }] : []),
-    ...(offers.always ? [{ label: "Always allow in this project", onSelect: () => setAllowing({ revision }) }] : []),
+    ...(offers.always ? [{ label: "Always allow in this workspace", onSelect: () => setAllowing({ revision }) }] : []),
   ];
   /** The card can change behind the open dialog. */
   function confirmScope() {

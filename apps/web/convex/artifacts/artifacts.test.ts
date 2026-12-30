@@ -1364,12 +1364,12 @@ describe("artifacts", () => {
           artifactId,
           taskId: target._id,
         })
-      ).rejects.toThrow("Tasks must be in the same project");
+      ).rejects.toThrow("Tasks must be in the same workspace");
 
       const projectArtifactId = await asUser.mutation(api.artifacts.artifacts.createTaskArtifact, { projectId: project._id, name: "Notes" });
       await expect(
         asUser.mutation(api.artifacts.artifacts.moveTaskArtifact, { artifactId: projectArtifactId, taskId: target._id })
-      ).rejects.toThrow("Tasks must be in the same project");
+      ).rejects.toThrow("Tasks must be in the same workspace");
     });
 
     test("rejects a viewer without TASK_UPDATE", async () => {

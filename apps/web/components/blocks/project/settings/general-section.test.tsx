@@ -98,7 +98,7 @@ describe("GeneralSection default view", () => {
     // No defaultViewListId, like a project from before the split: both rows show the one default.
     render(<GeneralSection project={{ ...project, defaultListId: "list_inbox" } as unknown as Doc<"projects">} />);
     expect(screen.getByText("New tasks go here when no list is chosen.")).toBeTruthy();
-    expect(screen.getByText("The list you see when you open the project.")).toBeTruthy();
+    expect(screen.getByText("The list you see when you open the workspace.")).toBeTruthy();
     expect(field("Default task list").dataset.value).toBe("list_inbox");
     expect(field("Default view list").dataset.value).toBe("list_inbox");
 
@@ -223,7 +223,7 @@ describe("GeneralSection default view", () => {
     render(<GeneralSection project={project} onAliasChanged={onAliasChanged} />);
 
     expect(screen.queryByRole("button", { name: /Update project key/i })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Project key"), { target: { value: "new" } });
+    fireEvent.change(screen.getByLabelText("Workspace key"), { target: { value: "new" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(onAliasChanged).toHaveBeenCalledWith("NEW"));

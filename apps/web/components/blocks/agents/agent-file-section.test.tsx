@@ -333,7 +333,7 @@ describe("AgentFilesSections", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save file" }));
 
     await waitFor(() => expect(editMock).toHaveBeenCalledWith({ agentId: "agent_1", edits: [{ op: "write", path: "new.md", content: "fresh" }] }));
-    expect(toastSuccess).toHaveBeenCalledWith("File saved. Projects get it when they update.");
+    expect(toastSuccess).toHaveBeenCalledWith("File saved. Workspaces get it when they update.");
     await waitFor(() => expect(screen.getByRole("button", { name: "Save file" })).toHaveProperty("disabled", true));
     expect(content()).toHaveProperty("value", "fresh");
   });

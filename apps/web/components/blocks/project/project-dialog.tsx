@@ -30,8 +30,8 @@ const formSchema = z.object({
     }),
   alias: z
     .string()
-    .min(2, { message: "Project key must be at least 2 characters." })
-    .max(5, { message: "Project key must be at most 5 characters." })
+    .min(2, { message: "Workspace key must be at least 2 characters." })
+    .max(5, { message: "Workspace key must be at most 5 characters." })
     .regex(/^[A-Z][A-Z0-9]{1,4}$/, {
       message: "Must start with a letter, uppercase letters and numbers only.",
     }),
@@ -88,7 +88,7 @@ function ProjectForm({ onSubmit, busy }: ProjectFormProps) {
               name="name"
               className="flex-1"
               render={({ field }) => (
-                <Input id="new-project-name" placeholder="My project" {...field} disabled={busy} autoFocus />
+                <Input id="new-project-name" placeholder="My workspace" {...field} disabled={busy} autoFocus />
               )}
             />
           </div>
@@ -96,7 +96,7 @@ function ProjectForm({ onSubmit, busy }: ProjectFormProps) {
         <FormFieldExt
           control={form.control}
           name="alias"
-          label="Project key"
+          label="Workspace key"
           description="Short identifier for task IDs (e.g., ABC-1, ABC-2)"
           render={({ field }) => (
             <Input
@@ -154,8 +154,8 @@ export function ProjectDialog({ organizationId, dialog, onSuccess }: ProjectDial
       dialog.close();
       onSuccess?.(data.alias);
     } catch (error) {
-      console.error("Failed to create project:", error);
-      showConvexErrorToast(error, "Failed to create project");
+      console.error("Failed to create workspace:", error);
+      showConvexErrorToast(error, "Failed to create workspace");
     } finally {
       setIsSubmitting(false);
     }
@@ -163,8 +163,8 @@ export function ProjectDialog({ organizationId, dialog, onSuccess }: ProjectDial
 
   return (
     <TitledDialog
-      title="New project"
-      description="Create a new project to organize your tasks."
+      title="New workspace"
+      description="Create a new workspace to organize your tasks."
       size="md"
       {...dialog.props}
     >

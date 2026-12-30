@@ -10,7 +10,7 @@ describe("List default view options", () => {
   });
 
   test("the trigger keeps the view name for context", () => {
-    expect(defaultViewTriggerLabel("inherit")).toBe("Project default");
+    expect(defaultViewTriggerLabel("inherit")).toBe("Workspace default");
     expect(defaultViewTriggerLabel("list")).toBe("List");
     expect(defaultViewTriggerLabel("list:assignee")).toBe("List (by Assignee)");
     expect(defaultViewTriggerLabel("board:status")).toBe("Board (by Status)");

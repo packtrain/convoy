@@ -30,7 +30,7 @@ test("a request opened by its link is decided there, and says what came of it", 
   expect(screen.getByRole("status", { name: "Loading the request" })).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
   const approve = await screen.findByRole<HTMLButtonElement>("button", { name: "Approve once" });
-  expect(screen.getByText("acme · Team wiki · Project: Website (acme/OS)")).toBeTruthy();
+  expect(screen.getByText("acme · Team wiki · Workspace: Website (acme/OS)")).toBeTruthy();
   // The page isn't subscribed, so a refusal reads the request again: the same change may have run since.
   decide.mockRejectedValueOnce(new Error("The same change ran"));
   await waitFor(() => expect(approve.disabled).toBe(false), { timeout: 2000 });
@@ -62,7 +62,7 @@ test("a request opened by its link is decided there, and says what came of it", 
     [approval({ expiresAt: 1 }), /The time to decide is over/],
     // Its thread couldn't be reached.
     [approval({ status: "declined", thread }), /Go back to your agent/],
-    [approval({ status: "declined", stillRuns: "always" }), /OS\)\. This tool is on Always allow for this project, so the agent could still make the change\. Go back/],
+    [approval({ status: "declined", stillRuns: "always" }), /OS\)\. This tool is on Always allow for this workspace, so the agent could still make the change\. Go back/],
     [approval({ status: "declined", stillRuns: "thread" }), /OS\)\. You allowed this tool in the thread, so the agent could still make the change\. Go back/],
     [approval({ status: "declined", thread, told: true }), /told the agent in its thread/],
   ] as const) {

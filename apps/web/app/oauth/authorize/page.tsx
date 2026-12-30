@@ -123,7 +123,7 @@ export default function OAuthAuthorizePage() {
     <Centered variant="screen" className="bg-background p-4">
       <ApprovalRequestCard
         title="Authorize application"
-        description="This application is asking for API access to your Convoy account. It will be able to view and manage tasks, projects, and related data on your behalf."
+        description="This application is asking for API access to your Convoy account. It will be able to view and manage tasks, workspaces, and related data on your behalf."
         subjectLabel="Application"
         subject={client?.clientName ?? clientId.slice(0, 12)}
         state={displayState}

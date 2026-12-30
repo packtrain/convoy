@@ -320,7 +320,7 @@ describe("AppSidebar", () => {
 
   test.each([
     ["/o/org/settings/general", "Settings"],
-    ["/o/org/ABC/settings/general", "Project settings"],
+    ["/o/org/ABC/settings/general", "Workspace settings"],
   ])("restores the settings sidebar at %s", async (path, title) => {
     setPathname(path);
     openNotifications();
@@ -439,7 +439,7 @@ describe("AppSidebar", () => {
 
     const generalLink = screen.getByRole("link", { name: "General" });
     const membersLink = screen.getByRole("link", { name: "Members" });
-    const projectsLink = screen.getByRole("link", { name: "Projects" });
+    const projectsLink = screen.getByRole("link", { name: "Workspaces" });
     const promptsLink = screen.getByRole("link", { name: "Prompts" });
     const agentsLink = screen.getByRole("link", { name: "Agents" });
     const skillsLink = screen.getByRole("link", { name: "Skills" });
@@ -457,7 +457,7 @@ describe("AppSidebar", () => {
     for (const label of [
       "Workflows",
       "Task templates",
-      "Project templates",
+      "Workspace templates",
     ]) {
       expect(screen.queryByRole("button", { name: label })).toBeNull();
       expect(screen.queryByRole("link", { name: label })).toBeNull();
@@ -484,11 +484,11 @@ describe("AppSidebar", () => {
       "true"
     );
     expect(
-      screen.getByRole("heading", { name: "Project settings" })
+      screen.getByRole("heading", { name: "Workspace settings" })
     ).toBeDefined();
     expect(
       screen
-        .getByRole("link", { name: "Back from Project settings" })
+        .getByRole("link", { name: "Back from Workspace settings" })
         .getAttribute("href")
     ).toBe("/o/org/WEB");
 

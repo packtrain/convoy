@@ -123,7 +123,7 @@ export function ApiKeysSection() {
       <div>
         <h2 className="text-lg font-semibold">API keys</h2>
         <p className="text-sm text-muted-foreground">
-          Manage API keys for CLI and MCP access to your projects
+          Manage API keys for CLI and MCP access to your workspaces
         </p>
       </div>
 
@@ -231,7 +231,7 @@ export function ApiKeysSection() {
             <AccordionContent className="min-w-0">
               <div className="min-w-0 space-y-4 pb-2">
                 <p className="text-sm text-muted-foreground">
-                  Replace <code className="bg-muted px-1 rounded text-xs">&lt;YOUR_API_KEY&gt;</code> with your API key from above. When opened from a project, the MCP URL is scoped to that project automatically.
+                  Replace <code className="bg-muted px-1 rounded text-xs">&lt;YOUR_API_KEY&gt;</code> with your API key from above. When opened from a workspace, the MCP URL is scoped to that workspace automatically.
                 </p>
 
                 {/* Claude Code / Claude Desktop */}
@@ -277,7 +277,7 @@ export function ApiKeysSection() {
                     Antigravity
                   </h5>
                   <p className="text-xs text-muted-foreground">
-                    Run in a terminal (or run <code className="bg-muted px-1 rounded">convoy init mcp --cli antigravity</code>). agy keeps MCP servers per user in <code className="bg-muted px-1 rounded">~/.gemini/config/mcp_config.json</code>, so every agy session uses this project:
+                    Run in a terminal (or run <code className="bg-muted px-1 rounded">convoy init mcp --cli antigravity</code>). agy keeps MCP servers per user in <code className="bg-muted px-1 rounded">~/.gemini/config/mcp_config.json</code>, so every agy session uses this workspace:
                   </p>
                   <CodeBlock code={antigravityCommand} />
                 </div>

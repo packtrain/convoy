@@ -52,7 +52,7 @@ export async function archiveTasksByIds(
 
   const projectId = validTasks[0].projectId;
   if (validTasks.some((task) => task.projectId !== projectId)) {
-    throw new ConvexError("Tasks must be in the same project");
+    throw new ConvexError("Tasks must be in the same workspace");
   }
   await requireAuthorizedProject(
     ctx,
@@ -222,7 +222,7 @@ export async function unarchiveTasksByIds(
 
   const projectId = validRootTasks[0].projectId;
   if (validRootTasks.some((task) => task.projectId !== projectId)) {
-    throw new ConvexError("Tasks must be in the same project");
+    throw new ConvexError("Tasks must be in the same workspace");
   }
   const { project } = await requireAuthorizedProject(
     ctx,
@@ -404,7 +404,7 @@ export async function writeTaskDescription(
 ): Promise<void> {
   if ((description ?? undefined) === task.description) return;
   const project = await getProjectById(ctx, task.projectId);
-  if (!project) throw new ConvexError("Project not found");
+  if (!project) throw new ConvexError("Workspace not found");
   await patchTask(ctx, task._id, {
     description: description ?? undefined,
     searchText: buildTaskSearchText(project.alias, { ...task, description: description ?? undefined }),

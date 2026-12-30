@@ -81,7 +81,12 @@ All commands support these global options:
 --api-key <key>   API key (overrides profile)
 --profile <key>   Profile key for lookup
 --project <id>    Project ID (overrides profile)
+--workspace <id>  Same as --project
 ```
+
+The Convoy app calls a project a workspace. `convoy workspaces`, `convoy workspace`
+and `convoy workspace-agents` run `convoy projects`, `convoy project` and
+`convoy project-agents`.
 
 Options can be placed before or after the command:
 ```bash
@@ -373,7 +378,7 @@ Manage Project agents through direct Convex one-shot commands.
 ```bash
 convoy project-agents list --project WEB
 convoy project-agents create --project WEB --name "Reviewer" --color "#3b82f6"
-convoy project-agents create --project WEB --name "Planner" --color "#8b5cf6" --automation enabled --automation-cli-type codex --automation-workspace worktree
+convoy project-agents create --project WEB --name "Planner" --color "#8b5cf6" --automation enabled --automation-cli-type codex --automation-run-in worktree
 convoy project-agents update <projectAgentId> --description "Reviews pull requests"
 convoy project-agents update <projectAgentId> --clear-automation
 ```

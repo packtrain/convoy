@@ -45,7 +45,7 @@ const SessionProvider = SessionProviders[authMode];
 
 export const metadata: Metadata = {
   title: "Convoy",
-  description: "Convoy is a platform for managing your tasks and projects.",
+  description: "Convoy is a platform for managing your tasks and workspaces.",
   icons: {
     icon: [{ url: "/favicon-96x96.png", sizes: "96x96", type: "image/png" }],
     apple: "/apple-icon.png",

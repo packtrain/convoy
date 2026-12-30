@@ -28,7 +28,7 @@ export interface ProjectAgentAutomationOptions {
   automationCliModel?: string;
   automationCliEffort?: string;
   automationMode?: string;
-  automationWorkspace?: string;
+  automationRunIn?: string;
   clearAutomation?: boolean;
 }
 
@@ -46,12 +46,12 @@ function parseAutomationEnabled(value: string): boolean {
   throw new Error('--automation must be "enabled" or "disabled".');
 }
 
-function parseAutomationWorkspace(value: string | undefined): ProjectAgentAutomation["workspace"] {
+function parseAutomationRunIn(value: string | undefined): ProjectAgentAutomation["workspace"] {
   if (value === undefined) {
     return undefined;
   }
   if (value !== "local" && value !== "worktree") {
-    throw new Error('--automation-workspace must be "local" or "worktree".');
+    throw new Error('--automation-run-in must be "local" or "worktree".');
   }
   return value;
 }
@@ -63,7 +63,7 @@ function hasAutomationDetails(options: ProjectAgentAutomationOptions): boolean {
     options.automationCliModel,
     options.automationCliEffort,
     options.automationMode,
-    options.automationWorkspace,
+    options.automationRunIn,
   ].some((value) => value !== undefined);
 }
 
@@ -101,7 +101,7 @@ export function parseProjectAgentAutomation(
   const cliModel = parseOptionalNonEmptyString(options.automationCliModel, "Automation CLI model");
   const cliEffort = parseOptionalNonEmptyString(options.automationCliEffort, "Automation CLI effort");
   const mode = parseOptionalNonEmptyString(options.automationMode, "Automation mode");
-  const workspace = parseAutomationWorkspace(options.automationWorkspace);
+  const workspace = parseAutomationRunIn(options.automationRunIn);
 
   return {
     enabled: parseAutomationEnabled(options.automation),

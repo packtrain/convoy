@@ -87,7 +87,7 @@ export function RouteErrorState({ error, variant, onRecover }: RouteErrorStatePr
         </h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           {isAuthError
-            ? "We could not verify your sign-in, so protected workspace data was not loaded. This can happen when your session expires or the authentication service is unavailable."
+            ? "We could not verify your sign-in, so protected data was not loaded. This can happen when your session expires or the authentication service is unavailable."
             : "Something interrupted this view while it was loading. Try again, or sign in again if the problem started after your session changed."}
         </p>
 

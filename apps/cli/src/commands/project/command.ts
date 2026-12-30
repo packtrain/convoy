@@ -15,7 +15,7 @@ async function report(action: () => void | Promise<void>): Promise<void> {
   }
 }
 
-export const projectCommand = new Command("project").description("Register projects for the background service");
+export const projectCommand = new Command("project").alias("workspace").description("Register projects for the background service");
 addGlobalOptions(projectCommand.command("add <path>"))
   .option("--profile-key <key>", "Local profile key")
   .option("--create", "Create a remote project before registration")
