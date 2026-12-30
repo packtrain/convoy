@@ -17,7 +17,7 @@ import { AppLink, appRoute } from "@/lib/navigation";
 import { CardBody, Row, useMoreBelow } from "../approvals/approval-card";
 import { SplitButton } from "../approvals/split-button";
 import { useSettled } from "../approvals/use-settled";
-import { runsForOutsiders, ToolNames, ToolsWarning } from "./tool-names";
+import { ToolNames, ToolsWarning } from "./tool-names";
 
 const titleOf = ({ name }: AutomationRequest) => `Let “${visibleName(name)}” make changes without asking?`;
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
@@ -147,9 +147,10 @@ function AllAsked({ requests }: { requests: AutomationRequest[] }) {
 function Asked({ request: { tools, paused, outsideAuthors, runsAs }, among, all = false }: { request: AutomationRequest; among: AutomationRequest[]; all?: boolean }) {
   return (
     <div className="space-y-1">
+      {/* Above the tools: the risk is what starts the automation, not what it uses. */}
+      {outsideAuthors && <ToolsWarning>Reads GitHub issues from people outside your team, which can steer it.</ToolsWarning>}
       <ToolNames tools={tools} among={among.flatMap((request) => request.tools)} />
       {all && runsAs !== null && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Runs as <span className="font-medium">{visibleName(runsAs)}</span></p>}
-      {outsideAuthors && <ToolsWarning>{runsForOutsiders}</ToolsWarning>}
       {paused && <ToolsWarning>{visible(editsText(paused))}. Allow{all && " all"} approves {paused.length > 1 ? "those edits" : "that edit"} too.</ToolsWarning>}
     </div>
   );

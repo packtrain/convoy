@@ -651,8 +651,8 @@ It and Edit open the list of the [Agent tools](#tool-presets) (`ToolGroups` in `
 - A choice goes straight into the automation's form and is stored with Save, so the dialog only has **Done**. On a phone it fills the screen.
 
 When the automation also runs for issues from people outside the repository, a warning under the list says
-"Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent." It names what happens first, because the user didn't understand
-"What outsiders write can steer these changes" alone. Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
+"This automation reads GitHub issues from people outside your team, which can steer it."
+Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
 
 No command changes the list, for the reason above. An agent can [ask for tools](#when-an-agent-asks).
 
@@ -672,7 +672,7 @@ Up to 100 rows of each kind are deleted there. With more, one transaction couldn
 
 In a thread that an automation started, the card of a change also has **Allow for this automation** for a project admin. It approves this change
 and adds the tool to the automation's list. A confirmation names the automation, the tool and the connection. It warns about a tool that can delete. If it applies, it also says
-"This automation also runs on GitHub issues from people outside your team. The text of an issue can steer the agent."
+"This automation reads GitHub issues from people outside your team, which can steer it."
 
 - **When it shows.** The tool isn't on the list, the list isn't paused, and the automation still does what it did when the thread started: the thread's `automationRule`
   is the automation's `ruleNumber` (`openAutomation`). After any edit, also an admin's own, the card doesn't show what the automation does now. The page does.
@@ -749,14 +749,14 @@ the tools, so an agent can set up several automations and the user can answer th
 - **In the project's Automations settings** the same deck is on top, with every request that waits, also those from a terminal and from members who aren't admins. It
   takes the height of one card. The command prints that URL when the thread shows no card.
 - **The card** asks "Let “Label new bugs” make changes without asking?". Below is "Your agent set this up", or "Your agent changed this" when the request came from
-  `update`. The settings name the person: "Sam's agent set this up". Then come [its tools](#how-tools-are-listed)
-  and, if it applies, "Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent." Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
+  `update`. The settings name the person: "Sam's agent set this up". If it applies, the next line is
+  "Reads GitHub issues from people outside your team, which can steer it." Then come [its tools](#how-tools-are-listed). Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
   The list of pending requests shows only the automation's name, because it cuts off more.
 - **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a tool that can
   delete is first, where it shows without scrolling.
 - **Allow all.** With more than one automation in the deck, the menu of **Allow** has "Allow all 5…". It counts automations, not cards or changes. A confirmation asks "Let these
-  automations use the tools below without asking?" and has a block for each, because an admin must not allow what they haven't seen: its name, its tools, whom it runs as if that
-  isn't the viewer, and its warnings. First come those with a tool that can delete, then those that outsiders or an edit can steer, then the rest. The blocks scroll between the title and
+  automations use the tools below without asking?" and has a block for each, because an admin must not allow what they haven't seen: its name, the line about GitHub issues, its tools, whom it runs as if that
+  isn't the viewer, and the edit that paused it. The line about GitHub issues is above the tools, because the risk is in what starts the automation. Under a tool, the user read it as a note about that tool. First come those with a tool that can delete, then those that outsiders or an edit can steer, then the rest. The blocks scroll between the title and
   the buttons. "More below" shows while there is more, or "More warnings below" while one of them isn't in view yet. If anything was added or changed since it opened, confirming allows nothing and says why.
   **Decline** answers only its own card, and there is no way to decline all.
 - <a id="how-tools-are-listed"></a>**How tools are listed**, on a card and in that confirmation (`ToolNames`). Each has its service's icon and its name, with those that can delete first. Four or more are in columns.

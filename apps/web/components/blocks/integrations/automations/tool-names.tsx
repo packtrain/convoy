@@ -57,7 +57,7 @@ function ToolName({ tool: { operation, provider, service, connection, destructiv
   );
 }
 
-/** Something an admin has to know before they allow the tools above it. */
+/** Something an admin has to know before they allow an automation's tools. */
 export function ToolsWarning({ children }: { children: ReactNode }) {
   return (
     <p data-warning className="flex items-start gap-1.5 text-xs text-warning-foreground">
@@ -67,13 +67,11 @@ export function ToolsWarning({ children }: { children: ReactNode }) {
   );
 }
 
-export const runsForOutsiders = "Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.";
-
-export function OutsideTextWarning({ children = runsForOutsiders }: { children?: string }) {
+export function OutsideTextWarning() {
   return (
     <p className="flex gap-2 text-sm text-warning-foreground">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-      {children}
+      This automation reads GitHub issues from people outside your team, which can steer it.
     </p>
   );
 }

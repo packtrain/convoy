@@ -147,8 +147,10 @@ describe("tools an agent asked for its automations", () => {
     expect(respondMock).toHaveBeenLastCalledWith({ items, allow: false });
     show(second);
     expect(within(card()).getByText("Your agent changed this")).toBeTruthy();
-    expect(within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.")).toBeTruthy();
-    const outsiders = within(card()).getByText("Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.").closest("p")!;
+    const edited = within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.").closest("p")!;
+    // It's about the automation, so it's above the tools. The edit is below them.
+    const order = (box: HTMLElement) => [...box.querySelectorAll("[data-warning], ul[aria-label=Tools]")].map((part) => part.textContent);
+    expect(order(card())).toEqual(["Reads GitHub issues from people outside your team, which can steer it.", "Create issue", edited.textContent]);
     expect(button("Allow").disabled).toBe(true);
     // The card says when what is out of sight has a warning, and when it has none.
     const box = within(card()).getByRole("group", { name: "What it may change" });
@@ -156,7 +158,7 @@ describe("tools an agent asked for its automations", () => {
     box.getBoundingClientRect = () => new DOMRect(0, 0, 300, 200);
     // The second one is in view, but under the fade.
     for (const [top, line] of [[300, "More warnings below."], [145, "More warnings below."], [20, "There is more below."]] as const) {
-      outsiders.getBoundingClientRect = () => new DOMRect(0, top, 300, 20);
+      edited.getBoundingClientRect = () => new DOMRect(0, top, 300, 20);
       fireEvent.scroll(box);
       expect(box.parentElement!.lastElementChild!.textContent).toBe(line);
     }
@@ -182,7 +184,8 @@ describe("tools an agent asked for its automations", () => {
     const dialog = () => within(screen.getByRole("dialog", { name: "Let these automations use the tools below without asking?" }));
     const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
     pick("Allow all 2…");
-    for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/, "Also runs on GitHub issues from people outside your team. The text of an issue can steer the agent."]) expect(dialog().getByText(text)).toBeTruthy();
+    for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/]) expect(dialog().getByText(text)).toBeTruthy();
+    expect(dialog().getByText("Reads GitHub issues from people outside your team, which can steer it.").closest("li")!.textContent).toMatch(/^Label bugsReads GitHub issues .* steer it\.Create issue/);
     expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
@@ -736,7 +739,7 @@ describe("a change an agent asked for", () => {
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
     const warned = show({ name: "File bugs", outsideAuthors: true }, { destructive: true });
     expect(warned.getByText("This tool can delete or overwrite data.")).toBeTruthy();
-    expect(warned.getByText("This automation also runs on GitHub issues from people outside your team. The text of an issue can steer the agent.")).toBeTruthy();
+    expect(warned.getByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeTruthy();
     await act(async () => fireEvent.click(warned.getByRole("button", { name: "Allow" })));
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", automation: true });
     expect(allowMock).not.toHaveBeenCalled();
