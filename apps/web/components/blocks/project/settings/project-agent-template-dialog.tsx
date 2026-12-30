@@ -149,7 +149,7 @@ export function ProjectAgentTemplateDialog({
     try {
       // The dialog stays open so several templates can be installed one after another.
       await copyFromAgent({ projectId, agentId });
-      toast.success("Agent installed into this project");
+      toast.success("Agent installed into this workspace");
     } catch (error) {
       showConvexErrorToast(error, "Could not copy agent template");
     } finally {
@@ -306,7 +306,7 @@ export function ProjectAgentTemplateDialog({
         <DialogHeader className="shrink-0 px-4 py-4 pr-12">
           <DialogTitle>From template</DialogTitle>
           <DialogDescription>
-            Copy an organization agent template into this project.
+            Copy an organization agent template into this workspace.
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 flex-1 flex-col gap-4 px-4 pb-4">
@@ -395,7 +395,7 @@ export function ProjectAgentTemplateDialog({
                               type="button"
                               variant="secondary"
                               size="icon-sm"
-                              aria-label={`Add ${agent.name} to project`}
+                              aria-label={`Add ${agent.name} to workspace`}
                               className="shrink-0 text-muted-foreground"
                               disabled={!canManage || copyingAgentId !== null}
                               onClick={() => handleCopy(agent._id)}
@@ -429,7 +429,7 @@ export function ProjectAgentTemplateDialog({
           <DialogHeader>
             <DialogTitle>Agent name conflicts</DialogTitle>
             <DialogDescription>
-              The project already has agents with these names. Choose how to
+              The workspace already has agents with these names. Choose how to
               handle them before importing.
             </DialogDescription>
           </DialogHeader>
@@ -488,7 +488,7 @@ export function ProjectAgentTemplateDialog({
                   <span className="grid gap-1">
                     <span className="text-sm font-medium">Replace existing</span>
                     <span className="text-sm text-muted-foreground">
-                      Overwrite their fields and files with the template&apos;s. Memory and files only the project has are kept.
+                      Overwrite their fields and files with the template&apos;s. Memory and files only the workspace has are kept.
                     </span>
                   </span>
                 </label>

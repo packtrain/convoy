@@ -185,12 +185,12 @@ describe("useResourceTaskDrop", () => {
   });
 
   test("surfaces a failed move as a toast", async () => {
-    moveMock.mockRejectedValue(new Error("Tasks must be in the same project"));
+    moveMock.mockRejectedValue(new Error("Tasks must be in the same workspace"));
     const { result } = renderHook(() => useResourceTaskDrop("project_1"));
 
     result.current.dropResource(dragging(), "task_target");
     await vi.waitFor(() => expect(toastErrorMock).toHaveBeenCalled());
 
-    expect(toastErrorMock.mock.calls[0][0]).toContain("same project");
+    expect(toastErrorMock.mock.calls[0][0]).toContain("same workspace");
   });
 });

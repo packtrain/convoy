@@ -92,7 +92,7 @@ export function GatewayAccountsSection({ organizationId, organizationSlug }: { o
           titleAs="h2"
           icon={Router}
           title="No gateway accounts yet"
-          description="Add a Composio account, then choose which projects can connect services through it."
+          description="Add a Composio account, then choose which workspaces can connect services through it."
           action={add}
         />
       )}

@@ -296,7 +296,7 @@ function AutomationForm({
     : startsThread && !draft.text.trim()
       ? "Write a prompt for the thread"
       : guides && customGuidePrompt?.trim() === ""
-        ? "Write a Guide prompt, or use the project's"
+        ? "Write a Guide prompt, or use the workspace's"
         : null;
   // A stored worktree path a rescan turned into a folder: an edit must not quietly switch to Work locally.
   const worktreeProblem =
@@ -588,13 +588,13 @@ function AutomationForm({
                 triggerId="automation-guide-prompt"
                 triggerClassName="w-full"
                 items={[
-                  { value: "project", label: "The project's Guide prompt" },
+                  { value: "project", label: "The workspace's Guide prompt" },
                   { value: "custom", label: "Custom", disabled: projectGuidePrompt === undefined },
                 ]}
               />
               {customGuidePrompt !== null ? (
                 <p className="text-xs text-muted-foreground">
-                  Replaces the project&apos;s Guide prompt for this automation. Convoy still adds the pull request, its settled review threads, and how to submit the Guide.
+                  Replaces the workspace&apos;s Guide prompt for this automation. Convoy still adds the pull request, its settled review threads, and how to submit the Guide.
                 </p>
               ) : null}
             </div>
@@ -641,7 +641,7 @@ function AutomationForm({
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  Each Guide runs in a new worktree in the project&apos;s workspace, with a prompt Convoy writes from the project&apos;s Guide prompt.{" "}
+                  Each Guide runs in a new worktree in the automation space, with a prompt Convoy writes from the workspace&apos;s Guide prompt.{" "}
                   <AppLink href={pullRequestSettingsHref} className="underline underline-offset-4 hover:text-foreground">
                     Change it in Pull requests settings
                   </AppLink>
@@ -681,7 +681,7 @@ function AutomationForm({
                       />
                     ) : guides ? (
                       <p className="px-3 py-3 text-sm text-muted-foreground">
-                        Each Guide runs in a new worktree, with a prompt Convoy writes from the project&apos;s Guide prompt.{" "}
+                        Each Guide runs in a new worktree, with a prompt Convoy writes from the workspace&apos;s Guide prompt.{" "}
                         <AppLink href={pullRequestSettingsHref} className="underline underline-offset-4 hover:text-foreground">
                           Change it in Pull requests settings
                         </AppLink>
@@ -728,7 +728,7 @@ function AutomationForm({
           {startsThread ? check.fields : null}
           {startsThread ? (
             <CheckboxRow label="Background thread" checked={background} onCheckedChange={setBackground} disabled={!canEditRule}>
-              Keeps the thread out of the project&apos;s thread list. It still shows in{" "}
+              Keeps the thread out of the workspace&apos;s thread list. It still shows in{" "}
               <AppLink href={watchTowerHref} className="underline underline-offset-4 hover:text-foreground">
                 Watch Tower
               </AppLink>{" "}
@@ -773,7 +773,7 @@ function AutomationForm({
                   label: (
                     <span className="flex items-center gap-2">
                       <span className="flex size-5 items-center justify-center rounded-full bg-muted" aria-hidden="true"><Hash className="size-3" /></span>
-                      {!guides ? "Project, for Generate a PR Guide" : !canEditProject ? "Project, for project admins" : "Project"}
+                      {!guides ? "Workspace, for Generate a PR Guide" : !canEditProject ? "Workspace, for workspace admins" : "Workspace"}
                     </span>
                   ),
                   disabled: !guides || !canEditProject,
@@ -784,7 +784,7 @@ function AutomationForm({
               <ProjectWorkspaceStatus
                 workspace={projectWorkspace}
                 saved={initial.runAs === "project"}
-                onRetry={canEditProject ? () => void retryProjectWorkspace({ projectId }).catch((error) => showConvexErrorToast(error, "Could not set up the project's workspace")) : undefined}
+                onRetry={canEditProject ? () => void retryProjectWorkspace({ projectId }).catch((error) => showConvexErrorToast(error, "Could not set up the automation space")) : undefined}
               />
             ) : null}
           </div>
@@ -1063,7 +1063,7 @@ function ProjectWorkspaceStatus({
     // Saved and still none: an admin removed it, or its environment went; Retry sets it up again.
     return saved ? (
       <div className="space-y-1 text-xs">
-        <p className="text-warning">The project&apos;s workspace is gone. Runs skip until it is set up again.</p>
+        <p className="text-warning">The automation space is gone. Runs skip until it is set up again.</p>
         {onRetry ? (
           <Button variant="outline" size="sm" onClick={onRetry}>
             Retry
@@ -1071,10 +1071,10 @@ function ProjectWorkspaceStatus({
         ) : null}
       </div>
     ) : (
-      <p className="text-xs text-muted-foreground">Saving sets up the project&apos;s workspace on the project&apos;s team environment.</p>
+      <p className="text-xs text-muted-foreground">Saving sets up the automation space on the workspace&apos;s team environment.</p>
     );
   }
-  const where = `Runs in the project's workspace on ${workspace.environmentName}`;
+  const where = `Runs in the automation space on ${workspace.environmentName}`;
   switch (workspace.state) {
     case "ready":
       return <p className="text-xs text-muted-foreground">{where}.</p>;

@@ -434,7 +434,7 @@ async function runAsProject(
   // One rule holds at most the history's cap of waiting events, so its history and deletion stay bounded (CR round 2 #8).
   const queue = async () =>
     (await countQueuedAutomationRuns(ctx, automation._id, MAX_AUTOMATION_RUNS)) >= MAX_AUTOMATION_RUNS
-      ? skip("workspace", `${MAX_AUTOMATION_RUNS} events already wait for the project's workspace`)
+      ? skip("workspace", `${MAX_AUTOMATION_RUNS} events already wait for the automation space`)
       : { result: { outcome: "queued" as const, actingUserId: space.account._id } };
   if (space.state !== "ready") return queue();
   const as = { userId: space.account._id, profileId: space.profile._id };

@@ -78,7 +78,7 @@ export function AddProjectMemberDialog({
         userId: values.userId as Id<"users">,
         role: values.role,
       });
-      toast.success("Member added to project");
+      toast.success("Member added to workspace");
       handleOpenChange(false);
     } catch (error) {
       showConvexErrorToast(error, "Failed to add member");
@@ -96,10 +96,10 @@ export function AddProjectMemberDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add project member</DialogTitle>
+          <DialogTitle>Add workspace member</DialogTitle>
           <DialogDescription>
-            Add an organization member to this project. They will gain access to
-            all tasks in this project.
+            Add an organization member to this workspace. They will gain access to
+            all tasks in this workspace.
           </DialogDescription>
         </DialogHeader>
 

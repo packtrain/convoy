@@ -62,7 +62,7 @@ It holds:
 The checks rows sit at the top with no heading of their own, a divider
 separates them from the Guide prompt, and Save prompt sits inside the Guide
 prompt's group. Members without `PROJECT_UPDATE` see one note at the top
-("Only project admins can change pull request settings.") and every control
+("Only workspace admins can change pull request settings.") and every control
 read-only.
 
 ## Authorization and connection ownership
@@ -356,7 +356,7 @@ single Attached pull request (OS-2738):
   has no opened time, so the card shows the update time. Data comes from
   `pullRequests.getAttached` in the thread's project, mounted only while the
   card is open. A PR that project hasn't stored shows "Not synced to this
-  project." and a GitHub link.
+  workspace." and a GitHub link.
 - Reads: `listLinkTargets` while a project composer or a thread's messages
   are mounted (one subscription per organization), the open-PR page only
   while a `#` query is active, one `search` action call per settled text
@@ -644,7 +644,7 @@ request"). A failed Guide has no steps row, so Retry cleans up nothing.
 
 The requester and project admins can delete any
 Guide from the corner menu, after a confirm; members cannot delete each
-other's ("Only the requester and project admins can delete a guide").
+other's ("Only the requester and workspace admins can delete a guide").
 Deleting keeps the thread. Guides belong to the project, so another project
 connecting the same repository never sees them, and they follow the PR
 metadata's 30-day retention after a disconnect: the purge deletes the

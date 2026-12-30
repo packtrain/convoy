@@ -120,7 +120,7 @@ limited to projects can't. The page shows with the Connections preview.
     that was never uploaded. The API has no call to delete it.
 - The account page shows the project ID, because a project key can't read the
   project's name.
-- **Project access** turns single projects on and off. A save sends only the
+- **Workspace access** turns single projects on and off. A save sends only the
   projects the admin toggled, so it can't restore access another admin removed.
   Each project shows its alias, since names can repeat. Deleting a project
   removes its access.
@@ -551,7 +551,7 @@ A tool that only reads is off or runs, as before.
 - **The audit.** `always:TOOL` and `ask:TOOL` record each change of the setting. The entry of each run has `permission`: `once` for an
   approval, `always` for this setting or `thread` for [a thread's](#allow-in-this-thread), and who gave it. The audit isn't deleted with the requests.
 
-The confirmation says: "Agents in this project will make these changes in Acme without asking anyone." It adds that
+The confirmation says: "Agents in this workspace will make these changes in Acme without asking anyone." It adds that
 threads an automation starts still ask, and warns about a tool that can delete or overwrite data.
 
 #### Which thread calls
@@ -603,7 +603,7 @@ the tool's next changes in the thread run without a card.
 - **The agent** is told in the message about the approval, so it calls the tool as usual.
 - **The audit** has `thread:TOOL`, and `unthread:TOOL` when withdrawing an approval ended it.
 
-A project admin also gets **Always allow in this project**. It opens the confirmation of
+A project admin also gets **Always allow in this workspace**. It opens the confirmation of
 [Always allow](#ask-run-or-refuse), sets the tool, and then approves the change on the card. If the setting can't be saved, nothing is
 approved. If only the approval fails, the message says that the tool is on Always allow and the change wasn't approved. When the card changed
 behind the open confirmation, confirming does nothing and says why. A changed history counts for as long as the confirmation is open, because it covers the warning. For a destructive tool the confirmation warns, and confirming includes it. In a thread that an automation
@@ -745,7 +745,7 @@ started Always allow doesn't count, because that thread keeps asking.
   phone.
 
 The message is written for the agent, so the person sees one line of it, and a click opens the rest:
-"Approved: Create issue in Linear", "Approved, and allowed in this thread: …", "Approved, and always allowed in this project: …", "Declined: …" or
+"Approved: Create issue in Linear", "Approved, and allowed in this thread: …", "Approved, and always allowed in this workspace: …", "Declined: …" or
 "Approval taken back: …". `decide` stores the decision and the names on the message, as `change` in its `sentBy`. The line has the
 words of the card's title and treats the names as untrusted, like the card (`apps/web/lib/integrations/naming.ts`).
 
@@ -804,7 +804,7 @@ Always visible:
   request, whose line is below the card. A click aimed at **Decline** can then never approve. The "CLI offline" line and a workflow's card
   show above the requests for the same reason
 
-Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this project**](#allow-in-this-thread) where they are
+Below what scrolls are **Approve once**, [**Allow in this thread** and **Always allow in this workspace**](#allow-in-this-thread) where they are
 offered, and **Decline**. Every rule above for **Approve once** holds for those two as well.
 
 Behind **Details**, which is part of what scrolls:

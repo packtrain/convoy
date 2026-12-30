@@ -244,7 +244,7 @@ describe("task sections", () => {
     });
     await asUser.mutation(api.tasks.sections.create, { projectId, name: "Last" });
     await expect(asUser.mutation(api.tasks.sections.create, { projectId, listRef: "BACKLOG", name: "Over" })).rejects.toThrow(
-      "Projects can have up to 100 sections"
+      "Workspaces can have up to 100 sections"
     );
   });
 

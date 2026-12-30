@@ -127,7 +127,7 @@ test("project grants pin scheduled reads, rotate credentials and disconnect inde
   await expect(asUser.mutation(connectors.add, { ...account, name: " alpha " })).rejects.toThrow("name");
   const beta = await asUser.mutation(connectors.add, { ...account, name: "Beta", kind: "apiKey", resources: ["south"] });
   const read = { projectId, operation: "read", resourceId: "north" };
-  await expect(asUser.mutation(connectors.run, read)).rejects.toThrow("Choose a connection ID from the project");
+  await expect(asUser.mutation(connectors.run, read)).rejects.toThrow("Choose a connection ID from the workspace");
   const saved = { ...read, connectionId };
   const target = { projectId, connectionId };
   const site = { ...target, resourceId: "north" };

@@ -86,7 +86,7 @@ GitHub App's webhooks instead.
   standing rule.
 - Refused: a closed or merged PR ("Pull request #482 is already merged."), a
   PR outside the project's connected repositories ("Convoy can only watch
-  pull requests in a repository connected to this project."), a Done or
+  pull requests in a repository connected to this workspace."), a Done or
   deleted thread, a thread group, and a PR that already has 50 watches.
 - A workflow's lane thread is refused too. A watch message would start a run
   between the workflow's steps, on the checkout the next step uses, and the

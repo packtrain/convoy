@@ -45,10 +45,10 @@ export const STREAM_THREAD_DELETED_REASON =
   "CLI thread deleted during response generation";
 export const STREAM_PROFILE_DELETED_REASON =
   "CLI profile deleted";
-export const STREAM_PROJECT_DISCONNECTED_REASON = "Project disconnected from this computer";
-export const STREAM_ACCESS_LOST_REASON = "Stopped at a question, because you no longer have permission to run threads in this project";
+export const STREAM_PROJECT_DISCONNECTED_REASON = "Workspace disconnected from this computer";
+export const STREAM_ACCESS_LOST_REASON = "Stopped at a question, because you no longer have permission to run threads in this workspace";
 export const STREAM_ENVIRONMENT_DELETED_REASON = "Environment deleted";
-export const STREAM_SPACE_REMOVED_REASON = "Workspace removed by an admin";
+export const STREAM_SPACE_REMOVED_REASON = "Space removed by an admin";
 
 /**
  * Envelopes one envelope read returns: the newest page a thread view reads once on

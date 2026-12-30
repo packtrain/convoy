@@ -58,7 +58,7 @@ export function LabelsSection({ projectId, canEdit }: { projectId: Id<"projects"
       {!canEdit && (
         <div className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
           <Lock className="size-4" />
-          Only project admins can manage labels.
+          Only workspace admins can manage labels.
         </div>
       )}
 

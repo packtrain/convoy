@@ -70,7 +70,7 @@ describe("SettingsMobileHeader", () => {
     for (const label of [
       "Workflows",
       "Task templates",
-      "Project templates",
+      "Workspace templates",
     ]) {
       expect(screen.queryByRole("menuitem", { name: label })).toBeNull();
     }

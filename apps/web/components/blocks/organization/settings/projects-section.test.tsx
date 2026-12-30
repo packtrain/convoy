@@ -73,7 +73,7 @@ function renderSection() {
 const setArchivedMock = vi.fn();
 
 function pickStatus(name: "Active" | "Archived" | "All") {
-  fireEvent.click(screen.getByRole("combobox", { name: "Project status" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Workspace status" }));
   fireEvent.click(screen.getByRole("option", { name }));
 }
 
@@ -171,7 +171,7 @@ describe("ProjectsSection", () => {
 
     renderSection();
 
-    expect(screen.getByRole("button", { name: /new project/i })).toBeDefined();
+    expect(screen.getByRole("button", { name: /new workspace/i })).toBeDefined();
   });
 
   test("puts search and New project in one toolbar row, button on the right", () => {
@@ -179,8 +179,8 @@ describe("ProjectsSection", () => {
 
     renderSection();
 
-    const search = screen.getByRole("searchbox", { name: "Search projects" });
-    const toolbar = screen.getByRole("button", { name: /new project/i }).parentElement;
+    const search = screen.getByRole("searchbox", { name: "Search workspaces" });
+    const toolbar = screen.getByRole("button", { name: /new workspace/i }).parentElement;
     expect(toolbar?.contains(search)).toBe(true);
     expect(toolbar?.className).toContain("sm:justify-between");
   });
@@ -190,14 +190,14 @@ describe("ProjectsSection", () => {
     renderSection();
     pickStatus("All");
     const [first, second] = PROJECTS;
-    const search = screen.getByRole("searchbox", { name: "Search projects" });
+    const search = screen.getByRole("searchbox", { name: "Search workspaces" });
 
     fireEvent.change(search, { target: { value: second.alias.toLowerCase() } });
     expect(screen.queryByText(first.name)).toBeNull();
     expect(screen.getByText(second.name)).toBeDefined();
 
     fireEvent.change(search, { target: { value: "zzz" } });
-    expect(screen.getByText("No projects match this search.")).toBeDefined();
+    expect(screen.getByText("No workspaces match this search.")).toBeDefined();
   });
 
   test("lists active projects by default and archived ones on request", () => {
@@ -217,7 +217,7 @@ describe("ProjectsSection", () => {
     renderSection();
 
     pickStatus("Archived");
-    expect(screen.getByText("No archived projects.")).toBeDefined();
+    expect(screen.getByText("No archived workspaces.")).toBeDefined();
   });
 
   test("archives an active project from its row menu", async () => {
@@ -226,7 +226,7 @@ describe("ProjectsSection", () => {
 
     fireEvent.pointerDown(screen.getByRole("button", { name: "Website Redesign actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Archive" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Archive project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Archive workspace" }));
 
     expect(setArchivedMock).toHaveBeenCalledWith({ id: "p_1", isArchived: true });
   });
@@ -239,7 +239,7 @@ describe("ProjectsSection", () => {
     fireEvent.pointerDown(screen.getByRole("button", { name: "Mobile App actions" }));
     expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Unarchive" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Unarchive project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Unarchive workspace" }));
 
     expect(setArchivedMock).toHaveBeenCalledWith({ id: "p_2", isArchived: false });
   });
@@ -249,8 +249,8 @@ describe("ProjectsSection", () => {
 
     renderSection();
 
-const panel = screen.getByRole("region", { name: "No projects yet" });
-    const action = within(panel).getByRole("button", { name: "Create project" });
+const panel = screen.getByRole("region", { name: "No workspaces yet" });
+    const action = within(panel).getByRole("button", { name: "Create workspace" });
     expect(action.getAttribute("data-variant")).toBe("default");
   });
 
@@ -259,9 +259,9 @@ const panel = screen.getByRole("region", { name: "No projects yet" });
 
     renderSection();
 
-    const message = screen.getByText("Only organization owners and admins can manage projects.");
+    const message = screen.getByText("Only organization owners and admins can manage workspaces.");
     expect(message.closest('[data-slot="empty"]')).not.toBeNull();
-    expect(screen.queryByText("No projects yet")).toBeNull();
+    expect(screen.queryByText("No workspaces yet")).toBeNull();
   });
 
   test("renders a skeleton while either query loads", () => {
@@ -270,7 +270,7 @@ const panel = screen.getByRole("region", { name: "No projects yet" });
     const { container } = renderSection();
 
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
-    expect(screen.queryByText("No projects yet")).toBeNull();
+    expect(screen.queryByText("No workspaces yet")).toBeNull();
     // Search, status filter, New project: the loaded toolbar's three controls.
     const toolbar = container.firstElementChild?.firstElementChild;
     expect(toolbar?.querySelectorAll('[data-slot="skeleton"]')).toHaveLength(3);

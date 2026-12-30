@@ -9,5 +9,5 @@ test("uses an ellipsis character while selected projects load", () => {
       projects: [],
       isLoading: true,
     })
-  ).toBe("Loading projects…");
+  ).toBe("Loading workspaces…");
 });

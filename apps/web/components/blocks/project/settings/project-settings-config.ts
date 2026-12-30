@@ -60,13 +60,13 @@ export interface CustomizationTabConfig
 }
 
 const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] = [
-  { id: "general", icon: Settings, label: "General", description: "Basic project information and settings." },
-  { id: "members", icon: Users, label: "Members", description: "Manage who has access to this project." },
+  { id: "general", icon: Settings, label: "General", description: "Basic workspace information and settings." },
+  { id: "members", icon: Users, label: "Members", description: "Manage who has access to this workspace." },
   {
     id: "agents",
     icon: Bot,
     label: "Agents",
-    description: "Manage project-local agents that can later be assigned to tasks.",
+    description: "Manage workspace-local agents that can later be assigned to tasks.",
   },
   {
     id: "prompts",
@@ -78,7 +78,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "skills",
     icon: Sparkles,
     label: "Skills",
-    description: "Instruction bundles that agents in this project load on demand.",
+    description: "Instruction bundles that agents in this workspace load on demand.",
   },
   {
     id: "workflows",
@@ -91,7 +91,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     icon: List,
     label: "Lists",
     description:
-      "Lists group project work into separate backlogs, milestones, or workflows so teams can organize tasks by context.",
+      "Lists group workspace work into separate backlogs, milestones, or workflows so teams can organize tasks by context.",
   },
   {
     id: "labels",
@@ -116,7 +116,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "environments",
     icon: HardDrive,
     label: "Environments",
-    description: "Team environments the organization allows here. Connect one, and members with thread access see it in the composer; each gets a private workspace on it the first time they use it.",
+    description: "Team environments the organization allows here. Connect one, and members with thread access see it in the composer; each gets a private space on it the first time they use it.",
     devSettingId: "teamEnvironments",
   },
   {
@@ -161,7 +161,7 @@ const PROJECT_SETTINGS_PRIMARY_SECTION_CONFIG: readonly SettingsSectionConfig[] 
     id: "integrations",
     icon: Plug,
     label: "Integrations",
-    description: "Connect the tools your project works with.",
+    description: "Connect the tools your workspace works with.",
   },
   {
     id: "import-export",

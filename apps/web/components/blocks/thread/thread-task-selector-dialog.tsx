@@ -34,7 +34,7 @@ export function ThreadTaskSelectorDialog({
   onSelectTask,
   getTaskHref,
   title = "Attach task",
-  description = "Search active project tasks and select one to attach.",
+  description = "Search active workspace tasks and select one to attach.",
   notice,
   placeholder = "Search tasks...",
 }: ThreadTaskSelectorDialogProps) {

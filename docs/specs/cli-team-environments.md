@@ -110,8 +110,8 @@ panel replaces the toolbar and list and offers Add to the same roles.
 Each row shows the name, the hostname when it differs, Online or "Last seen
 …", and who added it. The row counts project connections separately
 from member setups. A fixed selection reads "1 of 2 projects connected".
-An open list reads "All projects · 5 connected" because the row only loads
-connected projects in that case. **Edit projects** shows the full list.
+An open list reads "All workspaces · 5 connected" because the row only loads
+connected projects in that case. **Edit workspaces** shows the full list.
 Once the machine reports its team keys, a short key button opens the runtime
 list or the command to set a default. A workspace's own `--profile`
 assignment can differ. A row whose machine has not
@@ -156,16 +156,16 @@ hint on an admin page.
 **Add environment** opens a form:
 
 - Name, required, up to 100 characters.
-- **Project access** offers **All projects** including future ones, or up to
+- **Workspace access** offers **All workspaces** including future ones, or up to
   100 active projects. If there is only one active project, it starts enabled.
   Opening the form from Project settings enables that project by default.
   The admin can turn either default off. All projects works even with no active projects.
-  Past 100 picks the form disables Add and says "Pick at most 100 projects,
-  or allow all projects." The dialog scrolls on short screens.
+  Past 100 picks the form disables Add and says "Pick at most 100 workspaces,
+  or allow all workspaces." The dialog scrolls on short screens.
   `createTeam` takes `projects: "all" | Id[]` and refuses an empty
   selection, a project of another organization, an archived or deleted one
-  ("Pick active projects in this organization."), and more than 100 ("Pick at
-  most 100 projects, or allow all projects."). Duplicates count once. Each
+  ("Pick active workspaces in this organization."), and more than 100 ("Pick at
+  most 100 workspaces, or allow all workspaces."). Duplicates count once. Each
   project's admin connects it on their own; nothing runs on the machine until
   a member uses it.
 - What the admin should know before enrolling a machine:
@@ -202,7 +202,7 @@ tenant's `convoy login`.
 
 ### Edit projects
 
-OS-2691. **Edit projects**, in the row's menu, opens the Add form's project
+OS-2691. **Edit workspaces**, in the row's menu, opens the Add form's project
 picker for an environment that exists. `cli/environments.setProjects` takes the
 same `projects: "all" | Id[]` and the same people as Rename: organization
 owners and admins. It refuses what Add refuses, with one exception: an archived
@@ -215,9 +215,9 @@ selection is valid. Turning off a connected project replaces its status,
 including "Archived", with "Disconnects on save" beside the switch. Screen
 readers announce the warning as the switch's description.
 
-Both forms show the enabled count beside **Project access**. Its info button
+Both forms show the enabled count beside **Workspace access**. Its info button
 explains who connects a project and when the machine runs. A separate **All
-projects** switch turns every project switch on and disables it. Turning it
+workspaces** switch turns every project switch on and disables it. Turning it
 off restores the draft picks. Each row shows a folder, the name, any
 "Archived" or "Connected" state and a switch. Only projects that share a
 name show their aliases. Rows stay on one line at every width. Long names
@@ -361,7 +361,7 @@ only with the **Team environments** developer setting on
 Online or "Last seen …" or "Waiting for the machine", and Connect or
 Connected. Only a role with
 `ProjectPermission.ENVIRONMENTS_MANAGE` (project admins) sees the section;
-`listForProject` and `connectProject` refuse anyone else with "Only project
+`listForProject` and `connectProject` refuse anyone else with "Only workspace
 admins can connect environments." **Add environment** opens the same form as
 in Organization settings with this project selected. With none allowed, the
 panel also links organization owners and admins to Organization settings →
@@ -370,8 +370,8 @@ Environments. Other project admins see who to ask for access.
 Connect adds the project to `connectedProjectIds`, and that is all it does: no
 request, folder, profile or worker exists until a member's first use. It
 refuses an environment of another organization (not found) and one that does
-not allow the project: "This environment isn't allowed in this project. An
-organization admin allows projects in Organization settings → Environments."
+not allow the project: "This environment isn't allowed in this workspace. An
+organization admin allows workspaces in Organization settings → Environments."
 Connecting twice changes nothing. Below the list, a line says each project on
 a machine gets its own workspaces but network access isn't isolated. An environment whose machine has not
 enrolled can be connected; members see it once it has a key. Only org admins
@@ -469,7 +469,7 @@ worktree of one repository. Until the member picks one, the button says "Choose
 a repository" ([rules](cli-thread-drafts.md#default-working-directory)).
 
 If a request exists, selecting the row closes the picker and opens a dialog
-or a bottom drawer on phones. It shows “Preparing your workspace…” or
+or a bottom drawer on phones. It shows “Preparing your space…” or
 “Waiting for {environment}” and **Cancel**. On failure it shows **Setup failed**,
 the error if available, **Retry** and **Discard**. Escape returns focus to the
 folder button without changing the request. The dialog follows the request
@@ -516,7 +516,7 @@ member's existing profile on that environment, or a new one only for the
 pending request whose `workerKeyId` is this key and whose profile key matches;
 it also needs `CLI_THREAD` and a connected project. Any other key is refused
 a profile on a team environment, and a team worker key a profile on another
-machine: "This profile key belongs to a workspace on another environment. Use
+machine: "This profile key belongs to a space on another environment. Use
 another profile key." Cancel, Discard and a setup that failed before it
 registered on the machine delete the request's worker key, so a late worker
 can't register on it. A setup whose worker [can't
@@ -561,8 +561,8 @@ environment: from the environment's menu in Organization settings (every
 allowed project, for owners and admins), and beside **Connected** in Project
 settings (that project only, for its project admins). It shows once the
 machine has enrolled. `cli/environments.listSpaces` and `removeSpace` refuse
-anyone else with "Only organization admins, and project admins in their
-project, can manage members' workspaces.", and a stranger gets "Environment
+anyone else with "Only organization admins, and workspace admins in their
+workspace, can manage members' spaces.", and a stranger gets "Environment
 not found".
 
 The dialog goes straight from its title to one bordered list with dividers.
@@ -583,10 +583,10 @@ the workspace folder. The list has no folder, profile key, thread or
 transcript field, and no admin role reaches them. A pending request whose
 member lost access still reads "Setting up": telling it apart would cost an
 access read per row. The project's own Space, which its Run as Project
-automations use (`isProjectAccount`), reads "Project automations". An open
+automations use (`isProjectAccount`), reads "Workspace automations". An open
 dialog follows the live row, and closes when the environment goes.
 
-The trash button has the tooltip and accessible name **Remove workspace**.
+The trash button has the tooltip and accessible name **Remove space**.
 It stays in place, disabled, while the row shows **Cancel** and a red trash
 button with the tooltip **Confirm removal**. One sentence explains that runs stop
 or pending setup is canceled and files stay on the machine. For the project's
@@ -598,7 +598,7 @@ After removal, a toast names the member. To remove a workspace, Convoy:
 - deletes the member's worker keys for that project on the machine, their
   profile on it and their setup request, so a key minted for an unfinished
   setup goes too;
-- fails their running turns with "Workspace removed by an admin" and ends
+- fails their running turns with "Space removed by an admin" and ends
   their sessions, offline ones too, with the same reason. The worker's next heartbeat is refused and it exits; the service's
   retries fail to register on the deleted key, so it stays stopped;
 - leaves other members' Spaces, sessions and turns alone.
@@ -630,7 +630,7 @@ organization can't set one up or register, even on a key minted before.
 
 Removing a member from a project removes each of their Spaces in it, on every
 team environment, the same way: worker key, profile and setup request go,
-running turns fail with "Workspace removed by an admin", and the worker's next
+running turns fail with "Space removed by an admin", and the worker's next
 heartbeat is refused. Removing them from the organization, or their leaving
 it, does that for every project in it. Files stay on the machine. The
 membership mutation schedules `cli/environments.removeMemberSpaces` at once,
@@ -649,7 +649,7 @@ A thread runs only on its starter's profile, so only the starter's worker
 claims it. `claimThread`, and every claimed-session call through
 `requireThreadClaimedBySession` (run start, workspace reads and writes), also
 require the team environment to be live, allowed and connected in the project
-("This environment isn't connected to this project."). That is one point read
+("This environment isn't connected to this workspace."). That is one point read
 of the environment, for an environment's session only. `complete`, `fail` and
 `releaseClaim` skip it, but disconnecting ends the session and fails the turn
 first, so nothing is left to finish. They don't check `CLI_THREAD` either, as
@@ -662,7 +662,7 @@ worker keys for that member and project, and so does minting a new one, so a
 Space has at most one live key. A machine holds at most 128 worker keys and
 128 setup requests, the service's workspace limit, so these scans and the
 machine's pending list always read them all; the 129th mint or request fails
-with "This environment runs at most 128 workspaces, and it is full. An
+with "This environment runs at most 128 spaces, and it is full. An
 organization admin frees one, then retry." Requests of members who lost access
 stay until they cancel or the environment is deleted. Deleting the environment fails a
 running turn with "Environment deleted", soft-deletes every Space's profile and
@@ -997,7 +997,7 @@ field and is never asked, so a newer CLI keeps heartbeating against it.
 
 One machine runs at most 128 workspaces, one per member and project, which is
 the service's identity limit. The 129th setup fails with "This environment
-runs at most 128 workspaces, and it is full. An organization admin frees one,
+runs at most 128 spaces, and it is full. An organization admin frees one,
 then retry."
 
 ### Agent access to Convoy
@@ -1053,8 +1053,8 @@ A worker key never takes a context, and an `sk_agent_` credential is refused by
 every bridge function: the bridge and the agent are told apart by what they
 hold. A team context (one with `workerKeyId`) passed by any other key as
 `attributionToken`, or in the MCP header of a `tools/call`, fails the call with
-"This thread context belongs to a team workspace's agent. Only that
-workspace's key can use it." `initialize` and `tools/list` with such a header
+"This thread context belongs to a team space's agent. Only that
+space's key can use it." `initialize` and `tools/list` with such a header
 still answer, since they run no tool and skip the signature check. A personal
 thread's context keeps its old rule: a bad one never fails a write.
 

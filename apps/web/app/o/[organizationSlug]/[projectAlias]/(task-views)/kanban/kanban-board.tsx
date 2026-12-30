@@ -497,7 +497,7 @@ export function KanbanBoard({
               labelCount={labels.length}
               disabledReason={
                 labels.length >= MAX_LABELS_PER_PROJECT
-                  ? `Projects can have up to ${MAX_LABELS_PER_PROJECT} labels`
+                  ? `Workspaces can have up to ${MAX_LABELS_PER_PROJECT} labels`
                   : undefined
               }
             />

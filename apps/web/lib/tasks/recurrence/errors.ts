@@ -1,6 +1,6 @@
 /** Shown and returned when a Recurrence's Acting user is gone (docs/specs/recurring-tasks.md#acting-user). Shared by Convex and the UI. */
 export function actingUserGoneMessage(name: string): string {
-  return `${name} is no longer in this project`;
+  return `${name} is no longer in this workspace`;
 }
 
 /** The Recurrence's CLI profile or path is gone, or belongs to someone other than the Acting user. */

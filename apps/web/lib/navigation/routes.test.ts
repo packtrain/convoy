@@ -177,7 +177,7 @@ describe("appRoute", () => {
     ]);
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.general).toBe("General");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.members).toBe("Members");
-    expect(ORGANIZATION_SETTINGS_SECTION_LABELS.projects).toBe("Projects");
+    expect(ORGANIZATION_SETTINGS_SECTION_LABELS.projects).toBe("Workspaces");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.prompts).toBe("Prompts");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.agents).toBe("Agents");
     expect(ORGANIZATION_SETTINGS_SECTION_LABELS.skills).toBe("Skills");

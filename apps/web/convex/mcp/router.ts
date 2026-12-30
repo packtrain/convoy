@@ -18,6 +18,9 @@ import { parseToolCallParams } from "./lib/protocol/parsers";
 import { getToolDefinitions } from "./tools";
 import { callTool, TEAM_AGENT_TOOLS } from "./handlers";
 
+/** The app calls a project a workspace, so people do too (docs/specs/mcp-server.md#scoped-status-metadata). */
+const WORKSPACE_INSTRUCTION = 'The Convoy app calls a project a workspace. When someone says "workspace", they usually mean the Convoy project.';
+
 /** Link format Convoy renders as task, artifact, and PR previews (docs/specs/cli-thread-message-links.md). */
 function taskLinkInstructions(defaultProjectParam: string): string {
   const scoped = parseScopedAliasParam(defaultProjectParam);
@@ -60,8 +63,8 @@ export async function dispatch(
             version: "1.0.0",
           },
           instructions: defaultProjectParam
-            ? `This MCP server is pre-configured with a default project (via ?project= URL parameter). Tools like list_task_types, list_task_lists, list_tasks, create_task, search_tasks, etc. do not require a projectId argument — it is resolved automatically. Do not call list_projects unless the user explicitly asks about other projects. Available task type keys for this project: ${getBuiltInTaskTypeKeys().join(", ")}.${taskLinkInstructions(defaultProjectParam)}`
-            : `This MCP server is not scoped to a specific project. You must provide a projectId argument to tools that require it. Use list_projects first to discover available projects.`,
+            ? `This MCP server is pre-configured with a default project (via ?project= URL parameter). Tools like list_task_types, list_task_lists, list_tasks, create_task, search_tasks, etc. do not require a projectId argument — it is resolved automatically. Do not call list_projects unless the user explicitly asks about other projects. ${WORKSPACE_INSTRUCTION} Available task type keys for this project: ${getBuiltInTaskTypeKeys().join(", ")}.${taskLinkInstructions(defaultProjectParam)}`
+            : `This MCP server is not scoped to a specific project. You must provide a projectId argument to tools that require it. Use list_projects first to discover available projects. ${WORKSPACE_INSTRUCTION}`,
           ...(projectStatusContext
             ? {
                 projectContext: {

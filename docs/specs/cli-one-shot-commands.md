@@ -138,6 +138,18 @@ For `task-types`, `project-agents`, `worktree-setups`, `lists`, and `tasks` comm
 - Convex project ID
 - Project alias
 
+The app calls a project a workspace, so the CLI takes both words (OS-3431):
+
+- `--workspace` is a second name for `--project` on every command, the bare
+  form of `artifacts create` included. When both are given, the last one wins.
+  A command forwarded to a remote always sends `--project`.
+- `convoy workspaces`, `convoy workspace` and `convoy workspace-agents` run
+  `convoy projects`, `convoy project` and `convoy project-agents`.
+- Where a thread runs, in the path as it is or in a new worktree, is `--run-in
+  local|worktree` (`--automation-run-in` on `project-agents`). It was
+  `--workspace` before CLI 0.290.0, with no fallback for the old meaning.
+- Output, errors and the other flags, such as `--project-name`, say "project".
+
 `--org` supports:
 
 - Convex organization ID
@@ -224,7 +236,7 @@ caller is missing is `--org`.
 - Supports optional `--description`, `--prompt`, and `--category`.
 - Assignment automation is configured as a whole value with
   `--automation enabled|disabled` plus optional prompt, CLI type/model/effort,
-  mode, and workspace flags.
+  mode, and `--automation-run-in local|worktree`.
 - Text output prints the created Project-agent ID; JSON output is
   `{ projectAgentId }`.
 
@@ -487,7 +499,7 @@ kept `occurrences`. Plain tasks make no extra query.
   Occurrence's thread is a background thread. Without either, the stored
   choice stays; a new Recurrence has it off.
 - `--start-thread` and `--no-start-thread` send `startThread`. `--prompt
-  <text>`, `--profile-id`, `--path-id`, `--workspace local|worktree`,
+  <text>`, `--profile-id`, `--path-id`, `--run-in local|worktree`,
   `--cli-type`, `--cli-model`, `--cli-effort` and `--cli-mode` send `thread`: the given flags over the
   stored composer, with the prompt wrapped as `{ displayContent }`. A new
   `--cli-type` drops the stored model, effort and mode. Without a stored
@@ -515,7 +527,7 @@ kept `occurrences`. Plain tasks make no extra query.
   attribution token and prints `✓ Created <ref> (<id>)`. JSON output is
   `{ taskId, occurrenceId, refId }`. When the Acting user is gone the mutation
   returns `{ ok: false, message }` and the command fails with that message,
-  "Alice is no longer in this project", or "The CLI profile is gone. Pick one
+  "Alice is no longer in this workspace", or "The CLI profile is gone. Pick one
   in Repeat" when the switch is on and its CLI profile or path is gone.
 - The others send no attribution token: they create no task and write no
   activity entry.

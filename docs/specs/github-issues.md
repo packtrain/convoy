@@ -106,7 +106,7 @@ Connected repository, and that page connects one. Members who can't manage the i
 - The setting is project-wide: `projects.showIssues`, where absent means
   off.
 - While Issues are off, the sidebar has no Issues link, and the Issues page
-  (including reader links) shows a centered "Issues are off for this project"
+  (including reader links) shows a centered "Issues are off for this workspace"
   panel. Admins see **Open GitHub settings**.
 - Turning Issues off deletes nothing. Stored issues keep syncing, and
   Tracked issues and Attached issues keep working on Tasks and threads.

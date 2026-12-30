@@ -1,3 +1,4 @@
+import { workspaceOption } from "../../lib/argv.js";
 import { Command } from "commander";
 import { runSetup } from "./workflow.js";
 
@@ -18,6 +19,7 @@ export const setupCommand = new Command("setup")
   .option("--profile <name>", "Prefill profile name")
   .option("--profile-key <key>", "Prefill profile key (for config file)")
   .option("--project <id>", "Prefill project ID")
+  .addOption(workspaceOption())
   .option("--create", "Create a new remote project")
   .option("--org <id-or-slug>", "Organization for the new project")
   .option("--project-name <name>", "New project name")

@@ -175,7 +175,7 @@ describe("TaskDetailHeader", () => {
   });
 
   describe("read-only viewer (docs/specs/read-only-viewer-ux.md)", () => {
-    const reason = "You have view-only access to this project";
+    const reason = "You have view-only access to this workspace";
     const callbacks = () => ({
       onToggleComplete: vi.fn(),
       onUnarchive: vi.fn(),

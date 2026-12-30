@@ -11,7 +11,7 @@ import {
 import { ProjectRole } from "@/lib/authz/roles";
 
 /** Shared copy for every read-only tooltip and note (docs/specs/read-only-viewer-ux.md). */
-export const VIEW_ONLY_REASON = "You have view-only access to this project";
+export const VIEW_ONLY_REASON = "You have view-only access to this workspace";
 
 /**
  * The caller's capabilities in one project. Every flag is false while the role

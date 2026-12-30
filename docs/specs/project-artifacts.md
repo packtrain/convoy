@@ -541,7 +541,7 @@ is disabled until the artifact has two versions, and the rail says why
   artifact header's pin button, and the sidebar row. Pinning a pinned
   artifact, or unpinning one that isn't, changes nothing.
 - A pin or unpin confirms with a toast that names the scope ("for everyone in
-  the project"). A private artifact's header shows the pin disabled
+  the workspace"). A private artifact's header shows the pin disabled
   (`aria-disabled`, still focusable), with "Only Team artifacts can be pinned".
   Card and row pin buttons read "Pin <name> to sidebar" / "Unpin <name> from
   sidebar", as the sidebar row does; the header's, beside the name, reads

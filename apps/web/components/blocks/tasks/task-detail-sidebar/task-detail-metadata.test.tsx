@@ -925,7 +925,7 @@ describe("TaskDetailMetadata", () => {
   });
 
   test("a read-only viewer sees every value but no editor (docs/specs/read-only-viewer-ux.md)", () => {
-    const reason = "You have view-only access to this project";
+    const reason = "You have view-only access to this workspace";
     const onUpdate = vi.fn();
     useQueryMock.mockReturnValue([]);
 
@@ -979,7 +979,7 @@ describe("TaskDetailMetadata", () => {
         task={createTask()}
         projectId={projectId}
         onUpdate={onUpdate}
-        readOnlyReason="You have view-only access to this project"
+        readOnlyReason="You have view-only access to this workspace"
       />
     );
 

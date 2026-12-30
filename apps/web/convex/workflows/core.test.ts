@@ -853,7 +853,7 @@ describe("workflows.core with an API key", () => {
     const { org, project, user, asUser, t } = await ctx.setupProject();
     const otherProject = await ctx.project(org._id, user._id, { name: "Other Project", alias: "OTHR" });
     const { key: apiKey } = await asUser.mutation(api.apiKeys.core.create, {
-      name: "Project key",
+      name: "Workspace key",
       expiresAt: Date.now() + 30 * 24 * 60 * 60 * 1000,
       scope: { organizationId: org._id, projectIds: [project._id] },
     });

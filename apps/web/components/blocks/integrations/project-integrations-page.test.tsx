@@ -204,7 +204,7 @@ describe("ProjectIntegrationsPage", () => {
     expect(screen.getByRole("link", { name: "acme/web" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "acme actions" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add organization" })).toBeNull();
-    expect(screen.getByText(/Ask a project admin to manage this connection/)).toBeTruthy();
+    expect(screen.getByText(/Ask a workspace admin to manage this connection/)).toBeTruthy();
     expect((screen.getByRole("switch", { name: "Show Issues" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

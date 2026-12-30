@@ -133,7 +133,7 @@ export function AgentForm({
             dirty: form.formState.dirtyFields.prompt === true,
           })
         ) : (
-          <SettingsTwoColumnSection title="Prompt" description="Write the working prompt that will be copied into project agents.">
+          <SettingsTwoColumnSection title="Prompt" description="Write the working prompt that will be copied into workspace agents.">
             <AgentPromptField {...promptFieldProps} />
           </SettingsTwoColumnSection>
         )}

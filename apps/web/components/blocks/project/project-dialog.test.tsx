@@ -42,7 +42,7 @@ function makeDialog(): UseDialogReturnWithData<ProjectDialogData> {
 }
 
 async function submitProjectForm() {
-  fireEvent.change(screen.getByPlaceholderText("My project"), {
+  fireEvent.change(screen.getByPlaceholderText("My workspace"), {
     target: { value: "Demo" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -55,7 +55,7 @@ afterEach(() => {
 
 describe("ProjectDialog", () => {
   test("shows the server error message when create fails (e.g. duplicate alias)", async () => {
-    const error = new ConvexError("A project with this alias already exists in this organization");
+    const error = new ConvexError("A workspace with this alias already exists in this organization");
     const createMock = vi.fn().mockRejectedValue(error);
     useMutationMock.mockReturnValue(createMock);
     const dialog = makeDialog();
@@ -66,7 +66,7 @@ describe("ProjectDialog", () => {
     await waitFor(() => expect(createMock).toHaveBeenCalled());
     // No color picked: the mutation takes a missing color, not null.
     expect(createMock.mock.calls[0][0].color).toBeUndefined();
-    await waitFor(() => expect(showConvexErrorToastMock).toHaveBeenCalledWith(error, "Failed to create project"));
+    await waitFor(() => expect(showConvexErrorToastMock).toHaveBeenCalledWith(error, "Failed to create workspace"));
     expect(dialog.close).not.toHaveBeenCalled();
   });
 

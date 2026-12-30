@@ -1157,7 +1157,7 @@ export function PromptInputTiptapTextarea({
                           item.scope === "skill" ? "border-violet-600/40 text-violet-600 dark:border-violet-400/40 dark:text-violet-400" : "border-border text-muted-foreground"
                         )}
                       >
-                        {item.scope === "skill" ? "Skill" : item.scope === "project" ? "Project" : "Organization"}
+                        {item.scope === "skill" ? "Skill" : item.scope === "project" ? "Workspace" : "Organization"}
                       </span>
                     ) : null}
                   </button>

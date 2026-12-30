@@ -241,7 +241,7 @@ describe("task checklist", () => {
     const task = await ctx.task(project._id, user._id);
 
     await expect(asUser.mutation(api.tasks.core.setChecklist, { taskId: task._id, checklistId: foreign })).rejects.toThrow(
-      "Checklist must belong to the task's project"
+      "Checklist must belong to the task's workspace"
     );
 
     const viewer = await ctx.user();

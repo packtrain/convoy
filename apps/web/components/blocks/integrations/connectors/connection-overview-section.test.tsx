@@ -72,7 +72,7 @@ test("filters add up with the search, and clear together", async () => {
   expect(names()).toEqual([expect.stringContaining("Experiments")]);
   await choose("Status", "Any status");
   await choose("Service", "GitHub");
-  await choose("Project", "Website SHOP");
+  await choose("Workspace", "Website SHOP");
   expect(names()).toHaveLength(1);
   fireEvent.change(screen.getByRole("searchbox"), { target: { value: "lovelace" } });
   expect(names()).toEqual([]);
@@ -91,7 +91,7 @@ test("leaves out the reference connector's test connections", async () => {
   unmount();
   query.mockResolvedValue([fixture("reference"), fixture("reference-native"), fixture("reference-tools")]);
   open();
-  expect(await screen.findByText("No project connections yet")).toBeDefined();
+  expect(await screen.findByText("No workspace connections yet")).toBeDefined();
 });
 
 test("asks for nothing without the role, and can retry a failed read", async () => {
@@ -105,7 +105,7 @@ test("asks for nothing without the role, and can retry a failed read", async () 
   open();
   expect(await screen.findByText("Only admins")).toBeDefined();
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("No project connections yet")).toBeDefined();
+  expect(await screen.findByText("No workspace connections yet")).toBeDefined();
 });
 
 test("hides loaded rows once the role is lost", async () => {

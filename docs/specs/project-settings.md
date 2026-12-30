@@ -13,7 +13,7 @@ Project settings live at dedicated routes, mirroring organization settings:
 On desktop, entering a settings route swaps the app sidebar into a settings
 subpage (collapsed icon rail + expanded section list) via the shared
 `SidebarSplitLayout` / `SidebarSubpage` components. The subpage title is
-"Project settings" and its back arrow returns to the project's default view.
+"Workspace settings" and its back arrow returns to the project's default view.
 On mobile, sections are reached through the settings drawer in the page's
 mobile nav bar. Unknown section slugs 404 (`isProjectSettingsSection` guard).
 
@@ -71,7 +71,7 @@ such as `/` are treated as word boundaries and must not appear in the generated
 alias.
 
 `Default task list` ("New tasks go here when no list is chosen.") and
-`Default view list` ("The list you see when you open the project.") each pick
+`Default view list` ("The list you see when you open the workspace.") each pick
 Backlog or an active List. Rules are in
 [task-lists.md](task-lists.md#default-lists). Save sends only the ones that
 changed, through `api.tasks.lists.setDefaults`.
@@ -346,10 +346,10 @@ layout redirects anyone else to General. Project delete is an org permission,
 so a project role cannot grant it, and Delete stays disabled for a project
 admin who is only an org member.
 
-- **Archive project** archives the project, and **Unarchive project** reverses
+- **Archive workspace** archives the project, and **Unarchive workspace** reverses
   it. Both confirm first and stay on the page. Rules are in
   [project-archive.md](project-archive.md).
-- **Delete project** opens a confirmation dialog naming the project. Confirming
+- **Delete workspace** opens a confirmation dialog naming the project. Confirming
   calls `projects.core.remove`, the mutation the org Projects section uses.
   Deleting also
   [disconnects its team environments](cli-team-environments.md#disconnecting-a-project).

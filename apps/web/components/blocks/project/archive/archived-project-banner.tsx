@@ -27,7 +27,7 @@ export function ArchivedProjectBanner({
         className="flex items-center gap-2 rounded-lg border bg-muted/50 px-3 py-2 text-sm text-muted-foreground"
       >
         <Archive aria-hidden="true" className="size-4 shrink-0" />
-        <span className="flex-1">This project is archived.</span>
+        <span className="flex-1">This workspace is archived.</span>
         {canUnarchive ? (
           <Button variant="outline" size="sm" onClick={() => setConfirming(project)}>
             Unarchive

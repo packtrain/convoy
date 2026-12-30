@@ -28,7 +28,7 @@ test("presence comes from the stored isOnline, not a client clock (OS-2549); an 
     { _id: "e3", name: "New", hostname: "new", mode: "shared", isOnline: false, projectCount: 0, failedCount: 0, createdAt: now },
   ]);
   render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
-  expect(screen.getByText(/box · Online · 2 projects set up/)).toBeTruthy();
+  expect(screen.getByText(/box · Online · 2 workspaces set up/)).toBeTruthy();
   expect(screen.getByText(/old · Last seen 10 minutes ago/)).toBeTruthy();
   expect(screen.getByText(/new · Never connected/)).toBeTruthy();
   expect(screen.getByText("online, busy")).toBeTruthy();
@@ -43,7 +43,7 @@ test("the row skips a hostname equal to the name, counts failed setups, and has 
   const machine = { _id: "e1", name: "mbp.local", hostname: "mbp.local", mode: "shared", isOnline: true, projectCount: 1, failedCount: 2, createdAt: 0 };
   useQueryMock.mockReturnValue([machine]);
   const view = render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
-  expect(screen.getByText("Online · 1 project set up ·").textContent).toBe("Online · 1 project set up · 2 failed");
+  expect(screen.getByText("Online · 1 workspace set up ·").textContent).toBe("Online · 1 workspace set up · 2 failed");
   // No level and no numbers: not the same as calm (UXR slices 6–9.5 round 1).
   expect(await screen.findByText("Not measured · 3 running")).toBeTruthy();
   // The first sample changes the level, not the count read earlier (CR UX fixes round 1 #2).
@@ -134,7 +134,7 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
   render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(useQueryMock).not.toHaveBeenCalledWith("listProjects", expect.anything());
 
-  fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show workspaces for Box" }));
   expect(screen.getByText("/home/me/convoy/a").getAttribute("title")).toBe("/home/me/convoy/a");
   expect(screen.getByText("boom")).toBeTruthy();
   // The spec's wording, as in the dropdown (UX round 1).
@@ -142,7 +142,7 @@ test("the expanded row lists only projects with a state, problems first (OS-2298
   // An ordinary machine says nothing about its mode: people expect agents there to reach their files.
   expect(screen.queryByText(/^Agents/)).toBeNull();
   // No constant availability, or list of projects not set up.
-  expect(screen.queryByText(/All my projects/)).toBeNull();
+  expect(screen.queryByText(/All my workspaces/)).toBeNull();
   expect(screen.queryByText(/Delta/)).toBeNull();
   const items = [...document.querySelectorAll("li")].map((item) => item.firstChild?.textContent);
   expect(items).toEqual(["BetaAcme", "GammaAcme", "AlphaAcme"]);
@@ -154,11 +154,11 @@ test("the expanded row says so when no project is set up yet (OS-2298)", () => {
     : [{ projectId: "p4", name: "Delta", alias: "D", organizationName: "Acme", state: "none" }]);
   render(<EnvironmentsSection onOpenProfiles={onOpenProfiles} />);
   expect(screen.getByText("mmk4e")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "Show projects for Box" }));
+  fireEvent.click(screen.getByRole("button", { name: "Show workspaces for Box" }));
   expect(screen.getByText("environment-mmk4e")).toBeTruthy();
-  expect(screen.getByText("Agents can't open files from your other projects.")).toBeTruthy();
+  expect(screen.getByText("Agents can't open files from your other workspaces.")).toBeTruthy();
   expect(screen.getByText(/Registered .*2026/)).toBeTruthy();
-  expect(screen.getByText("No projects set up yet. Pick Box in a project's working-directory menu to set one up.")).toBeTruthy();
+  expect(screen.getByText("No workspaces set up yet. Pick Box in a workspace's working-directory menu to set one up.")).toBeTruthy();
 });
 
 test("Delete offers the machine's unenroll command, with --env filled in for a managed environment (OS-2298)", () => {

@@ -445,7 +445,7 @@ describe("ThreadComposer", () => {
         key: "review",
         canonicalKey: "project:review",
         displayLabel: "/review",
-        content: "Review this project.",
+        content: "Review this workspace.",
         autoExpand: false,
         autoSubmit: false,
       },
@@ -482,7 +482,7 @@ describe("ThreadComposer", () => {
       projectId: "project_1",
     });
     fireEvent.paste(editor, { clipboardData: { getData: () => "/", items: [] } });
-    expect(await screen.findByText("Project")).toBeDefined();
+    expect(await screen.findByText("Workspace")).toBeDefined();
     expect(screen.getByText("Organization")).toBeDefined();
     expect(screen.getAllByRole("button", { name: /\/review/ })).toHaveLength(2);
 
@@ -491,7 +491,7 @@ describe("ThreadComposer", () => {
     fireEvent.keyDown(editor, { key: "Backspace" });
     fireEvent.paste(editor, { clipboardData: { getData: () => "/org:", items: [] } });
     await vi.waitFor(() => {
-      expect(screen.queryByText("Project")).toBeNull();
+      expect(screen.queryByText("Workspace")).toBeNull();
       expect(screen.getByText("Organization")).toBeDefined();
     });
   });

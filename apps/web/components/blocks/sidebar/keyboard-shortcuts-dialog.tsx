@@ -108,7 +108,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       },
       { label: "Expand subtasks", hotkeys: [TASK_TABLE_HOTKEYS.expand] },
       { label: "Collapse subtasks", hotkeys: [TASK_TABLE_HOTKEYS.collapse] },
-      { label: "Move project pin left / right", hotkeys: [PROJECT_PIN_HOTKEYS.moveLeft, PROJECT_PIN_HOTKEYS.moveRight] },
+      { label: "Move workspace pin left / right", hotkeys: [PROJECT_PIN_HOTKEYS.moveLeft, PROJECT_PIN_HOTKEYS.moveRight] },
     ],
   },
   {

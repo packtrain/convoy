@@ -366,7 +366,7 @@ Scope state has three distinct meanings:
   projects, as long as they still belong to the scoped organization and remain
   user-accessible.
 The scope picker labels the unscoped option "All my organizations" and an empty
-project selection "All my projects".
+project selection "All my workspaces".
 Editing a key's scope does not reveal, regenerate, or rotate the secret. Secret
 rotation remains a separate delete/create flow.
 API key management surfaces should make scope visible at a glance. Key rows show

@@ -290,8 +290,8 @@ freshness** below for the rule that guarantees it.
   line.
 - The action set carries the read-only sharing toggle (OS-1575,
   `cli-thread-sharing.md`), in the Handoff group:
-  - **Share with project team** when the thread is not shared. It shares *and*
-    copies the link in one step, toasting "Link copied — anyone on this project
+  - **Share with workspace team** when the thread is not shared. It shares *and*
+    copies the link in one step, toasting "Link copied — anyone on this workspace
     can open it" — sharing without handing over the link is a dead end.
   - **Copy link** and **Stop sharing** when `sharedAt` is set.
   - A group is shared as a unit (OS-1579), so on a **group container** the

@@ -85,7 +85,7 @@ export async function readThreadContext(token: string | undefined): Promise<Attr
 /** Who presents a token: the member, and the Space run their worker key proved (cli-team-environments.md#agent-access-to-convoy). */
 export type AttributionCaller = Pick<AuthenticatedAccess, "userId" | "teamWorker">;
 
-export const TEAM_CONTEXT_OF_OTHER_KEY = "This thread context belongs to a team workspace's agent. Only that workspace's key can use it.";
+export const TEAM_CONTEXT_OF_OTHER_KEY = "This thread context belongs to a team space's agent. Only that space's key can use it.";
 
 /**
  * The attribution a token proves for `caller`, or undefined: a bad token never fails a write.

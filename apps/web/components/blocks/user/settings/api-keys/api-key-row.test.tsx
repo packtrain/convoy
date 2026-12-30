@@ -115,8 +115,8 @@ describe("worker key details", () => {
     expect(screen.queryByText(/Source: VM setup/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Worker" }));
     expect(await screen.findByText("Source: VM setup")).toBeDefined();
-    expect(screen.getByText("Project worker")).toBeDefined();
-    expect(screen.getByText("Requires a valid source key that still covers this project.")).toBeDefined();
+    expect(screen.getByText("Workspace worker")).toBeDefined();
+    expect(screen.getByText("Requires a valid source key that still covers this workspace.")).toBeDefined();
   });
 
   test("marks an inactive worker within the existing row and explains it in the popover", async () => {
@@ -141,6 +141,6 @@ describe("worker key details", () => {
     );
     expect(screen.getByText("Inactive").closest("td")).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Inactive worker" }));
-    expect(await screen.findByText("Source key no longer covers this project.")).toBeDefined();
+    expect(await screen.findByText("Source key no longer covers this workspace.")).toBeDefined();
   });
 });

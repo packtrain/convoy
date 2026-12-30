@@ -25,7 +25,8 @@ async function report(action: () => Promise<void>) {
 export function forwardedArgs(action: Command) {
   const given = (command: Command) => command.options.flatMap(option => {
     const key = option.attributeName();
-    if (key === "remote" || key === "target" || command.getOptionValueSource(key) !== "cli") return [];
+    // `--workspace` shares its value with `--project`, which carries it.
+    if (key === "remote" || key === "target" || option.long === "--workspace" || command.getOptionValueSource(key) !== "cli") return [];
     const value: unknown = command.getOptionValue(key);
     return typeof value === "boolean" ? [option.long!] : [value].flat().flatMap(item => [option.long!, String(item)]);
   });

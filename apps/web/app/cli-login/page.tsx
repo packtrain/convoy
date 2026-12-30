@@ -70,9 +70,9 @@ export default function CliLoginApprovePage() {
       <ApprovalRequestCard
         title={desktop ? "Connect this computer?" : request?.purpose === "environment" ? "Enroll environment" : "Approve CLI login"}
         description={desktop
-          ? "Only approve if you started setup in Convoy Desktop on this Mac. It can run tasks in every project you can access. Remove it anytime in Settings under Environments."
+          ? "Only approve if you started setup in Convoy Desktop on this Mac. It can run tasks in every workspace you can access. Remove it anytime in Settings under Environments."
           : request?.purpose === "environment"
-          ? "This machine will run your threads in every project you can use, until you delete it in Settings → Environments. Only approve if you just ran convoy environment enroll yourself."
+          ? "This machine will run your threads in every workspace you can use, until you delete it in Settings → Environments. Only approve if you just ran convoy environment enroll yourself."
           : "A command-line tool is asking to access your Convoy account. Only approve if you just started this login yourself."}
         subjectLabel="Machine"
         subject={request?.hostname}

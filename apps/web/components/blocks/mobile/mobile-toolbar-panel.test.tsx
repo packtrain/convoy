@@ -175,7 +175,7 @@ describe("MobileToolbarPanel", () => {
     expect(screen.getByRole("button", { name: "Set as default view" })).toBeDefined();
     expect(
       screen.queryByRole("button", {
-        name: 'Reset "Sprint 1" to project default',
+        name: 'Reset "Sprint 1" to workspace default',
       })
     ).toBeNull();
 

@@ -84,7 +84,7 @@ describe("connecting a repository", () => {
     await ctx.orgMember(org._id, owner._id, "owner");
     const asOwner = ctx.asUser(owner);
     await expect(asOwner.mutation(api.integrations.github.setup.beginSetup, { projectId: project._id })).rejects.toThrow(
-      "Not a member of this project"
+      "Not a member of this workspace"
     );
     expect(await asOwner.query(api.integrations.github.core.get, { projectId: project._id })).toBeNull();
     expect(await listTitles(asOwner, project._id)).toEqual([]);

@@ -131,7 +131,7 @@ export function WorktreeSetupsSettingsSection({ projectId, canEdit }: { projectI
       {!canEdit ? (
         <div className="flex items-center gap-2 rounded-md bg-muted/50 px-3 py-2 text-sm text-muted-foreground">
           <Lock className="size-4" />
-          Only project admins can edit setup scripts.
+          Only workspace admins can edit setup scripts.
         </div>
       ) : null}
       <SettingsCatalogListFrame>

@@ -121,7 +121,7 @@ export const claim = mutation({
 const failures = {
   bash: "Bash is unavailable",
   stopped: "Precheck stopped before it finished",
-  moved: "The checkout no longer belongs to the project's repository",
+  moved: "The checkout no longer belongs to the workspace's repository",
 };
 
 export const complete = mutation({

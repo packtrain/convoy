@@ -71,7 +71,7 @@ const TYPE_META = {
   "automation.paused": {
     group: "automations",
     label: "Automation paused",
-    description: "When an automation that runs as you reaches the project's Runs per hour and pauses.",
+    description: "When an automation that runs as you reaches the workspace's Runs per hour and pauses.",
   },
   "automation.list_unavailable": {
     group: "automations",
@@ -82,7 +82,7 @@ const TYPE_META = {
     group: "artifacts",
     label: "New comment",
     description:
-      "When someone else comments on a project artifact you own, or replies in a comment thread you commented in.",
+      "When someone else comments on a workspace artifact you own, or replies in a comment thread you commented in.",
   },
 } satisfies Record<NotificationType, { group: NotificationPreferenceGroup["id"]; label: string; description: string }>;
 

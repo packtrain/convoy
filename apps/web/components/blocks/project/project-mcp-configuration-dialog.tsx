@@ -142,7 +142,7 @@ export function ProjectMcpConfigurationDialog({
             <DialogTitle>Configure MCP</DialogTitle>
           </div>
           <DialogDescription>
-            Project-scoped snippets for{" "}
+            Workspace-scoped snippets for{" "}
             <code className="rounded bg-muted px-1 py-0.5 text-xs">
               {organizationSlug}/{projectAlias}
             </code>
@@ -212,7 +212,7 @@ export function ProjectMcpConfigurationDialog({
                   convoy init mcp --cli antigravity
                 </code>
                 . agy keeps MCP servers per user, so every agy session uses
-                this project.
+                this workspace.
               </p>
             </div>
             <CopyableConfigBlock

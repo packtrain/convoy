@@ -143,7 +143,7 @@ export function useThreadMessageAttachmentUpload(
     initial: draft?.attachments?.annotated,
     upload: useCallback(
       async (blob: Blob) => {
-        if (!projectId) throw new Error("Project is required to upload attachments");
+        if (!projectId) throw new Error("Workspace is required to upload attachments");
         const storageId = await uploadToStorage(await generateUploadUrlMutation({ projectId }), blob, blob.type);
         // Null: the server refused the blob (over the size cap) and already deleted it.
         if (!(await registerPendingAttachmentMutation({ projectId, storageId }))) throw new Error("The upload was refused");
@@ -166,14 +166,14 @@ export function useThreadMessageAttachmentUpload(
   } = useStorageUploadQueue({
     getUploadUrl: useCallback(async () => {
       if (!projectId) {
-        throw new Error("Project is required to upload attachments");
+        throw new Error("Workspace is required to upload attachments");
       }
       return await generateUploadUrlMutation({ projectId });
     }, [generateUploadUrlMutation, projectId]),
     registerUpload: useCallback(
       async (storageId: Id<"_storage">) => {
         if (!projectId) {
-          throw new Error("Project is required to register uploaded attachments");
+          throw new Error("Workspace is required to register uploaded attachments");
         }
         const url = await registerPendingAttachmentMutation({ projectId, storageId });
         if (url) {

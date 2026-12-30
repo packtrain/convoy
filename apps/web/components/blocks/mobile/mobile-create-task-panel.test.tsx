@@ -364,7 +364,7 @@ describe("MobileCreateTaskPanel", () => {
       />
     );
 
-    expect(screen.getByPlaceholderText("Search projects…").getAttribute("data-search-mode")).toBe("command");
+    expect(screen.getByPlaceholderText("Search workspaces…").getAttribute("data-search-mode")).toBe("command");
   });
 
   test("leaves view-only projects out of the picker, even as the active project", () => {

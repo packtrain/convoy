@@ -175,6 +175,8 @@ not task content (the thread-identity line follows the block, see below):
 
 Your Convoy thread ID is <threadId>. Reference it when calling Convoy MCP thread tools about the current thread.
 
+The Convoy app calls a project a workspace. When someone says "workspace", ...
+
 <convoy-guide>
 ...
 </convoy-guide>
@@ -209,12 +211,20 @@ the agent can reference its own thread when calling MCP thread tools:
   `CONVOY_PROFILE` and path matching do not apply to them. This covers opencode
   too: one bridge process serves one profile.
 
+### Workspace line (OS-3431)
+
+The app calls a project a workspace, while code, MCP tools and the CLI's output
+say "project". `WORKSPACE_INSTRUCTION` tells every run so, after the identity
+line and on the same channel. It is outside the guide because runs without a
+guide get user text too. It says "usually" because a workspace can also be a
+folder or a package in the user's code.
+
 ### Convoy guide (OS-3292)
 
 A user can say "have another thread review this and tell me when it's done"
 without installing a skill or naming a tool. Every thread, with or without a
-Project agent, gets a short guide in a `<convoy-guide>` block right after the
-identity line: when to schedule, delegate, message, share work and watch a PR
+Project agent, gets a short guide in a `<convoy-guide>` block after the
+identity and workspace lines: when to schedule, delegate, message, share work and watch a PR
 with Convoy, and when to leave Convoy alone. `convoyInstructions`
 (`apps/cli/src/agent/runtimes/agent-instructions.ts`) builds both, and the
 guide's text lives only there. It is about 3,000 characters. It holds no
@@ -228,7 +238,7 @@ The text is cut to what the run can call:
 | Cursor, opencode, Codex exec | names the `convoy` commands. An MCP entry from `convoy init` may exist, but the bridge can't tell, and the commands work either way |
 | No signed thread context | no `subscribe`, which would fail; asks for one direct reply and says failures may go unreported |
 | Team Space | only artifacts and PRs ([what its agent may call](cli-team-environments.md#agent-access-to-convoy)), plus how to [open a PR](cli-team-environments.md#opening-a-pull-request-from-a-space), since `gh` has no login there |
-| Team Space without a context, a project run, or a workflow step | none, only the identity line: these runs can't act in Convoy, may only submit their Guide, or are refused most of what the guide offers |
+| Team Space without a context, a project run, or a workflow step | none, only the identity and workspace lines: these runs can't act in Convoy, may only submit their Guide, or are refused most of what the guide offers |
 
 - The guide says the runtime's own wakeup and cron tools don't outlive the turn.
   Without that sentence Claude Code took "check back in 30 minutes" to its

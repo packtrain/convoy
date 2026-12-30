@@ -1026,7 +1026,7 @@ describe("composer", () => {
 
     test("dedupes nested user prompt echoes when the same task prompt is already rendered", () => {
       const duplicatedPrompt =
-        "Explore the development setup of this project.";
+        "Explore the development setup of this workspace.";
       const rows = [
         makeRow("msg-1", 0, {
           kind: "runtime-notice",
@@ -1086,7 +1086,7 @@ describe("composer", () => {
               task_id: "task-1",
               tool_use_id: "toolu_nested_1",
               description: "Explore project setup",
-              prompt: "Explore the development setup of this project.",
+              prompt: "Explore the development setup of this workspace.",
             },
           }),
         }),
@@ -1101,7 +1101,7 @@ describe("composer", () => {
               content: [
                 {
                   type: "text",
-                  text: "Explore the development setup of this project in detail.",
+                  text: "Explore the development setup of this workspace in detail.",
                 },
               ],
             },
@@ -1134,7 +1134,7 @@ describe("composer", () => {
                 content: [
                   {
                     type: "text",
-                    text: "Explore the development setup of this project in detail.",
+                    text: "Explore the development setup of this workspace in detail.",
                   },
                 ],
               },

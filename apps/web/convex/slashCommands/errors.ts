@@ -13,5 +13,5 @@ export const errors = {
   SLASH_COMMAND_ORGANIZATION_MEMBERSHIP_REQUIRED: "Not a member of this organization",
   SLASH_COMMAND_ORGANIZATION_FORBIDDEN: "API key is not scoped to this organization",
   SLASH_COMMAND_ORGANIZATION_PROJECT_SCOPED:
-    "API key is scoped to specific projects and cannot access organization prompts",
+    "API key is scoped to specific workspaces and cannot access organization prompts",
 } as const;

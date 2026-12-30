@@ -100,7 +100,7 @@ devcontainer and on the Mac. Do it from the worktree root.
 2. Find a project the agent user belongs to. `npx convex data projectMembers`
    with the preview key (`CONVEX_DEPLOY_KEY=$CONVEX_PREVIEW_DEPLOY_KEY`,
    `--deployment $CONVEX_PREVIEW_DEPLOYMENT`) lists them. Its own workspace's
-   "My First Project" is a safe choice.
+   "My First Workspace" is a safe choice.
 3. Save a new profile. Use a new profile key and leave the existing ones
    alone; this writes the shared `~/.config/convoy/config.toml`.
 

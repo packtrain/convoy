@@ -181,16 +181,16 @@ function MobileSettingsDrawer({
 
   const handleCopyLink = async () => {
     if (!navigator.clipboard?.writeText) {
-      toast.error("Failed to copy project link");
+      toast.error("Failed to copy workspace link");
       return;
     }
 
     try {
       const url = new URL(projectPath, window.location.origin).toString();
       await navigator.clipboard.writeText(url);
-      toast.success("Project link copied to clipboard");
+      toast.success("Workspace link copied to clipboard");
     } catch {
-      toast.error("Failed to copy project link");
+      toast.error("Failed to copy workspace link");
     }
   };
 
@@ -199,11 +199,11 @@ function MobileSettingsDrawer({
       open={open}
       onClose={onClose}
       nested
-      title="Project settings"
-      description="Project link, card display and column visibility."
+      title="Workspace settings"
+      description="Workspace link, card display and column visibility."
     >
       <div className="space-y-6 p-4">
-        <ToolbarSection label="Project">
+        <ToolbarSection label="Workspace">
           <ToolbarRow
             icon={Link}
             label="Copy link"
@@ -300,7 +300,7 @@ export function MobileToolbarPanel({
     <div className="space-y-6 p-4">
       {/* Project-level destinations. Area switching (Tasks/Threads) lives in
           the global mobile nav bar, not here. */}
-      <ToolbarSection label="Project">
+      <ToolbarSection label="Workspace">
         {onMembersClick && (
           <button
             onClick={() => {
@@ -383,7 +383,7 @@ export function MobileToolbarPanel({
         {showListDefaultView && hasListOverride && (
           <ToolbarRow
             icon={RotateCcw}
-            label={`Reset "${viewedListName}" to project default`}
+            label={`Reset "${viewedListName}" to workspace default`}
             onClick={() => void clearListDefaultView()}
           />
         )}

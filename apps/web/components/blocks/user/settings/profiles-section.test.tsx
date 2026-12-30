@@ -122,7 +122,7 @@ describe("ProfilesSection", () => {
     render(<ProfilesSection />);
 
     expect(screen.getByText("Unavailable profiles")).toBeDefined();
-    expect(screen.getByText("Unavailable project")).toBeDefined();
+    expect(screen.getByText("Unavailable workspace")).toBeDefined();
     expect(screen.getByText("Local Dev")).toBeDefined();
   });
 });

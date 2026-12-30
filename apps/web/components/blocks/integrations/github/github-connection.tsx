@@ -119,7 +119,7 @@ export function GithubConnection({ projectId, organizationSlug, projectAlias }: 
         fill
         icon={Github}
         title="GitHub isn't set up on this deployment"
-        description="A deployment operator needs to add the GitHub App credentials before projects can connect repositories."
+        description="A deployment operator needs to add the GitHub App credentials before workspaces can connect repositories."
       />
     );
   }
@@ -177,8 +177,8 @@ export function GithubConnection({ projectId, organizationSlug, projectAlias }: 
 
       <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
         <LockKeyhole className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-        Connected repositories are readable by every project member, including viewers.
-        {status.canManage ? " Only project admins can manage this connection." : " Ask a project admin to manage this connection."}
+        Connected repositories are readable by every workspace member, including viewers.
+        {status.canManage ? " Only workspace admins can manage this connection." : " Ask a workspace admin to manage this connection."}
       </p>
 
       <YourGithubAccountSection organizationSlug={organizationSlug} returnTo={appRoute.projectGithubIntegration(organizationSlug, projectAlias)} />
@@ -190,9 +190,9 @@ export function GithubConnection({ projectId, organizationSlug, projectAlias }: 
           <AlertDialogHeader>
             <AlertDialogTitle>Disconnect {confirmDisconnect}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Pull requests from {confirmDisconnect} disappear from this project right away. Convoy keeps their metadata for 30 days, so
+              Pull requests from {confirmDisconnect} disappear from this workspace right away. Convoy keeps their metadata for 30 days, so
               reconnecting the same repositories before then brings them back. After 30 days, or sooner with Delete now, it is deleted. Other organizations and
-              projects keep their access.
+              workspaces keep their access.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -396,8 +396,8 @@ export function RepositoryRow({
               <AlertDialogHeader>
                 <AlertDialogTitle>Disconnect {fullName}?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  Its pull requests disappear from this project right away. Convoy keeps their metadata for 30 days, so reconnecting it
-                  before then brings them back. After 30 days, or sooner with Delete now, it is deleted. Other projects keep their access.
+                  Its pull requests disappear from this workspace right away. Convoy keeps their metadata for 30 days, so reconnecting it
+                  before then brings them back. After 30 days, or sooner with Delete now, it is deleted. Other workspaces keep their access.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -429,8 +429,8 @@ export function RepositoryRow({
                   Delete {fullName} now?
                 </AlertDialogTitle>
                 <AlertDialogDescription>
-                  Its pull requests are deleted from this project now instead of after 30 days. Connecting it again later imports them from
-                  GitHub. Other projects that connect it keep their access.
+                  Its pull requests are deleted from this workspace now instead of after 30 days. Connecting it again later imports them from
+                  GitHub. Other workspaces that connect it keep their access.
                 </AlertDialogDescription>
               </AlertDialogHeader>
               <AlertDialogFooter>
@@ -490,7 +490,7 @@ export function IssuesSwitch({ projectId, checked }: { projectId: Id<"projects">
     <div className="flex items-center justify-between gap-4">
       <div className="space-y-1">
         <Label>Show Issues</Label>
-        <p className="text-sm text-muted-foreground">Adds an Issues page to the project sidebar for the connected repositories&apos; GitHub issues.</p>
+        <p className="text-sm text-muted-foreground">Adds an Issues page to the workspace sidebar for the connected repositories&apos; GitHub issues.</p>
       </div>
       <Switch
         aria-label="Show Issues"

@@ -81,7 +81,7 @@ export function EvidencePanel({
             title="No checks yet"
             description={
               isOwner && !permissions.canEditProject
-                ? "Checks list what an agent must prove before its work is done. Ask a project admin to add them."
+                ? "Checks list what an agent must prove before its work is done. Ask a workspace admin to add them."
                 : "Checks list what an agent must prove before its work is done."
             }
             action={

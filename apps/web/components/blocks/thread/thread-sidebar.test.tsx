@@ -1131,20 +1131,20 @@ describe("ThreadSidebar list memoization (OS-1581)", () => {
 
   test("a thread reparented into a group loses its share action", () => {
     const { applyThreadPatch } = renderWithStableProps(makeThread(1));
-    expect(screen.getAllByText("Share with project team").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Share with workspace team").length).toBeGreaterThan(0);
 
     applyThreadPatch({ parentThreadId: "chat_9" as Id<"cliThreads"> });
 
-    expect(screen.queryByText("Share with project team")).toBeNull();
+    expect(screen.queryByText("Share with workspace team")).toBeNull();
   });
 
   test("a thread that becomes a group loses its thread-only actions", () => {
     const { applyThreadPatch } = renderWithStableProps(makeThread(1));
-    expect(screen.getAllByText("Share with project team").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Share with workspace team").length).toBeGreaterThan(0);
 
     applyThreadPatch({ kind: "group" });
 
-    expect(screen.queryByText("Share with project team")).toBeNull();
+    expect(screen.queryByText("Share with workspace team")).toBeNull();
   });
 });
 

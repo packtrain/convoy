@@ -45,7 +45,7 @@ Tracking: OS-3031. Status: slices 1 (finished, failed, stopped) and 2
     Convoy CLI 0.201.0 or later, so upgrade an older CLI." CLIs below 0.201.0
     send no MCP header.
 - The context's thread must be the key's member's, live, and in the child's
-  project ("A thread can subscribe only to threads in its own project"):
+  project ("A thread can subscribe only to threads in its own workspace"):
   `createThreadCore` authorizes the child's project against the key's scope,
   so this keeps the messages inside it. A workflow's lane thread is refused,
   for the reason a lane can't watch a pull request

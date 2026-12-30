@@ -661,7 +661,7 @@ describe("normalizeCliChunkToEvent", () => {
           content: [
             {
               type: "text",
-              text: "Explore the development setup of this project.",
+              text: "Explore the development setup of this workspace.",
             },
           ],
         },
@@ -681,7 +681,7 @@ describe("normalizeCliChunkToEvent", () => {
           content: [
             {
               type: "text",
-              text: "Explore the development setup of this project.",
+              text: "Explore the development setup of this workspace.",
             },
           ],
         },

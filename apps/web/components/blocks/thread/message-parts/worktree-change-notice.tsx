@@ -78,7 +78,7 @@ const COPY: Record<WorktreeChange["change"], { icon: LucideIcon; label: string; 
     label: "repo removed",
     oldGone: true,
     explain: () =>
-      "The repo is no longer in the project folder, so the thread moved to the folder itself. Nothing was copied from the old repo.",
+      "The repo is no longer in the workspace folder, so the thread moved to the folder itself. Nothing was copied from the old repo.",
   },
   agent: {
     icon: Bot,

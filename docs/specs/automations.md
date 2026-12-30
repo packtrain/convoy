@@ -660,7 +660,7 @@ Run as is stored as a choice from the first slice: **Me** or **Project**.
   run limit's reason and its hour.
 - When the Acting user loses `CLI_THREAD` in the project or leaves it, or
   loses `TASK_CREATE` while the Automation creates tasks, nothing is deleted. Every event is skipped as `unavailable` and the
-  Automation shows "Alice can no longer run this automation in this project".
+  Automation shows "Alice can no longer run this automation in this workspace".
   Another member fixes it by opening the Automation, picking their own CLI
   profile and path, and saving. That save clears the row's warning, which
   reads the last run. Only a save that changes the Acting user, the CLI
@@ -751,8 +751,8 @@ author is one of the repository's people or an App. The Guide checks the head
 out from the base repository, so a fork's own repository is never read.
 
 **Where it runs.** Saving a project-run Automation needs a team environment
-connected to the project: "Run as Project needs a team environment connected
-to this project. A project admin connects one in Settings → Environments."
+connected to the project: "Run as Workspace needs a team environment connected
+to this workspace. A workspace admin connects one in Settings → Environments."
 The first save picks the oldest connected one and stores it on the project as
 `serviceEnvironmentId`; later Automations reuse it and its Space. When it is
 no longer live and connected, the next save picks again. The save also asks
@@ -761,10 +761,10 @@ with `executionIdentity: { kind: "project", projectId, userId }`
 ([team environments](cli-team-environments.md#the-projects-service-account)).
 
 **Setup status.** The Run as section shows the Space under the select:
-"Runs in the project's workspace on build-01", with "Setting up…", "Waiting
+"Runs in the automation space on build-01", with "Setting up…", "Waiting
 for build-01" while the machine is offline, or "Setup failed:" and the error
 with **Retry**. A saved project run whose Space is gone (removed in
-Workspaces, or its environment disconnected) shows "The project's workspace is
+Spaces, or its environment disconnected) shows "The automation space is
 gone" with **Retry**, which sets it up again on the stored or the oldest
 connected environment. Only `PROJECT_UPDATE` retries, sees **Retry**, and
 reads the error, which may name the machine's folders. The run history keeps
@@ -775,7 +775,7 @@ connected environment; the save refuses without one.
 
 **Events during setup.** A run that finds the Space still setting up, or a
 Space whose session has not reported its repositories yet, is kept as a
-`queued` run ("Queued: waiting for the project's workspace"), not dropped.
+`queued` run ("Queued: waiting for the automation space"), not dropped.
 The Space's first report is stamped on its profile (`reposReportedAt`), and
 stays through a reconnect, so once the Space has reported, a pull request whose repository has no clone there is
 skipped with `checkout`, even when the report was empty. One Automation
@@ -1278,7 +1278,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
   Guide prompt, never Convoy's text; it needs text and fits
   `GUIDE_PROMPT_MAX`. The composer's own prompt stays empty, and the Guide
   records the Guide prompt it ran with, as the button's run does.
-- In the form, a **Guide prompt** select offers "The project's Guide prompt"
+- In the form, a **Guide prompt** select offers "The workspace's Guide prompt"
   and Custom. With the project's, a line that links to Settings → Pull
   requests takes the text field's place. Custom puts a text field there,
   filled with the project's Guide prompt (or the built-in one) to edit. The
@@ -1365,7 +1365,7 @@ convoy automations create --name <name> --on <trigger> --do <action>
                           [--where <condition>]... [--outside-authors]
                           --profile-id <profileId> --path-id <pathId> [--cli-type <type>]
                           [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>]
-                          [--prompt <text> | --prompt-file <path>] [--workspace worktree|local]
+                          [--prompt <text> | --prompt-file <path>] [--run-in worktree|local]
                           [--agent <id|name>] [--foreground]
                           [--list <list>] [--task-type <type>] [--label <label>] [--start-thread]
                           [--run-as member|project]
@@ -1383,7 +1383,7 @@ convoy automations limit [<runsPerHour>]
   `checks-failed`. Each arrives in its Trigger's slice.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
   refused with the server's message. `--do guide` refuses `--agent`,
-  `--foreground`, and `--workspace local`. Its `--prompt` or `--prompt-file`
+  `--foreground`, and `--run-in local`. Its `--prompt` or `--prompt-file`
   is a custom Guide prompt; with neither, `create` uses the project's, and
   `update` keeps the stored one. `--no-prompt` on `update` goes back to the
   project's; it is refused for a thread and beside `--prompt-file`. On
@@ -1413,7 +1413,7 @@ convoy automations limit [<runsPerHour>]
   `--where branch=main`.
 - `create` of a thread without `--prompt` or `--prompt-file` stores the
   Trigger's default prompt, and without
-  `--workspace` a new worktree per run, as the form does. `--workspace local`
+  `--run-in` a new worktree per run, as the form does. `--run-in local`
   stores the path as is. `update` keeps the stored workspace.
 - Without `--cli-type`, the server stores its default runtime.
 - `--profile-id` and `--path-id` must be the caller's own, so the caller
@@ -1425,7 +1425,7 @@ convoy automations limit [<runsPerHour>]
   agent, and `--no-foreground` turns the Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
 - `--run-as project` takes `--do guide` only, refuses `--profile-id`,
-  `--path-id`, `--workspace`, `--agent` and `--foreground`, and stores the
+  `--path-id`, `--run-in`, `--agent` and `--foreground`, and stores the
   runtime flags, `--cli-type` defaulting to `claude-code`. `workspace` prints
   the project's Space and its state; `--retry` sets a failed one up again.
   A failed one shows the machine's error to a project admin only; everyone

@@ -408,7 +408,7 @@ export default function ThreadLayout({
   }
 
   if (project === null) {
-    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this project." />;
+    return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this workspace." />;
   }
 
   // Redirecting to the task view (effect above); render nothing that reads threads.

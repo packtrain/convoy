@@ -16,8 +16,8 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 
 const TITLE = "Guide prompt";
-const DESCRIPTION = "How agents write pull request Guides in this project. Convoy always adds the pull request, the checkout, and the format.";
-const READ_ONLY_REASON = "Only project admins can change the Guide prompt";
+const DESCRIPTION = "How agents write pull request Guides in this workspace. Convoy always adds the pull request, the checkout, and the format.";
+const READ_ONLY_REASON = "Only workspace admins can change the Guide prompt";
 
 /** The project's Guide prompt, shown as the built-in instructions until an admin changes it (docs/specs/github-integration.md → Prompt). */
 export function GuidePromptSection({ projectId }: { projectId: Id<"projects"> | undefined }) {

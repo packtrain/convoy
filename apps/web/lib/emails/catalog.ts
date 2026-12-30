@@ -92,7 +92,7 @@ function humanizeRole(role: EmailRole): string {
     case "viewer":
       return "Viewer";
     case "project-admin":
-      return "Project admin";
+      return "Workspace admin";
     default:
       return role;
   }
@@ -144,14 +144,14 @@ export function buildWelcomeOnboardingEmail(
     details: [],
     body: [
       `You now have access to ${data.organizationName}.`,
-      "Start with your projects, the task list, and recent threads.",
+      "Start with your workspaces, the task list, and recent threads.",
     ],
     action: {
       label: "Open Convoy",
       url: data.workspaceUrl,
     },
     footer: [
-      "If you were not expecting access, contact your workspace admin.",
+      "If you were not expecting access, contact your organization admin.",
     ],
   };
 }
@@ -161,27 +161,27 @@ export function buildProjectInvitationEmail(
 ): EmailTemplateDocument {
   return {
     id: "project-invitation",
-    label: "Project invitation",
-    headerTag: "Project invite",
+    label: "Workspace invitation",
+    headerTag: "Workspace invite",
     subject: `You've been added to ${data.projectName}`,
     preheader: `${data.addedByName} added you to ${data.projectName} in ${data.organizationName}.`,
     title: `Open ${data.projectName}`,
     intro: `${data.addedByName} added you to ${data.projectName} in ${data.organizationName}.`,
     details: [
-      { label: "Project", value: data.projectName },
+      { label: "Workspace", value: data.projectName },
       { label: "Organization", value: data.organizationName },
       { label: "Added by", value: data.addedByName },
       { label: "Role", value: humanizeRole(data.role) },
     ],
     body: [
-      "Open the project to review the board, task list, and recent team activity.",
+      "Open the workspace to review the board, task list, and recent team activity.",
     ],
     action: {
-      label: "Open project",
+      label: "Open workspace",
       url: data.projectUrl,
     },
     footer: [
-      "If this access looks unexpected, check with your project admin.",
+      "If this access looks unexpected, check with your workspace admin.",
     ],
   };
 }
@@ -292,9 +292,9 @@ export function getEmailPreviewEntries(): EmailPreviewEntry[] {
     },
     {
       key: "project-invitation",
-      fixtureLabel: "Project invitation",
+      fixtureLabel: "Workspace invitation",
       description:
-        "Sent after a user is added to a project through the standard eligible-member flow.",
+        "Sent after a user is added to a workspace through the standard eligible-member flow.",
       template: buildProjectInvitationEmail({
         organizationName: "Starlight Studio",
         projectName: "North Star Launch",

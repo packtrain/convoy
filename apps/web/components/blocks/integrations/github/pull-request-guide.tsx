@@ -233,7 +233,7 @@ export function GuideMenu({ state, launch }: { state: PullRequestGuides; launch:
         open={confirming !== null}
         onClose={() => setConfirming(null)}
         title="Delete this guide?"
-        description="Everyone in the project loses it. The thread that wrote it stays."
+        description="Everyone in the workspace loses it. The thread that wrote it stays."
         busy={deleting}
         cancel={{ label: "Cancel" }}
         confirm={{

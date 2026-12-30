@@ -205,7 +205,7 @@ export function AgentEditorPage(props: AgentEditorPageProps) {
       {props.mode === "detail" && agent ? (
         <SettingsCatalogDeleteDialog
           title="Delete agent?"
-          description={`Delete ${agent.name}? Existing copied project agents will remain unchanged.`}
+          description={`Delete ${agent.name}? Existing copied workspace agents will remain unchanged.`}
           open={deleteOpen}
           onOpenChange={setDeleteOpen}
           onConfirm={handleDelete}

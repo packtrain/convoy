@@ -121,7 +121,7 @@ export function ProjectMemberRow({
               <AlertDialogHeader>
                 <AlertDialogTitle>Remove member?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  {member.name} will lose access to this project and all its
+                  {member.name} will lose access to this workspace and all its
                   tasks. This action cannot be undone.
                 </AlertDialogDescription>
               </AlertDialogHeader>

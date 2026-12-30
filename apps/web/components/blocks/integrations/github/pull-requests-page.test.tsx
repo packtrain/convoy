@@ -166,7 +166,7 @@ describe("PullRequestsPage", () => {
   test("a project the user cannot read shows no access instead of loading forever", () => {
     project = null;
     render(<PullRequestsPage />);
-    expect(screen.getByText("You don't have access to this project.")).toBeTruthy();
+    expect(screen.getByText("You don't have access to this workspace.")).toBeTruthy();
   });
 
   test("an admin without a connection gets a link to Integrations settings, even before the App is set up", () => {
@@ -188,7 +188,7 @@ describe("PullRequestsPage", () => {
   test("a sync error that ends in a period is not followed by a second one", () => {
     status = connected({ syncStatus: "error", error: "GitHub sync failed: GitHub could not be reached. Try again in a moment." });
     render(<PullRequestsPage />);
-    expect(screen.getByText(/Try again in a moment\. A project admin/)).toBeTruthy();
+    expect(screen.getByText(/Try again in a moment\. A workspace admin/)).toBeTruthy();
   });
 
   test("lists rows from every repository with their repository, tab counts, and Manage repositories", () => {

@@ -130,7 +130,7 @@ export function usePinToggle(project: NavProject, organization: { name: string; 
   );
   const toggle = () => {
     if (isPinned === undefined) return;
-    save((isPinned ? unpin : pin)({ projectId: project._id }), isPinned ? "Could not unpin the project" : "Could not pin the project");
+    save((isPinned ? unpin : pin)({ projectId: project._id }), isPinned ? "Could not unpin the workspace" : "Could not pin the workspace");
   };
   return { isPinned, toggle };
 }

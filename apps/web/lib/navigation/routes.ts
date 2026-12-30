@@ -89,7 +89,7 @@ export type OrganizationSettingsSection =
 export const ORGANIZATION_SETTINGS_SECTION_LABELS = {
   general: "General",
   members: "Members",
-  projects: "Projects",
+  projects: "Workspaces",
   prompts: "Prompts",
   agents: "Agents",
   skills: "Skills",
@@ -102,13 +102,13 @@ export const ORGANIZATION_SETTINGS_SECTION_LABELS = {
 export const ORGANIZATION_SETTINGS_SECTION_DESCRIPTIONS = {
   general: "Basic organization information and settings.",
   members: "Manage who has access to this organization.",
-  projects: "Create and manage the projects in this organization.",
-  prompts: "Reusable slash-command prompts available in every project.",
-  agents: "Agent templates you can copy into any project in this organization.",
-  skills: "Skill templates to install into projects. Agents only see installed skills.",
+  projects: "Create and manage the workspaces in this organization.",
+  prompts: "Reusable slash-command prompts available in every workspace.",
+  agents: "Agent templates you can copy into any workspace in this organization.",
+  skills: "Skill templates to install into workspaces. Agents only see installed skills.",
   environments: "Machines the organization owns, where the team's agents run when laptops are offline.",
-  connections: "Every project’s connections, read-only. Project admins manage them in project settings.",
-  gateways: "Accounts that projects can connect services through.",
+  connections: "Every workspace’s connections, read-only. Workspace admins manage them in workspace settings.",
+  gateways: "Accounts that workspaces can connect services through.",
 } satisfies Record<OrganizationSettingsSection, string>;
 
 const ORGANIZATION_SETTINGS_SECTION_SET = new Set<string>(

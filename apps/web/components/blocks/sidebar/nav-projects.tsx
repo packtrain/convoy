@@ -47,11 +47,11 @@ export function NavProjects({ organizationId, organizationSlug, project, project
   return (
     <>
       <NavMenu
-        title="Switch project"
-        description="Switch projects and organizations, and open organization settings"
+        title="Switch workspace"
+        description="Switch workspaces and organizations, and open organization settings"
         side="bottom"
         trigger={{
-          "aria-label": current ? `Switch project: ${current.name}` : "Switch project",
+          "aria-label": current ? `Switch workspace: ${current.name}` : "Switch workspace",
           title: current?.name,
           className: "bg-sidebar-accent/60 group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0!",
           children: (
@@ -86,12 +86,12 @@ export function NavProjects({ organizationId, organizationSlug, project, project
               </SheetMenuItem>
             </div>
             <div role="group">
-              <SheetMenuLabel>Projects</SheetMenuLabel>
+              <SheetMenuLabel>Workspaces</SheetMenuLabel>
               <ProjectItems currentOrganizationSlug={organizationSlug} organization={{ name: organization?.name ?? "", slug: organizationSlug }} projects={projects ?? []} currentProjectId={project?._id} />
               {hasOrgPermission(organization?.role, OrgPermission.PROJECT_CREATE) ? (
                 <SheetMenuItem className={ICON_ITEM_CLASS} onClick={pick(() => projectDialog.open({}))}>
                   <Plus />
-                  New project
+                  New workspace
                 </SheetMenuItem>
               ) : null}
             </div>
@@ -152,7 +152,7 @@ function OtherOrganizationProjects({
   // The organization's home explains the empty state and creates the first project.
   return (
     <SheetMenuItem asChild className={cn(ITEM_CLASS, "text-muted-foreground")}>
-      <AppLink href={appRoute.organization(organization.slug)}>No projects yet</AppLink>
+      <AppLink href={appRoute.organization(organization.slug)}>No workspaces yet</AppLink>
     </SheetMenuItem>
   );
 }

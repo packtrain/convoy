@@ -15,6 +15,10 @@ export function threadIdentityInstruction(threadId: string): string {
   return `Your Convoy thread ID is ${threadId}. Reference it when calling Convoy MCP thread tools about the current thread.`;
 }
 
+/** The app calls a project a workspace (OS-3431), so people do too. On every run, like the identity line. */
+export const WORKSPACE_INSTRUCTION =
+  'The Convoy app calls a project a workspace. When someone says "workspace", they usually mean the Convoy project. MCP tools say "project". `convoy` commands take either name.';
+
 type GuideOptions = Pick<RunnerExecutionOptions, "threadId" | "threadContext" | "team" | "projectRun" | "workflowStep">;
 
 /** What the guide calls each action: the MCP tools the bridge supplies, or the `convoy` commands every runtime can run. */
@@ -95,9 +99,9 @@ Confirm cleanup when starting the watch unless already agreed. After confirmed m
   return `<convoy-guide>\n${guide}\n</convoy-guide>`;
 }
 
-/** The thread's identity line and Convoy guide, on every delivery path. `convoyMcp`: the bridge gave this run its MCP server. */
+/** The thread's identity line, the workspace line and the Convoy guide, on every delivery path. `convoyMcp`: the bridge gave this run its MCP server. */
 export function convoyInstructions(options: GuideOptions, convoyMcp: boolean): string {
-  return [threadIdentityInstruction(options.threadId), convoyGuide(options, convoyMcp)].filter(Boolean).join("\n\n");
+  return [threadIdentityInstruction(options.threadId), WORKSPACE_INSTRUCTION, convoyGuide(options, convoyMcp)].filter(Boolean).join("\n\n");
 }
 
 const deliveryFile = (threadId: string) =>

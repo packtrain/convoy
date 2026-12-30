@@ -83,8 +83,8 @@ export function ThreadSharedBadge({
     <TooltipExt
       content={
         scope === "group"
-          ? "Anyone on this project can open this group — click to copy the link"
-          : "Anyone on this project can open this thread — click to copy the link"
+          ? "Anyone on this workspace can open this group — click to copy the link"
+          : "Anyone on this workspace can open this thread — click to copy the link"
       }
     >
       {/* A real button, not a `role="button"` span: this is the header's only
@@ -99,7 +99,7 @@ export function ThreadSharedBadge({
           type="button"
           onClick={() =>
             void copyThreadShareLink(organizationSlug, projectAlias, threadId, {
-              success: "Link copied — anyone on this project can open it",
+              success: "Link copied — anyone on this workspace can open it",
             })
           }
         >

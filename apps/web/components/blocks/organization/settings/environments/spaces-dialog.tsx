@@ -50,11 +50,11 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
   const email = space.userEmail?.trim() || undefined;
   const id = space.userId.slice(-6);
   const who = email ?? (name ? `${name} (${id})` : `Former member ${id}`);
-  const member = space.isProjectAccount ? "Project automations" : name && email ? name : who;
+  const member = space.isProjectAccount ? "Workspace automations" : name && email ? name : who;
   // Names can repeat across projects; aliases can't, and a gone project's id ends differently.
   const project = `${space.projectName} (${space.projectAlias ?? space.projectId.slice(-6)})`;
   const identity = [!space.isProjectAccount && name && email, showProject && project].filter(Boolean).join(" · ");
-  const owner = space.isProjectAccount ? "the project's automation workspace" : `${who}'s workspace`;
+  const owner = space.isProjectAccount ? "the automation space" : `${who}'s space`;
   const label = `${owner}${showProject ? ` in ${project}` : ""}`;
   const status = stateLabel(space, target.environment.isOnline);
   const skipped = space.oversizedWorktrees;
@@ -62,9 +62,9 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
     setRemoving(true);
     try {
       await removeSpace({ environmentId: target.environment._id, projectId: space.projectId, userId: space.userId });
-      toast.success(`${space.isProjectAccount ? "The project's automation workspace" : `${member}'s workspace`} removed`);
+      toast.success(`${space.isProjectAccount ? "The automation space" : `${member}'s space`} removed`);
     } catch (error) {
-      showConvexErrorToast(error, "Failed to remove the workspace");
+      showConvexErrorToast(error, "Failed to remove the space");
       setRemoving(false);
     }
   };
@@ -99,8 +99,8 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
             </span>
           )}
         </div>
-        <TooltipExt content="Remove workspace">
-          <Button ref={removeButton} variant="ghost" size="icon-sm" className="col-start-2 row-start-1 cursor-pointer text-muted-foreground sm:col-start-3" aria-label="Remove workspace" disabled={confirming} onClick={confirm.onConfirm}>
+        <TooltipExt content="Remove space">
+          <Button ref={removeButton} variant="ghost" size="icon-sm" className="col-start-2 row-start-1 cursor-pointer text-muted-foreground sm:col-start-3" aria-label="Remove space" disabled={confirming} onClick={confirm.onConfirm}>
             <Trash2 aria-hidden />
           </Button>
         </TooltipExt>
@@ -109,10 +109,10 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
         <div className="mt-2 flex flex-wrap items-center justify-end gap-x-3 gap-y-1.5 border-t border-border pt-2">
           <p className="min-w-0 flex-1 basis-48 text-xs text-muted-foreground">
             {space.isProjectAccount
-              ? "Removing this workspace stops its runs and skips automations until you set it up again."
+              ? "Removing this space stops its runs and skips automations until you set it up again."
               : space.state === "pending"
-                ? "Removing this workspace cancels setup and leaves any files on the machine."
-                : "Removing this workspace stops its runs but leaves its files on the machine."}
+                ? "Removing this space cancels setup and leaves any files on the machine."
+                : "Removing this space stops its runs but leaves its files on the machine."}
           </p>
           <span className="flex shrink-0 items-center gap-1.5">
             <Button variant="ghost" size="sm" className="cursor-pointer" autoFocus disabled={removing} onClick={confirm.onCancel}>Cancel</Button>
@@ -130,7 +130,7 @@ function SpaceRow({ space, showProject, target, confirm }: { space: Space; showP
 
 function SpacesLoading() {
   return (
-    <div className="divide-y rounded-lg border" aria-label="Loading workspaces">
+    <div className="divide-y rounded-lg border" aria-label="Loading spaces">
       {[0, 1].map((value) => (
         <div key={value} className="flex items-center gap-3 px-3 py-2.5">
           <div className="flex-1 space-y-1.5">
@@ -190,10 +190,10 @@ export function SpacesDialog({ onClose, returnFocus, ...target }: SpacesTarget &
         }}
       >
         <DialogHeader>
-          <DialogTitle className="[overflow-wrap:anywhere]">Workspaces on {target.environment.name}</DialogTitle>
+          <DialogTitle className="[overflow-wrap:anywhere]">Spaces on {target.environment.name}</DialogTitle>
         </DialogHeader>
         {spaces === undefined ? <SpacesLoading /> : spaces.length === 0 ? (
-          <Empty variant="dashed">No workspaces on this environment.</Empty>
+          <Empty variant="dashed">No spaces on this environment.</Empty>
         ) : (
           <div className="min-h-0 min-w-0 overflow-y-auto">
             <SettingsCatalogListFrame>

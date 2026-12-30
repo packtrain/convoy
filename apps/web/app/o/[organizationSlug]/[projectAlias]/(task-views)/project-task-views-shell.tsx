@@ -343,7 +343,7 @@ export function ProjectTaskViewsShell({ children }: { children: ReactNode }) {
     return (
       <NoAccess
         organizationSlug={params.organizationSlug}
-        message="You don't have access to this project."
+        message="You don't have access to this workspace."
       />
     );
   }

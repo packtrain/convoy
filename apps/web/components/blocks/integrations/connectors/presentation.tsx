@@ -71,7 +71,7 @@ export const gatewayBrands: { [Id in GatewayServiceId]: GatewayPresentation<Id> 
     id: "linear",
     name: "Linear",
     category: "Development",
-    description: "Let agents read issues from one team or the whole workspace",
+    description: "Let agents read issues from one team or the whole Linear workspace",
     icon: LinearIcon,
     tint: "text-indigo-600 dark:text-indigo-400",
     graphic: "linear",
@@ -153,7 +153,7 @@ const problems: Record<GatewayHealth, (account: string) => string | undefined> =
   connected: () => undefined,
   expired: (account) => `Reads are stopped: ${account} needs a new API key. An organization admin can replace it in Gateway accounts.`,
   blocked: (account) =>
-    `Reads are blocked: this project can’t use ${account} anymore. An organization admin can turn access back on in Gateway accounts.`,
+    `Reads are blocked: this workspace can’t use ${account} anymore. An organization admin can turn access back on in Gateway accounts.`,
   disconnected: (account) => `Reads are blocked: ${account} was disconnected for good. Add a new connection instead.`,
   off: () => "Gateway calls are off on this deployment, so reads are blocked.",
   addedInTest: (account) => `Reads are blocked: ${account} was added in test mode. ${addAgain}`,

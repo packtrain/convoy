@@ -221,10 +221,10 @@ function StatusesTab({
       });
       setSavingStatus(null);
     } catch (error) {
-      console.error("Failed to update project statuses:", error);
+      console.error("Failed to update workspace statuses:", error);
       setPendingDisabledStatuses(null);
       setSavingStatus(null);
-      showConvexErrorToast(error, "Failed to update project statuses");
+      showConvexErrorToast(error, "Failed to update workspace statuses");
     }
   };
 
@@ -248,7 +248,7 @@ function StatusesTab({
   if (project === null) {
     return (
       <div className="space-y-4">
-        <p className="text-sm text-muted-foreground">No project selected.</p>
+        <p className="text-sm text-muted-foreground">No workspace selected.</p>
       </div>
     );
   }
@@ -256,7 +256,7 @@ function StatusesTab({
   return (
     <div className="space-y-4">
       <p className="text-sm text-muted-foreground">
-        Enable or disable optional statuses for this project. `To Do` and `Done`
+        Enable or disable optional statuses for this workspace. `To Do` and `Done`
         always remain available.
       </p>
 

@@ -13,8 +13,8 @@ export type PinnableArtifact = Pick<Doc<"artifacts">, "_id" | "taskId" | "visibi
 export type ArtifactPin = { isPinned: boolean; label: string; toggle: () => void };
 
 // Pins are team-wide, so the toast says who sees the change (docs/specs/project-artifacts.md#pins).
-export const ARTIFACT_PINNED_TOAST = "Pinned to the sidebar for everyone in the project";
-export const ARTIFACT_UNPINNED_TOAST = "Unpinned from the sidebar for everyone in the project";
+export const ARTIFACT_PINNED_TOAST = "Pinned to the sidebar for everyone in the workspace";
+export const ARTIFACT_UNPINNED_TOAST = "Unpinned from the sidebar for everyone in the workspace";
 
 /**
  * A project's pin toggles (docs/specs/project-artifacts.md#pins): pass an artifact, get its toggle, or null when it's

@@ -99,7 +99,7 @@ export function ThreadAgentSelector({
       }}
       trigger={trigger}
       title="Agent"
-      description="Choose the project agent for this thread."
+      description="Choose the workspace agent for this thread."
       contentClassName="max-h-[70vh] w-56 overflow-y-auto"
     >
       <SheetMenuItem

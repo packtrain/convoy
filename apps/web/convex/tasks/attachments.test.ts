@@ -908,7 +908,7 @@ describe("taskAttachments", () => {
           attachmentId,
           taskId: target._id,
         })
-      ).rejects.toThrow("Tasks must be in the same project");
+      ).rejects.toThrow("Tasks must be in the same workspace");
     });
 
     test("rejects a viewer without TASK_UPDATE", async () => {

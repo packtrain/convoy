@@ -269,7 +269,7 @@ the project name in the desktop project header and the mobile task-views
 header. The shell passes it the `myRole` it already reads, so it adds no query.
 It renders only for a loaded role without `TASK_UPDATE`, never while
 `myRole === undefined`, so members see no flash. Its `title` names the role
-and who to ask: "You're a Viewer in this project. Ask a project admin for edit
+and who to ask: "You're a Viewer in this workspace. Ask a workspace admin for edit
 access." Touch devices do not show a `title`, so on mobile the badge is the
 only signal. That is the same tradeoff the disabled controls make.
 
@@ -288,7 +288,7 @@ the server's string.
   from `requireAuthorizedProject`. Production redacts plain `Error` messages,
   so only a `ConvexError` reaches the client intact. Other denial reasons (no
   membership, project not found) stay plain errors. So does
-  `requireOrgPermission`: the friendly copy says "in this project", which
+  `requireOrgPermission`: the friendly copy says "in this workspace", which
   would be wrong for org settings.
 - `getErrorMessage` in `lib/errors.ts` swaps any string `data` starting with
   `PERMISSION_DENIED` (`lib/authz/permissions.ts`) for `PERMISSION_DENIED_MESSAGE`.

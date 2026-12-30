@@ -54,7 +54,7 @@ export function DangerSection({
       <SettingsDangerRow
         icon={<LogOut />}
         title="Leave organization"
-        description="You will lose access to all projects in this organization."
+        description="You will lose access to all workspaces in this organization."
         action={
           <AlertDialog>
             <AlertDialogTrigger asChild>
@@ -66,7 +66,7 @@ export function DangerSection({
               <AlertDialogHeader>
                 <AlertDialogTitle>Leave organization?</AlertDialogTitle>
                 <AlertDialogDescription>
-                  You will be removed from {organization?.name || "this organization"} and lose access to all its projects.
+                  You will be removed from {organization?.name || "this organization"} and lose access to all its workspaces.
                   {myRole === "owner" && (
                     <span className="block mt-2 text-destructive">
                       Warning: As an owner, you can only leave if there is another owner.

@@ -33,7 +33,7 @@ function useRunTarget(projectId: Id<"projects">, script?: string) {
 }
 
 const EXPLAINER = "This occurrence runs as you, on your machine. The repeat keeps its Acting user and profile.";
-const NO_PROFILES = "Connect a CLI profile in this project to run it.";
+const NO_PROFILES = "Connect a CLI profile in this workspace to run it.";
 
 function ScriptReview({ script }: { script: string }) {
   return (

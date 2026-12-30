@@ -137,7 +137,7 @@ describe("bulkArchive", () => {
       asUser.mutation(api.tasks.core.bulk.archive, {
         ids: [task1._id, task2._id],
       })
-    ).rejects.toThrow("Tasks must be in the same project");
+    ).rejects.toThrow("Tasks must be in the same workspace");
 
     await t.run(async (runCtx) => {
       const t1 = await runCtx.db.get("tasks", task1._id);
@@ -375,7 +375,7 @@ describe("bulkUnarchive", () => {
       asUser.mutation(api.tasks.core.bulk.unarchive, {
         ids: [task1._id, task2._id],
       })
-    ).rejects.toThrow("Tasks must be in the same project");
+    ).rejects.toThrow("Tasks must be in the same workspace");
 
     await t.run(async (runCtx) => {
       const t1 = await runCtx.db.get("tasks", task1._id);
@@ -879,7 +879,7 @@ describe("bulkUpdate", () => {
         ids: [task1._id, task2._id],
         status: "Done",
       })
-    ).rejects.toThrow("Tasks must be in the same project");
+    ).rejects.toThrow("Tasks must be in the same workspace");
 
     await t.run(async (runCtx) => {
       const t1 = await runCtx.db.get("tasks", task1._id);
@@ -906,7 +906,7 @@ describe("bulkUpdate", () => {
         ids: [task1._id, task2._id],
         status: "Blocked",
       })
-    ).rejects.toThrow("disabled for this project");
+    ).rejects.toThrow("disabled for this workspace");
   });
 
   test("should reject invalid task type keys", async () => {
@@ -958,7 +958,7 @@ describe("bulkRemove", () => {
       asUser.mutation(api.tasks.core.bulk.remove, {
         ids: [task1._id, task2._id],
       })
-    ).rejects.toThrow("Tasks must be in the same project");
+    ).rejects.toThrow("Tasks must be in the same workspace");
 
     await t.run(async (runCtx) => {
       const t1 = await runCtx.db.get("tasks", task1._id);

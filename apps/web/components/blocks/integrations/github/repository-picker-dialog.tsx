@@ -164,7 +164,7 @@ export function RepositoryPickerDialog({
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col">
         <DialogHeader>
           <DialogTitle>Choose repositories</DialogTitle>
-          <DialogDescription>Pick the repositories whose pull requests this project shows.</DialogDescription>
+          <DialogDescription>Pick the repositories whose pull requests this workspace shows.</DialogDescription>
         </DialogHeader>
         {repositories?.length ? (
           <SearchInput
@@ -258,7 +258,7 @@ export function RepositoryPickerDialog({
         {added.length ? (
           <label className="flex cursor-pointer items-start gap-2 text-sm">
             <Checkbox checked={shareConsent} onCheckedChange={(checked) => setShareConsent(checked === true)} className="mt-0.5" />
-            Every member of this project, including viewers, can read the selected repositories&apos; pull requests and diffs in Convoy.
+            Every member of this workspace, including viewers, can read the selected repositories&apos; pull requests and diffs in Convoy.
           </label>
         ) : null}
         <DialogFooter>

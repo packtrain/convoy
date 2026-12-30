@@ -63,8 +63,8 @@ Everything below them is the current project's. From the top:
 - While projects load, placeholder rows hold each group's place. Without a
   project the sidebar shows only the header, the user's
   [pinned projects](project-pins.md) and the profile menu. The
-  organization home (`/o/{organizationSlug}`) then shows the "No projects yet"
-  centered panel with a primary "Create project" button, which needs the org
+  organization home (`/o/{organizationSlug}`) then shows the "No workspaces yet"
+  centered panel with a primary "Create workspace" button, which needs the org
   `project:create` permission. Once a project exists the page redirects to it.
 
 ## Project switcher

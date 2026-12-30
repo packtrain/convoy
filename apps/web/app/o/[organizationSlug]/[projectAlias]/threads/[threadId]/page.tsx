@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "New thread",
-  description: "View and continue a project thread.",
+  description: "View and continue a workspace thread.",
 };
 
 /**

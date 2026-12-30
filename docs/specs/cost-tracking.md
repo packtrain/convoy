@@ -584,7 +584,7 @@ checks with deterministic local responses, not live provider billing evidence.
   task detail sidebar; the unattached-threads row remains plain text. Each
   row stays on one line; a long task name is truncated with an ellipsis. Range
   filter: 30/90/180 days.
-- **Project settings Usage link**: the project settings sidebar shows `Usage`
+- **Workspace settings Usage link**: the project settings sidebar shows `Usage`
   as a navigation link, not an in-dialog tab. Selecting it closes the settings
   dialog and opens the full project usage dashboard. The menu item keeps the
   `Usage` label with a trailing `ArrowUpRight` icon to indicate that it leaves

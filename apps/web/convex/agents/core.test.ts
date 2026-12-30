@@ -678,7 +678,7 @@ describe("agents", () => {
         projectId: project._id,
         sourceProjectAgentId,
       })
-    ).rejects.toThrow("Project agent not found");
+    ).rejects.toThrow("Workspace agent not found");
   });
 
   test("a target-project manager with viewer access to the source project can import its agents", async () => {

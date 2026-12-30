@@ -3422,6 +3422,7 @@ describe("handleMcpRequest URL-based default projectId", () => {
     expect(instructions).toContain(`[Task title](${getAppUrlBase()}/o/acme/WEB/tasks/WEB-123 "type=bug; status=In Progress")`);
     expect(instructions).toContain(`/tasks/WEB-123?artifact=ARTIFACT_ID "type=md")`);
     expect(instructions).toContain(`[PR title](${getAppUrlBase()}/o/acme/WEB/pull-requests?repo=OWNER%2FREPO&pr=123 "state=open")`);
+    expect(instructions).toContain("calls a project a workspace");
     expect(runQuery).toHaveBeenCalledTimes(2);
 
     runQuery.mockResolvedValueOnce(URL_PROJECT);
@@ -8401,7 +8402,7 @@ describe("handleMcpRequest create_thread", () => {
       );
 
       expect(response?.error?.code).toBe(-32602);
-      expect(response?.error?.message).toContain("Project agent must belong to the thread's project");
+      expect(response?.error?.message).toContain("Workspace agent must belong to the thread's workspace");
     });
 
     test("rejects a deleted agent", async () => {
@@ -8426,7 +8427,7 @@ describe("handleMcpRequest create_thread", () => {
       );
 
       expect(response?.error?.code).toBe(-32602);
-      expect(response?.error?.message).toContain("Project agent not found");
+      expect(response?.error?.message).toContain("Workspace agent not found");
     });
 
     // `v.id("projectAgents")` rejects a foreign-table id in the *argument validator*,

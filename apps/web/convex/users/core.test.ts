@@ -120,7 +120,7 @@ describe("users", () => {
         // Check org
         const org = await runCtx.db.get("organizations", result.organizationId);
         expect(org).toBeDefined();
-        expect(org?.name).toBe(`${name}'s Workspace`);
+        expect(org?.name).toBe(`${name}'s Organization`);
 
         // Check membership
         const membership = await runCtx.db
@@ -136,8 +136,8 @@ describe("users", () => {
           .withIndex("by_organization_and_isDeleted_and_isArchived", (q) => q.eq("organizationId", result.organizationId).eq("isDeleted", false))
           .collect();
         expect(projects).toHaveLength(1);
-        expect(projects[0].name).toBe("My First Project");
-        expect(projects[0].alias).toBe("MFP");
+        expect(projects[0].name).toBe("My First Workspace");
+        expect(projects[0].alias).toBe("MFW");
         // Spec (onboarding.md): the starter project's setup opens with it.
         expect(user?.setupProjectId).toBe(projects[0]._id);
       });
@@ -235,8 +235,8 @@ describe("users", () => {
 
       const setup = await asUser.query(api.users.core.getSetup, {});
       expect(setup).toMatchObject({
-        organization: { _id: result.organizationId, name: "Ada's Workspace", slug: result.organizationSlug },
-        project: { name: "My First Project", alias: "MFP" },
+        organization: { _id: result.organizationId, name: "Ada's Organization", slug: result.organizationSlug },
+        project: { name: "My First Workspace", alias: "MFW" },
       });
 
       // A refresh re-runs onboarding: still the one workspace, setup still open.

@@ -219,7 +219,7 @@ describe("cliMessages", () => {
       const slashCommandId = await asUser.mutation(api.slashCommands.core.createInProject, {
         projectId: project._id,
         key: "client-summary",
-        content: "Summarize this project's client context.",
+        content: "Summarize this workspace's client context.",
       });
 
       await asUser.mutation(api.cli.messages.send, {
@@ -243,7 +243,7 @@ describe("cliMessages", () => {
       const messages = await asUser.query(api.cli.messages.listUnprocessedUserMessages, {
         threadId: chat._id,
       });
-      expect(messages[0]?.content[0]?.data).toBe("Use Summarize this project's client context.");
+      expect(messages[0]?.content[0]?.data).toBe("Use Summarize this workspace's client context.");
 
       const otherProject = await ctx.project(org._id, user._id, { alias: "P02" });
       const otherProfile = await ctx.cliProfile(user._id, otherProject._id);
@@ -1012,7 +1012,7 @@ describe("cliMessages", () => {
           sentBy: { kind: "thread", threadId: threadB._id },
           apiKey,
         })
-      ).rejects.toThrow("another project");
+      ).rejects.toThrow("another workspace");
     });
 
     // A container never runs an agent, so it cannot be the thread that spoke —

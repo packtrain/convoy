@@ -115,7 +115,7 @@ function CompactProjectSelector({
           size="sm"
           className={cn(compactGhostButtonClassName, "gap-1 font-mono text-xs text-muted-foreground")}
         >
-          {selectedProject ? selectedProject.alias : "Project"}
+          {selectedProject ? selectedProject.alias : "Workspace"}
           <ChevronDown className="h-3 w-3" />
         </Button>
       </DropdownMenuTrigger>
@@ -124,7 +124,7 @@ function CompactProjectSelector({
           <DropdownSearchInput
             mode="command"
             ref={inputRef}
-            placeholder="Search projects…"
+            placeholder="Search workspaces…"
             value={query}
             onValueChange={setQuery}
             onKeyDown={(e) => {
@@ -139,7 +139,7 @@ function CompactProjectSelector({
           />
           <CommandList>
             {filteredProjects.length === 0 ? (
-              <CommandEmpty className="py-2.5">No projects found.</CommandEmpty>
+              <CommandEmpty className="py-2.5">No workspaces found.</CommandEmpty>
             ) : (
               <CommandGroup>
                 {filteredProjects.map((project) => {
