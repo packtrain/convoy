@@ -201,6 +201,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   /** Schema-affecting extensions, shared with the server's codec. */
   schemaExtensions?: AnyExtension[];
   ariaLabel?: string;
+  toolbarPaste?: ReactNode;
   /** Rendered at the toolbar's end. */
   toolbarEnd?: ReactNode;
   /** Rendered between the toolbar and the content, outside its click-to-focus area. */
@@ -225,6 +226,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     collapsible = false,
     schemaExtensions = TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
     ariaLabel = "Task description editor",
+    toolbarPaste,
     toolbarEnd,
     beforeContent,
     onEditor,
@@ -244,7 +246,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   // The end content (a facepile, say) takes room from the actions.
   const toolbarEndRef = useRef<HTMLDivElement>(null);
   const toolbarEndWidth = useElementWidth(toolbarEndRef) ?? 0;
-  const compactToolbar = toolbarWidth !== null && toolbarWidth - toolbarEndWidth < TOOLBAR_OVERFLOW_WIDTH_PX;
+  const compactToolbar = toolbarWidth !== null && toolbarWidth - toolbarEndWidth < TOOLBAR_OVERFLOW_WIDTH_PX + (toolbarPaste ? 40 : 0);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // undefined = no pending save; null = pending "clear description"; string = pending JSON string
@@ -692,6 +694,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
               ) : (
                 renderCopyMarkdownButton()
               )}
+              {toolbarPaste}
             </ToolbarGroup>
 
             <Spacer />

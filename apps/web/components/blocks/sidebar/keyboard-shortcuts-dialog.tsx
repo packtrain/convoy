@@ -9,6 +9,7 @@ import { useRouteParams } from "@/lib/navigation";
 import {
   ARCHIVE_COMPLETED_TASKS_HOTKEY,
   ARTIFACT_COMMENT_SELECTION_SHORTCUT,
+  ARTIFACT_PASTE_MARKDOWN_SHORTCUT,
   TABLE_MENU_SHORTCUT,
   CREATE_TASK_DIALOG_HOTKEY,
   CREATE_TASK_AT_TOP_HOTKEY,
@@ -171,6 +172,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: "Artifacts",
     shortcuts: [
       { label: "Open block menu while editing", write: true, hotkeys: ["/"] },
+      { label: "Paste as Markdown", write: true, hotkeys: [ARTIFACT_PASTE_MARKDOWN_SHORTCUT] },
       { label: "Comment on selected text", write: true, hotkeys: [ARTIFACT_COMMENT_SELECTION_SHORTCUT] },
       { label: "Back to the current version (viewing an older one)", hotkeys: ["Escape"] },
     ],

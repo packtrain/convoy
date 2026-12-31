@@ -5,8 +5,8 @@ import { readLocalString } from "@/lib/browser/local-storage";
 import { getStoredWidth } from "@/hooks/ui/use-resize-panel";
 import { ARTIFACT_DETAILS_OPEN_STORAGE_KEY, ARTIFACT_DETAILS_RESIZE_BOUNDS } from "@/lib/tasks/constants";
 
-// The wide toolbar's button groups (undo/redo, blocks, marks, insert); "w-9.5" slots are its two dropdowns.
-const TOOLBAR_GROUPS = [["w-8", "w-8"], ["w-9.5", "w-9.5", "w-8", "w-8"], Array<string>(7).fill("w-8"), ["w-8"]];
+// The wide toolbar's button groups (undo/redo, blocks, marks, insert); "w-9.5" slots are its dropdowns.
+const TOOLBAR_GROUPS = [["w-8", "w-8"], ["w-9.5", "w-9.5", "w-8", "w-8"], Array<string>(7).fill("w-8"), ["w-8", "w-9.5"]];
 
 /** Editor placeholder in the live editor's shape: its 44px toolbar, then a heading and text lines at its padding. */
 export function ArtifactEditorSkeleton({ fullWidth = false, tocPinned = false }: { fullWidth?: boolean; tocPinned?: boolean }) {

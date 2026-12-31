@@ -325,6 +325,24 @@ can be in several rows):
 The largest artifact (92,403 characters) is 155,759 bytes of ProseMirror JSON,
 15% of the sync component's 1 MB doc cap.
 
+### Paste as Markdown
+
+In editable rich text, the clipboard dropdown at the end of the formatting toolbar offers
+Paste as plain text, Paste as Markdown and Format selection as Markdown.
+The last action also appears on right-clicking selected text. This menu closes
+on Escape or a click outside. Only the post-paste suggestion has a dismiss
+button. Shift-right-click keeps the browser menu. Leave ordinary paste unchanged. After a paste with
+a heading, bold text, link, code fence or consecutive bullets, show a Markdown
+detected bar with Format and Dismiss. Match the task multi-select toolbar
+and center it 24px above the bottom of the editor column. It stays in
+view during scrolling. Escape, a selection change or an edit dismisses it. Undoing conversion restores the original paste.
+
+Paste as Markdown also works through Mod+Alt+V and the slash menu (search
+for paste or markdown). Use the source editor codec even for short fragments.
+Keep the selection while the dropdown is open. If the document or selection
+changes during clipboard access, cancel the insertion. These actions operate
+on the browser clipboard and selection. The CLI already accepts Markdown.
+
 ### Slash menu
 
 In editable rich text, type `/` at the start of a block or after whitespace.

@@ -1,10 +1,11 @@
 import type { ChainedCommands, Editor, Range } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import {
-  ArrowDown, ArrowUp, Bold, Braces, Calendar, ListChecks, Clock, Code, Copy, Heading1, Heading2, Heading3, Heading4, Heading5,
+  ArrowDown, ArrowUp, ClipboardPaste, Bold, Braces, Calendar, ListChecks, Clock, Code, Copy, Heading1, Heading2, Heading3, Heading4, Heading5,
   Heading6, Highlighter, ImagePlus, Italic, Link, List, ListOrdered, Minus, Network, Type, Quote, RemoveFormatting, Replace,
   Smile, Strikethrough, Table2, Trash2, Underline, type LucideIcon,
 } from "lucide-react";
+import { pasteMarkdown } from "./markdown-paste";
 
 export type SlashItem = {
   title: string;
@@ -16,6 +17,7 @@ export type SlashItem = {
   run?: (chain: ChainedCommands) => ChainedCommands;
   submenu?: SlashItem[];
   toolbar?: "image" | "link";
+  pasteMarkdown?: boolean;
 };
 
 const headings = [Heading1, Heading2, Heading3, Heading4, Heading5, Heading6];
@@ -97,6 +99,7 @@ const blockMenu: SlashItem[] = [
   { title: "Divider", hint: "---", icon: Minus, group: "Basic blocks", aliases: "div hr line", run: c => c.setHorizontalRule() },
   ...more,
   { title: "Image", icon: ImagePlus, group: "Insert", toolbar: "image" },
+  { title: "Paste as Markdown", aliases: "paste markdown", icon: ClipboardPaste, group: "Insert", pasteMarkdown: true },
   ...inline,
   { title: "Turn into", icon: Replace, group: "Actions", submenu: [...basic, ...more] },
 ];
@@ -124,6 +127,7 @@ export function slashItems(editor: Editor, query: string) {
 
 export function applySlashItem(editor: Editor, range: Range, item: SlashItem) {
   if (!editor.isEditable || editor.isDestroyed) return;
+  if (item.pasteMarkdown) return void pasteMarkdown(editor, range);
   const { $from } = editor.state.selection;
   const trim = (item.group === "Basic blocks" || item.group === "More blocks" || item.group === "Actions") && range.to === $from.end()
     && range.from > $from.start() && editor.state.doc.textBetween(range.from - 1, range.from) === " ";

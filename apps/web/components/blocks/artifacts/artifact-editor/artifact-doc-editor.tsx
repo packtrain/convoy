@@ -22,6 +22,7 @@ import { errors } from "@/convex/artifacts/errors";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { ARTIFACT_EDITOR_EXTENSIONS } from "./code-block-view";
+import { MarkdownPaste } from "./markdown-paste";
 import { ArtifactSlashMenu } from "./slash-menu";
 import { ArtifactSourceEditor } from "./artifact-source-editor";
 import { InlineTableOfContents } from "./inline-table-of-contents";
@@ -204,6 +205,7 @@ export function ArtifactDocEditor(props: {
               props.titleInput ? <div className={cn(measureClassName, "pt-6 md:pt-10")}>{props.titleInput}</div> : undefined
             }
             editorContentClassName={cn(measureClassName, "py-6 text-base md:py-10", props.titleInput && "pt-6 md:pt-6")}
+            toolbarPaste={editor && sync && !readOnly && !sourceMode ? <MarkdownPaste editor={editor} /> : null}
             toolbarEnd={
               <>
                 {presence}
