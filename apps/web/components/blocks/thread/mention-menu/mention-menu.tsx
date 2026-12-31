@@ -35,11 +35,12 @@ export function MentionMenu({ menu, id, activeId, tabKey, pick, setCategory }: P
         </FilterStrip>
       </div>
       <div id={id} role="listbox" aria-label={menuLabel(menu)} className="flex min-h-0 flex-col gap-px overflow-y-auto p-1">
-        {menu.sections.map(({ key, label, rows, note }) => (
+        {menu.sections.map(({ key, label, shortcut, rows, note }) => (
           <div key={key} role="group" aria-label={label} className="flex flex-col gap-px" {...{ [`data-${key}-suggestions`]: "" }}>
             {label ? (
               <div className="px-3 pb-0.5 pt-1 text-xs font-medium text-muted-foreground">
                 {label}
+                {shortcut ? <span className="ml-1.5 font-mono font-normal">{shortcut}</span> : null}
               </div>
             ) : null}
             {rows.length === 0 && note ? (

@@ -520,8 +520,8 @@ test("@ lists attachments, files, and models under their own headings, and # sta
   expect(rows[1].textContent).toBe("opus.mddocs/");
   expect(rows[2].textContent).toContain("Claude Opus");
   expect(rows[0].closest("[data-attachment-suggestions]")?.textContent).toContain("Attachments");
-  expect(rows[1].closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
-  expect(rows[2].closest("[data-model-suggestions]")?.firstElementChild?.textContent).toBe("Models");
+  expect(rows[1].closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files@f:");
+  expect(rows[2].closest("[data-model-suggestions]")?.firstElementChild?.textContent).toBe("Models@m:");
 });
 
 test("@ stays closed without attachments, file search, or models", async () => {

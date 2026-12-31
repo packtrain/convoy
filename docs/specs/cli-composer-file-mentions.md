@@ -278,6 +278,8 @@ typed after `@` does the same.
   A match inside a word (`@re` and Andrew) shows only under the list's own
   filter, so Enter on a short query doesn't take it before a file. A Skill named
   `read-docs` still comes before `README.md` for `@read`; `@f:read` skips it.
+- Each section's heading shows its short prefix (Skills `@s:`), so the full list
+  teaches the shortcuts.
 - The `@` menu is up to 600 px wide and 400 px tall, and stays within the
   composer's edges. It opens above the caret when 280 px fit there, whatever the
   number of rows, so it doesn't change sides as a search narrows. The filters scroll sideways when they don't fit in one row,

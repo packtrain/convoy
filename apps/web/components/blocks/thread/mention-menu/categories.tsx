@@ -69,6 +69,8 @@ export interface MentionSection extends MentionResults {
   key: string;
   /** Its heading; none where the one section only says that nothing matched. */
   label?: string;
+  /** What to type to search this section alone. */
+  shortcut?: string;
 }
 
 type MentionSearch = { sources: MentionSources; query: string; scoped: boolean };
@@ -314,6 +316,11 @@ export function mentionToken(trigger: MentionTrigger, category: MentionCategory 
   return category ? `${trigger}${category.prefix}:${query}` : `${trigger}${query}`;
 }
 
+/** A category's section heading, with the shortest token that opens it. */
+function sectionHeading(trigger: MentionTrigger, { key, label, prefix, alias }: MentionCategory) {
+  return { key, label, shortcut: `${trigger}${alias ?? prefix}:` };
+}
+
 function matchCategories(trigger: MentionTrigger, categories: readonly MentionCategory[], query: string): MentionRow[] {
   const needle = query.toLowerCase();
   if (!needle) return [];
@@ -369,11 +376,11 @@ export function buildMentionMenu(sources: MentionSources, text: string): Mention
     // A second word that finds nothing belongs to the message.
     if (query.includes(" ") && rows.length === 0 && !note?.searching) return null;
     const empty = note ?? { text: `No ${category.label.toLowerCase()} found`, searching: false };
-    return { ...parsed, filters, sections: [{ key: category.key, label: category.label, rows, note: empty }] };
+    return { ...parsed, filters, sections: [{ ...sectionHeading(trigger, category), rows, note: empty }] };
   }
   const categories = matchCategories(trigger, filters, query);
   const results: MentionSection[] = (configures ? filters : MIXED_ORDER)
-    .map((item) => ({ key: item.key, label: item.label, ...item.search({ sources, query, scoped: false }) }))
+    .map((item) => ({ ...sectionHeading(trigger, item), ...item.search({ sources, query, scoped: false }) }))
     .filter((section) => section.rows.length > 0 || section.note)
     .map((section) => (query ? section : { ...section, rows: bareRows(section.rows) }));
   // The best match leads, whichever setting it is; a list still loading could hold it, so it holds Enter too.

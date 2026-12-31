@@ -353,7 +353,7 @@ describe("PromptInputTiptapTextarea", () => {
 
     // The first search holds the Files section open so the rows don't jump on arrival.
     editor.commands.insertContent("ask @opu");
-    expect((await screen.findByText("Searching files…")).closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files");
+    expect((await screen.findByText("Searching files…")).closest("[data-file-suggestions]")?.firstElementChild?.textContent).toBe("Files@f:");
     expect(menuRows().map((row) => row.textContent)).toEqual(["Opus planPinned", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
     fileSearch.files = ["docs/opus-notes.md"];
     fileSearch.isLoading = false;
@@ -361,7 +361,7 @@ describe("PromptInputTiptapTextarea", () => {
     await vi.waitFor(() => expect(screen.queryByText("Searching files…")).toBeNull());
     const rows = menuRows();
     expect(rows.map((row) => row.textContent)).toEqual(["Opus planPinned", "opus-notes.mddocs/", "Claude Opus 5.6Claude Code", "Claude Opus 5.5Claude Code", "Claude Opus 5Claude Code"]);
-    expect(document.querySelector("[data-artifact-suggestions]")?.firstElementChild?.textContent).toBe("Artifacts");
+    expect(document.querySelector("[data-artifact-suggestions]")?.firstElementChild?.textContent).toBe("Artifacts@art:");
     fireEvent.click(rows[2]);
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("ask @[Claude Opus 5.6](model:claude-code/opus-5-6) "));

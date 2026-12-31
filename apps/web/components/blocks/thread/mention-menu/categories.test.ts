@@ -50,6 +50,13 @@ test("suggests the categories a token could mean, ahead of results", () => {
   expect(first("")).toBeUndefined();
 });
 
+// OS-3441. Closest: the test above, whose suggestion rows carry their own prefixes.
+test("a section's heading says what opens it, alone and in the mixed list", () => {
+  const shortcuts = (text: string) => buildMentionMenu(sources({ skills: { items: buildSkillComposerItems([{ _id: "s1" as Id<"skills">, name: "sql-review" }]) } }), text)?.sections.map(({ shortcut }) => shortcut);
+  expect(shortcuts("skill:")).toEqual(["@s:"]);
+  expect(shortcuts("s")).toEqual([undefined, "@s:", "@m:"]);
+});
+
 test("caps a resource list only while it shares the menu", () => {
   const resources = { items: { agent: agents(12), workflow: null, automation: undefined, person: null }, setScope: vi.fn() };
   const mixed = buildMentionMenu(sources({ models: [], resources }), "");
