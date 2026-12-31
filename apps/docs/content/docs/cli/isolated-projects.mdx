@@ -296,8 +296,8 @@ command upgrades an older Cursor; `convoy project check a` also prints it while
 Cursor is missing:
 
 ```bash
-sudo sh -c 'umask 022 && mkdir -p /usr/local/lib/cursor-agent && curl -fsSL https://downloads.cursor.com/lab/2026.10.22-27dcf5f/linux/$(uname -m | sed s/x86_64/x64/\;s/aarch64/arm64/)/agent-cli-package.tar.gz | tar --no-same-owner --strip-components=1 -xzf - -C /usr/local/lib/cursor-agent && chmod -R go-w /usr/local/lib/cursor-agent && ln -sf /usr/local/lib/cursor-agent/cursor-agent /usr/local/bin/cursor-agent'
-/usr/local/bin/cursor-agent --version   # 2026.10.22-27dcf5f
+sudo sh -c 'umask 022 && mkdir -p /usr/local/lib/cursor-agent && curl -fsSL https://downloads.cursor.com/lab/2026.12.29-c9d2c23/linux/$(uname -m | sed s/x86_64/x64/\;s/aarch64/arm64/)/agent-cli-package.tar.gz | tar --no-same-owner --strip-components=1 -xzf - -C /usr/local/lib/cursor-agent && chmod -R go-w /usr/local/lib/cursor-agent && ln -sf /usr/local/lib/cursor-agent/cursor-agent /usr/local/bin/cursor-agent'
+/usr/local/bin/cursor-agent --version   # 2026.12.29-c9d2c23
 ```
 
 Then reload the projects. Managed Cursor keys need 2026.08.11 or newer.
@@ -308,8 +308,8 @@ Install the version Convoy tested, root-owned. `convoy project check a` also
 prints this command while OpenCode is missing:
 
 ```bash
-sudo sh -c 'umask 022 && npm install -g --prefix /usr/local opencode-ai@1.19.5'
-/usr/local/bin/opencode --version   # 1.19.5
+sudo sh -c 'umask 022 && npm install -g --prefix /usr/local opencode-ai@1.19.6'
+/usr/local/bin/opencode --version   # 1.19.6
 ```
 
 Then reload the projects. Managed OpenCode keys need 1.18.18 or newer.
@@ -321,8 +321,8 @@ checks the download's SHA-512 and fails on any other architecture.
 `convoy project check a` also prints it while Antigravity is missing:
 
 ```bash
-sudo sh -c 'umask 022 && case $(uname -m) in x86_64) p=linux-x64/cli_linux_x64 s=83311d3f354567612dc16c1ae2ea9b503d6f6833aa4e138d39aa229da3f3bb99b0e4d7cca0bce4796b0060d6a51d8113eb7449ed5dc0e7900bf217107ea5bff9;; aarch64) p=linux-arm/cli_linux_arm64 s=c9b29bba475f63a1a80161ae93ba72b221c7a586d9851e4d0061546704bab66d6b2760b25d716d191724fc7564f3246456ee151e28aa37af48dbcd72bdc6c463;; *) echo "Antigravity has no Linux build for $(uname -m)." >&2; exit 1;; esac && t=$(mktemp -d) && { curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.14-5302690847260672/$p.tar.gz" -o "$t/agy.tgz" && echo "$s  $t/agy.tgz" | sha512sum -c --quiet - && tar --no-same-owner -xzf "$t/agy.tgz" -C /usr/local/bin antigravity && ln -sf antigravity /usr/local/bin/agy; r=$?; rm -rf "$t"; exit $r; }'
-/usr/local/bin/agy --version   # 1.5.14
+sudo sh -c 'umask 022 && case $(uname -m) in x86_64) p=linux-x64/cli_linux_x64 s=c094bc26f28e5fe1808ad9dc68362cb1e3d3baa02ddbc7431da85aee76a240887556cb34f412810cc953851b32e5cb9667013795d574b1bcfbb637c89f49c96a;; aarch64) p=linux-arm/cli_linux_arm64 s=cadbc20a94043e7fd7d0c5441bdb98f8545171e8f9aa4f6cd68656278e12d6a9b1853928e26e334133bd6f0ecf25aaa74622f2f76960ee92f308c342e648e900;; *) echo "Antigravity has no Linux build for $(uname -m)." >&2; exit 1;; esac && t=$(mktemp -d) && { curl -fsSL "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.6.6-5246849309868032/$p.tar.gz" -o "$t/agy.tgz" && echo "$s  $t/agy.tgz" | sha512sum -c --quiet - && tar --no-same-owner -xzf "$t/agy.tgz" -C /usr/local/bin antigravity && ln -sf antigravity /usr/local/bin/agy; r=$?; rm -rf "$t"; exit $r; }'
+/usr/local/bin/agy --version   # 1.6.6
 ```
 
 Then reload the projects. Do not use the install script from Google here: it

@@ -153,6 +153,16 @@ describe("normalizeAntigravityChunk", () => {
     ).toMatchObject({ kind: "warning", code: "acp-refusal", message: expect.stringContaining("quota") });
   });
 
+  test("account usage keeps each group's windows; another provider's or a malformed report stays unknown", () => {
+    const usage = { provider: "antigravity", source: "reported", account: "Google account", refreshedAt: 123,
+      buckets: [{ id: "group-1", name: "Gemini Models", windows: [{ name: "gemini-5h", durationMinutes: 300, usedPercent: 25 }] }] };
+    const normalize = (value: unknown) => normalizeAntigravityChunk({ type: "convoy.account_usage", data: JSON.stringify(value) });
+    expect(normalize(usage)).toEqual({ kind: "account-usage", usage });
+    expect(normalize({ ...usage, provider: "claude-code" }).kind).toBe("unknown");
+    expect(normalize({ ...usage, account: "" }).kind).toBe("unknown");
+    expect(normalizeAntigravityChunk({ type: "convoy.account_usage", data: "{" }).kind).toBe("unknown");
+  });
+
   test("the runner's compaction markers render as a pending compaction row, then its outcome", () => {
     // agy sends nothing of its own while `/compact` runs or when it finishes.
     const marker = (phase: string) =>

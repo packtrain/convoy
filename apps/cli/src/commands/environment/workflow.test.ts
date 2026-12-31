@@ -511,7 +511,7 @@ describe("agent runtimes", () => {
     expect(result.map(({ runtime, installed, offered, state }) => ({ runtime, installed, offered, state }))).toEqual([
       { runtime: "claude-code", installed: "2.1.3", offered: "2.1.9", state: "update" },
       { runtime: "codex", installed: "0.156.1", offered: "0.156.1", state: "current" },
-      { runtime: "opencode", installed: undefined, offered: "1.19.5", state: "missing" },
+      { runtime: "opencode", installed: undefined, offered: "1.19.6", state: "missing" },
       { runtime: "cursor", installed: undefined, offered: CURSOR_BUILD, state: "missing" },
       { runtime: "antigravity", installed: undefined, offered: ANTIGRAVITY_BUILD, state: "missing" },
     ]);

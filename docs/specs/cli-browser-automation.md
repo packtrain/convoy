@@ -8,7 +8,7 @@ without browser tooling; it only handles attachment delivery.
 ## Image contract
 
 Every shipped image installs the `@playwright/cli` release pinned by its
-`PLAYWRIGHT_CLI_VERSION` build arg (0.1.21) under the root-owned
+`PLAYWRIGHT_CLI_VERSION` build arg (0.1.27) under the root-owned
 `/usr/local/lib/playwright-cli`, exposes `playwright-cli` on PATH and installs
 that package's Chromium and OS dependencies during image build.
 Binaries live in `/usr/local/share/ms-playwright`. The image writes

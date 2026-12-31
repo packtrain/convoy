@@ -1,4 +1,4 @@
-import type { CliNormalizedEvent } from "@/convex/lib/contracts/validators";
+import { toCliAccountUsage, type CliNormalizedEvent } from "@/convex/lib/contracts/validators";
 import { getFiniteNumber, isRecord } from "@/lib/type-guards";
 import type { RawCliChunk } from "../contracts";
 import { acpContentText, defaultAcpTool, normalizeAcpChunk, type AcpToolAdapter } from "../acp/normalizeChunk";
@@ -112,13 +112,17 @@ export const antigravityTool: AcpToolAdapter = (update) => {
 /** The runner's `/compact` markers; agy reports none of its own. */
 const ANTIGRAVITY_COMPACTION_CHUNK = "convoy/antigravity_compaction";
 
-function compactionEvent(chunk: RawCliChunk): CliNormalizedEvent {
-  let phase: unknown;
+function parseData(chunk: RawCliChunk): unknown {
   try {
-    phase = (JSON.parse(chunk.data) as { phase?: unknown }).phase;
+    return JSON.parse(chunk.data);
   } catch {
-    phase = undefined;
+    return undefined;
   }
+}
+
+function compactionEvent(chunk: RawCliChunk): CliNormalizedEvent {
+  const data = parseData(chunk);
+  const phase = isRecord(data) ? data.phase : undefined;
   if (phase === "started") return { kind: "context-compaction", message: "Compacting…", inProgress: true };
   if (phase === "completed") {
     // agy's size for this turn is pre-compaction; the next reply reports the real one.
@@ -131,7 +135,15 @@ function compactionEvent(chunk: RawCliChunk): CliNormalizedEvent {
   return { kind: "context-compaction", message: "Compaction did not finish." };
 }
 
+function accountUsageEvent(chunk: RawCliChunk): CliNormalizedEvent {
+  const usage = toCliAccountUsage(parseData(chunk));
+  return usage?.provider === "antigravity"
+    ? { kind: "account-usage", usage }
+    : { kind: "unknown", reason: "Invalid Antigravity account usage", rawType: chunk.type, rawData: chunk.data };
+}
+
 export function normalizeAntigravityChunk(chunk: RawCliChunk): CliNormalizedEvent {
+  if (chunk.type === "convoy.account_usage") return accountUsageEvent(chunk);
   if (chunk.type === ANTIGRAVITY_COMPACTION_CHUNK) return compactionEvent(chunk);
   const event = normalizeAcpChunk(chunk, antigravityTool);
   return event.kind === "warning" && event.code === "acp-refusal"

@@ -177,7 +177,7 @@ export function createCursorRunner(runnerOptions?: CursorRunnerOptions): CliRunt
       const unsupported = cursorAuth ? await unsupportedManagedKeyVersion() : undefined;
       if (unsupported) {
         throw new RunnerExecutionError(
-          `Cursor Agent ${unsupported} is not tested with managed keys. Install 2026.10.22-27dcf5f root-owned (https://docs.convoy.build/docs/cli/isolated-projects#install-cursor), then reload the project.`,
+          `Cursor Agent ${unsupported} is not tested with managed keys. Install 2026.12.29-c9d2c23 root-owned (https://docs.convoy.build/docs/cli/isolated-projects#install-cursor), then reload the project.`,
           { continuationId: options.continuationId }
         );
       }

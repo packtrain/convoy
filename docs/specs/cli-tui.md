@@ -1330,7 +1330,7 @@ The offered version depends on the runtime:
 | Codex | npm `latest` of `@openai/codex` |
 | OpenCode | The tested build, `TESTED_OPENCODE_PACKAGE` |
 | Cursor | The tested build the project-isolation Dockerfile installs |
-| Antigravity | The pinned build `ANTIGRAVITY_BUILD`, 1.5.14 |
+| Antigravity | The pinned build `ANTIGRAVITY_BUILD`, 1.6.6 |
 
 OpenCode and Cursor stay on their tested builds because managed keys depend on
 them ([cli-project-isolation.md](cli-project-isolation.md)). Antigravity stays on

@@ -30,7 +30,7 @@ RUN mkdir -p /usr/local/share/npm-global && \
   chown -R node:node /usr/local/share/npm-global
 
 # Browser tooling belongs to the image, independently of the Convoy package.
-ARG PLAYWRIGHT_CLI_VERSION=0.1.21
+ARG PLAYWRIGHT_CLI_VERSION=0.1.27
 RUN npm install --prefix /usr/local/lib/playwright-cli @playwright/cli@${PLAYWRIGHT_CLI_VERSION} \
     && ln -s /usr/local/lib/playwright-cli/node_modules/.bin/playwright-cli /usr/local/bin/playwright-cli \
     && PLAYWRIGHT_BROWSERS_PATH=/usr/local/share/ms-playwright \

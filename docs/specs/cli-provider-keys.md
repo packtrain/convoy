@@ -687,7 +687,7 @@ a project shell.
 ```bash
 convoy service stop
 sudo npm install --prefix /opt/convoy ~/useconvoy-cli-<version>.tgz
-sudo npm install -g @openai/codex@0.156.1
+sudo npm install -g @openai/codex@0.180.0
 sudo python3 -I \
   /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
   --control-user ubuntu \
@@ -709,7 +709,7 @@ restore the old launcher on the next restart:
 ```bash
 convoy service stop
 sudo npm install --prefix /opt/convoy /path/to/useconvoy-cli-<version>.tgz
-sudo npm install -g @openai/codex@0.156.1
+sudo npm install -g @openai/codex@0.180.0
 sudo install -m 0644 \
   /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/install.py \
   /opt/convoy/node_modules/@useconvoy/cli/dist/templates/project-isolation/launcher.py \
@@ -926,7 +926,9 @@ convoy keys unassign --profile a --runtime cursor --native-login
   2026.08.11, or with an unreadable version, fail with "Cursor Agent <version>
   is not tested with managed keys", with a link to the install command, before
   spawn. Newer builds are accepted;
-  recheck the bundle before moving the template pin.
+  recheck the bundle before moving the template pin. For 2026.12.29-c9d2c23 only
+  a text search was done: the memory store and the variables above are still in
+  the bundle. No managed run was tried.
 - A key Cursor refuses ("The provided API key is invalid") fails the run with
   "Cursor rejected the assigned account key". It never falls back to the
   native login. The key is redacted from uploads like the other managed keys.
@@ -1101,7 +1103,8 @@ convoy keys unassign --profile a --runtime opencode --native-login
   <version> is not tested with managed keys" and the install command, or "<file>
   overrides Convoy's OpenCode keys". Detection then advertises OpenCode without
   models, and each run fails with that message. Recheck both mechanisms before
-  moving the image pin (`TESTED_OPENCODE_PACKAGE` in `server.ts`).
+  moving the image pin (`TESTED_OPENCODE_PACKAGE` in `server.ts`). For 1.19.6
+  only a text search was done: the variables are still in the binary.
 - Before prompting, a managed run reads the effective config for its directory
   (`GET /config`, global, project and inline merged). Any header on an assigned
   provider or its models fails the run with "OpenCode config sets headers for

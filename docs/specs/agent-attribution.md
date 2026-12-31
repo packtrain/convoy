@@ -328,7 +328,8 @@ Notes per runtime:
   the model: on 1.19.5 a marker in it appeared in neither the system prompt
   nor the messages, and the added argument is not saved in the session's
   history. The hooks were probed on that build, so a test pins
-  `TESTED_OPENCODE_PACKAGE`.
+  `TESTED_OPENCODE_PACKAGE`. It moved to 1.19.6 on 2026-12-30 without a new
+  probe.
 - **Cursor.** Its shell passes the parent environment through, so `convoy`
   commands are attributed. That rests on reading its bundle; the dev
   container has no Cursor login.

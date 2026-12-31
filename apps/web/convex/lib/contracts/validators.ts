@@ -885,7 +885,7 @@ export function isForeignNarrativeSource(
 export const cliAccountUsageValidator = v.object({
   account: v.string(),
   refreshedAt: v.number(),
-  provider: v.optional(v.literal("claude-code")),
+  provider: v.optional(v.union(v.literal("claude-code"), v.literal("antigravity"))),
   source: v.optional(v.union(v.literal("reported"), v.literal("last-reported"), v.literal("unavailable"))),
   detail: v.optional(v.string()),
   extraUsage: v.optional(v.object({
@@ -916,7 +916,7 @@ export function toCliAccountUsage(value: unknown): CliAccountUsage | null {
   if (!isRecord(value) || typeof value.account !== "string" || !value.account.trim() ||
     typeof value.refreshedAt !== "number" || !Number.isFinite(value.refreshedAt) ||
     value.refreshedAt < 0 || value.refreshedAt > 8.64e15 || !Array.isArray(value.buckets)) return null;
-  if ((value.provider !== undefined && value.provider !== "claude-code") ||
+  if ((value.provider !== undefined && value.provider !== "claude-code" && value.provider !== "antigravity") ||
     (value.source !== undefined && value.source !== "reported" && value.source !== "last-reported" && value.source !== "unavailable") ||
     (value.detail !== undefined && typeof value.detail !== "string")) return null;
   const buckets: CliAccountUsage["buckets"] = [];
@@ -946,7 +946,7 @@ export function toCliAccountUsage(value: unknown): CliAccountUsage | null {
     buckets.push({ id: bucket.id, ...(bucket.name !== undefined ? { name: bucket.name } : {}), windows });
   }
   const report: CliAccountUsage = { account: value.account, refreshedAt: value.refreshedAt, buckets };
-  if (value.provider === "claude-code") report.provider = value.provider;
+  if (value.provider === "claude-code" || value.provider === "antigravity") report.provider = value.provider;
   if (value.source === "reported" || value.source === "last-reported" || value.source === "unavailable") report.source = value.source;
   if (typeof value.detail === "string") report.detail = value.detail;
   if (value.extraUsage !== undefined) {

@@ -473,6 +473,16 @@ describe("cli/onDemand work", () => {
   });
 });
 
+// The test above wakes a current CLI for Claude Code; this command also depends on the sleeping CLI's version.
+test.each([["0.291.0", false], ["0.292.0", true]])("Antigravity /usage on a sleeping profile, CLI %s: accepted %s", async (appVersion, accepted) => {
+  const s = await setup();
+  const profileId = await s.published({ appVersion });
+  const pathId = (await s.t.run(({ db }) => db.get("cliProfiles", profileId)))!.paths[0].id;
+  const created = s.asUser.mutation(api.cli.threads.core.create, { profileId, pathId, cliType: "antigravity", content: "/usage", runtimeCommand: true });
+  await (accepted ? expect(created).resolves.toBeDefined() : expect(created).rejects.toThrow(/update the convoy cli/i));
+  expect(await s.work()).toEqual(accepted ? [profileId] : []);
+});
+
 describe("cli/onDemand disconnecting one project (OS-3358)", () => {
   // Closest is the deleted-profile test above, which checks the work list and not what brings the profile back.
   test("nothing late brings a disconnected project back; an explicit reconnect restores its one profile, path and queue", async () => {

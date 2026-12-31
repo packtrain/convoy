@@ -303,7 +303,7 @@ console.log(JSON.stringify({ type: "assistant", session_id: "s", message: { role
 `;
 
   it("gives a managed key to the Cursor child only, in memory, without inherited overrides (OS-2017)", async () => {
-    writeFakeCursorAgent(ENV_REPORTER("2026.10.22-27dcf5f"));
+    writeFakeCursorAgent(ENV_REPORTER("2026.12.29-c9d2c23"));
     const inherited = { CURSOR_AUTH_TOKEN: "native-token", CURSOR_API_BASE_URL: "https://evil.example", AGENT_CLI_AUTHLESS_MODE: "1" };
     Object.assign(process.env, inherited);
     try {
@@ -332,7 +332,7 @@ console.log(JSON.stringify({ type: "assistant", session_id: "s", message: { role
 
   it("names a rejected managed key instead of the login hint (OS-2017)", async () => {
     writeFakeCursorAgent(`
-if (process.argv.includes("--version")) { console.log("2026.10.22-27dcf5f"); process.exit(0); }
+if (process.argv.includes("--version")) { console.log("2026.12.29-c9d2c23"); process.exit(0); }
 console.log("⚠ Warning: The provided API key is invalid.");
 console.log("The API key was loaded from the CURSOR_API_KEY environment variable.");
 process.exit(1);

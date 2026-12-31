@@ -44,7 +44,7 @@ it("checks Cursor when the launcher reports it, with its own install command (OS
   const none = facts({ runtimes: { codex: missing, "claude-code": missing, cursor: missing } });
   const install = projectChecks("a", none, "ok", { ...native, cursor: true }).find(check => check.id === "cursor-installed");
   expect(install).toMatchObject({ status: "fail", label: "Cursor installed" });
-  expect(install?.fix).toContain("https://downloads.cursor.com/lab/2026.10.22-27dcf5f/linux/");
+  expect(install?.fix).toContain("https://downloads.cursor.com/lab/2026.12.29-c9d2c23/linux/");
   expect(install?.fix).toContain("tar --no-same-owner");
   const ready = facts({ runtimes: { ...facts().runtimes, cursor: { state: "ready", home: true, loggedIn: false } } });
   expect(projectChecks("a", ready, "ok", { ...native, cursor: true }).find(check => check.id === "cursor-login")?.fix).toBe("Run project login a --runtime cursor.");
@@ -58,7 +58,7 @@ it("names the install command for a missing runtime even when another one is rea
   const checks = projectChecks("a", facts({ runtimes: { ...facts().runtimes, cursor: missing } }), "ok", native);
   const cursor = checks.find(check => check.id === "cursor-installed");
   expect(cursor).toMatchObject({ status: "skip", label: "Cursor not installed" });
-  expect(cursor?.fix).toMatch(/^To use it, install it as root: sudo sh -c '.*downloads\.cursor\.com\/lab\/2026\.10\.22-27dcf5f/);
+  expect(cursor?.fix).toMatch(/^To use it, install it as root: sudo sh -c '.*downloads\.cursor\.com\/lab\/2026\.12\.29-c9d2c23/);
 });
 
 it("checks OpenCode when the launcher reports it, with its npm install (OS-2018)", () => {
@@ -66,7 +66,7 @@ it("checks OpenCode when the launcher reports it, with its npm install (OS-2018)
   const none = facts({ runtimes: { codex: missing, "claude-code": missing, opencode: missing } });
   const install = projectChecks("a", none, "ok", { ...native, opencode: true }).find(check => check.id === "opencode-installed");
   expect(install).toMatchObject({ status: "fail", label: "OpenCode installed" });
-  expect(install?.fix).toContain("npm install -g --prefix /usr/local opencode-ai@1.19.5");
+  expect(install?.fix).toContain("npm install -g --prefix /usr/local opencode-ai@1.19.6");
   const ready = facts({ runtimes: { ...facts().runtimes, opencode: { state: "ready", home: true, loggedIn: false } } });
   expect(projectChecks("a", ready, "ok", { ...native, opencode: true }).find(check => check.id === "opencode-login")?.fix).toBe("Run project login a --runtime opencode.");
   expect(projectChecks("a", ready, "ok", { ...native, opencode: false }).find(check => check.id === "opencode-login")).toMatchObject({ status: "skip" });
@@ -89,7 +89,7 @@ it("names a user npm install for each missing runtime in a shared project (OS-22
   expect(checks.filter(check => check.id.endsWith("-installed")).map(check => [check.status, check.fix])).toEqual([
     ["fail", "Install it: npm install -g @openai/codex."], ["fail", "Install it: npm install -g @anthropic-ai/claude-code."],
     ["fail", "Install it: curl https://cursor.com/install -fsS | bash."], ["fail", "Install it: curl -fsSL https://antigravity.google/cli/install.sh | bash."],
-    ["fail", "Install it: npm install -g opencode-ai@1.19.5."]]);
+    ["fail", "Install it: npm install -g opencode-ai@1.19.6."]]);
   expect(checks.some(check => check.id.endsWith("-login"))).toBe(false);
 });
 

@@ -248,23 +248,32 @@ export function isAutoSubmitRuntimeCommand(name: string): boolean {
   return AUTO_SUBMIT_RUNTIME_COMMANDS.has(name.toLowerCase());
 }
 
-// Matches what each runtime advertises once it reports (Codex: apps/cli/.../codex/commands.ts).
-const COLD_START_GOAL_COMMANDS: Record<"claude-code" | "codex", RuntimeSlashCommand> = {
-  "claude-code": { name: "goal", description: "Keep working until a condition holds", argumentHint: "[condition | clear]" },
-  codex: { name: "goal", description: "Keep working until a condition holds", argumentHint: "[objective | pause | resume | clear]" },
+/** Runtimes whose runner answers `/usage` itself; older agy versions do not advertise it. */
+const USAGE_DESCRIPTIONS = {
+  codex: "Show current Codex account quota",
+  "claude-code": "Show reported Claude account quota",
+  antigravity: "Show Antigravity account quota",
 };
+type UsageCliType = keyof typeof USAGE_DESCRIPTIONS;
 
-// agy 1.5.x built-ins, as it advertises them; skills and `compact` wait for discovery.
-const ANTIGRAVITY_COLD_START_COMMANDS: RuntimeSlashCommand[] = [
-  { name: "goal", description: "Run until the specified goal is completely finished." },
-  { name: "plan", description: "Plan carefully before executing a task." },
-  { name: "schedule", description: "Run an instruction on a recurring schedule or as a one-time timer." },
-  { name: "browser", description: "Invoke a browser agent for web tasks." },
-  { name: "grill-me", description: "Interview me to align on a plan." },
-  { name: "teamwork", description: "Invoke a team of agents to autonomously tackle large projects." },
-  { name: "learn", description: "Reflect on recent successes or corrections to capture reusable skills or rules." },
-  { name: "boost", description: "Invoke the Boost multi-agent orchestrator for complex tasks." },
-];
+const isUsageCliType = (cliType: string): cliType is UsageCliType => Object.hasOwn(USAGE_DESCRIPTIONS, cliType);
+
+// Matches what each runtime advertises once it reports (Codex: apps/cli/.../codex/commands.ts).
+const COLD_START_COMMANDS: Record<UsageCliType, RuntimeSlashCommand[]> = {
+  "claude-code": [{ name: "goal", description: "Keep working until a condition holds", argumentHint: "[condition | clear]" }],
+  codex: [{ name: "goal", description: "Keep working until a condition holds", argumentHint: "[objective | pause | resume | clear]" }],
+  // agy 1.5.x built-ins, as it advertises them; skills and `compact` wait for discovery.
+  antigravity: [
+    { name: "goal", description: "Run until the specified goal is completely finished." },
+    { name: "plan", description: "Plan carefully before executing a task." },
+    { name: "schedule", description: "Run an instruction on a recurring schedule or as a one-time timer." },
+    { name: "browser", description: "Invoke a browser agent for web tasks." },
+    { name: "grill-me", description: "Interview me to align on a plan." },
+    { name: "teamwork", description: "Invoke a team of agents to autonomously tackle large projects." },
+    { name: "learn", description: "Reflect on recent successes or corrections to capture reusable skills or rules." },
+    { name: "boost", description: "Invoke the Boost multi-agent orchestrator for complex tasks." },
+  ],
+};
 
 /**
  * Usage is a local control request and works before command discovery. `/goal`
@@ -275,11 +284,10 @@ export function getComposerRuntimeCommands(
   cliType: string,
   advertised: RuntimeSlashCommand[] = [],
 ): RuntimeSlashCommand[] {
-  if (cliType === "antigravity") return advertised.length === 0 ? ANTIGRAVITY_COLD_START_COMMANDS : advertised;
-  if (cliType !== "codex" && cliType !== "claude-code") return advertised;
-  const coldStart = advertised.length === 0 ? [COLD_START_GOAL_COMMANDS[cliType]] : [];
+  if (!isUsageCliType(cliType)) return advertised;
+  const coldStart = advertised.length === 0 ? COLD_START_COMMANDS[cliType] : [];
   if (advertised.some(command => command.name === "usage")) return advertised;
-  return [...advertised, { name: "usage", description: cliType === "codex" ? "Show current Codex account quota" : "Show reported Claude account quota" }, ...coldStart];
+  return [...advertised, { name: "usage", description: USAGE_DESCRIPTIONS[cliType] }, ...coldStart];
 }
 
 export function buildRuntimeSlashCommandItems(

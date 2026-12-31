@@ -2324,9 +2324,9 @@ export function getToolDefinitions(
             description:
               "Open the thread by running one of the target agent's own slash commands instead of " +
               "sending content as a prompt: content must be the whole command (\"/security-review\", " +
-              "\"/review the login flow\"). Only claude-code and codex targets accept this — other " +
+              "\"/review the login flow\"). Only claude-code, codex and antigravity targets accept this — other " +
               "runtimes are rejected because they bootstrap through the first message — and codex " +
-              "executes \"/compact\", \"/usage\" and \"/goal\". Usage reads account quota without a model turn. " +
+              "executes \"/compact\", \"/usage\" and \"/goal\". \"/usage\" reads account quota without a model turn on all three. " +
               "Convoy prompts from list_prompts are not these: pass their content as ordinary content.",
           },
           projectAgentId: {

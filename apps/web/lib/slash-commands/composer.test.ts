@@ -39,13 +39,15 @@ describe("slash command composer helpers", () => {
     expect(getComposerRuntimeCommands("codex", [{ name: "compact" }]).map(command => command.name)).toEqual(["compact", "usage"]);
   });
 
-  test("offers agy's built-in commands before discovery, without compact or usage", () => {
+  test("offers agy's built-in commands before discovery, without compact, and /usage always", () => {
     const names = getComposerRuntimeCommands("antigravity").map(command => command.name);
-    expect(names).toEqual(["goal", "plan", "schedule", "browser", "grill-me", "teamwork", "learn", "boost"]);
+    expect(names).toEqual(["usage", "goal", "plan", "schedule", "browser", "grill-me", "teamwork", "learn", "boost"]);
     expect(isRuntimeCommandMessage("/plan add a login page", getComposerRuntimeCommands("antigravity"))).toBe(true);
-    // Discovery wins once agy reports.
+    // Discovery wins once agy reports. agy 1.5.13 leaves out /usage, which would then reach the model as prose.
     const advertised = [{ name: "compact" }, { name: "my-skill" }];
-    expect(getComposerRuntimeCommands("antigravity", advertised)).toBe(advertised);
+    expect(getComposerRuntimeCommands("antigravity", advertised).map(command => command.name)).toEqual(["compact", "my-skill", "usage"]);
+    const withUsage = [...advertised, { name: "usage" }];
+    expect(getComposerRuntimeCommands("antigravity", withUsage)).toBe(withUsage);
   });
 
   test("builds scoped canonical keys", () => {
