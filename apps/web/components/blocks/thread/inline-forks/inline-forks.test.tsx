@@ -11,7 +11,8 @@ import { buildThreadDraftKey, ThreadDraftProvider, useThreadDraft } from "../thr
 import { InlineForkButton, InlineForkSlot, InlineForksProvider } from ".";
 import type { InlineFork } from "./inline-forks-provider";
 
-const { forkInline, sendFollowUp, toastError, state } = vi.hoisted(() => ({
+const { scroll, forkInline, sendFollowUp, toastError, state } = vi.hoisted(() => ({
+  scroll: { isAtBottom: false, scrollTop: 0, calculatedTargetScrollTop: 0 },
   sendFollowUp: vi.fn(),
   forkInline: vi.fn(),
   toastError: vi.fn(),
@@ -19,7 +20,7 @@ const { forkInline, sendFollowUp, toastError, state } = vi.hoisted(() => ({
 }));
 vi.mock("convex/react", () => ({ useQuery: () => state.forks, useMutation: () => forkInline }));
 vi.mock("sonner", () => ({ toast: { error: toastError } }));
-vi.mock("use-stick-to-bottom", () => ({ useStickToBottomContext: () => ({ stopScroll: vi.fn() }) }));
+vi.mock("use-stick-to-bottom", () => ({ useStickToBottomContext: () => ({ stopScroll: vi.fn(), state: scroll }) }));
 vi.mock("@/lib/threads/hooks/use-thread-message-attachment-upload", () => ({
   useThreadMessageAttachmentUpload: () => ({
     syncFileParts: vi.fn(),
@@ -143,6 +144,50 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
 
     fireEvent.click(marker("reply_2"));
     expect(screen.queryByText(/^Messages of/)).toBeNull();
+  });
+
+  // "shows one fork at a time" doesn't simulate the card resizing outside the viewport.
+  test("growth above the main thread's live end keeps it still until the reader scrolls away", () => {
+    let resize!: (height: number) => void;
+    let leave!: () => void;
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(callback: ResizeObserverCallback) {
+        resize = (height) => callback([{ contentRect: { height } } as ResizeObserverEntry], this);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    });
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: IntersectionObserverCallback) {
+        leave = () => callback([{ isIntersecting: false } as IntersectionObserverEntry], this as never);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const original = Element.prototype.scrollIntoView;
+    const reveal = vi.fn();
+    Element.prototype.scrollIntoView = reveal;
+    try {
+      state.forks = [fork("reply_1", { isWorking: true })];
+      render(<Transcript />);
+      fireEvent.click(marker("reply_1"));
+      resize(200);
+      leave();
+      reveal.mockClear();
+
+      // The side chat adds 60px while the main reply adds 20px of its own.
+      Object.assign(scroll, { isAtBottom: true, scrollTop: 1000, calculatedTargetScrollTop: 1080 });
+      resize(260);
+      expect(scroll.scrollTop).toBe(1060);
+      scroll.isAtBottom = false;
+      resize(280);
+      expect(scroll.scrollTop).toBe(1060);
+      expect(reveal).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+      vi.unstubAllGlobals();
+    }
   });
 
   test("the collapsed marker shows activity and an unread answer", () => {

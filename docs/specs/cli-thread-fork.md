@@ -365,7 +365,10 @@ connector. Below that it spans the thread, with borders above and below.
 
 While the card is open the transcript stops following its live end, and keeps
 the card's composer on screen as an answer streams in. Scrolling away stops
-that.
+that. When the reader returns to the bottom of the main thread, growth in
+the open card above moves the scroll position by the same amount before
+paint. The last reply stays in place. New text in the main reply still
+scrolls into view smoothly.
 
 Each composer has its own draft: the main one keys on the thread, the card on
 the fork, and an unsent fork on its reply. Text selected inside the card is
