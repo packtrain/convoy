@@ -125,7 +125,7 @@ handoff always re-seeds the pills, even when the draft tab was already seeded
 from this thread, and keeps the `seededFrom` stamp so a later "+" does not
 re-seed over the handoff text. Unsent text and attachments are kept as in a
 new thread. The tab opens without "+"'s own seeding, which would clear the
-text; an already open draft tab remounts its composer on the seed. Sending
+text; an already open draft tab's editor takes the seed. Sending
 creates the Group child and forms the group if needed.
 
 The item is disabled wherever "+" is unavailable: a group at its cap, a

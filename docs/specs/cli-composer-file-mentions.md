@@ -5,7 +5,8 @@ working directory, served live by the connected CLI. Selecting a file inserts
 an atomic pill that serializes as inline `@path` text — Claude Code / Codex
 resolve `@path` natively, so no structured payload accompanies the message.
 The same menu lists attachments, artifacts, agents, people, Skills, workflows,
-automations and models; see [Filters](#filters-os-3439).
+automations and models; see [Filters](#filters-os-3439). A second `@` turns the
+menu into one that [changes the thread's settings](#thread-settings-os-3446).
 
 Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 (`docs/analysis/t3code-file-mentions.md`).
@@ -18,8 +19,8 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 
 ## User-visible behavior
 
-- An `@` token at the caret (start of text or after whitespace, no `@` or
-  whitespace inside: `/(?:^|\s)(@[^\s@]*)$/`) opens the suggestion menu at the
+- An `@` token at the caret (start of text or after whitespace, no further `@`
+  or whitespace inside: `/(?:^|\s)(@@?[^\s@]*)$/`) opens the suggestion menu at the
   `@`, listing up to 50 matching repo files — basename emphasized, directory
   muted. A bare `@` lists the top files alphabetically. The menu's left edge
   follows the `@` rather than the caret, so it holds still while the token
@@ -266,7 +267,7 @@ typed after `@` does the same.
 - Every composer with an organization has all of it: new threads, task and
   quick composers, and replies.
 
-`mention-menu/categories.tsx` registers each category once: label, prefixes,
+`mention-menu/categories.tsx` registers each `@` category once: label, prefixes,
 icon, place in the mixed list, and search. The filters, the parser, the
 sections and the keyboard all read that list. A kind of thing mentioned by ID
 also has a name in `RESOURCE_MENTION_KINDS` (its links) and an entry in
@@ -356,3 +357,69 @@ treat resources and models alike.
   sent.
 - Files and artifacts are searched only while the token asks for them, so
   `@m:` never waits for a file search or shows its rows.
+
+## Thread settings (OS-3446)
+
+`@@` opens the same menu in "Configure thread" mode. Picking a row changes a
+control of the composer. It inserts nothing, sends nothing, and starts no
+workflow or automation. A single `@` still only mentions.
+
+| Filter | Prefixes | Picking a row |
+| --- | --- | --- |
+| Agents | `@@agent:` `@@a:` | sets the new thread's agent, or Default |
+| Workflows | `@@workflow:` `@@w:` | sets the workflow Send will start, or No workflow while one is set |
+| Models | `@@model:` `@@m:` | sets the model, and its runtime where that can change |
+| Modes | `@@mode:` | sets the mode |
+| Effort | `@@effort:` | sets the reasoning effort |
+
+- Everything in [Filters](#filters-os-3439) applies: the token is the filter,
+  Tab completes a suggested setting, and the keys are the same. Backspace on
+  `@@model:` leaves `@@`, and on `@@` leaves `@` with its mentions.
+- `@@review` searches every setting. Each row ends with its action, such as
+  "Set agent", and the current value has a check. A mixed list shows at most 8
+  rows per setting. Unlike under `@`, a match inside a word counts there too.
+- The best match leads, whichever setting it belongs to: `@@plan` highlights the
+  Plan mode above an agent named "Release planner". Equal matches keep the
+  table's order. A mode matches by the name it shows only: `agent` is also the
+  stored value of Act, which has full access. While the workflows load, only an exact match goes above them,
+  so Enter waits rather than take a worse match.
+- Without a query the highlight starts on a current value, so Enter on a bare
+  `@@` or `@@model:` changes nothing. When no row is current, nothing is
+  highlighted and Enter waits for an arrow key or a click.
+- A mixed search with no match says "No settings found" and holds Enter, so a
+  mistyped shortcut isn't sent. Escape closes the menu and changes nothing.
+- **The menu offers what the visible controls allow**, under the same
+  conditions, and calls the same handlers. A setting the composer can't change
+  has no filter and no rows, and its prefix says why ("This thread's agent can't
+  be changed"). A reply has the thread's runtime only, so it lists that
+  runtime's models. While the controls are disabled, `@@` is plain text.
+- Models are the ones the model selector lists, with the selected runtime's
+  first. A runtime the machine doesn't offer has no models or effort here, even
+  when it is the selected one; a reply's fixed runtime keeps them. A pick keeps
+  the runtime's key when that key has the model. Where the selector groups a
+  runtime's models by provider, the row names the provider.
+- Picking removes the shortcut and nothing else, and keeps the focus in the
+  editor. Picking the current value only removes the shortcut.
+- The shortcut goes before the setting changes. A draft that held only the
+  shortcut is then empty, so an agent's or workflow's prompt fills it, as it
+  does from the selectors. Typed text stays.
+- That prompt replaces the text inside the mounted editor, so the focus, the
+  attached task, artifacts and files stay, including files still uploading. An
+  open menu closes.
+  Hosts change `seedKey` for this; a new `draftScopeKey` starts over. A message
+  held for [computer setup](cli-user-environments.md#managed-setup) is dropped:
+  the new text needs its own Send.
+- It works in every composer with these controls, including the ones that store
+  a prompt for a workflow step, an automation or a recurring task.
+- No CLI command: `@@` only changes the controls of the composer on screen. The
+  CLI has no composer, and `convoy threads create` takes the runtime, model and
+  effort as flags.
+
+`mention-menu/settings.tsx` registers each setting once, like the categories
+above it. `ThreadComposer` builds `ThreadSettingControls` from the props its
+controls get, with null for each one that can't be changed.
+
+Agents come from the list the composer's agent selector already has. Workflows
+come from the list `@` keeps [subscribed](#reads), read only while a `@@` token
+searches them and the composer can start one. Opening the menu adds no
+subscription in the current project.

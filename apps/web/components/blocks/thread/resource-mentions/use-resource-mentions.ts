@@ -37,7 +37,8 @@ export function useResourceLists(projectId: Id<"projects"> | undefined, scope: s
   return useQueries(queries);
 }
 
-function toItems(kind: ResourceMentionKind, rows: Parameters<(typeof RESOURCE_KINDS)[ResourceMentionKind]["details"]>[0][]): ResourceMentionItem[] {
+/** A kind's rows as menu items, by name; those that share one also say how they differ. */
+export function toResourceItems(kind: ResourceMentionKind, rows: readonly Parameters<(typeof RESOURCE_KINDS)[ResourceMentionKind]["details"]>[0][]): ResourceMentionItem[] {
   const count = new Map<string, number>();
   for (const { name } of rows) count.set(name.toLowerCase(), (count.get(name.toLowerCase()) ?? 0) + 1);
   return rows
@@ -61,7 +62,7 @@ export function useResourceMentions(projectId: Id<"projects"> | undefined) {
     const read = (kind: ResourceMentionKind): ResourceList => {
       if (!projectId || (scope !== "all" && scope !== kind)) return null;
       const rows = lists[kind];
-      return Array.isArray(rows) ? toItems(kind, rows) : (rows as Error | undefined);
+      return Array.isArray(rows) ? toResourceItems(kind, rows) : (rows as Error | undefined);
     };
     return { items: Object.fromEntries(RESOURCE_MENTION_KINDS.map((kind) => [kind, read(kind)])) as Record<ResourceMentionKind, ResourceList>, setScope };
   }, [projectId, scope, lists]);

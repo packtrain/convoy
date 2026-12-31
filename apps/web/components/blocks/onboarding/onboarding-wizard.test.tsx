@@ -28,24 +28,28 @@ vi.mock("@/lib/auth/use-app-auth-readiness", () => ({ useAppAuthReadiness: () =>
 vi.mock("@/hooks/browser/use-media-query", () => ({ useMediaQuery: () => state.wide }));
 vi.mock("@/components/blocks/user/settings/user-settings-dialog", () => ({ UserSettingsDialog: () => null }));
 vi.mock("@/lib/toast", () => ({ toast: { error: state.toastError, success: vi.fn() } }));
-// The real composer is a TipTap editor; this stand-in keeps its contract: seeded by draftScopeKey, reports text, submits.
+// The real composer is a TipTap editor; this stand-in keeps its contract: seeded by seedKey, saved content before text, reports both, submits.
 vi.mock("@/components/blocks/thread/thread-composer", () => ({
   ThreadComposer: (props: {
-    draftScopeKey: string;
+    seedKey: string;
     initialInput?: string;
+    initialComposerContent?: { text?: string };
     onInputChange: (text: string) => void;
+    onComposerContentChange: (content: object) => void;
     onSubmit: (message: { text: string; files: [] }) => Promise<void>;
     selectorsProps: { cliType: string; onPathChange: (profileId: string, pathId: string) => void };
   }) => {
-    let text = props.initialInput ?? "";
+    const seeded = props.initialComposerContent?.text ?? props.initialInput;
+    let text = seeded ?? "";
     return (
-      <div key={props.draftScopeKey}>
+      <div key={props.seedKey}>
         <textarea
           aria-label="Follow-up message"
-          defaultValue={props.initialInput}
+          defaultValue={seeded}
           onChange={(event) => {
             text = event.target.value;
             props.onInputChange(text);
+            props.onComposerContentChange({ type: "doc", text });
           }}
         />
         <span>Composer agent: {props.selectorsProps.cliType}</span>

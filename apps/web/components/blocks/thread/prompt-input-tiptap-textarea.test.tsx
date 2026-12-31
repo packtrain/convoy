@@ -893,6 +893,72 @@ describe("PromptInputTiptapTextarea", () => {
       expect(editor.getText()).toBe("@");
     });
 
+    // OS-3446. Closest: the test above, whose rows insert something.
+    test("@@ sets a thread setting: one Enter removes only the shortcut and doesn't send, Backspace goes back to @, Escape changes nothing", async () => {
+      const onChange = vi.fn();
+      const onSubmit = vi.fn((event: Event) => event.preventDefault());
+      const threadSettings = { agent: null, workflow: null, model: null, effort: null, mode: { cliType: "claude-code" as const, value: "agent", onChange } };
+      const { textbox, editor } = await renderComposer({ ...everything, threadSettings });
+      const form = document.createElement("form");
+      form.addEventListener("submit", onSubmit);
+      textbox.parentElement?.replaceWith(form);
+      form.append(textbox);
+
+      act(() => void editor.commands.insertContent("fix  this"));
+      act(() => void editor.chain().setTextSelection(5).insertContent("@@pla").run());
+      expect((await screen.findByRole("button", { name: /Plan/ })).textContent).toMatch(/Set mode$/);
+      expect(screen.queryByRole("group", { name: "Mention filters" })).toBeNull();
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      await vi.waitFor(() => expect(menuRows()).toEqual([]));
+      expect(onChange).not.toHaveBeenCalled();
+
+      // A filter and its prefix are the same edit, as under `@`.
+      act(() => void editor.commands.insertContent("n"));
+      fireEvent.click(await screen.findByRole("button", { name: "Modes" }));
+      expect(editor.getText()).toBe("fix @@mode:plan this");
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("plan");
+      expect(editor.getText()).toBe("fix  this");
+      expect(onSubmit).not.toHaveBeenCalled();
+      expect(screen.queryByRole("group", { name: "Thread setting filters" })).toBeNull();
+
+      act(() => void editor.commands.setContent("<p>@@mode:</p>"));
+      await screen.findByRole("group", { name: "Thread setting filters" });
+      fireEvent.keyDown(textbox, { key: "Backspace" });
+      expect(editor.getText()).toBe("@@");
+      act(() => void editor.commands.deleteRange({ from: 2, to: 3 }));
+      await screen.findByRole("group", { name: "Mention filters" });
+      expect(onChange).toHaveBeenCalledTimes(1);
+    });
+
+    // CR OS-3446 round 1 #3. Closest: the test above, which always types a query.
+    test("Enter on a bare @@ keeps the current settings", async () => {
+      const onChange = vi.fn();
+      const agent = { agents: [{ _id: "ag0", name: "Builder", appearance: { color: "#888888" } }, { _id: "ag1", name: "Reviewer", appearance: { color: "#888888" } }], value: "ag1", onChange };
+      const { textbox, editor } = await renderComposer({ ...everything, threadSettings: { agent, workflow: null, model: null, effort: null, mode: null } });
+      act(() => void editor.commands.insertContent("@@"));
+      expect(rowNames()[0]).toContain("Default");
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(editor.getText()).toBe("");
+    });
+
+    // CR OS-3446 round 2 #4. Closest: the test above, where a row is current.
+    test("Enter waits for a choice when no row is current", async () => {
+      const onChange = vi.fn();
+      const agent = { agents: [{ _id: "ag0", name: "Builder", appearance: { color: "#888888" } }], value: "gone", onChange };
+      const { textbox, editor } = await renderComposer({ ...everything, threadSettings: { agent, workflow: null, model: null, effort: null, mode: null } });
+      act(() => void editor.commands.insertContent("@@a:"));
+      expect(rowNames()).toHaveLength(2);
+      expect(fireEvent.keyDown(textbox, { key: "Enter" })).toBe(false);
+      expect(onChange).not.toHaveBeenCalled();
+      expect(editor.getText()).toBe("@@a:");
+      // Up from nothing is the last row, down the first.
+      fireEvent.keyDown(textbox, { key: "ArrowUp" });
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("ag0");
+    });
+
     test("a model search doesn't wait for files, and a file search says when the agent is offline", async () => {
       fileSearch.isLoading = true;
       const { textbox, editor } = await renderComposer({ ...everything, fileMention: { ...everything.fileMention, isProfileOnline: false } });
@@ -1195,6 +1261,50 @@ describe("PromptInputTiptapTextarea", () => {
     const { textbox } = await renderComposer({ slashCommands: [pdfSkill], initialContent: providerText, onComposerDocumentChange });
     expect(textbox.querySelector("[data-slash-command-id]")?.textContent).toBe("/pdf-tools");
     expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [expect.objectContaining({ type: "skill", id: "skill_pdf" })] });
+  });
+
+  // CR OS-3446 round 2 #2, #3. Closest: the tests around this one, where the provider's text arrives, not a host's rewrite.
+  test("a rewrite keeps its own command IDs, whatever the provider and the catalog still hold, and clearing it reports none", async () => {
+    const reported = vi.fn();
+    const ref = { type: "slash-command", id: "cmd_saved", scope: "organization", key: "plan", canonicalKey: "org:plan", displayLabel: "/plan" };
+    const doc = { type: "doc", content: [{ type: "paragraph", content: [{ type: "slashCommand", attrs: ref }] }] };
+    // A new callback on each render, as the stored composer passes.
+    const composer = (seedKey: number, initialContent: object | string) => (
+      <PromptInputTiptapTextarea placeholder="Ask" slashCommands={[planCommand]} seedKey={seedKey} initialContent={initialContent} onComposerDocumentChange={(document) => reported(document)} />
+    );
+    providerText = "typed";
+    const { rerender } = render(composer(0, "typed"));
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    rerender(composer(1, doc));
+    expect(textbox.querySelector("[data-slash-command-id]")?.getAttribute("data-slash-command-id")).toBe("cmd_saved");
+    expect(reported).toHaveBeenLastCalledWith({ version: 1, refs: [expect.objectContaining({ id: "cmd_saved" })] });
+    providerText = setInput.mock.lastCall?.[0];
+    rerender(composer(1, doc));
+    expect(textbox.querySelector("[data-slash-command-id]")?.getAttribute("data-slash-command-id")).toBe("cmd_saved");
+
+    rerender(composer(2, ""));
+    expect(textbox.editor?.getText()).toBe("");
+    expect(reported).toHaveBeenLastCalledWith({ version: 1, refs: [] });
+    expect(setInput).toHaveBeenLastCalledWith("");
+  });
+
+  // CR OS-3446 round 3 #3. Closest: the test above, which has no menu open.
+  test("a rewrite closes the open menu and opens none, so Enter can't act on the old text", async () => {
+    const onChange = vi.fn();
+    const threadSettings = { agent: null, workflow: null, model: null, effort: null, mode: { cliType: "claude-code" as const, value: "agent", onChange } };
+    const composer = (seedKey: number, initialContent: string) => <PromptInputTiptapTextarea placeholder="Ask" slashCommands={[planCommand]} threadSettings={threadSettings} seedKey={seedKey} initialContent={initialContent} />;
+    const { rerender } = render(composer(0, ""));
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+    // The same length, so the caret stays where it was.
+    act(() => void textbox.editor?.commands.insertContent("@@plan"));
+    await screen.findByRole("button", { name: /Plan.*Set mode/ });
+    rerender(composer(1, "review"));
+    expect(menuRows()).toEqual([]);
+    fireEvent.keyDown(textbox, { key: "Enter" });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(textbox.editor?.getText()).toBe("review");
+    rerender(composer(2, "/plan"));
+    expect(menuRows()).toEqual([]);
   });
 
   // Closest: the test above, whose catalog is loaded before the text arrives.

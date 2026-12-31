@@ -2,18 +2,17 @@ import type { ReactElement, ReactNode } from "react";
 import type { JSONContent } from "@tiptap/react";
 import type { FileUIPart } from "ai";
 import { Cpu, File as FileIcon, FileText, Paperclip, Sparkles, type LucideIcon } from "lucide-react";
-import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { CLI_TYPE_MAP, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
 import { attrsFromCommand, type SkillCatalogItem } from "@/lib/slash-commands/composer";
 import { getFileIcon } from "@/lib/tasks/files";
 import { mentionLinkNode, type ModelMention, type ResourceMentionKind } from "@/lib/threads/mention-links";
 import { matchModelMentions } from "@/lib/threads/model-mentions";
-import { getInitials } from "@/lib/utils";
 import { ArtifactMentionRow, type ArtifactMentions } from "../artifact-mentions";
 import { AttachmentReferencePreview } from "../attachment-references";
 import { RESOURCE_KINDS, type ResourceMentions } from "../resource-mentions";
+import { MIXED_LIST_ROWS, pendingNote, ResourceIcon, RowText, searchByName } from "./rows";
+import { SETTING_CATEGORIES, type ThreadSettingControls, type ThreadSettingKey } from "./settings";
 
 /** The project's Skills, undefined while they load. */
 export interface SkillMentions {
@@ -30,22 +29,36 @@ export interface MentionSources {
   resources: ResourceMentions | null;
   /** Null without a project. */
   skills: SkillMentions | null;
+  /** What `@@` can change; null while the composer's controls are disabled. */
+  settings: ThreadSettingControls | null;
 }
 
 export interface MentionRow {
   /** Identity across searches: a choice follows its row when rows arrive or reorder. */
   key: string;
   content: ReactNode;
+  /** The setting's value now, where an empty `@@` search starts. */
+  current?: boolean;
   /** Wraps the row's button, for a hover preview. */
   wrap?: (button: ReactElement) => ReactElement;
-  /** What picking it does: insert a pill (null refuses), or search one category. */
-  pick: { type: "insert"; node: () => JSONContent | null } | { type: "category"; category: MentionCategory };
+  /** What picking it does: insert a pill (null refuses), change a thread setting, or search one category. */
+  pick:
+    | { type: "insert"; node: () => JSONContent | null }
+    | { type: "set"; set: (controls: ThreadSettingControls) => void }
+    | { type: "category"; token: string };
+}
+
+export interface MentionNote {
+  text: string;
+  searching: boolean;
 }
 
 interface MentionResults {
   rows: MentionRow[];
+  /** How well the first row matches, lower is better: orders the sections of a mixed `@@` search. */
+  rank?: number;
   /** Shown while there are no rows. Without one, a mixed list leaves the section out. */
-  note?: { text: string; searching: boolean };
+  note?: MentionNote;
 }
 
 export interface MentionSection extends MentionResults {
@@ -58,46 +71,27 @@ type MentionSearch = { sources: MentionSources; query: string; scoped: boolean }
 export type MentionCategoryKey = "model" | "file" | "attachment" | "artifact" | "skill" | ResourceMentionKind;
 
 export interface MentionCategory {
-  key: MentionCategoryKey;
+  key: MentionCategoryKey | ThreadSettingKey;
   label: string;
   prefix: string;
-  alias: string;
+  alias?: string;
   icon: LucideIcon;
-  /** Place in a mixed list. */
-  rank: number;
   search: (search: MentionSearch) => MentionResults;
 }
 
-/** Rows of one project list in a mixed menu; its own filter lists them all. */
-const MIXED_LIST_ROWS = 8;
-
-/** How well a name answers a lowercase query, best first: the whole name, its start, a word's start, inside a word; -1 for no match. */
-function rankName(name: string, query: string): number {
-  const text = name.toLowerCase();
-  if (text === query) return 0;
-  if (text.startsWith(query)) return 1;
-  let at = text.indexOf(query);
-  if (at === -1) return -1;
-  while (at !== -1 && /[\p{L}\p{N}]/u.test(text[at - 1])) at = text.indexOf(query, at + 1);
-  return at === -1 ? 3 : 2;
-}
+/** `rank` is the place in a mixed `@` list. */
+type RankedCategory = MentionCategory & { rank: number };
 
 /** A project list by name: null without a project, undefined while it loads, an Error when its query failed. */
 function searchList<T>(items: readonly T[] | Error | null | undefined, plural: string, { query, scoped }: MentionSearch, nameOf: (item: T) => string, toRow: (item: T) => MentionRow): MentionResults {
   if (items === null) return { rows: [], ...(scoped ? { note: { text: `Open a project to mention its ${plural}`, searching: false } } : {}) };
-  if (items === undefined) return { rows: [], note: { text: `Loading ${plural}…`, searching: true } };
-  if (items instanceof Error) return { rows: [], note: { text: `Couldn't load ${plural}`, searching: false } };
-  const needle = query.toLowerCase();
+  if (items === undefined || items instanceof Error) return { rows: [], note: pendingNote(items, plural) };
   // These rows sit above the files, so a mixed list leaves out matches inside a word.
-  const matches = items
-    .map((item) => ({ item, rank: rankName(nameOf(item), needle) }))
-    .filter(({ rank }) => rank !== -1 && (scoped || rank < 3))
-    .sort((a, b) => a.rank - b.rank)
-    .map(({ item }) => item);
+  const { matches } = searchByName(items, query, (item) => [nameOf(item)], { insideWords: scoped });
   return { rows: (scoped ? matches : matches.slice(0, MIXED_LIST_ROWS)).map(toRow) };
 }
 
-function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<MentionCategory, "alias" | "rank">): MentionCategory {
+function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<RankedCategory, "alias" | "rank">): RankedCategory {
   const { plural: label, icon: Icon } = RESOURCE_KINDS[kind];
   return {
     key: kind,
@@ -112,48 +106,28 @@ function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<Menti
         label.toLowerCase(),
         search,
         (item) => item.label,
-        ({ id, label: name, hint, distinction, color, avatarUrl, paused }) => ({
-          key: `${kind}:${id}`,
+        (item) => ({
+          key: `${kind}:${item.id}`,
           content: (
             <>
-              {kind === "agent" ? (
-                <span aria-hidden className="flex shrink-0">
-                  <AgentAvatar name={name} color={color ?? ""} size="xs" className="size-4" />
-                </span>
-              ) : kind === "person" ? (
-                <Avatar aria-hidden className="size-4">
-                  <AvatarImage src={avatarUrl} alt="" />
-                  <AvatarFallback className="text-[8px]">{getInitials(name)}</AvatarFallback>
-                </Avatar>
-              ) : (
-                <Icon className="size-4 shrink-0" style={color ? { color } : undefined} />
-              )}
-              <RowText name={name} hint={hint} />
-              {distinction ? <span className="shrink-0 text-xs text-muted-foreground">{distinction}</span> : null}
-              {paused ? (
+              <ResourceIcon kind={kind} item={item} />
+              <RowText name={item.label} hint={item.hint} />
+              {item.distinction ? <span className="shrink-0 text-xs text-muted-foreground">{item.distinction}</span> : null}
+              {item.paused ? (
                 <Badge variant="outline" className="shrink-0">
                   Paused
                 </Badge>
               ) : null}
             </>
           ),
-          pick: { type: "insert", node: () => mentionLinkNode({ type: "resource", mention: { kind, id, label: name } }) },
+          pick: { type: "insert", node: () => mentionLinkNode({ type: "resource", mention: { kind, id: item.id, label: item.label } }) },
         })
       ),
   };
 }
 
-function RowText({ name, hint }: { name: string; hint?: string }) {
-  return (
-    <span className="min-w-0 flex-1 truncate">
-      <span className="font-medium text-foreground">{name}</span>
-      {hint ? <span className="ml-2 text-muted-foreground">{hint}</span> : null}
-    </span>
-  );
-}
-
 /** Every `@` category, in filter order. Adding one here gives it a filter, both prefixes, a section and keyboard selection. */
-export const MENTION_CATEGORIES: readonly MentionCategory[] = [
+export const MENTION_CATEGORIES: readonly RankedCategory[] = [
   resourceCategory("agent", { alias: "a", rank: 3 }),
   resourceCategory("person", { alias: "p", rank: 4 }),
   {
@@ -293,72 +267,95 @@ export const MENTION_CATEGORIES: readonly MentionCategory[] = [
 
 const MIXED_ORDER = [...MENTION_CATEGORIES].sort((a, b) => a.rank - b.rank);
 
-/** What an `@` token searches: one category after a known `prefix:`, else every one of them. */
+/** `@` mentions; `@@` changes the thread's settings. */
+type MentionTrigger = "@" | "@@";
+
+/** What a token searches: one category after a known `prefix:`, else every one its trigger has. */
 export interface MentionQuery {
+  trigger: MentionTrigger;
   category: MentionCategory | null;
   query: string;
 }
 
-/** `text` is the token after `@`. An unknown prefix is part of the query. */
+/** `text` is the token after its first `@`, so a second one leads it. An unknown prefix is part of the query. */
 export function parseMentionQuery(text: string): MentionQuery {
-  const colon = text.indexOf(":");
-  const prefix = text.slice(0, colon).toLowerCase();
-  const category = colon > 0 ? MENTION_CATEGORIES.find((item) => item.prefix === prefix || item.alias === prefix) : undefined;
-  return category ? { category, query: text.slice(colon + 1) } : { category: null, query: text };
+  const trigger = text.startsWith("@") ? "@@" : "@";
+  const rest = text.slice(trigger.length - 1);
+  const colon = rest.indexOf(":");
+  const prefix = rest.slice(0, colon).toLowerCase();
+  const categories: readonly MentionCategory[] = trigger === "@@" ? SETTING_CATEGORIES : MENTION_CATEGORIES;
+  const category = colon > 0 ? categories.find((item) => item.prefix === prefix || item.alias === prefix) : undefined;
+  return category ? { trigger, category, query: rest.slice(colon + 1) } : { trigger, category: null, query: rest };
 }
 
-/** What a token asks each source: `scope` is the one category it searches or "all", null without a token. */
-export function mentionSearch(text: string | null) {
+/** What a token asks each source: `scope` is the one resource list it reads or "all", null without a token. */
+export function mentionSearch(text: string | null, settings: ThreadSettingControls | null = null) {
   const parsed = text === null ? null : parseMentionQuery(text);
+  const mention = parsed?.trigger === "@" ? parsed : null;
+  // Of the settings, only workflows come from a list the composer doesn't hold.
+  const readsWorkflows = parsed?.trigger === "@@" && Boolean(settings?.workflow) && (parsed.category === null || parsed.category.key === "workflow");
   return {
-    scope: parsed && (parsed.category?.key ?? ("all" as const)),
-    /** The query one category answers, or null while the token doesn't search it. */
-    queryFor: (key: MentionCategoryKey): string | null => (parsed && (parsed.category === null || parsed.category.key === key) ? parsed.query : null),
+    scope: mention ? (mention.category?.key ?? ("all" as const)) : readsWorkflows ? ("workflow" as const) : null,
+    /** The query one `@` category answers, or null while the token doesn't search it. */
+    queryFor: (key: MentionCategoryKey): string | null => (mention && (mention.category === null || mention.category.key === key) ? mention.query : null),
   };
 }
 
-/** The `@token` text that searches `category` for `query`. */
-export function mentionToken(category: MentionCategory | null, query: string): string {
-  return category ? `@${category.prefix}:${query}` : `@${query}`;
+/** The token that searches `category` for `query`. */
+export function mentionToken(trigger: MentionTrigger, category: MentionCategory | null, query: string): string {
+  return category ? `${trigger}${category.prefix}:${query}` : `${trigger}${query}`;
 }
 
-function matchCategories(query: string): MentionRow[] {
+function matchCategories(trigger: MentionTrigger, categories: readonly MentionCategory[], query: string): MentionRow[] {
   const needle = query.toLowerCase();
   if (!needle) return [];
-  return MENTION_CATEGORIES.filter((item) => [item.prefix, item.alias, item.label.toLowerCase()].some((name) => name.startsWith(needle))).map((category) => ({
-    key: `category:${category.key}`,
-    content: (
-      <>
-        <category.icon className="size-4 shrink-0" />
-        <RowText name={category.label} />
-        <span className="shrink-0 font-mono text-xs text-muted-foreground">
-          @{category.prefix}: <span className="ml-1">@{category.alias}:</span>
-        </span>
-      </>
-    ),
-    pick: { type: "category", category },
-  }));
+  return categories
+    .filter((item) => [item.prefix, item.alias, item.label.toLowerCase()].some((name) => name?.startsWith(needle)))
+    .map((category) => ({
+      key: `category:${category.key}`,
+      content: (
+        <>
+          <category.icon className="size-4 shrink-0" />
+          <RowText name={category.label} />
+          <span className="shrink-0 font-mono text-xs text-muted-foreground">
+            {mentionToken(trigger, category, "")}
+            {category.alias ? <> <span className="ml-1">{`${trigger}${category.alias}:`}</span></> : null}
+          </span>
+        </>
+      ),
+      pick: { type: "category", token: mentionToken(trigger, category, "") },
+    }));
 }
 
 export interface MentionMenuModel extends MentionQuery {
+  /** The categories its filter row offers. */
+  filters: readonly MentionCategory[];
   /** Matching categories first, then results. */
   sections: MentionSection[];
 }
 
-/** The menu for a token, or null when nothing applies and `@` stays plain text. Rendering and the keyboard both read it. */
+/** The menu for a token, or null when nothing applies and it stays plain text. Rendering and the keyboard both read it. */
 export function buildMentionMenu(sources: MentionSources, text: string): MentionMenuModel | null {
-  const { category, query } = parseMentionQuery(text);
+  const parsed = parseMentionQuery(text);
+  const { trigger, category, query } = parsed;
+  const configures = trigger === "@@";
+  // Only the settings this composer can change; none while its controls are disabled.
+  const filters = configures ? SETTING_CATEGORIES.filter((item) => sources.settings?.[item.key]) : MENTION_CATEGORIES;
+  if (filters.length === 0) return null;
   if (category) {
     const { rows, note } = category.search({ sources, query, scoped: true });
     const empty = note ?? { text: `No ${category.label.toLowerCase()} found`, searching: false };
-    return { category, query, sections: [{ key: category.key, label: category.label, rows, note: empty }] };
+    return { ...parsed, filters, sections: [{ key: category.key, label: category.label, rows, note: empty }] };
   }
-  const categories = matchCategories(query);
-  const sections: MentionSection[] = [
-    ...(categories.length > 0 ? [{ key: "category", label: "Search in", rows: categories }] : []),
-    ...MIXED_ORDER.map((item) => ({ key: item.key, label: item.label, ...item.search({ sources, query, scoped: false }) })).filter(
-      (section) => section.rows.length > 0 || section.note
-    ),
-  ];
-  return sections.length > 0 ? { category, query, sections } : null;
+  const categories = matchCategories(trigger, filters, query);
+  const results: MentionSection[] = (configures ? filters : MIXED_ORDER)
+    .map((item) => ({ key: item.key, label: item.label, ...item.search({ sources, query, scoped: false }) }))
+    .filter((section) => section.rows.length > 0 || section.note);
+  // The best match leads, whichever setting it is; a list still loading could hold it, so it holds Enter too.
+  const rankOf = ({ rank, note }: MentionSection) => rank ?? (note?.searching ? 0 : Infinity);
+  if (configures && query) results.sort((a, b) => rankOf(a) - rankOf(b) || 0);
+  const sections: MentionSection[] = [...(categories.length > 0 ? [{ key: "category", label: "Search in", rows: categories }] : []), ...results];
+  // A mistyped setting says so rather than going out with the message.
+  if (configures && sections.length === 0) sections.push({ key: "setting", label: "Settings", rows: [], note: { text: "No settings found", searching: false } });
+  return sections.length > 0 ? { ...parsed, filters, sections } : null;
 }

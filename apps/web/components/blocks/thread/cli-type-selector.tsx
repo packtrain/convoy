@@ -21,6 +21,7 @@ import {
   getCliLoginCommand,
   CLI_SIGNED_OUT_LABEL,
   isCliSignedOut,
+  getCliModelOnKey,
   getCliModelOption,
   getCliModelOptions,
   getCliModelTooltip,
@@ -209,10 +210,7 @@ export function CliTypeSelector({
     return model === undefined ? undefined : splitCliModelKey(slug, model).key;
   };
   const keyedValueOf = (slug: CliTypeSlug, model: CliModel | undefined, key: string | undefined) =>
-    getCliModelOptions(slug, availableClis).find((option) => {
-      const split = splitCliModelKey(slug, option.value);
-      return split.model === model && split.key === key;
-    })?.value;
+    getCliModelOnKey(slug, model, key, availableClis);
 
   const isAllowedCliType = (slug: CliTypeSlug) =>
     !allowedCliTypes || allowedCliTypes.includes(slug);

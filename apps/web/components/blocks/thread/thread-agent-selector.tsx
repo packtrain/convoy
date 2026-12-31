@@ -12,6 +12,9 @@ export interface ThreadAgentSelectorAgent {
   _id: string;
   name: string;
   appearance: { color: string };
+  /** The `@@` menu shows these; the selector doesn't. */
+  description?: string;
+  createdAt?: number;
 }
 
 interface ThreadAgentSelectorProps {

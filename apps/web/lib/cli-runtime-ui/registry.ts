@@ -235,6 +235,19 @@ export function joinCliModelKey(cliType: CliTypeSlug, model: CliModel, key?: str
   return getCliRuntimeUi(cliType)?.joinModelKey?.(model, key);
 }
 
+/** The offered value of `model` on `key`; undefined when the key lacks the model. */
+export function getCliModelOnKey(
+  cliType: CliTypeSlug,
+  model: CliModel | undefined,
+  key: string | undefined,
+  availableClis: readonly AvailableCliInfo[] | undefined,
+): CliModel | undefined {
+  return getCliModelOptions(cliType, availableClis).find((option) => {
+    const split = splitCliModelKey(cliType, option.value);
+    return split.model === model && split.key === key;
+  })?.value;
+}
+
 /** The same model on each other key of the connection, as model values; Default is `key: undefined` (OS-2837). */
 export function getOtherKeyModels(
   cliType: CliTypeSlug,

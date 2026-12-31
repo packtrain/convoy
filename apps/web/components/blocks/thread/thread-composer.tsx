@@ -29,6 +29,7 @@ import { UsageLimitPills } from "@/components/blocks/thread/usage-limit-pill";
 import { GoalButton } from "@/components/blocks/thread/goal";
 import { DeletedBaseNotice, WorkspaceSelectors } from "@/components/blocks/thread/base-ref-selector";
 import { ThreadAgentSelector } from "@/components/blocks/thread/thread-agent-selector";
+import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import { OverloadWarning } from "@/components/blocks/cli/environment-load";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { WorkingDirectorySelector } from "@/components/blocks/thread/working-directory-selector";
@@ -83,6 +84,7 @@ import type { ThreadComposerSerializedContent } from "@/lib/threads/draft-storag
 import type { FileMentionContext } from "@/lib/threads/hooks/use-file-mention-search";
 import type { ModelMention } from "@/lib/threads/mention-links";
 import { getModelMentions } from "@/lib/threads/model-mentions";
+import { getCliEffortOptions, getCliModes, offersCli } from "@/lib/cli-runtime-ui/registry";
 import type { PlanProgress } from "@/lib/threads/plan-progress";
 import {
   ATTACHED_ISSUE_MIN_CLI_VERSION,
@@ -99,6 +101,7 @@ import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 import { useArtifactMentions, type ArtifactMentions } from "./artifact-mentions";
 import { useResourceMentions, type ResourceMentions } from "./resource-mentions";
+import type { ThreadSettingControls } from "./mention-menu";
 import { useOptionalComposerCatalog } from "./composer-catalog-context";
 import { ComposerTray, TOP_RIM_CLASS, useCollapsibleComposer } from "@/components/custom/collapsible-composer";
 
@@ -169,34 +172,6 @@ export interface ComposerAttached {
   artifacts: CliMessageArtifact[];
 }
 
-/**
- * Pushes an out-of-band seed into a mounted composer, once per `seedKey`
- * (OS-1716, docs/specs/artifact-comments.md). `initialInput` only seeds state
- * on mount, which a seed for the thread already on screen never reaches.
- */
-function ThreadComposerSeedSync({
-  seedKey,
-  seedText,
-}: {
-  seedKey: string | undefined;
-  seedText: string;
-}) {
-  const controller = usePromptInputController();
-  // Seeded at mount, so the seed `initialInput` already carries isn't re-pushed.
-  const appliedSeedKeyRef = useRef(seedKey);
-
-  useEffect(() => {
-    if (seedKey === undefined || appliedSeedKeyRef.current === seedKey) {
-      return;
-    }
-
-    appliedSeedKeyRef.current = seedKey;
-    controller.textInput.setInput(seedText);
-  }, [controller, seedKey, seedText]);
-
-  return null;
-}
-
 function ThreadComposerControllerBridge({
   controllerRef,
   mentionApiRef,
@@ -245,10 +220,10 @@ interface ThreadComposerProps {
   /** File parts the composer mounts with, e.g. a draft's uploaded attachments (OS-2141). */
   initialAttachments?: (FileUIPart & { id: string })[];
   /**
-   * Changes whenever `initialInput` was re-seeded from outside the composer,
-   * pushing the new text into the already-mounted editor (OS-1716).
+   * Changes when the host rewrites this draft, as an agent's or workflow's prompt does: the mounted editor
+   * takes the new `initialInput` or `initialComposerContent`, and files, pills and focus stay (OS-1716, OS-3446).
    */
-  seedKey?: string;
+  seedKey?: string | number;
   initialAttachedTask?: ThreadComposerAttachedTask | null;
   /** The task open in the host's sidebar, offered as "Attach opened task". */
   openedTask?: ThreadComposerAttachedTask | null;
@@ -326,7 +301,7 @@ interface ThreadComposerProps {
   /** Secondary actions immediately before Send or Stop in the footer. */
   extraSubmitActions?: ReactNode;
   /** New-thread composers' workflow picker, rendered in the top context bar (docs/specs/workflows.md → Start). */
-  workflowSelector?: ReactNode;
+  workflowSelector?: ComponentProps<typeof WorkflowSelector>;
   /** A config composer's stored Work locally / New worktree picker, in the context bar in place of the workspace summary. */
   workspaceSelector?: ReactNode;
   /** A config composer whose prompt is built elsewhere: this shows in place of the input. */
@@ -384,12 +359,14 @@ interface ThreadComposerTiptapInputProps {
   runtimeSlashCommands?: RuntimeSlashCommand[];
   fileMention?: FileMentionContext | null;
   modelMentions?: readonly ModelMention[];
+  threadSettings: ThreadSettingControls | null;
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   textareaPlaceholder: string;
   textareaDisabled: boolean;
   autoFocus?: boolean;
   isSubmitting: boolean;
   textareaClassName?: string;
+  seedKey?: string | number;
   initialInput: string;
   initialComposerContent?: ThreadComposerSerializedContent;
   onInputChange?: (value: string) => void;
@@ -578,6 +555,7 @@ function ThreadComposerTiptapInputBase({
   autoFocus,
   isSubmitting,
   textareaClassName,
+  seedKey,
   initialInput,
   initialComposerContent,
   onInputChange,
@@ -587,6 +565,7 @@ function ThreadComposerTiptapInputBase({
   runtimeSlashCommands,
   fileMention,
   modelMentions,
+  threadSettings,
   mentionApiRef,
   slashCommands,
   getPromptEditHref,
@@ -616,10 +595,12 @@ function ThreadComposerTiptapInputBase({
       disabled={textareaDisabled || isSubmitting}
       autoFocus={autoFocus}
       initialContent={initialEditorContent}
+      seedKey={seedKey}
       slashCommands={mergedSlashCommands}
       getPromptEditHref={getPromptEditHref}
       fileMention={fileMention}
       modelMentions={modelMentions}
+      threadSettings={threadSettings}
       pullRequestMentions={pullRequestMentions}
       artifactMentions={artifactMentions}
       resourceMentions={resourceMentions}
@@ -1534,6 +1515,23 @@ function ThreadComposerContent({
   );
   // Mod+Shift+comma / period step the effort pill (docs/specs/cli-thread-effort-selection.md#ui).
   const onCliEffortChange = controlsDisabled || selectorsProps.hideRuntimeSelector ? undefined : selectorsProps.onCliEffortChange;
+  // What `@@` offers: the controls below, under the same conditions (docs/specs/cli-composer-file-mentions.md#thread-settings-os-3446).
+  const { cliType, cliModel, cliEffort, onProjectAgentChange, onCliTypeChange, onCliModelChange, onModeChange } = selectorsProps;
+  const runtimeSelection = { cliType, cliModel, availableClis: selectedAvailableClis };
+  const runtimeLocked = selectorsProps.lockAgentContext || !onCliTypeChange;
+  const threadSettings: ThreadSettingControls | null = controlsDisabled ? null : {
+    agent: showTopBarAgentSelector && onProjectAgentChange && !selectorsProps.projectAgentLocked && !hideContextBar
+      ? { agents: selectorsProps.projectAgents ?? [], value: selectorsProps.projectAgentId, onChange: onProjectAgentChange }
+      : null,
+    workflow: workflowSelector && !workflowSelector.disabled && !hideContextBar ? workflowSelector : null,
+    model: onCliModelChange && !selectorsProps.hideRuntimeSelector
+      ? { ...runtimeSelection, onCliModelChange, onCliTypeChange: runtimeLocked ? undefined : onCliTypeChange }
+      : null,
+    mode: getCliModes(cliType).length > 0 ? { cliType, value: selectorsProps.mode, onChange: onModeChange } : null,
+    effort: onCliEffortChange && (runtimeLocked || offersCli(selectedAvailableClis, cliType)) && getCliEffortOptions(cliType, runtimeSelection).length > 0
+      ? { ...runtimeSelection, value: cliEffort, onChange: onCliEffortChange }
+      : null,
+  };
   const handleEffortStepKeyDown = (event: ReactKeyboardEvent) => {
     const step = getEffortStepFromEvent(event);
     if (!step || !onCliEffortChange) return;
@@ -1577,7 +1575,7 @@ function ThreadComposerContent({
       ...(runtimeCommand ? { runtimeCommand } : {}),
     });
     composerDocumentRef.current = createEmptyThreadComposerDocument();
-    setAttachedTask(null);
+    if (isAttachedTaskRemovable) setAttachedTask(null);
     if (isAttachedPullRequestRemovable) setAttachedPullRequest(null);
     if (isAttachedIssueRemovable) setAttachedIssue(null);
     if (isAttachedArtifactsRemovable) setAttachedArtifacts([]);
@@ -1621,7 +1619,7 @@ function ThreadComposerContent({
 
   // Changing any of these after Send drops a held message; an upload finishing changes none.
   const managedSendScope = JSON.stringify([
-    draftScopeKey, attachedTask?._id, attachedPullRequest, attachedIssue,
+    draftScopeKey, seedKey, attachedTask?._id, attachedPullRequest, attachedIssue,
     attachedArtifacts.map((artifact) => artifact.artifactId), pendingAttachments.map((attachment) => attachment.filePartId ?? attachment.id),
   ]);
   const topBar = showTopBar && !hideContextBar ? (
@@ -1683,7 +1681,7 @@ function ThreadComposerContent({
           className="max-w-40 px-2"
         />
       ) : null}
-      {workflowSelector}
+      {workflowSelector ? <WorkflowSelector {...workflowSelector} /> : null}
       {showMeters ? (
         <div className="ml-auto flex shrink-0 items-center gap-2">
           <UsageLimitPills usageLimits={usageLimits} />
@@ -1744,7 +1742,6 @@ function ThreadComposerContent({
       <div className={cn("mx-auto max-w-3xl", contentClassName)}>
         <PromptInputProvider key={draftScopeKey} initialInput={initialInput} initialFiles={initialAttachments}>
           {controllerRef ? <ThreadComposerControllerBridge controllerRef={controllerRef} mentionApiRef={mentionApiRef} attached={attached} addAttached={addAttached} /> : null}
-          <ThreadComposerSeedSync seedKey={seedKey} seedText={initialInput} />
           {/* Not where the composer is stored for a later run, which has no submit. */}
           {topBar && showTopBarWorkingDirectory && !hideSubmit && !controlsDisabled && !selectorsProps.lockAgentContext && selectorsProps.onPathChange ? (
             <OverloadWarning
@@ -1807,6 +1804,7 @@ function ThreadComposerContent({
                     runtimeSlashCommands={runtimeSlashCommands}
                     fileMention={fileMentionContext}
                     modelMentions={modelMentions}
+                    threadSettings={threadSettings}
                     artifactTaskIds={[attachedTask?._id, threadTaskId ?? undefined]}
                     onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
                     attachedArtifactIds={attachedArtifacts.map((artifact) => artifact.artifactId)}
@@ -1824,6 +1822,7 @@ function ThreadComposerContent({
                           )
                         : textareaClassName
                     }
+                    seedKey={seedKey}
                     initialInput={initialInput}
                     initialComposerContent={initialComposerContent}
                     onInputChange={handleInputChange}

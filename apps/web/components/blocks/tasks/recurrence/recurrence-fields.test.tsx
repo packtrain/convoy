@@ -44,7 +44,7 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
     onInputChange: (text: string) => void;
     selectorsProps: { onPathChange: (profileId: string, pathId: string) => void; projectAgentId?: string; onProjectAgentChange: (id: string | undefined) => void };
     workspaceSelector: React.ReactNode;
-    workflowSelector: React.ReactNode;
+    workflowSelector?: { value: { name: string } | null; onChange: (workflow: { _id: string; name: string } | null) => void };
   }) => (
     <div>
       <p>Prompt: {initialInput}</p>
@@ -54,17 +54,13 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
       <button type="button" onClick={() => selectorsProps.onPathChange("profile_1", "folder_1")}>Pick folder</button>
       <button type="button" onClick={() => selectorsProps.onProjectAgentChange("agent_b")}>Pick Builder</button>
       {workspaceSelector}
-      {workflowSelector}
-    </div>
-  ),
-}));
-// The real picker lists the project's workflows; here it picks one or none.
-vi.mock("@/components/blocks/workflows/workflow-selector", () => ({
-  WorkflowSelector: ({ value, onChange }: { value: { name: string } | null; onChange: (workflow: { _id: string; name: string } | null) => void }) => (
-    <div>
-      <p>Workflow: {value?.name ?? "none"}</p>
-      <button type="button" onClick={() => onChange({ _id: "wf_1", name: "Release" })}>Pick Release</button>
-      <button type="button" onClick={() => onChange(null)}>No workflow</button>
+      {workflowSelector ? (
+        <>
+          <p>Workflow: {workflowSelector.value?.name ?? "none"}</p>
+          <button type="button" onClick={() => workflowSelector.onChange({ _id: "wf_1", name: "Release" })}>Pick Release</button>
+          <button type="button" onClick={() => workflowSelector.onChange(null)}>No workflow</button>
+        </>
+      ) : null}
     </div>
   ),
 }));

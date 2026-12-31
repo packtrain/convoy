@@ -14,7 +14,6 @@ vi.mock("@/components/blocks/thread/thread-composer", () => ({
     return null;
   },
 }));
-vi.mock("@/components/blocks/workflows/workflow-selector", () => ({ WorkflowSelector: () => null }));
 vi.mock("@/components/blocks/agents/agent-automation-fields", () => ({ WorkspacePreferenceSelector: () => null }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => null }));
 vi.mock("@/lib/threads/hooks/use-composer-runtime-overrides", () => ({ useComposerRuntimeOverrides: () => ({}) }));
@@ -22,9 +21,9 @@ vi.mock("@/lib/threads/hooks/use-composer-runtime-overrides", () => ({ useCompos
 const profiles = [{ _id: "profile_1", paths: [{ id: "path_1", kind: "repo" }] }] as never;
 const value = { ...toThreadDraft(null), profileId: "profile_1", pathId: "path_1", workspace: "worktree" as const };
 
-function renderComposer(extra: { worktreeOnly?: boolean } = {}) {
-  render(
+const composer = (extra: { worktreeOnly?: boolean; value?: typeof value; seedKey?: number } = {}) => (
     <StoredThreadComposer
+      seedKey={0}
       projectId={"project_1" as Id<"projects">}
       profiles={profiles}
       value={value}
@@ -35,7 +34,10 @@ function renderComposer(extra: { worktreeOnly?: boolean } = {}) {
       placeholder="Prompt"
       {...extra}
     />
-  );
+);
+
+function renderComposer(extra: Parameters<typeof composer>[0] = {}) {
+  render(composer(extra));
   return composerProps.current!;
 }
 
@@ -53,5 +55,16 @@ describe("StoredThreadComposer", () => {
     const props = renderComposer({ worktreeOnly: true });
     expect(props.workspaceSelector).toBeNull();
     expect(props.readOnlyWorkspace).toEqual({ kind: "worktree" });
+  });
+
+  // OS-3446. Closest: the two above, which never rerender. The composer keeps the focus only if this one stays mounted.
+  test("the editor's content follows the host's prompt only when the seed key changes", () => {
+    const { rerender } = render(composer({ value: { ...value, text: "typed" } }));
+    const content = () => JSON.stringify(composerProps.current?.initialComposerContent);
+    rerender(composer({ value: { ...value, text: "typed more" } }));
+    expect(content()).not.toContain("typed more");
+    rerender(composer({ value: { ...value, text: "Agent prompt" }, seedKey: 1 }));
+    expect(content()).toContain("Agent prompt");
+    expect(composerProps.current?.seedKey).toBe(1);
   });
 });

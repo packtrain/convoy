@@ -47,7 +47,7 @@ import { mentionLinkNode, serializeModelMention, serializeResourceMention, split
 import { splitPullRequestMentions, toPullRequestMention, type PullRequestMention } from "@/lib/threads/pull-request-mentions";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
 import { keepUnreadableMentionsAsText, MentionLinkPaste } from "./mention-link-node";
-import { MentionMenu, mentionSearch, useMentionMenu, type SkillMentions } from "./mention-menu";
+import { MentionMenu, mentionSearch, useMentionMenu, type SkillMentions, type ThreadSettingControls } from "./mention-menu";
 import { ModelMentionNode } from "./model-mentions";
 import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMentions } from "./pull-request-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
@@ -58,7 +58,7 @@ import type { ArtifactMentions } from "./artifact-mentions";
 import { ResourceMentionNode, type ResourceMentions } from "./resource-mentions";
 
 interface SuggestionState {
-  /** Which trigger is active: `/` commands, `@` mentions (OS-3439), `#` pull requests (OS-2768). */
+  /** Which trigger is active: `/` commands, `@` mentions (OS-3439) and `@@` thread settings (OS-3446), `#` pull requests (OS-2768). */
   kind: "slash" | "mention" | "pullRequest";
   anchor: {
     left: number;
@@ -105,11 +105,15 @@ export interface PromptInputTiptapTextareaProps {
   resourceMentions?: ResourceMentions | null;
   /** The project's Skills for the `@` menu; `/` lists the same ones from `slashCommands` (OS-3441). */
   skillMentions?: SkillMentions | null;
+  /** The controls the `@@` menu changes (OS-3446); null keeps `@@` plain text. */
+  threadSettings?: ThreadSettingControls | null;
   /** Receives the imperative mention API while mounted (OS-1159). */
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   onChange?: (value: string) => void;
   onComposerDocumentChange?: (document: ThreadComposerDocument) => void;
   initialContent?: JSONContent | string;
+  /** The mounted editor takes `initialContent` again when this changes (OS-1716). */
+  seedKey?: string | number;
   onEditorContentChange?: (content: JSONContent) => void;
   onAutoSubmit?: () => void;
 }
@@ -319,8 +323,8 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
 
   // Raw-case match: file paths are case-sensitive-ish; the CLI search
   // lowercases for matching, but the token keeps what the user typed.
-  // Always detected; the mention menu decides whether anything shows.
-  const match = /(?:^|\s)(@[^\s@\uFFFC]*)$/.exec(textBefore);
+  // Always detected; the mention menu decides whether anything shows. A second `@` configures the thread.
+  const match = /(?:^|\s)(@@?[^\s@\uFFFC]*)$/.exec(textBefore);
   if (match) {
     const token = match[1];
     return {
@@ -359,10 +363,12 @@ export function PromptInputTiptapTextarea({
   artifactMentions = null,
   resourceMentions = null,
   skillMentions = null,
+  threadSettings = null,
   mentionApiRef,
   onChange,
   onComposerDocumentChange,
   initialContent,
+  seedKey,
   onEditorContentChange,
   onAutoSubmit,
 }: PromptInputTiptapTextareaProps) {
@@ -399,13 +405,15 @@ export function PromptInputTiptapTextarea({
   const editorRef = useRef<NonNullable<ReturnType<typeof useEditor>> | null>(null);
   const lastSyncedTextRef = useRef(controller.textInput.value);
   const slashCommandsRef = useRef(slashCommands);
-  const skipInitialProviderSyncRef = useRef(initialContent !== undefined && typeof initialContent !== "string");
+  /** The provider's text the editor last answered to: only a change there is news. */
+  const seenProviderTextRef = useRef(controller.textInput.value);
+  const appliedSeedKeyRef = useRef(seedKey);
   /** What the editor mounted with, until its owner has heard about it. */
-  const unreportedSeedRef = useRef<"document" | "text" | null>(initialContent !== undefined && typeof initialContent !== "string" ? "document" : "text");
+  const unreportedMountRef = useRef<"document" | "text" | null>(initialContent !== undefined && typeof initialContent !== "string" ? "document" : "text");
 
   // Each source searches only while the `@` token asks for its category, so `@m:` never waits for files.
   const mentionText = suggestion?.kind === "mention" ? suggestion.query : null;
-  const { scope: resourceScope, queryFor } = mentionSearch(mentionText);
+  const { scope: resourceScope, queryFor } = mentionSearch(mentionText, threadSettings);
   const fileSearch = useFileMentionSearch(fileMention, queryFor("file"));
   const pullRequestQuery = suggestion?.kind === "pullRequest" ? suggestion.query : null;
   const setPullRequestQuery = pullRequestMentions?.setQuery;
@@ -428,6 +436,7 @@ export function PromptInputTiptapTextarea({
       models: modelMentions,
       resources: resourceMentions,
       skills: skillMentions,
+      settings: threadSettings,
     },
     onInsert: (node) => {
       const range = suggestionRef.current?.range;
@@ -436,6 +445,10 @@ export function PromptInputTiptapTextarea({
     onReplaceToken: (token) => {
       const range = suggestionRef.current?.range;
       if (range) editorRef.current?.chain().focus().command(({ tr }) => { tr.insertText(token, range.from, range.to); return true; }).run();
+    },
+    onRemoveToken: () => {
+      const range = suggestionRef.current?.range;
+      if (range) editorRef.current?.chain().focus().deleteRange(range).run();
     },
   });
   // The editor's key handler and event listeners outlive a render.
@@ -691,14 +704,32 @@ export function PromptInputTiptapTextarea({
   }, [mentionApiRef]);
 
   useEffect(() => {
-    const seed = unreportedSeedRef.current;
-    if (!editor || !seed) {
+    if (!editor) {
+      return;
+    }
+    const reseeded = seedKey !== undefined && appliedSeedKeyRef.current !== seedKey;
+    const mounted = unreportedMountRef.current;
+    unreportedMountRef.current = null;
+    if (reseeded) {
+      appliedSeedKeyRef.current = seedKey;
+      editor.commands.setContent(
+        typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? "", referenceFilesRef.current, pullRequestsRef.current?.repos, slashCommandsRef.current),
+        { emitUpdate: false }
+      );
+      // Not `focus` for both: it waits a frame, and could take the focus back.
+      if (editor.view.hasFocus()) editor.commands.setTextSelection(editor.state.doc.content.size);
+      else if (autoFocus && !disabled) editor.commands.focus("end");
+      // An open menu points at the text that was replaced.
+      mentionMenuRef.current.reset();
+      suggestionRef.current = null;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Replacing the editor's text, just above, can open a menu.
+      setSuggestion(null);
+    } else if (!mounted) {
       return;
     }
 
-    unreportedSeedRef.current = null;
     const serialized = serializeComposerDocument(editor.getJSON());
-    if (seed === "text") {
+    if (!reseeded && mounted === "text") {
       // Its links are pills already, so no edit will report them before a send.
       if (serialized.document.refs.length > 0) onComposerDocumentChange?.(serialized.document);
       return;
@@ -710,7 +741,7 @@ export function PromptInputTiptapTextarea({
     }
     onChange?.(serialized.text);
     onComposerDocumentChange?.(serialized.document);
-  }, [controller.textInput, editor, onChange, onComposerDocumentChange]);
+  }, [autoFocus, controller.textInput, disabled, editor, initialContent, onChange, onComposerDocumentChange, seedKey]);
 
   // Same for command links: the catalog loads only once a composer needs it.
   useEffect(() => {
@@ -750,12 +781,10 @@ export function PromptInputTiptapTextarea({
       return;
     }
 
-    if (skipInitialProviderSyncRef.current) {
-      skipInitialProviderSyncRef.current = false;
-      return;
-    }
     const providerText = controller.textInput.value;
-    if (providerText === lastSyncedTextRef.current) {
+    const isNews = providerText !== seenProviderTextRef.current;
+    seenProviderTextRef.current = providerText;
+    if (!isNews || providerText === lastSyncedTextRef.current) {
       return;
     }
 

@@ -876,7 +876,7 @@ function AutomationForm({
                 onInputChange={(prompt) => set({ prompt })}
                 hideAttachmentTools
                 hideSubmit
-                workflowSelector={<ContextSelectors draft={draft} set={set} />}
+                workspaceSelector={<ContextSelectors draft={draft} set={set} />}
                 selectorsProps={{ hideWorkingDirectory: true, profiles: PROFILE_OPTIONS, profileId: draft.profile, pathId: "", ...runtimeSelectors }}
               />
               <p className="text-xs text-muted-foreground">

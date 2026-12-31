@@ -1,7 +1,7 @@
 import { Spinner } from "@/components/custom/spinner";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
-import { MENTION_CATEGORIES, type MentionCategory, type MentionMenuModel, type MentionRow } from "./categories";
+import { mentionToken, type MentionMenuModel, type MentionRow } from "./categories";
 import type { MentionMenuState } from "./use-mention-menu";
 
 /** Stable, so only a moved highlight scrolls. Guarded: jsdom has no scrollIntoView. */
@@ -9,14 +9,22 @@ function scrollIntoView(node: HTMLButtonElement | null) {
   if (typeof node?.scrollIntoView === "function") node.scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
-/** The `@` menu: category filters that stay put, then the sections. */
+/** The `@` and `@@` menu: category filters that stay put, then the sections. */
 export function MentionMenu({ menu, activeKey, tabKey, pick, setCategory }: Pick<MentionMenuState, "activeKey" | "tabKey" | "pick" | "setCategory"> & { menu: MentionMenuModel }) {
+  const configures = menu.trigger === "@@";
   return (
     <>
-      <div role="group" aria-label="Mention filters" data-vaul-no-drag className="no-scrollbar flex shrink-0 gap-0.5 overflow-x-auto overscroll-x-contain border-b border-border/50 p-1">
-        <Filter label="All" category={null} active={menu.category === null} onSelect={setCategory} />
-        {MENTION_CATEGORIES.map((category) => (
-          <Filter key={category.key} label={category.label} category={category} active={menu.category === category} onSelect={setCategory} />
+      <div role="group" aria-label={configures ? "Thread setting filters" : "Mention filters"} data-vaul-no-drag className="no-scrollbar flex shrink-0 gap-0.5 overflow-x-auto overscroll-x-contain border-b border-border/50 p-1">
+        {configures ? <span className="flex shrink-0 items-center px-2 text-xs font-medium">Configure thread</span> : null}
+        <Filter label="All" active={menu.category === null} onSelect={() => setCategory(null)} />
+        {menu.filters.map((category) => (
+          <Filter
+            key={category.key}
+            label={category.label}
+            title={[mentionToken(menu.trigger, category, ""), ...(category.alias ? [`${menu.trigger}${category.alias}:`] : [])].join(" or ")}
+            active={menu.category === category}
+            onSelect={() => setCategory(category)}
+          />
         ))}
       </div>
       <div className="flex min-h-0 flex-col gap-px overflow-y-auto p-1">
@@ -39,20 +47,20 @@ export function MentionMenu({ menu, activeKey, tabKey, pick, setCategory }: Pick
 }
 
 /** Not in the tab order: the editor keeps focus, and typing a prefix does the same from the keyboard. */
-function Filter({ label, category, active, onSelect }: { label: string; category: MentionCategory | null; active: boolean; onSelect: (category: MentionCategory | null) => void }) {
+function Filter({ label, title, active, onSelect }: { label: string; title?: string; active: boolean; onSelect: () => void }) {
   return (
     <button
       type="button"
       tabIndex={-1}
       aria-pressed={active}
       ref={active ? scrollIntoView : undefined}
-      title={category ? `@${category.prefix}: or @${category.alias}:` : undefined}
+      title={title}
       className={cn(
         "h-7 shrink-0 cursor-pointer rounded-md px-1.5 text-xs font-medium transition-colors pointer-coarse:h-9",
         active ? "bg-muted text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
       )}
       onMouseDown={(event) => event.preventDefault()}
-      onClick={() => onSelect(category)}
+      onClick={onSelect}
     >
       {label}
     </button>
