@@ -5,7 +5,7 @@ type Source = Doc<"connectorEventSources">;
 
 /** More than a project has on at once: each is another event, or the same one with other settings. */
 const sourceLimit = 1000;
-/** What is left to turn off is tried again a part at a time, the oldest first. */
+/** What is left to turn off is tried again a part at a time, first what waited longest. */
 const endingLimit = 100;
 
 export function getEventSource(ctx: QueryCtx, id: Id<"connectorEventSources">) {
@@ -32,9 +32,23 @@ export async function findTriggerSource(ctx: QueryCtx, triggerId: string) {
 export async function listEventSources(ctx: QueryCtx, projectId: Id<"projects">) {
   const read = (wanted: boolean, limit: number) => ctx.db
     .query("connectorEventSources")
-    .withIndex("by_projectId_and_wanted_and_idle", (range) => range.eq("projectId", projectId).eq("wanted", wanted).eq("idle", false))
+    .withIndex("by_projectId_and_wanted_and_idle_and_triedAt", (range) => range.eq("projectId", projectId).eq("wanted", wanted).eq("idle", false))
     .take(limit);
   return [...(await read(true, sourceLimit)), ...(await read(false, endingLimit))];
+}
+
+/** The projects where something is on through the gateway account, or still has to be turned off. */
+export async function listEventProjects(ctx: QueryCtx, gatewayAccountId: Id<"gatewayAccounts">) {
+  const projectIds: Id<"projects">[] = [];
+  const next = () => ctx.db
+    .query("connectorEventSources")
+    .withIndex("by_route_gatewayAccountId_and_idle_and_projectId", (range) => {
+      const open = range.eq("route.gatewayAccountId", gatewayAccountId).eq("idle", false);
+      return projectIds.length > 0 ? open.gt("projectId", projectIds.at(-1)!) : open;
+    })
+    .first();
+  for (let row = await next(); row; row = await next()) projectIds.push(row.projectId);
+  return projectIds;
 }
 
 /** The connection's first event, or the next one `after` an operation. Null when there is none. */

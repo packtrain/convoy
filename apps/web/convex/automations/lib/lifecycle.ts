@@ -1,4 +1,4 @@
-import { eventLines, eventTitle } from "@convoy/integrations";
+import { eventLines, eventTitle, fieldValues } from "@convoy/integrations";
 import { ConvexError, getDocumentSize } from "convex/values";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -14,7 +14,6 @@ import { ensureProjectServiceAccount, getProjectServiceAccount } from "../../use
 import { ensure } from "../../lib/shared/ensure";
 import {
   ACTION_CATALOG,
-  CONDITION_FIELDS,
   TEXT_OPERATORS,
   TRIGGER_CATALOG,
   actionFits,
@@ -25,9 +24,11 @@ import {
   needsIssueBody,
   commitFields,
   conditionsPass,
+  fieldsOf,
   type AutomationAction,
   type AutomationChange,
   type AutomationCondition,
+  type TriggerField,
   type AutomationConditionField,
   type AutomationFieldValues,
   pullRequestFields,
@@ -42,6 +43,7 @@ import {
   PROJECT_RUN_GRANTS,
 } from "../../lib/contracts/automations";
 import { GUIDE_PROMPT_MAX, attachedIssueUrl, attachedPullRequestUrl, toAttachedPullRequest } from "../../lib/contracts/github";
+import type { EventField } from "../../lib/contracts/integrations";
 import type { Status } from "@/lib/tasks/status";
 import { createPersistedTaskListKey, parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
 import { taskDescriptionToMarkdown } from "../../lib/contracts/taskDescription";
@@ -80,13 +82,22 @@ const ABOUT_LABEL = { pull_request: "a pull request", issue: "an issue", task: "
 
 /**
  * What `create` and `update` store: v1 takes one fitting Action, or Create a task followed by Start a thread, the
- * Trigger's conditions, and Run as Me. Returns the Trigger tidied.
+ * Trigger's conditions, and Run as Me. Returns the Trigger tidied. `event`: the fields of a connection's event, and the conditions
+ * that stay as they are because the event does.
  */
-export function requireValidRule(trigger: AutomationTrigger, actions: AutomationAction[]): AutomationTrigger {
+export function requireValidRule(trigger: AutomationTrigger, actions: AutomationAction[], event?: { fields: EventField[]; kept: AutomationCondition[] }): AutomationTrigger {
   const triggerEntry = TRIGGER_CATALOG[trigger.kind];
   ensure(trigger.outsideAuthors === undefined || triggerEntry.about === "issue").isTrue(errors.AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED);
   ensure((trigger.source !== undefined) === (triggerEntry.about === "connection_event")).isTrue(errors.AUTOMATION_EVENT_REQUIRED);
-  const conditions = trigger.conditions.map((condition) => requireValidCondition(trigger, condition));
+  const fields = fieldsOf(trigger.kind, event?.fields);
+  const kept = new Map(event?.kept.map((condition) => [conditionKey(condition), condition]));
+  const conditions = trigger.conditions.map((condition) => {
+    const same = kept.get(conditionKey(condition));
+    if (same) return same;
+    const field = fields.find(({ path, operators }) => path === condition.field && operators.length > 0);
+    if (!field) throw new ConvexError(errors.automationConditionUnknown(condition.field, trigger.source?.name ?? triggerEntry.label));
+    return event ? { ...requireValidCondition(field, condition), label: field.label } : requireValidCondition({ ...field, options: [...(KNOWN_VALUES[field.path as AutomationConditionField] ?? [])] }, condition);
+  });
   ensure(new Set(conditions.map((condition) => condition.field)).size === conditions.length).isTrue(errors.AUTOMATION_CONDITION_REPEATED);
   ensure(isAllowedActionList(actions.map((action) => action.kind))).isTrue(errors.AUTOMATION_ACTIONS);
   actions.forEach((action, index) => {
@@ -175,11 +186,10 @@ export function changedBy({ ruleNumber = 0, tools }: Doc<"automations">, change:
   return { ruleNumber: ruleNumber + 1, ...(tools ? { tools: { ...tools, paused } } : {}) };
 }
 
-/** A field the Trigger has, an operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
-function requireValidCondition(trigger: AutomationTrigger, condition: AutomationCondition): AutomationCondition {
-  const field = TRIGGER_CATALOG[trigger.kind].fields.find((name) => name === condition.field);
-  if (field === undefined) throw new ConvexError(errors.automationConditionUnknown(condition.field, TRIGGER_CATALOG[trigger.kind].label));
-  const { label, operators } = CONDITION_FIELDS[field];
+const conditionKey = ({ field, operator, values }: AutomationCondition) => JSON.stringify([field, operator, values]);
+
+/** An operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
+function requireValidCondition({ path: field, label, operators, kind, options }: TriggerField, condition: AutomationCondition): AutomationCondition {
   const operator = operators.find((name) => name === condition.operator);
   if (operator === undefined) throw new ConvexError(errors.automationConditionOperator(label, condition.operator));
   // Matching ignores case, so `Main` and `main` are one value; the first spelling stays.
@@ -188,12 +198,20 @@ function requireValidCondition(trigger: AutomationTrigger, condition: Automation
   const text = TEXT_OPERATORS[operator];
   const count = text ? values.length === 1 : values.length >= 1 && values.length <= MAX_CONDITION_VALUES;
   ensure(count && values.every((value) => value.length <= MAX_CONDITION_VALUE_LENGTH)).isTrue(errors.automationConditionValues(label, text));
-  const known = KNOWN_VALUES[field];
-  if (!known) return { field, operator, values };
+  if (kind === "number") {
+    ensure(values.every((value) => Number.isFinite(Number(value)))).isTrue(errors.automationConditionNumber(label));
+    return { field, operator, values: values.map((value) => String(Number(value))) };
+  }
+  if (kind === "boolean") {
+    const value = values.length === 1 && { true: "true", yes: "true", false: "false", no: "false" }[values[0].toLowerCase()];
+    if (!value) throw new ConvexError(errors.automationConditionBoolean(label));
+    return { field, operator, values: [value] };
+  }
+  if (kind !== "choice") return { field, operator, values };
   // A status or task type is stored as Convoy spells it, so a typo is refused rather than never matching.
   const spelled: string[] = [];
   for (const value of values) {
-    const name = known.find((item) => item.toLowerCase() === value.toLowerCase());
+    const name = options.find((item) => item.toLowerCase() === value.toLowerCase());
     if (name === undefined) throw new ConvexError(errors.automationConditionValueUnknown(label, value));
     spelled.push(name);
   }
@@ -251,7 +269,8 @@ async function isActiveList(ctx: QueryCtx | MutationCtx, projectId: Id<"projects
 export function findListUse(automation: Pick<Doc<"automations">, "trigger" | "actions">, matches: (listKey: string) => boolean): "create_task" | "condition" | undefined {
   const lower = (listKey: string) => matches(listKey.toLowerCase());
   if (automation.actions.some((action) => action.kind === "create_task" && lower(action.listKey))) return "create_task";
-  if (automation.trigger.conditions.some((condition) => condition.field === "list" && condition.values.some(lower))) return "condition";
+  // Another service's "list" is none of Convoy's.
+  if (TRIGGER_CATALOG[automation.trigger.kind].about === "task" && automation.trigger.conditions.some((condition) => condition.field === "list" && condition.values.some(lower))) return "condition";
   return undefined;
 }
 
@@ -713,6 +732,10 @@ async function taskDetails(
   ].join("\n");
 }
 
+/** The values of the fields that these conditions test. A field that the event doesn't have fails its condition. */
+export const connectionEventFields = (data: Record<string, unknown>, conditions: readonly AutomationCondition[]): AutomationFieldValues =>
+  Object.fromEntries([...new Set(conditions.map(({ field }) => field))].map((field) => [field, fieldValues(data, field) ?? undefined]));
+
 /** Null drops the event silently: it is gone, or it isn't, or not anymore, one that an admin allowed the automation to start on. */
 export async function loadConnectionEventSubject(ctx: MutationCtx, automation: Doc<"automations">, subject: Extract<AutomationEventSubject, { kind: "connection_event" }>): Promise<AutomationSubject | null> {
   const { source } = automation.trigger;
@@ -727,7 +750,7 @@ export async function loadConnectionEventSubject(ctx: MutationCtx, automation: D
     about: { kind: "connection_event", provider: source.provider, ...(url ? { url } : {}) },
     env: {},
     aboutLabel: label,
-    fields: {},
+    fields: connectionEventFields(data, automation.trigger.conditions),
     readRounds: async () => undefined,
     // It names no repository: the thread runs in the stored path, as a task's does.
     findCheckout: findStoredCheckout,

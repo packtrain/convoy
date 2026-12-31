@@ -17,7 +17,6 @@ import {
   buildActions,
   parseActionKind,
   parseTrigger,
-  parseWheres,
   conditionNamesFor,
   resolveAllowedTools,
   resolveProjectAgentId,
@@ -37,7 +36,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}. guide is for the pull request triggers; Convoy writes its prompt from the project's Guide prompt, or from --prompt`)
     .option(
       "--where <condition>",
-      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description. checks-failed fields: repository, branch",
+      "A condition, repeatable: field=value, field=a,b (one of them), labels=a+b (all of them), field~text, field^=text, field$=text (contains, starts with, ends with). Pull request fields: repository, target-branch, labels, author, title, description. Issue fields: repository, labels, author, title, description; issue-labeled takes added-label in place of labels and author. Task fields: list, task-type, task-label, new-status, old-status, title, description. checks-failed fields: repository, branch. An event of a connection has its own fields, listed by `connectors events --connection <id> --event <event>`; a number also takes field>=3 and field<=3",
       // After --no-where the value is false, and the list starts again.
       (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
     )
@@ -86,8 +85,7 @@ export const createAutomationCommand = addGlobalOptions(
     const runAs = parseRunAs(options.runAs);
     if (!options.on.includes(":")) parseTrigger(options.on, [], options.outsideAuthors);
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
-    const parsed = await parseWheres(client, projectId, options.where || []);
-    const trigger = await resolveTrigger(client, projectId, options, parsed.conditions);
+    const { trigger, names: read } = await resolveTrigger(client, projectId, options);
     const agentId = typeof options.agent === "string" ? await resolveProjectAgentId(client, projectId, options.agent) : undefined;
     const targets = await resolveTaskTargets(client, projectId, options);
     const tools = await resolveAllowedTools(client, projectId, options.allow);
@@ -101,7 +99,7 @@ export const createAutomationCommand = addGlobalOptions(
     const automation = await requireAutomation(client, automationId);
     const request = await requestTools(client, automation, tools, true);
     const integrations = await readTools(client, automationId);
-    const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(parsed.names, targets.names));
+    const names = await conditionNamesFor(client, [automation], resolveOutputMode(options), mergeNames(read, targets.names));
     printOutput(resolveOutputMode(options), { ...automation, integrations, request }, (value) => {
       console.log(chalk.green("✓") + " Automation created");
       printAutomation(value, names, integrations);

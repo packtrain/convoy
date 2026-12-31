@@ -1,12 +1,15 @@
 // What Composio's catalog doesn't say about a service's events. Every service works without an entry (docs/specs/connectors.md#event-extras).
 
-/** A setting whose values can be read, by one free tool that only reads. `resource`: it is what a connection limited to one resource is limited to. */
-export type EventChoice = { label: string; tool: string; input: Record<string, unknown>; list: string; id: string; name: string; resource?: true };
+/**
+ * A setting whose values can be read, by one free tool that only reads. `resource`: it is what a connection limited to one resource is limited to.
+ * `field`: it is a field of the event's data instead, which has the name and not the ID. `given`: the settings of the event that the tool needs too.
+ */
+export type EventChoice = { label?: string; tool: string; input: Record<string, unknown>; list: string; id: string; name: string; resource?: true; field?: true; given?: string[] };
 
 type ServiceExtras = {
   /** Only people inside the team write there, so its events come without the outside-text warning. */
   inTeam?: true;
-  /** By setting. */
+  /** By setting, or by the path of a field. */
   choices?: Record<string, EventChoice>;
   /** By event: where its data has the ID of the item that the event happens to only once, so a service that repeats itself starts one thread. */
   item?: Record<string, string>;
@@ -16,12 +19,20 @@ type ServiceExtras = {
   leftOut?: Record<string, string>;
 };
 
+const names = (tool: string, list: string, given?: string[]): EventChoice => ({ tool, input: { first: 250 }, list, id: "id", name: "name", field: true, ...(given && { given }) });
 const addsWebhook = "It adds a webhook inside the Linear workspace. The event that Composio looks for on a timer doesn't.";
 
 export const eventExtras: Record<string, ServiceExtras> = {
   linear: {
     inTeam: true,
-    choices: { team_id: { label: "Team", tool: "LINEAR_LIST_LINEAR_TEAMS", input: { first: 250 }, list: "teams", id: "id", name: "name", resource: true } },
+    choices: {
+      team_id: { label: "Team", tool: "LINEAR_LIST_LINEAR_TEAMS", input: { first: 250 }, list: "teams", id: "id", name: "name", resource: true },
+      labels: names("LINEAR_LIST_LINEAR_LABELS", "labels"),
+      state: names("LINEAR_LIST_LINEAR_STATES", "states", ["team_id"]),
+      assignee: names("LINEAR_LIST_LINEAR_USERS", "users"),
+      creator: names("LINEAR_LIST_LINEAR_USERS", "users"),
+      project: names("LINEAR_LIST_LINEAR_PROJECTS", "projects"),
+    },
     item: { LINEAR_PRIVATE_TEAM_ISSUE_CREATED: "id" },
     // Composio names them after private teams. They work for public ones too.
     names: {

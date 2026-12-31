@@ -9,7 +9,7 @@ import { resolveTrigger } from "./events.js";
 import { printAutomation } from "./formatters.js";
 import { readTools, requestTools, requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
-import { buildActions, parseActionKind, parseRunAs, parseWheres, conditionNamesFor, resolveAllowedTools, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
+import { buildActions, parseActionKind, parseRunAs, conditionNamesFor, resolveAllowedTools, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
 
 export const updateAutomationCommand = addGlobalOptions(
   addOutputOptions(
@@ -37,10 +37,8 @@ export const updateAutomationCommand = addGlobalOptions(
     const targets = await resolveTaskTargets(client, stored.projectId, options);
     const actions = buildActions(options, stored.actions, { agentId, ...targets }, stored.runAs) ?? (options.checkScript ? stored.actions : undefined);
     // --where replaces the stored conditions, --no-where drops them, and neither keeps them.
-    const parsed = options.where === undefined ? undefined : await parseWheres(client, stored.projectId, options.where || []);
-    const conditions = parsed?.conditions ?? stored.trigger.conditions;
     const triggerChanged = options.on !== undefined || options.set !== undefined || options.where !== undefined || options.outsideAuthors !== undefined;
-    const trigger = triggerChanged ? await resolveTrigger(client, stored.projectId, options, conditions, stored.trigger) : undefined;
+    const { trigger, names: read } = triggerChanged ? await resolveTrigger(client, stored.projectId, options, stored.trigger) : {};
     const tools = await resolveAllowedTools(client, stored.projectId, options.allow);
     const changes = {
       ...(options.name !== undefined ? { name: options.name } : {}),
@@ -54,7 +52,7 @@ export const updateAutomationCommand = addGlobalOptions(
     const updated = await requireAutomation(client, automationId);
     const request = await requestTools(client, updated, tools);
     const integrations = await readTools(client, automationId);
-    const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), mergeNames(parsed?.names, targets.names));
+    const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), mergeNames(read, targets.names));
     printOutput(resolveOutputMode(options), { ...updated, integrations, request }, (value) => {
       console.log(chalk.green("✓") + " Automation updated");
       printAutomation(value, names, integrations);

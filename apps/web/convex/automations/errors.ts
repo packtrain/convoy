@@ -38,6 +38,8 @@ export const errors = {
     text
       ? `${label} needs one text of at most ${MAX_CONDITION_VALUE_LENGTH} characters`
       : `${label} needs 1 to ${MAX_CONDITION_VALUES} values of at most ${MAX_CONDITION_VALUE_LENGTH} characters each`,
+  automationConditionNumber: (label: string) => `${label} needs a number`,
+  automationConditionBoolean: (label: string) => `${label} is either true or false`,
   /** The fit rule's refusal names both halves. */
   automationActionDoesNotFit: (action: string, needs: string, trigger: string) => `${action} needs ${needs}, and ${trigger} has none`,
 } as const;

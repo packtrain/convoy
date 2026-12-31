@@ -3,6 +3,7 @@ import type { Doc } from "../../_generated/dataModel";
 import { storedComposerValidator } from "./storedComposer";
 import { cliEffortValidator, cliModelValidator, cliTypeValidator, statusValidator } from "./validators";
 import { isTrustedAuthor, settledReviewThreadValidator } from "./github";
+import type { EventField } from "./integrations";
 
 // Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
@@ -25,31 +26,47 @@ export const AUTOMATION_TRIGGER_KINDS = [
 ] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
-export const AUTOMATION_CONDITION_OPERATORS = ["any_of", "all_of", "contains", "starts_with", "ends_with"] as const;
+export const AUTOMATION_CONDITION_OPERATORS = ["any_of", "all_of", "contains", "starts_with", "ends_with", "at_least", "at_most"] as const;
 export type AutomationConditionOperator = (typeof AUTOMATION_CONDITION_OPERATORS)[number];
 /** The operators that take one typed text instead of picks. */
-export const TEXT_OPERATORS: Record<AutomationConditionOperator, boolean> = { any_of: false, all_of: false, contains: true, starts_with: true, ends_with: true };
+export const TEXT_OPERATORS: Record<AutomationConditionOperator, boolean> = { any_of: false, all_of: false, contains: true, starts_with: true, ends_with: true, at_least: true, at_most: true };
 
-/** The fields a condition can test, with the operators each takes (docs/specs/automations.md#conditions). */
-export const CONDITION_FIELDS = {
-  repository: { label: "Repository", operators: ["any_of"] },
-  target_branch: { label: "Target branch", operators: ["any_of", "starts_with", "contains"] },
-  labels: { label: "Labels", operators: ["any_of", "all_of"] },
-  author: { label: "Author", operators: ["any_of"] },
-  title: { label: "Title", operators: ["contains", "starts_with", "ends_with"] },
-  description: { label: "Description", operators: ["contains"] },
+/** One field of a Trigger's event (docs/specs/automations.md#the-fields-of-an-event). `path` is what a condition stores. */
+export type TriggerField = EventField & { operators: readonly AutomationConditionOperator[] };
+
+/** The operators that each kind of field takes. Nobody compares an ID, a link or a time, so those are no conditions. */
+export const KIND_OPERATORS: Record<EventField["kind"], readonly AutomationConditionOperator[]> = {
+  text: ["contains", "starts_with", "ends_with"],
+  name: ["any_of", "starts_with", "contains"],
+  list: ["any_of", "all_of"],
+  number: ["any_of", "at_least", "at_most"],
+  boolean: ["any_of"],
+  choice: ["any_of"],
+  id: [],
+  link: [],
+  time: [],
+};
+
+/** The fields of Convoy's own Triggers. A connection's event brings its own. Some take fewer operators than their kind (docs/specs/automations.md#conditions). */
+export const TRIGGER_FIELDS = {
+  repository: { label: "Repository", kind: "name", operators: ["any_of"] },
+  target_branch: { label: "Target branch", kind: "name", operators: ["any_of", "starts_with", "contains"] },
+  labels: { label: "Labels", kind: "list", operators: ["any_of", "all_of"] },
+  author: { label: "Author", kind: "name", operators: ["any_of"] },
+  title: { label: "Title", kind: "text", operators: ["contains", "starts_with", "ends_with"] },
+  description: { label: "Description", kind: "text", operators: ["contains"] },
   // Task fields. A List is stored by its list key, a label by its id, a task type by its key.
-  list: { label: "List", operators: ["any_of"] },
-  task_type: { label: "Task type", operators: ["any_of"] },
-  task_label: { label: "Label", operators: ["any_of"] },
-  new_status: { label: "New status", operators: ["any_of"] },
-  old_status: { label: "Old status", operators: ["any_of"] },
+  list: { label: "List", kind: "name", operators: ["any_of"] },
+  task_type: { label: "Task type", kind: "choice", operators: ["any_of"] },
+  task_label: { label: "Label", kind: "name", operators: ["any_of"] },
+  new_status: { label: "New status", kind: "choice", operators: ["any_of"] },
+  old_status: { label: "Old status", kind: "choice", operators: ["any_of"] },
   // Label added to an issue: the label that was added, by name.
-  added_label: { label: "Label added", operators: ["any_of"] },
+  added_label: { label: "Label added", kind: "name", operators: ["any_of"] },
   // Checks failed on a branch: the branch, by name.
-  branch: { label: "Branch", operators: ["any_of", "starts_with", "contains"] },
-} as const satisfies Record<string, { label: string; operators: readonly AutomationConditionOperator[] }>;
-export type AutomationConditionField = keyof typeof CONDITION_FIELDS;
+  branch: { label: "Branch", kind: "name", operators: ["any_of", "starts_with", "contains"] },
+} as const satisfies Record<string, Pick<TriggerField, "label" | "kind" | "operators">>;
+export type AutomationConditionField = keyof typeof TRIGGER_FIELDS;
 
 /** The fields the pull request Triggers' conditions test. */
 const PULL_REQUEST_FIELDS = ["repository", "target_branch", "labels", "author", "title", "description"] as const;
@@ -186,6 +203,12 @@ export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; abo
   },
 };
 
+/** What a Trigger's event says: Convoy's own fields, or `eventFields` of a connection's event. */
+export function fieldsOf(kind: AutomationTriggerKind, eventFields: readonly EventField[] = []): TriggerField[] {
+  if (kind === "connection.event") return eventFields.map((field) => ({ ...field, operators: KIND_OPERATORS[field.kind] }));
+  return TRIGGER_CATALOG[kind].fields.map((path) => ({ path, options: [], listed: false, ...TRIGGER_FIELDS[path] }));
+}
+
 /** The Trigger's default prompt, unedited and without slash command refs: a new Trigger swaps it for its own. */
 export function isDefaultPrompt(prompt: { displayContent: string; composerDocument?: unknown }, trigger: AutomationTriggerKind): boolean {
   return !prompt.composerDocument && prompt.displayContent.trim() === TRIGGER_CATALOG[trigger].prompt;
@@ -217,11 +240,13 @@ export const automationConditionValidator = v.object({
   field: v.string(),
   operator: v.union(...AUTOMATION_CONDITION_OPERATORS.map((operator) => v.literal(operator))),
   values: v.array(v.string()),
+  // A connection's field: what it's called, from the service's catalog.
+  label: v.optional(v.string()),
 });
 export type AutomationCondition = Infer<typeof automationConditionValidator>;
 
 /** An event's value for each field: a list for the picked fields, the text for title and description. */
-export type AutomationFieldValues = Partial<Record<AutomationConditionField, readonly string[] | string>>;
+export type AutomationFieldValues = Partial<Record<string, readonly string[] | string>>;
 
 /** One value of an event's settings. `shown`: the name of what an ID stands for, as the service gave it. */
 export const eventSettingValue = v.object({ name: v.string(), label: v.string(), value: v.union(v.string(), v.number(), v.boolean()), shown: v.optional(v.string()) });
@@ -417,12 +442,14 @@ const MATCHES: Record<AutomationConditionOperator, (has: readonly string[], want
   contains: (has, [text = ""]) => has.some((item) => item.includes(text)),
   starts_with: (has, [text = ""]) => has.some((item) => item.startsWith(text)),
   ends_with: (has, [text = ""]) => has.some((item) => item.endsWith(text)),
+  at_least: (has, [least]) => has.some((item) => item.trim() !== "" && Number(item) >= Number(least)),
+  at_most: (has, [most]) => has.some((item) => item.trim() !== "" && Number(item) <= Number(most)),
 };
 
 /** Every condition passes. Matching ignores case; text is plain, no patterns (docs/specs/automations.md#conditions). */
 export function conditionsPass(conditions: readonly AutomationCondition[], fields: AutomationFieldValues): boolean {
   return conditions.every(({ field, operator, values }) => {
-    const value = fields[field as AutomationConditionField];
+    const value = fields[field];
     if (value === undefined) return false;
     const has = (typeof value === "string" ? [value] : value).map((item) => item.toLowerCase());
     return MATCHES[operator](has, values.map((item) => item.toLowerCase()));

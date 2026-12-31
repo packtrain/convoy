@@ -165,7 +165,13 @@ for example when someone creates an issue in Linear:
 2. Under **Trigger**, pick the connection and then the event. The search finds the
    events of all your connections.
 3. Fill in what the event needs, for example the Linear team.
-4. Write what the thread should do, then click **Save**.
+4. To start only on some of them, click **Add condition**. For a Linear issue you can
+   pick **Labels** and then **Bug**. All conditions have to pass.
+5. Write what the thread should do, then click **Save**.
+
+The conditions come from what the service says about its event, so each event has its
+own. A few services say nothing about it. Then the form tells you that there are no
+fields to filter on.
 
 The thread gets everything the service says about the item. It can take a minute
 or two, because for some events Composio checks the service on a timer.

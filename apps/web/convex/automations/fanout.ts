@@ -8,7 +8,7 @@ import { getIssueById } from "../integrations/github/lib/integrationIssuesRepo";
 import { getPullRequestById } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { getRepositoryLinkById, paginateActiveRepositoryLinksForRepository } from "../integrations/github/lib/integrationRepositoryLinksRepo";
 import { hasActiveAutomationForTrigger, listActiveAutomationsForTrigger } from "./lib/automationsRepo";
-import { taskFields } from "./lib/lifecycle";
+import { connectionEventFields, taskFields } from "./lib/lifecycle";
 import { statusValidator } from "../lib/contracts/validators";
 import { getActiveTaskById } from "../tasks/lib/tasksRepo";
 import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
@@ -89,7 +89,7 @@ export const fanOutTask = internalMutation({
   },
 });
 
-/** A connection's event: a run for each Automation that starts on it. Each run checks again. */
+/** A connection's event: a run for each Automation that starts on it and whose conditions pass. Each run checks again. */
 export const fanOutConnectionEvent = internalMutation({
   args: { connectorEventId: v.id("connectorEvents"), eventId: v.id("events") },
   returns: v.null(),
@@ -100,7 +100,9 @@ export const fanOutConnectionEvent = internalMutation({
     const triggerKind = "connection.event" as const;
     const automations = await listActiveAutomationsForTrigger(ctx, source.projectId, triggerKind);
     const starting = new Set(await ctx.runQuery(internal.integrations.events.starting, { automationIds: automations.map(({ _id }) => _id), sourceId: source._id }));
-    for (const automation of automations.filter(({ _id }) => starting.has(_id))) {
+    const ready = automations.filter(({ _id }) => starting.has(_id));
+    const fields = connectionEventFields(JSON.parse(event.data), ready.flatMap(({ trigger }) => trigger.conditions));
+    for (const automation of ready.filter(({ trigger }) => conditionsPass(trigger.conditions, fields))) {
       await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject: { kind: "connection_event", id: connectorEventId }, runAs: automation.runAs });
     }
     return null;

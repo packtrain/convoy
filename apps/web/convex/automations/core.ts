@@ -29,7 +29,7 @@ import {
   type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
-import { chosenTool } from "../lib/contracts/integrations";
+import { chosenTool, eventOperation } from "../lib/contracts/integrations";
 import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
 import { getUsersByIds } from "../users/lib/usersRepo";
 import { listActiveRepositoryLinksForProject } from "../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -358,8 +358,10 @@ async function requireRule(
   before?: AutomationTrigger
 ): Promise<{ trigger: AutomationTrigger; actions: AutomationAction[] }> {
   await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.CLI_THREAD);
-  const validTrigger = requireValidRule(trigger, actions);
-  if (validTrigger.source) validTrigger.source = await ctx.runQuery(internal.integrations.events.resolve, { projectId, source: validTrigger.source, before: before?.source });
+  const event = trigger.kind === "connection.event" && trigger.source ? await ctx.runQuery(internal.integrations.events.resolve, { projectId, source: trigger.source, before: before?.source }) : undefined;
+  // What was saved for the same event still counts when the catalog loses the field.
+  const isSame = event && before?.source?.connectionId === event.source.connectionId && eventOperation(before.source) === eventOperation(event.source);
+  const validTrigger = requireValidRule(event ? { ...trigger, source: event.source } : trigger, actions, event && { fields: event.fields, kept: isSame ? before!.conditions : [] });
   if (runAs === "project") return { trigger: validTrigger, actions: await requireProjectRun(ctx, principal, projectId, actions) };
   // Create a task runs as the saver too, so it needs their `TASK_CREATE`.
   if (actions.some((action) => action.kind === "create_task")) await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_CREATE);
@@ -524,11 +526,7 @@ export const update = mutation({
         const isAdmin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
         Object.assign(patch, isAdmin ? { ruleNumber: (row.ruleNumber ?? 0) + 1 } : changedBy(row, { by: principal.userId, kind: "automation" }));
       }
-      if (!usesIntegrations(next)) {
-        await clearAutomationTools(ctx, row._id);
-        await clearAutomationRequests(ctx, row._id);
-        patch.tools = undefined;
-      }
+      if (!usesIntegrations(next)) patch.tools = undefined;
     } else {
       await requireManaged(ctx, principal, row._id);
     }
@@ -543,6 +541,11 @@ export const update = mutation({
     });
     // Any save tries again what failed at Composio.
     else if (row.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: row.projectId });
+    // Only now, so a page that didn't show what is on the list can't end it.
+    if (!usesIntegrations({ ...row, ...patch })) {
+      await clearAutomationTools(ctx, row._id);
+      await clearAutomationRequests(ctx, row._id);
+    }
     return null;
   },
 });

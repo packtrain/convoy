@@ -10,6 +10,7 @@ import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
 import { composioClient, composioMode, gatewayBinding } from "./lib/composio";
 import { listGatewayConnections } from "./lib/connectorConnectionsRepo";
+import { listEventProjects } from "./lib/connectorEventsRepo";
 import { hasCurrentKey, seal } from "./lib/credentials";
 import {
   auditGateway,
@@ -239,9 +240,9 @@ async function record(
   changes: { added?: Id<"projects">[]; removed?: Id<"projects">[] } = {}
 ) {
   // Events come only through an account that works, so they start or stop with it. A new name changes nothing for them.
-  // Any other change also counts for projects that lost the account or their connection: what couldn't be turned off there is tried again.
+  // Any other change also counts for projects that lost the account: what couldn't be turned off there is tried again.
   const { added = [], removed = [] } = changes;
-  const changed = operation === "update" ? [...added, ...removed] : [...account.projectIds, ...(await listGatewayConnections(ctx, account._id)).map((row) => row.projectId)];
+  const changed = [...added, ...removed, ...(operation === "update" ? [] : [...account.projectIds, ...(await listEventProjects(ctx, account._id))])];
   for (const projectId of new Set(changed)) await syncEvents(ctx, projectId, operation === "rotate" ? account._id : undefined);
   return auditGateway(ctx, { gatewayAccountId: account._id, organizationId: account.organizationId, userId, operation, ...changes });
 }

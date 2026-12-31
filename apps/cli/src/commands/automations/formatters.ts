@@ -36,7 +36,9 @@ export function formatRule(automation: Automation): string {
 
 /** As `--where` takes it, so it can be pasted back: `target-branch=main,release`, `labels=bug+ui`, `title~login`. */
 export function formatCondition(condition: Condition, known: ConditionOptions = NO_NAMES): string {
-  const field = condition.field.replace(/_/g, "-");
+  // Only a field of a connection's event has a label. Its "list" isn't a List of Convoy. A label can be another field's in a later catalog, a path can't.
+  const isEvent = condition.label !== undefined;
+  const field = isEvent ? condition.field : condition.field.replace(/_/g, "-");
   const sign = Object.entries(TEXT_SIGNS).find(([, operator]) => operator === condition.operator)?.[0];
   if (sign) return `${field}${sign}${condition.values[0] ?? ""}`;
   const nameOf: Record<string, (value: string) => string | undefined> = {
@@ -44,7 +46,7 @@ export function formatCondition(condition: Condition, known: ConditionOptions = 
     list: (value) => known.lists?.find((list) => list.key === value)?.ref,
     task_label: (value) => known.labels?.find((label) => label.id === value)?.name,
   };
-  const name = Object.hasOwn(nameOf, condition.field) ? nameOf[condition.field] : undefined;
+  const name = !isEvent && Object.hasOwn(nameOf, condition.field) ? nameOf[condition.field] : undefined;
   const names = condition.values.map((value) => name?.(value) ?? value);
   return `${field}=${names.map((value) => value.replace(/[\\,+]/g, "\\$&")).join(condition.operator === "all_of" ? "+" : ",")}`;
 }

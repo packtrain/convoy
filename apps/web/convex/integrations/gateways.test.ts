@@ -6,7 +6,7 @@ import { composioFixture } from "@convoy/integrations";
 import { api, internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { drain } from "../../convex-testing/github";
-import { eventSourceName } from "../lib/contracts/automations";
+import { eventSourceName, type AutomationCondition } from "../lib/contracts/automations";
 import { errors } from "./errors";
 
 const { approvals, automationTools, catalog, connectors, events, gateways, setups, tools } = api.integrations;
@@ -836,7 +836,7 @@ test("any service connects as a whole account, says what its sign-in can do and 
   // A connection to one team never becomes the whole account, nor the other way around.
   const move = { projectId, connectionId: team.connectionId, resources: ["account"], expectedResources: ["team_eng"] };
   await expect(asUser.mutation(connectors.edit, move)).rejects.toThrow(errors.resources);
-  await expect(asUser.action(tools.allow, { projectId, connectionId: team.connectionId, version, operations: ["LINEAR_LIST_PROJECTS"] })).rejects.toThrow(errors.listed);
+  await expect(asUser.action(tools.allow, { projectId, connectionId: team.connectionId, version, operations: ["LINEAR_LIST_LINEAR_PROJECTS"] })).rejects.toThrow(errors.listed);
   await expect(asUser.action(connectors.refresh, { projectId, connectionId: linear.connectionId })).rejects.toThrow(errors.unsupported);
 
   // Without a sign-in there is nothing to revoke.
@@ -3221,6 +3221,10 @@ const zorbData = { orb: { name: "Red orb", weight: 3 } };
 const zorbEvents = [{
   slug: "ZORB_ORB_FOUND", name: "Orb Found", description: "Fires when an orb is found.", type: "poll", version: "7", requires_webhook_endpoint_setup: false,
   config: { type: "object", required: ["cave"], properties: { cave: { type: "string", title: "Cave Id" }, depth: { type: "integer", title: "Depth" } } },
+  payload: { type: "object", properties: { orb: { type: "object", properties: {
+    id: { type: "string" }, name: { type: "string" }, weight: { type: "number" }, glows: { type: "boolean" }, size: { type: "string", enum: ["Big", "Small"] }, notes: { type: "string" },
+    runes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, name: { type: "string" } } } },
+  } } } },
 }];
 
 /** Services with events, an automation's action, and Composio as it delivers what was turned on. */
@@ -3244,7 +3248,7 @@ async function eventFixture() {
     const source = { connectionId, provider: "", service: "", name: "A better name", version: "", event: event.slug, settings: Object.entries(settings).map(([name, value]) => ({ name, label: "", value, shown: "A lie" })) };
     return { kind: "connection.event" as const, conditions: [], source };
   };
-  const create = (trigger: Awaited<ReturnType<typeof on>>, change: object = {}, as = asUser) => as.mutation(automations.create, { projectId, name: "Triage", trigger, actions: [action], ...change });
+  const create = (trigger: Omit<Awaited<ReturnType<typeof on>>, "conditions"> & { conditions: AutomationCondition[] }, change: object = {}, as = asUser) => as.mutation(automations.create, { projectId, name: "Triage", trigger, actions: [action], ...change });
   /** What Composio has on now, by trigger ID, from what Convoy asked it for. */
   const upserts = () => request.mock.calls.filter(([url]) => String(url).endsWith("/upsert")).map(([url, init]) => ({ slug: String(url).split("/").at(-2), ...JSON.parse(String(init!.body)) }));
   const deletes = () => request.mock.calls.filter(([url, init]) => String(url).includes("/trigger_instances/manage/") && init?.method === "DELETE").map(([url]) => String(url).split("/").at(-1));
@@ -3351,6 +3355,91 @@ test("an event of any connected service starts one thread, through the same code
   await settle();
   expect((await sources()).map(({ connectionId }) => connectionId)).not.toContain(linear.connectionId);
   expect((await asUser.query(automations.list, { projectId })).map(({ startBlock }) => startBlock)).toContain("gone");
+});
+
+// Closest: "an event of any connected service starts one thread…", whose events all start one. The conditions of Convoy's own triggers are in runs.test.ts.
+test("an event starts only the automations whose conditions it meets, by the fields that its service describes", { timeout: 20_000 }, async () => {
+  const { asUser, projectId, whole, zorb, settle, offered, on, create, sources, deliver, started, context, t } = await eventFixture();
+  const outsider = context.asUser(await context.user());
+  const { connectionId } = await whole("linear");
+  await asUser.action(events.choices, { projectId, connectionId, setting: "team_id" });
+  const where = (field: string, operator: AutomationCondition["operator"], ...values: string[]) => ({ field, operator, values });
+  const trigger = { ...(await on(connectionId, { team_id: "team_eng" })), conditions: [{ ...where("labels", "any_of", "bug"), label: "A lie" }, where("state", "any_of", "Triage"), where("priority_label", "starts_with", "urg"), where("title", "contains", "LOGIN")] };
+  const bugs = await create(trigger);
+  const all = await create({ ...trigger, conditions: [] });
+  await settle();
+  const saved = async (automationId: Id<"automations">) => (await asUser.query(automations.get, { automationId }))!;
+  expect((await saved(bugs)).trigger.conditions.map(({ label, values }) => [label, values])).toEqual([["Labels", ["bug"]], ["State", ["Triage"]], ["Priority", ["urg"]], ["Title", ["LOGIN"]]]);
+  const [source] = await sources();
+  const bug = { ...issueData, labels: [{ id: "l_1", name: "Bug" }, { id: "l_2", name: "UI" }], priority_label: "Urgent" };
+  const { labels: _, ...bare } = bug;
+  const counts = async () => [(await started(bugs)).length, (await started(all)).length];
+  // Without the label, with none at all, without the field, and with something else in its place.
+  for (const [index, data] of [{ ...bug, labels: [{ id: "l_2", name: "UI" }] }, { ...bug, labels: [] }, bare, { ...bug, labels: "none" }, { ...bug, title: "Sign-up" }, { ...bug, state: null }].entries()) await deliver(source, { ...data, id: `i_${index}` });
+  expect(await counts()).toEqual([0, 6]);
+  await deliver(source, bug);
+  expect(await counts()).toEqual([1, 7]);
+  // One that doesn't match leaves no run, as for Convoy's own triggers.
+  expect((await t.run((ctx) => ctx.db.query("automationRuns").collect())).filter(({ automationId }) => automationId === bugs)).toHaveLength(1);
+
+  // The names that Linear has. A state is a team's, so without the team nobody can read them.
+  const names = (field: string, settings: Record<string, string> = {}) => asUser.action(events.fieldNames, { projectId, connectionId, field, settings });
+  expect([await names("labels"), await names("state", { team_id: "team_eng" })]).toEqual([["Bug", "UI"], ["Triage", "Done in team_eng"]]);
+  const { fields } = (await offered()).find((row) => row.connectionId === connectionId)!.events![0];
+  for (const { path } of fields.filter(({ listed }) => listed)) expect([path, (await names(path, { team_id: "team_eng" })).length]).toEqual([path, 2]);
+  for (const field of ["state", "title", "team_id", "nope"]) await expect(names(field)).rejects.toThrow(errors.event);
+  await expect(outsider.action(events.fieldNames, { projectId, connectionId, field: "labels", settings: {} })).rejects.toThrow();
+
+  // The same for a service that Convoy never heard of, for each kind of field.
+  const caves = await zorb();
+  const orbs = await on(caves.connectionId, { cave: "c_1" });
+  expect((await offered()).find(({ service }) => service === "Zorb")!.events![0].fields.map(({ label, kind }) => [label, kind])).toEqual([["ID", "id"], ["Orb", "name"], ["Weight", "number"], ["Glows", "boolean"], ["Size", "choice"], ["Notes", "text"], ["Runes", "list"]]);
+  const automationId = await create(orbs);
+  await settle();
+  const cave = (await sources()).find((row) => row.connectionId === caves.connectionId)!;
+  const orb = { name: "Red orb", weight: 3.5, glows: false, size: "Big", notes: "Found\nat night", runes: [{ id: "r_1", name: "Fire" }, { id: "r_2", name: "Ice" }] };
+  const update = async (conditions: AutomationCondition[], change: Pick<typeof trigger, "kind" | "source"> = orbs) =>
+    asUser.mutation(automations.update, { automationId, trigger: { ...change, conditions }, review: (await asUser.query(automationTools.get, { automationId }))!.review });
+  for (const [condition, passes] of [
+    [where("orb.name", "any_of", "blue orb", "red orb"), true], [where("orb.name", "contains", "blue"), false],
+    [where("orb.weight", "at_least", "3.5"), true], [where("orb.weight", "at_least", "4"), false], [where("orb.weight", "at_most", "3.5"), true], [where("orb.weight", "at_most", "3"), false], [where("orb.weight", "any_of", "3.50"), true],
+    [where("orb.glows", "any_of", "no"), true], [where("orb.glows", "any_of", "true"), false],
+    [where("orb.size", "any_of", "big"), true], [where("orb.size", "any_of", "small"), false],
+    [where("orb.notes", "ends_with", "at night"), true],
+    [where("orb.runes", "all_of", "fire", "ice"), true], [where("orb.runes", "all_of", "fire", "earth"), false],
+  ] as const) {
+    await update([condition]);
+    await settle();
+    const before = (await started(automationId)).length;
+    await deliver(cave, { orb });
+    expect([condition, (await started(automationId)).length - before]).toEqual([condition, passes ? 1 : 0]);
+  }
+  // A number that isn't there is not a small one.
+  await update([where("orb.weight", "at_most", "9")]);
+  const before = (await started(automationId)).length;
+  for (const weight of [null, "", "heavy"]) await deliver(cave, { orb: { ...orb, weight } });
+  expect(await started(automationId)).toHaveLength(before);
+
+  for (const [condition, problem] of [
+    [where("orb.id", "any_of", "o_1"), 'Orb found has no condition "orb.id"'], [where("orb.colour", "any_of", "red"), 'no condition "orb.colour"'], [where("constructor", "any_of", "1"), "no condition"],
+    [where("orb.name", "all_of", "a"), 'Orb does not take "all_of"'], [where("orb.weight", "at_least", "heavy"), "Weight needs a number"], [where("orb.glows", "any_of", "yes", "no"), "Glows is either true or false"], [where("orb.size", "any_of", "huge"), 'Size has no value "huge"'],
+  ] as const) await expect(update([condition])).rejects.toThrow(problem);
+
+  // Later the catalog loses fields. What is saved stays and still counts, also while other things are edited. For another event or setting the field isn't there.
+  await update([where("orb.name", "any_of", "red orb"), where("orb.size", "any_of", "big")]);
+  const { trigger: kept } = await saved(automationId);
+  await t.run(async (ctx) => {
+    const row = (await ctx.db.query("gatewayEvents").collect()).find(({ service }) => service === "zorb")!;
+    // A field that is called like one of Convoy's own is still the service's.
+    await ctx.db.patch("gatewayEvents", row._id, { events: row.events.map((event) => ({ ...event, fields: [{ path: "list", label: "List", kind: "name" as const, options: [], listed: false }] })) });
+  });
+  const list = where("list", "any_of", "Ready");
+  await update([...kept.conditions, list]);
+  expect(await saved(automationId)).toMatchObject({ trigger: { conditions: [...kept.conditions, { ...list, label: "List" }] } });
+  expect((await saved(automationId)).goneList).toBeUndefined();
+  expect((await asUser.query(automations.list, { projectId })).find(({ _id }) => _id === automationId)!.goneList).toBeUndefined();
+  await expect(update([kept.conditions[0]], await on(caves.connectionId, { cave: "c_2" }))).rejects.toThrow('no condition "orb.name"');
+  await expect(update([{ ...kept.conditions[0], values: ["blue orb"] }])).rejects.toThrow('no condition "orb.name"');
 });
 
 // Closest: "one click decides on everything an agent asked for…", whose tools only save a question. An event starts nothing at all until then.
@@ -3481,6 +3570,18 @@ test("an event that no admin allowed starts nothing, and an edit by a member sto
   await asUser.mutation(automations.update, { automationId, trigger: await on(typeform.connectionId, { form_id: "f_2" }), actions: [action], review: old });
   await expect(asUser.mutation(automations.update, { automationId, actions: [action], review: old })).rejects.toThrow(errors.automationStale);
 
+  // An admin can switch to a trigger and an action that use no connection.
+  const own2 = { trigger: { kind: "issue.opened" as const, conditions: [] }, actions: [{ kind: "create_task" as const, listKey: "system:backlog" }] };
+  const switched = await create(await on(typeform.connectionId, { form_id: "f_1" }));
+  await asUser.mutation(automations.update, { automationId: switched, ...own2, review: (await asUser.query(automationTools.get, { automationId: switched }))!.review });
+  expect((await asUser.query(automationTools.get, { automationId: switched }))?.tools).toEqual([]);
+  // One that is open on what someone changed since doesn't end that.
+  const opened = (await asUser.query(automationTools.get, { automationId: switched }))!.review;
+  await asUser.mutation(automations.update, { automationId: switched, trigger: await on(typeform.connectionId, { form_id: "f_2" }), actions: [action], review: opened });
+  await expect(asUser.mutation(automations.update, { automationId: switched, ...own2, review: opened })).rejects.toThrow(errors.automationStale);
+  expect(await state(switched)).toBe("on");
+  await asUser.mutation(automations.remove, { automationId: switched });
+
   // Without its connection it still can be edited, and allows and asks for nothing.
   await asUser.mutation(connectors.disconnect, { projectId, connectionId: typeform.connectionId });
   for (const [who, mine] of [[as, theirs], [asUser, action]] as const) await who.mutation(automations.update, { automationId, actions: [{ ...mine, composer: { ...mine.composer, prompt: { displayContent: "Reply." } } }], review: await reviewNow() });
@@ -3571,6 +3672,12 @@ test("nobody allows an event that can't arrive, and nothing is asked of Composio
   await expect(ask()).rejects.toThrow();
   expect(calls).not.toHaveBeenCalled();
   await enable(projectId);
+  // Nor someone whose connection was limited to one team meanwhile.
+  const { access } = (await t.run((ctx) => ctx.db.get("connectorConnections", linear)))!;
+  const setAccess = (to: typeof access) => t.run((ctx) => ctx.db.patch("connectorConnections", linear, { access: to }));
+  during("LINEAR_LIST_LINEAR_LABELS", () => setAccess(undefined));
+  await expect(as.action(events.fieldNames, { projectId, connectionId: linear, field: "labels", settings: {} })).rejects.toThrow(errors.event);
+  await setAccess(access);
   during("LINEAR_LIST_LINEAR_TEAMS", () => t.run(async (ctx) => {
     for (const { _id } of (await ctx.db.query("projectMembers").collect()).filter((row) => row.userId === someone._id)) await ctx.db.delete("projectMembers", _id);
   }));
@@ -3579,7 +3686,7 @@ test("nobody allows an event that can't arrive, and nothing is asked of Composio
 
 // Closest: the test below. There every call ends before the next decision, and Convoy can always make it.
 test("a call to Composio that didn't end, or couldn't be made, is made up for", { timeout: 20_000 }, async () => {
-  const { asUser, org, projectId, whole, disable, settle, on, create, sources, gatewayAccountId, t } = await eventFixture();
+  const { asUser, org, projectId, notion, whole, disable, settle, on, create, sources, deliver, started, gatewayAccountId, t } = await eventFixture();
   const { connectionId } = await whole("typeform");
   const automationId = await create(await on(connectionId, { form_id: "f_1" }));
   const pause = (paused: boolean) => asUser.mutation(automations.setPaused, { automationId, paused });
@@ -3631,17 +3738,30 @@ test("a call to Composio that didn't end, or couldn't be made, is made up for", 
   await settle();
   expect(asked(calls)).toEqual(["off"]);
 
-  // The key stopped working when the project was removed. The new one cleans up there too.
+  // Resumed before Convoy came to turn it off, it stays on.
   await pause(false);
   await settle();
+  calls = altered(() => null);
+  await pause(true);
+  await t.mutation(internal.integrations.events.sync, { projectId });
+  await pause(false);
+  await t.action(internal.integrations.events.apply, { sourceId: (await source())._id, attempt: 0 });
+  // Nor does it lose what arrives before Convoy looked again.
+  expect([(await source()).wanted, await deliver(await source(), responseData), (await started(automationId)).length]).toEqual([false, 200, 1]);
+  await settle();
+  expect([asked(calls), await source()]).toEqual([[], expect.objectContaining({ wanted: true, triggerId })]);
+
+  // The key stopped working before the connection and then the project were removed. The new one cleans up there too.
   answers(401, "/manage/");
+  for (const id of [connectionId, notion.connectionId]) await asUser.mutation(connectors.disconnect, { projectId, connectionId: id });
+  await settle();
   await disable(projectId);
   await settle();
   expect((await source()).triggerId).toBe(triggerId);
   calls = altered(() => null);
   await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678", enable: [] });
   await settle();
-  expect([asked(calls), await source()]).toEqual([["off"], expect.objectContaining({ idle: true })]);
+  expect([asked(calls), await sources()]).toEqual([["off"], []]);
 });
 
 // Closest: the test below, which follows one event through each failure. Here the order of the answers, and what is left over, decide.
@@ -3649,10 +3769,12 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   const { asUser, org, projectId, whole, settle, on, create, deliver, started, sources, usage, month, gatewayAccountId, t } = await eventFixture();
   const { connectionId } = await whole("typeform");
   const automationId = await create(await on(connectionId, { form_id: "f_1" }));
+  const mode = process.env.COMPOSIO_MODE!;
   await settle();
   const source = async () => (await sources()).find(({ operation }) => operation.includes("f_1"))!;
   const pause = (paused: boolean) => asUser.mutation(automations.setPaused, { automationId, paused });
-  const asked = (request: ReturnType<typeof altered>) => request.mock.calls.flatMap(([url, init]) => (init?.method === "DELETE" ? ["off"] : String(url).endsWith("/upsert") ? ["on"] : []));
+  /** What Composio was asked for this event. */
+  const asked = (request: ReturnType<typeof altered>) => request.mock.calls.filter(([url, init]) => /f_(5F)?1/.test(`${url} ${init?.body}`)).flatMap(([url, init]) => (init?.method === "DELETE" ? ["off"] : String(url).endsWith("/upsert") ? ["on"] : []));
   const answers = (status: number, end: string) => altered((path) => path.includes("/trigger_instances/") && path.includes(end) && new Response("{}", { status }));
 
   // Composio refused to turn it off. Whatever is saved next tries that again.
@@ -3678,6 +3800,21 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   expect(asked(calls)).toEqual(["on", "off"]);
   await settle(40 * 60_000);
   expect(asked(calls)).toEqual(["on", "off"]);
+
+  // Convoy asked again for one that is on, without an answer. Turning it off shows that it was still the same one, unless Composio doesn't know it anymore.
+  for (const [status, order] of [[200, ["off"]], [404, ["off", "on", "off"]]] as const) {
+    await pause(false);
+    await settle();
+    answers(503, "/upsert");
+    await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678", enable: [] });
+    await settle();
+    expect(await source()).toMatchObject({ asked: true, triggerId: expect.any(String) });
+    calls = answers(status, "/manage/");
+    await pause(true);
+    await settle(5000);
+    expect([status, asked(calls), (await source()).idle]).toEqual([status, order, true]);
+    calls = altered(() => null);
+  }
 
   // More events than one read takes were on before, or can't be turned off. The one that is on, or wanted again, is still found.
   await pause(false);
@@ -3707,6 +3844,24 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   await pause(false);
   await settle();
   expect(await usage(automationId)).toEqual({ events: 0, error: null });
+  // A hundred that Composio refuses to turn off can't keep the next one on.
+  answers(403, "/manage/");
+  await pause(true);
+  await settle();
+  await t.run(async (ctx) => {
+    const others = (await ctx.db.query("connectorEventSources").collect()).filter(({ operation }) => operation.includes("OLD"));
+    for (const { _id } of others.slice(0, 100)) await ctx.db.patch("connectorEventSources", _id, { triggerId: "ti_old", idle: false });
+  });
+  answers(403, "/manage/ti_old");
+  for (let count = 0; count < 2; count++) {
+    await t.mutation(internal.integrations.events.sync, { projectId });
+    await settle();
+  }
+  expect(await own()).toMatchObject([{ idle: true }]);
+  await old({ triggerId: undefined, idle: true });
+  altered(() => null);
+  await pause(false);
+  await settle();
 
   // The limit is 256 K characters, whatever they weigh, and holds for what is stored too.
   const live = await source();
@@ -3739,9 +3894,15 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   await t.run(async (ctx) => {
     for (const { _id, operation } of await ctx.db.query("connectorEventSources").collect()) if (Number(operation.match(/OLD.*?(\d+)/)?.[1]) > 5) await ctx.db.delete("connectorEventSources", _id);
   });
+  // Its last call ends before what it delivered is deleted.
+  vi.stubEnv("COMPOSIO_MODE", "");
+  await pause(true);
+  await settle();
+  vi.stubEnv("COMPOSIO_MODE", mode);
   calls = altered(() => null);
   await asUser.mutation(connectors.disconnect, { projectId, connectionId });
   expect(await jobs()).toBe(waiting + 1);
+  await t.action(internal.integrations.events.apply, { sourceId: live._id, attempt: 0 });
   for (let index = 0; index < 5; index++) await settle();
   expect([await sources(), asked(calls).length > 0, await t.run((ctx) => ctx.db.query("connectorEvents").collect()), await t.run((ctx) => ctx.db.query("connectorEventCounts").collect())]).toEqual([[], true, [], []]);
 });
@@ -3775,7 +3936,7 @@ function openCalls() {
 }
 
 // Closest: "a call to Composio that didn't end…", with one call after the other. Here something is decided while one is open, or no connection is left to decide for.
-test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that were off", "a connection that is gone", "a call that never ended"])("nothing stays on at Composio that nobody needs, after %s", { timeout: 20_000 }, async (what) => {
+test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that were off", "a connection that is gone", "a sign-in that didn't end", "a call that never ended", "a last call that never ended"])("nothing stays on at Composio that nobody needs, after %s", { timeout: 20_000 }, async (what) => {
   const { asUser, org, projectId, whole, settle, on, create, sources, gatewayAccountId, t } = await eventFixture();
   const { connectionId } = await whole("typeform");
   const trigger = await on(connectionId, { form_id: "f_1" });
@@ -3798,18 +3959,21 @@ test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that
   if (what === "a late refusal") next.push({ during: () => meanwhile(() => asUser.mutation(automations.update, { automationId, name: "Reply" })), answer: new Response("{}", { status: 429 }) }, { answer: new Response("{}", { status: 503 }) });
   if (what === "a late ID") next.push({ during: async () => { for (const paused of [true, undefined, false, true]) await meanwhile(paused === undefined ? undefined : () => pause(paused)); } });
   if (what === "an answer without an ID") next.push({ answer: Response.json({}) });
-  // Its sign-in ended with it, so Composio refuses to turn it on again.
-  if (what === "a connection that is gone") next.push({ answer: new Response("{}", { status: 503 }) }, ...Array.from({ length: 9 }, () => ({ during: async () => composio.on.clear(), answer: new Response("{}", { status: 429 }) })));
-  if (what === "a call that never ended") {
+  // Its sign-in ended with it, so Composio doesn't know it anymore. A refusal for another reason says nothing.
+  const refusals = (status: number) => Array.from({ length: 9 }, () => ({ during: async () => void (status === 404 && composio.on.clear()), answer: new Response("{}", { status }) }));
+  if (what === "a connection that is gone") next.push({ answer: new Response("{}", { status: 503 }) }, ...refusals(404));
+  if (what === "a sign-in that didn't end") next.push({ answer: new Response("{}", { status: 503 }) }, ...refusals(429));
+  const neverEnds = what.endsWith("call that never ended");
+  if (neverEnds) {
     await t.mutation(internal.integrations.events.sync, { projectId });
     const [{ _id: sourceId }] = await sources();
-    expect(await t.mutation(internal.integrations.events.begin, { sourceId, attempt: 0 })).toMatchObject({ on: true });
-    expect(await t.mutation(internal.integrations.events.asking, { sourceId })).toBe(true);
+    expect(await t.mutation(internal.integrations.events.begin, { sourceId, attempt: what.includes("last") ? 3 : 0 })).toMatchObject({ on: true });
+    expect(await t.mutation(internal.integrations.events.asking, { sourceId })).toEqual(expect.any(String));
   }
   await settle();
-  expect(composio.most).toBe(what === "a call that never ended" ? 0 : 1);
+  expect(composio.most).toBe(neverEnds ? 0 : 1);
   // What was saved during the refused call is asked for right after it.
-  expect(next).toHaveLength(what === "a connection that is gone" ? 9 : 0);
+  expect(next).toHaveLength(what === "a connection that is gone" || what === "a sign-in that didn't end" ? 9 : 0);
   if (what === "calls that were off") {
     const mode = process.env.COMPOSIO_MODE!;
     vi.stubEnv("COMPOSIO_MODE", "");
@@ -3818,12 +3982,18 @@ test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that
     expect(composio.on.size).toBe(1);
     vi.stubEnv("COMPOSIO_MODE", mode);
     await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678", enable: [] });
-  } else await (what === "a connection that is gone" ? disconnect() : pause(true));
+  } else await (what === "a connection that is gone" || what === "a sign-in that didn't end" ? disconnect() : pause(true));
   await settle(45 * 60_000);
   await settle(45 * 60_000);
+  if (what === "a sign-in that didn't end") {
+    expect([composio.on.size, await sources()]).toEqual([1, [expect.objectContaining({ asked: true })]]);
+    next.length = 0;
+    await asUser.mutation(automations.update, { automationId, name: "Reply" });
+    await settle();
+  }
   expect(composio.count).toBeGreaterThan(0);
   expect([[...composio.on.values()], (await sources()).filter((row) => !row.idle)]).toEqual([[], []]);
-  if (what === "calls that were off" || what === "a connection that is gone") expect(await sources()).toEqual([]);
+  if (what === "calls that were off" || what === "a connection that is gone" || what === "a sign-in that didn't end") expect(await sources()).toEqual([]);
 });
 
 // Closest: "nothing that Composio has on is forgotten…", whose new key is for the only account, with the catalog as it was.
@@ -3837,14 +4007,73 @@ test("a new key asks again for its own account's events, in the version they hav
   const automationId = await create(trigger);
   await settle();
   const stored = (await t.run((ctx) => ctx.db.query("gatewayEvents").collect())).find((row) => row.service === "typeform")!;
-  await t.run((ctx) => ctx.db.patch("gatewayEvents", stored._id, { events: stored.events.map((event) => ({ ...event, version: "V2" })) }));
-  await create(trigger, { name: "Second" });
+  const newest = (version: string) => t.run((ctx) => ctx.db.patch("gatewayEvents", stored._id, { events: stored.events.map((event) => ({ ...event, version })) }));
+  await newest("V2");
+  const second = await create(trigger, { name: "Second" });
   await asUser.mutation(automations.remove, { automationId });
   await settle();
   const calls = altered(() => null);
   await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678", enable: [] });
   await settle();
   expect(calls.mock.calls.filter(([url]) => String(url).endsWith("/upsert")).map(([, init]) => JSON.parse(String(init!.body)).toolkit_versions)).toEqual([{ typeform: stored.events[0].version }]);
+
+  // Turned on anew, it has the version of the oldest automation that is left, also when that was resumed while the event was turned off.
+  const pause = (paused: boolean) => asUser.mutation(automations.setPaused, { automationId: second, paused });
+  const versions: string[] = [];
+  /** Does `change` during the first call that `isCall` picks, and what follows from it. */
+  const during = (isCall: (url: string, init?: RequestInit) => boolean, change: () => Promise<unknown>) => {
+    let isDone = false;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (String(url).endsWith("/upsert") && String(init!.body).includes("f_1")) versions.push(JSON.parse(String(init!.body)).toolkit_versions.typeform);
+      if (!isDone && isCall(String(url), init)) {
+        isDone = true;
+        await change();
+        await t.run(async (ctx) => {
+          for (const { _id, name, state } of await ctx.db.system.query("_scheduled_functions").collect()) if (state.kind === "pending" && name.includes("events:sync")) await ctx.scheduler.cancel(_id);
+        });
+        await t.mutation(internal.integrations.events.sync, { projectId });
+      }
+      return composioFixture(url, init);
+    });
+  };
+  during((_, init) => init?.method === "DELETE", () => pause(false));
+  await pause(true);
+  await settle();
+  expect(versions).toEqual(["V2"]);
+
+  // Composio doesn't have what Convoy asks for again, so nothing is on, and nothing keeps its version.
+  await newest("V3");
+  const third = await create(trigger, { name: "Third" });
+  await asUser.mutation(automations.remove, { automationId: second });
+  await settle();
+  const source = async () => (await t.run((ctx) => ctx.db.query("connectorEventSources").collect())).find((row) => row.connectionId === connectionId)!;
+  expect((await source()).version).toBe("V2");
+  altered((path) => path.endsWith("/upsert") && new Response("{}", { status: 404 }));
+  await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_9012", enable: [] });
+  await settle();
+  const { triggerId, asked, renew, error } = await source();
+  expect([triggerId, asked, renew, error]).toEqual([undefined, undefined, undefined, errors.eventRefused]);
+  // The oldest automation goes while Convoy reads the webhook, before it asks for the event.
+  await newest("V4");
+  await create(trigger, { name: "Fourth" });
+  during((url) => url.includes("/webhook_subscriptions"), () => asUser.mutation(automations.remove, { automationId: third }));
+  await settle();
+  expect([versions, (await source()).version]).toEqual([["V2", "V4"], "V4"]);
+});
+
+// Closest: "nothing stays on at Composio…, after a last call that never ended", where the automation is paused meanwhile.
+test("an event whose calls never end says so, and the next save asks again", async () => {
+  const { asUser, whole, settle, on, create, sources, usage, t } = await eventFixture();
+  const automationId = await create(await on((await whole("typeform")).connectionId, { form_id: "f_1" }));
+  await settle();
+  const [{ _id: sourceId }] = await sources();
+  await t.run((ctx) => ctx.db.patch("connectorEventSources", sourceId, { triggerId: undefined }));
+  await t.mutation(internal.integrations.events.begin, { sourceId, attempt: 3 });
+  await settle(12 * 60_000);
+  expect(await usage(automationId)).toMatchObject({ error: errors.gatewayUnreachable });
+  await asUser.mutation(automations.update, { automationId, name: "Reply" });
+  await settle();
+  expect([await usage(automationId), await sources()]).toMatchObject([{ error: null }, [{ triggerId: expect.any(String) }]]);
 });
 
 // Closest: the first test above, where Composio always answers. Here it doesn't, or answers too late.
@@ -3894,6 +4123,8 @@ test("what Composio has on ends up as the automations need it, whatever fails on
   const { connectionId } = await connect(projectId, "Engineering only");
   const quiet = altered(() => null);
   expect(await asUser.action(events.choices, { projectId, connectionId, setting: "team_id" })).toEqual([{ id: "team_eng", name: "Engineering" }]);
+  // Labels can be of another team, so it doesn't ask for them.
+  await expect(asUser.action(events.fieldNames, { projectId, connectionId, field: "labels", settings: {} })).rejects.toThrow(errors.event);
   expect(quiet).not.toHaveBeenCalled();
   await expect(create(await on(connectionId, { team_id: "team_des" }))).rejects.toThrow(errors.eventResource("Team"));
   const limited = await create(await on(connectionId, { team_id: "team_eng" }));
@@ -3929,4 +4160,8 @@ test("what Composio has on ends up as the automations need it, whatever fails on
   expect(await starting()).toEqual([]);
   await settle();
   expect([(await sources()).some((row) => row.wanted), await offered()]).toEqual([false, []]);
+  // Everything is off. A new key that comes with access for the project turns on again what it needs.
+  await asUser.action(gateways.rotate, { organizationId: org._id, gatewayAccountId, gatewayKey: "demo_acme_5678", enable: [projectId] });
+  await settle();
+  expect((await sources()).find(({ _id }) => _id === sourceId)).toMatchObject({ wanted: true, triggerId: expect.any(String) });
 });

@@ -11,8 +11,8 @@ request opened, Start a thread, the settings section, and the CLI. Slice 2
 request merged and Pull request closed. Slice 4 (OS-3013): Task created, Task
 status changed, and the round limit. Slice 5 (OS-3014): Issue opened, Issue
 closed, Label added to an issue, Create a task, and the outside authors
-switch. OS-3207 adds events of connected services: slice 1 was a live test, and slice 2
-starts a thread on them. This spec replaces the Triggers design (OS-2643), which was never
+switch. OS-3207 adds events of connected services: slice 1 was a live test, slice 2
+starts a thread on them, and OS-3472 adds their conditions. This spec replaces the Triggers design (OS-2643), which was never
 built.
 
 Vocabulary is in [CONTEXT.md](../../CONTEXT.md): Automation, Trigger, Action,
@@ -53,8 +53,11 @@ Every Trigger says what its event is about and publishes a list of named
 fields. Conditions, the details block of a thread's first message, and
 Create a task all read that one list. Templates will read it too. Since slice
 2 each Trigger in `TRIGGER_CATALOG` lists the fields its conditions can test,
-and `CONDITION_FIELDS` gives each field its label and operators. The details
-block still picks its lines itself until templates need the full list.
+and `TRIGGER_FIELDS` gives each field its label, kind and operators. A
+connection's event brings its own fields
+([The fields of an event](#the-fields-of-an-event)), and `fieldsOf` returns
+one list for both. The details block still picks its lines itself until
+templates need the full list.
 
 | Trigger | About | Fields | Slice |
 |---|---|---|---|
@@ -67,7 +70,7 @@ block still picks its lines itself until templates need the full list.
 | Issue closed | issue | the same | 5 |
 | Label added to an issue | issue | the same, plus the label that was added | 5 |
 | Checks failed on a branch | commit | repository, branch, commit, link, failed checks | 7 |
-| Event in a connection | the item in the service | none yet. Its fields come from the service's catalog with OS-3207's slice 4 | OS-3207 |
+| Event in a connection | the item in the service | from the service's catalog ([The fields of an event](#the-fields-of-an-event)) | OS-3472 |
 
 "Event in a connection" is one Trigger for every event of every connected service. Its `source` says
 which one, and people read that event's name instead: "Issue created" in Linear. How events are
@@ -133,7 +136,7 @@ so nothing needs a migration.
 | `paused`, `pauseReason` | `pauseReason` is `run_limit` when the run limit paused it |
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
-| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`), and `values`, for an issue Trigger `outsideAuthors`, and for a connection's event `source`: the connection, service, event, version and settings, with their names |
+| `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`, `at_least`, `at_most`), `values`, and `label` for a field of a connection's event, for an issue Trigger `outsideAuthors`, and for a connection's event `source`: the connection, service, event, version and settings, with their names |
 | `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt, and an optional custom `guidePrompt` |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
@@ -272,6 +275,36 @@ All conditions that are set must pass. A field left empty means any.
   failed read shows a toast, and typed values still work.
 - Priority and assignee conditions come when someone asks.
 
+### The fields of an event
+
+A connection's event has no fixed fields. Composio's catalog has a schema of each event's data, and `toFields`
+(`packages/integrations/events.ts`) makes a list of fields from it: the path in the data, a label, the kind, the options of a fixed
+choice, and whether [the service lists its names](connectors.md#event-extras). No rule names a service.
+
+| Kind | What the schema says | Operators |
+|---|---|---|
+| `text` | A title, a description or another long text | Contains, Starts with, Ends with |
+| `name` | Another text, or an object with a name, such as a state or an assignee. Its name counts | Is, Starts with, Contains |
+| `list` | A list of texts, or of objects with a name, such as labels | Any of, All of |
+| `number` | A number | Is, At least, At most |
+| `boolean` | Yes or no | Is |
+| `choice` | A text with fixed values | Is |
+| `id`, `link`, `time` | An ID, a URL, a date | None, so it isn't offered |
+
+- **Left out:** colors, hashes, tokens, and what only says which event it is, also when the text has fixed values or it's a list. A list of IDs, links or colors is left out too, and so is an object whose name is an ID or a link. An object without a name or title is a wrapper, so its own fields count, down to 4 levels. An event has at most 100 fields.
+- **Labels** are unique, also as the CLI writes them ("Team name" is `team-name`), and none reads like the path of another field. Where two would be the same, each gets the name of what it is in.
+  One that still isn't unique, or that has no Latin letters, has its path as its label, and the CLI writes that path as it is. `automations get` prints the path of each saved condition,
+  because a label can belong to another field in a later version of the catalog. A name with a dot is always a path, so one that is gone is refused.
+- **The name of an object** is its first plain value of `name`, `title`, `display_name` and so on, in the schema and in the data. One that is missing, empty or an object is skipped.
+- **Values.** Matching works as for Convoy's own fields. A field that the event doesn't have fails its condition, so nothing starts and no run is recorded.
+  A number is compared as a number, and a boolean is stored as `true` or `false`.
+- **Names from the service.** A `listed` field, such as Linear's labels, offers what `events.fieldNames` reads when its condition is in the form. Nothing stores the answer. Whoever can create an
+  automation can read those names, so a connection that is limited to one team refuses: the answer can have names of other teams. The value can always be typed.
+- **No fields.** Some schemas say nothing about the data: 74 of 694 events on 31 December 2026, such as Typeform's answers. The form then says "This event has no fields to filter on."
+- **When the catalog drops a field,** the saved condition stays, with the label it was saved with (`label`). It still counts: it passes when the data has the value, and fails when the data doesn't have the field.
+  The event keeps its version, so the data usually stays the same too. Dropping the condition would start the automation for more than anyone agreed to. The form shows it read-only, with Remove.
+  Every other edit can be saved. With another connection, event or setting, Convoy checks each condition against the catalog again and refuses one whose field is gone.
+
 ## How an event reaches an Automation
 
 Every Trigger event arrives on the
@@ -307,7 +340,7 @@ handler there, next to notifications
    there are no retries to design while every Action is a database write.
    A connection's event names one connection of one project (`fanOutConnectionEvent`). Its job asks
    `integrations.events.starting` which of the project's Automations start on that event with those
-   settings and [are allowed to](connectors.md#who-may-use-an-event), and schedules a run for each.
+   settings and [are allowed to](connectors.md#who-may-use-an-event), and schedules a run for each whose conditions pass.
 4. **The run** is one transaction: it checks that the project's link is
    still active, since disconnecting keeps the repository's rows. The jobs
    carry the link's id, so that is one read. Then it checks
@@ -1443,6 +1476,10 @@ convoy automations limit [<runsPerHour>]
   it has all of them, and `field~text`, `field^=text`, `field$=text` when it
   contains, starts with, or ends with the text. `--where "target-branch^=release/" --where
   "title~login"`.
+- For a connection's event, `--where` takes [the event's fields](#the-fields-of-an-event), which `connectors events --connection <id> --event <event>` lists
+  with the signs each takes. A field goes by its label (`orb-depth` for "Orb depth") or its path in the data. A number also takes `field>=3` and `field<=3`, and `+` means "all of" for every
+  list. The labels aren't looked up, so a typo in a value isn't noticed. A Trigger of another kind needs `--where` or `--no-where` when there are conditions, because "repository" means
+  something else there.
 - `--outside-authors` is for the issue Triggers. It turns on "Also run for
   issues from people outside the repository".
 - `--foreground` turns the Background thread toggle off.
@@ -1487,7 +1524,7 @@ convoy automations limit [<runsPerHour>]
 - `runs` prints the newest 20 runs, or `--limit` up to 100: what each was
   about, the outcome, and the thread for your own runs. A skipped run names
   the member it ran as, who may no longer be the Acting user.
-- `+` means "all of" on `labels` only. Mixing `,` and `+` in one value is
+- For Convoy's own Triggers `+` means "all of" on `labels` only. Mixing `,` and `+` in one value is
   refused. A backslash keeps a literal `,`, `+`, or backslash
   (`labels=c\+\+`); before any other character it is part of the name. `get`
   and `list` print conditions the same way, with repositories as
@@ -1566,7 +1603,7 @@ The list:
 - Connections show with the **Connections preview** on, and also on an Automation that starts on an event already.
 
 **Under the picker** are the event's settings, required ones first. The optional ones are behind "More settings". A setting whose values the service lists is a
-dropdown with a search. Then comes the [outside-text warning](connectors.md#event-extras) if it applies. Conditions don't show for a connection's event until it has fields.
+dropdown with a search. Then comes the [outside-text warning](connectors.md#event-extras) if it applies.
 The number of [events this month](connectors.md#what-events-cost) shows once the event was asked for.
 
 ### An Automation's page
@@ -1575,7 +1612,8 @@ An Automation's page, for New and Edit, is a settings edit page with a back
 link to the list. Its description is the rule in words, which follows the
 form as the user changes it. It names the repository and the target branch
 ("into main or release", "into a branch starting with release/") and counts
-the other conditions ("and 2 more conditions pass").
+the other conditions ("and 2 more conditions pass"). The conditions of a
+connection's event are all counted.
 
 - **Details:** the name. Its placeholder follows what the Trigger is about
   ("Review pull requests", "Triage new issues").
@@ -1629,7 +1667,10 @@ the other conditions ("and 2 more conditions pass").
   their message. Each error goes away as its field is fixed. A condition with
   no value yet adds no words to the description.
   Changing the Trigger drops the conditions it does not have and falls back
-  to Start a thread when the Action no longer fits.
+  to Start a thread when the Action no longer fits. Between Convoy's own
+  Triggers and a connection's event no condition stays.
+  A menu with more than 10 fields has a search. A field of an event has the
+  icon of its kind.
 - **Integrations:** the tools its threads [use without asking](connectors.md#allow-for-an-automation),
   one row per connection with Edit and Remove. **Add integration** lists the connected ones and opens
   the list of all their tools. Save stores the list with the rest of the form. The section shows only with a

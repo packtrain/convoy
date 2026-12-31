@@ -367,7 +367,8 @@ convoy connectors update-tools --project PROJECT --connection ID --accept REVIEW
 ### `convoy connectors events`
 
 Lists what can start an [automation](#automations), by connection. `--query` searches the names.
-With `--connection` and `--event` it prints one event's settings, and the values they can have:
+With `--connection` and `--event` it prints one event's settings, the values they can have, and the
+fields that `--where` can test:
 
 ```bash
 convoy connectors events --project PROJECT
@@ -1108,6 +1109,10 @@ convoy automations workspace [--retry]
   Convoy reads an issue's description from GitHub only when a condition
   tests it or the Action creates a task. Matching ignores case. On `update`, `--where`
   replaces the stored conditions and `--no-where` drops them.
+  An event of a connection has its own fields. `convoy connectors events` with
+  `--connection` and `--event` lists them, with the signs that each one takes.
+  A number also takes `field>=3` and `field<=3`, and every list takes `+`:
+  `--on linear:issue-created --set team=Engineering --where labels=Bug`.
 
   ```bash
   convoy automations update <automationId> --where "target-branch=main" --where "title~login"

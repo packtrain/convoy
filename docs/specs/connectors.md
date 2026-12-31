@@ -1260,8 +1260,7 @@ The picker and the pages are in [Automations → The trigger picker](automations
 `resolveEventSource` takes them from the stored catalog. An automation keeps its event when the catalog changes later, so it can still be edited.
 The page then shows a setting that the catalog lost as it is saved, and asks for a new required one only when the trigger changes.
 
-**Built in slice 2.** A few parts aren't there yet: conditions on an event's fields (slice 4), what happens when events stop arriving
-(slice 5), and the pause for a busy service (slice 6). All events come from Composio. A provider that sends its own would need its own receiver and
+Not built yet: what happens when events stop arriving (OS-3477), and the pause for a busy service (OS-3478). All events come from Composio. A provider that sends its own would need its own receiver and
 its own way to turn an event on (`httpHandlers.ts`, `events.apply` and `events.accept`). The rows, the approval, the count and the thread would stay. OS-3207 keeps that open.
 
 ### Which events
@@ -1290,6 +1289,7 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
   gets the team it has then.
 - **What the catalog lost.** A saved value that the catalog doesn't offer anymore stays in its field until another is picked. A setting that's gone shows read-only,
   and is dropped with the first new value, in the form and with the CLI's `--set`.
+- **Fields.** Each event also has the fields that [conditions can test](automations.md#the-fields-of-an-event).
 
 ### Event extras
 
@@ -1298,7 +1298,7 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 | Field | What it's for | Without it |
 |---|---|---|
 | `inTeam` | Only people of the team write there | The outside-text warning shows |
-| `choices` | Which read lists the values of a setting | The admin types the ID |
+| `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `names` | A name for an event whose own name misleads | The name from the catalog |
 | `leftOut` | An event that is wrong in a way the catalog doesn't show | It's offered |
@@ -1336,7 +1336,7 @@ There is no switch for events on the connection's page. The user decided that an
 ### Turning an event on and off
 
 A row in `connectorEventSources` is one event with its settings on one connection. Automations with the same event share it, so Composio delivers each event once.
-They also share its version: the oldest automation's when it is turned on, and the same one until it is off. A row stays when nobody needs it anymore, because the connection's number counts it. `idle` leaves it out of `sync`.
+They also share its version: the oldest automation's at the moment Convoy asks Composio to turn it on, and the same one until it is off. A row stays when nobody needs it anymore, because the connection's number counts it. `idle` leaves it out of `sync`.
 
 `events.sync` compares these rows with what the project's running, allowed automations start on. It runs after each change that can matter: a save, an answer, pause, resume, delete,
 an edit by a member, the run limit, archiving the project. For each difference it schedules `events.apply`, which calls Composio.
@@ -1345,20 +1345,23 @@ an edit by a member, the run limit, archiving the project. For each difference i
   the same configuration", so another team should get its own. We haven't seen that live. If two rows ever had one trigger, its deliveries would get a 404.
 - **Off:** `DELETE /trigger_instances/manage/{id}`. A trigger that's gone already counts as off.
 - **One call at a time.** `events.begin` claims the row in `call`, and `nextStep` says what Composio has to be asked. Whatever is saved while a call runs only marks it (`again`), and Convoy looks
-  again when the call ends. So no answer can overtake a newer one. A call that never ends is given up after 11 minutes, longer than an action can run, and Convoy looks again then.
+  again when the call ends. So no answer can overtake a newer one. A call that never ends is given up after 11 minutes, longer than an action can run, and Convoy looks again then. After the fourth such
+  call the page says that Composio didn't answer.
 - **Before each call** Convoy checks again that a running, allowed automation starts on the event and that the connection still has its team. It checks before the webhook is read, and again right before the event is turned on.
+  In the same way it checks before it turns one off, so an automation that is resumed at once loses no events. A delivery that arrives before `events.sync` ran is checked in the same way.
 - **No answer.** `asked` is set before Convoy asks for an event and cleared by the answer. An answer without an ID counts as none. A row that has to go off without its ID asks once more, which gives the ID, and then deletes it.
+  When the lost answer was about an event whose ID Convoy has, it turns that one off. Only if Composio doesn't know the ID anymore can there be another one, so Convoy asks then.
   A row that is turned off gets `renew`, so an event that is resumed after an unclear answer is asked for again.
-- **A refusal** is stored in `error` and shows on the automation's page. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes.
+- **A refusal** is stored in `error` and shows on the automation's page. It says nothing about an earlier question without an answer, except a 404: Composio doesn't have the connection anymore, so nothing is on, and Convoy forgets the ID too. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes.
   The next save, also of a new name, tries again whatever isn't done: refused, unanswered, or never asked because Convoy couldn't call.
 - **The webhook.** A Composio project has one webhook subscription, whose secret signs every delivery. Convoy creates it if there is none, and otherwise reads its secret, which Composio returns in full
   (seen on 31 December 2026). One that exists stays as it is, because another
-  app may use it: each trigger carries its own address in `egress_url`. If its format isn't V3, or it leaves trigger messages out, the page says so and the event stays off.
+  app may use it: each trigger carries its own address in `egress_url`. Composio uses that address: on 31 December 2026 an event reached Convoy while the webhook still had another one. If its format isn't V3, or it leaves trigger messages out, the page says so and the event stays off.
 - **A new encryption key.** The next delivery seals the secret again with it. When the old key is lost, **Replace key** on the gateway account asks for every event of that account again, which reads the secret again.
-  It also turns off what is still on in projects that lost the account while the old key didn't work.
+  It also turns off what is still on in projects that lost the account or their connection while the old key didn't work.
 - **Disconnecting a connection** deletes what its events delivered, one event after the other in one job (`events.purgeConnection`), and turns them off. A row has its own copy of the route, so it can stay until Composio
-  confirmed that. Saving an event automation in the project, or changing the gateway account, tries what is left again, up to 100 rows each time. Disconnecting the gateway account deletes the key, so Convoy can't turn anything off at Composio anymore.
-  The deliveries then get a 404. OS-3207's slice 5 covers that. The confirmation before a project loses the gateway account names the automations that start on its events.
+  confirmed that and its deliveries and counts are deleted. Saving an event automation in the project, or changing the gateway account, tries what is left again, up to 100 rows each time, first those that waited longest (`triedAt`). Disconnecting the gateway account deletes the key, so Convoy can't turn anything off at Composio anymore.
+  The deliveries then get a 404. OS-3477 covers that. The confirmation before a project loses the gateway account names the automations that start on its events.
 
 ### Receiving an event
 
@@ -1375,7 +1378,7 @@ an edit by a member, the run limit, archiving the project. For each difference i
 | 404 | Unknown account or trigger. An event can arrive before Convoy stored the trigger's ID | The same |
 | 413 | Too large | The same |
 
-An empty body probably isn't enough: Composio delivered our first live event 4 times when the test receiver answered 202 without one.
+An empty body probably isn't enough: Composio delivered our first live event 4 times when the test receiver answered 202 without one. With 200 and a body it delivered the next one once.
 
 - **Once.** Composio repeats a delivery with the same `webhook-id`, which `messageId` finds. A service can also report the same thing twice with new IDs. For an event with `item`
   in the extras, a second delivery about the same item is counted but starts nothing.

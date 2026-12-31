@@ -64,7 +64,16 @@ export const eventSetting = v.object({
   kind: v.union(v.literal("text"), v.literal("number"), v.literal("integer"), v.literal("boolean"), v.literal("choice")),
   options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
 });
-export const catalogEvent = v.object({ slug: v.string(), name: v.string(), description: v.string(), version: v.string(), timer: v.boolean(), settings: v.array(eventSetting) });
+/** One thing that an event says, by its path in the data (docs/specs/automations.md#the-fields-of-an-event). */
+export const eventField = v.object({
+  path: v.string(), label: v.string(),
+  kind: v.union(
+    v.literal("text"), v.literal("name"), v.literal("list"), v.literal("number"), v.literal("boolean"), v.literal("choice"), v.literal("id"), v.literal("link"), v.literal("time")
+  ),
+  options: v.array(v.string()), listed: v.boolean(),
+});
+export type EventField = Infer<typeof eventField>;
+export const catalogEvent = v.object({ slug: v.string(), name: v.string(), description: v.string(), version: v.string(), timer: v.boolean(), settings: v.array(eventSetting), fields: v.array(eventField) });
 
 /** What such a connection grants, in place of a team or a project. */
 export const wholeAccount = { id: "account", name: "Whole account" };

@@ -43,6 +43,7 @@ import {
   ACTION_CATALOG,
   TRIGGER_CATALOG,
   actionFits,
+  fieldsOf,
   isDefaultPrompt,
   type AutomationAction,
   type AutomationActionKind,
@@ -57,7 +58,7 @@ import {
 } from "@/convex/lib/contracts/automations";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
-import type { EventBlock } from "@/convex/lib/contracts/integrations";
+import type { EventBlock, EventField } from "@/convex/lib/contracts/integrations";
 import { AutomationTools, EventUsage, OutsideTextWarning } from "@/components/blocks/integrations";
 import { GUIDE_PROMPT_MAX } from "@/convex/lib/contracts/github";
 import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
@@ -71,7 +72,7 @@ import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context"
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
 import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, automationProblem, pausedText, problemNextStep, ruleInWords } from "./automation-catalog";
-import { AutomationConditions } from "./automation-conditions";
+import { AutomationConditions, isKnownCondition } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
 import { EventSettings, eventSourceKey, missingSetting, useConnectionEvents } from "./event-settings";
 import { FieldError } from "./field-error";
@@ -306,9 +307,13 @@ function AutomationForm({
   const events = useConnectionEvents(projectId, canEditRule && (hasPreview || initial.source !== undefined));
   const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
   const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
-  // What is saved stays valid when the catalog changes.
-  const missing = isNew || triggerChanged ? missingSetting(event, source) : null;
-  const conditionProblem = conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
+  // What is saved for this event stays valid when the catalog changes. Another one is checked again, with each condition.
+  const eventChanged = eventSourceKey(source) !== eventSourceKey(initial.source);
+  const missing = isNew || eventChanged ? missingSetting(event, source) : null;
+  const lostCondition = event && eventChanged ? conditions.find((condition) => !isKnownCondition(fieldsOf(triggerKind, event.fields), condition)) : undefined;
+  const conditionProblem = lostCondition
+    ? `This event has no “${visibleName(lostCondition.label ?? lostCondition.field)}” anymore. Remove the condition`
+    : conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
   const nameChanged = isNew || name.trim() !== initial.name;
   const nameProblem = name.trim() ? null : "Name the automation";
   // Saving the thread makes the saver the Acting user, so it needs their own profile and path.
@@ -365,9 +370,17 @@ function AutomationForm({
     if (seeded) setComposerKey((key) => key + 1);
   };
 
-  const changeTrigger = (next: AutomationTriggerKind, nextSource?: AutomationEventSource) => {
-    // A condition the new Trigger has no field for is dropped (docs/specs/automations.md#ui).
-    setConditions((current) => current.filter((condition) => TRIGGER_CATALOG[next].fields.some((field) => field === condition.field)));
+  const changeTrigger = (next: AutomationTriggerKind, nextSource?: AutomationEventSource, nextFields?: EventField[]) => {
+    // A condition the new Trigger has no such field for is dropped (docs/specs/automations.md#ui). Convoy's "repository" isn't another service's.
+    const before = fieldsOf(triggerKind, event?.fields);
+    const after = fieldsOf(next, nextFields);
+    setConditions((current) =>
+      current.flatMap((condition) => {
+        const field = isKnownCondition(after, condition) && after.find(({ path }) => path === condition.field);
+        const isSame = field && (source === undefined) === (nextSource === undefined) && before.some(({ path, kind }) => path === field.path && kind === field.kind);
+        return isSame ? [nextSource ? { ...condition, label: field.label } : condition] : [];
+      })
+    );
     // An unedited default prompt follows the Trigger (docs/specs/automations.md#default-prompts).
     if (isDefaultPrompt(toStoredComposer(draft).prompt, triggerKind)) {
       setDraft({ ...draft, text: TRIGGER_CATALOG[next].prompt });
@@ -599,9 +612,9 @@ function AutomationForm({
               events={events}
               connection={source?.connectionId === initial.source?.connectionId ? toolList?.connection : null}
               onChange={(next) => changeTrigger(next)}
-              onEvent={({ connectionId, provider, service }, { slug, name: eventName, version }) => {
+              onEvent={({ connectionId, provider, service }, { slug, name: eventName, version, fields }) => {
                 if (source?.connectionId === connectionId && source.event === slug) return;
-                changeTrigger("connection.event", { connectionId, provider, service, event: slug, name: eventName, version, settings: [] });
+                changeTrigger("connection.event", { connectionId, provider, service, event: slug, name: eventName, version, settings: [] }, fields);
               }}
               disabled={!canEditRule}
             />
@@ -633,7 +646,7 @@ function AutomationForm({
               disabled={!canEditRule}
             />
           ) : null}
-          {TRIGGER_CATALOG[triggerKind].fields.length > 0 ? (
+          {source || TRIGGER_CATALOG[triggerKind].fields.length > 0 ? (
             <div className="col-span-full space-y-2">
               <div className="flex items-center gap-1">
                 <Label>Conditions</Label>
@@ -646,6 +659,12 @@ function AutomationForm({
                 options={conditionOptions}
                 taskOptions={taskOptions}
                 repositoryNames={repositoryNames}
+                event={
+                  source && {
+                    fields: canEditRule ? event?.fields : undefined,
+                    target: { projectId, connectionId: source.connectionId as Id<"connectorConnections">, settings: Object.fromEntries(source.settings.map(({ name: setting, value }) => [setting, value])) },
+                  }
+                }
                 disabled={!canEditRule}
               />
               <FieldError problem={shown(conditionProblem)} />

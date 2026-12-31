@@ -1,5 +1,10 @@
 import {
   AlignLeft,
+  Clock,
+  Hash,
+  Link,
+  ToggleLeft,
+  Type,
   ListChecks,
   ScanSearch,
   CircleArrowRight,
@@ -36,7 +41,7 @@ import type {
   AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
-import type { EventBlock } from "@/convex/lib/contracts/integrations";
+import type { EventBlock, EventField } from "@/convex/lib/contracts/integrations";
 import { editsText, visibleName } from "@/lib/integrations/naming";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
@@ -90,7 +95,7 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   },
 ];
 
-export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
+const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
   repository: { icon: BookMarked },
   target_branch: { icon: GitBranch },
   labels: { icon: Tag },
@@ -106,9 +111,14 @@ export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }
   branch: { icon: GitBranch },
 };
 
-/** The operator's name in the form; Labels reads "Any of", the single-valued fields "Is". */
-export function operatorLabel(field: AutomationConditionField, operator: AutomationConditionOperator): string {
-  const labels: Record<AutomationConditionOperator, string> = { any_of: field === "labels" ? "Any of" : "Is", all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with" };
+const KIND_ICON: Record<EventField["kind"], LucideIcon> = { text: AlignLeft, name: Type, list: Tag, number: Hash, boolean: ToggleLeft, choice: ListChecks, id: Hash, link: Link, time: Clock };
+
+/** A field of Convoy's own has its icon. One of a connection's event (`kind`) has the icon of its kind. */
+export const conditionIcon = (field: string, kind?: EventField["kind"]): LucideIcon => (kind ? KIND_ICON[kind] : CONDITION_UI[field as AutomationConditionField].icon);
+
+/** The operator's name in the form: a list, such as Labels, reads "Any of", the single-valued fields "Is". */
+export function operatorLabel(kind: EventField["kind"] | undefined, operator: AutomationConditionOperator): string {
+  const labels: Record<AutomationConditionOperator, string> = { any_of: kind === "list" ? "Any of" : "Is", all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with", at_least: "At least", at_most: "At most" };
   return labels[operator];
 }
 
@@ -146,7 +156,9 @@ export function ruleInWords(
   source?: Pick<AutomationEventSource, "name" | "service">
 ): string {
   // A condition with no value yet reads as no words.
-  conditions = conditions.filter((condition) => condition.values.some((value) => value.trim()));
+  const set = conditions.filter((condition) => condition.values.some((value) => value.trim()));
+  // Another service's "repository" or "branch" is none of Convoy's, so an event's conditions are only counted.
+  conditions = source ? [] : set;
   const or = (values: readonly string[]) => values.join(" or ");
   const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
   const branch = conditions.find((condition) => condition.field === "target_branch" || condition.field === "branch");
@@ -163,7 +175,7 @@ export function ruleInWords(
   ];
   // "When the label bug is added to an issue": the label reads as words, so it is not counted.
   const added = conditions.find((condition) => condition.field === "added_label");
-  const more = conditions.length - phrases.length - (added ? 1 : 0);
+  const more = set.length - phrases.length - (added ? 1 : 0);
   // "When checks fail on main": the branch takes the place of "on a branch".
   const event = added ? `the label ${or(added.values)} is added to an issue` : branch?.field === "branch" && branchWords ? "checks fail" : source ? `${visibleName(source.service)} reports “${visibleName(source.name)}”` : TRIGGER_UI[trigger].when;
   const when = [event, ...phrases].join(" ");

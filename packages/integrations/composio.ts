@@ -331,12 +331,13 @@ export function composio(key: string, request: typeof fetch = fetch) {
       return found.filter((event) => event !== null);
     },
 
-    /** The values a setting can have. Null when the catalog doesn't say how to read them (`event-extras.ts`). */
-    async choices(service: string, setting: string, binding: GatewayBinding): Promise<Resource[] | null> {
-      const choice = eventChoice(service, setting);
-      if (!choice) return null;
+    /** The values a setting can have, or with the event's `settings` a field of its data. Null when nothing says how to read them (`event-extras.ts`). */
+    async choices(service: string, name: string, binding: GatewayBinding, settings?: EventSettings): Promise<Resource[] | null> {
+      const choice = eventChoice(service, name, settings !== undefined);
+      const given = Object.fromEntries((choice?.given ?? []).map((setting) => [setting, settings?.[setting]]));
+      if (!choice || Object.values(given).includes(undefined)) return null;
       const { version } = await this.runnable(choice.tool, (await current(service)).version);
-      const answer = await tool({ version }, binding)(choice.tool, choice.input);
+      const answer = await tool({ version }, binding)(choice.tool, { ...choice.input, ...given });
       if ("error" in answer) throw new GatewayError("rejected", "The service refused to list the values");
       return list(fields(parsed(answer.data))[choice.list]).map((row) => ({ id: text(row[choice.id]), name: text(row[choice.name]) }));
     },
@@ -351,22 +352,24 @@ export function composio(key: string, request: typeof fetch = fetch) {
       return text((existing ?? (await call("POST", "/webhook_subscriptions", { webhook_url: url, version: "V3", enabled_events: [delivered] }))).secret);
     },
 
-    /** Asks for an event's deliveries. The same event with the same settings stays one, whatever its state was. An answer without its ID leaves open whether it is on. */
-    async turnOn({ slug, version, service }: Pick<CatalogEvent, "slug" | "version"> & { service: string }, { accountId, userId }: GatewayBinding, settings: EventSettings, url: string): Promise<string> {
+    /** Asks for an event's deliveries. The same event with the same settings stays one, whatever its state was. An answer without its ID leaves open whether it is on. Null when Composio doesn't have the connection or the event, so nothing is. */
+    async turnOn({ slug, version, service }: Pick<CatalogEvent, "slug" | "version"> & { service: string }, { accountId, userId }: GatewayBinding, settings: EventSettings, url: string): Promise<string | null> {
       const answer = await call("POST", `/trigger_instances/${encodeURIComponent(slug)}/upsert`, {
         connected_account_id: accountId,
         user_id: userId,
         trigger_config: settings,
         egress_url: url,
         toolkit_versions: { [service]: version },
-      }, { odd: "uncertain" });
+      }, { odd: "uncertain", missing: "gone" }).catch(orNull);
+      if (!answer) return null;
       const triggerId = optional(answer.trigger_id);
       if (!triggerId) throw new GatewayError("uncertain", "The gateway didn't say which event is on");
       return triggerId;
     },
 
-    async turnOff(triggerId: string): Promise<void> {
-      await call("DELETE", `/trigger_instances/manage/${encodeURIComponent(triggerId)}`, undefined, { missing: "gone" }).catch(orNull);
+    /** False when Composio didn't have it anymore. */
+    async turnOff(triggerId: string): Promise<boolean> {
+      return !!await call("DELETE", `/trigger_instances/manage/${encodeURIComponent(triggerId)}`, undefined, { missing: "gone" }).catch(orNull);
     },
 
     workspace(service: GatewayService, binding: GatewayBinding): Promise<Workspace> {

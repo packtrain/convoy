@@ -243,8 +243,11 @@ export default defineSchema({
     error: v.optional(v.string()),
     // Off, with nothing left to do at Composio. It stays for its counts.
     idle: v.boolean(),
+    // When Convoy last tried to bring it in step, so what can't be turned off doesn't keep the others waiting.
+    triedAt: v.optional(v.number()),
   })
-    .index("by_projectId_and_wanted_and_idle", ["projectId", "wanted", "idle"])
+    .index("by_projectId_and_wanted_and_idle_and_triedAt", ["projectId", "wanted", "idle", "triedAt"])
+    .index("by_route_gatewayAccountId_and_idle_and_projectId", ["route.gatewayAccountId", "idle", "projectId"])
     .index("by_connectionId_and_operation", ["connectionId", "operation"])
     .index("by_triggerId", ["triggerId"]),
   // One delivery. Deleted after a week (docs/specs/connectors.md#receiving-an-event).

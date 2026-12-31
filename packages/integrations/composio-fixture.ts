@@ -15,7 +15,7 @@ const VERSION = "20261201_00";
 type Hint = "readOnlyHint" | "createHint" | "destructiveHint";
 /** Notion has no scopes, Typeform separates reading from writing and Hacker News needs no account. */
 const toolkits: Record<string, { name: string; category: string; available?: string[]; tools: Record<string, { hints: Hint[]; scope?: string }> }> = {
-  linear: { name: "Linear", category: "Project Management", available: ["read", "write"], tools: { LINEAR_LIST_LINEAR_TEAMS: { hints: ["readOnlyHint"], scope: "read" }, LINEAR_LIST_PROJECTS: { hints: ["readOnlyHint"], scope: "read" } } },
+  linear: { name: "Linear", category: "Project Management", available: ["read", "write"], tools: { LINEAR_LIST_LINEAR_TEAMS: { hints: ["readOnlyHint"], scope: "read" }, LINEAR_LIST_LINEAR_LABELS: { hints: ["readOnlyHint"], scope: "read" }, LINEAR_LIST_LINEAR_STATES: { hints: ["readOnlyHint"], scope: "read" }, LINEAR_LIST_LINEAR_USERS: { hints: ["readOnlyHint"], scope: "read" }, LINEAR_LIST_LINEAR_PROJECTS: { hints: ["readOnlyHint"], scope: "read" } } },
   sentry: { name: "Sentry", category: "Developer Tools", available: ["org:read", "event:read"], tools: { SENTRY_LIST_TEAMS: { hints: ["readOnlyHint"], scope: "org:read" } } },
   notion: {
     name: "Notion",
@@ -41,11 +41,19 @@ const toolkits: Record<string, { name: string; category: string; available?: str
   hackernews: { name: "Hacker News", category: "News & Lifestyle", tools: { HACKERNEWS_GET_USER: { hints: ["readOnlyHint"] } } },
 };
 
+const text = { type: "string" };
+const object = (properties: Record<string, unknown>) => ({ type: "object", properties });
+const named = object({ id: text, name: text });
+/** What Linear says about an issue. */
+const issue = object({
+  id: text, identifier: text, title: text, description: text, url: text, created_at: text, labels: { type: "array", items: named }, state: named,
+  priority: { type: "integer" }, priority_label: text, assignee: object({ id: text, name: text, email: text }), project: named,
+});
 const required = (name: string, title: string, description = "") => ({ type: "object", required: [name], properties: { [name]: { type: "string", title, description } } });
 /** What can happen in a service, as Composio describes it. */
 const eventTypes: Record<string, Record<string, unknown>[]> = {
   linear: [
-    { slug: "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", name: "Private Team Issue Created", type: "poll", config: required("team_id", "Team Id") },
+    { slug: "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", name: "Private Team Issue Created", type: "poll", config: required("team_id", "Team Id"), payload: issue },
     { slug: "LINEAR_PUBLIC_TEAM_ISSUE_CREATED", name: "Public Team Issue Created", type: "webhook", config: {}, requires_webhook_endpoint_setup: true },
     { slug: "LINEAR_ISSUE_CREATED_TRIGGER", name: "Issue Created Trigger", type: "webhook", config: required("team_id", "Team Id") },
   ],
@@ -126,7 +134,7 @@ export const composioFixture: typeof fetch = async (input, init) => {
   if (path.startsWith("/trigger_instances/manage/")) return json({ status: "success" });
   if (path.startsWith("/trigger_instances/")) {
     const slug = path.split("/")[2];
-    return mine(body.connected_account_id) ? json({ trigger_id: `ti_${body.connected_account_id}_${slug}_${encodeURIComponent(JSON.stringify(body.trigger_config)).replaceAll("%", "_")}`, type: "webhook" }) : refused(404);
+    return mine(body.connected_account_id) ? json({ trigger_id: `ti_${body.connected_account_id}_${slug}_${encodeURIComponent(JSON.stringify(body.trigger_config)).replaceAll("_", "%5F").replaceAll("%", "_")}`, type: "webhook" }) : refused(404);
   }
   if (path === "/auth_configs") {
     if (init?.method === "POST") return json({ auth_config: { id: `ac_${project}_new_${body.toolkit.slug}` } }, 201);
@@ -151,6 +159,10 @@ export const composioFixture: typeof fetch = async (input, init) => {
     const reaches = toolkits[service].available ? mine(body.connected_account_id) && body.connected_account_id.split("_")[2] === service : true;
     if (!reaches) return refused(404);
     if (slug === "LINEAR_LIST_LINEAR_TEAMS") return json({ successful: true, error: null, data: { teams } });
+    if (slug === "LINEAR_LIST_LINEAR_LABELS") return json({ successful: true, error: null, data: { labels: ["Bug", "UI", "Bug"].map((name, index) => ({ id: `label_${index}`, name })) } });
+    if (slug === "LINEAR_LIST_LINEAR_STATES") return json({ successful: true, error: null, data: { states: [{ id: "state_1", name: "Triage" }, { id: "state_2", name: `Done in ${body.arguments.team_id}` }] } });
+    if (slug === "LINEAR_LIST_LINEAR_USERS") return json({ successful: true, error: null, data: { users: ["Sam", "Lee"].map((name) => ({ id: `user_${name}`, name })) } });
+    if (slug === "LINEAR_LIST_LINEAR_PROJECTS") return json({ successful: true, error: null, data: { projects: ["Launch", "Search"].map((name) => ({ id: `project_${name}`, name })) } });
     return json({ successful: true, error: null, data: { account: project, tool: slug, arguments: body.arguments, note: "A fixture answer. No request left Convoy." } });
   }
   // An authorization works only with its own service's tools.

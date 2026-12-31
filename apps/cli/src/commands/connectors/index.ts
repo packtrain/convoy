@@ -88,9 +88,9 @@ const tools = command("tools", "Search a connection's tools that are on, or read
     });
   });
 
-const events = command("events", "List what can start an automation, by connection, or one event with its settings, for automations create --on <connection>:<event>")
+const events = command("events", "List what can start an automation, by connection, or one event with its settings and fields, for automations create --on <connection>:<event>")
   .option("--connection <connection>", "One connection, by ID, name or service")
-  .option("--event <event>", "One event, to print its settings and the values they can have")
+  .option("--event <event>", "One event, to print its settings, the values they can have, and the fields that --where can test")
   .option("--query <words>", "Words to look for in the names")
   .action(async (options, cmd: Command) => {
     if (options.event && !options.connection) cmd.error("error: --event needs --connection");

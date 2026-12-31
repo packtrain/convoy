@@ -15,7 +15,7 @@ const createMock = vi.hoisted(() => vi.fn());
 const setPausedMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn());
 const integrations = vi.hoisted(() => ({ list: null as unknown, settings: { accounts: [] as unknown[] }, tools: vi.fn() }));
-const events = vi.hoisted(() => ({ list: vi.fn(async (): Promise<unknown> => []), choices: vi.fn(), usage: null as unknown }));
+const events = vi.hoisted(() => ({ list: vi.fn(async (): Promise<unknown> => []), choices: vi.fn(), names: vi.fn(async (): Promise<string[]> => []), usage: null as unknown }));
 const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
 const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false, taskOptions: "ok" as "ok" | "pending" | "failed" }));
 const convexClient = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ vi.mock("convex/react", () => ({
       ? undefined
       : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", projectWorkspace: live.workspace, toolList: integrations.list, connections: integrations.settings, eventUsage: events.usage, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "create" ? createMock : ref === "setPaused" ? setPausedMock : ref === "confirmTools" ? confirmMock : vi.fn()),
-  useAction: (ref: string) => (ref === "events" ? events.list : ref === "eventChoices" ? events.choices : integrations.tools),
+  useAction: (ref: string) => (ref === "events" ? events.list : ref === "eventChoices" ? events.choices : ref === "fieldNames" ? events.names : integrations.tools),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
@@ -55,7 +55,7 @@ vi.mock("@/convex/_generated/api", () => ({
       automationTools: { get: "toolList" },
       connectors: { settings: "connections" },
       tools: { list: "tools" },
-      events: { list: "events", choices: "eventChoices", usage: "eventUsage" },
+      events: { list: "events", choices: "eventChoices", fieldNames: "fieldNames", usage: "eventUsage" },
     },
     agents: { projectAgents: { listByProject: "agents" } },
     automations: {
@@ -740,7 +740,8 @@ describe("AutomationSettingsPage", () => {
     };
 
     const setting = (name: string, over: object = {}) => ({ name, label: name, description: "", required: true, kind: "text", options: [], default: null, listed: false, ...over });
-    const happens = (slug: string, name: string, settings: object[] = []) => ({ slug, name, description: "", version: "7", timer: true, settings });
+    const happens = (slug: string, name: string, settings: object[] = [], fields: object[] = []) => ({ slug, name, description: "", version: "7", timer: true, settings, fields });
+    const field = (path: string, label: string, kind: string, over: object = {}) => ({ path, label, kind, options: [], listed: false, ...over });
     /** Nothing here is about one service: "Zorb" exists only in this list. */
     const connections = [
       { connectionId: "conn_l", name: "Acme Linear", provider: "linear", service: "Linear", outsiders: false, events: [happens("ISSUE", "Issue created", [setting("team_id", { label: "Team", listed: true })])] },
@@ -792,7 +793,10 @@ describe("AutomationSettingsPage", () => {
       expect(trigger().textContent).toBe("Orb foundCaves");
       expect(screen.getByText("When Zorb reports “Orb found”, start a thread.")).toBeTruthy();
       expect(screen.getByText("This automation reads what people outside your team write in Zorb, which can steer it.")).toBeTruthy();
-      for (const gone of ["Conditions", "Runs in"]) expect(screen.queryByText(gone)).toBeNull();
+      expect(screen.queryByText("Runs in")).toBeNull();
+      // Its service says nothing about its data.
+      expect(screen.getByText("This event has no fields to filter on. Every event sets it off.")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Add condition" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(screen.getByText("Cave ID is required")).toBeTruthy();
       expect(updateMock).not.toHaveBeenCalled();
@@ -826,8 +830,121 @@ describe("AutomationSettingsPage", () => {
       expect(updateMock.mock.calls[1][0].trigger.source).toMatchObject({ connectionId: "conn_l", event: "ISSUE", settings: [{ name: "team_id", value: "t2", shown: "Design" }] });
     });
 
+    // Closest: "conditions picked from the options, or typed…", whose fields are the same for every pull request. An event brings its own.
+    test("an event's conditions are the fields that its service describes, each with what fits its kind", { timeout: 15_000 }, async () => {
+      const fields = [
+        field("id", "ID", "id"), field("title", "Title", "text"), field("labels", "Labels", "list", { listed: true }), field("repository", "Repository", "name"), field("points", "Points", "number"),
+        field("open", "Open", "boolean"), field("lit", "Lit", "boolean"), field("new_status", "Size", "choice", { options: ["Big", "Small"] }),
+      ];
+      // "Mood" is a text now, which has no "Is". To the form it is as lost as a field that is gone.
+      const issue = happens("ISSUE", "Issue created", [setting("team_id", { label: "Team" })], [...fields, field("mood", "Mood", "text")]);
+      const many = happens("MANY", "Many", [], [...fields, ...Array.from({ length: 12 }, (_, index) => field(`part_${index}`, `Part ${index}`, "text"))]);
+      events.list.mockResolvedValue([{ ...connections[0], events: [issue, many] }]);
+      events.names.mockReset().mockResolvedValue(["Bug", "UI", "Needs  QA"]);
+      const source = { connectionId: "conn_l", provider: "linear", service: "Linear", event: "ISSUE", name: "Issue created", version: "7", settings: [{ name: "team_id", label: "Team", value: "t2" }] };
+      const lost = { field: "mood", operator: "any_of", values: ["Good"], label: "Mood" };
+      // What these were saved with, before the service made them a yes or no.
+      const both = { field: "open", operator: "any_of", values: ["true", "manual"], label: "Open" };
+      const other = { field: "lit", operator: "any_of", values: ["manual"], label: "Lit" };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [lost, both, other], source } };
+      integrations.list = { review: "3.a", paused: null, tools: [] };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Open").value).toBe("Yes, manual"));
+      expect(screen.getByLabelText<HTMLInputElement>("Lit")).toMatchObject({ value: "manual", disabled: true });
+      for (const name of ["Remove Open", "Remove Lit"]) fireEvent.click(screen.getByRole("button", { name }));
+      const add = async (name: string) => {
+        fireEvent.pointerDown(await screen.findByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
+        fireEvent.click(await screen.findByRole("menuitem", { name }));
+        await waitFor(() => expect(document.activeElement?.textContent).toContain("Add condition"));
+      };
+      fireEvent.pointerDown(await screen.findByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
+      expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["Title", "Labels", "Repository", "Points", "Open", "Lit", "Size"]);
+      fireEvent.click(screen.getByRole("menuitem", { name: "Labels" }));
+      await waitFor(() => expect(document.activeElement?.textContent).toContain("Add condition"));
+
+      // The service's own labels, read with the event's settings.
+      await waitFor(() => expect(events.names).toHaveBeenCalledWith({ projectId: "project_1", connectionId: "conn_l", field: "labels", settings: { team_id: "t2" } }));
+      fireEvent.click(screen.getByLabelText("Labels values"));
+      fireEvent.click(await screen.findByRole("button", { name: "Bug" }));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.getByRole("combobox", { name: "Labels operator" }).textContent).toBe("Any of");
+      // A picked name reads as it does in the list.
+      const odd = "Needs⟨2 spaces⟩QA";
+      for (const text of [`Bug, ${odd}`, "Bug"]) {
+        fireEvent.click(screen.getByLabelText("Labels values"));
+        fireEvent.click(await screen.findByRole("button", { name: odd }));
+        fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+        expect(screen.getByLabelText("Labels values").textContent).toBe(text);
+      }
+      // Nothing lists this one, so it's typed.
+      await add("Repository");
+      expect(screen.getByLabelText("Repository values").textContent).toBe("Type a value");
+      fireEvent.click(screen.getByLabelText("Repository values"));
+      expect(screen.getByText("Type a value.")).toBeTruthy();
+      fireEvent.change(screen.getByPlaceholderText("Type repository..."), { target: { value: "acme/web" } });
+      fireEvent.click(screen.getByRole("button", { name: /Use .acme/ }));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      await add("Points");
+      fireEvent.keyDown(screen.getByRole("combobox", { name: "Points operator" }), { key: "Enter" });
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Is", "At least", "At most"]);
+      fireEvent.click(screen.getByRole("option", { name: "At least" }));
+      fireEvent.change(await screen.findByLabelText("Points at least"), { target: { value: "3" } });
+      await add("Open");
+      expect(screen.getByRole("combobox", { name: "Open" }).textContent).toBe("Yes");
+      fireEvent.keyDown(screen.getByRole("combobox", { name: "Open" }), { key: "Enter" });
+      fireEvent.click(screen.getByRole("option", { name: "No" }));
+      await add("Size");
+      fireEvent.click(screen.getByLabelText("Size values"));
+      fireEvent.change(screen.getByPlaceholderText("Search size..."), { target: { value: "huge" } });
+      expect(screen.queryByRole("button", { name: /Use/ })).toBeNull();
+      fireEvent.change(screen.getByPlaceholderText("Search size..."), { target: { value: "" } });
+      fireEvent.click(screen.getByRole("button", { name: "Big" }));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+
+      // A field called like one of Convoy's own isn't it, and one that the catalog lost stays until it is removed.
+      expect(screen.getByText("When Linear reports “Issue created” and 6 more conditions pass, start a thread.")).toBeTruthy();
+      expect(screen.getByLabelText<HTMLInputElement>("Mood").disabled).toBe(true);
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      const conditions = [
+        lost, { field: "labels", operator: "any_of", values: ["Bug"], label: "Labels" }, { field: "repository", operator: "any_of", values: ["acme/web"], label: "Repository" },
+        { field: "points", operator: "at_least", values: ["3"], label: "Points" }, { field: "open", operator: "any_of", values: ["false"], label: "Open" }, { field: "new_status", operator: "any_of", values: ["Big"], label: "Size" },
+      ];
+      await waitFor(() => expect(updateMock).toHaveBeenLastCalledWith(expect.objectContaining({ trigger: { kind: "connection.event", conditions, source } })));
+
+      // With another setting Convoy asks for the event as it is now, so a field that isn't there can't count. It doesn't go away by itself.
+      updateMock.mockClear();
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      events.names.mockReturnValue(new Promise(() => {}));
+      fireEvent.change(screen.getByLabelText("Team"), { target: { value: "t3" } });
+      // Until this team's labels are there, the other one's aren't offered.
+      fireEvent.click(screen.getByLabelText("Labels values"));
+      expect([screen.queryByRole("button", { name: "UI" }), screen.queryByRole("button", { name: "Bug" })?.textContent]).toEqual([null, "Bug"]);
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(screen.getByText("This event has no “Mood” anymore. Remove the condition")).toBeTruthy();
+      expect(updateMock).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "Remove Mood" }));
+      expect(screen.queryByText(/no “Mood”/)).toBeNull();
+
+      // Another event keeps the conditions it has fields for. Many fields get a search.
+      fireEvent.click(screen.getByLabelText("Trigger"));
+      fireEvent.click(row(/^Acme Linear/));
+      fireEvent.click(row("Many"));
+      expect(screen.getByLabelText("Labels values").textContent).toBe("Bug");
+      fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
+      fireEvent.change(screen.getByPlaceholderText("Search fields..."), { target: { value: "part 11" } });
+      expect(row("Part 11")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Part 1" })).toBeNull();
+      fireEvent.click(row("Part 11"));
+      expect(screen.getByLabelText("Part 11 contains")).toBeTruthy();
+      // For Convoy's own trigger, "Repository" is another field.
+      fireEvent.click(screen.getByLabelText("Trigger"));
+      fireEvent.click(row("Pull request opened"));
+      expect(screen.getByText("No conditions")).toBeTruthy();
+    });
+
     // Closest: "a paused list says why…", whose automation still starts.
-    test("an automation that no admin allowed to start on its event says so, and an admin allows it there", async () => {
+    test("an automation that no admin allowed to start on its event says so, and an admin allows it there", { timeout: 15_000 }, async () => {
       events.list.mockResolvedValue(connections);
       events.choices.mockReset().mockRejectedValue(new Error("down"));
       events.usage = { events: 1280, error: "Composio or the service refused to turn this event on." };
@@ -885,6 +1002,14 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(row("Edit the prompt"));
       fireEvent.click(row("Save"));
       await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      // Nor an edit of the conditions.
+      const { trigger } = orb([]);
+      open({ trigger: { ...trigger, conditions: [{ field: "size", operator: "any_of", values: ["Big"], label: "Size" }] } });
+      expect(await screen.findByLabelText("Cave ID")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Remove Size" }));
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenLastCalledWith(expect.objectContaining({ trigger })));
       await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
       // Nor does a value that the catalog lost: the field says what is allowed until another is picked.
       open(orb([{ name: "cave", label: "Cave ID", value: "c_1" }, { name: "color", label: "Color", value: "pink" }, { name: "lit", label: "Lit", value: "manual" }]));

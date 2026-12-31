@@ -6,6 +6,7 @@ import {
   composio,
   composioFixture,
   eventItem,
+  fieldValues,
   eventLines,
   eventTitle,
   isReadScope,
@@ -575,8 +576,65 @@ test("a service's events come from the catalog alone, also for a service that Co
   // The extras only add to what the catalog says. "Team" is what a person calls it.
   const linear = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
   assert.deepEqual(linear.map(({ slug, name, settings }) => [slug, name, settings[0].label, settings[0].listed]), [["LINEAR_PRIVATE_TEAM_ISSUE_CREATED", "Issue created", "Team", true]]);
+  assert.deepEqual(linear[0].fields.filter(({ kind }) => !["id", "link", "time"].includes(kind)).map(({ label, kind, listed }) => [label, kind, listed]), [
+    ["Title", "text", false], ["Description", "text", false], ["Labels", "list", true], ["State", "name", true], ["Priority", "name", false], ["Assignee", "name", true], ["Project", "name", true],
+  ]);
   // An entry that explains why an event is missing is only useful with its reason.
   for (const { leftOut } of Object.values(eventExtras)) for (const reason of Object.values(leftOut ?? {})) assert.ok(reason.length > 20);
+});
+
+// Closest: the test above, for what an event is turned on with. This is what it brings along.
+test("an event's fields come from its own data schema, and are read from the data by the same names", async () => {
+  const text = (description = "") => ({ type: "string", description });
+  const object = (properties) => ({ type: "object", properties });
+  const named = object({ id: text(), name: text(), color: text("Hex color."), url: text() });
+  const orb = {
+    title: text(), description: text(), kind: { type: "string", enum: ["big", "small"] }, weight: { type: "number" }, loud: { type: "boolean" },
+    tags: { type: "array", items: named }, words: { type: "array", items: text() }, ranges: { type: "array", items: object({ from: text() }) },
+    state: named, owner: { type: ["object", "null"], properties: { email: text(), display_name: text() } }, priority: { type: "integer" }, priority_label: text(),
+    id: text(), number: { type: "integer" }, orb_id: text(), ownerId: text(), idShort: text(), color: text(), web_url: text(), created_at: text(), date_closed: text(), due: text("ISO 8601 date."),
+    seen: { type: "string", format: "date-time" }, extra: { type: "object" }, "a.b": text(),
+  };
+  const type = (slug, properties) => ({ slug, name: slug, type: "poll", version: "1", config: {}, payload: object(properties) });
+  const many = Object.fromEntries(Array.from({ length: 150 }, (_, index) => [`part${index}`, text()]));
+  const items = [type("ZORB_ORB", orb), type("ZORB_MOVED", { event_type: text(), card: named, list_before: named, list_after: object({ name: text(), closed: { type: "boolean" } }), old: object({ closed: { type: "boolean" } }) }), type("ZORB_TWINS", { boss: text(), data: object({ boss_name: text(), team: object({ name: text(), display_name: text() }) }) }), type("ZORB_NONE", { event_type: text(), orb: { type: "object" } }), type("ZORB_MANY", many), { ...type("ZORB_BARE", {}), payload: undefined },
+    type("ZORB_NAMES", { status: text(), from: object({ status: text(), name: { type: "array", items: text() } }), "from-status": text(), "名前": text(), trigger: text() }),
+    type("ZORB_ODD", {
+      title: text(),
+      maker: object({ name: object({ first: text() }), display_name: text() }), crew: { type: "array", items: object({ name: object({ first: text() }) }) },
+      team_id: { type: "string", enum: ["a", "b"] }, color: { type: "string", enum: ["red"] }, refs: { type: "array", items: { type: "string", format: "uuid" } },
+      // A name and a list are left out like any other text.
+      team: object({ name: { type: "string", format: "uuid" } }), files: { type: "array", items: object({ name: { type: "string", format: "uri" } }) }, colors: { type: "array", items: text() }, tokens: { type: "array", items: text() },
+      hashes: { type: "array", items: text() }, ...Object.fromEntries(["uuids", "user_guids", "teamIDs", "imageURLs", "fix_versions"].map((key) => [key, { type: "array", items: text() }])), phase: object({ name: { type: "string", enum: ["New", "Old"] } }), topics: { type: "array", items: text() }, topics_name: { type: "string", format: "uuid" },
+      note: { anyOf: [{ type: "string" }, { type: "null" }] }, labels: { type: "array", items: text() }, labels_name: { type: "object" },
+    })];
+  const [found, moved, twins, none, all, bare, names, odd] = await composio("key", async () => Response.json({ items })).events({ slug: "zorb", name: "Zorb" });
+  const shown = ({ fields }) => fields.map(({ path, label, kind }) => [path, label, kind]);
+  // What has a title is the item, so an object in it is only a name. Colours and data that only a program reads are left out.
+  assert.deepEqual(shown(found), [
+    ["title", "Title", "text"], ["description", "Description", "text"], ["kind", "Kind", "choice"], ["weight", "Weight", "number"], ["loud", "Loud", "boolean"], ["tags", "Tags", "list"], ["words", "Words", "list"],
+    ["state", "State", "name"], ["owner", "Owner", "name"], ["priority_label", "Priority", "name"],
+    ["id", "ID", "id"], ["number", "Number", "id"], ["orb_id", "Orb ID", "id"], ["ownerId", "Owner ID", "id"], ["idShort", "ID short", "id"], ["web_url", "Web URL", "link"],
+    ["created_at", "Created at", "time"], ["date_closed", "Date closed", "time"], ["due", "Due", "time"], ["seen", "Seen", "time"],
+  ]);
+  assert.deepEqual(found.fields[2].options, ["big", "small"]);
+  // Without a title it's a wrapper, whose objects count. A label that comes twice names its object.
+  const isId = ([, , kind]) => kind === "id" || kind === "link";
+  assert.deepEqual(shown(moved).filter((field) => !isId(field)), [["card.name", "Card", "name"], ["list_before.name", "List before", "name"], ["list_after.name", "List after", "name"], ["list_after.closed", "List after closed", "boolean"], ["old.closed", "Old closed", "boolean"]]);
+  assert.deepEqual(shown(moved).filter(isId).slice(0, 2), [["card.id", "Card ID", "id"], ["card.url", "Card URL", "link"]]);
+  // No two are called the same.
+  assert.deepEqual(shown(twins), [["boss", "Boss", "name"], ["data.boss_name", "Boss name", "name"], ["data.team.name", "Team name", "name"], ["data.team.display_name", "Team display name", "name"]]);
+  assert.deepEqual([none.fields, bare.fields, all.fields.length], [[], [], 100]);
+  // Also not in the way that the CLI writes them. One without a name of its own keeps its path.
+  assert.deepEqual(shown(names).map(([path, label]) => [path, label]), [["status", "Status"], ["from.status", "from.status"], ["from.name", "From"], ["from-status", "From status"], ["名前", "名前"], ["trigger", "trigger"]]);
+  assert.equal(names.fields.find(({ path }) => path === "from.name").kind, "list");
+  // What it is decides, however it is written down.
+  assert.deepEqual(shown(odd), [["title", "Title", "text"], ["maker", "Maker", "name"], ["team_id", "Team ID", "id"], ["team", "Team", "id"], ["fix_versions", "Fix versions", "list"], ["phase", "Phase", "choice"], ["topics", "Topics", "list"], ["topics_name", "Topics name", "id"], ["note", "Note", "text"], ["labels", "Labels", "list"]]);
+  assert.deepEqual(odd.fields.find(({ path }) => path === "phase").options, ["New", "Old"]);
+
+  const data = { title: "Red orb", weight: 3, loud: false, tags: [{ id: "1", name: "Bug" }, null, { id: "2" }], words: ["a", "b"], state: { id: "s", name: "Open" }, owner: { email: "sam@acme.test", display_name: "Sam" }, priority: null, card: { name: "Ship it" }, empty: [], ranges: [{ from: "1" }], maker: { name: { first: "S" }, display_name: "Sam" }, crew: [{ name: null, title: "Lee" }, { name: " ", title: "Kim" }] };
+  for (const [path, values] of [["title", ["Red orb"]], ["weight", ["3"]], ["loud", ["false"]], ["tags", ["Bug"]], ["words", ["a", "b"]], ["state", ["Open"]], ["owner", ["Sam"]], ["card.name", ["Ship it"]], ["empty", []], ["ranges", []], ["maker", ["Sam"]], ["crew", ["Lee", "Kim"]], ["priority", null], ["nope", null], ["title.length", null], ["constructor.name", null], ["state.nope.name", null]])
+    assert.deepEqual([path, fieldValues(data, path)], [path, values]);
 });
 
 // Closest: "verify the original bytes…", for the reference connector's own format. Composio signs three headers with the body.
