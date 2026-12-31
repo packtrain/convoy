@@ -857,6 +857,7 @@ describe("useCliMessages", () => {
 
     await waitFor(() => expect(partTypes()).toEqual(["text"]));
     const cutState = result.current.renderStateByMessageId.get(messageId);
+    expect(cutState?.hasEarlierChunks).toBe(true);
 
     // A chunk for another reply must not hand the cut reply a new state, or it re-renders per chunk (OS-3175).
     mockCliQueryRouter({
@@ -876,6 +877,7 @@ describe("useCliMessages", () => {
     await waitFor(() =>
       expect(partTypes()).toEqual(["text", "task-notice-group", "text", "task-notice-group"])
     );
+    expect(result.current.renderStateByMessageId.get(messageId)?.hasEarlierChunks).toBeFalsy();
   });
 
   test("renders chunkless user envelopes inside the loaded suffix (task launch without typed text)", async () => {

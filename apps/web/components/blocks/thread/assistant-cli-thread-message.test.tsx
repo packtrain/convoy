@@ -293,8 +293,19 @@ describe("AssistantCliMessage", () => {
     expect(screen.getByText("After")).toBeDefined();
   });
 
-  test("renders when renderState has metadata but empty parts", () => {
+  test.each([
+    { status: "completed", showNotice: true },
+    { status: "completed", text: "  ", showNotice: true },
+    { status: "completed", text: "Done", showNotice: false },
+    { status: "completed", hasEarlierChunks: true, showNotice: false },
+    { status: "completed", fileCount: 0, showNotice: true },
+    { status: "completed", fileCount: 1, showNotice: false },
+    { status: "streaming", showNotice: false },
+    { status: "failed", showNotice: false },
+  ] as const)("keeps run details and checks for an empty reply ($status, %#)", (row) => {
     const renderState = createRenderState({
+      hasEarlierChunks: row.hasEarlierChunks,
+      parts: row.text !== undefined ? [{ type: "text", text: row.text }] : [],
       metadata: {
         sessionId: "session-1",
         totalCostUsd: 0.05,
@@ -305,12 +316,18 @@ describe("AssistantCliMessage", () => {
     render(
       <AssistantCliMessage
         messageId="msg_assistant_1"
-        cliType="claude-code"
+        cliType="codex"
+        status={row.status}
+        diffSummary={row.fileCount !== undefined ? {
+          preRef: "refs/pre", postRef: "refs/post", fileCount: row.fileCount,
+          files: row.fileCount ? [{ path: "file.ts", kind: "modified", additions: 1, deletions: 0 }] : [],
+          additions: row.fileCount, deletions: 0,
+        } : undefined}
         timestamp={Date.UTC(2026, 1, 9, 12, 0, 0)}
         renderState={renderState}
       />
     );
-    // Should render (metadata exists), even with no parts.
+    expect(screen.queryByText("Completed without a reply.") !== null).toBe(row.showNotice);
     const runDetailsTrigger = screen.getByRole("button", {
       name: "Run details",
     });
@@ -684,20 +701,23 @@ describe("AssistantCliMessage", () => {
       <AssistantCliMessage
         messageId="msg_assistant_1"
         cliType="claude-code"
+        status="completed"
         renderState={undefined}
         attachments={[{ storageId: "storage_1", fileName: "shot.png", fileSize: 4, contentType: "image/png", uploadedAt: 1 }]}
       />
     );
 
     expect(screen.getByTestId("reply-files")).toBeDefined();
+    expect(screen.queryByText("Completed without a reply.")).toBeNull();
     expect(screen.queryByText(/No renderable chunk events/)).toBeNull();
     expect(screen.getByRole("button", { name: "Message actions" })).toBeDefined();
   });
 
   test("a check-only reply, with no chunks or files, still renders its checks card and footer (OS-2291)", () => {
-    render(<AssistantCliMessage messageId="msg_assistant_1" cliType="claude-code" renderState={undefined} hasCheckResults />);
+    render(<AssistantCliMessage messageId="msg_assistant_1" cliType="claude-code" status="completed" renderState={undefined} hasCheckResults />);
 
     expect(screen.getByTestId("reply-checks")).toBeDefined();
+    expect(screen.queryByText("Completed without a reply.")).toBeNull();
     expect(screen.queryByText(/No renderable chunk events/)).toBeNull();
   });
 
@@ -1608,6 +1628,7 @@ describe("AssistantCliMessage", () => {
 
       expect(screen.queryByText(/Worked for/)).toBeNull();
       expect(screen.getByText("pnpm lint")).toBeDefined();
+      expect(screen.queryByText("Completed without a reply.")).toBeNull();
     });
   });
 
