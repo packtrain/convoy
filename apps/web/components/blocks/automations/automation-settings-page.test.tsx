@@ -25,7 +25,7 @@ const convexClient = vi.hoisted(() => ({
     }
     if (ref === "taskConditionOptions" && reads.taskOptions === "pending") return new Promise(() => {});
     if (ref === "taskConditionOptions" && reads.taskOptions === "failed") throw new Error("Too many bytes read");
-    if (ref === "taskConditionOptions") return { lists: [{ key: "list:now", ref: "NOW", name: "Now" }], labels: [{ id: "label_1", name: "UI", color: "#00f" }] };
+    if (ref === "taskConditionOptions") return { lists: [{ key: "list:now", ref: "NOW", name: "Now", color: "rgb(1, 2, 3)" }, { key: "system:backlog", ref: "BACKLOG", name: "Backlog" }], labels: [{ id: "label_1", name: "UI", color: "#00f" }] };
     if (ref === "issueConditionOptions") return { targetBranches: [], labels: ["bug", "convoy"], authors: ["octocat"] };
     if (reads.failOptions) throw new Error("Too many bytes read");
     return { targetBranches: ["main", "release"], labels: ["bug"], authors: ["octocat"] };
@@ -367,11 +367,16 @@ describe("AutomationSettingsPage", () => {
     expect(list.textContent).toBe("Pick a List");
     fireEvent.click(list);
     const search = await screen.findByPlaceholderText("Search Lists...");
+    // Lists look as they do in the Lists menu: a circle in the List's color, dashed for Backlog.
+    const icon = (name: string) => screen.getByRole("button", { name }).querySelector("svg");
+    expect(icon("Now")?.classList.contains("lucide-circle")).toBe(true);
+    expect(icon("Now")?.style.color).toBe("rgb(1, 2, 3)");
+    expect(icon("Backlog")?.classList.contains("lucide-circle-dashed")).toBe(true);
     fireEvent.change(search, { target: { value: "no" } });
     // Enter takes the only match, as Linear's pickers do.
     fireEvent.keyDown(search, { key: "Enter" });
     // The closed button announces the picked List, not only "List" (CR OS-2801 #6).
-    expect(screen.getByRole("button", { name: "List: Now" })).toBeTruthy();
+    expect(icon("List: Now")?.style.color).toBe("rgb(1, 2, 3)");
     fireEvent.click(screen.getByLabelText("Start a thread on the new task"));
     expect(screen.getByRole("checkbox", { name: "Background thread" })).toBeTruthy();
     expect(screen.getByText("When a label is added to an issue, create a task and start a thread on it.")).toBeTruthy();
@@ -625,7 +630,9 @@ describe("AutomationSettingsPage", () => {
     fireEvent.keyDown(search, { key: "Escape" });
     await addCondition("List");
     fireEvent.click(screen.getByLabelText("List values"));
-    fireEvent.click(await screen.findByRole("button", { name: "Now" }));
+    const now = await screen.findByRole("button", { name: "Now" });
+    expect(now.querySelector("svg.lucide-circle")).toBeTruthy();
+    fireEvent.click(now);
     await waitFor(() => expect(screen.getByText(/When a task's status changes to In Review and 1 more condition passes, start a thread/)).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(updateMock).toHaveBeenCalledWith({

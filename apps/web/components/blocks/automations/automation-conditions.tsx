@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { ChevronDown, ListTodo, Plus, X } from "lucide-react";
+import { ChevronDown, Circle, CircleDashed, Plus, X } from "lucide-react";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
 import { TaskTypeGlyph } from "@/components/blocks/tasks/task-ref-with-type";
 import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
@@ -22,12 +22,21 @@ import {
 } from "@/convex/lib/contracts/automations";
 import type { ConditionOptions, TaskConditionOptions } from "@/convex/automations/lib/validators";
 import { BACK_LINK_LABEL_NAME } from "@/convex/lib/contracts/github";
+import { BACKLOG_SYSTEM_LIST_KEY } from "@/lib/task-lists/system-lists";
 import { CONDITION_UI, operatorLabel } from "./automation-catalog";
 
 type Option = { value: string; label: string; icon?: ReactNode };
 
 const STATUS_OPTIONS: Option[] = ALL_TASK_STATUSES.map((status) => ({ value: status, label: status, icon: <StatusIcon status={status} className="size-3.5" /> }));
 const TASK_TYPE_OPTIONS: Option[] = BUILT_IN_TASK_TYPES.map((type) => ({ value: type.key, label: type.name, icon: <TaskTypeGlyph taskType={type} sizeClassName="size-3.5" /> }));
+
+/** Lists with the icons of the Lists menu: a circle in the List's color, dashed for Backlog. */
+export function listOptions(lists: TaskConditionOptions["lists"]): Option[] {
+  return lists.map((list) => {
+    const Icon = list.key === BACKLOG_SYSTEM_LIST_KEY ? CircleDashed : Circle;
+    return { value: list.key, label: list.name, icon: <Icon className="size-3.5 text-muted-foreground" style={list.color ? { color: list.color } : undefined} /> };
+  });
+}
 
 /** The picks a field offers; title and description take only typed text. */
 function optionsFor(field: AutomationConditionField, options: ConditionOptions, taskOptions: TaskConditionOptions | null | undefined, repositoryNames: ReadonlyMap<string, string> | null | undefined): Option[] {
@@ -39,7 +48,7 @@ function optionsFor(field: AutomationConditionField, options: ConditionOptions, 
     author: names(options.authors),
     title: [],
     description: [],
-    list: (taskOptions?.lists ?? []).map((list) => ({ value: list.key, label: list.name, icon: <ListTodo className="size-3.5 text-muted-foreground" /> })),
+    list: listOptions(taskOptions?.lists ?? []),
     task_type: TASK_TYPE_OPTIONS,
     task_label: (taskOptions?.labels ?? []).map((label) => ({ value: label.id, label: label.name, icon: <span className="size-2.5 rounded-full" style={{ backgroundColor: label.color }} /> })),
     new_status: STATUS_OPTIONS,
@@ -271,7 +280,8 @@ export function ValuePicker({
     setOpen(false);
     setQuery("");
   };
-  const labels = values.map((value) => all.find((option) => key(option.value) === key(value))?.label ?? value);
+  const chosen = values.map((value): Option => all.find((option) => key(option.value) === key(value)) ?? { value, label: value });
+  const labels = chosen.map((option) => option.label);
   const addTyped = () => {
     if (!typed) return;
     onChange([...values, typed]);
@@ -301,7 +311,10 @@ export function ValuePicker({
           disabled={disabled}
           className="w-full justify-between gap-1.5 font-normal"
         >
-          <span className={labels.length ? "truncate" : "truncate text-muted-foreground"}>{labels.length ? labels.join(", ") : placeholder}</span>
+          <span className="flex min-w-0 items-center gap-2">
+            {single ? chosen[0]?.icon : null}
+            <span className={labels.length ? "truncate" : "truncate text-muted-foreground"}>{labels.length ? labels.join(", ") : placeholder}</span>
+          </span>
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </Button>
       }

@@ -339,7 +339,7 @@ export const taskConditionOptions = query({
     const labels = await listLabelsByProject(ctx, args.projectId);
     return {
       lists: [
-        ...lists.map((list) => ({ key: createPersistedTaskListKey(list._id), ref: list.ref, name: list.name })),
+        ...lists.map((list) => ({ key: createPersistedTaskListKey(list._id), ref: list.ref, name: list.name, color: list.color })),
         { key: BACKLOG_SYSTEM_LIST.listKey, ref: BACKLOG_SYSTEM_LIST.ref, name: BACKLOG_SYSTEM_LIST.name },
       ],
       labels: labels.map((label) => ({ id: label._id, name: label.name, color: label.color })),
