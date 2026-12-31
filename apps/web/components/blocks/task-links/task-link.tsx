@@ -10,7 +10,7 @@ import { AppLink, shouldHandleInPlaceNavigation, useRouteParams } from "@/lib/na
 import { getThreadPullRequestPresentation } from "@/lib/threads/pull-request";
 import { cn } from "@/lib/utils";
 import type { OpenPullRequest } from "@/components/blocks/integrations";
-import { parseSnapshot, type ConvoyLink, type PullRequestLinkTarget } from "./parsers";
+import { parseSnapshot, type ArtifactLinkTarget, type ProjectLink, type PullRequestLinkTarget, type TaskLinkTarget } from "./parsers";
 
 export type TaskLinkHandlers = {
   /** Opens the task in the host's sidebar (OS-1686). */
@@ -24,7 +24,7 @@ export const TaskLinkHandlersContext = createContext<TaskLinkHandlers>({});
 /** `standalone`: the link is a whole paragraph or list item. `row`: it sits in a link table. */
 export const LayoutContext = createContext({ standalone: false, row: false });
 
-type LinkProps = { link: ConvoyLink; title?: string; children?: ReactNode };
+type LinkProps<T> = { link: T; title?: string; children?: ReactNode };
 
 const blockClassName = (row: boolean) =>
   cn(
@@ -36,12 +36,12 @@ const chipClassName =
   "relative -top-[1.5px] m-0.5 inline-flex h-6 max-w-[320px] items-center gap-1.5 rounded-md border border-border bg-muted/50 px-1.5 align-middle text-sm text-foreground no-underline transition-colors hover:bg-muted";
 
 /** The link text, unless it only repeats the URL or the ref. */
-function linkName(children: ReactNode, link: { path: string }, ref: string) {
+function linkName(children: ReactNode, link: ProjectLink, ref?: string) {
   return typeof children === "string" && children !== ref && !children.includes(link.path) ? children : undefined;
 }
 
 /** Plain left clicks on a link to the current project open in place; the rest, and any `open` declines with false, navigate. */
-function useOpenInPlace(link: Pick<ConvoyLink, "organizationSlug" | "projectAlias">, open: (() => boolean | void) | undefined) {
+function useOpenInPlace(link: ProjectLink, open: (() => boolean | void) | undefined) {
   const params = useRouteParams<{ organizationSlug?: string; projectAlias?: string }>();
   const sameProject =
     params?.organizationSlug === link.organizationSlug &&
@@ -52,7 +52,7 @@ function useOpenInPlace(link: Pick<ConvoyLink, "organizationSlug" | "projectAlia
   };
 }
 
-export function TaskLink({ link, title, children }: LinkProps) {
+export function TaskLink({ link, title, children }: LinkProps<TaskLinkTarget>) {
   const { standalone, row } = useContext(LayoutContext);
   const { onOpenTask } = useContext(TaskLinkHandlersContext);
   const onClick = useOpenInPlace(link, onOpenTask && (() => onOpenTask(link.refId)));
@@ -92,10 +92,11 @@ export function TaskLink({ link, title, children }: LinkProps) {
   );
 }
 
-export function ArtifactLink({ link, title, children }: LinkProps & { link: { artifactId: string } }) {
+export function ArtifactLink({ link, title, children }: LinkProps<ArtifactLinkTarget>) {
   const { standalone, row } = useContext(LayoutContext);
   const { onOpenArtifact } = useContext(TaskLinkHandlersContext);
-  const onClick = useOpenInPlace(link, onOpenArtifact && (() => onOpenArtifact(link.artifactId)));
+  // Only the full artifact page can focus a linked comment.
+  const onClick = useOpenInPlace(link, onOpenArtifact && !link.commentId ? () => onOpenArtifact(link.artifactId) : undefined);
   const typeKey = parseSnapshot(title).typeKey;
   const extension = typeKey === "md" || typeKey === "html" ? typeKey : undefined;
   const badge = extension && <PillMeta variant="badge" className="mt-px">{extension}</PillMeta>;
@@ -107,7 +108,7 @@ export function ArtifactLink({ link, title, children }: LinkProps & { link: { ar
         <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate font-medium">{name}</span>
         {badge}
-        <span className="ml-auto shrink-0 pl-2 text-xs font-medium text-muted-foreground tabular-nums">{link.refId}</span>
+        {link.refId && <span className="ml-auto shrink-0 pl-2 text-xs font-medium text-muted-foreground tabular-nums">{link.refId}</span>}
       </AppLink>
     );
   }
@@ -122,7 +123,7 @@ export function ArtifactLink({ link, title, children }: LinkProps & { link: { ar
 }
 
 /** Opens the PR in the host's sidebar or the in-app reader; the state comes from the `state=` snapshot. */
-export function PullRequestLink({ link, title, children }: { link: PullRequestLinkTarget; title?: string; children?: ReactNode }) {
+export function PullRequestLink({ link, title, children }: LinkProps<PullRequestLinkTarget>) {
   const { standalone, row } = useContext(LayoutContext);
   const { onOpenPullRequest } = useContext(TaskLinkHandlersContext);
   const onClick = useOpenInPlace(link, onOpenPullRequest && (() => onOpenPullRequest(link.repo, link.number)));

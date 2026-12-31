@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { getAppUrlBase } from "@/convex/lib/shared/appUrl";
+import { appRoute } from "@/lib/navigation/routes";
+import { href } from "@/lib/navigation/target";
 import { parseConvoyLink, parsePullRequestLink, parseSnapshot } from "./parsers";
 
 describe("parseConvoyLink", () => {
@@ -14,7 +16,7 @@ describe("parseConvoyLink", () => {
     expect(parseConvoyLink("/o/acme/OS?task=OS-1")?.refId).toBe("OS-1");
   });
 
-  test("accepts task page links (docs/specs/task-page.md)", () => {
+  test("accepts task and artifact page links", () => {
     expect(parseConvoyLink(`${getAppUrlBase()}/o/acme/OS/tasks/OS-1?artifact=kd7`)).toMatchObject({
       refId: "OS-1",
       artifactId: "kd7",
@@ -23,10 +25,22 @@ describe("parseConvoyLink", () => {
       path: "/o/acme/OS/tasks/OS-1?artifact=kd7",
     });
     expect(parseConvoyLink("/o/acme/OS/tasks/not-a-ref")).toBeNull();
+    const path = href(appRoute.projectArtifact("personal", "VC", "kd7"));
+    for (const url of [path, getAppUrlBase() + path]) {
+      expect(parseConvoyLink(url)).toMatchObject({
+        organizationSlug: "personal",
+        projectAlias: "VC",
+        artifactId: "kd7",
+        path,
+      });
+    }
   });
 
   test("rejects other origins, other routes, and unfinished streamed links", () => {
     expect(parseConvoyLink("https://evil.example/o/acme/OS?task=OS-1")).toBeNull();
+    expect(parseConvoyLink("https://evil.example/o/acme/OS/artifacts/kd7")).toBeNull();
+    expect(parseConvoyLink("/o/acme/OS/artifacts")).toBeNull();
+    expect(parseConvoyLink("/o/acme/OS/artifacts/kd7/other")).toBeNull();
     expect(parseConvoyLink(`${getAppUrlBase()}/o/acme/OS/threads?task=OS-1`)).toBeNull();
     expect(parseConvoyLink(`${getAppUrlBase()}/o/acme/OS?task=not a ref`)).toBeNull();
     expect(parseConvoyLink("streamdown:incomplete-link")).toBeNull();
@@ -35,6 +49,7 @@ describe("parseConvoyLink", () => {
   test("rejects malformed escapes in the org or project segment instead of throwing", () => {
     expect(parseConvoyLink("/o/%E0%A4/OS?task=OS-1")).toBeNull();
     expect(parseConvoyLink("/o/acme/%E0%A4?task=OS-1")).toBeNull();
+    expect(parseConvoyLink("/o/acme/%E0%A4/artifacts/kd7")).toBeNull();
   });
 });
 
