@@ -80,7 +80,7 @@ test("skills match by name only, and share the resource lists' cap and notes", (
   // The `/` menu's scope prefix ("skill:") is no part of the name.
   expect(rows("kill")).toEqual([]);
   const note = (skills: MentionSources["skills"]) => buildMentionMenu(sources({ skills }), "s:")?.sections[0].note?.text;
-  expect([note({ items: undefined }), note({ items: [] }), note(null)]).toEqual(["Loading skills…", "No skills found", "Open a project to mention its skills"]);
+  expect([note({ items: undefined }), note({ items: [] }), note(null)]).toEqual(["Loading skills…", "No skills found", "Open a workspace to mention its skills"]);
 });
 
 // OS-3441 CR round 1. Closest: the skill test above, whose names all start with the query.

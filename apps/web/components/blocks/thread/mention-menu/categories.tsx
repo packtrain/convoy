@@ -91,7 +91,7 @@ type RankedCategory = MentionCategory & { rank: number };
 
 /** A project list by name: null without a project, undefined while it loads, an Error when its query failed. */
 function searchList<T>(items: readonly T[] | Error | null | undefined, plural: string, { query, scoped }: MentionSearch, nameOf: (item: T) => string, toRow: (item: T) => MentionRow): MentionResults {
-  if (items === null) return { rows: [], ...(scoped ? { note: { text: `Open a project to mention its ${plural}`, searching: false } } : {}) };
+  if (items === null) return { rows: [], ...(scoped ? { note: { text: `Open a workspace to mention its ${plural}`, searching: false } } : {}) };
   if (items === undefined || items instanceof Error) return { rows: [], note: pendingNote(items, plural) };
   // These rows sit above the files, so a mixed list leaves out matches inside a word.
   const { matches } = searchByName(items, query, (item) => [nameOf(item)], { insideWords: scoped });
