@@ -112,6 +112,7 @@ export function ThreadTaskPane({
       onFiltersChange={onTasksFiltersChange}
       defaultViewListId={project ? getDefaultViewListId(project) : null}
       defaultViewListRef={project?.defaultViewListRef}
+      projectView={project}
       hiddenTaskTableColumns={hiddenTaskTableColumns}
       allowedStatuses={threadWorkspace.allowedStatuses}
       currentUserId={threadWorkspace.currentUserId}

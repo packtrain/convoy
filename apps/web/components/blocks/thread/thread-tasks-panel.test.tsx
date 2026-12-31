@@ -10,6 +10,18 @@ import { DEFAULT_THREAD_TASKS_PANEL_FILTERS, ThreadTasksPanel } from "./thread-t
 import { withProjectRole } from "@/test-utils/project-role";
 import type { ProjectRole } from "@/lib/authz/roles";
 
+const sectionsMock = vi.fn();
+const launchSections = {
+  sections: [{ _id: "launch", name: "Launch", rank: "a0" }],
+  isLoading: false,
+};
+vi.mock("@/lib/tasks/hooks/use-task-sections", () => ({
+  useTaskSections: (...args: unknown[]) => sectionsMock(...args),
+}));
+vi.mock("@/lib/preferences/use-user-preferences", () => ({
+  useSectionAppearance: () => ({ sectionHeaderStyle: "compact", sectionColorStyle: "tint" }),
+}));
+
 const useTasksMock = vi.fn();
 const useSelectedTaskListMock = vi.fn();
 const useTaskTableControllerMock = vi.fn();
@@ -17,6 +29,7 @@ const useQueryMock = vi.hoisted(() => vi.fn());
 const usePaginatedQueryMock = vi.hoisted(() => vi.fn());
 
 vi.mock("convex/react", () => ({
+  useMutation: () => vi.fn(),
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   usePaginatedQuery: (...args: unknown[]) => usePaginatedQueryMock(...args),
 }));
@@ -233,6 +246,7 @@ function createTableController(args: Record<string, unknown>) {
 describe("ThreadTasksPanel", () => {
   beforeEach(() => {
     clearLastResolvedValueCacheForTests();
+    sectionsMock.mockReturnValue({ sections: [], isLoading: false });
     useIsMobileMock.mockReturnValue(false);
     useTasksMock.mockReturnValue(createTaskResult());
     useSelectedTaskListMock.mockReturnValue(null);
@@ -322,6 +336,7 @@ describe("ThreadTasksPanel", () => {
   });
 
   test("starts on the default active task list with all status filters", () => {
+    sectionsMock.mockReturnValue(launchSections);
     render(
       <ThreadTasksPanel
         projectId={"project_1" as Id<"projects">}
@@ -337,8 +352,12 @@ describe("ThreadTasksPanel", () => {
     expect(useSelectedTaskListMock).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project_1",
-        selectedListRef: null,
+        selectedListRef: "INBOX",
       })
+    );
+    expect(sectionsMock).toHaveBeenCalledWith("project_1", "INBOX");
+    expect(taskTableMock.mock.lastCall?.[0].tasks).toContainEqual(
+      expect.objectContaining({ kind: "group-header", groupId: "section:launch" })
     );
     expect(useTasksMock).toHaveBeenLastCalledWith(
       "project_1",
@@ -349,6 +368,8 @@ describe("ThreadTasksPanel", () => {
     expect(useTaskTableControllerMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         projectId: "project_1",
+        transformRows: expect.any(Function),
+        allowRootAddTask: false,
         currentUserId: "user_1",
         statusFilter: "all",
         assigneeFilter: null,
@@ -356,12 +377,22 @@ describe("ThreadTasksPanel", () => {
       })
     );
     expect(taskTableMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ maxHeight: "100%" })
+      expect.objectContaining({
+        maxHeight: "100%",
+        renderSectionRow: expect.any(Function),
+        onGroupDrop: expect.any(Function),
+      })
     );
     expect(screen.queryByRole("heading", { name: "Tasks" })).toBeNull();
   });
 
   test("switches lists and opens selected tasks through the parent callback", async () => {
+    sectionsMock.mockReturnValue(launchSections);
+    useSelectedTaskListMock.mockImplementation(({ selectedListRef }) =>
+      selectedListRef === "SPRINT-1"
+        ? { defaultViewMode: "list", defaultListGroupBy: "priority" }
+        : null
+    );
     const onOpenTask = vi.fn();
     render(
       <ThreadTasksPanel
@@ -381,6 +412,9 @@ describe("ThreadTasksPanel", () => {
       );
     });
 
+    expect(taskTableMock.mock.lastCall?.[0].tasks).toContainEqual(
+      expect.objectContaining({ kind: "group-header", groupId: "priority:high" })
+    );
     fireEvent.click(screen.getByRole("button", { name: "OS-1" }));
 
     expect(onOpenTask).toHaveBeenCalledWith({
@@ -448,6 +482,7 @@ describe("ThreadTasksPanel", () => {
   });
 
   test("search hits render flat in relevance order and cannot be reordered or added to", async () => {
+    sectionsMock.mockReturnValue(launchSections);
     const taskResult = createTaskResult();
     useTasksMock.mockReturnValue(taskResult);
     render(<ThreadTasksPanel projectId={"project_1" as Id<"projects">} onOpenTask={vi.fn()} />);
@@ -457,6 +492,7 @@ describe("ThreadTasksPanel", () => {
       expect(screen.getByRole("button", { name: "OS-9" })).toBeDefined();
     });
 
+    expect(taskTableMock.mock.lastCall?.[0].renderSectionRow).toBeUndefined();
     const controllerArgs = useTaskTableControllerMock.mock.lastCall?.[0] as {
       allowAddTask: boolean;
       preserveRootOrder: boolean;
