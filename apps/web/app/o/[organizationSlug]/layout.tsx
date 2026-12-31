@@ -17,6 +17,7 @@ import { MobileNavBarProvider } from "@/components/blocks/mobile/mobile-nav-cont
 import { CurrentOrgProjectProvider } from "@/lib/routing/current-org-project-context";
 import { GlobalTaskQuickOpen } from "@/components/blocks/tasks/global-task-quick-open";
 import { QuickThreadDialog } from "@/components/blocks/thread/quick-thread";
+import { ResourceMentionSubscriptions } from "@/components/blocks/thread/resource-mentions";
 import { ThreadRoutePreloader } from "@/components/blocks/thread/thread-route-preloader";
 import { NotificationToasts } from "@/components/blocks/notifications/notification-toasts";
 import { useAppAuthReadiness } from "@/lib/auth/use-app-auth-readiness";
@@ -91,6 +92,7 @@ export default function OrganizationLayout({
             <AppSidebar organizationId={org._id} organizationSlug={organizationSlug} />
             <GlobalTaskQuickOpen organizationId={org._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
             <QuickThreadDialog organizationId={org._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+            <ResourceMentionSubscriptions organizationId={org._id} organizationSlug={organizationSlug} />
             <NotificationToasts />
             <SidebarInset>{children}</SidebarInset>
             {/* Global mobile bottom nav bar — fixed slots on every page. */}

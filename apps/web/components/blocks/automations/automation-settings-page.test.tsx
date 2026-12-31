@@ -85,13 +85,14 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
 vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement }: { value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode }) {
-    // The real editor reads its content only on mount.
-    const [mounted] = useState(value.text);
+  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey }: { value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
+    // The real editor reads its content again only when the key changes.
+    const [mounted, setMounted] = useState({ seedKey, text: value.text });
+    if (mounted.seedKey !== seedKey) setMounted({ seedKey, text: value.text });
     return (
     <div>
       {promptReplacement ?? <div data-testid="composer-prompt">{value.text}</div>}
-      <div data-testid="composer-mounted">{mounted}</div>
+      <div data-testid="composer-mounted">{mounted.text}</div>
       <button type="button" onClick={() => onChange({ ...value, text: "Edited prompt" })}>
         Edit the prompt
       </button>

@@ -257,7 +257,7 @@ function AutomationForm({
   const [customGuidePrompt, setCustomGuidePrompt] = useState<string | null>(initial.guidePrompt);
   // Custom starts from the project's Guide prompt; null there is the built-in one.
   const projectGuidePrompt = useQuery(api.integrations.github.guides.getPrompt, guides ? { projectId } : "skip");
-  // Bumped when an agent seeds the prompt: the editor reads its content only on mount.
+  // Bumped when an agent seeds the prompt: the editor owns the text otherwise.
   const [composerKey, setComposerKey] = useState(0);
   const [saving, setSaving] = useState(false);
   // Errors wait for the first Save, as GitHub's and Linear's forms do (UXR OS-2801).
@@ -691,8 +691,8 @@ function AutomationForm({
               <Label>Thread</Label>
               <div className={canEditRule ? undefined : "opacity-60"} inert={!canEditRule}>
                 <StoredThreadComposer
-                  // The editor reads the prompt only on mount, so it remounts when the prompt comes back.
-                  key={`${composerKey}:${guides}`}
+                  // The editor takes the prompt again only when this changes.
+                  seedKey={`${composerKey}:${guides}`}
                   projectId={projectId}
                   profiles={profiles}
                   value={draft}

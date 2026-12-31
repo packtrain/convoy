@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import {
   createContext,
-  isValidElement,
   forwardRef,
   useContext,
   useImperativeHandle,
@@ -3986,8 +3985,8 @@ describe("ThreadWorkspace", () => {
       const tasksTab = screen.getByRole("tab", { name: "Tasks" });
       const composerProps = detailThreadComposerRenderMock.mock.calls.at(-1)![0] as React.ComponentProps<typeof import("@/components/blocks/thread/thread-composer").ThreadComposer>;
       const selector = composerProps.workflowSelector;
-      if (!isValidElement<{ onChange: (value: { _id: Id<"workflows">; name: string }) => void }>(selector)) throw new Error("Missing workflow selector");
-      await act(async () => { selector.props.onChange({ _id: "workflow_1" as Id<"workflows">, name: "Review" }); });
+      if (!selector) throw new Error("Missing workflow selector");
+      await act(async () => { selector.onChange({ _id: "workflow_1" as Id<"workflows">, name: "Review" }); });
       const draft = document.querySelector<HTMLElement>('[data-slot="add-to-group-draft"]')!;
       fireEvent.click(within(draft).getByRole("button", { name: "Composer submit" }));
       await vi.waitFor(() => expect(updateTitleMutationMock).toHaveBeenCalledWith(expect.objectContaining({ workflowId: "workflow_1" })));

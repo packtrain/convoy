@@ -183,9 +183,9 @@ describe("skill composer items", () => {
       displayLabel: "/pdf-tools",
     };
 
-    // OS-2739: model mentions come back as pills too, so editing a message hides the slug.
+    // OS-2739: model mentions come back as pills too, so editing a message hides the slug. OS-3439: resources too.
     expect(
-      buildComposerJsonFromPromptContent("Use [/pdf-tools](convoy://skill/pdf-tools) with @[GPT-6.2 Sol](model:codex/gpt-6.2-sol) now", [ref])
+      buildComposerJsonFromPromptContent("Use [/pdf-tools](convoy://skill/pdf-tools) with @[GPT-6.2 Sol](model:codex/gpt-6.2-sol) now @[Release](workflow:wf1)", [ref])
     ).toEqual({
       type: "doc",
       content: [
@@ -196,7 +196,8 @@ describe("skill composer items", () => {
             { type: "slashCommand", attrs: ref },
             { type: "text", text: " with " },
             { type: "modelMention", attrs: { runtime: "codex", model: "gpt-6.2-sol", label: "GPT-6.2 Sol" } },
-            { type: "text", text: " now" },
+            { type: "text", text: " now " },
+            { type: "resourceMention", attrs: { kind: "workflow", id: "wf1", label: "Release" } },
           ],
         },
       ],

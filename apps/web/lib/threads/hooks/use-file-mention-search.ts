@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useConvex } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -42,31 +42,26 @@ export function useFileMentionSearch(
   query: string | null
 ): { files: string[]; isLoading: boolean } {
   const convex = useConvex();
-  // The rendered results carry the query they answered: isLoading stays true
-  // from the first keystroke until the op for the *current* query settles,
-  // with no "no results" flash across the debounce/enqueue/watch gaps.
-  const [settled, setSettled] = useState<{ query: string; files: string[] } | null>(null);
+  // The results carry the directory and query they answered: isLoading stays true from the first
+  // keystroke until the *current* query settles, with no "no results" flash across the gaps, and
+  // another directory's files never show.
+  const [settled, setSettled] = useState<{ pathKey: string; query: string; files: string[] } | null>(null);
   const [debouncedQuery, setDebouncedQuery] = useState<string | null>(null);
-  const [activeOpId, setActiveOpId] = useState<Id<"cliWorktreeOps"> | null>(null);
 
   const profileId = context?.isProfileOnline ? context.profileId : null;
   const pathId = context?.isProfileOnline ? context.pathId : null;
   const enabled =
     convex !== undefined && profileId !== null && pathId !== null && query !== null;
 
-  // Render-phase adjustment (not an effect): closing the menu clears the
-  // debounced query immediately.
-  if (!enabled && debouncedQuery !== null) {
+  // Render-phase adjustment (not an effect): closing the menu, or leaving its Files filter,
+  // clears the search at once, so reopening it can't offer the last query's files.
+  if (!enabled && (debouncedQuery !== null || settled !== null)) {
     setDebouncedQuery(null);
-  }
-
-  // Stale results from another working directory must not flash in the menu.
-  const pathKey = profileId && pathId ? `${profileId}:${pathId}` : null;
-  const lastPathKeyRef = useRef(pathKey);
-  if (lastPathKeyRef.current !== pathKey) {
-    lastPathKeyRef.current = pathKey;
     setSettled(null);
   }
+
+  const pathKey = `${profileId}:${pathId}`;
+  const current = enabled && settled?.pathKey === pathKey ? settled : null;
 
   useEffect(() => {
     if (!enabled) {
@@ -76,14 +71,25 @@ export function useFileMentionSearch(
     return () => clearTimeout(timeout);
   }, [enabled, query]);
 
-  // Enqueue on each debounced query change. A newer enqueue simply replaces
-  // the watched op; a stale op's result is never consumed (the row gets
-  // TTL-pruned server-side).
+  // One search per debounced query, from its request to its result. A newer one stops it, so an older result is
+  // never consumed (the row gets TTL-pruned server-side).
   useEffect(() => {
     if (!convex || debouncedQuery === null || !profileId || !pathId) {
       return;
     }
-    let cancelled = false;
+    let isStopped = false;
+    let unsubscribe = () => {};
+    const stop = () => {
+      // Once: a second unsubscribe throws.
+      if (isStopped) return;
+      isStopped = true;
+      unsubscribe();
+    };
+    const settle = (files: string[]) => {
+      if (isStopped) return;
+      stop();
+      setSettled({ pathKey: `${profileId}:${pathId}`, query: debouncedQuery, files });
+    };
     convex
       .mutation(api.cli.worktreeOps.enqueue, {
         profileId: profileId as Id<"cliProfiles">,
@@ -91,51 +97,29 @@ export function useFileMentionSearch(
         pathId,
         query: debouncedQuery,
       })
-      .then((id) => {
-        if (!cancelled) {
-          setActiveOpId(id);
-        }
+      .then((opId) => {
+        if (isStopped) return;
+        const watch = convex.watchQuery(api.cli.worktreeOps.get, { opId });
+        // A failed read, or a row already pruned, ends the search too, so the menu stops waiting on it.
+        const consume = () => {
+          try {
+            const op = watch.localQueryResult();
+            if (op === undefined || op?.status === "pending") return;
+            settle(op?.status === "done" ? parseFiles(op.resultJson) : []);
+          } catch {
+            settle([]);
+          }
+        };
+        unsubscribe = watch.onUpdate(consume);
+        // Consume a result that already settled before this watcher attached.
+        consume();
       })
-      .catch(() => {
-        if (!cancelled) {
-          setActiveOpId(null);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch(() => settle([]));
+    return stop;
   }, [convex, debouncedQuery, pathId, profileId]);
 
-  // Watch the active op with a client subscription and consume it on settle.
-  useEffect(() => {
-    if (!convex || !activeOpId) {
-      return;
-    }
-    const watch = convex.watchQuery(api.cli.worktreeOps.get, { opId: activeOpId });
-    const consume = () => {
-      let op;
-      try {
-        op = watch.localQueryResult();
-      } catch {
-        op = null;
-      }
-      if (!op || op.status === "pending") {
-        return;
-      }
-      setActiveOpId(null);
-      setSettled({
-        query: op.query ?? "",
-        files: op.status === "done" ? parseFiles(op.resultJson) : [],
-      });
-    };
-    const unsubscribe = watch.onUpdate(consume);
-    // Consume a result that already settled before this watcher attached.
-    queueMicrotask(consume);
-    return unsubscribe;
-  }, [activeOpId, convex]);
-
   return {
-    files: enabled && settled ? settled.files : [],
-    isLoading: enabled && settled?.query !== query,
+    files: current?.files ?? [],
+    isLoading: enabled && current?.query !== query,
   };
 }

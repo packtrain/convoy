@@ -646,10 +646,13 @@ never its content, and the agent reads it with `convoy artifacts get <id>`.
 Storage, the prompt line, pills, and the drop are in
 [task artifacts](task-artifacts.md#task-sidebar-behavior).
 
-- **`@` in the thread composer** lists an Artifacts section after
-  Attachments and before Files and Models (OS-2865), in this order:
-  1. artifacts of the task attached to the draft, else of the thread's task
-     (`associatedTaskId`), so a reply finds them without re-attaching it;
+- **`@` in the thread composer** lists an Artifacts section right after
+  Attachments (OS-2865), and `@art:` lists it alone
+  ([filters](cli-composer-file-mentions.md#filters-os-3439)), in this order:
+  1. artifacts of the task attached to the draft, then of the thread's task
+     (`associatedTaskId`), so a reply finds them without re-attaching it
+     (OS-3439). An artifact on more than one list shows once, at its first
+     place;
   2. the project's pinned artifacts;
   3. the other project artifacts: the most recently updated with no query,
      the server's name search with one.
@@ -671,10 +674,13 @@ Storage, the prompt line, pills, and the drop are in
   Enter can attach and attached rows never crowd one out.
 
   Like Files, the section holds its place while its lists load: with no rows
-  yet it shows "Searching artifacts…", then "No artifacts found", and it keeps
-  the menu open with the agent offline. Enter and Tab wait instead of sending
-  the raw `@query` or committing a lower row while the open menu has nothing
-  to pick, or while a section above the highlighted row (Artifacts or Files)
+  yet it shows "Searching artifacts…", then "No artifacts found" (or the menu's
+  one "No results found" when nothing else matches), and it keeps
+  the menu open with the agent offline. Enter waits instead of sending
+  the raw `@query` while the open menu has nothing to pick; Tab waits only
+  until the searches end
+  ([keyboard rules](cli-composer-file-mentions.md)). Both wait instead of committing a
+  lower row while a section above the highlighted row (Artifacts or Files)
   has no rows yet and is still searching. A row the user moved to with the
   arrow keys still wins while it shows, Shift+Enter (Enter on touch) still
   adds a line, and Escape closes the menu so Enter sends. A query with
@@ -687,7 +693,8 @@ Storage, the prompt line, pills, and the drop are in
   send. Shared threads are read-only
   ([cli-thread-sharing.md](cli-thread-sharing.md)), so the sender is always the
   thread owner and the agent can read what they attach.
-- **Reads:** the three queries subscribe only while an `@` query is open. The
+- **Reads:** the queries subscribe only while an `@` query searches artifacts,
+  with one task query per distinct task. The
   pinned list is the sidebar's own subscription, so it costs nothing extra.
   The project search waits 200 ms after the last keystroke. It is skipped
   when task and pinned matches already fill the 8 rows, since a search reads

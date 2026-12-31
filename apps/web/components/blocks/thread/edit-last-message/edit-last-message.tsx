@@ -5,6 +5,7 @@ import { useConvex, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { Spinner } from "@/components/custom/spinner";
 import {
+  attrsFromCommand,
   buildComposerJsonFromPromptContent,
   buildSkillComposerItems,
   buildSlashCommandMarkdownLink,
@@ -78,8 +79,8 @@ export function EditLastMessage(props: EditLastMessageProps) {
     return <Spinner />;
   }
   const catalog: ThreadComposerCommandRef[] = [
-    ...(commands ?? []).map(({ id, scope, key, canonicalKey, displayLabel }) => ({ type: "slash-command" as const, id, scope, key, canonicalKey, displayLabel })),
-    ...buildSkillComposerItems(skills ?? []).map(({ id, scope, key, canonicalKey, displayLabel }) => ({ type: "skill" as const, id, scope, key, canonicalKey, displayLabel })),
+    ...(commands ?? []).map(attrsFromCommand),
+    ...buildSkillComposerItems(skills ?? []).map(attrsFromCommand),
   ];
   const refs = links.flatMap((link) => {
     const ref = catalog.find((item) => buildSlashCommandMarkdownLink(item) === link[0]);

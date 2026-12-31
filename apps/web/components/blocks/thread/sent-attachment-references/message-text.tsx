@@ -11,8 +11,9 @@ import { useCachedRead, useTranscriptReadCache } from "@/components/blocks/threa
 import type { Id } from "@/convex/_generated/dataModel";
 import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/slash-commands/display";
 import { splitAttachmentReferences, splitFileMentions } from "@/lib/threads/message-attachments";
-import { splitModelMentions } from "@/lib/threads/model-mentions";
+import { splitMentionLinks } from "@/lib/threads/mention-links";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
+import { ResourceMentionPill } from "@/components/blocks/thread/resource-mentions";
 import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
 import { PullRequestReferenceChip } from "@/components/blocks/integrations";
 import { splitPullRequestMentions } from "@/lib/threads/pull-request-mentions";
@@ -24,7 +25,7 @@ type DisplayPart =
   | ReturnType<typeof splitSlashCommandDisplayLinks>[number]
   | ReturnType<typeof splitAttachmentReferences>[number]
   | ReturnType<typeof splitFileMentions>[number]
-  | ReturnType<typeof splitModelMentions>[number]
+  | ReturnType<typeof splitMentionLinks>[number]
   | ReturnType<typeof splitPullRequestMentions>[number];
 
 interface Props {
@@ -39,7 +40,7 @@ interface Props {
 /** An `@path` repository file, colored like its composer pill. */
 export function FileMentionLabel({ path }: { path: string }) {
   return (
-    <span data-file-mention={path} className="font-medium text-info">
+    <span data-file-mention={path} className="font-medium text-foreground">
       @{path}
     </span>
   );
@@ -89,8 +90,8 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
                 ? [quote]
                 : splitSlashCommandDisplayLinks(quote.value).flatMap<DisplayPart>((part) => {
                     if (part.type === "slash-command") return [part];
-                    return splitModelMentions(part.value).flatMap<DisplayPart>((segment) =>
-                      segment.type === "model"
+                    return splitMentionLinks(part.value).flatMap<DisplayPart>((segment) =>
+                      segment.type !== "text"
                         ? [segment]
                         : splitPullRequestMentions(segment.value, repos).flatMap<DisplayPart>((piece) =>
                             piece.type === "pullRequest"
@@ -120,6 +121,7 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
           if (part.type === "text") return part.value;
           if (part.type === "file") return <FileMentionLabel key={partIndex} path={part.path} />;
           if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
+          if (part.type === "resource") return <ResourceMentionPill key={partIndex} mention={part.mention} />;
           if (part.type === "pullRequest") return <PullRequestReferenceChip key={partIndex} pullRequest={part.mention} projectId={projectId} />;
           const file = fileFor(part.filename)!;
           const className = "inline rounded bg-muted px-1 py-0.5 font-medium text-info break-all";

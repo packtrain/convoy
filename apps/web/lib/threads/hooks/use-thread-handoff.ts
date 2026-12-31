@@ -102,7 +102,7 @@ export function useThreadHandoff({
       ...(full === null ? [] : [{ fileName: fullFileName, markdown: full }]),
     ];
 
-    // The new-thread composer is unmounted while a thread shows; an open draft tab remounts on the seed.
+    // The new-thread composer is unmounted while a thread shows; an open draft tab's editor takes the seed.
     const draftKey = tabDraftKey ?? getNewThreadDraftKey();
     const draftAttachments = getDraftSnapshot(draftKey)?.attachments;
     const kept = draftAttachments?.uploaded ?? [];

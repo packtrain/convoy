@@ -239,7 +239,7 @@ function RecurrenceEditor({
   const agentId = pickedAgent ? pickedAgent.id : delegatedAgentId;
   const agentChanged = agentId !== delegatedAgentId;
   const projectAgents = useQuery(api.agents.projectAgents.listByProject, canEditThread && startThread ? { projectId } : "skip");
-  // Bumped when an agent seeds the prompt: the editor reads its content only on mount.
+  // Bumped when an agent seeds the prompt: the editor owns the text otherwise.
   const [composerKey, setComposerKey] = useState(0);
   const applySeed = (from: string | undefined, to: string | undefined) => {
     const { draft, seeded } = applyAgentSeed(threadDraft, projectAgents ?? [], { from, to });
@@ -416,7 +416,7 @@ function RecurrenceEditor({
           {startThread ? (
             <>
               <StoredThreadComposer
-                key={composerKey}
+                seedKey={composerKey}
                 placeholder="Prompt for every occurrence's thread. Type / to insert a saved prompt."
                 projectId={projectId}
                 profiles={profiles}

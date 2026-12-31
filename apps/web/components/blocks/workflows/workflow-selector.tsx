@@ -73,8 +73,8 @@ export function WorkflowSelector({
             className={cn("size-3.5 shrink-0", value ? !value.color && "text-info" : "opacity-70")}
             style={value?.color ? { color: value.color } : undefined}
           />
-          {/* Icon-only in a narrow composer bar; the title/aria-label carry the value. */}
-          <span className={cn("hidden min-w-0 max-w-32 truncate @2xl/composer-bar:inline", !value && "text-muted-foreground")}>
+          {/* Icon-only in a narrow composer bar, later for a picked workflow; the title/aria-label carry the value. */}
+          <span className={cn("hidden min-w-0 max-w-32 truncate", value ? "@md/composer-bar:inline" : "text-muted-foreground @2xl/composer-bar:inline")}>
             {value?.name ?? "Workflow"}
           </span>
           <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />

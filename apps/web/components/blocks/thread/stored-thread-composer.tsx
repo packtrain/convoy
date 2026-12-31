@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { WorkspacePreferenceSelector } from "@/components/blocks/agents/agent-automation-fields";
 import { ThreadComposer } from "@/components/blocks/thread/thread-composer";
-import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import type { ThreadAgentSelectorAgent } from "@/components/blocks/thread/thread-agent-selector";
 import type { WorkingDirectorySelectorProfile } from "@/components/blocks/thread/working-directory-selector";
 import { isWorktreeParent } from "@/convex/lib/contracts/validators";
@@ -168,6 +167,7 @@ export function StoredThreadComposer({
   placeholder,
   promptReplacement,
   worktreeOnly = false,
+  seedKey,
 }: {
   projectId: Id<"projects">;
   profiles: WorkingDirectorySelectorProfile[];
@@ -182,10 +182,13 @@ export function StoredThreadComposer({
   promptReplacement?: React.ReactNode;
   /** The Action always runs in a new worktree, so there is no workspace to pick. */
   worktreeOnly?: boolean;
+  /** Changes when the host rewrites the prompt: the editor owns it otherwise. */
+  seedKey: string | number;
 }) {
   const orgProject = useOptionalCurrentOrgProject();
-  // Seeded once on mount; the editor owns the content afterwards.
-  const [initialContent] = useState(() => buildComposerJsonFromPromptContent(value.text, value.document.refs));
+  const seedOf = () => ({ seedKey, content: buildComposerJsonFromPromptContent(value.text, value.document.refs) });
+  const [seed, setSeed] = useState(seedOf);
+  if (seed.seedKey !== seedKey) setSeed(seedOf());
   const patch = (fields: Partial<ThreadDraft>) => onChange((prev) => ({ ...prev, ...fields }));
   const runtimeSelectors = useComposerRuntimeOverrides(value, patch);
 
@@ -199,7 +202,8 @@ export function StoredThreadComposer({
       containerClassName="p-0"
       contentClassName="max-w-none"
       initialInput={value.text}
-      initialComposerContent={initialContent}
+      seedKey={seedKey}
+      initialComposerContent={seed.content}
       onInputChange={(text) => patch({ text })}
       onComposerDocumentChange={(document) => patch({ document })}
       hideAttachmentTools
@@ -208,15 +212,15 @@ export function StoredThreadComposer({
       // The summary would read the repository path as Work locally.
       readOnlyWorkspace={worktreeOnly ? WORKTREE_ONLY : undefined}
       workflowSelector={
-        orgProject?.projectAlias && onWorkflowChange ? (
-          <WorkflowSelector
-            projectId={projectId}
-            organizationSlug={orgProject.organizationSlug}
-            projectAlias={orgProject.projectAlias}
-            value={value.workflow ?? null}
-            onChange={onWorkflowChange}
-          />
-        ) : null
+        orgProject?.projectAlias && onWorkflowChange
+          ? {
+              projectId,
+              organizationSlug: orgProject.organizationSlug,
+              projectAlias: orgProject.projectAlias,
+              value: value.workflow ?? null,
+              onChange: onWorkflowChange,
+            }
+          : undefined
       }
       selectorsProps={{
         ...runtimeSelectors,

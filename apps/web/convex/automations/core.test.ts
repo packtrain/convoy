@@ -354,11 +354,16 @@ describe("automations CRUD", () => {
     const automationId = await create();
     const viewer = await member("viewer");
     expect(await viewer.asMember.query(api.automations.core.list, { projectId: project._id })).toHaveLength(1);
+    // The composer's `@` list: names only, so a run (`lastRun`) never changes the answer (OS-3439).
+    expect(await viewer.asMember.query(api.automations.core.listNames, { projectId: project._id })).toEqual([
+      { _id: automationId, name: "Review PRs", paused: false, triggerKind: "pull_request.opened", createdAt: expect.any(Number) },
+    ]);
     await expect(
       viewer.asMember.mutation(api.automations.core.create, { projectId: project._id, name: "Mine", trigger: TRIGGER, actions: [viewer.action] })
     ).rejects.toThrow();
     const outsider = await ctx.user();
     expect(await ctx.asUser(outsider).query(api.automations.core.list, { projectId: project._id })).toEqual([]);
+    expect(await ctx.asUser(outsider).query(api.automations.core.listNames, { projectId: project._id })).toEqual([]);
     // An outsider learns nothing from an ID that exists.
     await expect(ctx.asUser(outsider).mutation(api.automations.core.update, { automationId, trigger: TRIGGER })).rejects.toThrow(errors.AUTOMATION_NOT_FOUND);
   });

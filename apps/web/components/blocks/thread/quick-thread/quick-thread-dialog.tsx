@@ -129,7 +129,8 @@ function QuickThreadComposer({ projectId, organizationId, onStarted }: QuickThre
         organizationId={organizationId}
         projectId={projectId}
         onSubmit={handleComposerSubmit}
-        draftScopeKey={`${QUICK_THREAD_DRAFT_KEY}-${composerSeedKey}`}
+        draftScopeKey={QUICK_THREAD_DRAFT_KEY}
+        seedKey={composerSeedKey}
         initialInput={resolvedDraftState.text}
         initialAttachments={draftFileParts}
         initialComposerContent={draft?.composerContent}

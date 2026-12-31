@@ -21,6 +21,8 @@ interface ComposerCatalogContextValue {
   organizationId: Id<"organizations">;
   projectId: Id<"projects">;
   catalog: Array<SlashCommandCatalogItem | SkillCatalogItem>;
+  /** The catalog's Skills, undefined while they load. */
+  skills: SkillCatalogItem[] | undefined;
   activate: () => void;
 }
 
@@ -57,12 +59,10 @@ export function ComposerCatalogProvider({
     api.skills.core.listByProject,
     activated ? { projectId } : "skip"
   );
+  const skillItems = useMemo(() => skills && buildSkillComposerItems(skills), [skills]);
   const catalog = useMemo(
-    () => [
-      ...(slashCommands ?? []),
-      ...buildSkillComposerItems(skills ?? []),
-    ],
-    [skills, slashCommands]
+    () => [...(slashCommands ?? []), ...(skillItems ?? [])],
+    [skillItems, slashCommands]
   );
 
   const value = useMemo<ComposerCatalogContextValue>(
@@ -70,9 +70,10 @@ export function ComposerCatalogProvider({
       organizationId,
       projectId,
       catalog,
+      skills: skillItems,
       activate,
     }),
-    [activate, catalog, organizationId, projectId]
+    [activate, catalog, organizationId, projectId, skillItems]
   );
 
   return (

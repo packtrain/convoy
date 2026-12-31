@@ -737,6 +737,10 @@ claiming a third character. `ComposerSlashCommandItem` is already a union of
 stored and runtime items, so Skills join as a third kind and reuse the menu,
 catalog query, pill, and draft serialization unchanged.
 
+The `@` menu lists the same Skills under `@skill:` and `@s:`, and inserts the
+same pill (OS-3441,
+[composer mentions](cli-composer-file-mentions.md#skill-mentions-os-3441)).
+
 The distinction is carried visually, not by syntax:
 
 - a **kind badge** in the suggestion menu row, alongside the existing scope
