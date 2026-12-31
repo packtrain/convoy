@@ -191,7 +191,7 @@ The "do this" half of an Automation, such as starting a CLI thread or creating a
 _Avoid_: Step, task, job
 
 **Trigger event**:
-Something that happened, inside or outside Convoy, that a Trigger reacts to, such as a pull request opening, a Task changing status, or GitHub checks failing on a branch. For an outside event a webhook only tells Convoy to look; the state is read from the platform.
+Something that happened, inside or outside Convoy, that a Trigger reacts to, such as a pull request opening, a Task changing status, or GitHub checks failing on a branch. For a GitHub event a webhook only tells Convoy to look; the state is read from GitHub. An event of a Connection carries what the service says about it.
 _Avoid_: Webhook, alert, incident
 
 **Automation run**:

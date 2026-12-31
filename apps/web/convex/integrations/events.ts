@@ -1,0 +1,482 @@
+import { eventItem, GatewayError, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
+import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
+import { action, env, internalAction, internalMutation, internalQuery, query, type MutationCtx, type QueryCtx } from "../_generated/server";
+import { getAutomationById, listActiveAutomationsForTrigger } from "../automations/lib/automationsRepo";
+import { emitEvent } from "../lib/events";
+import { getOptionalAuthenticatedAccess } from "../lib/access/auth";
+import { authorizeProjectAccess } from "../lib/access/permissions";
+import { ProjectPermission } from "../../lib/authz/permissions";
+import { automationEventSourceValidator } from "../lib/contracts/automations";
+import { catalogEvent, eventBlock, eventOperation, namedResource, readEventOperation, sealedCredential } from "../lib/contracts/integrations";
+import { ensure } from "../lib/shared/ensure";
+import { getActiveProjectById } from "../projects/lib/projectsRepo";
+import { errors } from "./errors";
+import { eventsPath } from "./httpHandlers";
+import { composioMode, gatewayFailures, openComposio, toGatewayKey, webhookBinding, withComposio } from "./lib/composio";
+import { getConnection, listConnections } from "./lib/connectorConnectionsRepo";
+import {
+  countEvent,
+  countOf,
+  countOfConnection,
+  deleteEventSource,
+  findEventSource,
+  findTriggerSource,
+  firstEventSource,
+  getEventSource,
+  insertConnectorEvent,
+  insertEventSource,
+  listEventSources,
+  purgeEventsBatch,
+  purgeSourceBatch,
+  saveEventChoices,
+  updateEventSource,
+} from "./lib/connectorEventsRepo";
+import { seal } from "./lib/credentials";
+import { getGatewayAccount, getGatewayEvents, normalizeGatewayAccountId, saveGatewayEvents, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
+import { authorizeChange } from "./lib/permissions";
+import { allowedEvent, connectionReader, requireConnected, resolveConnection, resolveEventSource, resolveRoute, resourceSetting, startsOn } from "./lib/resolution";
+import { connectionEvents, gatewayKey, toServiceName, type ConnectionEvents } from "./lib/validators";
+
+// The events of a connection that start automations (docs/specs/connectors.md#events).
+
+const dayMs = 24 * 60 * 60_000;
+const gatewayAccountId = v.id("gatewayAccounts");
+const sourceId = v.id("connectorEventSources");
+const target = { projectId: v.id("projects"), apiKey: v.optional(v.string()) };
+
+const events = v.array(catalogEvent);
+const working = connectionEvents.omit("events").extend({ limited: v.boolean(), list: v.string() });
+
+/** The project's connections that work, and each service's stored events once. */
+export const stored = internalQuery({
+  args: target,
+  returns: v.object({
+    connections: v.array(working),
+    lists: v.array(v.object({ list: v.string(), slug: v.string(), name: v.string(), key: gatewayKey, stored: v.union(v.object({ syncedAt: v.number(), events }), v.null()) })),
+  }),
+  handler: async (ctx, args) => {
+    const { project } = await authorizeChange(ctx, args);
+    const rows = composioMode() ? await listConnections(ctx, project._id) : [];
+    const found = await Promise.all(rows.map(async (row) => {
+      // A delivery names the sign-in it is for, so a service without one has no events.
+      const { account, health } = row.route?.accountId ? await resolveRoute(ctx, row.route, project) : { account: null, health: null };
+      return account && health === "connected" ? [{ row, account, list: `${account._id} ${row.provider}` }] : [];
+    }));
+    const lists = new Map(found.flat().map(({ row, account, list }) => [list, { row, account }]));
+    return {
+      connections: found.flat().map(({ row, list }) => ({ connectionId: row._id, name: row.name, provider: row.provider, service: toServiceName(row), outsiders: readsOutsiders(row.provider), limited: !row.access, list })),
+      lists: await Promise.all([...lists].map(async ([list, { row, account }]) => {
+        const saved = await getGatewayEvents(ctx, account._id, row.provider);
+        return { list, slug: row.provider, name: toServiceName(row), key: toGatewayKey(account), stored: saved && { syncedAt: saved.syncedAt, events: saved.events } };
+      })),
+    };
+  },
+});
+
+/** What can start an automation, by connection. One without usable events is left out; `events` is null when they couldn't be read. Each list is read again at most once a day. */
+export const list = action({
+  args: target,
+  returns: v.array(connectionEvents),
+  handler: async (ctx, args): Promise<ConnectionEvents[]> => {
+    const { connections, lists } = await ctx.runQuery(internal.integrations.events.stored, args);
+    const found = new Map<string, CatalogEvent[] | null>(await Promise.all(lists.map(async ({ list, slug, name, key, stored }) => {
+      if (stored && Date.now() - stored.syncedAt < dayMs) return [list, stored.events] as const;
+      try {
+        const fresh = await withComposio(ctx, key, (client) => client.events({ slug, name }));
+        await ctx.runMutation(internal.integrations.events.save, { gatewayAccountId: key.gatewayAccountId, service: slug, events: fresh });
+        return [list, fresh] as const;
+      } catch (error) {
+        console.error("Reading a service's events failed", slug, error);
+        return [list, stored?.events ?? null] as const;
+      }
+    })));
+    return connections.flatMap(({ list, limited, ...row }) => {
+      const all = found.get(list) ?? null;
+      const events = limited && all ? all.filter(({ settings }) => resourceSetting(row.provider, settings)) : all;
+      return events?.length === 0 ? [] : [{ ...row, events }];
+    });
+  },
+});
+
+export const save = internalMutation({
+  args: { gatewayAccountId, service: v.string(), events },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    // Disconnected in the meantime: nothing would ever delete the row.
+    if ((await getGatewayAccount(ctx, args.gatewayAccountId))?.sealed) await saveGatewayEvents(ctx, { ...args, syncedAt: Date.now() });
+    return null;
+  },
+});
+
+/** Whether the project may use the connection's gateway account now. */
+async function isConnected(ctx: QueryCtx, { projectId, route }: Doc<"connectorConnections">) {
+  const project = await getActiveProjectById(ctx, projectId);
+  return !!project && !!route && (await resolveRoute(ctx, route, project)).health === "connected";
+}
+
+const options = v.array(namedResource);
+const binding = v.object({ accountId: v.optional(v.string()), userId: v.string() });
+
+const asker = { ...target, connectionId: v.id("connectorConnections") };
+
+async function requireAsker(ctx: QueryCtx, args: ObjectType<typeof asker>) {
+  const { project } = await authorizeChange(ctx, args);
+  const row = await resolveConnection(ctx, args);
+  const route = await ensure(row.route ?? null).notNull(errors.event);
+  await requireConnected(ctx, row, project);
+  return { project, row, route };
+}
+
+/** The values that a connection limited to one resource has for the setting that names it. Null when only the service knows them. */
+function grantedOptions({ access, provider, options = [], resources }: Doc<"connectorConnections">, setting: string) {
+  return access || !resourceSetting(provider, [{ name: setting }]) ? null : options.filter(({ id }) => resources.includes(id));
+}
+
+export const opened = internalQuery({
+  args: { ...asker, setting: v.string() },
+  returns: v.object({ provider: v.string(), granted: v.union(options, v.null()), key: gatewayKey, binding }),
+  handler: async (ctx, { setting, ...args }) => {
+    const { project, row, route } = await requireAsker(ctx, args);
+    const { account } = await resolveRoute(ctx, route, project);
+    return { provider: row.provider, granted: grantedOptions(row, setting), key: toGatewayKey(account!), binding: { accountId: route.accountId, userId: route.userId } };
+  },
+});
+
+/** The values that a `listed` setting can have. For a connection limited to one resource that is what it was granted, without a call. */
+export const choices = action({
+  args: { ...asker, setting: v.string() },
+  returns: options,
+  handler: async (ctx, args): Promise<Infer<typeof options>> => {
+    const { provider, granted, key, binding } = await ctx.runQuery(internal.integrations.events.opened, args);
+    const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await client.choices(provider, args.setting, binding)).notNull(errors.event)));
+    return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, options: found });
+  },
+});
+
+/** Returns what the connection has now. Fails for someone who lost access while the service answered, so they don't get the answer. */
+export const saveChoices = internalMutation({
+  args: { ...asker, setting: v.string(), options },
+  returns: options,
+  handler: async (ctx, { setting, options: found, ...args }) => {
+    const { row } = await requireAsker(ctx, args);
+    const options = grantedOptions(row, setting) ?? found;
+    await saveEventChoices(ctx, { connectionId: row._id, setting, options });
+    return options;
+  },
+});
+
+// What `automations` asks, whose rows these are.
+
+const automationIds = v.array(v.id("automations"));
+
+/** The event an automation is saved with, checked, with the names that people see. */
+export const resolve = internalQuery({
+  args: { projectId: v.id("projects"), source: automationEventSourceValidator, before: v.optional(automationEventSourceValidator) },
+  returns: automationEventSourceValidator,
+  handler: async (ctx, { projectId, source, before }) =>
+    resolveEventSource(ctx, await ensure(getActiveProjectById(ctx, projectId)).notNull(errors.event), source, before),
+});
+
+/** Those of these automations that can't start on their event, and why. */
+export const blocked = internalQuery({
+  args: { automationIds },
+  returns: v.array(v.object({ automationId: v.id("automations"), block: eventBlock })),
+  handler: async (ctx, args) => {
+    const read = connectionReader(ctx);
+    const found = await Promise.all(args.automationIds.map(async (automationId) => {
+      const automation = await getAutomationById(ctx, automationId);
+      const block = automation && (await allowedEvent(ctx, automation, read));
+      return typeof block === "string" ? [{ automationId, block }] : [];
+    }));
+    return found.flat();
+  },
+});
+
+/** Those of these automations that start on what a source delivers. None once the project lost the gateway account. */
+export const starting = internalQuery({
+  args: { automationIds, sourceId },
+  returns: automationIds,
+  handler: async (ctx, args) => {
+    const source = await getEventSource(ctx, args.sourceId);
+    const read = connectionReader(ctx);
+    const connection = source && (await read(source.connectionId));
+    if (!connection || !(await isConnected(ctx, connection))) return [];
+    const found = await Promise.all(args.automationIds.map(async (automationId) => {
+      const automation = await getAutomationById(ctx, automationId);
+      return automation && (await startsOn(ctx, automation, source, read)) ? [automationId] : [];
+    }));
+    return found.flat();
+  },
+});
+
+/** How many events arrived in a month, for a connection or for one automation, and why Composio doesn't deliver. Null when none was ever asked for. */
+export const usage = query({
+  args: { automationId: v.optional(v.id("automations")), connectionId: v.optional(v.id("connectorConnections")), month: v.string(), apiKey: v.optional(v.string()) },
+  returns: v.union(v.object({ events: v.number(), error: v.union(v.string(), v.null()) }), v.null()),
+  handler: async (ctx, { automationId, month, apiKey, ...args }) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+    const source = automationId && (await getAutomationById(ctx, automationId))?.trigger.source;
+    const connectionId = automationId ? source?.connectionId : args.connectionId;
+    const row = auth && connectionId ? await getConnection(ctx, connectionId) : null;
+    if (!auth || !row || !(await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW))) return null;
+    if (!source) return (await firstEventSource(ctx, row._id)) && { events: await countOfConnection(ctx, row._id, month), error: null };
+    const found = await findEventSource(ctx, row._id, eventOperation(source));
+    return found && { events: await countOf(ctx, found._id, month), error: (found.wanted && found.error) || null };
+  },
+});
+
+// What Composio delivers (docs/specs/connectors.md#turning-an-event-on-and-off).
+
+/** Looks at what the event needs now, and asks Composio for it. */
+function schedule(ctx: MutationCtx, id: Id<"connectorEventSources">, delay = 0, attempt = 0) {
+  return ctx.scheduler.runAfter(delay, internal.integrations.events.apply, { sourceId: id, attempt });
+}
+
+/** The events that the project's automations may start on now, by connection and event. The oldest automation's version counts. */
+async function wantedEvents(ctx: QueryCtx, projectId: Id<"projects">) {
+  const project = await getActiveProjectById(ctx, projectId);
+  const automations = project ? await listActiveAutomationsForTrigger(ctx, projectId, "connection.event") : [];
+  const read = connectionReader(ctx);
+  const wanted = new Map<string, Pick<Doc<"connectorEventSources">, "connectionId" | "provider" | "route" | "operation" | "version">>();
+  for (const automation of automations) {
+    const { source } = automation.trigger;
+    const connection = automation.tools?.paused ? "waiting" : await allowedEvent(ctx, automation, read);
+    if (!source || typeof connection === "string" || (await resolveRoute(ctx, connection.route!, project!)).health !== "connected") continue;
+    const row = { connectionId: connection._id, provider: connection.provider, route: connection.route!, operation: eventOperation(source), version: source.version };
+    if (!wanted.has(eventKey(row))) wanted.set(eventKey(row), row);
+  }
+  return wanted;
+}
+
+const eventKey = ({ connectionId, operation }: Pick<Doc<"connectorEventSources">, "connectionId" | "operation">) => `${connectionId} ${operation}`;
+
+/** What Composio has to be asked for next. Null when it has on what it should. */
+function nextStep({ wanted, triggerId, asked, renew }: Doc<"connectorEventSources">) {
+  if (wanted) return !triggerId || asked || renew ? "on" : null;
+  // One whose ID never arrived has to be asked for again, to turn it off.
+  return triggerId ? "off" : asked ? "on" : null;
+}
+
+/** Turns on the events that the project's automations may start on, and the others off. `renew`: asks for each of that account again, as nothing sealed before may open anymore. */
+export const sync = internalMutation({
+  args: { projectId: v.id("projects"), renew: v.optional(gatewayAccountId) },
+  returns: v.null(),
+  handler: async (ctx, { projectId, renew }) => {
+    const wanted = await wantedEvents(ctx, projectId);
+    const known = new Map((await listEventSources(ctx, projectId)).map((row) => [eventKey(row), row]));
+    for (const [key, { connectionId, operation }] of wanted) {
+      const row = known.get(key) ?? (await findEventSource(ctx, connectionId, operation));
+      if (row) known.set(key, row);
+    }
+    for (const [key, row] of known) {
+      const now = wanted.get(key);
+      wanted.delete(key);
+      const isRenewed = !!now && renew === row.route.gatewayAccountId;
+      const next = { ...row, wanted: !!now, ...(isRenewed && { renew: true as const }) };
+      // One that failed is tried again whenever something is saved.
+      if (next.wanted === row.wanted && !row.error && !nextStep(next)) continue;
+      const { wanted: isWanted, call } = next;
+      await updateEventSource(ctx, row, {
+        wanted: isWanted, renew: next.renew, error: undefined, ...(call && { call: { ...call, again: true } }),
+        // What is on keeps its version.
+        ...(now && nextStep({ ...row, wanted: false }) === null && { version: now.version }),
+      });
+      await schedule(ctx, row._id);
+    }
+    for (const fields of wanted.values()) await schedule(ctx, await insertEventSource(ctx, { ...fields, projectId, wanted: true }));
+    return null;
+  },
+});
+
+/** How long after an unclear answer Convoy asks again. Asking twice gives one trigger. */
+const retries = [30_000, 5 * 60_000, 30 * 60_000];
+/** Longer than an action can run. */
+const callMs = 11 * 60_000;
+
+/**
+ * Claims the event for one call to Composio. Null when there is nothing to do, when Convoy may not call, or while another call runs, which looks again
+ * at its end. `lost`: only if that call never ended.
+ */
+export const begin = internalMutation({
+  args: { sourceId, attempt: v.number(), lost: v.optional(v.number()) },
+  returns: v.union(v.object({ on: v.boolean(), triggerId: v.optional(v.string()), asked: v.boolean(), operation: v.string(), version: v.string(), provider: v.string(), key: gatewayKey, seal: v.string(), binding }), v.null()),
+  handler: async (ctx, { attempt, lost, ...args }) => {
+    const source = await getEventSource(ctx, args.sourceId);
+    if (!source || (lost === undefined ? source.call && source.call.until > Date.now() : source.call?.until !== lost)) return null;
+    const { route, wanted, triggerId, operation, version, provider } = source;
+    const account = await getGatewayAccount(ctx, route.gatewayAccountId);
+    const isGone = !(await getConnection(ctx, source.connectionId));
+    const step = nextStep(source);
+    if (isGone && (!step || !account?.sealed)) await deleteEventSource(ctx, source._id);
+    if (!step || !account?.sealed || account.mode !== composioMode()) return null;
+    if (wanted && !(await wantedEvents(ctx, source.projectId)).has(eventKey(source))) return null;
+    const until = Date.now() + callMs;
+    // It can be off from here on, so resuming it asks again.
+    await updateEventSource(ctx, source, { call: { until }, ...(step === "off" && { renew: true }) });
+    if (attempt < retries.length) await ctx.scheduler.runAfter(callMs, internal.integrations.events.apply, { ...args, attempt: attempt + 1, lost: until });
+    // The sign-in ended with the connection, so a refusal means that nothing is on.
+    return { on: step === "on", triggerId, asked: !!source.asked && !isGone, operation, version, provider, key: toGatewayKey(account), seal: webhookBinding(account), binding: { accountId: route.accountId, userId: route.userId } };
+  },
+});
+
+export const apply = internalAction({
+  args: { sourceId, attempt: v.number(), lost: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { attempt, ...args }) => {
+    const job = await ctx.runMutation(internal.integrations.events.begin, { ...args, attempt });
+    if (!job) return null;
+    const { sourceId } = args;
+    const { key, binding, operation, version, provider: service, triggerId } = job;
+    const { gatewayAccountId, keyVersion } = key;
+    const settle = (result: { triggerId?: string; off?: boolean; error?: string; refused?: boolean; attempt?: number }) => ctx.runMutation(internal.integrations.events.settle, { sourceId, ...result });
+    try {
+      const client = await openComposio(key.sealed, key.binding);
+      if (!job.on) {
+        await client.turnOff(triggerId!);
+        await settle({ off: true });
+        return null;
+      }
+      const url = `${env.CONVEX_SITE_URL}${eventsPath}${gatewayAccountId}`;
+      const webhook = await seal({ kind: "apiKey", token: await client.webhookSecret(url) }, job.seal);
+      // Before the event is on, so its first delivery can be checked.
+      await ctx.runMutation(internal.integrations.events.saveWebhook, { gatewayAccountId, webhook });
+      if (!(await ctx.runMutation(internal.integrations.events.asking, { sourceId }))) return null;
+      const { event: slug, settings } = readEventOperation(operation);
+      await settle({ triggerId: await client.turnOn({ slug, version, service }, binding, settings, url) });
+    } catch (error) {
+      // The stored key can't be opened. Its message is for the admin.
+      if (error instanceof ConvexError) {
+        await settle({ error: String(error.data) });
+        return null;
+      }
+      if (!(error instanceof GatewayError)) throw error;
+      const { reason } = error;
+      if (reason === "credential") await ctx.runMutation(internal.integrations.setups.rejectKey, { gatewayAccountId, keyVersion });
+      if (reason === "uncertain" && attempt < retries.length) await settle({ attempt });
+      // A refusal says nothing about an earlier question without an answer.
+      else await settle({ error: turnErrors[reason] ?? gatewayFailures[reason].error, refused: reason === "rejected" && !job.asked });
+    }
+    return null;
+  },
+});
+
+const turnErrors: Partial<Record<GatewayFailure, string>> = {
+  rejected: errors.eventRefused,
+  gone: errors.eventWebhook,
+  uncertain: errors.gatewayUnreachable,
+};
+
+/** Ends the call, and looks again after `delay`, or at once when something was decided while it ran. */
+async function endCall(ctx: MutationCtx, source: Doc<"connectorEventSources">, fields: Parameters<typeof updateEventSource>[2], retry?: { delay: number; attempt: number }) {
+  const next = await updateEventSource(ctx, source, { ...fields, call: undefined });
+  if (source.call?.again) await schedule(ctx, source._id);
+  else if (retry) await schedule(ctx, source._id, retry.delay, retry.attempt);
+  else if (!next.error && nextStep(next)) await schedule(ctx, source._id);
+  else if (next.idle && !(await getConnection(ctx, next.connectionId))) await deleteEventSource(ctx, next._id);
+}
+
+export const saveWebhook = internalMutation({
+  args: { gatewayAccountId, webhook: sealedCredential },
+  returns: v.null(),
+  handler: async (ctx, { gatewayAccountId, webhook }) => {
+    if ((await getGatewayAccount(ctx, gatewayAccountId))?.sealed) await updateGatewayAccount(ctx, gatewayAccountId, { webhook });
+    return null;
+  },
+});
+
+/**
+ * Notes that Composio is asked to turn it on, so it isn't forgotten when the answer gets lost. False when it isn't needed anymore, or the access ended:
+ * `sync` is on its way then.
+ */
+export const asking = internalMutation({
+  args: { sourceId },
+  returns: v.boolean(),
+  handler: async (ctx, { sourceId }) => {
+    const source = await getEventSource(ctx, sourceId);
+    if (!source) return false;
+    const isNeeded = source.wanted ? (await wantedEvents(ctx, source.projectId)).has(eventKey(source)) : !!source.asked;
+    await updateEventSource(ctx, source, isNeeded ? { asked: true } : { call: undefined });
+    if (!isNeeded && source.call?.again) await schedule(ctx, sourceId);
+    return isNeeded;
+  },
+});
+
+/** Keeps what Composio answered: the ID of the one that is on now, that it is `off`, an error, or no answer to this `attempt`. */
+export const settle = internalMutation({
+  args: { sourceId, triggerId: v.optional(v.string()), off: v.optional(v.boolean()), error: v.optional(v.string()), refused: v.optional(v.boolean()), attempt: v.optional(v.number()) },
+  returns: v.null(),
+  handler: async (ctx, { sourceId, triggerId, off, error, refused, attempt }) => {
+    const source = await getEventSource(ctx, sourceId);
+    if (!source) return null;
+    if (attempt !== undefined) await endCall(ctx, source, {}, { delay: retries[attempt], attempt: attempt + 1 });
+    else if (error !== undefined) await endCall(ctx, source, { error, ...(refused && { asked: undefined }) });
+    else if (off) await endCall(ctx, source, { triggerId: undefined, renew: undefined, error: undefined });
+    // A new key that arrived meanwhile still has to ask.
+    else await endCall(ctx, source, { triggerId, asked: undefined, error: undefined, ...(!source.call?.again && { renew: undefined }) });
+    return null;
+  },
+});
+
+// What arrives (docs/specs/connectors.md#receiving-an-event).
+
+/** The sealed secret that signs an account's deliveries. */
+export const receiver = internalQuery({
+  args: { gatewayAccountId: v.string() },
+  returns: v.union(v.object({ gatewayAccountId, webhook: sealedCredential, binding: v.string() }), v.null()),
+  handler: async (ctx, args) => {
+    const id = normalizeGatewayAccountId(ctx, args.gatewayAccountId);
+    const account = id && (await getGatewayAccount(ctx, id));
+    return account?.sealed && account.webhook ? { gatewayAccountId: account._id, webhook: account.webhook, binding: webhookBinding(account) } : null;
+  },
+});
+
+/** Stores a delivery whose signature was checked, and tells the automations. False when nothing knows its trigger yet, so Composio tries again. */
+export const accept = internalMutation({
+  args: { gatewayAccountId, delivery: v.object({ id: v.string(), triggerId: v.string(), accountId: v.string(), slug: v.string(), data: v.string() }) },
+  returns: v.boolean(),
+  handler: async (ctx, { gatewayAccountId, delivery }) => {
+    const { slug, data } = delivery;
+    const source = await findTriggerSource(ctx, delivery.triggerId);
+    const connection = source && (await getConnection(ctx, source.connectionId));
+    const route = connection?.route;
+    if (!source || !connection || route?.gatewayAccountId !== gatewayAccountId || route.accountId !== delivery.accountId || readEventOperation(source.operation).event !== slug) return false;
+    if (!source.wanted || !(await isConnected(ctx, connection))) return true;
+    const stored = await insertConnectorEvent(ctx, { sourceId: source._id, messageId: delivery.id, itemId: eventItem(connection.provider, slug, JSON.parse(data)) ?? undefined, data });
+    if (!stored) return true;
+    await countEvent(ctx, source, new Date().toISOString().slice(0, 7));
+    if (!stored.isRepeat) await emitEvent(ctx, { type: "connection.event", projectId: source.projectId, subject: { kind: "connection_event", id: stored.id }, payload: {} });
+    return true;
+  },
+});
+
+/** How long a delivery is kept. A thread that started has what it said. */
+const keptMs = 7 * dayMs;
+
+export const purge = internalMutation({
+  args: {},
+  returns: v.null(),
+  handler: async (ctx) => {
+    if (await purgeEventsBatch(ctx, Date.now() - keptMs)) await ctx.scheduler.runAfter(0, internal.integrations.events.purge, {});
+    return null;
+  },
+});
+
+/** Deletes what the events of a connection that is gone delivered, one event after the other, and the events once they are off. */
+export const purgeConnection = internalMutation({
+  args: { connectionId: v.id("connectorConnections"), after: v.optional(v.string()) },
+  returns: v.null(),
+  handler: async (ctx, { connectionId, after }) => {
+    const source = await firstEventSource(ctx, connectionId, after);
+    if (!source) return null;
+    const { _id, operation, call } = source;
+    const isEmpty = !(await purgeSourceBatch(ctx, _id));
+    if (isEmpty) {
+      await updateEventSource(ctx, source, { wanted: false, error: undefined, ...(call && { call: { ...call, again: true } }) });
+      await schedule(ctx, _id);
+    }
+    await ctx.scheduler.runAfter(0, internal.integrations.events.purgeConnection, { connectionId, after: isEmpty ? operation : after });
+    return null;
+  },
+});

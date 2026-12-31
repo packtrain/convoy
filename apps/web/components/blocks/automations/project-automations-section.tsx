@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { AlertTriangle, MoreHorizontal, Plus, Zap } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
-import { useAutomationRequests } from "@/components/blocks/integrations";
+import { ServiceIcon, useAutomationRequests } from "@/components/blocks/integrations";
 import { InteractionRequestStack } from "@/components/blocks/thread/interaction-request-stack";
 import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -158,7 +158,8 @@ function AutomationRow({
   onDelete: () => void;
 }) {
   const navigation = useNavigation();
-  const Icon = TRIGGER_UI[automation.trigger.kind].icon;
+  const { kind, source } = automation.trigger;
+  const Icon = TRIGGER_UI[kind].icon;
   // A problem takes the last result's place (docs/specs/automations.md#ui).
   const problem = automationProblem(automation);
   const { lastRun } = automation;
@@ -171,7 +172,9 @@ function AutomationRow({
       >
         {/* Below sm a warning takes the Trigger icon's place and its text is for screen readers only. */}
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
-          <Icon data-automation-tile-trigger className={problem ? "size-4 max-sm:hidden" : "size-4"} aria-hidden="true" />
+          <span data-automation-tile-trigger className={problem ? "max-sm:hidden" : undefined} aria-hidden="true">
+            {source ? <ServiceIcon provider={source.provider} name={source.service} className="size-4" /> : <Icon className="size-4" />}
+          </span>
           {problem ? <AlertTriangle data-automation-tile-warning className="size-4 text-warning sm:hidden" aria-hidden="true" /> : null}
         </span>
         <span className="min-w-0 flex-1">
@@ -187,7 +190,7 @@ function AutomationRow({
             ) : null}
           </span>
           <span className="block truncate text-xs text-muted-foreground">
-            {ruleInWords(automation.trigger.kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined)} · as{" "}
+            {ruleInWords(kind, automation.actions.map((action) => action.kind), automation.trigger.conditions, repositoryNames ?? undefined, source)} · as{" "}
             {automation.runAs === "project" ? "Workspace" : automation.actingUser.name}
             {problem ? null : lastResult ? ` · ${lastResult}` : null}
           </span>

@@ -11,7 +11,9 @@ const automationSubjectValidator = v.object({ kind: v.literal("automation"), id:
 const artifactSubjectValidator = v.object({ kind: v.literal("artifact"), id: v.id("artifacts") });
 const commitSubjectValidator = v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string() });
 
-/** The subjects a notification can be about, one member per kind. A commit event notifies nobody, so its subject is its event's own. */
+const connectionEventSubjectValidator = v.object({ kind: v.literal("connection_event"), id: v.id("connectorEvents") });
+
+/** The subjects a notification can be about, one member per kind. A commit event and a connection's notify nobody, so their subjects are their events' own. */
 export const eventSubjectValidator = v.union(
   taskSubjectValidator,
   threadSubjectValidator,
@@ -41,6 +43,7 @@ const issueBase = { ...common, subject: issueSubjectValidator };
 const automationBase = { ...common, subject: automationSubjectValidator };
 const artifactBase = { ...common, subject: artifactSubjectValidator };
 const commitBase = { ...common, subject: commitSubjectValidator };
+const connectionEventBase = { ...common, subject: connectionEventSubjectValidator };
 
 // The run's assistant message: the fan-out reads its tail for the
 // notification's reply excerpt. Optional — some wind-down paths (browser
@@ -113,6 +116,8 @@ export const appEventValidator = v.union(
   v.object({ ...issueBase, type: v.literal("issue.labeled"), payload: v.object({ label: v.string() }) }),
   // A branch's head has failed checks, read from GitHub after a check's webhook (docs/specs/automations.md#checks-failed-on-a-branch).
   v.object({ ...commitBase, type: v.literal("commit.checks_failed"), payload: checksFailedPayloadValidator }),
+  // Something happened in a connected service (docs/specs/connectors.md#events).
+  v.object({ ...connectionEventBase, type: v.literal("connection.event"), payload: v.object({}) }),
   // The run limit paused it after `runs` runs; the Acting user is who it ran as then (docs/specs/automations.md#the-run-limit).
   v.object({ ...automationBase, type: v.literal("automation.paused"), payload: v.object({ runs: v.number(), actingUserId: v.id("users") }) }),
   // The first run skipped because Create a task's List is archived or deleted (docs/specs/automations.md#a-list-an-automation-uses-is-archived-or-deleted).

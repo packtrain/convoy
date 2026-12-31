@@ -11,6 +11,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
+import { eventBlock } from "../../lib/contracts/integrations";
 export { automationEventSubjectValidator, type AutomationEventSubject, type AutomationPrecheck } from "../../lib/contracts/automations";
 
 /** An Automation as the settings list, its page, and the CLI read it. */
@@ -34,12 +35,14 @@ export const automationReturnValidator = v.object({
   goneList: v.optional(v.union(v.literal("create_task"), v.literal("condition"))),
   /** Its threads ask again before they use its integrations, until a project admin confirms a change (docs/specs/connectors.md#when-the-automation-changes). */
   toolsPaused: v.optional(v.literal(true)),
+  /** Why it doesn't start on its connection's event (docs/specs/connectors.md#who-may-use-an-event). */
+  startBlock: v.optional(eventBlock),
 });
 export type AutomationReturn = Infer<typeof automationReturnValidator>;
 
 export function toAutomation(
   row: Doc<"automations">,
-  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"]; toolsPaused: boolean }
+  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"]; toolsPaused: boolean; startBlock?: AutomationReturn["startBlock"] }
 ): AutomationReturn {
   return {
     _id: row._id,
@@ -56,6 +59,7 @@ export function toAutomation(
     ...(row.lastRun ? { lastRun: row.lastRun } : {}),
     ...(row.runWindow ? { runWindow: row.runWindow } : {}),
     ...(extra.goneList ? { goneList: extra.goneList } : {}),
+    ...(extra.startBlock ? { startBlock: extra.startBlock } : {}),
     ...(extra.toolsPaused ? { toolsPaused: true as const } : {}),
   };
 }

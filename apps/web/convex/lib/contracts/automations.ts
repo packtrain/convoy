@@ -8,7 +8,7 @@ import { isTrustedAuthor, settledReviewThreadValidator } from "./github";
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
 
 /** What a Trigger's event is about, and what an Action needs. */
-export type AutomationAbout = "pull_request" | "issue" | "task" | "commit";
+export type AutomationAbout = "pull_request" | "issue" | "task" | "commit" | "connection_event";
 
 /** Trigger kinds, named as their bus events. Each arrives in its spec slice. */
 export const AUTOMATION_TRIGGER_KINDS = [
@@ -21,6 +21,7 @@ export const AUTOMATION_TRIGGER_KINDS = [
   "issue.closed",
   "issue.labeled",
   "commit.checks_failed",
+  "connection.event",
 ] as const;
 export type AutomationTriggerKind = (typeof AUTOMATION_TRIGGER_KINDS)[number];
 
@@ -170,6 +171,19 @@ export const TRIGGER_CATALOG: Record<AutomationTriggerKind, { label: string; abo
       "3. Report the cause and a fix in this thread. Do not push to the branch.",
     ].join("\n"),
   },
+  // Which event of which connection is its `source`, whose name people read instead of this label.
+  "connection.event": {
+    label: "Event in a connection",
+    about: "connection_event",
+    fields: [],
+    prompt: [
+      "Something happened in a connected service. The details are below this prompt.",
+      "",
+      "1. Read the details, and find the parts of this repository they are about.",
+      "2. Work out what has to be done, and what it would take.",
+      "3. Report what you find in this thread. Do not change anything in the service.",
+    ].join("\n"),
+  },
 };
 
 /** The Trigger's default prompt, unedited and without slash command refs: a new Trigger swaps it for its own. */
@@ -209,12 +223,37 @@ export type AutomationCondition = Infer<typeof automationConditionValidator>;
 /** An event's value for each field: a list for the picked fields, the text for title and description. */
 export type AutomationFieldValues = Partial<Record<AutomationConditionField, readonly string[] | string>>;
 
+/** One value of an event's settings. `shown`: the name of what an ID stands for, as the service gave it. */
+export const eventSettingValue = v.object({ name: v.string(), label: v.string(), value: v.union(v.string(), v.number(), v.boolean()), shown: v.optional(v.string()) });
+
+/** The event of a connection that starts the automation. The server fills in every name and the version (docs/specs/connectors.md#events). */
+export const automationEventSourceValidator = v.object({
+  connectionId: v.id("connectorConnections"),
+  provider: v.string(),
+  /** The service's name, such as "Linear". */
+  service: v.string(),
+  event: v.string(),
+  name: v.string(),
+  version: v.string(),
+  settings: v.array(eventSettingValue),
+});
+export type AutomationEventSource = Infer<typeof automationEventSourceValidator>;
+
+/** Quoted when it could pass for more than one value. */
+const oneValue = (value: string) => (/["·\p{C}]/u.test(value) ? JSON.stringify(value) : value);
+
+/** "Issue created · Engineering": the event with its settings, as an admin allows it. */
+export const eventSourceName = ({ name, settings }: Pick<AutomationEventSource, "name" | "settings">) =>
+  [name, ...settings.map(({ label, value, shown }) => (shown === undefined ? `${label}: ${oneValue(String(value))}` : oneValue(shown)))].join(" · ");
+
 export const automationTriggerValidator = v.object({
   kind: v.union(...AUTOMATION_TRIGGER_KINDS.map((kind) => v.literal(kind))),
   // All must pass.
   conditions: v.array(automationConditionValidator),
   // Issue Triggers only (slice 5).
   outsideAuthors: v.optional(v.boolean()),
+  // `connection.event` only, which always has it.
+  source: v.optional(automationEventSourceValidator),
 });
 export type AutomationTrigger = Infer<typeof automationTriggerValidator>;
 
@@ -285,7 +324,9 @@ export const automationRunAboutValidator = v.union(
   v.object({ kind: v.literal("pull_request"), id: v.id("integrationPullRequests"), repositoryId: v.optional(v.id("integrationRepositories")), number: v.optional(v.number()) }),
   v.object({ kind: v.literal("task"), id: v.id("tasks") }),
   v.object({ kind: v.literal("issue"), id: v.id("integrationIssues"), repositoryId: v.optional(v.id("integrationRepositories")), number: v.optional(v.number()) }),
-  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string(), repository: v.optional(v.string()) })
+  v.object({ kind: v.literal("commit"), repositoryId: v.id("integrationRepositories"), sha: v.string(), repository: v.optional(v.string()) }),
+  // `url` is the service's own link, when the event has one.
+  v.object({ kind: v.literal("connection_event"), provider: v.string(), url: v.optional(v.string()) })
 );
 export type AutomationRunAbout = Infer<typeof automationRunAboutValidator>;
 
@@ -453,7 +494,8 @@ export const automationEventSubjectValidator = v.union(
   }),
   // `read` is set once a run that needs the issue's body read it.
   v.object({ ...automationIssueSubjectValidator.fields, read: v.optional(automationIssueReadValidator) }),
-  automationCommitSubjectValidator
+  automationCommitSubjectValidator,
+  v.object({ kind: v.literal("connection_event"), id: v.id("connectorEvents") })
 );
 export type AutomationEventSubject = Infer<typeof automationEventSubjectValidator>;
 

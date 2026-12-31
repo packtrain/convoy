@@ -45,7 +45,7 @@ describe("ProjectAutomationsSection", () => {
 
   test("what agents asked for waits above the list in one deck, and says whose agent it was", async () => {
     vi.useFakeTimers();
-    const request = { card: "thread_1", created: true, runsAs: null, review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: false, outsideAuthors: false, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
+    const request = { card: "thread_1", created: true, runsAs: null, review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: false, event: null, outsideAuthors: null, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
     live.automations = [{ ...base, _id: "a1", name: "One" }, { ...base, _id: "a2", name: "Two" }];
     const other = { ...request, card: "user_2", askedBy: "Kim", created: false, automationId: "a2", name: "Two", review: "r3" };
     live.requests = [{ ...request, automationId: "a1", name: "One" }, { ...request, automationId: "a2", name: "Two", review: "r2" }, other];
@@ -86,6 +86,8 @@ describe("ProjectAutomationsSection", () => {
       { ...base, _id: "a8", name: "Restored", lastRun: { at: minutesAgo(5), outcome: "skipped", reason: "unavailable", missing: "list" } },
       // A project run waiting for its workspace is neither skipped nor failed (CR OS-2921 round 1 #9).
       { ...base, _id: "a9", name: "Waiting", runAs: "project", lastRun: { at: minutesAgo(2), outcome: "queued" } },
+      // On a connection's event (docs/specs/connectors.md#who-may-use-an-event).
+      ...[{ name: "Orbs", lastRun: { at: minutesAgo(5), outcome: "ran" } }, { name: "Unallowed", startBlock: "waiting" }, { name: "Edited", toolsPaused: true }, { name: "Unplugged", startBlock: "gone" }].map((over) => ({ ...base, _id: over.name, trigger: { kind: "connection.event", conditions: [], source: { provider: "zorb", service: "Zorb", name: "Orb found" } }, ...over })),
     ];
     renderSection();
     const row = (name: string) => screen.getByText(name).closest("a")!.textContent;
@@ -112,6 +114,10 @@ describe("ProjectAutomationsSection", () => {
     expect(row("Restored")).toContain("skipped 5m ago");
     expect(row("Restored")).not.toContain("archived or deleted");
     expect(row("Waiting")).toContain("as Workspace · queued 2m ago");
+    expect(row("Orbs")).toContain("OrbsWhen Zorb reports “Orb found”, start a thread · as Alice · ran 5m ago");
+    expect(row("Unallowed")).toContain("Doesn't start until an admin allows it");
+    expect(row("Edited")).toContain("Doesn't start until an admin approves an edit");
+    expect(row("Unplugged")).toContain("The connection it starts on is gone");
   });
 
   test("with no automations, templates open drafts and Runs per hour is hidden", async () => {

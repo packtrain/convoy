@@ -11,6 +11,7 @@ const WHEN = {
   "issue.closed": "an issue is closed",
   "issue.labeled": "a label is added to an issue",
   "commit.checks_failed": "checks fail on a branch",
+  "connection.event": "something happens in a connection",
 } satisfies Record<Automation["trigger"]["kind"], string>;
 const DO = { start_thread: "start a thread", create_task: "create a task", generate_pr_guide: "generate a PR Guide" } satisfies Record<Automation["actions"][number]["kind"], string>;
 
@@ -29,7 +30,8 @@ const MISSING = {
 
 /** "When a pull request opens, start a thread" (docs/specs/automations.md#ui). */
 export function formatRule(automation: Automation): string {
-  return `When ${WHEN[automation.trigger.kind]}, ${automation.actions.map((action) => DO[action.kind]).join(" and ")}`;
+  const { kind, source } = automation.trigger;
+  return `When ${source ? `${source.service} reports "${source.name}"` : ((WHEN as Partial<Record<string, string>>)[kind] ?? kind)}, ${automation.actions.map((action) => DO[action.kind]).join(" and ")}`;
 }
 
 /** As `--where` takes it, so it can be pasted back: `target-branch=main,release`, `labels=bug+ui`, `title~login`. */
@@ -50,6 +52,10 @@ export function formatCondition(condition: Condition, known: ConditionOptions = 
 /** The warning that takes the last result's place, or null (docs/specs/automations.md#ui). */
 export function formatProblem(automation: Automation): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
+  if (automation.startBlock === "gone") return "The connection it starts on is gone";
+  if (automation.startBlock === "resource") return "Its connection lost access to what it starts on";
+  if (automation.startBlock === "waiting") return "Doesn't start until a project admin allows it";
+  if (automation.toolsPaused && automation.trigger.source) return "Doesn't start until a project admin approves an edit";
   const { lastRun } = automation;
   if (lastRun?.reason === "unavailable" && lastRun.missing) return MISSING[lastRun.missing](automation.actingUser.name);
   if (lastRun?.reason === "round_limit") return "Round limit reached";
@@ -91,11 +97,14 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
   console.log(`  Rule: ${formatRule(automation)}`);
   console.log(`  Runs as: ${automation.runAs === "project" ? "Project" : automation.actingUser.name}`);
   for (const condition of automation.trigger.conditions) console.log(`  Where: ${formatCondition(condition, names)}`);
+  const { source } = automation.trigger;
+  if (source) console.log(`  Connection: ${source.connectionId}`);
+  for (const { name, value, shown } of source?.settings ?? []) console.log(`  Set: ${name}=${value}${shown === undefined ? "" : ` (${shown})`}`);
   const problem = formatProblem(automation);
   if (problem) console.log(chalk.yellow(`  Warning: ${problem}`));
   if (automation.trigger.outsideAuthors) console.log("  Outside authors: on");
   if (tools?.allowed.length) console.log(`  Runs without asking: ${formatTools(tools.allowed)}`);
-  if (tools?.paused) console.log(chalk.yellow("  Warning: Asks before each change until an admin approves an edit"));
+  if (tools?.paused && !source) console.log(chalk.yellow("  Warning: Asks before each change until an admin approves an edit"));
   if (tools?.requested.length) console.log(`  Waiting for an admin: ${formatTools(tools.requested)}`);
   for (const action of automation.actions) {
     if (action.kind === "create_task") {

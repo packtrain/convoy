@@ -15,7 +15,7 @@ const VERSION = "20261201_00";
 type Hint = "readOnlyHint" | "createHint" | "destructiveHint";
 /** Notion has no scopes, Typeform separates reading from writing and Hacker News needs no account. */
 const toolkits: Record<string, { name: string; category: string; available?: string[]; tools: Record<string, { hints: Hint[]; scope?: string }> }> = {
-  linear: { name: "Linear", category: "Project Management", available: ["read", "write"], tools: { LINEAR_LIST_PROJECTS: { hints: ["readOnlyHint"], scope: "read" } } },
+  linear: { name: "Linear", category: "Project Management", available: ["read", "write"], tools: { LINEAR_LIST_LINEAR_TEAMS: { hints: ["readOnlyHint"], scope: "read" }, LINEAR_LIST_PROJECTS: { hints: ["readOnlyHint"], scope: "read" } } },
   sentry: { name: "Sentry", category: "Developer Tools", available: ["org:read", "event:read"], tools: { SENTRY_LIST_TEAMS: { hints: ["readOnlyHint"], scope: "org:read" } } },
   notion: {
     name: "Notion",
@@ -40,6 +40,19 @@ const toolkits: Record<string, { name: string; category: string; available?: str
   },
   hackernews: { name: "Hacker News", category: "News & Lifestyle", tools: { HACKERNEWS_GET_USER: { hints: ["readOnlyHint"] } } },
 };
+
+const required = (name: string, title: string, description = "") => ({ type: "object", required: [name], properties: { [name]: { type: "string", title, description } } });
+/** What can happen in a service, as Composio describes it. */
+const eventTypes: Record<string, Record<string, unknown>[]> = {
+  linear: [
+    { slug: "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", name: "Private Team Issue Created", type: "poll", config: required("team_id", "Team Id") },
+    { slug: "LINEAR_PUBLIC_TEAM_ISSUE_CREATED", name: "Public Team Issue Created", type: "webhook", config: {}, requires_webhook_endpoint_setup: true },
+    { slug: "LINEAR_ISSUE_CREATED_TRIGGER", name: "Issue Created Trigger", type: "webhook", config: required("team_id", "Team Id") },
+  ],
+  notion: [{ slug: "NOTION_PAGE_CREATED", name: "Page Created", type: "webhook", config: {}, requires_webhook_endpoint_setup: true }],
+  typeform: [{ slug: "TYPEFORM_NEW_RESPONSE", name: "New Form Response", type: "webhook", config: required("form_id", "Form Id", "The ID from the form's public URL.") }],
+};
+const toEventType = (row: Record<string, unknown>) => ({ description: `Triggers on ${row.name}.`, version: VERSION, requires_webhook_endpoint_setup: false, ...row });
 
 const toToolkit = (slug: string) => {
   const { name, category, available, tools } = toolkits[slug];
@@ -73,6 +86,9 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refused = (status: number) => json({ error: { message: "Refused" } }, status);
 
+/** Each account's one webhook, once something asked for it. */
+const webhooks = new Map<string, object>();
+
 /** Keys look like `demo_acme_1234`. `acme` is the account: a second key with it is a rotation. */
 export const composioFixture: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
@@ -99,6 +115,19 @@ export const composioFixture: typeof fetch = async (input, init) => {
     const tool = toTool(path.slice("/tools/".length));
     return tool && (url.searchParams.get("version") ?? VERSION) === VERSION ? json(tool) : refused(404);
   }
+  if (path === "/triggers_types") return json({ items: (eventTypes[url.searchParams.get("toolkit_slugs") ?? ""] ?? []).map(toEventType), next_cursor: null });
+  // Also for a webhook that exists already, Composio answers with its whole secret.
+  if (path === "/webhook_subscriptions") {
+    if (init?.method !== "POST") return json({ items: [webhooks.get(project) ?? []].flat() });
+    const webhook = { id: `ws_${project}`, version: body.version, enabled_events: body.enabled_events, secret: `secret_${project}` };
+    webhooks.set(project, webhook);
+    return json(webhook, 201);
+  }
+  if (path.startsWith("/trigger_instances/manage/")) return json({ status: "success" });
+  if (path.startsWith("/trigger_instances/")) {
+    const slug = path.split("/")[2];
+    return mine(body.connected_account_id) ? json({ trigger_id: `ti_${body.connected_account_id}_${slug}_${encodeURIComponent(JSON.stringify(body.trigger_config)).replaceAll("%", "_")}`, type: "webhook" }) : refused(404);
+  }
   if (path === "/auth_configs") {
     if (init?.method === "POST") return json({ auth_config: { id: `ac_${project}_new_${body.toolkit.slug}` } }, 201);
     const slug = url.searchParams.get("toolkit_slug")!;
@@ -121,6 +150,7 @@ export const composioFixture: typeof fetch = async (input, init) => {
     if (body.version !== VERSION) return refused(404);
     const reaches = toolkits[service].available ? mine(body.connected_account_id) && body.connected_account_id.split("_")[2] === service : true;
     if (!reaches) return refused(404);
+    if (slug === "LINEAR_LIST_LINEAR_TEAMS") return json({ successful: true, error: null, data: { teams } });
     return json({ successful: true, error: null, data: { account: project, tool: slug, arguments: body.arguments, note: "A fixture answer. No request left Convoy." } });
   }
   // An authorization works only with its own service's tools.

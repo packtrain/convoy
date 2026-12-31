@@ -3,6 +3,7 @@ import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { EventHandler } from "../lib/eventRegistry";
 import { automationRoundsValidator, failedCommitValidator, automationTriggerValidator, conditionsPass, type AutomationTriggerKind } from "../lib/contracts/automations";
+import { getConnectorEvent, getEventSource } from "../integrations/lib/connectorEventsRepo";
 import { getIssueById } from "../integrations/github/lib/integrationIssuesRepo";
 import { getPullRequestById } from "../integrations/github/lib/integrationPullRequestsRepo";
 import { getRepositoryLinkById, paginateActiveRepositoryLinksForRepository } from "../integrations/github/lib/integrationRepositoryLinksRepo";
@@ -30,6 +31,10 @@ export const automationsHandler: EventHandler<AutomationTriggerKind> = {
     if (event.type === "commit.checks_failed") {
       const commit = { repositoryId: event.subject.repositoryId, sha: event.subject.sha, ...event.payload };
       await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOut, { triggerKind: event.type, commit, eventId: event.eventId });
+      return;
+    }
+    if (event.type === "connection.event") {
+      await ctx.scheduler.runAfter(0, internal.automations.fanout.fanOutConnectionEvent, { connectorEventId: event.subject.id, eventId: event.eventId });
       return;
     }
     // Most projects have no task Automation: one read spares the job, and a bulk change's schedules.
@@ -79,6 +84,24 @@ export const fanOutTask = internalMutation({
     const subject = { kind: "task" as const, id: taskId, ...(oldStatus ? { oldStatus } : {}), ...(newStatus ? { newStatus } : {}), ...(rounds ? { rounds } : {}) };
     for (const automation of matched) {
       await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject, runAs: automation.runAs });
+    }
+    return null;
+  },
+});
+
+/** A connection's event: a run for each Automation that starts on it. Each run checks again. */
+export const fanOutConnectionEvent = internalMutation({
+  args: { connectorEventId: v.id("connectorEvents"), eventId: v.id("events") },
+  returns: v.null(),
+  handler: async (ctx, { connectorEventId, eventId }) => {
+    const event = await getConnectorEvent(ctx, connectorEventId);
+    const source = event && (await getEventSource(ctx, event.sourceId));
+    if (!source) return null;
+    const triggerKind = "connection.event" as const;
+    const automations = await listActiveAutomationsForTrigger(ctx, source.projectId, triggerKind);
+    const starting = new Set(await ctx.runQuery(internal.integrations.events.starting, { automationIds: automations.map(({ _id }) => _id), sourceId: source._id }));
+    for (const automation of automations.filter(({ _id }) => starting.has(_id))) {
+      await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject: { kind: "connection_event", id: connectorEventId }, runAs: automation.runAs });
     }
     return null;
   },

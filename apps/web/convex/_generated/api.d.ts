@@ -216,6 +216,7 @@ import type * as integrations_automationTools from "../integrations/automationTo
 import type * as integrations_catalog from "../integrations/catalog.js";
 import type * as integrations_connectors from "../integrations/connectors.js";
 import type * as integrations_errors from "../integrations/errors.js";
+import type * as integrations_events from "../integrations/events.js";
 import type * as integrations_gateways from "../integrations/gateways.js";
 import type * as integrations_github_accounts from "../integrations/github/accounts.js";
 import type * as integrations_github_assignees from "../integrations/github/assignees.js";
@@ -261,11 +262,13 @@ import type * as integrations_github_setup from "../integrations/github/setup.js
 import type * as integrations_github_states from "../integrations/github/states.js";
 import type * as integrations_github_sync from "../integrations/github/sync.js";
 import type * as integrations_github_trackedIssues from "../integrations/github/trackedIssues.js";
+import type * as integrations_httpHandlers from "../integrations/httpHandlers.js";
 import type * as integrations_lib_composio from "../integrations/lib/composio.js";
 import type * as integrations_lib_connectorApprovalsRepo from "../integrations/lib/connectorApprovalsRepo.js";
 import type * as integrations_lib_connectorAutomationRequestsRepo from "../integrations/lib/connectorAutomationRequestsRepo.js";
 import type * as integrations_lib_connectorAutomationToolsRepo from "../integrations/lib/connectorAutomationToolsRepo.js";
 import type * as integrations_lib_connectorConnectionsRepo from "../integrations/lib/connectorConnectionsRepo.js";
+import type * as integrations_lib_connectorEventsRepo from "../integrations/lib/connectorEventsRepo.js";
 import type * as integrations_lib_connectorSetupsRepo from "../integrations/lib/connectorSetupsRepo.js";
 import type * as integrations_lib_connectorThreadGrantsRepo from "../integrations/lib/connectorThreadGrantsRepo.js";
 import type * as integrations_lib_credentials from "../integrations/lib/credentials.js";
@@ -713,6 +716,7 @@ declare const fullApi: ApiFromModules<{
   "integrations/catalog": typeof integrations_catalog;
   "integrations/connectors": typeof integrations_connectors;
   "integrations/errors": typeof integrations_errors;
+  "integrations/events": typeof integrations_events;
   "integrations/gateways": typeof integrations_gateways;
   "integrations/github/accounts": typeof integrations_github_accounts;
   "integrations/github/assignees": typeof integrations_github_assignees;
@@ -758,11 +762,13 @@ declare const fullApi: ApiFromModules<{
   "integrations/github/states": typeof integrations_github_states;
   "integrations/github/sync": typeof integrations_github_sync;
   "integrations/github/trackedIssues": typeof integrations_github_trackedIssues;
+  "integrations/httpHandlers": typeof integrations_httpHandlers;
   "integrations/lib/composio": typeof integrations_lib_composio;
   "integrations/lib/connectorApprovalsRepo": typeof integrations_lib_connectorApprovalsRepo;
   "integrations/lib/connectorAutomationRequestsRepo": typeof integrations_lib_connectorAutomationRequestsRepo;
   "integrations/lib/connectorAutomationToolsRepo": typeof integrations_lib_connectorAutomationToolsRepo;
   "integrations/lib/connectorConnectionsRepo": typeof integrations_lib_connectorConnectionsRepo;
+  "integrations/lib/connectorEventsRepo": typeof integrations_lib_connectorEventsRepo;
   "integrations/lib/connectorSetupsRepo": typeof integrations_lib_connectorSetupsRepo;
   "integrations/lib/connectorThreadGrantsRepo": typeof integrations_lib_connectorThreadGrantsRepo;
   "integrations/lib/credentials": typeof integrations_lib_credentials;

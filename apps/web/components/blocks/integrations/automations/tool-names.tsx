@@ -16,16 +16,27 @@ export function ToolNames({ tools, among }: { tools: Tool[]; among: Tool[] }) {
   return (
     <ul aria-label="Tools" className={tools.length > 3 ? "grid grid-cols-[repeat(auto-fit,minmax(min(100%,9rem),1fr))] gap-x-4 gap-y-1" : "flex flex-wrap items-start gap-x-4 gap-y-1"}>
       {sorted.map((tool) => (
-        <ToolName key={`${tool.connectionId}:${tool.operation}`} tool={tool} shared={tool.ambiguous || among.some((other) => other.provider === tool.provider && other.connectionId !== tool.connectionId)} />
+        <ToolName key={`${tool.connectionId}:${tool.operation}`} tool={{ ...tool, title: actionTitle(tool.operation, tool.provider) }} shared={tool.ambiguous || among.some((other) => other.provider === tool.provider && other.connectionId !== tool.connectionId)} />
       ))}
     </ul>
   );
 }
 
-function ToolName({ tool: { operation, provider, service, connection, destructive }, shared }: { tool: Tool; shared: boolean }) {
+/** The event an automation starts on, as one more of the things that an admin allows. */
+export function EventName({ event: { name, ambiguous, ...event } }: { event: NonNullable<AutomationRequest["event"]> }) {
+  return (
+    <ul aria-label="Event">
+      <ToolName tool={{ ...event, title: name, destructive: false }} shared={ambiguous} />
+    </ul>
+  );
+}
+
+type Named = Pick<Tool, "provider" | "service" | "connection" | "destructive"> & { title: string };
+
+function ToolName({ tool: { title: name, provider, service, connection, destructive }, shared }: { tool: Named; shared: boolean }) {
   const [open, setOpen] = useState(false);
   const noLogo = useHasNoLogo(provider);
-  const [title, account] = [visibleName(actionTitle(operation, provider)), visibleName(connection)];
+  const [title, account] = [visibleName(name), visibleName(connection)];
   const saysService = account.toLowerCase().includes(service.toLowerCase());
   const named = shared || noLogo;
   return (
@@ -67,11 +78,14 @@ export function ToolsWarning({ children }: { children: ReactNode }) {
   );
 }
 
-export function OutsideTextWarning() {
+/** `where`: as in `outsideText`. */
+export const steers = (where: string) => `what people outside your team write in ${visibleName(where)}, which can steer it.`;
+
+export function OutsideTextWarning({ where }: { where: string }) {
   return (
     <p className="flex gap-2 text-sm text-warning-foreground">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-      This automation reads GitHub issues from people outside your team, which can steer it.
+      <span className="min-w-0 [overflow-wrap:anywhere]">This automation reads {steers(where)}</span>
     </p>
   );
 }

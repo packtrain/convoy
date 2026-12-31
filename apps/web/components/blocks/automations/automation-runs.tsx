@@ -46,6 +46,8 @@ function aboutLink(about: AutomationRunReturn["about"], organizationSlug: string
       return about.repositoryId && about.number !== undefined ? { href: appRoute.projectIssue(organizationSlug, projectAlias, about.repositoryId, about.number), external: false } : null;
     case "commit":
       return about.repository ? { href: `https://github.com/${about.repository}/commit/${about.sha}`, external: true } : null;
+    case "connection_event":
+      return about.url ? { href: about.url, external: true } : null;
     case "task":
       return null;
   }

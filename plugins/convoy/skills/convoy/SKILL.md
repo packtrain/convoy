@@ -51,6 +51,9 @@ pass `--yes` before the user has seen the connections and Automations that stop.
 
 When you create automations whose threads change data in a service, pass each tool they need with
 `convoy automations create ... --allow CONNECTION:TOOL` (also on `update`). It only asks: a project admin allows it in Convoy.
+To start one on something that happens in a service, use `--on CONNECTION:EVENT` with `--set SETTING=VALUE`.
+`convoy connectors events --project PROJECT` lists the events, and `--connection ID --event EVENT` prints an event's settings.
+An admin has to allow the event too, on the same card, and the automation doesn't start before that.
 Create all the automations first, then end your turn, because the user gets one card per automation and can allow all of them at once.
 
 ## Tool Access: MCP or CLI

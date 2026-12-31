@@ -469,6 +469,7 @@ export const setArchived = mutation({
         const patch = pauseByHand(row);
         if (patch) await patchAutomation(ctx, row._id, patch);
       }
+      await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: args.id });
       // Unarchiving reconnects none (docs/specs/cli-team-environments.md#disconnecting-a-project).
       await scheduleEnvironmentDisconnects(ctx, project, principal.userId);
     }

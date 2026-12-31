@@ -2,12 +2,14 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { addGlobalOptions } from "../../cli.js";
 import { api } from "../../convex/_generated/api.js";
+import { threadAttributionArgs } from "../../lib/constants.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
+import { resolveTrigger } from "./events.js";
 import { printAutomation } from "./formatters.js";
 import { readTools, requestTools, requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
-import { buildActions, isIssueTrigger, parseActionKind, parseRunAs, parseTrigger, parseWheres, conditionNamesFor, resolveAllowedTools, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
+import { buildActions, parseActionKind, parseRunAs, parseWheres, conditionNamesFor, resolveAllowedTools, resolveProjectAgentId, resolveTaskTargets, mergeNames, type AutomationFlags } from "./parsers.js";
 
 export const updateAutomationCommand = addGlobalOptions(
   addOutputOptions(
@@ -37,22 +39,21 @@ export const updateAutomationCommand = addGlobalOptions(
     // --where replaces the stored conditions, --no-where drops them, and neither keeps them.
     const parsed = options.where === undefined ? undefined : await parseWheres(client, stored.projectId, options.where || []);
     const conditions = parsed?.conditions ?? stored.trigger.conditions;
-    const triggerChanged = options.on !== undefined || options.where !== undefined || options.outsideAuthors !== undefined;
-    // A new issue Trigger keeps the stored switch; any other Trigger has none.
-    const kind = options.on ? parseTrigger(options.on).kind : stored.trigger.kind;
-    const outsideAuthors = options.outsideAuthors ?? (isIssueTrigger(kind) ? stored.trigger.outsideAuthors : undefined);
+    const triggerChanged = options.on !== undefined || options.set !== undefined || options.where !== undefined || options.outsideAuthors !== undefined;
+    const trigger = triggerChanged ? await resolveTrigger(client, stored.projectId, options, conditions, stored.trigger) : undefined;
     const tools = await resolveAllowedTools(client, stored.projectId, options.allow);
     const changes = {
       ...(options.name !== undefined ? { name: options.name } : {}),
-      ...(triggerChanged ? { trigger: options.on ? parseTrigger(options.on, conditions, outsideAuthors) : { ...stored.trigger, conditions, outsideAuthors } } : {}),
+      ...(trigger ? { trigger } : {}),
       ...(actions ? { actions } : {}),
       ...(runAs ? { runAs } : {}),
       ...(options.checkScript ? { authorizePrecheck: options.checkPath ?? [] } : {}),
     };
     // Asking for tools alone isn't an edit.
-    if (tools.length === 0 || Object.keys(changes).length > 0) await client.mutation(api.automations.core.update, { automationId: stored._id, ...changes });
-    const request = await requestTools(client, stored._id, tools);
-    const [updated, integrations] = await Promise.all([requireAutomation(client, automationId), readTools(client, automationId)]);
+    if (tools.length === 0 || Object.keys(changes).length > 0) await client.mutation(api.automations.core.update, { automationId: stored._id, ...changes, ...((trigger ?? stored.trigger).source ? threadAttributionArgs() : {}) });
+    const updated = await requireAutomation(client, automationId);
+    const request = await requestTools(client, updated, tools);
+    const integrations = await readTools(client, automationId);
     const names = await conditionNamesFor(client, [updated], resolveOutputMode(options), mergeNames(parsed?.names, targets.names));
     printOutput(resolveOutputMode(options), { ...updated, integrations, request }, (value) => {
       console.log(chalk.green("✓") + " Automation updated");

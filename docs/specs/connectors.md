@@ -149,8 +149,8 @@ connections leave agent discovery and make no upstream call.
 
 Before a project is turned off or an account is disconnected, settings and CLI
 show the affected connections and the Automations that name them, active and
-paused apart. An Automation names a connection when its Action contains the
-connection ID, as [the recipe](../agents/connectors.md) asks. Convoy doesn't
+paused apart. An Automation names a connection when it starts on one
+of its events, or when its Action contains the connection ID, as [the recipe](../agents/connectors.md) asks. Convoy doesn't
 guess from grants or past runs. Settings can't confirm before the list has
 loaded. Without `--yes` the CLI prints it and stops; with `--yes` the result
 includes it. Both ask for one project at a time, because a single project's
@@ -652,9 +652,10 @@ It and Edit open the list of the [Agent tools](#tool-presets) (`ToolGroups` in `
   One link opens the connection's Agent tools. With unsaved edits the page asks before it leaves.
 - A choice goes straight into the automation's form and is stored with Save, so the dialog only has **Done**. On a phone it fills the screen.
 
-When the automation also runs for issues from people outside the repository, a warning under the list says
-"This automation reads GitHub issues from people outside your team, which can steer it."
-Without that setting, the author rule drops their issues. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
+When people outside the team can write what the threads read, a warning says
+"This automation reads what people outside your team write in GitHub issues, which can steer it." For GitHub that is an automation that also runs for
+issues from people outside the repository. Without that setting, the author rule drops their issues. For a connection's event the warning
+[names the service](#event-extras) and sits under the event. Everyone who sees the automation sees the rows, and a project admin can open them. The dialog loads the tools' marks from the gateway when it opens.
 
 No command changes the list, for the reason above. An agent can [ask for tools](#when-an-agent-asks).
 
@@ -674,7 +675,7 @@ Up to 100 rows of each kind are deleted there. With more, one transaction couldn
 
 In a thread that an automation started, the card of a change also has **Allow for this automation** for a project admin. It approves this change
 and adds the tool to the automation's list. A confirmation names the automation, the tool and the connection. It warns about a tool that can delete. If it applies, it also says
-"This automation reads GitHub issues from people outside your team, which can steer it."
+"This automation reads what people outside your team write in GitHub issues, which can steer it."
 
 - **When it shows.** The tool isn't on the list, the list isn't paused, and the automation still does what it did when the thread started: the thread's `automationRule`
   is the automation's `ruleNumber` (`openAutomation`). After any edit, also an admin's own, the card doesn't show what the automation does now. The page does.
@@ -695,7 +696,7 @@ The settings list shows "Asks before each change until an admin approves an edit
 
 | Change | Pauses |
 |---|---|
-| Trigger, conditions, outside authors | Yes |
+| Trigger, conditions, outside authors | Yes. One that starts on a connection's event [doesn't start](#who-may-use-an-event) until the approval |
 | Any setting of an Action: prompt, runtime, model, mode, CLI profile, path, workspace, Project agent, Background thread, Bash precheck, and for Create a task its List, type and label | Yes |
 | Run as, and the Acting user, who is whoever saved last | Yes |
 | The Project agent it uses: its prompt, its files, or replacing it from its template | Yes |
@@ -750,9 +751,10 @@ the tools, so an agent can set up several automations and the user can answer th
 - **In the thread** are the cards of what this thread's agent asked for. They show only when the viewer is a project admin.
 - **In the project's Automations settings** the same deck is on top, with every request that waits, also those from a terminal and from members who aren't admins. It
   takes the height of one card. The command prints that URL when the thread shows no card.
-- **The card** asks "Let “Label new bugs” make changes without asking?". Below is "Your agent set this up", or "Your agent changed this" when the request came from
+- **An event** that waits for an admin is [one more line](#who-may-use-an-event) of the same request and the same card.
+- **The card** asks "Let “Label new bugs” make changes without asking?", or "Turn on “Label new bugs”?" if its event waits too. Below is "Your agent set this up", or "Your agent changed this" when the request came from
   `update`. The settings name the person: "Sam's agent set this up". If it applies, the next line is
-  "Reads GitHub issues from people outside your team, which can steer it." Then come [its tools](#how-tools-are-listed). Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
+  "Reads what people outside your team write in GitHub issues, which can steer it." Then come [its tools](#how-tools-are-listed). Details has the Trigger, the prompt, the project and a link to the automation. It has "Runs as" if that isn't the viewer.
   The list of pending requests shows only the automation's name, because it cuts off more.
 - **A long card** scrolls between its title and its buttons, as [a change's card](#where-they-decide) does. As there, its buttons work before anyone scrolls. So a tool that can
   delete is first, where it shows without scrolling.
@@ -1245,6 +1247,153 @@ account works only in the mode it was added in. The other mode shows its
 connections as Blocked and never calls or revokes for it. `fixture` answers from
 a local fixture and works only where the reference connector does. Its keys look
 like `demo_acme_1234`, and the middle part stands for the Composio project.
+
+## Events
+
+An Automation can start on an event of a connection, such as "Issue created" in Linear (OS-3207). Composio's catalog lists what can happen
+in a service, with the settings each event needs. There is one path for all services. The list, the names, the form, the delivery, the
+approval and the thread's text come from that catalog, and no code names a service. What the catalog doesn't say is optional data in one file
+([Event extras](#event-extras)).
+
+The picker and the pages are in [Automations → The trigger picker](automations.md#the-trigger-picker). An automation stores its event as
+`trigger.source`: the connection, the event, its version and its settings, with the names that people read. The client's own names never count.
+`resolveEventSource` takes them from the stored catalog. An automation keeps its event when the catalog changes later, so it can still be edited.
+The page then shows a setting that the catalog lost as it is saved, and asks for a new required one only when the trigger changes.
+
+**Built in slice 2.** A few parts aren't there yet: conditions on an event's fields (slice 4), what happens when events stop arriving
+(slice 5), and the pause for a busy service (slice 6). All events come from Composio. A provider that sends its own would need its own receiver and
+its own way to turn an event on (`httpHandlers.ts`, `events.apply` and `events.accept`). The rows, the approval, the count and the thread would stay. OS-3207 keeps that open.
+
+### Which events
+
+`toCatalogEvent` in `packages/integrations/events.ts` reads a catalog entry and leaves out what Convoy can't offer. The rules use only the entry's
+own fields:
+
+| Left out | Why |
+|---|---|
+| `requires_webhook_endpoint_setup` | The user would have to set up a webhook at the service by hand. That is all of Gmail's and Notion's events, and Slack's for messages and reactions |
+| "Deprecated" in the description | Composio is about to remove it |
+| A text setting whose name contains secret, password, token, or key after api, developer, access or private | Convoy doesn't store a service's secret in an automation |
+| Everything on a connection without a sign-in | A delivery says which sign-in it is for, and there is none |
+| A required setting that is a list or an object | The form has no field for it. An optional one is left out of the form, and so is a deprecated one |
+
+On 31 December 2026 that left 383 events in 35 services. A connection without any of them doesn't show in the picker. A connection that
+[is limited to one team or project](#the-reads) has only the events with a setting for that resource, and only its own can be chosen.
+
+- **Names.** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. Setting labels work the same way.
+- **Help texts** lose the sentences that name Composio's tools, because those are written for agents.
+- **Stored** per gateway account and service in `gatewayEvents`, and read again after a day, when someone opens the picker. If that fails, the old list stays.
+- **Values of a setting,** such as Linear's teams, come from one free read of the service and are stored in `connectorEventChoices`. Whoever can create an
+  automation can see those names. The card shows the stored name, so an agent can't make one up. For a whole account a value that isn't among them is
+  allowed, and shows as its ID. When two have the same name, the ID follows the name, also in the picker (`choiceName`). A value with a dot or a quote in it shows in quotes, so it can't pass for two.
+  Access is checked before the read and again before its answer goes back, and a connection limited to one team
+  gets the team it has then.
+- **What the catalog lost.** A saved value that the catalog doesn't offer anymore stays in its field until another is picked. A setting that's gone shows read-only,
+  and is dropped with the first new value, in the form and with the CLI's `--set`.
+
+### Event extras
+
+`packages/integrations/event-extras.ts` is the only place with a service's name in it. Every entry and every field is optional:
+
+| Field | What it's for | Without it |
+|---|---|---|
+| `inTeam` | Only people of the team write there | The outside-text warning shows |
+| `choices` | Which read lists the values of a setting | The admin types the ID |
+| `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
+| `names` | A name for an event whose own name misleads | The name from the catalog |
+| `leftOut` | An event that is wrong in a way the catalog doesn't show | It's offered |
+
+Linear has all five, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
+OneDrive has one event left out. The other entries only say `inTeam`. Tests run Typeform and a made-up service, both
+without an entry, through the whole path.
+
+The warning says "This automation reads what people outside your team write in Typeform, which can steer it." It shows for every service that nobody
+sorted yet. Whether it shows or not, the first message marks the event's text as data. Where outsiders write, a run has no link, because a field called "link" could be theirs.
+
+### Who may use an event
+
+An event starts a thread that can act, so a project admin has to allow it. The row is the same as for a tool that an automation uses without asking: one in `connectorAutomationTools`,
+with `event:SLUG:[[setting,value],…]` as its operation (`eventOperation`). It covers this event with exactly these settings, on this connection and account.
+
+| Who saves the automation | What happens |
+|---|---|
+| A project admin in the browser | Saving allows the event that their page showed. If someone changed the automation since, the save is refused, also when the event is allowed already |
+| A member who isn't an admin, or anyone with an API key, also an admin's agent | The automation is stored and the event waits in `connectorAutomationRequests`, next to the tools it asks for |
+
+- **While it waits** the automation is there but doesn't start. Its page says "This automation doesn't start on Linear events until a workspace admin allows it.", with **Allow** for an admin.
+  **Allow** counts for what is saved, so it hides while the form has other changes. The settings list says "Doesn't start until an admin allows it". What happens in the service meanwhile isn't delivered later,
+  except for what Composio reports late: an event from just before the click can still start a thread.
+- **When allowing doesn't help.** The connection is gone, or it was limited to another team since. The page says which, and asks for another trigger or setting. Saving something else then allows nothing and asks for nothing,
+  and a request that was already there leaves the card. While the project can't use the gateway account, a save allows nothing either, but the request stays. Approving a member's edit is refused until it can.
+- **The card** has the event under "Starts on" and the tools under "Without asking". An automation that only waits for its event has a card too. "Allow all" covers both.
+- **An edit by someone who isn't an admin** [pauses the list](#when-the-automation-changes), and a paused automation doesn't start on its event until an admin approves. If they choose another event or change its settings,
+  the old permission is deleted and the new one waits.
+- **What ends it.** The connection is disconnected or gets another account, or the automation starts on something else. Turning a tool off doesn't.
+- **Checked** in `allowedEvent` when Convoy asks Composio for the event, when it picks the automations for a delivery, and again when the run starts. Each time the project also needs a gateway account that works.
+
+There is no switch for events on the connection's page. The user decided that an admin's yes for each automation is enough.
+
+### Turning an event on and off
+
+A row in `connectorEventSources` is one event with its settings on one connection. Automations with the same event share it, so Composio delivers each event once.
+They also share its version: the oldest automation's when it is turned on, and the same one until it is off. A row stays when nobody needs it anymore, because the connection's number counts it. `idle` leaves it out of `sync`.
+
+`events.sync` compares these rows with what the project's running, allowed automations start on. It runs after each change that can matter: a save, an answer, pause, resume, delete,
+an edit by a member, the run limit, archiving the project. For each difference it schedules `events.apply`, which calls Composio.
+
+- **On:** `POST /trigger_instances/{event}/upsert` with the pinned version and this deployment's address. Asking twice gives the same trigger. Composio's docs say it updates "an existing one with
+  the same configuration", so another team should get its own. We haven't seen that live. If two rows ever had one trigger, its deliveries would get a 404.
+- **Off:** `DELETE /trigger_instances/manage/{id}`. A trigger that's gone already counts as off.
+- **One call at a time.** `events.begin` claims the row in `call`, and `nextStep` says what Composio has to be asked. Whatever is saved while a call runs only marks it (`again`), and Convoy looks
+  again when the call ends. So no answer can overtake a newer one. A call that never ends is given up after 11 minutes, longer than an action can run, and Convoy looks again then.
+- **Before each call** Convoy checks again that a running, allowed automation starts on the event and that the connection still has its team. It checks before the webhook is read, and again right before the event is turned on.
+- **No answer.** `asked` is set before Convoy asks for an event and cleared by the answer. An answer without an ID counts as none. A row that has to go off without its ID asks once more, which gives the ID, and then deletes it.
+  A row that is turned off gets `renew`, so an event that is resumed after an unclear answer is asked for again.
+- **A refusal** is stored in `error` and shows on the automation's page. An unclear answer is tried again after 30 seconds, 5 minutes and 30 minutes.
+  The next save, also of a new name, tries again whatever isn't done: refused, unanswered, or never asked because Convoy couldn't call.
+- **The webhook.** A Composio project has one webhook subscription, whose secret signs every delivery. Convoy creates it if there is none, and otherwise reads its secret, which Composio returns in full
+  (seen on 31 December 2026). One that exists stays as it is, because another
+  app may use it: each trigger carries its own address in `egress_url`. If its format isn't V3, or it leaves trigger messages out, the page says so and the event stays off.
+- **A new encryption key.** The next delivery seals the secret again with it. When the old key is lost, **Replace key** on the gateway account asks for every event of that account again, which reads the secret again.
+  It also turns off what is still on in projects that lost the account while the old key didn't work.
+- **Disconnecting a connection** deletes what its events delivered, one event after the other in one job (`events.purgeConnection`), and turns them off. A row has its own copy of the route, so it can stay until Composio
+  confirmed that. Saving an event automation in the project, or changing the gateway account, tries what is left again, up to 100 rows each time. Disconnecting the gateway account deletes the key, so Convoy can't turn anything off at Composio anymore.
+  The deliveries then get a 404. OS-3207's slice 5 covers that. The confirmation before a project loses the gateway account names the automations that start on its events.
+
+### Receiving an event
+
+`POST /api/integrations/composio/events/{gateway account}` (`integrations/httpHandlers.ts`).
+
+1. The body can be at most 256 K characters, and so can the data as it is stored. Its signature is checked with the account's sealed secret (`gatewayAccounts.webhook`), and it can be at most 5 minutes old.
+2. `events.accept` finds the row by its trigger and compares the gateway account, the connected account and the event with it.
+3. It stores the service's data in `connectorEvents`, counts it, and emits `connection.event` on the [internal event bus](internal-event-bus.md).
+
+| Answer | When | Then |
+|---|---|---|
+| 200 with a small body | Taken, repeated, or for an event that nobody wants anymore | Composio is done |
+| 401 | Not signed, or too old | Composio tries again, 4 times in all within about 15 seconds |
+| 404 | Unknown account or trigger. An event can arrive before Convoy stored the trigger's ID | The same |
+| 413 | Too large | The same |
+
+An empty body probably isn't enough: Composio delivered our first live event 4 times when the test receiver answered 202 without one.
+
+- **Once.** Composio repeats a delivery with the same `webhook-id`, which `messageId` finds. A service can also report the same thing twice with new IDs. For an event with `item`
+  in the extras, a second delivery about the same item is counted but starts nothing.
+- **How fast.** Composio looks for about half of the events on a timer. The live Linear issue arrived after 44 seconds, and up to 2 minutes is normal.
+- **What a thread gets.** The first message has the event's name, its link and all of its data as indented lines, up to 30,000 characters, and says that they are data, not instructions.
+  A longer text ends with "…" or a line that says the rest is left out. `eventTitle` finds a title and a link by the field names that services use for them. Without one the run has the event's name.
+- **Kept** for 7 days, then the daily `events.purge` deletes them. A thread keeps its text.
+
+### What events cost
+
+Prices are in `eventPrices` (`packages/integrations/events.ts`), from Composio's pricing page on 31 December 2026: 10,000 events a month are free with Composio's own sign-ins, which Convoy uses.
+After that an event costs $0.003, or $0.006 if Composio looks for it on a timer. Composio bills each delivery, whether a thread starts or not.
+
+The connection's page shows how many events arrived this month, next to its status, and the automation's page shows the number for its event. An info icon has the prices. Neither
+says what is left or owed, because other apps can use the same Composio account. An automation shares its event's number with others that start on the same event.
+
+`connectorEventCounts` holds the number for a month (UTC) in 4 rows per event. A delivery adds one to a random row, so two at once rarely write the same one.
+The connection's number adds up its rows of that month, by index, for up to 1,000 different events or settings. Neither number scans the events.
 
 ## GitHub
 

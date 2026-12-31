@@ -40,7 +40,7 @@ import { deleteGrant, getThreadGrant, insertGrant } from "./lib/connectorThreadG
 import { sha256 } from "./lib/credentials";
 import { getGatewayAccount, rejectGatewayKey } from "./lib/gatewayAccountsRepo";
 import { authorizeChange, requirePerson } from "./lib/permissions";
-import { alwaysAsks, decideCall, granted, holds, listedTool, onList, openAutomation, requireConnected, resolveConnection, sameTarget, startedByAutomation } from "./lib/resolution";
+import { alwaysAsks, decideCall, granted, holds, listedTool, onList, openAutomation, outsideText, requireConnected, resolveConnection, sameTarget, startedByAutomation } from "./lib/resolution";
 import { approvalAsked as asked, approvalCard, approvalPage, approvalState, changeResult, gatewayKey, toApprovalCard, toolResult, type ApprovalCard, type ApprovalState, type GatewayKey } from "./lib/validators";
 
 // A change an agent asks for: one person's decision on it and its single run, or a run that the project or its person allowed before (docs/specs/connectors.md#approvals).
@@ -385,7 +385,7 @@ function offersOf(ctx: QueryCtx, userId: Id<"users">) {
       thread: !!threadId && !destructive && asksWith({ asks, listed, grant }),
       // It has no effect in a thread that asks whatever the project allows.
       always: isAdmin && !asks && asksWith({ asks: false, listed: null, grant: null }),
-      automation: automation && { name: automation.name, outsideAuthors: automation.trigger.outsideAuthors === true },
+      automation: automation && { name: automation.name, outsideAuthors: outsideText(automation) },
     };
   };
 }

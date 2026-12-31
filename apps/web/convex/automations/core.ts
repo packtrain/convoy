@@ -11,6 +11,7 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess, hasAuthorizedProjectPermission, hasProjectAccess, requireAuthorizedProject, type AuthenticatedAccess } from "../lib/access/permissions";
+import { attributionTokenArgs } from "../lib/access/threadContext";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { ensure } from "../lib/shared/ensure";
 import { canApprovePrecheck } from "../lib/prechecks";
@@ -92,8 +93,11 @@ async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"au
       user ? [[user._id, { name: user.name ?? user.email ?? "Unknown", ...(user.avatarUrl ? { avatarUrl: user.avatarUrl } : {}) }] as const] : []
     )
   );
+  const onEvents = rows.filter((row) => row.trigger.source).map(({ _id }) => _id);
+  const blocks = new Map(onEvents.length > 0 ? (await ctx.runQuery(internal.integrations.events.blocked, { automationIds: onEvents })).map(({ automationId, block }) => [automationId, block]) : []);
   return Promise.all(rows.map(async (row) =>
     toAutomation(row, {
+      startBlock: blocks.get(row._id),
       // Whatever was on the list may be gone by now, and then there is nothing to confirm.
       toolsPaused: row.tools?.paused !== undefined && (await listAutomationTools(ctx, row._id)).length > 0,
       actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },
@@ -350,10 +354,12 @@ async function requireRule(
   projectId: Id<"projects">,
   trigger: AutomationTrigger,
   actions: AutomationAction[],
-  runAs: AutomationRunAs
+  runAs: AutomationRunAs,
+  before?: AutomationTrigger
 ): Promise<{ trigger: AutomationTrigger; actions: AutomationAction[] }> {
   await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.CLI_THREAD);
   const validTrigger = requireValidRule(trigger, actions);
+  if (validTrigger.source) validTrigger.source = await ctx.runQuery(internal.integrations.events.resolve, { projectId, source: validTrigger.source, before: before?.source });
   if (runAs === "project") return { trigger: validTrigger, actions: await requireProjectRun(ctx, principal, projectId, actions) };
   // Create a task runs as the saver too, so it needs their `TASK_CREATE`.
   if (actions.some((action) => action.kind === "create_task")) await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_CREATE);
@@ -374,7 +380,9 @@ async function precheckTargets(ctx: MutationCtx, rule: AutomationInsert, args: {
   ensure(valid && (action.skipReason?.length ?? 0) <= 500).isTrue(errors.AUTOMATION_INVALID_PRECHECK);
   const old = previous?.actions.find((candidate) => candidate.kind === "start_thread");
   const { composer } = action;
-  const task = TRIGGER_CATALOG[rule.trigger.kind].about === "task";
+  // Neither a task nor a connection's event names a repository, so the script runs in the stored path.
+  const runsInStoredPath = (trigger: AutomationTrigger) => ["task", "connection_event"].includes(TRIGGER_CATALOG[trigger.kind].about);
+  const task = runsInStoredPath(rule.trigger);
   const profile = await ensure(getCliProfileById(ctx, composer.profileId)).notNull(errors.AUTOMATION_PROFILE_NOT_OWNED);
   const targets: NonNullable<AutomationInsert["precheckTargets"]> = task
     ? profile.paths.filter((entry) => entry.id === composer.pathId).map(({ id, path }) => ({ id, path }))
@@ -396,7 +404,7 @@ async function precheckTargets(ctx: MutationCtx, rule: AutomationInsert, args: {
     old.composer.profileId === composer.profileId &&
     old.composer.pathId === composer.pathId &&
     (old.composer.workspace ?? "local") === (composer.workspace ?? "local") &&
-    task === (TRIGGER_CATALOG[previous.trigger.kind].about === "task") &&
+    task === runsInStoredPath(previous.trigger) &&
     targets.every((target) => previous.precheckTargets?.some((saved) => saved.id === target.id && saved.path === target.path && saved.repository === target.repository));
   ensure(unchanged).isTrue(errors.AUTOMATION_AUTHORIZE_PRECHECK);
   return targets;
@@ -413,6 +421,7 @@ export const create = mutation({
     /** What its threads use without asking. Only a project admin in the browser can pass it. */
     tools: v.optional(v.array(chosenTool)),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.id("automations"),
   handler: async (ctx, args) => {
@@ -435,6 +444,7 @@ export const create = mutation({
     const automationId = await insertAutomation(ctx, automation);
     // Nothing is there yet that the admin could have missed.
     if (args.tools) await ctx.runMutation(internal.integrations.automationTools.save, { automationId, tools: args.tools, review: "0", apiKey: args.apiKey });
+    if (trigger.source) await ctx.runMutation(internal.integrations.automationTools.startOn, { automationId, created: true, apiKey: args.apiKey, attributionToken: args.attributionToken });
     return automationId;
   },
 });
@@ -464,10 +474,12 @@ export const update = mutation({
     actions: v.optional(v.array(automationActionValidator)),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
-    /** As for `create`, with the `review` of what the admin saw. */
+    /** As for `create`. */
     tools: v.optional(v.array(chosenTool)),
+    /** What the admin saw. Saving allows the tools, and the event it starts on, only for that. */
     review: v.optional(v.string()),
     apiKey: v.optional(v.string()),
+    ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -485,7 +497,7 @@ export const update = mutation({
       // A thread added to a rule that had none starts as a new one does; an existing thread's prompt cannot be cleared.
       const added = row.actions.some((action) => action.kind === "start_thread") ? args.actions : args.actions && withDefaultPrompts(args.actions, trigger.kind);
       const actions = swapDefaultPrompts(added ?? row.actions, row.trigger.kind, trigger.kind);
-      const rule = await requireRule(ctx, principal, row.projectId, trigger, actions, runAs);
+      const rule = await requireRule(ctx, principal, row.projectId, trigger, actions, runAs, row.trigger);
       patch.actions = rule.actions;
       patch.trigger = rule.trigger;
       patch.actingUserId = principal.userId;
@@ -524,6 +536,13 @@ export const update = mutation({
     requireStoredSize({ ...row, ...patch });
     await patchAutomation(ctx, row._id, patch);
     if (args.tools) await ctx.runMutation(internal.integrations.automationTools.save, { automationId: row._id, tools: args.tools, review: args.review, rule: row.ruleNumber ?? 0, apiKey: args.apiKey });
+    if ((patch.trigger || args.tools) && (patch.trigger?.source || row.trigger.source)) await ctx.runMutation(internal.integrations.automationTools.startOn, {
+      automationId: row._id, apiKey: args.apiKey, attributionToken: args.attributionToken,
+      // `save` compared it already, and changed the list since.
+      ...(!args.tools && { seen: { review: args.review, rule: row.ruleNumber ?? 0 } }),
+    });
+    // Any save tries again what failed at Composio.
+    else if (row.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: row.projectId });
     return null;
   },
 });
@@ -538,12 +557,16 @@ export const noteEdit = internalMutation({
   handler: async (ctx, { projectId, by, id, change, names = [] }) => {
     if (await hasProjectAccess(ctx, by, projectId, ProjectPermission.PROJECT_UPDATE)) return null;
     const loaded = new Map<string, Promise<string | undefined>>();
+    let stops = false;
     for (const row of await listAutomationsByProject(ctx, projectId)) {
       if (!usesIntegrations(row)) continue;
       const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, action, loaded)))).flat() : [];
       const name = names.find((item) => texts.some((text) => mentions(text, item)));
-      if (name !== undefined || row.actions.some((action) => readsOf(action).includes(id))) await patchAutomation(ctx, row._id, changedBy(row, { ...change, name: name ?? change.name, by }));
+      if (name === undefined && !row.actions.some((action) => readsOf(action).includes(id))) continue;
+      await patchAutomation(ctx, row._id, changedBy(row, { ...change, name: name ?? change.name, by }));
+      stops ||= row.trigger.source !== undefined;
     }
+    if (stops) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId });
     return null;
   },
 });
@@ -561,6 +584,8 @@ export const openTools = internalMutation({
   returns: v.null(),
   handler: async (ctx, { automationId, from }) => {
     await patchAutomation(ctx, automationId, { tools: from === null ? undefined : { from } });
+    const row = await getAutomationById(ctx, automationId);
+    if (row?.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: row.projectId });
     return null;
   },
 });
@@ -575,6 +600,7 @@ export const setPaused = mutation({
     // A repeated Resume or Pause changes nothing: only a paused Automation's resume starts a new hour.
     const patch = args.paused ? pauseByHand(row) : row.paused ? { paused: false, revision: (row.revision ?? 0) + 1, pauseReason: undefined, runWindow: undefined } : null;
     if (patch) await patchAutomation(ctx, row._id, patch);
+    if (row.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: row.projectId });
     return null;
   },
 });
@@ -608,6 +634,7 @@ export const remove = mutation({
     await clearAutomationTools(ctx, row._id);
     await clearAutomationRequests(ctx, row._id);
     await deleteAutomation(ctx, row._id);
+    if (row.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: row.projectId });
     return null;
   },
 });

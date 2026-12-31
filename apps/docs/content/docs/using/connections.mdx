@@ -27,6 +27,7 @@ Whoever runs it follows [Set up Connections](/docs/deployment/connections).
 | --- | --- |
 | Add a Composio account and choose which projects use it | Organization owner or admin |
 | Connect a service, choose its tools, and let changes run without asking, for the project or for one automation | Project admin |
+| Let an automation start on something that happens in a service | Project admin |
 | Approve or decline a change | The person whose agent asked. Viewers can't ask for changes |
 
 Convoy reaches services through [Composio](https://composio.dev). It stores the
@@ -143,8 +144,8 @@ You can also allow a tool when one of the automation's threads asks for it, with
 
 This covers only the threads that this automation starts, not threads that those
 start. The project's setting is still the limit: a tool that is **Off** never
-runs. If the automation reads GitHub issues from people outside your team, the
-page and the cards say so, because the text of an issue can steer the agent. The member an automation runs as can
+runs. If the automation reads what people outside your team write, such as GitHub
+issues, the page and the cards say so, because that text can steer the agent. The member an automation runs as can
 write in its threads, and the agent can use these tools for that too.
 
 When someone who isn't a project admin changes what the automation does, its
@@ -154,6 +155,34 @@ names. A skill that the project agent's prompt names counts too. The automation'
 name doesn't count, and neither does pausing it. A tool leaves the list when it
 is turned off or becomes able to delete data, or when the connection's account
 changes.
+
+## Start an automation from a service
+
+An automation can start a thread when something happens in a connected service,
+for example when someone creates an issue in Linear:
+
+1. Open **Project settings → Automations** and create an automation.
+2. Under **Trigger**, pick the connection and then the event. The search finds the
+   events of all your connections.
+3. Fill in what the event needs, for example the Linear team.
+4. Write what the thread should do, then click **Save**.
+
+The thread gets everything the service says about the item. It can take a minute
+or two, because for some events Composio checks the service on a timer.
+
+A project admin allows the event by saving the automation. When someone else sets
+it up, or an agent does, the automation waits. It starts nothing until an admin
+clicks **Allow**, on the card in the agent's thread, on the automation's page or
+in **Project settings → Automations**. If someone who isn't an admin changes the
+automation later, it stops until an admin approves the edit.
+
+Some services let people outside your team write, for example the answers to a
+form. The automation then has a warning, because such a text can steer the agent.
+
+Not every service has events, and Convoy leaves out those that need a webhook you'd
+have to set up yourself. That's why Gmail isn't in the list. Each event counts
+towards your Composio plan. The connection's page shows how many arrived this month
+and what they cost.
 
 ## Ask an agent to use it
 

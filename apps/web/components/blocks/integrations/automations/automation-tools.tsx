@@ -70,7 +70,7 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
           })}
         </ul>
       )}
-      {outsideText && connections.size > 0 && <OutsideTextWarning />}
+      {outsideText && connections.size > 0 && <OutsideTextWarning where="GitHub issues" />}
       {!onChange && connections.size === 0 && <p className="text-sm text-muted-foreground">Its threads ask before each change.</p>}
       {onChange && usable?.length === 0 && connections.size === 0 && (
         <p className="text-sm text-muted-foreground">

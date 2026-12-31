@@ -1,0 +1,47 @@
+// What Composio's catalog doesn't say about a service's events. Every service works without an entry (docs/specs/connectors.md#event-extras).
+
+/** A setting whose values can be read, by one free tool that only reads. `resource`: it is what a connection limited to one resource is limited to. */
+export type EventChoice = { label: string; tool: string; input: Record<string, unknown>; list: string; id: string; name: string; resource?: true };
+
+type ServiceExtras = {
+  /** Only people inside the team write there, so its events come without the outside-text warning. */
+  inTeam?: true;
+  /** By setting. */
+  choices?: Record<string, EventChoice>;
+  /** By event: where its data has the ID of the item that the event happens to only once, so a service that repeats itself starts one thread. */
+  item?: Record<string, string>;
+  /** By event: a name for one whose own name misleads. */
+  names?: Record<string, string>;
+  /** By event: why Convoy doesn't offer it. */
+  leftOut?: Record<string, string>;
+};
+
+const addsWebhook = "It adds a webhook inside the Linear workspace. The event that Composio looks for on a timer doesn't.";
+
+export const eventExtras: Record<string, ServiceExtras> = {
+  linear: {
+    inTeam: true,
+    choices: { team_id: { label: "Team", tool: "LINEAR_LIST_LINEAR_TEAMS", input: { first: 250 }, list: "teams", id: "id", name: "name", resource: true } },
+    item: { LINEAR_PRIVATE_TEAM_ISSUE_CREATED: "id" },
+    // Composio names them after private teams. They work for public ones too.
+    names: {
+      LINEAR_PRIVATE_TEAM_ISSUE_CREATED: "Issue created",
+      LINEAR_PRIVATE_TEAM_ISSUE_PROPERTIES_UPDATED: "Issue updated",
+      LINEAR_PRIVATE_TEAM_COMMENT_CREATED: "Comment created",
+    },
+    leftOut: { LINEAR_ISSUE_CREATED_TRIGGER: addsWebhook, LINEAR_ISSUE_UPDATED_TRIGGER: addsWebhook, LINEAR_COMMENT_EVENT_TRIGGER: addsWebhook },
+  },
+  one_drive: { inTeam: true, leftOut: { ONE_DRIVE_BASE_TRIGGER: "An internal leftover of Composio's, without a meaning of its own." } },
+  airtable: { inTeam: true },
+  asana: { inTeam: true },
+  clickup: { inTeam: true },
+  confluence: { inTeam: true },
+  jira: { inTeam: true },
+  microsoft_teams: { inTeam: true },
+  monday: { inTeam: true },
+  notion: { inTeam: true },
+  slack: { inTeam: true },
+  slackbot: { inTeam: true },
+  todoist: { inTeam: true },
+  trello: { inTeam: true },
+};

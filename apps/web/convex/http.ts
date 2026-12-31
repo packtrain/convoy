@@ -28,6 +28,7 @@ import { jsonError, jsonResponse } from "./lib/http/responses";
 import { API_KEY_USAGE_MIN_INTERVAL_MS, isLastUsedAtStale } from "./lib/access/apiKeys";
 import { resolveMcpAttributionToken, takeThreadContextArgument, THREAD_CONTEXT_HEADER } from "./lib/access/threadContext";
 import { handleGithubWebhook } from "./integrations/github/httpHandlers";
+import { eventsPath, handleConnectionEvent } from "./integrations/httpHandlers";
 
 const http = httpRouter();
 
@@ -190,6 +191,9 @@ http.route({
   method: "POST",
   handler: httpAction(handleGithubWebhook),
 });
+
+// Events of connected services, signed by Composio. See docs/specs/connectors.md#receiving-an-event.
+http.route({ pathPrefix: eventsPath, method: "POST", handler: httpAction(handleConnectionEvent) });
 
 // ============================================================================
 // CLI browser-login endpoints (OS-1137) - unauthenticated by design; the

@@ -10,7 +10,17 @@ export type Condition = { field: string; operator: "any_of" | "all_of" | "contai
 
 /** The sign before a text value, for each text operator. */
 export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
-type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[]; outsideAuthors?: boolean };
+/** The event of a connection. The server checks it and fills in every name (docs/specs/connectors.md#events). */
+export type EventSource = {
+  connectionId: Id<"connectorConnections">;
+  provider: string;
+  service: string;
+  event: string;
+  name: string;
+  version: string;
+  settings: { name: string; label: string; value: string | number | boolean; shown?: string }[];
+};
+export type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS] | "connection.event"; conditions: Condition[]; outsideAuthors?: boolean; source?: EventSource };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list" | "workspace" | "grant";
 type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed" | "precheck" | "precheck_failed";
 export type StartThreadAction = {
@@ -50,6 +60,9 @@ export type Automation = {
   pauseReason?: "run_limit";
   lastRun?: { at: number; outcome: AutomationRun["outcome"]; reason?: SkipReason; missing?: Missing };
   runWindow?: { startedAt: number; count: number };
+  /** Why it can't start on its connection's event. */
+  startBlock?: "waiting" | "gone" | "resource";
+  toolsPaused?: true;
 };
 export type AutomationRun = {
   _id: string;
@@ -247,6 +260,8 @@ export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   name?: string;
   allow?: string[];
   on?: string;
+  // Repeated --set.
+  set?: string[];
   do?: string;
   promptFile?: string;
   // false for --no-agent.
@@ -406,6 +421,19 @@ export async function resolveProjectAgentId(client: ConvoyClient, projectId: Id<
 type Connection = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string | null };
 export type AllowedTool = { connectionId: Id<"connectorConnections">; operation: string };
 
+/** By ID, name or service. An ID wins over a name, and a name over a service. */
+export function findConnection<Item extends Connection>(connections: Item[], wanted: string, see = "`connectors list`"): Item {
+  const same = (text: string | null) => text?.toLowerCase() === wanted.toLowerCase();
+  const tests: ((item: Item) => boolean)[] = [(item) => item.connectionId === wanted, (item) => same(item.name), (item) => same(item.provider) || same(item.service)];
+  const matches = tests.map((test) => connections.filter(test)).find((found) => found.length > 0) ?? [];
+  if (matches.length === 1) return matches[0];
+  throw new Error(
+    matches.length > 1
+      ? `Several connections match "${wanted}": ${matches.map((item) => `${item.connectionId} (${item.name})`).join(", ")}. Pass an ID.`
+      : `Connection "${wanted}" not found (see ${see}).`
+  );
+}
+
 /** `--allow connection:TOOL`, with the connection by ID, name or service. */
 export async function resolveAllowedTools(client: ConvoyClient, projectId: Id<"projects">, values: string[] | undefined): Promise<AllowedTool[]> {
   if (!values?.length) return [];
@@ -415,16 +443,7 @@ export async function resolveAllowedTools(client: ConvoyClient, projectId: Id<"p
     const at = value.lastIndexOf(":");
     const [wanted, operation] = [value.slice(0, Math.max(at, 0)), value.slice(at + 1)];
     if (!wanted || !operation) throw new Error(`Invalid --allow "${value}". Use connection:TOOL, e.g. linear:LINEAR_CREATE_LINEAR_ISSUE.`);
-    const same = (text: string | null) => text?.toLowerCase() === wanted.toLowerCase();
-    // An ID wins over a name, and a name over a service.
-    const tests: ((item: Connection) => boolean)[] = [(item) => item.connectionId === wanted, (item) => same(item.name), (item) => same(item.provider) || same(item.service)];
-    const matches = tests.map((test) => connections.filter(test)).find((found) => found.length > 0) ?? [];
-    if (matches.length === 1) return { connectionId: matches[0].connectionId, operation };
-    throw new Error(
-      matches.length > 1
-        ? `Several connections match "${wanted}": ${matches.map((item) => `${item.connectionId} (${item.name})`).join(", ")}. Pass an ID.`
-        : `Connection "${wanted}" not found (see \`connectors list\`).`
-    );
+    return { connectionId: findConnection(connections, wanted).connectionId, operation };
   });
 }
 

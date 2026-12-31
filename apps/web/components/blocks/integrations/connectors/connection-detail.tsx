@@ -13,6 +13,7 @@ import { showConvexErrorToast } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { type RouteTarget } from "@/lib/navigation";
 import { CatalogTools } from "./catalog-tools";
+import { EventUsage } from "./event-usage";
 import { GatewayReads, GatewayResources, GatewayRoute } from "./gateway-service";
 import { DetailHeader, gatewayBrand, notice, signsIn, type Account, type Entry } from "./presentation";
 
@@ -57,6 +58,7 @@ export function ConnectionDetail({ projectId, account, accounts, back, choose, a
         back={back}
         account={account}
         accounts={accounts}
+        usage={<EventUsage connectionId={account.connectionId} />}
         choose={choose}
         add={add && (() => add())}
         actions={

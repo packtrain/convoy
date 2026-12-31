@@ -11,8 +11,8 @@ import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
-import { usesIntegrations } from "../lib/contracts/automations";
-import { chosenTool, type ChosenTool } from "../lib/contracts/integrations";
+import { eventSourceName, usesIntegrations } from "../lib/contracts/automations";
+import { chosenTool, eventOperation, isEventOperation, type ChosenTool } from "../lib/contracts/integrations";
 import { getAppUrlBase } from "../lib/shared/appUrl";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveOrganizationById } from "../organizations/lib/organizationsRepo";
@@ -23,8 +23,9 @@ import { withComposio } from "./lib/composio";
 import { deleteAutomationRequest, insertAutomationRequest, listAutomationRequests, listProjectRequests, listThreadRequests } from "./lib/connectorAutomationRequestsRepo";
 import { automationToolLimit, deleteAutomationTool, insertAutomationTool, listAutomationTools } from "./lib/connectorAutomationToolsRepo";
 import { audit, listConnections } from "./lib/connectorConnectionsRepo";
+import { syncEvents } from "./lib/lifecycle";
 import { authorizeChange, requirePerson } from "./lib/permissions";
-import { connectionReader, onList, openAutomation, requireConnected, resolveConnection, type ConnectionReader } from "./lib/resolution";
+import { allowedEvent, connectionReader, onList, openAutomation, outsideText, requireConnected, resolveConnection, resolveRoute, type ConnectionReader } from "./lib/resolution";
 import { automationRequest, automationToolList, type AutomationRequest } from "./lib/validators";
 
 // Which tools an automation's threads use without asking (docs/specs/connectors.md#allow-for-an-automation).
@@ -60,6 +61,8 @@ async function pausedBy(ctx: QueryCtx, { tools }: Doc<"automations">, list: List
   return changes.map(({ by, ...change }) => ({ ...change, by: nameOf(by) }));
 }
 
+const isTool = ({ tool }: Listed) => !isEventOperation(tool.operation);
+
 /** The automation's list, for everyone who can see the automation. Null when it's gone or out of reach. */
 export const get = query({
   args: { automationId: v.string(), apiKey: v.optional(v.string()) },
@@ -73,7 +76,9 @@ export const get = query({
     const rows = await listAutomationTools(ctx, automation._id);
     const list = await listed(rows, read);
     const requested = await listed(await listAutomationRequests(ctx, automation._id), read);
-    return { review: reviewOf(automation.ruleNumber ?? 0, rows), paused: await pausedBy(ctx, automation, list), tools: list.map(toShown), requested: requested.map(toShown) };
+    const { source } = automation.trigger;
+    const connection = (source && (await read(source.connectionId))?.name) ?? null;
+    return { connection, review: reviewOf(automation.ruleNumber ?? 0, rows), paused: await pausedBy(ctx, automation, list), tools: list.filter(isTool).map(toShown), requested: requested.filter(isTool).map(toShown) };
   },
 });
 
@@ -102,12 +107,23 @@ export const save = internalMutation({
   },
 });
 
-/** `rows` is the list as it is, and without `tools` it stays. The caller checked that the admin saw it. */
+/**
+ * `rows` is the list as it is. Without `tools` it stays, and the event that the automation starts on is allowed with it. `tools` replaces only the tools.
+ * The caller checked that the admin saw it.
+ */
 async function saveList(ctx: MutationCtx, { userId, project }: Admin, automation: Doc<"automations">, { rows, tools }: { rows: Doc<"connectorAutomationTools">[]; tools?: ChosenTool[] }, read: ConnectionReader) {
   const { _id: automationId, projectId, ruleNumber = 0 } = automation;
   ensure(usesIntegrations(automation)).isTrue(errors.automationThread);
   const current = await listed(rows, read);
-  const chosen = tools ?? current.map(({ tool }) => tool);
+  const event = eventTool(automation);
+  const isEvent = (tool: ChosenTool) => !!event && sameTool(tool, event);
+  const before: ChosenTool[] = current.map(({ tool }) => tool);
+  const state = await allowedEvent(ctx, automation, read);
+  // Not one that allowing doesn't help, such as another team's.
+  const waits = state === "waiting";
+  // This also ends the pause, so what is on the list counts again.
+  if (automation.tools?.paused && typeof state !== "string") await requireConnected(ctx, state, project);
+  const chosen = tools ? [...before.filter((tool) => isEvent(tool) && !tools.some(isEvent)), ...tools] : [...before, ...(event && waits ? [event] : [])];
   ensure(chosen.length).lte(automationToolLimit, errors.automationToolLimit);
   const same = (a: ChosenTool, b: ChosenTool) => sameTool(a, b) && a.destructive === b.destructive;
   const kept = current.filter(({ tool }) => chosen.some((item) => same(item, tool))).map(({ tool }) => tool);
@@ -121,19 +137,23 @@ async function saveList(ctx: MutationCtx, { userId, project }: Admin, automation
   for (const [connectionId, own] of Map.groupBy(fresh, (tool) => tool.connectionId)) {
     const connection = await resolveConnection(ctx, { projectId, connectionId }, read);
     await requireConnected(ctx, connection, project);
-    for (const { operation, name, destructive } of own) {
-      const route = await ensure(connection.writes?.includes(operation) ? (connection.route ?? null) : null).notNull(errors.toolOff);
-      await insertAutomationTool(ctx, { automationId, connectionId, operation, name, destructive, by: userId, route, identity: connection.identity });
-      await audit(ctx, { ...entry, connectionId, operation: `automation:${operation}` });
-    }
+    for (const tool of own) await allowTool(ctx, entry, connection, tool, isEvent(tool));
   }
   await ctx.runMutation(internal.automations.core.openTools, { automationId, from: chosen.length > 0 ? ruleNumber : null });
+}
+
+/** Puts one tool on an automation's list, or the event it starts on. */
+async function allowTool(ctx: MutationCtx, entry: { projectId: Id<"projects">; userId: Id<"users">; automationId: Id<"automations"> }, connection: Doc<"connectorConnections">, { connectionId, operation, name, destructive }: ChosenTool, isEvent: boolean) {
+  const route = await ensure(isEvent || connection.writes?.includes(operation) ? (connection.route ?? null) : null).notNull(errors.toolOff);
+  await insertAutomationTool(ctx, { automationId: entry.automationId, connectionId, operation, name, destructive, by: entry.userId, route, identity: connection.identity });
+  await audit(ctx, { ...entry, connectionId, operation: `automation:${operation}` });
 }
 
 /** Adds to what is on the list, for an admin who saw what the automation does now. */
 async function addTools(ctx: MutationCtx, admin: Admin, automation: Doc<"automations">, added: ChosenTool[], read: ConnectionReader) {
   const rows = await listAutomationTools(ctx, automation._id);
-  const kept = (await listed(rows, read)).map(({ tool }) => tool).filter((tool) => !added.some((item) => sameTool(item, tool)));
+  // `saveList` keeps the event itself.
+  const kept = (await listed(rows, read)).filter(isTool).map(({ tool }) => tool).filter((tool) => !added.some((item) => sameTool(item, tool)));
   await saveList(ctx, admin, automation, { rows, tools: [...kept, ...added] }, read);
 }
 
@@ -155,6 +175,57 @@ const caller = { automationId: v.id("automations"), created: v.optional(v.boolea
 /** `waiting` is false when everything is on the list already. */
 const asked = v.object({ waiting: v.boolean(), next: v.string() });
 
+/** What the automation starts on, as one more thing for an admin to allow. Null unless that is a connection's event. */
+function eventTool({ trigger: { source } }: Doc<"automations">): ChosenTool | null {
+  return source ? { connectionId: source.connectionId, operation: eventOperation(source), name: eventSourceName(source), destructive: false } : null;
+}
+
+/**
+ * After the caller saved an automation: ends what was allowed for an event it doesn't start on anymore. For the one it starts on now, a project admin in
+ * the app allows it by saving, and anyone else, or an agent, asks for it (docs/specs/connectors.md#who-may-use-an-event).
+ */
+export const startOn = internalMutation({
+  // `seen` is what the admin's page showed before this save: a member may have picked the event since.
+  args: { ...caller, seen: v.optional(v.object({ review: v.optional(v.string()), rule: v.number() })) },
+  returns: v.null(),
+  handler: async (ctx, { automationId, created, seen, apiKey, attributionToken }) => {
+    const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
+    const { projectId, tools, ruleNumber = 0 } = automation;
+    const { project, ...principal } = await authorizeChange(ctx, { projectId, apiKey });
+    const { userId } = principal;
+    const entry = { projectId, userId, automationId };
+    const event = eventTool(automation);
+    const isOver = (row: Row) => isEventOperation(row.operation) && !(event && sameTool(row, event));
+    const rows = await listAutomationTools(ctx, automationId);
+    for (const row of rows.filter(isOver)) {
+      await deleteAutomationTool(ctx, row._id);
+      await audit(ctx, { ...entry, connectionId: row.connectionId, operation: `unautomation:${row.operation}` });
+    }
+    const requests = await listAutomationRequests(ctx, automationId);
+    for (const row of requests.filter(isOver)) await deleteAutomationRequest(ctx, row._id);
+    const kept = rows.filter((row) => !isOver(row));
+    const read = connectionReader(ctx);
+    const state = event && (await allowedEvent(ctx, automation, read));
+    const isAdmin = apiKey === undefined && (await hasProjectAccess(ctx, principal, project, ProjectPermission.PROJECT_UPDATE));
+    // Also when the event is allowed already: the admin saved this for the one on their page.
+    if (seen && isAdmin) ensure(seen.review).eq(reviewOf(seen.rule, rows), errors.automationStale);
+    const connection = event && state === "waiting" && isAdmin ? await resolveConnection(ctx, { projectId, connectionId: event.connectionId }, read) : null;
+    // Through a gateway account that doesn't work nobody gets more access. The question stays.
+    const works = !!connection?.route && (await resolveRoute(ctx, connection.route, project)).health === "connected";
+    if (event && connection && works) {
+      for (const row of kept) if (sameTool(row, event)) await deleteAutomationTool(ctx, row._id);
+      for (const row of requests) if (sameTool(row, event)) await deleteAutomationRequest(ctx, row._id);
+      ensure(kept.length).lt(automationToolLimit, errors.automationToolLimit);
+      await allowTool(ctx, entry, connection, event, true);
+      if (!tools) await ctx.runMutation(internal.automations.core.openTools, { automationId, from: ruleNumber });
+    } else if (event && !isAdmin && (state === "waiting" || (tools?.paused && typeof state !== "string"))) {
+      await ctx.runMutation(internal.integrations.automationTools.add, { automationId, created, apiKey, attributionToken, tools: [event] });
+    } else if (tools && kept.length === 0) await ctx.runMutation(internal.automations.core.openTools, { automationId, from: null });
+    await syncEvents(ctx, projectId);
+    return null;
+  },
+});
+
 /** The project of an automation that the caller may ask for. */
 export const target = internalQuery({
   args: { automationId: v.id("automations"), apiKey: v.optional(v.string()) },
@@ -167,13 +238,13 @@ export const target = internalQuery({
   },
 });
 
-/** Asks for tools by name, after checking with the gateway what each one does. It allows nothing. */
+/** Asks for tools by name, after checking with the gateway what each one does. Without any it only says what an event that waits needs. It allows nothing. */
 export const request = action({
   args: { ...caller, tools: v.array(v.object({ connectionId: v.id("connectorConnections"), operation: v.string() })) },
   returns: asked,
   handler: async (ctx, { tools, ...args }): Promise<Infer<typeof asked>> => {
     const { automationId, apiKey } = args;
-    ensure(tools.length > 0 && tools.length <= automationToolLimit).isTrue(errors.automationToolLimit);
+    ensure(tools.length).lte(automationToolLimit, errors.automationToolLimit);
     const projectId: Id<"projects"> = await ctx.runQuery(internal.integrations.automationTools.target, { automationId, apiKey });
     const chosen = await Promise.all([...Map.groupBy(tools, (tool) => tool.connectionId)].map(async ([connectionId, own]) => {
       const { access, operations, writes, key } = await ctx.runQuery(internal.integrations.tools.opened, { projectId, connectionId, apiKey, admin: false });
@@ -201,6 +272,7 @@ export const add = internalMutation({
     const attribution = await verifyThreadContext(attributionToken, principal);
     const threadId = attribution?.kind === "thread" ? attribution.threadId : undefined;
     const read = connectionReader(ctx);
+    const event = eventTool(automation);
     const list = automation.tools?.paused ? [] : await listed(await listAutomationTools(ctx, automationId), read);
     const missing = tools.filter((tool) => !list.some((item) => sameTool(item.tool, tool) && (item.tool.destructive || !tool.destructive)));
     const before = await listAutomationRequests(ctx, automationId);
@@ -209,17 +281,24 @@ export const add = internalMutation({
     for (const { _id } of repeated) await deleteAutomationRequest(ctx, _id);
     for (const { connectionId, operation, name, destructive } of missing) {
       const connection = await resolveConnection(ctx, { projectId, connectionId }, read);
-      const route = await ensure(connection.writes?.includes(operation) ? (connection.route ?? null) : null).notNull(errors.toolOff);
+      const isEvent = !!event && operation === event.operation && connectionId === event.connectionId;
+      const route = await ensure(isEvent || connection.writes?.includes(operation) ? (connection.route ?? null) : null).notNull(errors.toolOff);
       await insertAutomationRequest(ctx, { automationId, projectId, connectionId, operation, name, destructive, by: userId, created, threadId, route, identity: connection.identity });
       await audit(ctx, { projectId, userId, automationId, connectionId, operation: `request-automation:${operation}`, attribution });
     }
-    if (missing.length === 0) return { waiting: false, next: "A project admin allowed these tools for the automation already." };
-    // Only an admin sees the card, and only in their own thread.
-    const inThread = threadId && (await getReachableThread(ctx, threadId)) && (await hasProjectAccess(ctx, principal, project, ProjectPermission.PROJECT_UPDATE));
-    if (inThread) return { waiting: true, next: "The user has to allow it, on the card in this thread. Each automation has its own card, and they can allow all at once. Until then, the automation's threads ask before each change." };
+    // Saving it asked for the event already (`startOn`).
+    const waits = event !== null && (await allowedEvent(ctx, automation, read)) === "waiting";
+    const isHeld = waits || (event !== null && automation.tools?.paused !== undefined);
+    if (missing.length === 0 && !isHeld) return { waiting: false, next: "A project admin allowed these tools for the automation already." };
+    const until = `Until then, ${isHeld ? "the automation doesn't start" : "the automation's threads ask before each change"}.`;
+    // Only an admin sees the card, and only in their own thread. A declined one is gone, and the event can be on another one.
+    const onCard: ChosenTool[] = [...missing, ...before.filter((row) => row.threadId === threadId && row.by === userId)];
+    const hasCard = waits ? onCard.some((tool) => sameTool(tool, event)) : onCard.length > 0;
+    const inThread = threadId && hasCard && (await getReachableThread(ctx, threadId)) && (await hasProjectAccess(ctx, principal, project, ProjectPermission.PROJECT_UPDATE));
+    if (inThread) return { waiting: true, next: `The user has to allow it, on the card in this thread. Each automation has its own card, and they can allow all at once. ${until}` };
     const organization = await ensure(getActiveOrganizationById(ctx, project.organizationId)).notNull(errors.organization);
     const url = getAppUrlBase() + href(appRoute.projectSettings(organization.slug, project.alias, "automations"));
-    return { waiting: true, next: `A project admin has to allow it. Give the user this URL: ${url}. Until then, the automation's threads ask before each change.` };
+    return { waiting: true, next: `A project admin has to allow it. Give the user this URL: ${url}. ${until}` };
   },
 });
 
@@ -261,18 +340,22 @@ async function toRequest(
   const existing = paused ? list.filter(({ tool }) => !requests.some((item) => sameTool(item.tool, tool))) : [];
   const shown = [...existing, ...requests];
   const isAmbiguous = await ambiguity(project._id);
-  const tools = shown.map((item) => ({ ...toShown(item), ambiguous: isAmbiguous(item.connection.provider) }));
+  const tools = shown.filter(isTool).map((item) => ({ ...toShown(item), ambiguous: isAmbiguous(item.connection.provider) }));
+  const { source } = trigger;
+  const from = source && (await read(source.connectionId));
+  const event = from ? { name: eventSourceName(source), connection: from.name, provider: source.provider, service: source.service, ambiguous: isAmbiguous(source.provider), asked: shown.some((item) => !isTool(item)) } : null;
   const thread = actions.find((action) => action.kind === "start_thread");
   return {
     automationId: automation._id,
     card,
     name,
-    review: JSON.stringify([reviewOf(automation.ruleNumber ?? 0, rows), name, shown.map(({ tool }, index) => [tool._id, tools[index].connection, tools[index].ambiguous])]),
+    review: JSON.stringify([reviewOf(automation.ruleNumber ?? 0, rows), name, shown.map(({ tool, connection }) => [tool._id, connection.name, isAmbiguous(connection.provider)]), event && [event.name, event.connection]]),
     paused,
     tools,
+    event,
     trigger: trigger.kind,
     hasConditions: trigger.conditions.length > 0,
-    outsideAuthors: trigger.outsideAuthors === true,
+    outsideAuthors: outsideText(automation),
     askedBy: nameOf(by),
     runsAs: actingUserId === viewer ? null : nameOf(actingUserId),
     created: requests.some(({ tool }) => tool.created),

@@ -88,6 +88,7 @@ const EMPTY_TEXT: Record<AutomationAbout, string> = {
   pull_request: "Every pull request sets it off.",
   issue: "Every issue sets it off.",
   task: "Every task sets it off.",
+  connection_event: "Every event sets it off.",
   commit: "A failed check on any branch sets it off, pull request branches included.",
 };
 

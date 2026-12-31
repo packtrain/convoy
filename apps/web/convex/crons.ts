@@ -35,4 +35,7 @@ crons.interval("recurring task slots", { minutes: 5 }, internal.tasks.recurrence
 // Archives closed tasks past their project's wait (docs/specs/task-auto-archive.md); projects without the setting cost no read.
 crons.cron("task auto-archive", "7 5 * * *", internal.tasks.autoArchive.core.sweep, {});
 
+// What connected services reported, a week later (docs/specs/connectors.md#receiving-an-event).
+crons.cron("connection event retention sweep", "53 4 * * *", internal.integrations.events.purge, {});
+
 export default crons;

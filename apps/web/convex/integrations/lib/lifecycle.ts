@@ -4,6 +4,8 @@ import type { DataModel, Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx } from "../../_generated/server";
 import { connectionAutomationRequests, deleteAutomationRequest } from "./connectorAutomationRequestsRepo";
 import { connectionAutomationTools, deleteAutomationTool } from "./connectorAutomationToolsRepo";
+import { isEventOperation } from "../../lib/contracts/integrations";
+import { deleteEventChoices, firstEventSource } from "./connectorEventsRepo";
 import { deleteConnection, getConnection, updateConnection } from "./connectorConnectionsRepo";
 import { deleteConnectorSetup } from "./connectorSetupsRepo";
 import { connectionGrants, deleteGrant } from "./connectorThreadGrantsRepo";
@@ -30,11 +32,11 @@ function permission<Table extends Given>(
   counts: (connection: Connection, row: Doc<Table>) => boolean
 ) {
   return {
-    /** Deletes those of tools that aren't in `kept`. If there are too many it deletes none, and returns when the newest was given. */
-    async end(ctx: MutationCtx, id: Id<"connectorConnections">, kept: string[]) {
+    /** Deletes those that `keeps` doesn't name. If there are too many it deletes none, and returns when the newest was given. */
+    async end(ctx: MutationCtx, id: Id<"connectorConnections">, keeps: (operation: string) => boolean) {
       const rows = await rowsOf(ctx, id).take(atOnce + 1);
       if (rows.length > atOnce) return rows[0]._creationTime;
-      for (const row of rows) if (!kept.includes(row.operation)) await remove(ctx, row._id);
+      for (const row of rows) if (!keeps(row.operation)) await remove(ctx, row._id);
       return null;
     },
     /** Deletes a page of those that don't count anymore, and returns where the next one starts. */
@@ -60,7 +62,9 @@ export const permissions = {
 export async function endPermissions(ctx: MutationCtx, row: Connection, { kept = [], thread = kept, gone = false }: { kept?: string[]; thread?: string[]; gone?: boolean }) {
   let until = 0;
   for (const kind of ["thread", "automation", "request"] as const) {
-    const newest = await permissions[kind].end(ctx, row._id, kind === "thread" ? thread : kept);
+    const names = kind === "thread" ? thread : kept;
+    // An event isn't one of the connection's tools, so it only ends with the connection.
+    const newest = await permissions[kind].end(ctx, row._id, (operation) => names.includes(operation) || (!gone && isEventOperation(operation)));
     if (newest === null) continue;
     until = Math.max(until, newest);
     await ctx.scheduler.runAfter(0, internal.integrations.connectors.sweep, { connectionId: row._id, kind, cursor: null });
@@ -70,10 +74,17 @@ export async function endPermissions(ctx: MutationCtx, row: Connection, { kept =
   await updateConnection(ctx, row._id, { ended: [...(row.ended ?? []).filter(({ operation }) => !ended.includes(operation)), ...ended.map((operation) => ({ operation, until }))] });
 }
 
-/** Deletes the connection, what threads and automations were allowed on it, and the authorization it had at a gateway. */
+/** Brings what Composio delivers in step with the project's automations, once the caller's changes are saved (docs/specs/connectors.md#turning-an-event-on-and-off). */
+export async function syncEvents(ctx: MutationCtx, projectId: Id<"projects">, renew?: Id<"gatewayAccounts">) {
+  await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId, renew });
+}
+
+/** Deletes the connection, what threads and automations were allowed on it, its events, and the authorization it had at a gateway. */
 export async function removeConnection(ctx: MutationCtx, row: Doc<"connectorConnections">) {
   await deleteConnection(ctx, row._id);
   await endPermissions(ctx, row, { gone: true });
+  if (await firstEventSource(ctx, row._id)) await ctx.scheduler.runAfter(0, internal.integrations.events.purgeConnection, { connectionId: row._id });
+  await deleteEventChoices(ctx, row._id);
   if (row.route) await revoke(ctx, row.route);
 }
 

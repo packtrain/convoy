@@ -39,6 +39,7 @@ import {
   findUnavailable,
   isMemberComposer,
   loadCommitSubject,
+  loadConnectionEventSubject,
   loadIssueSubject,
   loadPullRequestSubject,
   loadTaskSubject,
@@ -252,6 +253,7 @@ async function availableWindow(ctx: MutationCtx, automation: Doc<"automations">,
   const window = automation.runWindow && now - automation.runWindow.startedAt < HOUR_MS ? automation.runWindow : { startedAt: now, count: 0 };
   if (window.count < (project.automations?.runsPerHour ?? DEFAULT_RUNS_PER_HOUR)) return window;
   await patchAutomation(ctx, automation._id, { paused: true, pauseReason: "run_limit" });
+  if (automation.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: automation.projectId });
   await emitEvent(ctx, {
     type: "automation.paused",
     projectId: automation.projectId,
@@ -281,6 +283,8 @@ function loadSubject(
       return loadTaskSubject(ctx, automation, subject, project);
     case "commit":
       return loadCommitSubject(ctx, automation, subject, project);
+    case "connection_event":
+      return loadConnectionEventSubject(ctx, automation, subject);
   }
 }
 

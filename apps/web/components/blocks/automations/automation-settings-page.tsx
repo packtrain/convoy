@@ -3,10 +3,11 @@
 import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 
 import { useState, type ReactNode } from "react";
+import { eventChoice, readsOutsiders } from "@convoy/integrations";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { AlertTriangle, ChevronDown, Hash, type LucideIcon } from "lucide-react";
-import { SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
+import { AlertTriangle, Hash, type LucideIcon } from "lucide-react";
+import { SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { NotFoundState } from "@/components/blocks/not-found-state";
 import {
@@ -28,7 +29,6 @@ import {
 } from "@/components/custom/settings-layout";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { InfoPopover } from "@/components/custom/info-popover";
-import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +49,7 @@ import {
   type CreateTaskAction,
   type AutomationCondition,
   type AutomationAbout,
+  type AutomationEventSource,
   type AutomationTriggerKind,
   type GeneratePrGuideAction,
   type ProjectRunComposer,
@@ -56,20 +57,25 @@ import {
 } from "@/convex/lib/contracts/automations";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
-import { AutomationTools } from "@/components/blocks/integrations";
+import type { EventBlock } from "@/convex/lib/contracts/integrations";
+import { AutomationTools, EventUsage, OutsideTextWarning } from "@/components/blocks/integrations";
 import { GUIDE_PROMPT_MAX } from "@/convex/lib/contracts/github";
 import { DEFAULT_GUIDE_INSTRUCTIONS } from "@/lib/github/guide-prompt";
 import { AutomationTaskFields, type CreateTaskDraft } from "./automation-task-fields";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { useDevSetting } from "@/lib/dev-mode/use-dev-mode";
 import { showConvexErrorToast } from "@/lib/errors";
+import { editsText, visibleName } from "@/lib/integrations/naming";
 import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/navigation";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
-import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, TRIGGER_UI, automationProblem, pausedText, problemNextStep, ruleInWords } from "./automation-catalog";
+import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, automationProblem, pausedText, problemNextStep, ruleInWords } from "./automation-catalog";
 import { AutomationConditions } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
+import { EventSettings, eventSourceKey, missingSetting, useConnectionEvents } from "./event-settings";
+import { FieldError } from "./field-error";
+import { TriggerPicker } from "./trigger-picker";
 import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from "./use-condition-options";
 
 type Props = { mode: "create"; template?: string } | { mode: "detail"; automationId: string };
@@ -129,17 +135,8 @@ export function AutomationSettingsPage(props: Props) {
 
 const DEFAULT_TRIGGER: AutomationTriggerKind = "pull_request.opened";
 
-const ABOUT_NOUN: Record<AutomationAbout, string> = { pull_request: "pull request", issue: "issue", task: "task", commit: "commit" };
-const NAME_PLACEHOLDER: Record<AutomationAbout, string> = { pull_request: "Review pull requests", issue: "Triage new issues", task: "Develop ready tasks", commit: "Fix failing checks" };
-
-/** A field's error, shown after a Save attempt; the page scrolls to the first and focuses `field`, or the message. */
-function FieldError({ id, field, problem }: { id?: string; field?: string; problem: string | null }) {
-  return problem ? (
-    <p id={id} data-automation-error data-field={field} tabIndex={-1} className="text-xs text-destructive outline-none">
-      {problem}
-    </p>
-  ) : null;
-}
+const ABOUT_NOUN: Record<AutomationAbout, string> = { pull_request: "pull request", issue: "issue", task: "task", commit: "commit", connection_event: "event" };
+const NAME_PLACEHOLDER: Record<AutomationAbout, string> = { pull_request: "Review pull requests", issue: "Triage new issues", task: "Develop ready tasks", commit: "Fix failing checks", connection_event: "Follow up on new events" };
 
 /** A new thread: its Trigger's default prompt and a worktree per run. */
 function newDraft(trigger: AutomationTriggerKind, prompt?: string): ThreadDraft {
@@ -187,6 +184,7 @@ function AutomationForm({
     return {
       name: automation?.name ?? template?.name ?? "",
       triggerKind: trigger,
+      source: automation?.trigger.source,
       conditions: automation?.trigger.conditions ?? ([] as AutomationCondition[]),
       outsideAuthors: automation?.trigger.outsideAuthors === true,
       actionKind: automation?.actions[0]?.kind ?? template?.action ?? ("start_thread" as AutomationActionKind),
@@ -217,6 +215,8 @@ function AutomationForm({
   });
   const [name, setName] = useState(initial.name);
   const [triggerKind, setTriggerKind] = useState<AutomationTriggerKind>(initial.triggerKind);
+  // Set exactly while the Trigger is a connection's event.
+  const [source, setSource] = useState<AutomationEventSource | undefined>(initial.source);
   const [conditions, setConditions] = useState<AutomationCondition[]>(initial.conditions);
   const [outsideAuthors, setOutsideAuthors] = useState(initial.outsideAuthors);
   const about = TRIGGER_CATALOG[triggerKind].about;
@@ -228,8 +228,9 @@ function AutomationForm({
   // Null until an admin changes the list here.
   const [chosenTools, setChosenTools] = useState<AutomationToolList["tools"] | null>(null);
   const tools = chosenTools ?? toolList?.tools ?? [];
-  // Without the preview nobody can connect a service, so only a list that is there shows.
-  const showsTools = useDevSetting("connectionsPreview") || !!toolList?.tools.length;
+  // Without the preview nobody can connect a service, so only what is there shows.
+  const hasPreview = useDevSetting("connectionsPreview");
+  const showsTools = hasPreview || !!toolList?.tools.length;
   const [runAs, setRunAs] = useState(initial.runAs);
   const [projectComposer, setProjectComposer] = useState<ProjectRunComposer>(initial.projectComposer);
   // A new runtime drops the model and effort, which belong to the old one, as the CLI does; the saved runtime gets its own back.
@@ -246,7 +247,7 @@ function AutomationForm({
   // Generate a PR Guide stores the composer's selectors and no prompt.
   const usesComposer = startsThread || guides;
   // Each read serves one kind of Trigger: a task Trigger names no repository, and a pull request one no List.
-  const onRepository = about === "task" ? null : projectId;
+  const onRepository = about === "task" || about === "connection_event" ? null : projectId;
   const conditionOptions = useConditionOptions(onRepository, about === "issue");
   const repositoryNames = useRepositoryNames(onRepository);
   // Create a task picks a List and a label from the same read.
@@ -298,7 +299,15 @@ function AutomationForm({
     isNew || actionKind !== initial.actionKind || runAsChanged || (actionKind === "create_task" && taskChanged) || (usesComposer && (projectRun ? customGuidePrompt !== initial.guidePrompt : threadChanged));
   const keptOutsideAuthors = about === "issue" && outsideAuthors;
   const triggerChanged =
-    !isNew && (triggerKind !== initial.triggerKind || JSON.stringify(conditions) !== JSON.stringify(initial.conditions) || keptOutsideAuthors !== initial.outsideAuthors);
+    !isNew && (triggerKind !== initial.triggerKind || eventSourceKey(source) !== eventSourceKey(initial.source) || JSON.stringify(conditions) !== JSON.stringify(initial.conditions) || keptOutsideAuthors !== initial.outsideAuthors);
+  // The Trigger and thread need `CLI_THREAD`; a rename needs managing it (docs/specs/automations.md#permissions).
+  // A project run is a project admin's to change (docs/specs/automations.md#run-as-project).
+  const canEditRule = canUseThreads && (initial.runAs !== "project" || canEditProject);
+  const events = useConnectionEvents(projectId, canEditRule && (hasPreview || initial.source !== undefined));
+  const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
+  const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
+  // What is saved stays valid when the catalog changes.
+  const missing = isNew || triggerChanged ? missingSetting(event, source) : null;
   const conditionProblem = conditions.some((condition) => !condition.values.some((value) => value.trim())) ? "Pick a value for each condition, or remove it" : null;
   const nameChanged = isNew || name.trim() !== initial.name;
   const nameProblem = name.trim() ? null : "Name the automation";
@@ -323,17 +332,16 @@ function AutomationForm({
       ? "A Guide runs in a new worktree. Pick a repository path in the composer"
       : null;
   const listProblem = actionKind === "create_task" && !task.listKey ? "Pick a List for the new task" : null;
-  // The Trigger and thread need `CLI_THREAD`; a rename needs managing it (docs/specs/automations.md#permissions).
-  // A project run is a project admin's to change (docs/specs/automations.md#run-as-project).
-  const canEditRule = canUseThreads && (initial.runAs !== "project" || canEditProject);
   const canRename = isNew ? canEditRule : automation.canManage;
   const readOnly = !canEditRule && !canRename;
   // An automation that starts no thread, or runs as Project, has no list.
   const toolsChanged = startsThread && !projectRun && chosenTools !== null;
-  const unchanged = !isNew && !nameChanged && !actionChanged && !triggerChanged && !toolsChanged;
+  // What an admin's save allows, so it says what they saw, and approving what was saved before isn't offered next to it.
+  const ruleEdited = actionChanged || triggerChanged || toolsChanged;
+  const unchanged = !isNew && !nameChanged && !ruleEdited;
   // Each problem blocks Save only where the viewer may fix it, so a rename-only member is never stopped by one they can't see.
   const composerProblems = [profileProblem, guideWorktreeProblem, worktreeProblem, promptProblem].filter((problem): problem is string => problem !== null);
-  const ruleProblems = canEditRule ? [...composerProblems, conditionProblem, listProblem] : [];
+  const ruleProblems = canEditRule ? [...composerProblems, missing && `${missing.label} is required`, conditionProblem, listProblem] : [];
   const problems = [canRename ? nameProblem : null, ...ruleProblems];
   const shown = (problem: string | null) => (attempted && canEditRule ? problem : null);
   const shownName = attempted && canRename ? nameProblem : null;
@@ -343,7 +351,7 @@ function AutomationForm({
     automation !== null && viewer != null && automation.actingUser._id !== viewer._id && canEditRule && !actionChanged && !triggerChanged && !targetGone ? automation.actingUser.name : null;
   // New counts as edited once anything differs from the initial draft.
   const edited = isNew
-    ? name.trim() !== initial.name || triggerKind !== initial.triggerKind || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged || toolsChanged
+    ? name.trim() !== initial.name || triggerKind !== initial.triggerKind || source !== undefined || conditions.length > 0 || keptOutsideAuthors || actionKind !== initial.actionKind || taskChanged || threadChanged || toolsChanged
     : !unchanged;
   // A Save in flight navigates on its own.
   const leaveGuard = useUnsavedChangesGuard(!readOnly && !saving && edited);
@@ -355,6 +363,20 @@ function AutomationForm({
     setDraft(seededDraft);
     setAgentId(next);
     if (seeded) setComposerKey((key) => key + 1);
+  };
+
+  const changeTrigger = (next: AutomationTriggerKind, nextSource?: AutomationEventSource) => {
+    // A condition the new Trigger has no field for is dropped (docs/specs/automations.md#ui).
+    setConditions((current) => current.filter((condition) => TRIGGER_CATALOG[next].fields.some((field) => field === condition.field)));
+    // An unedited default prompt follows the Trigger (docs/specs/automations.md#default-prompts).
+    if (isDefaultPrompt(toStoredComposer(draft).prompt, triggerKind)) {
+      setDraft({ ...draft, text: TRIGGER_CATALOG[next].prompt });
+      setComposerKey((key) => key + 1);
+    }
+    // An Action that no longer fits falls back to Start a thread.
+    if (!actionFits(actionKind, next)) setActionKind("start_thread");
+    setTriggerKind(next);
+    setSource(nextSource);
   };
 
   const threadAction = (): StartThreadAction => {
@@ -381,7 +403,7 @@ function AutomationForm({
     return startThread ? [created, threadAction()] : [created];
   };
   const actionKinds: AutomationActionKind[] = actionKind === "create_task" && startThread ? ["create_task", "start_thread"] : [actionKind];
-  const trigger = { kind: triggerKind, conditions, ...(keptOutsideAuthors ? { outsideAuthors: true } : {}) };
+  const trigger = { kind: triggerKind, conditions, ...(keptOutsideAuthors ? { outsideAuthors: true } : {}), ...(source ? { source } : {}) };
 
   const save = async () => {
     if (problems.some(Boolean)) {
@@ -406,7 +428,7 @@ function AutomationForm({
         await update({
           ...approval,
           automationId: automation._id,
-          ...(toolsChanged ? { review: initial.review } : {}),
+          ...(ruleEdited ? { review: initial.review } : {}),
           ...(nameChanged ? { name } : {}),
           ...(triggerChanged ? { trigger } : {}),
           ...(actionChanged ? { actions: actions() } : {}),
@@ -457,12 +479,37 @@ function AutomationForm({
   };
   // The live row, not the form's snapshot: a resume elsewhere clears the warning.
   // The Integrations section has its own warning, with the button for it.
-  const problem = automation ? automationProblem({ ...automation, toolsPaused: undefined }) : null;
+  const problem = automation ? automationProblem({ ...automation, toolsPaused: undefined, startBlock: undefined }) : null;
   const nextStep = automation ? problemNextStep(automation) : null;
+  // An automation on a connection's event doesn't start at all until an admin allows it (docs/specs/connectors.md#who-may-use-an-event).
+  const service = visibleName(automation?.trigger.source?.service ?? "");
+  const lost = automation?.trigger.source?.settings.find(({ name }) => eventChoice(automation.trigger.source!.provider, name)?.resource);
+  const blocks: Record<EventBlock, string> = {
+    gone: `This automation doesn’t start, because the ${service} connection it used is gone. Pick another trigger.`,
+    resource: `This automation doesn’t start, because the ${service} connection can’t use ${visibleName(String(lost?.shown ?? lost?.value))} anymore. Pick another ${visibleName(lost?.label ?? "").toLowerCase()}.`,
+    // One click allows the edits too.
+    waiting: `${toolList?.paused ? `${editsText(toolList.paused)}. ` : ""}This automation doesn’t start on ${service} events until ${canEditProject ? "you allow" : "a workspace admin allows"} it.`,
+  };
+  const block = automation?.startBlock;
+  const notStarting = block ? blocks[block] : toolList?.paused ? pausedText(toolList.paused, canEditProject, false) : null;
+  // An edit since the page opened isn't in the form, so Convoy would refuse to approve it.
+  const approve = (label: string) => {
+    if (!canEditProject) return null;
+    if (toolList?.review !== initial.review)
+      return (
+        <Button size="sm" variant="outline" onClick={leaveGuard.reload}>
+          Reload
+        </Button>
+      );
+    return ruleEdited ? null : (
+      <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
+        {label}
+      </Button>
+    );
+  };
   const listsHref = appRoute.projectSettings(organizationSlug, projectAlias, "lists");
   const lastRunFailed = (automation?.lastRun?.reason === "failed" || automation?.lastRun?.reason === "precheck_failed") && problem !== null && automation.pauseReason !== "run_limit" && !automation.goneList;
 
-  const triggerItems = Object.entries(TRIGGER_CATALOG).map(([kind, entry]) => ({ value: kind as AutomationTriggerKind, label: entry.label, ...TRIGGER_UI[kind as AutomationTriggerKind] }));
   // The fit rule: only the Actions the Trigger gives what they need (docs/specs/automations.md#the-fit-rule).
   const actionItems = (Object.keys(ACTION_CATALOG) as AutomationActionKind[])
     .filter((kind) => actionFits(kind, triggerKind))
@@ -472,7 +519,7 @@ function AutomationForm({
     <SettingsPageContainer className="flex flex-col gap-6">
       <SettingsPageHeader
         title={automation ? automation.name : "New automation"}
-        description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined)}.`}
+        description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined, source)}.`}
         breadcrumb={{ parent: { href: listHref, label: "Automations" }, page: automation ? "Edit" : "New" }}
       />
 
@@ -519,6 +566,10 @@ function AutomationForm({
         </div>
       ) : null}
 
+      {automation?.trigger.source && notStarting ? (
+        <WarningBox action={block === "gone" || block === "resource" ? null : approve(block ? "Allow" : "Approve")}>{notStarting}</WarningBox>
+      ) : null}
+
       <SettingsTwoColumnSection title="Details">
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
@@ -543,22 +594,20 @@ function AutomationForm({
             <Label htmlFor="automation-trigger">Trigger</Label>
             <TriggerPicker
               id="automation-trigger"
-              items={triggerItems}
-              value={triggerKind}
-              onChange={(next) => {
-                // A condition the new Trigger has no field for is dropped (docs/specs/automations.md#ui).
-                setConditions((current) => current.filter((condition) => TRIGGER_CATALOG[next].fields.some((field) => field === condition.field)));
-                // An unedited default prompt follows the Trigger (docs/specs/automations.md#default-prompts).
-                if (isDefaultPrompt(toStoredComposer(draft).prompt, triggerKind)) {
-                  setDraft({ ...draft, text: TRIGGER_CATALOG[next].prompt });
-                  setComposerKey((key) => key + 1);
-                }
-                // An Action that no longer fits falls back to Start a thread.
-                if (!actionFits(actionKind, next)) setActionKind("start_thread");
-                setTriggerKind(next);
+              kind={triggerKind}
+              source={source}
+              events={events}
+              connection={source?.connectionId === initial.source?.connectionId ? toolList?.connection : null}
+              onChange={(next) => changeTrigger(next)}
+              onEvent={({ connectionId, provider, service }, { slug, name: eventName, version }) => {
+                if (source?.connectionId === connectionId && source.event === slug) return;
+                changeTrigger("connection.event", { connectionId, provider, service, event: slug, name: eventName, version, settings: [] });
               }}
               disabled={!canEditRule}
             />
+            {/* What it reads is there to see before anyone allows it. */}
+            {source && readsOutsiders(source.provider) ? <OutsideTextWarning where={source.service} /> : null}
+            {automation && source && !triggerChanged ? <EventUsage automationId={automation._id} /> : null}
             {triggerKind === "issue.labeled" ? (
               <p className="text-xs text-muted-foreground">
                 A label an issue already has when it opens sets nothing off. For those, add an Issue opened automation with a Labels condition.
@@ -574,22 +623,34 @@ function AutomationForm({
               </p>
             ) : null}
           </div>
-          <div className="col-span-full space-y-2">
-            <div className="flex items-center gap-1">
-              <Label>Conditions</Label>
-              <InfoPopover label="About conditions">All that are set must pass. {about === "commit" ? "None means every branch." : `None means every ${ABOUT_NOUN[about]}.`}</InfoPopover>
-            </div>
-            <AutomationConditions
-              triggerKind={triggerKind}
-              conditions={conditions}
-              onChange={setConditions}
-              options={conditionOptions}
-              taskOptions={taskOptions}
-              repositoryNames={repositoryNames}
+          {source ? (
+            <EventSettings
+              projectId={projectId}
+              source={source}
+              event={canEditRule ? event : undefined}
+              onChange={(settings) => setSource({ ...source, settings })}
+              missing={attempted && missing ? missing.name : null}
               disabled={!canEditRule}
             />
-            <FieldError problem={shown(conditionProblem)} />
-          </div>
+          ) : null}
+          {TRIGGER_CATALOG[triggerKind].fields.length > 0 ? (
+            <div className="col-span-full space-y-2">
+              <div className="flex items-center gap-1">
+                <Label>Conditions</Label>
+                <InfoPopover label="About conditions">All that are set must pass. {about === "commit" ? "None means every branch." : `None means every ${ABOUT_NOUN[about]}.`}</InfoPopover>
+              </div>
+              <AutomationConditions
+                triggerKind={triggerKind}
+                conditions={conditions}
+                onChange={setConditions}
+                options={conditionOptions}
+                taskOptions={taskOptions}
+                repositoryNames={repositoryNames}
+                disabled={!canEditRule}
+              />
+              <FieldError problem={shown(conditionProblem)} />
+            </div>
+          ) : null}
           {about === "issue" ? (
             <CheckboxRow label="Also run for issues from people outside the repository" checked={outsideAuthors} onCheckedChange={setOutsideAuthors} disabled={!canEditRule}>
               Anyone can open an issue in a public repository. A thread started from one reads what a stranger wrote, and a task created from one can set off other automations.
@@ -780,26 +841,7 @@ function AutomationForm({
         <SettingsTwoColumnSection title="Integrations" description="What its threads can change without asking.">
           <SettingsFormGrid>
             <div className="col-span-full space-y-3">
-              {toolList?.paused && chosenTools === null ? (
-                <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-                  <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
-                  <span className="flex-1">
-                    {pausedText(toolList.paused, canEditProject)}
-                  </span>
-                  {/* An edit since the page opened isn't in the form, so Convoy would refuse to approve it. */}
-                  {canEditProject ? (
-                    toolList.review === initial.review ? (
-                      <Button size="sm" variant="outline" disabled={confirming} onClick={() => void confirmList()}>
-                        Approve
-                      </Button>
-                    ) : (
-                      <Button size="sm" variant="outline" onClick={leaveGuard.reload}>
-                        Reload
-                      </Button>
-                    )
-                  ) : null}
-                </div>
-              ) : null}
+              {toolList?.paused && chosenTools === null && !automation?.trigger.source ? <WarningBox action={approve("Approve")}>{pausedText(toolList.paused, canEditProject)}</WarningBox> : null}
               <AutomationTools
                 projectId={projectId}
                 tools={tools}
@@ -920,67 +962,13 @@ function AutomationForm({
   );
 }
 
-type TriggerItem = { value: AutomationTriggerKind; label: string; icon: LucideIcon; group: string };
-
-/** Searchable and grouped, as the list grows with every integration. */
-function TriggerPicker({
-  id,
-  items,
-  value,
-  onChange,
-  disabled,
-}: {
-  id: string;
-  items: TriggerItem[];
-  value: AutomationTriggerKind;
-  onChange: (value: AutomationTriggerKind) => void;
-  disabled: boolean;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const needle = query.trim().toLowerCase();
-  const matches = items.filter((item) => `${item.group} ${item.label}`.toLowerCase().includes(needle));
-  const current = items.find((item) => item.value === value);
+function WarningBox({ children, action }: { children: ReactNode; action: ReactNode }) {
   return (
-    <SheetPopover
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-      title="Trigger"
-      contentClassName="w-(--radix-popover-trigger-width) min-w-64 p-0"
-      trigger={
-        <Button id={id} type="button" variant="outline" disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
-          {current ? <IconLabel icon={current.icon}>{current.label}</IconLabel> : null}
-          <ChevronDown className="size-4 shrink-0 opacity-50" />
-        </Button>
-      }
-    >
-        <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search triggers..." listClassName="max-h-80">
-          {[...new Set(matches.map((item) => item.group))].map((group) => (
-            <div key={group}>
-              <div className="px-2 pb-1 pt-2 text-xs text-muted-foreground">{group}</div>
-              {matches
-                .filter((item) => item.group === group)
-                .map((item) => (
-                  <SearchablePickerItem
-                    key={item.label}
-                    checked={item.value === value}
-                    onClick={() => {
-                      onChange(item.value);
-                      setOpen(false);
-                      setQuery("");
-                    }}
-                  >
-                    <IconLabel icon={item.icon}>{item.label}</IconLabel>
-                  </SearchablePickerItem>
-                ))}
-            </div>
-          ))}
-          {matches.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">No triggers found.</div>}
-        </SearchablePicker>
-    </SheetPopover>
+    <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+      <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{children}</span>
+      {action}
+    </div>
   );
 }
 

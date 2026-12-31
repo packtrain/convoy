@@ -15,6 +15,7 @@ const createMock = vi.hoisted(() => vi.fn());
 const setPausedMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn());
 const integrations = vi.hoisted(() => ({ list: null as unknown, settings: { accounts: [] as unknown[] }, tools: vi.fn() }));
+const events = vi.hoisted(() => ({ list: vi.fn(async (): Promise<unknown> => []), choices: vi.fn(), usage: null as unknown }));
 const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
 const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false, taskOptions: "ok" as "ok" | "pending" | "failed" }));
 const convexClient = vi.hoisted(() => ({
@@ -41,9 +42,9 @@ vi.mock("convex/react", () => ({
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
-      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", projectWorkspace: live.workspace, toolList: integrations.list, connections: integrations.settings, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
+      : ({ project: { _id: "project_1" }, automation: live.automation, agents: [], hasRepository: true, guidePrompt: "Project rules.", projectWorkspace: live.workspace, toolList: integrations.list, connections: integrations.settings, eventUsage: events.usage, checkouts: [{ repository: "acme/web", checkout: "web" }], viewer: { _id: "user_2", name: "Bob" } } as Record<string, unknown>)[ref],
   useMutation: (ref: string) => (ref === "update" ? updateMock : ref === "create" ? createMock : ref === "setPaused" ? setPausedMock : ref === "confirmTools" ? confirmMock : vi.fn()),
-  useAction: () => integrations.tools,
+  useAction: (ref: string) => (ref === "events" ? events.list : ref === "eventChoices" ? events.choices : integrations.tools),
 }));
 vi.mock("@/convex/_generated/api", () => ({
   api: {
@@ -54,6 +55,7 @@ vi.mock("@/convex/_generated/api", () => ({
       automationTools: { get: "toolList" },
       connectors: { settings: "connections" },
       tools: { list: "tools" },
+      events: { list: "events", choices: "eventChoices", usage: "eventUsage" },
     },
     agents: { projectAgents: { listByProject: "agents" } },
     automations: {
@@ -720,6 +722,7 @@ describe("AutomationSettingsPage", () => {
       { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", description: "", effect: "read", problem: null },
     ].map((tool) => ({ ...tool, offered: true, always: false }));
     beforeEach(() => window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, "1"));
+    afterEach(() => void (integrations.list = null));
     const show = (list: object = { review: "3.a", paused: null, tools: [create] }) => {
       live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
       integrations.list = list;
@@ -736,9 +739,176 @@ describe("AutomationSettingsPage", () => {
       await waitFor(() => expect(screen.getByRole("combobox", { name: tool }).textContent).toBe(setting));
     };
 
+    const setting = (name: string, over: object = {}) => ({ name, label: name, description: "", required: true, kind: "text", options: [], default: null, listed: false, ...over });
+    const happens = (slug: string, name: string, settings: object[] = []) => ({ slug, name, description: "", version: "7", timer: true, settings });
+    /** Nothing here is about one service: "Zorb" exists only in this list. */
+    const connections = [
+      { connectionId: "conn_l", name: "Acme Linear", provider: "linear", service: "Linear", outsiders: false, events: [happens("ISSUE", "Issue created", [setting("team_id", { label: "Team", listed: true })])] },
+      {
+        connectionId: "conn_z", name: "Caves", provider: "zorb", service: "Zorb", outsiders: true,
+        events: [
+          happens("FOUND", "Orb found", [setting("cave", { label: "Cave ID", description: "From its link." }), setting("depth", { label: "Depth", required: false, kind: "integer", default: "3" }), setting("lit", { label: "Lit", required: false, kind: "boolean" }), setting("color", { label: "Color", required: false, kind: "choice", options: ["red", "blue"] })]),
+          ...["moved", "lost", "painted", "sold"].map((what) => happens(what, `Orb ${what}`)),
+        ],
+      },
+      { connectionId: "conn_b", name: "Broken", provider: "broken", service: "Broken", outsiders: true, events: null },
+    ];
+    const row = (name: string | RegExp) => screen.getByRole("button", { name });
+
+    // Closest: "the Trigger picker groups and searches Triggers", which has one level and no settings.
+    test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", async () => {
+      events.list.mockResolvedValue(connections);
+      events.choices.mockReset().mockResolvedValue([{ id: "t1", name: "Engineering" }, { id: "t2", name: "Design" }]);
+      show({ review: "3", paused: null, tools: [] });
+      const trigger = () => screen.getByLabelText("Trigger");
+      fireEvent.click(trigger());
+      fireEvent.click(await screen.findByRole("button", { name: "Caves" }));
+      expect(screen.getByPlaceholderText("Search events...")).toBeTruthy();
+      fireEvent.change(screen.getByPlaceholderText("Search events..."), { target: { value: "zzz" } });
+      expect(screen.getByText("No events found.")).toBeTruthy();
+      // Escape goes back first, then closes.
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      const search = screen.getByPlaceholderText<HTMLInputElement>("Search triggers...");
+      expect(search.value).toBe("");
+      // The arrow keys reach the connections too.
+      fireEvent.keyDown(search, { key: "ArrowUp" });
+      expect(document.activeElement?.textContent).toBe("Broken");
+      fireEvent.click(row("Broken"));
+      fireEvent.click(row(/Couldn’t load the events.*Try again/));
+      expect(events.list).toHaveBeenCalledTimes(2);
+      await waitFor(() => fireEvent.click(row("Back from Broken")));
+
+      // A search finds Convoy's own and every connection's, and says whose each is.
+      fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "created" } });
+      expect(screen.getAllByRole("button").map((button) => button.textContent).filter((text) => /created/.test(text ?? ""))).toEqual(["Task created", "Issue created"]);
+      expect(screen.getByText("Acme Linear")).toBeTruthy();
+      fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "orb" } });
+      expect(screen.queryByRole("button", { name: "Orb sold" })).toBeNull();
+      fireEvent.click(row("More in Caves"));
+      expect(screen.getByPlaceholderText<HTMLInputElement>("Search events...").value).toBe("");
+      expect(row("Orb sold")).toBeTruthy();
+      fireEvent.click(row("Orb found"));
+
+      expect(trigger().textContent).toBe("Orb foundCaves");
+      expect(screen.getByText("When Zorb reports “Orb found”, start a thread.")).toBeTruthy();
+      expect(screen.getByText("This automation reads what people outside your team write in Zorb, which can steer it.")).toBeTruthy();
+      for (const gone of ["Conditions", "Runs in"]) expect(screen.queryByText(gone)).toBeNull();
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(screen.getByText("Cave ID is required")).toBeTruthy();
+      expect(updateMock).not.toHaveBeenCalled();
+      expect(row("About Cave ID")).toBeTruthy();
+      fireEvent.change(screen.getByLabelText("Cave ID"), { target: { value: "c_1" } });
+      expect(screen.queryByText("Cave ID is required")).toBeNull();
+      // What isn't needed is folded away, with what applies without it.
+      expect(screen.queryByLabelText("Depth")).toBeNull();
+      fireEvent.click(row("More settings"));
+      expect(screen.getByLabelText<HTMLInputElement>("Depth").placeholder).toBe("3");
+      fireEvent.keyDown(screen.getByLabelText("Lit"), { key: "Enter" });
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Not set", "Yes", "No"]);
+      fireEvent.click(screen.getByRole("option", { name: "Yes" }));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][0]).toMatchObject({ trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_z", event: "FOUND", settings: [{ name: "cave", value: "c_1" }, { name: "lit", value: "true" }] } } });
+
+      // A setting that the service lists is picked by name.
+      fireEvent.click(trigger());
+      fireEvent.click(row("Acme Linear"));
+      fireEvent.click(row("Issue created"));
+      expect(screen.queryByText(/which can steer it/)).toBeNull();
+      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Choose…"));
+      expect(events.choices).toHaveBeenCalledWith({ projectId: "project_1", connectionId: "conn_l", setting: "team_id" });
+      fireEvent.click(screen.getByLabelText("Team"));
+      fireEvent.click(row("Design"));
+      expect(screen.getByLabelText("Team").textContent).toBe("Design");
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+      expect(updateMock.mock.calls[1][0].trigger.source).toMatchObject({ connectionId: "conn_l", event: "ISSUE", settings: [{ name: "team_id", value: "t2", shown: "Design" }] });
+    });
+
+    // Closest: "a paused list says why…", whose automation still starts.
+    test("an automation that no admin allowed to start on its event says so, and an admin allows it there", async () => {
+      events.list.mockResolvedValue(connections);
+      events.choices.mockReset().mockRejectedValue(new Error("down"));
+      events.usage = { events: 1280, error: "Composio or the service refused to turn this event on." };
+      const source = { connectionId: "conn_l", provider: "linear", service: "Linear", event: "ISSUE", name: "Issue created", version: "7", settings: [{ name: "team_id", label: "Team", value: "t2", shown: "Design" }] };
+      const open = (over: object = {}, list: object = { review: "3.a", paused: null, tools: [] }) => {
+        cleanup();
+        live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source }, startBlock: "waiting", ...over };
+        integrations.list = list;
+        render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      };
+      open();
+      expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start on Linear events until you allow it.Allow");
+      fireEvent.click(row("Allow"));
+      await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a" }));
+      expect(screen.getByText("1,280 events this month")).toBeTruthy();
+      expect(screen.getByText(/refused to turn this event on/)).toBeTruthy();
+      // Without the list its ID can still be typed. Looking at it changes nothing.
+      expect(await screen.findByText("Couldn’t load the list. Enter its ID.")).toBeTruthy();
+      expect(screen.getByLabelText<HTMLInputElement>("Team").value).toBe("t2");
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      open({ startBlock: undefined, toolsPaused: true }, { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] });
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["Sam edited the agent Triage. This automation doesn't start until you approve the edit.Approve"]);
+      open({ startBlock: "gone" });
+      expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start, because the Linear connection it used is gone. Pick another trigger.");
+      open({ startBlock: "resource" });
+      expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start, because the Linear connection can’t use Design anymore. Pick another team.");
+      // One click allows both, so both are there.
+      open({ toolsPaused: true }, { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] });
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["Sam edited the agent Triage. This automation doesn’t start on Linear events until you allow it.Allow"]);
+      // It allows what is saved, so it goes once the form differs. Save says what the admin saw, which allows the event too.
+      fireEvent.click(row("Edit the prompt"));
+      expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][0]).toMatchObject({ review: "4.a", actions: [{ kind: "start_thread" }] });
+      // Who can't change it reads the names, and asks for no list.
+      events.list.mockClear();
+      [live.canUseThreads, live.canEditProject] = [false, false];
+      open();
+      expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start on Linear events until a workspace admin allows it.");
+      expect(screen.getByLabelText<HTMLInputElement>("Team").value).toBe("Design");
+      expect(events.list).not.toHaveBeenCalled();
+      // Whose account it is, and who can write there, don't wait for the catalog.
+      [live.canUseThreads, live.canEditProject] = [true, true];
+      events.list.mockReturnValue(new Promise(() => {}));
+      const orb = (settings: object[]) => ({ trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_z", provider: "zorb", service: "Zorb", event: "FOUND", name: "Orb found", version: "6", settings } } });
+      open(orb([]), { review: "3.a", paused: null, tools: [], connection: "Caves" });
+      expect(screen.getByLabelText("Trigger").textContent).toBe("Orb foundCaves");
+      expect(screen.getByText(/which can steer it/)).toBeTruthy();
+      // The catalog has a new required setting, and lost one. Neither stops an edit of the prompt, and what is allowed stays in sight.
+      events.list.mockResolvedValue(connections);
+      open(orb([{ name: "spell", label: "Spell", value: "xyzzy" }]));
+      expect(await screen.findByLabelText("Cave ID")).toBeTruthy();
+      expect(screen.getByLabelText<HTMLInputElement>("Spell")).toMatchObject({ value: "xyzzy", disabled: true });
+      fireEvent.click(row("Edit the prompt"));
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
+      // Nor does a value that the catalog lost: the field says what is allowed until another is picked.
+      open(orb([{ name: "cave", label: "Cave ID", value: "c_1" }, { name: "color", label: "Color", value: "pink" }, { name: "lit", label: "Lit", value: "manual" }]));
+      await waitFor(() => expect(screen.getByLabelText("Color").textContent).toBe("pink"));
+      await waitFor(() => expect(screen.getByLabelText("Lit").textContent).toBe("manual"));
+      fireEvent.keyDown(screen.getByLabelText("Color"), { key: "Enter" });
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Not set", "pink", "red", "blue"]);
+      // Two teams of one name have their IDs behind it, in the field and in its list.
+      events.choices.mockReset().mockResolvedValue([{ id: "t1", name: "Platform" }, { id: "t2", name: "Platform" }]);
+      open();
+      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Platform (t2)"));
+      fireEvent.click(screen.getByLabelText("Team"));
+      expect(row("Platform (t1)")).toBeTruthy();
+      open(orb([{ name: "spell", label: "Spell", value: "xyzzy" }]));
+      await screen.findByLabelText("Cave ID");
+      // A new value counts for the event as it is now.
+      fireEvent.change(screen.getByLabelText("Cave ID"), { target: { value: "c_1" } });
+      expect(screen.queryByLabelText("Spell")).toBeNull();
+      [live.canUseThreads, live.canEditProject, events.usage] = [true, true, null];
+    });
+
     test("an admin sets tools in a list of those that change data, and Save sends them with what the page showed", async () => {
       show({ review: "3", paused: null, tools: [] });
-      expect(screen.queryByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeNull();
+      expect(screen.queryByText("This automation reads what people outside your team write in GitHub issues, which can steer it.")).toBeNull();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
       // Not one with only reads, and not one that doesn't work.
       expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Acme"]);
@@ -765,12 +935,12 @@ describe("AutomationSettingsPage", () => {
       const [row] = within(screen.getByRole("list", { name: "Integrations" })).getAllByRole("listitem");
       expect(row.textContent).toBe("Acme2 tools");
       // Outsiders set it off only with the box checked.
-      expect(screen.queryByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeNull();
+      expect(screen.queryByText("This automation reads what people outside your team write in GitHub issues, which can steer it.")).toBeNull();
       const outsiders = screen.getByRole("checkbox", { name: /people outside the repository/ });
       fireEvent.click(outsiders);
-      expect(screen.getByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeTruthy();
+      expect(screen.getByText("This automation reads what people outside your team write in GitHub issues, which can steer it.")).toBeTruthy();
       fireEvent.click(outsiders);
-      expect(screen.queryByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeNull();
+      expect(screen.queryByText("This automation reads what people outside your team write in GitHub issues, which can steer it.")).toBeNull();
       // The one integration there is has its row, so there is none to add.
       expect(screen.queryByRole("button", { name: "Add integration" })).toBeNull();
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -887,6 +1057,8 @@ describe("AutomationSettingsPage", () => {
       { _id: "run_1", at: Date.now(), about: { kind: "pull_request", id: "pr_1" }, aboutLabel: "acme/web#4 PR 4", outcome: "ran", threadId: "thread_1" },
       { _id: "run_q", at: Date.now(), about: { kind: "pull_request", id: "pr_9" }, aboutLabel: "acme/web#9 PR 9", outcome: "queued" },
       { _id: "run_0", at: Date.now(), about: { kind: "task", id: "task_1" }, aboutLabel: "WEB-3 Fix it", outcome: "ran" },
+      { _id: "run_e", at: Date.now(), about: { kind: "connection_event", provider: "zorb", url: "https://zorb.example/7" }, aboutLabel: "Red orb", outcome: "ran" },
+      { _id: "run_f", at: Date.now(), about: { kind: "connection_event", provider: "zorb" }, aboutLabel: "Blue orb", outcome: "ran" },
     ];
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByRole("alert").textContent).toContain("Paused after 2 runs in an hour");
@@ -903,6 +1075,9 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByRole("link", { name: "acme/web#7 Login fails" }).getAttribute("href")).toBe("/o/acme/WEB/issues?repo=repo_1&issue=7");
     const commit = screen.getByRole("link", { name: "acme/web main @ a5fc3ef" });
     expect([commit.getAttribute("href"), commit.getAttribute("target"), commit.getAttribute("rel")]).toEqual(["https://github.com/acme/web/commit/a5fc3ef0", "_blank", "noopener noreferrer"]);
+    const orb = screen.getByRole("link", { name: "Red orb" });
+    expect([orb.getAttribute("href"), orb.getAttribute("target"), orb.getAttribute("rel")]).toEqual(["https://zorb.example/7", "_blank", "noopener noreferrer"]);
+    expect(screen.queryByRole("link", { name: "Blue orb" })).toBeNull();
     // A row from before these links, or about a task, is text.
     expect(screen.queryByRole("link", { name: "acme/web#4 PR 4" })).toBeNull();
     expect(screen.queryByRole("link", { name: "WEB-3 Fix it" })).toBeNull();

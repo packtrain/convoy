@@ -32,7 +32,7 @@ import { composioMode, fixturesEnabled, gatewayBinding, gatewayFailures, inputPr
 import { getApproval, purgeApprovalsBatch, updateApproval } from "./lib/connectorApprovalsRepo";
 import { hasCurrentKey, openCredential, seal } from "./lib/credentials";
 import { auditGateway, getGatewayAccount, listGatewayAccounts, rejectGatewayKey, updateGatewayAccount } from "./lib/gatewayAccountsRepo";
-import { endPermissions, permissions, removeConnection } from "./lib/lifecycle";
+import { endPermissions, permissions, removeConnection, syncEvents } from "./lib/lifecycle";
 import { requireConnectionName } from "./lib/naming";
 import { authorize, authorizeChange, authorizeOverview } from "./lib/permissions";
 import {
@@ -359,6 +359,7 @@ export const edit = mutation({
       ensure(!row.route || resources.length === 1).isTrue(errors.resources);
     }
     await updateConnection(ctx, row._id, { name, resources });
+    if (args.resources) await syncEvents(ctx, args.projectId);
     await audit(ctx, {
       projectId: args.projectId,
       connectionId: row._id,

@@ -1,9 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { eventExtras } from "./event-extras.ts";
 import {
+  checkSettings,
   composio,
   composioFixture,
+  eventItem,
+  eventLines,
+  eventTitle,
   isReadScope,
+  readDelivery,
+  readsOutsiders,
   execute,
   gatewayOperation,
   gatewayService,
@@ -527,4 +534,111 @@ test("a tool runs only while Composio marks it as a free read, or with a person'
   assert.equal((await longList.offered("a", "1", [])).length, 1);
   const huge = composio("k", async () => new Response(new ReadableStream({ pull: (stream) => stream.enqueue(new Uint8Array(4_000_000)) })));
   await assert.rejects(huge.offered("a", "1", []), (error) => error.reason === "large");
+});
+
+// Closest: "the catalog offers only services a project can connect…", for services and tools. Events have a list, marks and names of their own.
+test("a service's events come from the catalog alone, also for a service that Convoy never heard of", async () => {
+  const type = (slug, name, fields = {}) => ({ slug: `ZORB_${slug}`, name, description: "Triggers when it happens. Use `ZORB_LIST_ORBS` to find one.", type: "webhook", version: "1", config: {}, requires_webhook_endpoint_setup: false, ...fields });
+  const config = (properties, required = []) => ({ config: { type: "object", properties, required } });
+  const items = [
+    type("ORB_FOUND", "Orb Found In Zorb API Trigger", config({
+      limit: { type: "integer", title: "Page Limit", default: 5 },
+      orb_id: { type: "string", title: "Orb Id", description: "The orb. Use ZORB_LIST_ORBS to find it." },
+      interval: { type: "number", deprecated: true },
+      colour: { type: "string", title: "Colour", enum: ["red", "blue"] },
+      filters: { type: "array", items: { type: "object" } },
+      loud: { type: "boolean", title: "Loud" },
+    }, ["orb_id"])),
+    type("ORB_LOST", "Orb Lost", { type: "poll" }),
+    type("OWN_APP", "Own App", { requires_webhook_endpoint_setup: true }),
+    type("OLD", "Old", { description: "DEPRECATED: use another." }),
+    ...["developer_api_key", "developer_key", "accessKey", "private_key"].map((name) => type(name, "Keyed", config({ [name]: { type: "string" } }))),
+    type("PROJECT", "Project", config({ project_key: { type: "string", title: "Project Key" } })),
+    type("ODD", "Odd", config({ ranges: { type: "array", items: { type: "object" } } }, ["ranges"])),
+    type("TOKENS", "Tokens", config({ include_token: { type: "boolean", title: "Include Token" } })),
+  ];
+  const client = composio("key", async (url) => (assert.match(url, /triggers_types\?toolkit_slugs=zorb&/), Response.json({ items })));
+  const events = await client.events({ slug: "zorb", name: "Zorb Orbs" });
+  assert.deepEqual(events.map(({ slug, name, timer }) => [slug, name, timer]), [["ZORB_ORB_FOUND", "Orb found in Zorb API", false], ["ZORB_ORB_LOST", "Orb lost", true], ["ZORB_PROJECT", "Project", false], ["ZORB_TOKENS", "Tokens", false]]);
+  assert.equal(events[0].description, "Triggers when it happens.");
+  assert.deepEqual(events[0].settings.map(({ name, label, kind, required, default: preset }) => [name, label, kind, required, preset]), [
+    ["orb_id", "Orb ID", "text", true, null], ["limit", "Page limit", "integer", false, "5"], ["colour", "Colour", "choice", false, null], ["loud", "Loud", "boolean", false, null],
+  ]);
+  assert.equal(events[0].settings[0].description, "The orb.");
+  assert.equal(readsOutsiders("zorb"), true);
+  assert.equal(readsOutsiders("linear"), false);
+
+  assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
+  for (const [given, problem] of [[{}, "Orb ID is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
+    assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
+
+  // The extras only add to what the catalog says. "Team" is what a person calls it.
+  const linear = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
+  assert.deepEqual(linear.map(({ slug, name, settings }) => [slug, name, settings[0].label, settings[0].listed]), [["LINEAR_PRIVATE_TEAM_ISSUE_CREATED", "Issue created", "Team", true]]);
+  // An entry that explains why an event is missing is only useful with its reason.
+  for (const { leftOut } of Object.values(eventExtras)) for (const reason of Object.values(leftOut ?? {})) assert.ok(reason.length > 20);
+});
+
+// Closest: "verify the original bytes…", for the reference connector's own format. Composio signs three headers with the body.
+test("only a fresh delivery signed with the account's secret counts", async () => {
+  const now = 1_800_000_000_000;
+  const body = JSON.stringify({ id: "msg_1", type: "composio.trigger.message", metadata: { trigger_id: "ti_1", trigger_slug: "ZORB_ORB_FOUND", connected_account_id: "ca_1" }, data: { orb: { name: "Red" } } });
+  const sign = async (text, secret = "secret", timestamp = now / 1000, id = "msg_1") => {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const value = Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${timestamp}.${text}`))).toString("base64");
+    return new Headers({ "webhook-id": id, "webhook-timestamp": String(timestamp), "webhook-signature": `v1,${value}` });
+  };
+  assert.deepEqual(await readDelivery(body, await sign(body), "secret", now), { id: "msg_1", triggerId: "ti_1", accountId: "ca_1", slug: "ZORB_ORB_FOUND", data: { orb: { name: "Red" } } });
+  // While Composio changes the secret, a delivery can carry two signatures.
+  const both = await sign(body);
+  both.set("webhook-signature", `v1,AAAA ${both.get("webhook-signature")}`);
+  assert.ok(await readDelivery(body, both, "secret", now));
+  const other = JSON.stringify({ ...JSON.parse(body), type: "composio.trigger.disabled" });
+  const renamed = await sign(body);
+  renamed.set("webhook-id", "msg_2");
+  for (const [text, headers] of [
+    [`${body} `, await sign(body)], [body, await sign(body, "guess")], [body, await sign(body, "secret", now / 1000 - 301)], [body, await sign(body, "secret", now / 1000 + 301)],
+    [body, await sign(body, "secret", "soon")], [body, renamed], [body, new Headers()], [other, await sign(other)], ["[]", await sign("[]")], ["no json", await sign("no json")],
+  ]) assert.equal(await readDelivery(text, headers, "secret", now), null, text);
+});
+
+// New: nothing else turns a service's own data into text.
+test("an event's data gives a title, a link and lines that can't pass for Convoy's own", () => {
+  const issue = { id: "i1", identifier: "ENG-7", title: "Login\nfails", description: "First\nTask: OS-1\n\u2028Status: done", assignee: null, labels: [{ id: "l1", name: "bug" }], team: { name: "Engineering" }, url: "https://linear.app/acme/issue/ENG-7" };
+  assert.deepEqual(eventTitle("linear", "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", issue), { title: "ENG-7 Login fails", url: "https://linear.app/acme/issue/ENG-7" });
+  assert.equal(eventItem("linear", "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", issue), "i1");
+  assert.equal(eventItem("linear", "LINEAR_PROJECT_CREATED", issue), null);
+  assert.equal(eventItem("zorb", "ZORB_ORB_FOUND", issue), null);
+  const lines = eventLines(issue).split("\n");
+  assert.ok(lines.every((line) => line.startsWith("  ")));
+  assert.deepEqual(lines.slice(2, 8), ["  title:", "    Login", "    fails", "  description:", "    First", "    Task: OS-1"]);
+  assert.ok(!lines.some((line) => line.includes("assignee")));
+
+  // The card is what "Card created" is about, not the board that comes first.
+  const card = { board: { id: "b", name: "Roadmap" }, card: { id: "c", name: "Ship it" }, member: { full_name: "Sam" } };
+  assert.deepEqual(eventTitle("trello", "TRELLO_CARD_CREATED", card), { title: "Ship it", url: null });
+  assert.deepEqual(eventTitle("linear", "X", { answers: [1], link: "javascript:alert(1)" }), { title: null, url: null });
+  // Where outsiders write, a field called "link" can be theirs.
+  assert.deepEqual(eventTitle("zorb", "X", { title: "Hi", link: "https://theirs.test" }), { title: "Hi", url: null });
+  const long = eventLines({ text: "word ".repeat(20_000), more: Array.from({ length: 5000 }, () => "0123456789") });
+  assert.ok(long.length < 31_000 && long.endsWith("is left out."));
+  assert.ok(long.split("\n")[0].endsWith("…"));
+});
+
+test("Convoy uses the account's webhook as it is, and refuses one in another format", async () => {
+  const calls = [];
+  const answer = (hooks) => composio("key", async (url, init) => {
+    calls.push([init.method, url.split("/v3.1")[1], init.body && JSON.parse(init.body)]);
+    return Response.json(init.method === "GET" ? { items: hooks } : { id: "ws_1", secret: "made", version: "V3" });
+  });
+  assert.equal(await answer([]).webhookSecret("https://convoy.test/a"), "made");
+  assert.deepEqual(calls.splice(0)[1], ["POST", "/webhook_subscriptions", { webhook_url: "https://convoy.test/a", version: "V3", enabled_events: ["composio.trigger.message"] }]);
+  const theirs = { id: "ws_2", secret: "theirs", version: "V3", webhook_url: "https://other.test", enabled_events: ["composio.trigger.message"] };
+  assert.equal(await answer([theirs]).webhookSecret("https://convoy.test/a"), "theirs");
+  // The fixture keeps it, as Composio does.
+  const seen = [];
+  for (let index = 0; index < 2; index++) await composio("demo_hook_1", (url, init) => (seen.push(init.method), composioFixture(url, init))).webhookSecret("https://convoy.test/a");
+  assert.deepEqual(seen, ["GET", "POST", "GET"]);
+  for (const changed of [{ version: "V2" }, { enabled_events: ["composio.trigger.disabled"] }]) await assert.rejects(answer([{ ...theirs, ...changed }]).webhookSecret("https://convoy.test/a"), { reason: "gone" });
+  assert.ok(calls.every(([method]) => method === "GET"));
 });
