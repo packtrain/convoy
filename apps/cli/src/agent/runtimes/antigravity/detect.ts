@@ -19,6 +19,9 @@ export const ANTIGRAVITY_EXECUTABLE_ENV = "CONVOY_ANTIGRAVITY_EXECUTABLE";
 /** Oldest agy with ACP session resume and the system prompt append (docs/specs/cli-antigravity-runtime.md). */
 export const MIN_ANTIGRAVITY_VERSION = "1.5.12";
 
+export const ANTIGRAVITY_SIGN_IN_MESSAGE =
+  "Antigravity is not signed in on this machine. Run `agy` in a terminal and sign in, then send the message again.";
+
 export async function resolveAntigravityExecutablePath(): Promise<ResolvedExecutable> {
   const configured = process.env[ANTIGRAVITY_EXECUTABLE_ENV]?.trim();
   return resolveExecutable("antigravity", configured ? { executablePath: configured } : undefined);

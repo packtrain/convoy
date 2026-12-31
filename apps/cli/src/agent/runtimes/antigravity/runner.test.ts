@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { RunnerExecutionError, type ContentChunk } from "../contracts.js";
 import { writeNodeCommand } from "../../../__tests__/test-helpers.js";
 import { convoyInstructions } from "../agent-instructions.js";
-import { ANTIGRAVITY_EXECUTABLE_ENV, detectAntigravity } from "./detect.js";
+import { ANTIGRAVITY_EXECUTABLE_ENV, ANTIGRAVITY_SIGN_IN_MESSAGE, detectAntigravity } from "./detect.js";
 import { ANTIGRAVITY_BUILD } from "../../../commands/project/formatters.js";
-import { ANTIGRAVITY_DISABLED_MESSAGE, ANTIGRAVITY_KEY_REFUSED_MESSAGE, ANTIGRAVITY_SIGN_IN_MESSAGE, createAntigravityRunner } from "./runner.js";
+import { ANTIGRAVITY_DISABLED_MESSAGE, ANTIGRAVITY_KEY_REFUSED_MESSAGE, createAntigravityRunner } from "./runner.js";
+import { ANTIGRAVITY_USAGE_FAILED_MESSAGE, ANTIGRAVITY_USAGE_UPDATE_MESSAGE, startAntigravityUsage } from "./usage/index.js";
 
 const spawned = ChildProcess.prototype as unknown as { spawn: (options: object) => number };
 
@@ -21,6 +22,30 @@ const behavior = process.env.FAKE_BEHAVIOR ?? "happy";
 if (process.argv.includes("--version")) { process.stdout.write((process.env.FAKE_VERSION ?? "1.5.13") + "\n"); process.exit(0); }
 const record = (entry) => fs.appendFileSync(process.env.FAKE_RECORD, JSON.stringify(entry) + "\n");
 record({ argv: process.argv.slice(2), env: { thread: process.env.CONVOY_THREAD_ID ?? null, ...(process.env.CONVOY_THREAD_CONTEXT ? { context: process.env.CONVOY_THREAD_CONTEXT } : {}), key: process.env.CONVOY_API_KEY ?? null, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null, ...(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY ? { gemini: process.env.GEMINI_API_KEY ?? null, google: process.env.GOOGLE_API_KEY ?? null } : {}) } });
+// agy usage --json as 1.6.6 answers it, signed out as well; 1.5.14 has no such subcommand.
+if (process.argv[2] === "usage") {
+  const bucket = (id, window, rest) => ({ id, name: window + " limit", window, ...rest });
+  const groups = {
+    admin: [{ name: "Gemini Models", description: "Contact your administrator for usage details.", buckets: [] }],
+    empty: [],
+    malformed: [{ name: "Gemini Models", buckets: [{}] }],
+  }[process.env.FAKE_USAGE] ?? [
+    { name: "Gemini Models", buckets: [bucket("gemini-weekly", "weekly", { remaining_fraction: 0.9870307, reset_time: "2027-01-06T18:57:14Z" }), bucket("gemini-5h", "5h", { remaining_fraction: 0.5, reset_time: "2026-12-30T23:57:14Z" })] },
+    { name: "Claude and GPT models", buckets: [bucket("3p-weekly", "weekly", { remaining_fraction: 1 }), bucket("3p-5h", "5h", { remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" }), bucket("3p-monthly", "monthly", { remaining_fraction: 7 })] },
+  ];
+  const fail = (code, message) => { process.stderr.write(message + "\n"); process.exit(code); };
+  if (process.env.FAKE_USAGE === "signed-out") fail(1, "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.");
+  if (process.env.FAKE_USAGE === "old") fail(2, 'Error: unexpected argument "usage".');
+  if (process.env.FAKE_USAGE === "crash") fail(3, "token=secret");
+  // A wrapper: the process that works is its child, shares its pipes and ignores SIGTERM.
+  if (process.env.FAKE_USAGE === "wrapped") {
+    record({ holder: require("node:child_process").spawn(process.execPath, ["-e", "process.on('SIGTERM', () => {}); setTimeout(() => {}, 30000)"], { stdio: "inherit" }).pid });
+    return void setTimeout(() => {}, 60000);
+  }
+  // Like agy, waits for stdin to end.
+  process.stdin.resume().on("end", () => { process.stdout.write(JSON.stringify({ status: "SUCCESS", command: { name: process.env.FAKE_USAGE === "other-command" ? "models" : "usage", data: { groups } } })); process.exit(0); });
+  return;
+}
 // The per-run --gemini-dir as agy sees it at start: links, and the mcp_config.json it reads.
 const geminiDir = process.argv[process.argv.indexOf("--gemini-dir") + 1];
 if (process.argv.includes("--gemini-dir")) {
@@ -263,7 +288,7 @@ describe("createAntigravityRunner (fake agy)", () => {
     expect(sent("session/prompt")[0]!.params.prompt).toEqual([{ type: "text", text: "hello" }]);
   });
 
-  // Mirrors agy 1.5.14's layout; re-probe docs/specs/cli-antigravity-runtime.md#mcp before moving the pin.
+  // Mirrors agy 1.5.14's layout, not re-probed on 1.6.6; see docs/specs/cli-antigravity-runtime.md#mcp before moving the pin.
   // Links to the user's files, which need Developer Mode on Windows; without them agy starts without Convoy's MCP server.
   const linked = it.skipIf(process.platform === "win32");
   linked("supplies convoy through a per-run --gemini-dir and leaves the user's ~/.gemini alone", async () => {
@@ -302,7 +327,7 @@ describe("createAntigravityRunner (fake agy)", () => {
     await vi.waitFor(() => expect(existsSync(dir.path)).toBe(false));
     expect(existsSync(join(gemini, "antigravity-cli"))).toBe(true);
     expect(existsSync(join(gemini, "config", "config.json"))).toBe(true);
-    expect(ANTIGRAVITY_BUILD).toBe("1.5.14");
+    expect(ANTIGRAVITY_BUILD).toBe("1.6.6");
   });
 
   linked("starts with --gemini-dir when there is no ~/.gemini", async () => {
@@ -349,6 +374,102 @@ describe("createAntigravityRunner (fake agy)", () => {
     expect(markers).toEqual(["started", "completed"]);
     expect(chunks.findIndex((chunk) => chunk.type === "convoy/antigravity_compaction")).toBe(1);
     expect(chunks.at(-1)!.type).toBe("convoy/acp_prompt_result");
+  });
+
+  describe("/usage", () => {
+    const usage = (options: { continuationId?: string; prompt?: string; managed?: boolean } = {}) => {
+      const runner = createAntigravityRunner(options.managed ? { antigravityAuth: { mode: "managed", secret: "AIza-managed" } } : {});
+      const { prompt = "/usage", continuationId } = options;
+      return { runner, run: collect(runner.execute(tmpDir, prompt, { threadId: "thread_1", cliType: "antigravity", rawRuntimeCommand: true, continuationId })) };
+    };
+
+    it.each([undefined, "sess-old"])("reports each group's windows without a session or prompt, keeping the continuation id: %s", async (continuationId) => {
+      const { chunks, result } = await usage({ continuationId }).run;
+      expect(result).toEqual({ continuationId });
+      expect(chunks.map((chunk) => chunk.type)).toEqual(["convoy.account_usage"]);
+      expect(parse(chunks[0]!)).toEqual({
+        provider: "antigravity", source: "reported", account: expect.stringContaining("Google account"), refreshedAt: expect.any(Number),
+        buckets: [
+          { id: "group-1", name: "Gemini Models", windows: [
+            { name: "gemini-weekly", durationMinutes: 10080, usedPercent: 1.3, resetsAt: Date.parse("2027-01-06T18:57:14Z") / 1000 },
+            { name: "gemini-5h", durationMinutes: 300, usedPercent: 50, resetsAt: Date.parse("2026-12-30T23:57:14Z") / 1000 },
+          ] },
+          // An untouched window has no reset time, or the Unix epoch; an unknown window keeps agy's name.
+          { id: "group-2", name: "Claude and GPT models", windows: [
+            { name: "3p-weekly", durationMinutes: 10080, usedPercent: 0 },
+            { name: "3p-5h", durationMinutes: 300, usedPercent: 0 },
+            { name: "3p-monthly", label: "monthly limit" },
+          ] },
+        ],
+      });
+      expect(recorded().map((entry) => entry.argv)).toEqual([["usage", "--json"]]);
+    });
+
+    it.each([
+      ["signed-out", ANTIGRAVITY_SIGN_IN_MESSAGE],
+      ["old", ANTIGRAVITY_USAGE_UPDATE_MESSAGE],
+      ["admin", expect.stringContaining("Ask your administrator")],
+      ["empty", ANTIGRAVITY_USAGE_FAILED_MESSAGE],
+      ["crash", ANTIGRAVITY_USAGE_FAILED_MESSAGE],
+      ["malformed", ANTIGRAVITY_USAGE_FAILED_MESSAGE],
+      ["other-command", ANTIGRAVITY_USAGE_FAILED_MESSAGE],
+    ])("says why there is no quota: %s", async (behavior, detail) => {
+      vi.stubEnv("FAKE_USAGE", behavior);
+      const { chunks, result } = await usage({ continuationId: "sess-old" }).run;
+      expect(result).toEqual({ continuationId: "sess-old" });
+      expect(chunks.map(parse)).toEqual([expect.objectContaining({ source: "unavailable", buckets: [], detail })]);
+    });
+
+    it("says a managed key has no account quota, without starting agy", async () => {
+      const { chunks } = await usage({ managed: true }).run;
+      expect(parse(chunks[0]!)).toMatchObject({ source: "unavailable", detail: expect.stringContaining("Gemini API key") });
+      expect(existsSync(recordFile)).toBe(false);
+    });
+
+    // A run that fails before a session exists is redelivered ahead of the next message, so neither of these may fail.
+    it("ignores arguments", async () => {
+      const { chunks } = await usage({ prompt: "/usage now" }).run;
+      expect(parse(chunks[0]!).source).toBe("reported");
+      expect(recorded().map((entry) => entry.argv)).toEqual([["usage", "--json"]]);
+    });
+
+    it("answers with a report when agy is missing", async () => {
+      vi.stubEnv(ANTIGRAVITY_EXECUTABLE_ENV, "");
+      vi.stubEnv("PATH", tmpDir + "/none");
+      const { chunks, result } = await usage({ continuationId: "sess-old" }).run;
+      expect(result).toEqual({ continuationId: "sess-old" });
+      expect(parse(chunks[0]!)).toMatchObject({ source: "unavailable", buckets: [] });
+    });
+
+    // The closest test, "ends the turn and shuts down when agy died…", has a session and nobody ending it.
+    describe.skipIf(process.platform === "win32")("behind a wrapper", () => {
+      const holder = () => {
+        const pid = readFileSync(recordFile, "utf8").trim().split("\n").map((line) => JSON.parse(line) as { holder?: number }).find((entry) => entry.holder)?.holder;
+        expect(pid).toBeDefined();
+        return pid!;
+      };
+      const gone = (pid: number) => vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+      beforeEach(() => void vi.stubEnv("FAKE_USAGE", "wrapped"));
+      afterEach(() => {
+        try { process.kill(holder(), "SIGKILL"); } catch { /* already gone */ }
+      });
+
+      it("kills the whole tree at the timeout and reports", async () => {
+        const { report } = startAntigravityUsage({ command: process.env[ANTIGRAVITY_EXECUTABLE_ENV]!, args: [] }, tmpDir, process.env, 1_000);
+        expect(await report).toMatchObject({ source: "unavailable", detail: ANTIGRAVITY_USAGE_FAILED_MESSAGE });
+        await gone(holder());
+      }, 4_000);
+
+      it("kills the whole tree on Stop and ends as aborted", async () => {
+        const { runner, run } = usage({ continuationId: "sess-old" });
+        const error = run.catch((e: unknown) => e);
+        const pid = await vi.waitFor(holder);
+        runner.abort();
+        expect(await error).toMatchObject({ message: "Antigravity run aborted", continuationId: "sess-old" });
+        await runner.shutdown?.();
+        await gone(pid);
+      }, 4_000);
+    });
   });
 
   it("resolves the pending compaction row when agy dies mid-compaction", async () => {

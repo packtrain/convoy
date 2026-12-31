@@ -213,7 +213,7 @@ for retained logs and failure recovery.
 ## Managed Codex API keys
 
 CLI 0.71.1 adds control-account key storage and project assignments. This image
-includes the credential-capable launcher and Codex 0.156.1. Existing VM installs
+includes the credential-capable launcher and Codex 0.180.0. Existing VM installs
 must refresh the privileged launcher after installing the new CLI. Preserve
 control/project-state volumes when rebuilding. See the
 [provider-key guide](https://docs.convoy.build/docs/cli/provider-keys) for commands. Manual project shells keep native auth.
@@ -272,7 +272,7 @@ assigning one to Antigravity is refused; Google sign-in keeps working.
 ## Upgrading to CLI 0.159.0
 
 The launcher runs Antigravity (`agy`) as a tested runtime. This image installs
-agy 1.5.14 root-owned in `/usr/local/bin` (amd64 and arm64), the same build a
+agy 1.6.6 root-owned in `/usr/local/bin` (amd64 and arm64), the same build a
 managed Agent runtimes install offers. On a VM, install the new CLI, rerun
 `install.py` with the same arguments, and install agy as in the
 [isolated projects guide](https://docs.convoy.build/docs/cli/isolated-projects#install-antigravity).
@@ -291,7 +291,7 @@ OpenCode is refused; OpenAI and Anthropic keys keep working.
 ## Upgrading to CLI 0.118.0
 
 The launcher runs OpenCode as a tested runtime and accepts managed OpenCode
-keys (`credentials-opencode-v1`). This image installs `opencode-ai@1.19.5`
+keys (`credentials-opencode-v1`). This image installs `opencode-ai@1.19.6`
 root-owned. On a VM, install the new CLI, rerun `install.py` with the same
 arguments, and install OpenCode as in the
 [isolated projects guide](https://docs.convoy.build/docs/cli/isolated-projects#install-opencode).
@@ -304,7 +304,7 @@ launcher, so upgrade both together.
 
 The launcher runs Cursor Agent as a tested runtime and accepts managed Cursor
 account keys (`credentials-cursor-v1`). This image installs Cursor Agent
-2026.10.22-27dcf5f root-owned in `/usr/local/lib/cursor-agent` (amd64 and
+2026.12.29-c9d2c23 root-owned in `/usr/local/lib/cursor-agent` (amd64 and
 arm64). On a VM, install the new CLI, rerun `install.py` with the same
 arguments, and install Cursor as in the
 [isolated projects guide](https://docs.convoy.build/docs/cli/isolated-projects#install-cursor). Until then, adding or assigning a Cursor key is refused; other keys keep

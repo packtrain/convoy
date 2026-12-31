@@ -6,6 +6,8 @@ export const ATTACHED_ISSUE_MIN_CLI_VERSION = "0.228.0";
 export const ANNOTATED_IMAGE_MIN_CLI_VERSION = "0.239.0";
 /** First @useconvoy/cli that reads a message's `artifact(convoy):` lines (docs/specs/task-artifacts.md, OS-3036). */
 export const MESSAGE_ARTIFACTS_MIN_CLI_VERSION = "0.240.0";
+/** First @useconvoy/cli that answers Antigravity's `/usage`; older ones send it as a prompt (docs/specs/cli-antigravity-runtime.md#account-usage). */
+export const ANTIGRAVITY_USAGE_MIN_CLI_VERSION = "0.292.0";
 
 function parts(version: string): number[] {
   return version.split(".").map((part) => Number.parseInt(part, 10) || 0);

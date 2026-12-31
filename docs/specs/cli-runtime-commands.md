@@ -65,6 +65,9 @@ interpreted by the agent itself.
   assumed the same way (OS-2277): Codex reports its inventory only after its
   first run, so without this a new Codex thread could not open on a goal. A
   CLI older than 0.130.0 cannot run it and sends it to the model as prose.
+  Antigravity offers `/usage` the same way, before and after discovery, because
+  its runner answers it (CLI ≥ 0.292.0) and older agy versions do not advertise it.
+  The backend refuses it on an older Convoy CLI.
   Other runtime commands still require the runtime's advertised inventory.
   Switching away from Codex removes this local default. Attachments and mixed
   prose retain the normal command-boundary rules. On the exec transport,
@@ -284,6 +287,9 @@ shared with the composer; only the caller differs. See
   returns a timestamped report without a model turn. See the
   [Codex account usage contract](cli-codex-runtime.md#account-usage-on-request-os-2001).
   A command passed to the runner with no RPC mapping fails the run.
+- Antigravity's runner answers `/usage` by running `agy usage --json`. It opens
+  no session. See
+  [cli-antigravity-runtime.md](cli-antigravity-runtime.md#account-usage).
 - **Runtimes must only advertise commands they can execute.** Discovery feeds
   the autocomplete, and the autocomplete is what marks a message as a runtime
   command, so an advertised-but-unexecutable command is delivered as prose —
@@ -305,7 +311,7 @@ shared with the composer; only the caller differs. See
 | `claude-code` | init event (`slash_commands`); local `/usage` before discovery | `/usage` uses the SDK usage control request, with no prompt; other commands use raw prompts. `/goal` replies and Stop hook checks drive the composer goal button ([cli-thread-goal.md](cli-thread-goal.md)) |
 | `opencode` | synthetic `convoy.commands` chunk from `command.list()` plus the built-ins executed through dedicated endpoints (`compact`, CLI ≥ 0.43.0) | `session.command()` RPC (OS-1120); `/compact` → `session.summarize()` (OS-1614) |
 | `codex` | synthetic `convoy.commands` chunk listing the built-ins backed by an app-server RPC (`compact`, `usage`, `goal` with description and argument hint, CLI ≥ 0.130.0); exec transport advertises nothing (CLI ≥ 0.42.0). Custom prompts (`~/.codex/prompts`) are still OS-1119 | dedicated app-server RPC per command (`/compact` → `thread/compact/start`, `/usage` → `account/rateLimits/read`, `/goal` → `thread/goal/get`/`set`/`clear`, see [cli-thread-goal.md](cli-thread-goal.md#codex)); exec transport fails the run (OS-1582) |
-| `antigravity` | agy's own `available_commands_update`, read from the stream at chunk append; `logout` hidden (CLI ≥ 0.154.0). Before discovery, agy's built-ins except `compact` | raw prompt; `/compact` shows "Compacting…", then the compaction row ([cli-antigravity-runtime.md](cli-antigravity-runtime.md#slash-commands)) |
+| `antigravity` | agy's own `available_commands_update`, read from the stream at chunk append; `logout` hidden (CLI ≥ 0.154.0). Before discovery, agy's built-ins except `compact`; `/usage` always | `/usage` runs `agy usage --json`, with no session or prompt ([account usage](cli-antigravity-runtime.md#account-usage)); other commands use a raw prompt; `/compact` shows "Compacting…", then the compaction row ([cli-antigravity-runtime.md](cli-antigravity-runtime.md#slash-commands)) |
 | `github-copilot` | Copilot's own `available_commands_update`, read from the stream at chunk append, `hiddenRuntimeCommands` left out and refused at send (CLI ≥ 0.266.0) | raw prompt, only once the thread has a session ([cli-acp-runtime.md](cli-acp-runtime.md#slash-commands)) |
 | `cursor` | synthetic `convoy.commands` chunk from a CLI-side scan of `<cwd>/.cursor/commands/` + `~/.cursor/commands/` (`*.md` basenames, project wins dedup, CLI ≥ 0.14.0) | raw prompt (cursor-agent interprets slash text; unknown commands degrade to prose) |
 

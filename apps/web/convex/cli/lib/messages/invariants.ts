@@ -5,10 +5,14 @@ import { ensure } from "../../../lib/shared/ensure";
 import { parseAttachedIssue, parseAttachedPullRequest, type AttachedIssue, type AttachedPullRequest } from "../../../lib/contracts/github";
 import { errors } from "../../errors";
 import { getCliProfileById } from "../cliProfilesRepo";
-import { getOnDemandEnvironments, isProfileAvailable } from "../environmentsRepo";
+import { getOnDemandEnvironments, onDemandVersion } from "../environmentsRepo";
+import { ANTIGRAVITY_USAGE_MIN_CLI_VERSION, isCliVersionAtLeast } from "../../../../lib/threads/cli-version";
 import { getOnlineSessionForProfile } from "../cliSessionsRepo";
 import type { CliRuntimeSlug } from "../runtimes/contracts";
 import { isHiddenRuntimeCommand } from "../runtimes/registry";
+
+/** Runtimes whose runner answers `/usage` with an account quota report. */
+const ACCOUNT_USAGE_RUNTIMES: ReadonlySet<CliRuntimeSlug | undefined> = new Set(["codex", "claude-code", "antigravity"]);
 
 /** A current quota lookup cannot be answered by an offline runner. */
 export async function requireRuntimeCommandRunner(
@@ -17,10 +21,15 @@ export async function requireRuntimeCommandRunner(
 ): Promise<void> {
   // The composer never offers these; MCP and API callers could still send one raw.
   if (args.runtimeCommand && args.cliType && isHiddenRuntimeCommand(args.cliType, args.content)) throw new ConvexError(errors.RUNTIME_COMMAND_HIDDEN);
-  if (!args.runtimeCommand || (args.cliType !== "codex" && args.cliType !== "claude-code") || !/^\/usage(?:\s|$)/.test(args.content)) return;
-  if (await getOnlineSessionForProfile(ctx, args.profileId)) return;
-  const profile = await getCliProfileById(ctx, args.profileId);
-  ensure(isProfileAvailable(profile, false, await getOnDemandEnvironments(ctx, [profile]))).isTrue(errors.USAGE_RUNNER_OFFLINE);
+  if (!args.runtimeCommand || !ACCOUNT_USAGE_RUNTIMES.has(args.cliType) || !/^\/usage(?:\s|$)/.test(args.content)) return;
+  const session = await getOnlineSessionForProfile(ctx, args.profileId);
+  let appVersion = session?.appVersion;
+  if (!session) {
+    const profile = await getCliProfileById(ctx, args.profileId);
+    appVersion = onDemandVersion(profile, await getOnDemandEnvironments(ctx, [profile]));
+    ensure(appVersion !== undefined).isTrue(errors.USAGE_RUNNER_OFFLINE);
+  }
+  ensure(args.cliType === "antigravity" && !isCliVersionAtLeast(appVersion, ANTIGRAVITY_USAGE_MIN_CLI_VERSION)).isFalse(errors.USAGE_CLI_OUTDATED);
 }
 
 /** The PR a create, send, or attach names, parsed; unset stays unset. */

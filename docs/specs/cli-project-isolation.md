@@ -469,7 +469,7 @@ accepts only those shapes. The worker hands the key to the Cursor runner, which
 puts it in the `cursor-agent` child env only. `project check` output gains a
 `cursor` runtime; the CLI treats it as absent for older launchers.
 
-The project-isolation image installs Cursor Agent 2026.10.22-27dcf5f root-owned
+The project-isolation image installs Cursor Agent 2026.12.29-c9d2c23 root-owned
 in `/usr/local/lib/cursor-agent`, linked from `/usr/local/bin/cursor-agent`,
 for amd64 (`x64`) and arm64. The Dockerfile checks the archive's SHA-256 and
 extracts it with `--no-same-owner`, because the archive's files belong to a
@@ -488,7 +488,7 @@ single-line values. `credentials-opencode-v2` (OS-2205) adds the
 puts them in the `opencode serve` child env only. `project check` output gains
 an `opencode` runtime; the CLI treats it as absent for older launchers.
 
-The image installs `opencode-ai@1.19.5` with npm, root-owned, beside Codex and
+The image installs `opencode-ai@1.19.6` with npm, root-owned, beside Codex and
 Claude Code. Its postinstall puts the native binary at
 `/usr/local/lib/node_modules/opencode-ai/bin/opencode.exe`, linked from
 `/usr/local/bin/opencode`, so the launcher's trust check sees the real binary,
@@ -501,7 +501,7 @@ Managed Gemini keys for Antigravity (OS-2476) send `antigravityAuth: { mode:
 key to the Antigravity runner, which puts it in the `agy` child env only.
 
 Antigravity (OS-2475): the image installs agy
-1.5.14, the build `ANTIGRAVITY_BUILD` in `apps/cli/src/commands/project/formatters.ts`
+1.6.6, the build `ANTIGRAVITY_BUILD` in `apps/cli/src/commands/project/formatters.ts`
 pins for a managed install, from the same release tarball and SHA-512 per
 architecture. Its single `antigravity` executable lands root-owned in
 `/usr/local/bin`, with `agy` linked to it; a test keeps the Dockerfile and the

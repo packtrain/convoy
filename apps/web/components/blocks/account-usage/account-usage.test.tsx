@@ -74,3 +74,20 @@ test("unavailable data has a readable empty state", () => {
   expect(screen.getByText("Account quota unavailable")).toBeDefined();
   expect(screen.queryByRole("progressbar")).toBeNull();
 });
+
+// The Claude test above hides group names and has no window without a reset time.
+test("Antigravity shows its groups, even a single one, and an untouched window as not used yet", () => {
+  const gemini = { id: "group-1", name: "Gemini Models", windows: [{ name: "gemini-5h", durationMinutes: 300, usedPercent: 25 }] };
+  const report: CliAccountUsage = { provider: "antigravity", source: "reported", account: "Google account", refreshedAt: usage.refreshedAt, buckets: [gemini] };
+  const { rerender } = render(<AccountUsage usage={report} />);
+  expect(screen.getByText("Gemini Models")).toBeDefined();
+  rerender(<AccountUsage usage={{ ...report, buckets: [
+    gemini,
+    { id: "group-2", name: "Claude and GPT models", windows: [{ name: "3p-weekly", durationMinutes: 10080, usedPercent: 0 }] },
+  ] }} />);
+  expect(screen.getByRole("region", { name: "Antigravity account usage" })).toBeDefined();
+  expect(screen.getByRole("progressbar", { name: "Gemini Models · 5-hour limit" })).toBeDefined();
+  expect(screen.getByRole("progressbar", { name: "Claude and GPT models · Weekly limit" })).toBeDefined();
+  expect(screen.getByText("Not used yet")).toBeDefined();
+  expect(screen.getByText("Reset time unavailable")).toBeDefined();
+});

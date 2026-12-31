@@ -11,13 +11,13 @@ export const DEFAULT_CONCURRENCY_LABEL = `default (${DEFAULT_MAX_CONCURRENT_CHAT
 const LABELS: Record<string, string> = loginRuntimeLabels;
 const npm = (pkg: string) => `npm install -g --prefix /usr/local ${pkg}`;
 /** The Cursor Agent build the project-isolation Dockerfile installs (OS-2017). */
-export const CURSOR_BUILD = "2026.10.22-27dcf5f";
+export const CURSOR_BUILD = "2026.12.29-c9d2c23";
 /** The agy build a managed root install pins; sha512 per `uname -m` from agy's release manifest (OS-2474). */
-export const ANTIGRAVITY_BUILD = "1.5.14";
-const ANTIGRAVITY_TARBALLS = `https://storage.googleapis.com/antigravity-public/antigravity-cli/${ANTIGRAVITY_BUILD}-5302690847260672`;
+export const ANTIGRAVITY_BUILD = "1.6.6";
+const ANTIGRAVITY_TARBALLS = `https://storage.googleapis.com/antigravity-public/antigravity-cli/${ANTIGRAVITY_BUILD}-5246849309868032`;
 const ANTIGRAVITY_SHA512 = {
-  x86_64: "83311d3f354567612dc16c1ae2ea9b503d6f6833aa4e138d39aa229da3f3bb99b0e4d7cca0bce4796b0060d6a51d8113eb7449ed5dc0e7900bf217107ea5bff9",
-  aarch64: "c9b29bba475f63a1a80161ae93ba72b221c7a586d9851e4d0061546704bab66d6b2760b25d716d191724fc7564f3246456ee151e28aa37af48dbcd72bdc6c463",
+  x86_64: "c094bc26f28e5fe1808ad9dc68362cb1e3d3baa02ddbc7431da85aee76a240887556cb34f412810cc953851b32e5cb9667013795d574b1bcfbb637c89f49c96a",
+  aarch64: "cadbc20a94043e7fd7d0c5441bdb98f8545171e8f9aa4f6cd68656278e12d6a9b1853928e26e334133bd6f0ecf25aaa74622f2f76960ee92f308c342e648e900",
 };
 /** npm package per runtime; Cursor and Antigravity ship as tarballs. */
 export const RUNTIME_PACKAGES: Partial<Record<LoginRuntime, string>> = { codex: "@openai/codex", "claude-code": "@anthropic-ai/claude-code", opencode: "opencode-ai" };

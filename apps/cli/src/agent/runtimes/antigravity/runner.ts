@@ -26,10 +26,13 @@ import { STDIO_DRAIN_MS } from "../acp/terminal.js";
 import type { AntigravityAuth } from "../../../lib/config/credentials/validators.js";
 import type { ConvoyMcpServer } from "../../../lib/constants.js";
 import {
-  GEMINI_API_KEY_METHOD, buildAntigravitySubprocessEnv, createRunGeminiDir, resolveAntigravityExecutablePath,
+  ANTIGRAVITY_SIGN_IN_MESSAGE, GEMINI_API_KEY_METHOD, buildAntigravitySubprocessEnv, createRunGeminiDir, resolveAntigravityExecutablePath,
 } from "./detect.js";
 import { createAntigravityInteractions } from "./interactions.js";
 import { compactToolUpdate } from "./streaming.js";
+import { ANTIGRAVITY_USAGE_MANAGED_KEY_MESSAGE, startAntigravityUsage } from "./usage/index.js";
+import { unavailableUsage } from "./usage/parsers.js";
+import type { AntigravityUsageReport } from "./usage/validators.js";
 
 /** One `agy acp` process per run. Spec: docs/specs/cli-antigravity-runtime.md. */
 
@@ -41,8 +44,6 @@ const ABORT_FORCE_KILL_MS = 5_000;
 const USAGE_SETTLE_MS = 500;
 const STDERR_TAIL_LINES = 12;
 
-export const ANTIGRAVITY_SIGN_IN_MESSAGE =
-  "Antigravity is not signed in on this machine. Run `agy` in a terminal and sign in, then send the message again.";
 export const ANTIGRAVITY_KEY_REFUSED_MESSAGE =
   "Antigravity refused the assigned Gemini API key. Rotate it, or unassign it and restore native login.";
 export const ANTIGRAVITY_DISABLED_MESSAGE = "Antigravity is disabled for this project. Assign a key or explicitly restore native login.";
@@ -138,6 +139,25 @@ export function createAntigravityRunner(factoryOptions: {
     forceKillTimer.unref();
   };
 
+  /** `/usage`: opens no session. A failed read is still a report, since a failed first run would be redelivered. */
+  async function readAccountUsage(workingDirectory: string, options: RunnerExecutionOptions): Promise<AntigravityUsageReport> {
+    if (auth?.mode === "managed") return unavailableUsage(ANTIGRAVITY_USAGE_MANAGED_KEY_MESSAGE);
+    try {
+      const executable = await resolveAntigravityExecutablePath();
+      const usage = startAntigravityUsage(executable, workingDirectory, buildAntigravitySubprocessEnv(options.threadId, auth, options.threadContext));
+      exited = usage.report.then(() => {});
+      cancelActive = usage.stop;
+      // An abort during the executable lookup had no process to stop.
+      if (aborted) usage.stop();
+      return await usage.report;
+    } catch (error) {
+      // Only the lookup and launch throw, with Convoy's or Node's own message.
+      return unavailableUsage(error instanceof Error ? error.message : String(error));
+    } finally {
+      cancelActive = null;
+    }
+  }
+
   return {
     async *execute(
       workingDirectory: string,
@@ -147,6 +167,12 @@ export function createAntigravityRunner(factoryOptions: {
       takeUnsent = null;
       aborted = false;
       if (auth?.mode === "disabled") throw new RunnerExecutionError(ANTIGRAVITY_DISABLED_MESSAGE, { continuationId: options.continuationId });
+      if (options.rawRuntimeCommand === true && /^\/usage(\s|$)/.test(prompt)) {
+        const report = await readAccountUsage(workingDirectory, options);
+        if (aborted) throw new RunnerExecutionError("Antigravity run aborted", { continuationId: options.continuationId });
+        yield { type: "convoy.account_usage", data: JSON.stringify(report) };
+        return { continuationId: options.continuationId };
+      }
       const executable = await resolveAntigravityExecutablePath();
       // Ask to approve is agy's own `default` session mode; Act is the spawn flag.
       const args = options.cliMode === "default" ? ["acp"] : ["acp", "--dangerously-skip-permissions"];

@@ -32,6 +32,13 @@ function seenAgo(time: number | undefined): string {
   return time === undefined ? "at an unknown time" : formatRelativeTime(time).toLowerCase();
 }
 
+/** Codex reports carry no provider. */
+const REGION_LABELS: Record<NonNullable<CliAccountUsage["provider"]> | "codex", string> = {
+  "claude-code": "Claude account usage",
+  antigravity: "Antigravity account usage",
+  codex: "Codex account usage",
+};
+
 export function AccountUsage({ usage }: { usage: CliAccountUsage }) {
   const [now, setNow] = useState(usage.refreshedAt);
   useEffect(() => {
@@ -49,7 +56,7 @@ export function AccountUsage({ usage }: { usage: CliAccountUsage }) {
   const seenPerRow = stale && new Set(seenTimes).size > 1;
 
   return (
-    <section aria-label={usage.provider === "claude-code" ? "Claude account usage" : "Codex account usage"} className="my-2 w-full space-y-4 rounded-xl border bg-muted/30 px-4 py-3.5">
+    <section aria-label={REGION_LABELS[usage.provider ?? "codex"]} className="my-2 w-full space-y-4 rounded-xl border bg-muted/30 px-4 py-3.5">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm font-medium">Account usage</p>
         {stale ? (
@@ -92,14 +99,16 @@ export function AccountUsage({ usage }: { usage: CliAccountUsage }) {
       {!stale && usage.detail && <p className="text-sm text-muted-foreground">{usage.detail}</p>}
       {usage.buckets.map(bucket => (
         <div key={bucket.id} className="space-y-4">
-          {usage.buckets.length > 1 && usage.provider !== "claude-code" && <p className="text-xs font-medium text-muted-foreground">{bucket.name ?? bucket.id}</p>}
+          {(usage.provider === "antigravity" || (usage.provider !== "claude-code" && usage.buckets.length > 1)) && <p className="text-xs font-medium text-muted-foreground">{bucket.name ?? bucket.id}</p>}
           {bucket.windows.length === 0 && <p className="text-sm text-muted-foreground">Quota windows unavailable</p>}
           {bucket.windows.map(window => {
             const label = window.label ?? windowLabel(window.durationMinutes, window.name);
             const remaining = window.usedPercent === undefined ? undefined : Number((100 - window.usedPercent).toFixed(2));
             const resetDate = window.resetsAt === undefined ? undefined : new Date(window.resetsAt * 1000);
             const expired = window.resetsAt !== undefined && window.resetsAt * 1000 <= now;
-            const reset = window.resetsAt === undefined ? undefined : expired ? "Reset passed · Run /usage to refresh" : `Resets ${formatUsageLimitReset(window.resetsAt, now)}`;
+            // agy leaves the reset out until the window's first use.
+            const unused = usage.provider === "antigravity" && window.usedPercent === 0;
+            const reset = window.resetsAt === undefined ? (unused ? "Not used yet" : undefined) : expired ? "Reset passed · Run /usage to refresh" : `Resets ${formatUsageLimitReset(window.resetsAt, now)}`;
             // Under the bar: the reset, unless it already stands in for a missing reading above.
             const notes = [remaining === undefined ? undefined : reset ?? "Reset time unavailable", window.isUsingOverage ? "Using extra usage" : undefined].filter(Boolean).join(" · ");
             return (

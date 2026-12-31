@@ -70,9 +70,9 @@ describe("Convoy opencode plugin", () => {
     expect(await toolArgs(sessions, "convoy_create_task_comment", "a", new Error("config"))).toEqual({ content: "hi" });
   });
 
-  // The hooks and their inputs were probed on this build; probe again before bumping it.
+  // The hooks and their inputs were probed on 1.19.5, not on 1.19.6; probe again before the next bump.
   it("is loaded from a file that exists, on the tested opencode build", () => {
     expect(existsSync(fileURLToPath(ATTRIBUTION_PLUGIN))).toBe(true);
-    expect(TESTED_OPENCODE_PACKAGE).toBe("opencode-ai@1.19.5");
+    expect(TESTED_OPENCODE_PACKAGE).toBe("opencode-ai@1.19.6");
   });
 });

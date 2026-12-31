@@ -58,7 +58,7 @@ export async function opencodeVersion(): Promise<string | undefined> {
 }
 
 /** The OpenCode release Convoy checked managed keys against; `project check` installs it (OS-2018). */
-export const TESTED_OPENCODE_PACKAGE = "opencode-ai@1.19.5";
+export const TESTED_OPENCODE_PACKAGE = "opencode-ai@1.19.6";
 /** Oldest OpenCode whose auth and inline-config precedence Convoy checked with managed keys. */
 const MANAGED_KEY_MIN_VERSION = "1.18.18";
 /** OpenCode's Linux administrator config; it outranks Convoy's inline config. */

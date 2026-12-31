@@ -85,7 +85,7 @@ the user the App URL. It opens from their Mac, and they sign in with their own
 dev Clerk account.
 
 If `playwright-cli` is missing, the image is stale. Rebuild it, or in the
-meantime run `npx -y @playwright/cli@0.1.21` with a config whose
+meantime run `npx -y @playwright/cli@0.1.27` with a config whose
 `executablePath` points at the Chromium under `/usr/local/share/convoy-browsers`.
 
 ## Running the dev CLI against the preview

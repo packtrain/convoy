@@ -43,7 +43,7 @@ describe("agent runtimes", () => {
     expect(runtimeState("unknown", "1.19.5")).toBe("update");
     expect(runtimeState("2.1.3", undefined)).toBe("unknown");
     expect(runtimeState("2026.10.01-aaaaaaa", CURSOR_BUILD)).toBe("update");
-    expect(runtimeState("2026.11.20-bbbbbbb", CURSOR_BUILD)).toBe("newer");
+    expect(runtimeState("2099.01.01-bbbbbbb", CURSOR_BUILD)).toBe("newer");
     expect(runtimeState(CURSOR_BUILD, CURSOR_BUILD)).toBe("current");
   });
   it("pins an Antigravity build at or above the floor, so an older agy reads as needing an update (OS-2474)", async () => {

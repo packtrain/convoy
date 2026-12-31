@@ -512,17 +512,17 @@ describe("managedKeyRefusal (OS-2018)", () => {
 
   it("accepts the checked version and newer without an administrator config", async () => {
     await expect(managedKeyRefusal(probe("1.18.18"))).resolves.toBeUndefined();
-    await expect(managedKeyRefusal(probe("1.19.5"))).resolves.toBeUndefined();
+    await expect(managedKeyRefusal(probe("1.19.6"))).resolves.toBeUndefined();
   });
 
   it("refuses older or unreadable versions", async () => {
-    await expect(managedKeyRefusal(probe("1.18.17"))).resolves.toMatch(/^OpenCode 1\.18\.17 is not tested with managed keys\. Install opencode-ai@1\.19\.5/);
+    await expect(managedKeyRefusal(probe("1.18.17"))).resolves.toMatch(/^OpenCode 1\.18\.17 is not tested with managed keys\. Install opencode-ai@1\.19\.6/);
     await expect(managedKeyRefusal(probe(new Error("ENOENT")))).resolves.toMatch(/^OpenCode unknown is not tested/);
   });
 
   // /etc/opencode outranks Convoy's inline config, so it could swap keys or endpoints.
   it("refuses an administrator OpenCode config", async () => {
-    await expect(managedKeyRefusal(probe("1.19.5", ["/etc/opencode/opencode.jsonc"]))).resolves
+    await expect(managedKeyRefusal(probe("1.19.6", ["/etc/opencode/opencode.jsonc"]))).resolves
       .toBe("/etc/opencode/opencode.jsonc overrides Convoy's OpenCode keys. Remove it, or unassign the keys and restore native login.");
   });
 });
