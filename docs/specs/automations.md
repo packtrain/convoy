@@ -955,7 +955,8 @@ in the existing checkout, before **either** Action writes anything. It
 does not check out a PR branch. Pass event data as environment values:
 `CONVOY_TASK_REF` for tasks, `CONVOY_REPO` for GitHub, `CONVOY_PR_NUMBER`
 and `CONVOY_COMMIT_SHA` for PRs, `CONVOY_ISSUE_NUMBER` for issues and
-`CONVOY_COMMIT_SHA` for commits. A connection's event passes none yet. Never store output or add it to a prompt.
+`CONVOY_COMMIT_SHA` for commits. A connection's event passes its data as JSON in `CONVOY_EVENT` ([below](#a-connections-event-in-a-precheck)).
+Never store output or add it to a prompt.
 
 At claim and completion check the saved rule revision, permissions, source,
 conditions and checkout again. A pause (even if resumed), edit, deletion,
@@ -970,6 +971,21 @@ after exit 0. Recheck the conditions before writing either Action.
 Update the same history row on completion,
 without replacing a newer Last run. A reply for a finished or evicted row
 does nothing. Without a script the Actions run directly as before.
+
+#### A connection's event in a precheck
+
+`CONVOY_EVENT` holds the service's data as Convoy got it, for what [conditions](#the-fields-of-an-event) can't say. For a Linear issue, whose labels look like `{"name": "Bug"}`, this continues only for a bug:
+
+```bash
+jq -e 'any(.labels[]?; .name == "Bug")' <<< "$CONVOY_EVENT"
+```
+
+- It ends with 0 or 1, also when the issue has no labels. A service whose labels are plain text needs `. == "Bug"`; with `.name` jq ends with 5. `jq -e '.labels[] | select(…)'` ends with 4 when nothing matches, and that counts as a failed check.
+- The data is only ever a value. Convoy never writes it into the script, so text from outside can't run.
+- Windows takes 32,767 characters in one value, so `CONVOY_EVENT` has at most 32,000 on every system. A larger event loses whole top-level fields, the largest first, and `CONVOY_EVENT_INCOMPLETE` is `1`. It is `0` for a whole event.
+  The value always is JSON: with an empty one, `jq -e` 1.6 ends with 0.
+- `prechecks.claim` reads the data from the stored delivery (`precheckEnv`) and returns it to the CLI. Neither the pending check nor the run history keeps it: a run has the event's title and link, as without a script.
+- Every CLI that runs prechecks (0.258.0 and later) passes on whatever values it gets, so none needs an update.
 
 ### Background thread
 

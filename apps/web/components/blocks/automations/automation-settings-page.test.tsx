@@ -937,10 +937,15 @@ describe("AutomationSettingsPage", () => {
       expect(screen.queryByRole("button", { name: "Part 1" })).toBeNull();
       fireEvent.click(row("Part 11"));
       expect(screen.getByLabelText("Part 11 contains")).toBeTruthy();
+      // The precheck gets the event, so its field shows how to read it.
+      fireEvent.click(screen.getByText("Bash precheck"));
+      expect(screen.getByText(/The script gets the event as JSON in \$CONVOY_EVENT\./)).toBeTruthy();
+      expect(screen.getByLabelText<HTMLTextAreaElement>("Bash script").placeholder).toContain('<<< "$CONVOY_EVENT"');
       // For Convoy's own trigger, "Repository" is another field.
       fireEvent.click(screen.getByLabelText("Trigger"));
       fireEvent.click(row("Pull request opened"));
       expect(screen.getByText("No conditions")).toBeTruthy();
+      expect(screen.queryByText(/CONVOY_EVENT/)).toBeNull();
     });
 
     // Closest: "a paused list says why…", whose automation still starts.

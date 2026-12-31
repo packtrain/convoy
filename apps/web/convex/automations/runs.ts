@@ -334,9 +334,11 @@ async function eligibleCheck(ctx: MutationCtx, op: Doc<"cliPrechecks">, pending:
   return { action, loaded, project };
 }
 
-export async function validateAutomationPrecheck(ctx: MutationCtx, op: Doc<"cliPrechecks">): Promise<boolean> {
+/** What the script gets besides the stored `env`, or null when it may not run. */
+export async function validateAutomationPrecheck(ctx: MutationCtx, op: Doc<"cliPrechecks">): Promise<(() => Record<string, string>) | null> {
   const pending = await pendingCheck(ctx, op);
-  return !!pending && !!await eligibleCheck(ctx, op, pending);
+  const eligible = pending && await eligibleCheck(ctx, op, pending);
+  return eligible && (eligible.loaded.precheckEnv ?? (() => ({})));
 }
 
 export async function finishAutomationPrecheck(ctx: MutationCtx, op: Doc<"cliPrechecks">, result: PrecheckResult, read?: AutomationIssueRead): Promise<void | "reading"> {

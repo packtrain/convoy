@@ -8,7 +8,7 @@ import { DEFAULT_PRECHECK_SECONDS, MAX_PRECHECK_SECONDS, validPrecheckTimeout } 
 
 type SavedCheck = { checkScript?: string; skipReason?: string; checkTimeoutSeconds?: number };
 
-export function usePrecheckFields(saved: SavedCheck | null | undefined, target: string, paths: string[] | undefined, disabled = false) {
+export function usePrecheckFields(saved: SavedCheck | null | undefined, target: string, paths: string[] | undefined, disabled = false, getsEvent = false) {
   const [draft, setDraft] = useState<SavedCheck>();
   const [approval, setApproval] = useState<string>();
   const [timeoutDraft, setTimeoutDraft] = useState<string>();
@@ -29,8 +29,9 @@ export function usePrecheckFields(saved: SavedCheck | null | undefined, target: 
       <div className="mt-2 space-y-2">
         <p className="text-xs text-muted-foreground">
           Runs without interactive input in the existing checkout with your local permissions. Exit 0 continues, 1 skips the run. Other exits or a timeout fail the run. Output stays on your machine.
+          {getsEvent ? " The script gets the event as JSON in $CONVOY_EVENT." : null}
         </p>
-        <Textarea aria-label="Bash script" className="max-h-48 font-mono md:text-xs" spellCheck={false} disabled={disabled} placeholder="test -f ready" value={script}
+        <Textarea aria-label="Bash script" className="max-h-48 font-mono md:text-xs" spellCheck={false} disabled={disabled} placeholder={getsEvent ? `jq -e 'any(.labels[]?; .name == "Bug")' <<< "$CONVOY_EVENT"` : "test -f ready"} value={script}
           onChange={(event) => {
             setDraft({ checkScript: event.target.value, skipReason: reason });
             setApproval(undefined);

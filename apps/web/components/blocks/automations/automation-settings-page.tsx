@@ -286,7 +286,7 @@ function AutomationForm({
   const isNew = automation === null;
   const directory = profiles.find((profile) => profile._id === draftToStore.profileId)?.paths.find((entry) => entry.id === draftToStore.pathId)?.path;
   const reviewedPaths = onRepository ? checkouts?.flatMap((row) => row.path ? [`${row.repository}=${row.path}`] : []) : directory ? [directory] : undefined;
-  const check = usePrecheckFields(initial, JSON.stringify([draftToStore.profileId, draftToStore.pathId, draftToStore.workspace, about]), reviewedPaths, !canUseThreads);
+  const check = usePrecheckFields(initial, JSON.stringify([draftToStore.profileId, draftToStore.pathId, draftToStore.workspace, about]), reviewedPaths, !canUseThreads, about === "connection_event");
   // The user's edits, before the fallback above: a path a rescan turned into a folder is no edit.
   // Swapping an unedited default prompt is the server's on a Trigger change too, so the swap alone is no edit.
   const initialDraft = isDefaultPrompt(toStoredComposer(initial.draft).prompt, initial.triggerKind) ? { ...initial.draft, text: TRIGGER_CATALOG[triggerKind].prompt } : initial.draft;

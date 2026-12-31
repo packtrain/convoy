@@ -350,6 +350,8 @@ export type CreatedTask = { taskId: Id<"tasks">; refId: string; created: boolean
  */
 export type AutomationSubject = {
   env: Record<string, string>;
+  /** What else a precheck gets, too large or too private to store with it. */
+  precheckEnv?: () => Record<string, string>;
   branch?: string;
   about: AutomationRunAbout;
   aboutLabel: string;
@@ -736,6 +738,19 @@ async function taskDetails(
 export const connectionEventFields = (data: Record<string, unknown>, conditions: readonly AutomationCondition[]): AutomationFieldValues =>
   Object.fromEntries([...new Set(conditions.map(({ field }) => field))].map((field) => [field, fieldValues(data, field) ?? undefined]));
 
+/** Windows takes at most 32,767 characters in one environment value. Linux takes 128 KB, which is more in any script. */
+const MAX_EVENT_ENV = 32_000;
+
+/** An event as JSON for a precheck. One that is too large loses whole fields, the largest first, and says so. */
+function eventEnv(json: string, data: Record<string, unknown>): Record<string, string> {
+  // Always set: the CLI adds these to its own environment, which may have one.
+  if (json.length <= MAX_EVENT_ENV) return { CONVOY_EVENT: json, CONVOY_EVENT_INCOMPLETE: "0" };
+  const parts = Object.entries(data).map(([key, value]) => ({ key, text: `${JSON.stringify(key)}:${JSON.stringify(value)}` }));
+  let left = MAX_EVENT_ENV;
+  const kept = new Set([...parts].sort((a, b) => a.text.length - b.text.length).filter(({ text }) => (left -= text.length + 1) > 0));
+  return { CONVOY_EVENT: `{${parts.filter((part) => kept.has(part)).map(({ text }) => text).join()}}`, CONVOY_EVENT_INCOMPLETE: "1" };
+}
+
 /** Null drops the event silently: it is gone, or it isn't, or not anymore, one that an admin allowed the automation to start on. */
 export async function loadConnectionEventSubject(ctx: MutationCtx, automation: Doc<"automations">, subject: Extract<AutomationEventSubject, { kind: "connection_event" }>): Promise<AutomationSubject | null> {
   const { source } = automation.trigger;
@@ -749,6 +764,7 @@ export async function loadConnectionEventSubject(ctx: MutationCtx, automation: D
   return {
     about: { kind: "connection_event", provider: source.provider, ...(url ? { url } : {}) },
     env: {},
+    precheckEnv: () => eventEnv(event.data, data),
     aboutLabel: label,
     fields: connectionEventFields(data, automation.trigger.conditions),
     readRounds: async () => undefined,

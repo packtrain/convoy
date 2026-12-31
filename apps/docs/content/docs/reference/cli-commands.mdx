@@ -982,6 +982,13 @@ connected service is a Trigger too, written `<connection>:<event>`. The
 Actions are Start a thread (`--do thread`), Create a task (`--do task`), and
 Generate a PR Guide (`--do guide`).
 For Start a thread, `--check-script '<bash>'` and `--skip-reason '<text>'` work like recurring task checks. Pass `--check-path /path/to/repo` for task events and events of a connection. For GitHub events repeat `--check-path owner/repo=/path/to/repo` for every mapped checkout. Bash runs in the mapped local checkout, not the incoming PR branch. A skip or failure prevents both actions on a paired rule. Remove the check with `automations update <id> --no-check-script`.
+For an event of a connection, the script gets the event's data as JSON in `CONVOY_EVENT`. For a Linear issue, this starts a thread only if it has the label "Bug":
+
+```bash
+jq -e 'any(.labels[]?; .name == "Bug")' <<< "$CONVOY_EVENT"
+```
+
+If an event is larger than 32,000 characters, Convoy leaves out its largest fields and sets `CONVOY_EVENT_INCOMPLETE` to `1`. Otherwise it is `0`.
 The commands use the standard `--project` / `--org` resolution and support
 `--output <text|json>`.
 

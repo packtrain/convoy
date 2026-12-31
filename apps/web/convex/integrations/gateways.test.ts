@@ -3442,6 +3442,43 @@ test("an event starts only the automations whose conditions it meets, by the fie
   await expect(update([{ ...kept.conditions[0], values: ["blue orb"] }])).rejects.toThrow('no condition "orb.name"');
 });
 
+// Closest: "skipped runs do not count toward the limit…" in runs.test.ts, whose check gets a pull request's number. An event is too much to store twice.
+test("a precheck gets the event as JSON, whole or without its largest parts, and its run keeps only the title", { timeout: 20_000 }, async () => {
+  const { asUser, context, whole, settle, on, create, action, sources, deliver, started, t } = await eventFixture();
+  const { profileId } = action.composer;
+  const [{ path }] = (await t.run((ctx) => ctx.db.get("cliProfiles", profileId)))!.paths;
+  const key = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt: Date.now() + 86_400_000 });
+  // The first version with prechecks passes on whatever it gets.
+  const session = await context.cliSession(profileId, key.id, { appVersion: "0.258.0" });
+  const checked = { ...action, checkScript: "exit 0" };
+  const automationId = await create(await on((await whole("typeform")).connectionId, { form_id: "f_1" }), { actions: [checked], authorizePrecheck: [path] });
+  await settle();
+  const [source] = await sources();
+  /** Delivers the event, and returns what the script gets. */
+  const received = async (data: object) => {
+    expect(await deliver(source, data)).toBe(200);
+    const [op] = await t.run((ctx) => ctx.db.query("cliPrechecks").collect());
+    const args = { opId: op._id, sessionId: session._id, apiKey: key.key };
+    const claim = await t.mutation(api.cli.prechecks.claim, args);
+    expect(claim?.script).toBe("exit 0");
+    const stored = () => t.run(async (ctx) => JSON.stringify([await ctx.db.query("cliPrechecks").collect(), await ctx.db.query("automationRuns").collect()]));
+    expect(await stored()).not.toContain("secret words");
+    await t.mutation(api.cli.prechecks.complete, { ...args, exitCode: 0 });
+    expect(await stored()).not.toContain("secret words");
+    return claim!.env;
+  };
+  const small = { title: "It's $(red)", note: "secret words\n", list: [{ name: "Bug" }] };
+  expect(await received(small)).toEqual({ CONVOY_EVENT: JSON.stringify(small), CONVOY_EVENT_INCOMPLETE: "0" });
+  expect(await started(automationId)).toHaveLength(1);
+  expect(await t.run((ctx) => ctx.db.query("automationRuns").collect())).toMatchObject([{ aboutLabel: small.title }]);
+  // Windows takes no longer value. The largest part goes, whole, and the script can see that.
+  const fits = { note: "secret words", list: "é".repeat(31_000), end: true };
+  expect(await received(fits)).toEqual({ CONVOY_EVENT: JSON.stringify(fits), CONVOY_EVENT_INCOMPLETE: "0" });
+  expect(await received({ ...fits, text: "x".repeat(31_500), more: "y".repeat(900) })).toEqual({ CONVOY_EVENT: JSON.stringify({ ...fits, more: "y".repeat(900) }), CONVOY_EVENT_INCOMPLETE: "1" });
+  // Nothing fits. It's still JSON, or jq would end well.
+  expect(await received({ text: "x".repeat(40_000) })).toEqual({ CONVOY_EVENT: "{}", CONVOY_EVENT_INCOMPLETE: "1" });
+});
+
 // Closest: "one click decides on everything an agent asked for…", whose tools only save a question. An event starts nothing at all until then.
 test("an event that no admin allowed starts nothing, and an edit by a member stops it again", { timeout: 20_000 }, async () => {
   const { asUser, projectId, person, whole, settle, on, create, action, upserts, deletes, sources, deliver, started, token, threadId, notion, t } = await eventFixture();
