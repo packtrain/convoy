@@ -878,7 +878,7 @@ describe("ThreadComposer", () => {
       },
     });
 
-    fireEvent.click(await screen.findByRole("button", { name: /button\.tsx/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /button\.tsx/ }));
 
     await vi.waitFor(() => {
       expect(onInputChange).toHaveBeenCalledWith(expect.stringContaining("@src/components/button.tsx"));

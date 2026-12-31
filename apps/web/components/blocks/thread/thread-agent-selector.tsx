@@ -85,8 +85,8 @@ export function ThreadAgentSelector({
       ) : (
         <Bot className="size-4 text-muted-foreground" />
       )}
-      {/* Icon-only in a narrow composer bar; the title/aria-label carry the value. */}
-      <span className={cn("hidden min-w-0 max-w-32 truncate @2xl/composer-bar:inline", !selectedAgent && "text-muted-foreground")}>
+      {/* Icon-only in a narrow composer bar, later for a picked agent; the title/aria-label carry the value. */}
+      <span className={cn("hidden min-w-0 max-w-32 truncate", selectedAgent ? "@md/composer-bar:inline" : "text-muted-foreground @2xl/composer-bar:inline")}>
         {triggerLabel}
       </span>
       {!locked && <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />}

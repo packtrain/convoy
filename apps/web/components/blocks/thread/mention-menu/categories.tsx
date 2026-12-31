@@ -22,6 +22,8 @@ export interface SkillMentions {
 /** What the composer has to search; a category reads only its own part. */
 export interface MentionSources {
   attachments: readonly (FileUIPart & { id: string })[];
+  /** Whether the message can take files; those it has can be mentioned either way. */
+  acceptsFiles: boolean;
   artifacts: ArtifactMentions | null;
   /** Null without a working directory. */
   files: { isOnline: boolean; isLoading: boolean; paths: readonly string[] } | null;
@@ -51,6 +53,8 @@ export interface MentionRow {
 export interface MentionNote {
   text: string;
   searching: boolean;
+  /** The search answered with nothing, rather than failed. */
+  empty?: boolean;
 }
 
 interface MentionResults {
@@ -63,7 +67,8 @@ interface MentionResults {
 
 export interface MentionSection extends MentionResults {
   key: string;
-  label: string;
+  /** Its heading; none where the one section only says that nothing matched. */
+  label?: string;
 }
 
 type MentionSearch = { sources: MentionSources; query: string; scoped: boolean };
@@ -126,6 +131,8 @@ function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<Ranke
   };
 }
 
+const hasAttachments = ({ acceptsFiles, attachments }: MentionSources) => acceptsFiles || attachments.length > 0;
+
 /** Every `@` category, in filter order. Adding one here gives it a filter, both prefixes, a section and keyboard selection. */
 export const MENTION_CATEGORIES: readonly RankedCategory[] = [
   resourceCategory("agent", { alias: "a", rank: 3 }),
@@ -148,7 +155,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
           content: (
             <>
               <Sparkles className="size-4 shrink-0 text-violet-600 dark:text-violet-400" />
-              <RowText name={skill.displayLabel} hint={skill.description} />
+              <RowText name={skill.displayLabel} nameClassName="text-violet-600 dark:text-violet-400" hint={skill.description} />
             </>
           ),
           // The `/` menu's pill, so the send check and the agent's wording are the same (docs/specs/skills.md#composer-mentions).
@@ -185,7 +192,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
     rank: 8,
     search: ({ sources: { files }, scoped }) => {
       if (!files?.isOnline) {
-        const text = files ? "Can't search files while the agent is offline" : "Choose a working directory to search its files";
+        const text = files ? "Can't search files while the CLI is offline" : "Choose a working directory to search its files";
         return { rows: [], ...(scoped ? { note: { text, searching: false } } : {}) };
       }
       return {
@@ -203,7 +210,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
           };
         }),
         // Shown from the first keystroke, so arriving rows don't shift the menu.
-        note: files.isLoading ? { text: "Searching files…", searching: true } : { text: "No files found", searching: false },
+        note: files.isLoading ? { text: "Searching files…", searching: true } : { text: "No files found", searching: false, empty: true },
       };
     },
   },
@@ -214,7 +221,8 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
     alias: "att",
     icon: Paperclip,
     rank: 1,
-    search: ({ sources, query }) => ({
+    search: ({ sources, query, scoped }) => ({
+      ...(scoped && !hasAttachments(sources) ? { note: { text: "This message can't take attachments", searching: false } } : {}),
       rows: sources.attachments
         .map((file) => ({ file, name: file.filename ?? "attachment" }))
         .filter(({ name }) => name.toLowerCase().includes(query.toLowerCase()))
@@ -256,7 +264,7 @@ export const MENTION_CATEGORIES: readonly RankedCategory[] = [
         ...(artifacts.status === "searching"
           ? { note: { text: "Searching artifacts…", searching: true } }
           : artifacts.status === "done"
-            ? { note: { text: "No artifacts found", searching: false } }
+            ? { note: { text: "No artifacts found", searching: false, empty: true } }
             : {}),
       };
     },
@@ -334,28 +342,48 @@ export interface MentionMenuModel extends MentionQuery {
   sections: MentionSection[];
 }
 
+/** Rows per kind of a menu without a query, so more kinds are in sight. */
+const BARE_ROWS = 4;
+
+/** A bare menu's rows, with the setting's current value among them. */
+function bareRows(rows: MentionRow[]): MentionRow[] {
+  return [...rows].sort((a, b) => Number(b.current ?? false) - Number(a.current ?? false)).slice(0, BARE_ROWS);
+}
+
+/** Whether an `@` filter could ever have rows. */
+function hasSource({ key }: MentionCategory, sources: MentionSources): boolean {
+  if (key === "artifact") return sources.artifacts !== null;
+  return key !== "attachment" || hasAttachments(sources);
+}
+
 /** The menu for a token, or null when nothing applies and it stays plain text. Rendering and the keyboard both read it. */
 export function buildMentionMenu(sources: MentionSources, text: string): MentionMenuModel | null {
   const parsed = parseMentionQuery(text);
   const { trigger, category, query } = parsed;
   const configures = trigger === "@@";
   // Only the settings this composer can change; none while its controls are disabled.
-  const filters = configures ? SETTING_CATEGORIES.filter((item) => sources.settings?.[item.key]) : MENTION_CATEGORIES;
+  const filters = configures ? SETTING_CATEGORIES.filter((item) => sources.settings?.[item.key]) : MENTION_CATEGORIES.filter((item) => hasSource(item, sources));
   if (filters.length === 0) return null;
   if (category) {
     const { rows, note } = category.search({ sources, query, scoped: true });
+    // A second word that finds nothing belongs to the message.
+    if (query.includes(" ") && rows.length === 0 && !note?.searching) return null;
     const empty = note ?? { text: `No ${category.label.toLowerCase()} found`, searching: false };
     return { ...parsed, filters, sections: [{ key: category.key, label: category.label, rows, note: empty }] };
   }
   const categories = matchCategories(trigger, filters, query);
   const results: MentionSection[] = (configures ? filters : MIXED_ORDER)
     .map((item) => ({ key: item.key, label: item.label, ...item.search({ sources, query, scoped: false }) }))
-    .filter((section) => section.rows.length > 0 || section.note);
+    .filter((section) => section.rows.length > 0 || section.note)
+    .map((section) => (query ? section : { ...section, rows: bareRows(section.rows) }));
   // The best match leads, whichever setting it is; a list still loading could hold it, so it holds Enter too.
   const rankOf = ({ rank, note }: MentionSection) => rank ?? (note?.searching ? 0 : Infinity);
   if (configures && query) results.sort((a, b) => rankOf(a) - rankOf(b) || 0);
   const sections: MentionSection[] = [...(categories.length > 0 ? [{ key: "category", label: "Search in", rows: categories }] : []), ...results];
+  if (query && sections.length > 0 && sections.every(({ rows, note }) => rows.length === 0 && note?.empty)) {
+    return { ...parsed, filters, sections: [{ key: "none", rows: [], note: { text: "No results found", searching: false } }] };
+  }
   // A mistyped setting says so rather than going out with the message.
-  if (configures && sections.length === 0) sections.push({ key: "setting", label: "Settings", rows: [], note: { text: "No settings found", searching: false } });
+  if (configures && sections.length === 0) sections.push({ key: "setting", rows: [], note: { text: "No settings found", searching: false } });
   return sections.length > 0 ? { ...parsed, filters, sections } : null;
 }

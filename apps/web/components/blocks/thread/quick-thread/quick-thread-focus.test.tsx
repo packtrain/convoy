@@ -118,7 +118,7 @@ describe("QuickThreadDialog focus with the real composer", () => {
     await waitFor(() => expect(finishUpload).toBeDefined());
     const text = () => (editor() as (HTMLElement & { editor?: Editor }) | null)?.editor?.getText();
     act(() => void (editor() as HTMLElement & { editor: Editor }).editor.commands.insertContent([...(typed ? [{ type: "text", text: typed }] : []), { type: "text", text: "@@a:rev" }]));
-    await screen.findByRole("button", { name: /Reviewer.*Set agent/ });
+    await screen.findByRole("option", { name: /Reviewer/ });
     fireEvent.keyDown(editor()!, { key: "Enter" });
     await screen.findByRole("button", { name: "Agent: Reviewer" });
     await waitFor(() => expect(text()).toBe(expected));

@@ -7,6 +7,18 @@ import { buildMentionMenu, mentionToken, type MentionCategory, type MentionMenuM
 
 const MENU_KEYS = new Set(["Backspace", "ArrowDown", "ArrowUp", "Enter", "Tab"]);
 
+export const menuLabel = ({ trigger }: MentionMenuModel) => (trigger === "@@" ? "Thread settings" : "Mentions");
+
+/** A row's element ID. Encoded: a key can hold a path, and an ID reference ends at a space. */
+export const mentionRowId = (listId: string, row: MentionRow) => `${listId}-${encodeURIComponent(row.key)}`;
+
+/** What a screen reader hears after a search; the editor keeps the focus, so the rows alone say nothing. */
+function announcement(menu: MentionMenuModel): string {
+  const count = menu.sections.reduce((total, section) => total + section.rows.length, 0);
+  if (count > 0) return `${count} ${count === 1 ? "result" : "results"}`;
+  return menu.sections.map(({ label, note }) => `${label ?? menuLabel(menu)}: ${note?.text}`).join(". ");
+}
+
 /**
  * The menu's rows and the highlighted one: the user's choice while it shows, else the first result, else the first
  * category. `@@` without a query has no best result: only a current value, so Enter changes nothing, or -1.
@@ -31,12 +43,15 @@ function highlight(menu: MentionMenuModel, choice: string | null) {
  */
 export function useMentionMenu({
   text,
+  listId,
   sources,
   onInsert,
   onReplaceToken,
   onRemoveToken,
 }: {
   text: string | null;
+  /** The list's element ID, which its rows' IDs start with. */
+  listId: string;
   sources: MentionSources;
   /** Replace the token with a pill and a space. */
   onInsert: (node: JSONContent) => void;
@@ -94,6 +109,8 @@ export function useMentionMenu({
       return take();
     }
     if (event.key !== "Enter" && event.key !== "Tab") return false;
+    // The composer's mode shortcut (docs/specs/cli-thread-modes.md).
+    if (event.key === "Tab" && event.shiftKey) return false;
     if (event.key === "Tab" && suggested) {
       pick(suggested);
       return take();
@@ -103,6 +120,8 @@ export function useMentionMenu({
     const row: MentionRow | undefined = rows[index];
     const ahead = row?.pick.type === "category" ? menu.sections : menu.sections.slice(0, menu.sections.findIndex((section) => section.rows.includes(row)));
     if (!row || (!moved && ahead.some((section) => section.rows.length === 0 && section.note?.searching))) {
+      // Nothing to pick and nothing coming: Tab moves the focus on.
+      if (event.key === "Tab" && !row && !menu.sections.some((section) => section.note?.searching)) return false;
       // A line break still breaks.
       const lineBreak = event.key === "Enter" && (event.shiftKey || window.matchMedia?.("(pointer: coarse)").matches);
       return lineBreak ? false : take();
@@ -113,15 +132,22 @@ export function useMentionMenu({
 
   const menu = text === null ? null : buildMentionMenu(sources, text);
   const active = menu ? highlight(menu, choice) : null;
+  const activeRow = active?.rows[active.index];
   return {
     menu,
-    activeKey: active?.rows[active.index]?.key,
+    /** The token that has no menu. */
+    closedOn: menu ? null : text,
+    status: menu ? announcement(menu) : "",
+    /** The highlighted row's element. */
+    activeId: activeRow ? mentionRowId(listId, activeRow) : null,
     /** The category Tab takes. */
     tabKey: active?.suggested?.key,
-    /** The menu's height in rows, for placing it before it renders. */
-    rowCount: menu ? 1 + menu.sections.reduce((count, section) => count + 1 + Math.max(section.rows.length, 1), 0) : 0,
     pick,
-    setCategory: (category: MentionCategory | null) => onReplaceToken(mentionToken(menu?.trigger ?? "@", category, menu?.query ?? "")),
+    /** A second word was for the list it searched; in another one it could find nothing, which closes the menu. */
+    setCategory: (category: MentionCategory | null) => {
+      const query = menu?.query ?? "";
+      onReplaceToken(mentionToken(menu?.trigger ?? "@", category, category === menu?.category ? query : query.split(" ")[0]));
+    },
     handleKeyDown,
     /** For a new token, or none. */
     reset: () => choose(null),

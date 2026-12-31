@@ -674,10 +674,13 @@ Storage, the prompt line, pills, and the drop are in
   Enter can attach and attached rows never crowd one out.
 
   Like Files, the section holds its place while its lists load: with no rows
-  yet it shows "Searching artifacts…", then "No artifacts found", and it keeps
-  the menu open with the agent offline. Enter and Tab wait instead of sending
-  the raw `@query` or committing a lower row while the open menu has nothing
-  to pick, or while a section above the highlighted row (Artifacts or Files)
+  yet it shows "Searching artifacts…", then "No artifacts found" (or the menu's
+  one "No results found" when nothing else matches), and it keeps
+  the menu open with the agent offline. Enter waits instead of sending
+  the raw `@query` while the open menu has nothing to pick; Tab waits only
+  until the searches end
+  ([keyboard rules](cli-composer-file-mentions.md)). Both wait instead of committing a
+  lower row while a section above the highlighted row (Artifacts or Files)
   has no rows yet and is still searching. A row the user moved to with the
   arrow keys still wins while it shows, Shift+Enter (Enter on touch) still
   adds a line, and Escape closes the menu so Enter sends. A query with

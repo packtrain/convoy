@@ -271,8 +271,8 @@ test("@ leaves out attachments whose upload failed", async () => {
   act(() => {
     editor.commands.insertContent("@");
   });
-  expect(screen.getByRole("button", { name: "notes.pdf" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "image.png" })).toBeNull();
+  expect(screen.getByRole("option", { name: "notes.pdf" })).toBeTruthy();
+  expect(screen.queryByRole("option", { name: "image.png" })).toBeNull();
 });
 
 test("attachment queries follow hard breaks and dismiss on Escape", async () => {
@@ -283,13 +283,18 @@ test("attachment queries follow hard breaks and dismiss on Escape", async () => 
     editor.commands.setHardBreak();
     editor.commands.insertContent("@bef");
   });
-  expect(screen.getByRole("button", { name: "before screenshot.png" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "before screenshot.png" })).toBeTruthy();
   fireEvent.keyDown(textbox, { key: "Escape" });
-  expect(screen.queryByRole("button", { name: "before screenshot.png" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "before screenshot.png" })).toBeNull();
+  // Escape holds while the word grows; deleting from it opens the menu again.
   act(() => {
     editor.commands.insertContent("o");
   });
-  fireEvent.click(screen.getByRole("button", { name: "before screenshot.png" }));
+  expect(screen.queryByRole("option")).toBeNull();
+  act(() => {
+    editor.commands.deleteRange({ from: editor.state.selection.from - 2, to: editor.state.selection.from });
+  });
+  fireEvent.click(screen.getByRole("option", { name: "before screenshot.png" }));
   expect(onChange).toHaveBeenLastCalledWith('line\n#"before screenshot.png" ');
 });
 
@@ -299,15 +304,15 @@ test("no matches and live removal leave Enter available for submission", async (
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
     editor.commands.insertContent("@");
   });
-  expect(screen.getByRole("button", { name: "image.png" })).toBeTruthy();
+  expect(screen.getByRole("option", { name: "image.png" })).toBeTruthy();
   fireEvent.click(screen.getByText("Remove image.png"));
-  expect(screen.queryByRole("button", { name: "image.png" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "image.png" })).toBeNull();
   fireEvent.keyDown(textbox, { key: "Tab" });
   expect(editor.getText()).toBe("@");
   act(() => {
     editor.commands.insertContent("unmatched");
   });
-  expect(screen.queryByRole("button", { name: "image.png" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "image.png" })).toBeNull();
 });
 
 test("IME Enter does not select an attachment suggestion", async () => {
@@ -373,7 +378,7 @@ test("image suggestion rows show hover previews and still insert on click", asyn
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
     editor.commands.insertContent("@");
   });
-  const row = screen.getByRole("button", { name: "image.png" });
+  const row = screen.getByRole("option", { name: "image.png" });
   fireEvent.pointerEnter(row);
   expect((await screen.findByRole("img", { name: "image.png" })).getAttribute("src")).toBe("blob:test");
   expect(editor.getText()).toBe("@");
@@ -424,7 +429,7 @@ test("clicking a suggestion preview keeps the lightbox open after the menu close
     attachmentApi.add([new File(["a"], "image.png", { type: "image/png" })]);
     editor.commands.insertContent("@");
   });
-  fireEvent.pointerEnter(screen.getByRole("button", { name: "image.png" }));
+  fireEvent.pointerEnter(screen.getByRole("option", { name: "image.png" }));
   const preview = await screen.findByRole("img", { name: "image.png" });
   fireEvent.mouseDown(preview);
   fireEvent.click(preview);
@@ -506,11 +511,11 @@ test("@ lists attachments, files, and models under their own headings, and # sta
     attachmentApi.add([new File(["a"], "opus.png", { type: "image/png" })]);
     editor.commands.insertContent("#opus");
   });
-  expect(screen.queryByRole("button", { name: "opus.png" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "opus.png" })).toBeNull();
   act(() => {
     editor.commands.insertContent(" @opus");
   });
-  const rows = screen.getAllByRole("button").filter((row) => !row.textContent?.startsWith("Remove") && !row.hasAttribute("aria-pressed"));
+  const rows = screen.getAllByRole("option");
   expect(rows[0].textContent).toBe("opus.png");
   expect(rows[1].textContent).toBe("opus.mddocs/");
   expect(rows[2].textContent).toContain("Claude Opus");

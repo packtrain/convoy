@@ -217,7 +217,9 @@ new-thread composer, no agent selector on follow-ups).
   workflow selector collapse to icon-only dropdowns, with the label kept in the
   accessible name and title. Below `@2xl` five labelled pills don't fit: the
   task sidebar's and a pull request's Activity composers truncated every label
-  to a few letters. The 768px `/threads` composer keeps its labels.
+  to a few letters. The 768px `/threads` composer keeps its labels. A picked
+  agent or workflow keeps its name down to `@md` (448px inside the bar's padding), so a pick from the
+  [`@@` menu](cli-composer-file-mentions.md#thread-settings-os-3446) shows.
 - Neither the bar nor the footer may widen the composer's host. Both carry
   `[contain:inline-size]`, so a long label truncates instead of pushing the
   thread column past a phone viewport (OS-2144).

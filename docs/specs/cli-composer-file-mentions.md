@@ -34,21 +34,25 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   (threads page, task sidebar, and existing-thread
   composers). No file rows when no profile/path is resolved or the agent is
   **offline**. The Artifacts section still applies offline: for a searchable
-  or empty query it shows "Searching artifacts…" or "No artifacts found" and
-  keeps the menu open. Only when no section applies (no row in any category,
+  or empty query it holds the menu open while it searches and when it finds
+  nothing. Only when no section applies (no row in any category,
   and a query with nothing to search, like `@./`) does `@` stay plain text.
 - Arrow keys navigate, Enter/Tab select, Escape dismisses — identical to the
   slash-command menu, except that Tab takes a
-  [suggested category](#filters-os-3439) first. Inside a dialog or popover, the
+  [suggested category](#filters-os-3439) first. After Escape the `@` menu stays
+  closed while the same word grows (`@types/node`); any deletion opens it
+  again. Inside a dialog or popover, the
   first Escape closes only the menu and the second closes the host. Losing editor focus dismisses it too, on the same terms
   (`docs/specs/slash-commands.md` → Composer Behavior). While a newer query is
   loading, the previous results stay rendered. With the agent online, the
   Files section shows from the first keystroke: until rows arrive it holds a
-  "Searching files…" row with a spinner, or "No files found", so arriving
+  skeleton row ("Searching files…" to a screen reader), or "No files found", so arriving
   files don't shift the attachments, artifacts and models around them.
-  Enter and Tab wait while the open menu has nothing to pick, or while a
-  section above the highlighted row is still searching; while they wait,
-  Shift+Enter (Enter on touch) still adds a line. With a row to pick, those pick
+  Enter waits while the open menu has nothing to pick, and Enter and Tab wait
+  while a section above the highlighted row is still searching; while they wait,
+  Shift+Enter (Enter on touch) still adds a line. Tab with nothing to pick
+  moves the focus on once no list is searching. Shift+Tab is the composer's
+  [mode shortcut](cli-thread-modes.md), so the menus let it through. With a row to pick, those pick
   it too. The rules are in
   [project-artifacts.md](project-artifacts.md#threads).
 - Selection replaces the `@query` token with a blue pill (same accent as
@@ -143,8 +147,8 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 - `@` in a new-thread composer with a connected agent lists repo files;
   typing narrows with basename matches first.
 - Enter inserts a blue `@path` pill; the sent message contains plain `@path`.
-- `@` with the agent offline lists everything but files; `@f:` says why.
-  `@zzz` shows "No artifacts found" and Enter does nothing until Escape;
+- `@` with the CLI offline lists everything but files; `@f:` says why.
+  `@zzz` shows "No results found" and Enter does nothing until Escape;
   `@./` with no attachment or model rows stays plain text.
 - Slash commands still work; `/` and `@` menus never show simultaneously.
 - Backspace deletes a pill atomically.
@@ -248,9 +252,21 @@ typed after `@` does the same.
   `AGENTS.md`. Enter completes a category once the arrow keys are on it, or when
   the search ends with no result. A click always completes it.
 - Backspace on an empty scoped query (`@model:`) leaves `@` and All.
+- After a known prefix, except Files, the query can have spaces, so `@p:maria s`
+  finds Maria Santos and `@@m:opus 5.6` that model. It takes up to four words
+  with one space between them. Once a second word finds nothing the menu closes
+  and stays closed as with Escape, since the words are the message. Another filter keeps only the first word.
+  Without a prefix, a space ends the search.
 - A category with no match says so ("No models found") and never lists another
   category. The mixed list leaves out a section with no rows, except Artifacts
-  and Files, which say so, and a list that is still loading.
+  and Files, which say so in place so the rows under them don't jump on each
+  keystroke, and a list that is still loading. When nothing matches at all, one
+  "No results found" replaces them.
+- Without a query, a mixed list shows 4 rows of each kind, so more kinds are in
+  sight. Under `@@` a setting's current value is the first of them.
+- A composer that takes no artifacts has no Artifacts filter, and one that takes
+  no files has no Attachments filter while it has none. An edited message takes
+  files but no artifacts. The typed prefix still says why.
 - A mixed list shows Attachments, Artifacts, Agents, People, Skills, Workflows,
   Automations, Files, then Models. Files can fill 50 rows, so the short lists go
   above them. Agents, people, Skills, workflows and automations show at most 8
@@ -262,8 +278,16 @@ typed after `@` does the same.
   A match inside a word (`@re` and Andrew) shows only under the list's own
   filter, so Enter on a short query doesn't take it before a file. A Skill named
   `read-docs` still comes before `README.md` for `@read`; `@f:read` skips it.
-- The `@` menu is up to 600 px wide. The filters scroll sideways when they don't
-  fit in one row, as on a phone.
+- The `@` menu is up to 600 px wide and 400 px tall, and stays within the
+  composer's edges. It opens above the caret when 280 px fit there, whatever the
+  number of rows, so it doesn't change sides as a search narrows. The filters scroll sideways when they don't fit in one row,
+  as on a phone, and fade at an edge with more behind it. "Configure thread"
+  stays in place next to them ("Configure" on a phone).
+- The focus stays in the editor. The rows are a `listbox`: the editor names it
+  with `aria-controls` and the highlighted row with `aria-activedescendant`, and
+  a status line announces the number of results or why there are none. The status
+  line is there before the menu opens, since a screen reader reads only changes
+  to a region it knows.
 - Every composer with an organization has all of it: new threads, task and
   quick composers, and replies.
 
@@ -375,8 +399,9 @@ workflow or automation. A single `@` still only mentions.
 - Everything in [Filters](#filters-os-3439) applies: the token is the filter,
   Tab completes a suggested setting, and the keys are the same. Backspace on
   `@@model:` leaves `@@`, and on `@@` leaves `@` with its mentions.
-- `@@review` searches every setting. Each row ends with its action, such as
-  "Set agent", and the current value has a check. A mixed list shows at most 8
+- `@@review` searches every setting. Each row of such a search ends with its
+  action, such as "Set agent"; under one filter, or without a query, the heading
+  says it. The current value has a check. A mixed list shows at most 8
   rows per setting. Unlike under `@`, a match inside a word counts there too.
 - The best match leads, whichever setting it belongs to: `@@plan` highlights the
   Plan mode above an agent named "Release planner". Equal matches keep the

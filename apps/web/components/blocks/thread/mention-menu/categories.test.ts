@@ -10,7 +10,7 @@ import { MENTION_CATEGORIES, buildMentionMenu, mentionSearch, parseMentionQuery,
 import type { ThreadSettingControls } from "./settings";
 
 const agents = (count: number): Exclude<ResourceMentions["items"]["agent"], Error | null | undefined> => Array.from({ length: count }, (_, index) => ({ kind: "agent", id: `a${index}`, label: `Agent ${index}` }));
-const sources = (overrides: Partial<MentionSources> = {}): MentionSources => ({ attachments: [], artifacts: null, files: null, models: getModelMentions(), resources: null, skills: null, settings: null, ...overrides });
+const sources = (overrides: Partial<MentionSources> = {}): MentionSources => ({ attachments: [], acceptsFiles: false, artifacts: null, files: null, models: getModelMentions(), resources: null, skills: null, settings: null, ...overrides });
 const sectionKeys = (menu: ReturnType<typeof buildMentionMenu>) => menu?.sections.map((section) => section.key);
 
 test.each([
@@ -40,7 +40,8 @@ test("a path, an unknown prefix and a bare name stay a mixed search", () => {
 });
 
 test("suggests the categories a token could mean, ahead of results", () => {
-  const first = (text: string) => buildMentionMenu(sources({ models: [] }), text)?.sections[0].rows.map((row) => row.key);
+  const artifacts = { items: [], status: null, setQuery: vi.fn(), select: vi.fn() };
+  const first = (text: string) => buildMentionMenu(sources({ models: [], artifacts, acceptsFiles: true }), text)?.sections[0].rows.map((row) => row.key);
   expect(first("a")).toEqual(["category:agent", "category:attachment", "category:artifact", "category:automation"]);
   expect(first("MODELS")).toEqual(["category:model"]);
   expect(first("peo")).toEqual(["category:person"]);
@@ -53,7 +54,8 @@ test("caps a resource list only while it shares the menu", () => {
   const resources = { items: { agent: agents(12), workflow: null, automation: undefined, person: null }, setScope: vi.fn() };
   const mixed = buildMentionMenu(sources({ models: [], resources }), "");
   expect(sectionKeys(mixed)).toEqual(["agent", "automation"]);
-  expect(mixed?.sections[0].rows).toHaveLength(8);
+  expect(mixed?.sections[0].rows).toHaveLength(4);
+  expect(buildMentionMenu(sources({ models: [], resources }), "agent")?.sections[1].rows).toHaveLength(8);
   expect(mixed?.sections[1].note).toEqual({ text: "Loading automations…", searching: true });
   expect(buildMentionMenu(sources({ resources }), "a:")?.sections[0].rows).toHaveLength(12);
   // CR round 1: a list that failed says so, and nothing else breaks.
@@ -234,4 +236,65 @@ test("a workflow list nobody reads isn't loading, and the workflow can still be 
   expect(menu(null)?.sections[0].note).toEqual({ text: "No workflows found", searching: false });
   setFirst(controls({ workflow }), "@w:no");
   expect(workflow.onChange).toHaveBeenCalledExactlyOnceWith(null);
+});
+
+const person = (label: string, index = 0) => ({ kind: "person" as const, id: `p${index}`, label });
+const people = (...labels: string[]) => ({ items: { agent: null, person: labels.map(person), workflow: null, automation: null }, setScope: vi.fn() });
+const artifactSource = (status: "searching" | "done" = "done") => ({ items: [], status, setQuery: vi.fn(), select: vi.fn() });
+const online = { isOnline: true, isLoading: false, paths: [] };
+const notes = (menu: ReturnType<typeof buildMentionMenu>) => menu?.sections.map((section) => section.note?.text);
+
+// UXR OS-3440 round 1. Closest: the ranking test above, whose queries are one word.
+test("a filtered search takes a second word while it matches, then lets go of the message", () => {
+  const resources = people("Maria Santos", "Mark Stone");
+  const menu = (text: string) => buildMentionMenu(sources({ resources, settings: controls() }), text);
+  expect(menu("p:maria s")?.sections[0].rows.map((row) => row.key)).toEqual(["person:p0"]);
+  expect(menu("@m:opus 5.6")?.sections[0].rows.length).toBeGreaterThan(0);
+  expect(menu("p:maria santos please")).toBeNull();
+  // One word that finds nothing says so.
+  expect(notes(menu("p:zzz"))).toEqual(["No people found"]);
+  // An answer on its way keeps the menu.
+  expect(notes(buildMentionMenu(sources({ artifacts: artifactSource("searching") }), "art:release plan"))).toEqual(["Searching artifacts…"]);
+});
+
+// UXR OS-3440 round 1. Closest: the @@ test above, which already says "No settings found".
+test("a mixed search that finds nothing says so once, unless a list is still loading or failed", () => {
+  const empty = { models: [], artifacts: artifactSource(), files: online };
+  expect(notes(buildMentionMenu(sources(empty), "zzzz"))).toEqual(["No results found"]);
+  expect(buildMentionMenu(sources(empty), "zzzz")?.sections[0].label).toBeUndefined();
+  expect(notes(buildMentionMenu(sources({ ...empty, artifacts: artifactSource("searching") }), "zzzz"))).toContain("Searching artifacts…");
+  const failed = { ...people(), items: { ...people().items, agent: new Error("read limit") } };
+  expect(notes(buildMentionMenu(sources({ ...empty, resources: failed }), "zzzz"))).toContain("Couldn't load agents");
+  // Nothing was searched: plain text.
+  expect(buildMentionMenu(sources({ models: [] }), "zzzz")).toBeNull();
+});
+
+// UXR OS-3440 round 1. Closest: the cap test above, whose lists have a query or a filter.
+test("a bare menu shows a few rows of each kind, the current value first", () => {
+  const agent = { agents: agents(12).map(({ id, label }) => ({ _id: id, name: label, appearance: { color: "#888888" } })), value: "a9", onChange: vi.fn() };
+  const menu = (text: string) => buildMentionMenu(sources({ settings: controls({ agent }), resources: workflowResources }), text);
+  expect(menu("@")?.sections.every((section) => section.rows.length <= 4)).toBe(true);
+  expect(menu("@")?.sections[0].rows[0]).toMatchObject({ key: "agent:a9", current: true });
+  expect(menu("@a:")?.sections[0].rows).toHaveLength(13);
+});
+
+// UXR OS-3440 round 1. Closest: the unavailable setting above, which hides a `@@` filter.
+test("a composer that takes no attachments or artifacts has no filter for them", () => {
+  const keys = (overrides: Partial<MentionSources>) => buildMentionMenu(sources(overrides), "")?.filters.map((filter) => filter.key);
+  expect(keys({})).not.toContain("artifact");
+  expect(keys({})).not.toContain("attachment");
+  expect(keys({ artifacts: artifactSource() })).toContain("artifact");
+  // CR round 1: an edited message takes files but no artifacts.
+  expect(keys({ acceptsFiles: true })).toContain("attachment");
+  expect(notes(buildMentionMenu(sources({ acceptsFiles: true }), "att:"))).toEqual(["No attachments found"]);
+  // Its prefix still says why.
+  expect(notes(buildMentionMenu(sources(), "att:"))).toEqual(["This message can't take attachments"]);
+  expect(notes(buildMentionMenu(sources(), "art:"))).toEqual(["This message can't take artifacts"]);
+});
+
+// UXR OS-3440 round 1. Closest: the mixed @@ search above, which reads keys only.
+test("a setting's row names its action only where rows of different settings meet", () => {
+  const html = (text: string) => settingRows(controls(), text).map((row) => renderToStaticMarkup(row.content)).join();
+  expect(html("@review")).toContain("Set agent");
+  for (const text of ["@", "@a:", "@mode:plan"]) expect(html(text)).not.toContain("Set ");
 });

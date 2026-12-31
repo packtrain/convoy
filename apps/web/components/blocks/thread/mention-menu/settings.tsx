@@ -75,7 +75,7 @@ function settingCategory<K extends ThreadSettingKey>({
       const { matches, rank } = searchByName(found, query, ({ name, keywords = [] }) => [name, ...keywords], { insideWords: true });
       return {
         rank,
-        rows: (scoped ? matches : matches.slice(0, MIXED_LIST_ROWS)).map(({ id, name, hint, distinction, icon, current, set }) => ({
+        rows: (scoped || !query ? matches : matches.slice(0, MIXED_LIST_ROWS)).map(({ id, name, hint, distinction, icon, current, set }) => ({
           key: `${key}:${id}`,
           current,
           content: (
@@ -84,7 +84,7 @@ function settingCategory<K extends ThreadSettingKey>({
               <RowText name={name} hint={hint} />
               {distinction ? <span className="shrink-0 text-xs text-muted-foreground">{distinction}</span> : null}
               {current ? <Check role="img" aria-label="Current" className="size-4 shrink-0" /> : null}
-              <span className="shrink-0 text-xs text-muted-foreground">Set {key}</span>
+              {!scoped && query ? <span className="shrink-0 text-xs text-muted-foreground">Set {key}</span> : null}
             </>
           ),
           pick: {

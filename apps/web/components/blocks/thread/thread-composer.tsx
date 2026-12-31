@@ -375,6 +375,8 @@ interface ThreadComposerTiptapInputProps {
   onAutoSubmit?: () => void;
   /** The draft's task, then the thread's: their artifacts lead the `@` menu's Artifacts section. */
   artifactTaskIds: Parameters<typeof useArtifactMentions>[0]["taskIds"];
+  /** Whether the message can take files. */
+  acceptsFiles: boolean;
   /** Attaches an artifact picked from `@`; absent where the composer takes no artifacts (OS-2865). */
   onSelectArtifact?: (artifact: CliMessageArtifact) => boolean;
   /** The draft's artifact pills, which the `@` menu marks as attached. */
@@ -567,6 +569,7 @@ function ThreadComposerTiptapInputBase({
   modelMentions,
   threadSettings,
   mentionApiRef,
+  acceptsFiles,
   slashCommands,
   getPromptEditHref,
   pullRequestMentions,
@@ -602,6 +605,7 @@ function ThreadComposerTiptapInputBase({
       modelMentions={modelMentions}
       threadSettings={threadSettings}
       pullRequestMentions={pullRequestMentions}
+      acceptsFiles={acceptsFiles}
       artifactMentions={artifactMentions}
       resourceMentions={resourceMentions}
       skillMentions={skillMentions}
@@ -1420,7 +1424,8 @@ function ThreadComposerContent({
     [attachedArtifacts, setAttachedArtifacts]
   );
   // Dropping and picking from `@` attach artifacts under the same conditions.
-  const acceptsArtifacts = !hideAttachmentTools && !attachmentActionsDisabled && isAttachedArtifactsRemovable;
+  const acceptsFiles = !hideAttachmentTools && !attachmentActionsDisabled;
+  const acceptsArtifacts = acceptsFiles && isAttachedArtifactsRemovable;
   const removeArtifact = useCallback(
     (artifactId: Id<"artifacts">) => setAttachedArtifacts(attachedArtifacts.filter((artifact) => artifact.artifactId !== artifactId)),
     [attachedArtifacts, setAttachedArtifacts]
@@ -1806,6 +1811,7 @@ function ThreadComposerContent({
                     modelMentions={modelMentions}
                     threadSettings={threadSettings}
                     artifactTaskIds={[attachedTask?._id, threadTaskId ?? undefined]}
+                    acceptsFiles={acceptsFiles}
                     onSelectArtifact={acceptsArtifacts ? attachArtifact : undefined}
                     attachedArtifactIds={attachedArtifacts.map((artifact) => artifact.artifactId)}
                     mentionApiRef={mentionApiRef}

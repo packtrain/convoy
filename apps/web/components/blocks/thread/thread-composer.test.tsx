@@ -803,13 +803,13 @@ describe("ThreadComposer", () => {
     act(() => void textbox.editor?.commands.setContent("<p>@@agent:rev</p>"));
     expect(await screen.findByText("This thread's agent can't be changed")).toBeDefined();
     act(() => void textbox.editor?.commands.setContent("<p>@@mode:plan</p>"));
-    fireEvent.click(await screen.findByRole("button", { name: /Plan.*Set mode/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Plan/ }));
     expect(selectors.onModeChange).toHaveBeenCalledExactlyOnceWith("plan");
     act(() => void textbox.editor?.commands.setContent("<p>@@m:haiku</p>"));
-    fireEvent.click(await screen.findByRole("button", { name: /Haiku.*Set model/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Haiku/ }));
     expect(selectors.onCliModelChange).toHaveBeenCalledExactlyOnceWith("haiku-5-5");
     act(() => void textbox.editor?.commands.setContent("<p>@@effort:low</p>"));
-    fireEvent.click(await screen.findByRole("button", { name: /Low.*Set effort/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /Low/ }));
     expect(selectors.onCliEffortChange).toHaveBeenCalledExactlyOnceWith("low");
     expect(textbox.editor?.getText()).toBe("");
     expect(selectors.onCliTypeChange).not.toHaveBeenCalled();
@@ -882,7 +882,7 @@ describe("ThreadComposer", () => {
     act(() => void textbox.editor?.commands.insertContent("@s:"));
     expect(await screen.findByText("Loading skills…")).toBeDefined();
     rerender(composer(buildSkillComposerItems([{ _id: "skill_pdf" as Id<"skills">, name: "pdf-tools" }])));
-    expect(await screen.findByRole("button", { name: "/pdf-tools" })).toBeDefined();
+    expect(await screen.findByRole("option", { name: "/pdf-tools" })).toBeDefined();
 
     // CR round 1: a composer outside the threads pages has no shared catalog and reads its own.
     cleanup();
@@ -894,7 +894,7 @@ describe("ThreadComposer", () => {
     const alone = (await screen.findByRole("textbox", { name: "Message" })) as typeof textbox;
     fireEvent.focus(alone);
     act(() => void alone.editor?.commands.insertContent("@s:"));
-    expect(await screen.findByRole("button", { name: "/sql-review" })).toBeDefined();
+    expect(await screen.findByRole("option", { name: "/sql-review" })).toBeDefined();
   });
 
   // OS-3439 CR round 3. Closest: the command link test above, whose draft is text.

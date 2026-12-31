@@ -105,8 +105,7 @@ const planCommand: SlashCommandCatalogItem = {
   autoSubmit: true,
 };
 
-/** The `@` menu's buttons that aren't filters. */
-const menuRows = () => screen.queryAllByRole("button").filter((button) => !button.hasAttribute("aria-pressed"));
+const menuRows = () => screen.queryAllByRole("option");
 const filters = () => screen.getByRole("group", { name: "Mention filters" });
 
 async function renderComposer(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}, { withPullRequests = false } = {}) {
@@ -338,7 +337,7 @@ describe("PromptInputTiptapTextarea", () => {
 
     // No Convex provider in unit tests, so the search stays inert and the menu
     // renders its empty state — enough to prove the trigger opened.
-    expect(await screen.findByText("No files found")).toBeDefined();
+    expect(await screen.findByText("No results found")).toBeDefined();
   });
 
   // OS-2739: models sit after the files, and need no online agent.
@@ -424,9 +423,9 @@ describe("PromptInputTiptapTextarea", () => {
     const { textbox, editor } = await renderComposer({ fileMention: { profileId: "p1", pathId: "path1", isProfileOnline: true } });
 
     editor.commands.insertContent("@zzz");
-    expect(await screen.findByText("No files found")).toBeDefined();
+    expect(await screen.findByText("No results found")).toBeDefined();
     fireEvent.keyDown(textbox, { key: "Escape" });
-    expect(screen.queryByText("No files found")).toBeNull();
+    expect(screen.queryByText("No results found")).toBeNull();
   });
 
   // OS-2770: thin local results fall back to GitHub search, debounced, closed PRs included.
@@ -547,11 +546,11 @@ describe("PromptInputTiptapTextarea", () => {
 
     editor.commands.insertContent("read @opus");
     await vi.waitFor(() => expect(mentions.setQuery).toHaveBeenLastCalledWith("opus"));
-    const row = await screen.findByRole("button", { name: /Opus plan/ });
+    const row = await screen.findByRole("option", { name: /Opus plan/ });
     expect(row.textContent).toBe("Opus planTask");
     expect(within(row).getByLabelText("Private")).toBeDefined();
     // UX round 1: a pill already on the draft says so instead of its source.
-    expect(screen.getByRole("button", { name: /Opus notes/ }).textContent).toBe("Opus notesAttached");
+    expect(screen.getByRole("option", { name: /Opus notes/ }).textContent).toBe("Opus notesAttached");
     fireEvent.keyDown(textbox, { key: "Enter" });
 
     expect(mentions.select).toHaveBeenCalledWith({ artifactId: "a1", name: "Opus plan" });
@@ -585,7 +584,7 @@ describe("PromptInputTiptapTextarea", () => {
         <button type="submit">Send</button>
       </form>
     );
-    expect(await screen.findByText("No artifacts found")).toBeDefined();
+    expect(await screen.findByText("No results found")).toBeDefined();
     // UX round 2: an open menu with nothing to pick holds Enter too; Escape closes it, then Enter sends.
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(requestSubmit).not.toHaveBeenCalled();
@@ -605,7 +604,7 @@ describe("PromptInputTiptapTextarea", () => {
     act(() => {
       editor.commands.insertContent("ask @opus");
     });
-    await screen.findByRole("button", { name: /Claude Opus 5Claude Code/ });
+    await screen.findByRole("option", { name: /Claude Opus 5Claude Code/ });
     fireEvent.keyDown(textbox, { key: "Tab" });
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(editor.getText()).toBe("ask @opus");
@@ -625,12 +624,12 @@ describe("PromptInputTiptapTextarea", () => {
     act(() => {
       textbox.editor?.commands.insertContent("ask @opus");
     });
-    await screen.findByRole("button", { name: /Opus plan/ });
+    await screen.findByRole("option", { name: /Opus plan/ });
     fireEvent.keyDown(textbox, { key: "ArrowDown" });
     fireEvent.keyDown(textbox, { key: "ArrowUp" });
 
     rerender(<PromptInputTiptapTextarea {...props} artifactMentions={{ ...listed, items: [] }} />);
-    await vi.waitFor(() => expect(screen.queryByRole("button", { name: /Opus plan/ })).toBeNull());
+    await vi.waitFor(() => expect(screen.queryByRole("option", { name: /Opus plan/ })).toBeNull());
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(textbox.editor?.getText()).toBe("ask @opus");
   });
@@ -644,12 +643,12 @@ describe("PromptInputTiptapTextarea", () => {
     act(() => {
       textbox.editor?.commands.insertContent("ask @opus");
     });
-    await screen.findByRole("button", { name: /Claude Opus 5Claude Code/ });
+    await screen.findByRole("option", { name: /Claude Opus 5Claude Code/ });
     fireEvent.keyDown(textbox, { key: "ArrowDown" });
 
     const arrived = { ...pending, items: [{ ...opusArtifact, source: "project" as const }, { ...opusArtifact, artifactId: "a2" as Id<"artifacts">, name: "Opus notes", source: "project" as const }] };
     rerender(<PromptInputTiptapTextarea {...props} artifactMentions={arrived} />);
-    await screen.findByRole("button", { name: /Opus notes/ });
+    await screen.findByRole("option", { name: /Opus notes/ });
     fireEvent.keyDown(textbox, { key: "Enter" });
 
     expect(arrived.select).not.toHaveBeenCalled();
@@ -673,12 +672,12 @@ describe("PromptInputTiptapTextarea", () => {
     act(() => {
       textbox.editor?.commands.insertContent("ask @opus");
     });
-    await screen.findByRole("button", { name: /Claude Opus 5Claude Code/ });
+    await screen.findByRole("option", { name: /Claude Opus 5Claude Code/ });
     for (const key of keys) fireEvent.keyDown(textbox, { key });
 
     const after = { ...before, items: expected === "model" || expected === "a1" ? [spec] : [notes, spec] };
     rerender(<PromptInputTiptapTextarea {...props} artifactMentions={after} />);
-    await screen.findByRole("button", { name: /Opus plan/ });
+    await screen.findByRole("option", { name: /Opus plan/ });
     fireEvent.keyDown(textbox, { key: "Tab" });
 
     if (expected === "model") {
@@ -696,7 +695,7 @@ describe("PromptInputTiptapTextarea", () => {
     });
 
     editor.commands.insertContent("@haiku");
-    expect(await screen.findByRole("button", { name: /Claude Haiku 5\.5/ })).toBeDefined();
+    expect(await screen.findByRole("option", { name: /Claude Haiku 5\.5/ })).toBeDefined();
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(editor.getText()).toContain("Claude Haiku 5.5");
   });
@@ -717,9 +716,9 @@ describe("PromptInputTiptapTextarea", () => {
 
     test("a filter keeps the query, searches only its category, and All brings the rest back", async () => {
       fileSearch.files = ["src/claude.ts"];
-      const { editor } = await renderComposer(everything);
+      const { editor } = await renderComposer({ ...everything, artifactMentions: artifactMentions([]) });
       act(() => void editor.commands.insertContent("ask @claude"));
-      await screen.findByRole("button", { name: /claude\.ts/ });
+      await screen.findByRole("option", { name: /claude\.ts/ });
       expect(within(filters()).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All", "Agents", "People", "Skills", "Models", "Files", "Attachments", "Artifacts", "Workflows", "Automations"]);
       expect(rowNames().slice(0, 5)).toEqual(["CClaude ReviewerReviews pull requests", "CMClaude Monetmonet@acme.com", "Claude release", "Claude nightlyOn a schedulePaused", "claude.tssrc/"]);
 
@@ -735,7 +734,7 @@ describe("PromptInputTiptapTextarea", () => {
 
       fireEvent.click(screen.getByRole("button", { name: "All" }));
       expect(editor.getText()).toBe("ask @claude");
-      await screen.findByRole("button", { name: /claude\.ts/ });
+      await screen.findByRole("option", { name: /claude\.ts/ });
     });
 
     // Closest: the filter test above, which has no layout. A second click in place must land on the same filter.
@@ -751,13 +750,58 @@ describe("PromptInputTiptapTextarea", () => {
       expect(left()).toBe(before);
     });
 
+    // CR OS-3440 round 1. Closest: the test above, whose composer has no measured edges.
+    test.each([
+      [80, 340],
+      [80, 530],
+      [-20, 300],
+    ])("the menu stays within a composer from %i to %i", async (left, right) => {
+      render(<div data-slot="input-group"><PromptInputTiptapTextarea placeholder="Ask" {...everything} /></div>);
+      const { editor } = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+      if (!editor) throw new Error("editor not mounted");
+      vi.spyOn(editor.view.dom.closest('[data-slot="input-group"]')!, "getBoundingClientRect").mockReturnValue(new DOMRect(left, 600, right - left, 100));
+      vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ left: Math.max(left, 0) + 11, right: 100, top: 620, bottom: 640 });
+      act(() => void editor.commands.insertContent("@claude"));
+      const menu = (await screen.findByRole("listbox")).closest<HTMLElement>("div.fixed")!;
+      const start = Math.max(left, 12);
+      expect([menu.style.left, menu.style.width]).toEqual([`${start}px`, `${right - start}px`]);
+    });
+
+    // UXR OS-3440 round 2. Closest: the test above, which has room for the whole menu on either side.
+    test("the menu stays on one side of the caret, however many rows a search leaves", async () => {
+      vi.stubGlobal("innerHeight", 768);
+      onTestFinished(() => void vi.unstubAllGlobals());
+      const { editor } = await renderComposer(everything);
+      // A little more room below, and not enough above for the full height.
+      vi.spyOn(editor.view, "coordsAtPos").mockImplementation((pos) => ({ left: pos * 10, right: pos * 10, top: 365, bottom: 385 }));
+      const menu = () => screen.getByRole("listbox").closest<HTMLElement>("div.fixed")!;
+      act(() => void editor.commands.insertContent("@claude"));
+      await screen.findByRole("listbox");
+      expect(menuRows().length).toBeGreaterThan(12);
+      expect(menu().style.bottom).not.toBe("");
+      act(() => void editor.commands.insertContent(" @p:"));
+      await vi.waitFor(() => expect(menuRows()).toHaveLength(1));
+      expect(menu().style.bottom).not.toBe("");
+    });
+
+    // UXR OS-3440 round 2. Closest: the first filter test, whose query is one word.
+    test("switching the filter keeps a second word only where the search was", async () => {
+      const { editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("@p:claude m"));
+      fireEvent.click(await screen.findByRole("button", { name: "People" }));
+      expect(editor.getText()).toBe("@person:claude m");
+      fireEvent.click(screen.getByRole("button", { name: "Agents" }));
+      expect(editor.getText()).toBe("@agent:claude");
+      await vi.waitFor(() => expect(rowNames()).toEqual(["CClaude ReviewerReviews pull requests"]));
+    });
+
     // CR round 1. Closest: the Tab test below, which has no result next to the suggestion.
     test("Enter takes the first result while a category is suggested; Tab, or moving to it, takes the category", async () => {
       fileSearch.files = ["AGENTS.md"];
       const { textbox, editor } = await renderComposer({ fileMention: everything.fileMention });
       const type = async () => {
         act(() => void editor.commands.setContent("<p>@agents</p>"));
-        await screen.findByRole("button", { name: /AGENTS\.md/ });
+        await screen.findByRole("option", { name: /AGENTS\.md/ });
       };
       await type();
       fireEvent.keyDown(textbox, { key: "Enter" });
@@ -772,7 +816,7 @@ describe("PromptInputTiptapTextarea", () => {
       // CR round 2: that choice was for the old token; clearing the filter and typing the word again starts over.
       fireEvent.keyDown(textbox, { key: "Backspace" });
       act(() => void editor.commands.insertContent("agents"));
-      await screen.findByRole("button", { name: /AGENTS\.md/ });
+      await screen.findByRole("option", { name: /AGENTS\.md/ });
       fireEvent.keyDown(textbox, { key: "Enter" });
       expect(editor.getText()).toBe("@AGENTS.md ");
       // CR round 3: so does editing the word and putting it back.
@@ -861,10 +905,10 @@ describe("PromptInputTiptapTextarea", () => {
       );
       const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
       act(() => void textbox.editor?.commands.insertContent("@w:"));
-      await screen.findByRole("button", { name: "Claude release" });
+      await screen.findByRole("option", { name: "Claude release" });
       fireEvent.keyDown(textbox, { key: "Escape" });
       expect(onOpenChange).not.toHaveBeenCalled();
-      expect(screen.queryByRole("button", { name: "Claude release" })).toBeNull();
+      expect(screen.queryByRole("option", { name: "Claude release" })).toBeNull();
       expect(textbox.editor?.getText()).toBe("@w:");
       fireEvent.keyDown(textbox, { key: "Escape" });
       expect(onOpenChange).toHaveBeenCalledWith(false);
@@ -873,7 +917,7 @@ describe("PromptInputTiptapTextarea", () => {
     test("Tab completes a suggested category, Backspace on its empty query clears it, Escape closes the menu", async () => {
       const { textbox, editor } = await renderComposer(everything);
       act(() => void editor.commands.insertContent("@wo"));
-      expect((await screen.findByRole("button", { name: /Workflows.*@w:/ })).textContent).toBe("Workflows@workflow: @w:Tab");
+      expect((await screen.findByRole("option", { name: /Workflows.*@w:/ })).textContent).toBe("Workflows@workflow: @w:Tab");
       fireEvent.keyDown(textbox, { key: "Tab" });
       expect(editor.getText()).toBe("@workflow:");
       await vi.waitFor(() => expect(rowNames()).toEqual(["Claude release"]));
@@ -906,14 +950,15 @@ describe("PromptInputTiptapTextarea", () => {
 
       act(() => void editor.commands.insertContent("fix  this"));
       act(() => void editor.chain().setTextSelection(5).insertContent("@@pla").run());
-      expect((await screen.findByRole("button", { name: /Plan/ })).textContent).toMatch(/Set mode$/);
+      expect((await screen.findByRole("option", { name: /Plan/ })).textContent).toMatch(/Set mode$/);
       expect(screen.queryByRole("group", { name: "Mention filters" })).toBeNull();
       fireEvent.keyDown(textbox, { key: "Escape" });
       await vi.waitFor(() => expect(menuRows()).toEqual([]));
       expect(onChange).not.toHaveBeenCalled();
 
       // A filter and its prefix are the same edit, as under `@`.
-      act(() => void editor.commands.insertContent("n"));
+      act(() => void editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from }));
+      act(() => void editor.commands.insertContent("an"));
       fireEvent.click(await screen.findByRole("button", { name: "Modes" }));
       expect(editor.getText()).toBe("fix @@mode:plan this");
       fireEvent.keyDown(textbox, { key: "Enter" });
@@ -937,7 +982,7 @@ describe("PromptInputTiptapTextarea", () => {
       const agent = { agents: [{ _id: "ag0", name: "Builder", appearance: { color: "#888888" } }, { _id: "ag1", name: "Reviewer", appearance: { color: "#888888" } }], value: "ag1", onChange };
       const { textbox, editor } = await renderComposer({ ...everything, threadSettings: { agent, workflow: null, model: null, effort: null, mode: null } });
       act(() => void editor.commands.insertContent("@@"));
-      expect(rowNames()[0]).toContain("Default");
+      expect(rowNames()[0]).toContain("Reviewer");
       fireEvent.keyDown(textbox, { key: "Enter" });
       expect(onChange).not.toHaveBeenCalled();
       expect(editor.getText()).toBe("");
@@ -959,14 +1004,125 @@ describe("PromptInputTiptapTextarea", () => {
       expect(onChange).toHaveBeenCalledExactlyOnceWith("ag0");
     });
 
+    // UXR OS-3440 round 1. Closest: the inserts below, whose queries are one word.
+    test("a filtered search takes a name with a space, and the menu closes once the words are the message", async () => {
+      const { textbox, editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("ask @p:claude m"));
+      expect(await screen.findByRole("option", { name: /Claude Monet/ })).toBeDefined();
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      expect(editor.getText()).toBe("ask @[Claude Monet](person:us1) ");
+
+      for (const text of ["@p:claude please help", "@f:claude m", "@p: claude", "@claude m"]) {
+        act(() => void editor.commands.setContent(`<p>${text}</p>`));
+        await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      }
+    });
+
+    // CR OS-3440 round 1. Closest: the test above, whose lists answer at once; each artifact search is a server read.
+    test("a second word that found nothing ends the artifact search, until a deletion asks again", async () => {
+      const mentions = artifactMentions([]);
+      const { rerender } = render(<PromptInputTiptapTextarea placeholder="Ask" artifactMentions={mentions} />);
+      const { editor } = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+      if (!editor) throw new Error("editor not mounted");
+      const answer = (status: "searching" | "done") => rerender(<PromptInputTiptapTextarea placeholder="Ask" artifactMentions={{ ...mentions, status }} />);
+      answer("searching");
+      act(() => void editor.commands.insertContent("@art:zzzzz x"));
+      expect(await screen.findByRole("listbox")).toBeDefined();
+      expect(fireEvent.keyDown(editor.view.dom, { key: "Tab" })).toBe(false);
+      answer("done");
+      await vi.waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      expect(fireEvent.keyDown(editor.view.dom, { key: "Tab" })).toBe(true);
+
+      act(() => void editor.commands.insertContent("y"));
+      expect(mentions.setQuery).toHaveBeenLastCalledWith(null);
+      answer("searching");
+      expect(screen.queryByRole("listbox")).toBeNull();
+      act(() => void editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from }));
+      expect(await screen.findByRole("listbox")).toBeDefined();
+      expect(mentions.setQuery).toHaveBeenLastCalledWith("zzzzz x");
+    });
+
+    // CR OS-3440 round 1. Closest: the test above, whose searches end; these find a name typed letter by letter.
+    test.each([
+      ["@m:opus 5.5", /Claude Opus 5\.5/],
+      ["@p:claude monet", /Claude Monet/],
+    ])("%s typed letter by letter keeps its menu", async (token, name) => {
+      const { editor } = await renderComposer(everything);
+      for (const letter of token) act(() => void editor.commands.insertContent({ type: "text", text: letter }));
+      expect(await screen.findByRole("option", { name })).toBeDefined();
+    });
+
+    // UXR OS-3440 round 1. Closest: the Tab test above, where a row takes the key.
+    test("the menu lets Shift+Tab through, and Tab with nothing to pick", async () => {
+      const { textbox, editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("@m:zzzz"));
+      await screen.findByText("No models found");
+      expect(fireEvent.keyDown(textbox, { key: "Tab" })).toBe(true);
+      expect(fireEvent.keyDown(textbox, { key: "Tab", shiftKey: true })).toBe(true);
+      act(() => void editor.commands.setContent("<p>@m:haiku</p>"));
+      await screen.findByRole("option", { name: /Claude Haiku 5\.5/ });
+      expect(fireEvent.keyDown(textbox, { key: "Tab", shiftKey: true })).toBe(true);
+      expect(editor.getText()).toBe("@m:haiku");
+      expect(fireEvent.keyDown(textbox, { key: "Tab" })).toBe(false);
+
+      // UXR round 2: the `/` menu lets the mode shortcut through too.
+      cleanup();
+      const slash = await renderComposer({ slashCommands: [planCommand] });
+      act(() => void slash.editor.commands.insertContent("/pl"));
+      await screen.findByRole("button", { name: /\/plan/ });
+      expect(fireEvent.keyDown(slash.textbox, { key: "Tab", shiftKey: true })).toBe(true);
+      expect(slash.editor.getText()).toBe("/pl");
+    });
+
+    // UXR OS-3440 round 1. Closest: the Tab test above, which reads rows but no semantics.
+    test("the editor names the open list and its highlighted row, and a status says what was found", async () => {
+      const { textbox, editor } = await renderComposer(everything);
+      // CR round 1: a screen reader reads changes to a region it knows, so it is there before the menu.
+      const status = screen.getByRole("status");
+      expect(status.textContent).toBe("");
+      act(() => void editor.commands.insertContent("@m:haiku"));
+      const list = await screen.findByRole("listbox", { name: "Mentions" });
+      const active = () => document.getElementById(textbox.getAttribute("aria-activedescendant") ?? "");
+      await vi.waitFor(() => expect(textbox.getAttribute("aria-controls")).toBe(list.id));
+      const [first, second] = within(list).getAllByRole("option");
+      expect(active()).toBe(first);
+      expect(first.getAttribute("aria-selected")).toBe("true");
+      fireEvent.keyDown(textbox, { key: "ArrowDown" });
+      await vi.waitFor(() => expect(active()).toBe(second ?? first));
+      expect(status.textContent).toMatch(/^\d+ results?$/);
+
+      act(() => void editor.commands.insertContent("zzz"));
+      await vi.waitFor(() => expect(status.textContent).toBe("Models: No models found"));
+      expect(textbox.hasAttribute("aria-activedescendant")).toBe(false);
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      await vi.waitFor(() => expect(textbox.hasAttribute("aria-controls")).toBe(false));
+      expect(status.textContent).toBe("");
+    });
+
+    // UXR OS-3440 round 1. Closest: the Escape test above, which stops at the first Escape.
+    test("Escape keeps the menu closed while the same word goes on", async () => {
+      const { textbox, editor } = await renderComposer(everything);
+      act(() => void editor.commands.insertContent("npm i @"));
+      await screen.findByRole("listbox");
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      act(() => void editor.commands.insertContent("claude"));
+      expect(screen.queryByRole("listbox")).toBeNull();
+      // UXR round 2: any deletion asks for the menu again, not only one past where Escape was pressed.
+      act(() => void editor.commands.deleteRange({ from: editor.state.selection.from - 1, to: editor.state.selection.from }));
+      expect(await screen.findByRole("listbox")).toBeDefined();
+      fireEvent.keyDown(textbox, { key: "Escape" });
+      act(() => void editor.commands.insertContent("e and @claude"));
+      expect(await screen.findByRole("listbox")).toBeDefined();
+    });
+
     test("a model search doesn't wait for files, and a file search says when the agent is offline", async () => {
       fileSearch.isLoading = true;
       const { textbox, editor } = await renderComposer({ ...everything, fileMention: { ...everything.fileMention, isProfileOnline: false } });
       act(() => void editor.commands.insertContent("@f:claude"));
-      expect(await screen.findByText("Can't search files while the agent is offline")).toBeDefined();
+      expect(await screen.findByText("Can't search files while the CLI is offline")).toBeDefined();
       expect(rowNames()).toEqual([]);
       act(() => void editor.commands.setContent("<p>@m:haiku</p>"));
-      await screen.findByRole("button", { name: /Claude Haiku 5\.5/ });
+      await screen.findByRole("option", { name: /Claude Haiku 5\.5/ });
       expect(screen.queryByText("Searching files…")).toBeNull();
       fireEvent.keyDown(textbox, { key: "Enter" });
       expect(editor.getText()).toContain("](model:claude-code/haiku-5-5) ");
@@ -981,7 +1137,7 @@ describe("PromptInputTiptapTextarea", () => {
       const onChange = vi.fn();
       const { textbox, editor } = await renderComposer({ ...everything, onChange });
       act(() => void editor.commands.insertContent(token));
-      await screen.findByRole("button", { name: /^Claude/ });
+      await screen.findByRole("option", { name: /^Claude/ });
       fireEvent.keyDown(textbox, { key: "Enter" });
       await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith(sent));
       expect(screen.queryByRole("group", { name: "Mention filters" })).toBeNull();
@@ -1102,7 +1258,7 @@ describe("PromptInputTiptapTextarea", () => {
     });
 
     editor.commands.insertContent(token);
-    const row = await screen.findByRole("button", { name: /\/pdf-tools/ });
+    const row = await screen.findByRole(token.startsWith("/") ? "button" : "option", { name: /\/pdf-tools/ });
     if (token.startsWith("/")) expect(screen.getByText("Skill")).toBeDefined();
     fireEvent.click(row);
 
@@ -1297,7 +1453,7 @@ describe("PromptInputTiptapTextarea", () => {
     const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
     // The same length, so the caret stays where it was.
     act(() => void textbox.editor?.commands.insertContent("@@plan"));
-    await screen.findByRole("button", { name: /Plan.*Set mode/ });
+    await screen.findByRole("option", { name: /Plan.*Set mode/ });
     rerender(composer(1, "review"));
     expect(menuRows()).toEqual([]);
     fireEvent.keyDown(textbox, { key: "Enter" });

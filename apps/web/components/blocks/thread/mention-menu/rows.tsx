@@ -1,7 +1,7 @@
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import type { ResourceMentionKind } from "@/lib/threads/mention-links";
-import { getInitials } from "@/lib/utils";
+import { cn, getInitials } from "@/lib/utils";
 import { RESOURCE_KINDS, type ResourceMentionItem } from "../resource-mentions";
 import type { MentionNote } from "./categories";
 
@@ -34,10 +34,10 @@ export function pendingNote(list: Error | undefined, plural: string): MentionNot
   return list ? { text: `Couldn't load ${plural}`, searching: false } : { text: `Loading ${plural}…`, searching: true };
 }
 
-export function RowText({ name, hint }: { name: string; hint?: string }) {
+export function RowText({ name, nameClassName = "text-foreground", hint }: { name: string; nameClassName?: string; hint?: string }) {
   return (
     <span className="min-w-0 flex-1 truncate">
-      <span className="font-medium text-foreground">{name}</span>
+      <span className={cn("font-medium", nameClassName)}>{name}</span>
       {hint ? <span className="ml-2 text-muted-foreground">{hint}</span> : null}
     </span>
   );

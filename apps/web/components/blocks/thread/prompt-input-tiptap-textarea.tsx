@@ -47,7 +47,7 @@ import { mentionLinkNode, serializeModelMention, serializeResourceMention, split
 import { splitPullRequestMentions, toPullRequestMention, type PullRequestMention } from "@/lib/threads/pull-request-mentions";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
 import { keepUnreadableMentionsAsText, MentionLinkPaste } from "./mention-link-node";
-import { MentionMenu, mentionSearch, useMentionMenu, type SkillMentions, type ThreadSettingControls } from "./mention-menu";
+import { MentionMenu, mentionSearch, parseMentionQuery, useMentionMenu, type SkillMentions, type ThreadSettingControls } from "./mention-menu";
 import { ModelMentionNode } from "./model-mentions";
 import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMentions } from "./pull-request-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
@@ -66,6 +66,8 @@ interface SuggestionState {
     top: number;
     /** Caret line bottom (used when the menu opens below the caret). */
     bottom: number;
+    /** The composer's edges, which the mention menu stays within. */
+    composer?: { left: number; right: number };
   };
   range: {
     from: number;
@@ -99,6 +101,8 @@ export interface PromptInputTiptapTextareaProps {
   modelMentions?: readonly ModelMention[];
   /** The project's open PRs for the `#` menu, from usePullRequestMentions (OS-2768). */
   pullRequestMentions?: PullRequestMentions | null;
+  /** Whether the message can take files; without it, `@` has no empty Attachments filter. */
+  acceptsFiles?: boolean;
   /** Artifacts the `@` menu lists, from useArtifactMentions (OS-2865). */
   artifactMentions?: ArtifactMentions | null;
   /** The project's agents, people, workflows and automations for the `@` menu, from useResourceMentions (OS-3439). */
@@ -268,24 +272,38 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
     return null;
   }
 
-  // The mention filters need the wider menu to fit in one row.
-  const maxWidth = suggestion.kind === "mention" ? 600 : 520;
+  const isMention = suggestion.kind === "mention";
   const viewportPadding = 12;
-  const maxHeight = 280;
+  const { composer } = suggestion.anchor;
+  const leftEdge = Math.max(viewportPadding, composer?.left ?? 0);
+  const rightEdge = Math.min(window.innerWidth - viewportPadding, composer?.right ?? Infinity);
+  const maxHeight = isMention ? 400 : 280;
   // h-8 rows + container padding; the empty state is a single short row.
   const estimatedHeight = Math.min(menuItemCount > 0 ? menuItemCount * 33 + 10 : 44, maxHeight);
-  const width = Math.min(maxWidth, window.innerWidth - viewportPadding * 2);
+  // The mention filters need the wider menu to fit in one row; a narrow composer scrolls them.
+  const width = Math.min(isMention ? 600 : 520, rightEdge - leftEdge);
   const spaceAbove = suggestion.anchor.top - viewportPadding;
   const spaceBelow = window.innerHeight - suggestion.anchor.bottom - viewportPadding;
-  // Above whenever it fits, so a short menu never drops over the composer toolbar.
-  const openUp = spaceAbove >= estimatedHeight || spaceAbove > spaceBelow;
+  // Above whenever it fits, so a short menu never drops over the composer toolbar. The mention menu takes the
+  // space there is instead: on the side its rows fit, it would jump as a search or a filter changes them.
+  const openUp = spaceAbove >= (isMention ? 280 : estimatedHeight) || spaceAbove > spaceBelow;
 
   return {
-    left: Math.max(viewportPadding, Math.min(suggestion.anchor.left - 12, window.innerWidth - width - viewportPadding)),
+    left: Math.max(leftEdge, Math.min(suggestion.anchor.left - 12, rightEdge - width)),
     ...(openUp ? { bottom: window.innerHeight - suggestion.anchor.top + 6 } : { top: suggestion.anchor.bottom + 6 }),
     width,
-    maxHeight,
+    maxHeight: isMention ? Math.min(maxHeight, Math.max(openUp ? spaceAbove : spaceBelow, 160)) : maxHeight,
   };
+}
+
+/**
+ * A filtered `@` token whose query has spaces, for names like "Maria Santos". At most four words, so a token left
+ * in the draft stops searching. Paths rarely have spaces, and a file search would run on through the message.
+ */
+function matchSpacedMention(textBefore: string): RegExpExecArray | null {
+  const match = /(?:^|\s)(@@?[^\s@\uFFFC]+(?: [^\s@\uFFFC]+){0,2} [^\s@\uFFFC]*)$/.exec(textBefore);
+  const parsed = match && parseMentionQuery(match[1].slice(1));
+  return parsed?.category && parsed.category.key !== "file" && !parsed.query.startsWith(" ") ? match : null;
 }
 
 function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): SuggestionState | null {
@@ -324,13 +342,14 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
   // Raw-case match: file paths are case-sensitive-ish; the CLI search
   // lowercases for matching, but the token keeps what the user typed.
   // Always detected; the mention menu decides whether anything shows. A second `@` configures the thread.
-  const match = /(?:^|\s)(@@?[^\s@\uFFFC]*)$/.exec(textBefore);
+  const match = /(?:^|\s)(@@?[^\s@\uFFFC]*)$/.exec(textBefore) ?? matchSpacedMention(textBefore);
   if (match) {
     const token = match[1];
+    const composer = editor.view.dom.closest('[data-slot="input-group"]')?.getBoundingClientRect();
     return {
       kind: "mention",
       // From the left of the `@`, so the filters stay under the pointer when one rewrites the token, and clear of the caret's line.
-      anchor: { ...getAnchor(editor), left: getAnchor(editor, editor.state.selection.from - token.length).left },
+      anchor: { ...getAnchor(editor), left: getAnchor(editor, editor.state.selection.from - token.length).left, composer },
       query: token.slice(1),
       range: {
         from: editor.state.selection.from - token.length,
@@ -361,6 +380,7 @@ export function PromptInputTiptapTextarea({
   modelMentions = [],
   pullRequestMentions = null,
   artifactMentions = null,
+  acceptsFiles = true,
   resourceMentions = null,
   skillMentions = null,
   threadSettings = null,
@@ -396,11 +416,14 @@ export function PromptInputTiptapTextarea({
     [className]
   );
   const editorId = useId();
+  const mentionListId = `${editorId}-mentions`;
   const [activeIndex, setActiveIndex] = useState(0);
   const [isComposing, setIsComposing] = useState(false);
   const [autoSubmitRequest, setAutoSubmitRequest] = useState(0);
   const consumedAutoSubmitRequestRef = useRef(0);
   const suggestionRef = useRef<SuggestionState | null>(null);
+  /** The `@` token whose menu stays closed while it grows. */
+  const dismissedRef = useRef<SuggestionState | null>(null);
   const activeIndexRef = useRef(0);
   const editorRef = useRef<NonNullable<ReturnType<typeof useEditor>> | null>(null);
   const lastSyncedTextRef = useRef(controller.textInput.value);
@@ -429,8 +452,10 @@ export function PromptInputTiptapTextarea({
   useLayoutEffect(() => setResourceScope?.(resourceScope), [resourceScope, setResourceScope]);
   const mentionMenu = useMentionMenu({
     text: mentionText,
+    listId: mentionListId,
     sources: {
       attachments: pickableAttachments,
+      acceptsFiles,
       artifacts: artifactMentions,
       files: fileMention ? { isOnline: fileMention.isProfileOnline, isLoading: fileSearch.isLoading, paths: fileSearch.files } : null,
       models: modelMentions,
@@ -515,6 +540,20 @@ export function PromptInputTiptapTextarea({
     ]).run();
   }, []);
 
+  /** The token at the caret, none while a dismissed one grows: any deletion, or leaving it, ends that. */
+  const readSuggestion = useCallback((currentEditor: NonNullable<ReturnType<typeof useEditor>>) => {
+    const next = getSuggestionState(currentEditor);
+    const { closedOn } = mentionMenuRef.current;
+    // Escape dismisses a token, and so does a second word that found nothing: more words can't find more.
+    const dismissed = dismissedRef.current ?? (closedOn?.includes(" ") && closedOn === suggestionRef.current?.query && closedOn !== next?.query ? suggestionRef.current : null);
+    if (dismissed && next?.kind === "mention" && next.range.from === dismissed.range.from && next.query.startsWith(dismissed.query)) {
+      dismissedRef.current = next;
+      return null;
+    }
+    dismissedRef.current = null;
+    return next;
+  }, []);
+
   const editor = useEditor({
     immediatelyRender: false,
     editable: !disabled,
@@ -573,7 +612,8 @@ export function PromptInputTiptapTextarea({
         const pullRequestItems = currentSuggestion?.kind === "pullRequest" ? pullRequestsRef.current?.items ?? [] : [];
         const menuLength = currentSuggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
         if (currentSuggestion?.kind === "mention" && mentionMenuRef.current.handleKeyDown(event, currentSuggestion.query)) return true;
-        if (currentSuggestion && menuLength > 0) {
+        // Shift+Tab is the composer's mode shortcut (docs/specs/cli-thread-modes.md).
+        if (currentSuggestion && menuLength > 0 && !(event.key === "Tab" && event.shiftKey)) {
           switch (event.key) {
             case "ArrowDown":
               event.preventDefault();
@@ -650,7 +690,7 @@ export function PromptInputTiptapTextarea({
       onEditorContentChange?.(updatedEditor.getJSON());
     },
     onSelectionUpdate: ({ editor: updatedEditor }) => {
-      const nextSuggestion = getSuggestionState(updatedEditor);
+      const nextSuggestion = readSuggestion(updatedEditor);
       const previous = suggestionRef.current;
       if (nextSuggestion?.query !== previous?.query || nextSuggestion?.range.from !== previous?.range.from) mentionMenuRef.current.reset();
       suggestionRef.current = nextSuggestion;
@@ -721,6 +761,7 @@ export function PromptInputTiptapTextarea({
       else if (autoFocus && !disabled) editor.commands.focus("end");
       // An open menu points at the text that was replaced.
       mentionMenuRef.current.reset();
+      dismissedRef.current = null;
       suggestionRef.current = null;
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Replacing the editor's text, just above, can open a menu.
       setSuggestion(null);
@@ -801,7 +842,7 @@ export function PromptInputTiptapTextarea({
     }
 
     const syncSuggestion = () => {
-      const nextSuggestion = getSuggestionState(editor);
+      const nextSuggestion = readSuggestion(editor);
       suggestionRef.current = nextSuggestion;
       setSuggestion(nextSuggestion);
     };
@@ -821,7 +862,7 @@ export function PromptInputTiptapTextarea({
       editor.off("update", syncSuggestion);
       editor.off("blur", clearSuggestion);
     };
-  }, [editor]);
+  }, [editor, readSuggestion]);
 
   const handlePaste: ClipboardEventHandler<HTMLDivElement> = (event) => {
     if (disabled) return;
@@ -861,8 +902,7 @@ export function PromptInputTiptapTextarea({
     [slashCommands, suggestion]
   );
   const pullRequestItems = suggestion?.kind === "pullRequest" ? pullRequestMentions?.items ?? [] : [];
-  const menuItemCount =
-    suggestion?.kind === "mention" ? mentionMenu.rowCount : suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
+  const menuItemCount = suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
   // inside the scrollable menu. Stable, so only a moved highlight scrolls: a
@@ -891,12 +931,26 @@ export function PromptInputTiptapTextarea({
       event.preventDefault();
       event.stopPropagation();
       mentionMenuRef.current.reset();
+      dismissedRef.current = suggestionRef.current?.kind === "mention" ? suggestionRef.current : null;
       suggestionRef.current = null;
       setSuggestion(null);
     };
     window.addEventListener("keydown", onKeyDown, true);
     return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [isMenuOpen]);
+  // The focus stays in the editor, so it names the open list and the highlighted row, as the comment box does.
+  const isMentionMenuOpen = mentionMenu.menu !== null;
+  const activeMentionId = mentionMenu.activeId;
+  useEffect(() => {
+    if (!editor || !isMentionMenuOpen) return;
+    const { dom } = editor.view;
+    dom.setAttribute("aria-autocomplete", "list");
+    dom.setAttribute("aria-controls", mentionListId);
+    if (activeMentionId) dom.setAttribute("aria-activedescendant", activeMentionId);
+    return () => {
+      for (const name of ["aria-autocomplete", "aria-controls", "aria-activedescendant"]) dom.removeAttribute(name);
+    };
+  }, [activeMentionId, editor, isMentionMenuOpen, mentionListId]);
   const slashPreview = useSlashCommandPreview(isMenuOpen && suggestion?.kind === "slash" ? slashItems : null);
   const suggestionMenu =
     suggestion && suggestionPosition && isMenuOpen ? (
@@ -925,7 +979,7 @@ export function PromptInputTiptapTextarea({
             onSelect={selectPullRequest}
           />
         ) : suggestion.kind === "mention" ? (
-          mentionMenu.menu ? <MentionMenu {...mentionMenu} menu={mentionMenu.menu} /> : null
+          mentionMenu.menu ? <MentionMenu {...mentionMenu} menu={mentionMenu.menu} id={mentionListId} /> : null
         ) : slashItems.length > 0 ? (
           <div className="flex flex-col gap-px" data-slash-command-menu onPointerLeave={slashPreview.leave}>
             {slashItems.map((item, index) => {
@@ -941,7 +995,7 @@ export function PromptInputTiptapTextarea({
                     onPointerEnter={(event) => slashPreview.hover(item, event.currentTarget)}
                     className={cn(
                       "flex h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-3 text-left text-sm transition-colors",
-                      index === activeIndex ? "bg-muted/80 text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
+                      index === activeIndex ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
                     )}
                     onMouseDown={(event) => event.preventDefault()}
                     onClick={() => selectCommand(item)}
@@ -1016,6 +1070,10 @@ export function PromptInputTiptapTextarea({
         onPasteCapture={handlePaste}
       >
         <EditorContent editor={editor} />
+        {/* Always here: a screen reader reads changes to a region it already knows. */}
+        <div role="status" className="sr-only">
+          {mentionMenu.status}
+        </div>
       </div>
 
       {suggestionMenu && typeof document !== "undefined" ? createPortal(suggestionMenu, document.body) : null}
