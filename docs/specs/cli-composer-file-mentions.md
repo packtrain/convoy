@@ -4,8 +4,8 @@ Typing `@` in a thread composer opens a file autocomplete for the selected
 working directory, served live by the connected CLI. Selecting a file inserts
 an atomic pill that serializes as inline `@path` text — Claude Code / Codex
 resolve `@path` natively, so no structured payload accompanies the message.
-The same menu lists attachments, artifacts, agents, workflows, automations and
-models; see [Filters](#filters-os-3439).
+The same menu lists attachments, artifacts, agents, people, Skills, workflows,
+automations and models; see [Filters](#filters-os-3439).
 
 Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
 (`docs/analysis/t3code-file-mentions.md`).
@@ -151,8 +151,8 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
   `@claude` lists only models, and All brings the other sections back.
 - In the task list's Runs popover, `@` lists agents at once and opens no
   subscription for them.
-- An agent, workflow and automation pill survives a reload, a send, and an edit
-  of the sent message.
+- An agent, person, Skill, workflow and automation pill survives a reload, a
+  send, and an edit of the sent message.
 
 ## Attachment mentions
 
@@ -223,6 +223,8 @@ typed after `@` does the same.
 | Filter | Prefixes | Lists |
 | --- | --- | --- |
 | Agents | `@agent:` `@a:` | the project's agents |
+| People | `@person:` `@p:` | the project's [members](#agent-person-workflow-and-automation-mentions) |
+| Skills | `@skill:` `@s:` | the project's [Skills](#skill-mentions-os-3441) |
 | Models | `@model:` `@m:` | [models](#model-mentions-os-2739) |
 | Files | `@file:` `@f:` | files of the working directory |
 | Attachments | `@attachment:` `@att:` | the draft's [attachments](#attachment-mentions) |
@@ -248,12 +250,19 @@ typed after `@` does the same.
 - A category with no match says so ("No models found") and never lists another
   category. The mixed list leaves out a section with no rows, except Artifacts
   and Files, which say so, and a list that is still loading.
-- A mixed list shows Attachments, Artifacts, Agents, Workflows, Automations,
-  Files, then Models. Files can fill 50 rows, so the short lists go above them.
-  Agents, workflows and automations show at most 8 rows each there, and all of
-  them under their own filter. Artifacts keep their cap of 8 under both, with the
-  attached tasks' first, because each search is a server read; typing narrows it.
-- On a narrow screen the filters scroll sideways.
+- A mixed list shows Attachments, Artifacts, Agents, People, Skills, Workflows,
+  Automations, Files, then Models. Files can fill 50 rows, so the short lists go
+  above them. Agents, people, Skills, workflows and automations show at most 8
+  rows each there, and all of them under their own filter. Artifacts keep their
+  cap of 8 under both, with the attached tasks' first, because each search is a
+  server read; typing narrows it.
+- Agents, people, Skills, workflows and automations list a name that is the query
+  first, then names that start with it, then names with a later word that does.
+  A match inside a word (`@re` and Andrew) shows only under the list's own
+  filter, so Enter on a short query doesn't take it before a file. A Skill named
+  `read-docs` still comes before `README.md` for `@read`; `@f:read` skips it.
+- The `@` menu is up to 600 px wide. The filters scroll sideways when they don't
+  fit in one row, as on a phone.
 - Every composer with an organization has all of it: new threads, task and
   quick composers, and replies.
 
@@ -264,26 +273,44 @@ also has a name in `RESOURCE_MENTION_KINDS` (its links) and an entry in
 `resource-mentions/kinds.ts` (icon, query, row details), and the types and one
 test per kind fail while either is missing.
 
-### Agent, workflow and automation mentions
+### Agent, person, workflow and automation mentions
 
-A mention is a reference. It doesn't change the thread's agent, delegate, start
-a workflow, or run or enable an automation.
+A mention is a reference. It doesn't change the thread's agent, delegate, assign
+a task, notify anyone, start a workflow, or run or enable an automation.
 
 - A row shows the name and what the item is: an agent's or workflow's
-  description, or an automation's trigger. A paused automation has a "Paused"
-  badge and can still be mentioned.
-- Items of one kind with the same name also show when they were created and the
-  end of their ID, outside the text that gets cut off. The pill's tooltip has
-  the whole ID.
+  description, a person's email, or an automation's trigger. A paused automation
+  has a "Paused" badge and can still be mentioned.
+- People are found by name (OS-3441). The email shows in the row and never goes
+  into the message.
+- Items of one kind with the same name also show when they were created (people
+  have no such date) and the end of their ID, outside the text that gets cut
+  off. The pill's tooltip has the whole ID.
 - The lists hold what the project's own pages list: no deleted items, and
   nothing from another project.
 - No CLI command is needed. The ID in the mention is what `convoy project-agents`,
-  `convoy workflows` and `convoy automations` take.
+  `convoy workflows` and `convoy automations` take. A person's is the user ID a
+  task's assignee takes.
+
+### Skill mentions (OS-3441)
+
+Picking a Skill under `@` inserts the pill the `/` menu inserts, so a Skill has
+one kind of mention. Its link, the check on send, and what the agent reads are
+in [skills.md](skills.md#composer-mentions). Picking one sends nothing, and
+`/skill:` still works.
+
+- `@` lists the same Skills as `/`: the project's own, matched by name. The
+  commands and skills a runtime advertises stay under `/`, because a runtime
+  doesn't say which of them are skills.
+- The rows come from the `/` catalog, which loads when the composer gets focus,
+  so they add no query. They share its failure too: a catalog query that fails
+  takes the composer down, as it does for `/`.
 
 ### Wire format
 
-The message text carries `@[<name>](<kind>:<id>)`, with `agent`, `workflow` or
-`automation` as the kind, in the form [models](#pill-and-wire-format) use:
+The message text carries `@[<name>](<kind>:<id>)`, with `agent`, `person`,
+`workflow` or `automation` as the kind, in the form
+[models](#pill-and-wire-format) use:
 `@[Code Review](agent:pd73…)`. The name is the one at the time of the mention;
 the ID stays right after a rename. Brackets and line breaks are left out of the
 name, since they would end the link early. If nothing is left, the kind stands
@@ -302,7 +329,7 @@ treat resources and models alike.
 ### Reads
 
 - `ResourceMentionSubscriptions`, mounted once in the organization layout, keeps
-  the three lists of the [current project](app-sidebar.md#current-project)
+  the four lists of the [current project](app-sidebar.md#current-project)
   subscribed. Composers ask for the same queries
   with the same arguments, so Convex adds no subscription when a menu opens, and
   the rows are there on the first keystroke. This covers composers that mount on
@@ -319,7 +346,9 @@ treat resources and models alike.
 - Agents and workflows come from the queries their pages use
   (`agents.projectAgents.listByProject`, `workflows.core.listByProject`). The
   agents' includes their prompts, but it changes only when someone edits an
-  agent.
+  agent. People come from the assignee picker's `projects.members.listAssignable`,
+  which reads each membership and its user, and reruns when a member joins,
+  leaves, changes role or edits their profile.
   Automations have `automations.core.listNames`: `list` returns each
   automation's prompt and last run, so a standing subscription to it would send
   every prompt again after every run. `listNames` still reads the whole

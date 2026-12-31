@@ -79,6 +79,17 @@ export interface SkillRef {
 export type ThreadComposerCommandRef = SlashCommandRef | SkillRef;
 export type SlashCommandNodeAttrs = ThreadComposerCommandRef;
 
+/** Menu items carry `scope`, stored refs carry `type`; this is where the two meet. */
+export function attrsFromCommand(command: SlashCommandCatalogItem | SkillCatalogItem): SlashCommandNodeAttrs {
+  const { key, canonicalKey, displayLabel } = command;
+
+  if (command.scope === "skill") {
+    return { type: "skill", id: command.id, scope: "skill", key, canonicalKey, displayLabel };
+  }
+
+  return { type: "slash-command", id: command.id, scope: command.scope, key, canonicalKey, displayLabel };
+}
+
 export interface ThreadComposerDocument {
   version: 1;
   refs: ThreadComposerCommandRef[];

@@ -16,7 +16,7 @@ export interface ModelMention {
 
 export type ResourceMentionKind = (typeof RESOURCE_MENTION_KINDS)[number];
 
-/** A reference to a project agent, workflow or automation; it runs and changes nothing. */
+/** A reference to a project agent, member, workflow or automation; it runs, assigns and notifies nothing. */
 export interface ResourceMention {
   kind: ResourceMentionKind;
   id: string;

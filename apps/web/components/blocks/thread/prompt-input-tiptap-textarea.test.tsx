@@ -63,6 +63,7 @@ const resourceMentions: ResourceMentions = {
     agent: [{ kind: "agent", id: "ag1", label: "Claude Reviewer", hint: "Reviews pull requests", color: "#888888" }],
     workflow: [{ kind: "workflow", id: "wf1", label: "Claude release" }],
     automation: [{ kind: "automation", id: "au1", label: "Claude nightly", hint: "On a schedule", paused: true }],
+    person: [{ kind: "person", id: "us1", label: "Claude Monet", hint: "monet@acme.com" }],
   },
   setScope: vi.fn(),
 };
@@ -719,8 +720,8 @@ describe("PromptInputTiptapTextarea", () => {
       const { editor } = await renderComposer(everything);
       act(() => void editor.commands.insertContent("ask @claude"));
       await screen.findByRole("button", { name: /claude\.ts/ });
-      expect(within(filters()).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All", "Agents", "Models", "Files", "Attachments", "Artifacts", "Workflows", "Automations"]);
-      expect(rowNames().slice(0, 4)).toEqual(["CClaude ReviewerReviews pull requests", "Claude release", "Claude nightlyOn a schedulePaused", "claude.tssrc/"]);
+      expect(within(filters()).getAllByRole("button").map((tab) => tab.textContent)).toEqual(["All", "Agents", "People", "Skills", "Models", "Files", "Attachments", "Artifacts", "Workflows", "Automations"]);
+      expect(rowNames().slice(0, 5)).toEqual(["CClaude ReviewerReviews pull requests", "CMClaude Monetmonet@acme.com", "Claude release", "Claude nightlyOn a schedulePaused", "claude.tssrc/"]);
 
       fireEvent.click(screen.getByRole("button", { name: "Models" }));
       expect(editor.getText()).toBe("ask @model:claude");
@@ -909,6 +910,7 @@ describe("PromptInputTiptapTextarea", () => {
       ["@a:rev", "@[Claude Reviewer](agent:ag1) "],
       ["@w:", "@[Claude release](workflow:wf1) "],
       ["@automation:night", "@[Claude nightly](automation:au1) "],
+      ["@p:monet", "@[Claude Monet](person:us1) "],
     ])("%s inserts a pill that carries the name and ID, and comes back from the sent text", async (token, sent) => {
       const onChange = vi.fn();
       const { textbox, editor } = await renderComposer({ ...everything, onChange });
@@ -1019,19 +1021,23 @@ describe("PromptInputTiptapTextarea", () => {
   });
 
   // OS-1784: a Skill mention names the Skill; the agent loads the body itself.
-  test("inserts a selected skill as a pill that serializes to a skill link", async () => {
+  // OS-3441: `@` inserts the same pill, so it survives drafts, edits and the send check the same way.
+  test.each(["/pdf", "@s:pdf", "@skill:"])("%s inserts a selected skill as a pill that serializes to a skill link", async (token) => {
+    const onAutoSubmit = vi.fn();
     const onChange = vi.fn();
     const onComposerDocumentChange = vi.fn();
     const [pdfSkill] = buildSkillComposerItems([{ _id: "skill_pdf" as Id<"skills">, name: "pdf-tools", description: "Fill PDFs" }]);
     const { editor } = await renderComposer({
       slashCommands: [pdfSkill],
+      skillMentions: { items: [pdfSkill] },
       onChange,
       onComposerDocumentChange,
+      onAutoSubmit,
     });
 
-    editor.commands.insertContent("/pdf");
+    editor.commands.insertContent(token);
     const row = await screen.findByRole("button", { name: /\/pdf-tools/ });
-    expect(screen.getByText("Skill")).toBeDefined();
+    if (token.startsWith("/")) expect(screen.getByText("Skill")).toBeDefined();
     fireEvent.click(row);
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("[/pdf-tools](convoy://skill/pdf-tools) "));
@@ -1048,6 +1054,7 @@ describe("PromptInputTiptapTextarea", () => {
         },
       ],
     });
+    expect(onAutoSubmit).not.toHaveBeenCalled();
   });
 
   // Two catalogs now resolve independently (Prompts, Skills), so one can land
@@ -1178,6 +1185,16 @@ describe("PromptInputTiptapTextarea", () => {
       { type: "text", text: " [/gone](convoy://skill/gone)" },
     ]);
     expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [skillRef, planRef] });
+  });
+
+  // OS-3441 CR round 1. Closest: the test above, whose text arrives after mount. Nothing is typed before the send here.
+  test("reports the pills a restored text draft mounts with", async () => {
+    const [pdfSkill] = buildSkillComposerItems([{ _id: "skill_pdf" as Id<"skills">, name: "pdf-tools" }]);
+    const onComposerDocumentChange = vi.fn();
+    providerText = "use [/pdf-tools](convoy://skill/pdf-tools)";
+    const { textbox } = await renderComposer({ slashCommands: [pdfSkill], initialContent: providerText, onComposerDocumentChange });
+    expect(textbox.querySelector("[data-slash-command-id]")?.textContent).toBe("/pdf-tools");
+    expect(onComposerDocumentChange).toHaveBeenLastCalledWith({ version: 1, refs: [expect.objectContaining({ type: "skill", id: "skill_pdf" })] });
   });
 
   // Closest: the test above, whose catalog is loaded before the text arrives.

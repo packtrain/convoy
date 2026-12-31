@@ -2,14 +2,15 @@ import { expect, test } from "vitest";
 import { mentionLinkNode, serializeModelMention, serializeResourceMention, splitMentionLinks, toModelMention, toResourceMention } from "./mention-links";
 import { getModelMentions } from "./model-mentions";
 
-test("round-trips models, agents, workflows and automations, and leaves unknown kinds and runtimes as text", () => {
+test("round-trips models, agents, workflows, automations and people, and leaves unknown kinds and runtimes as text", () => {
   const opus = { runtime: "claude-code", model: "opus-5-5", label: "Claude Opus 5.5" } as const;
   const reviewer = { kind: "agent", id: "k57abc", label: "Code Review" } as const;
   const deploy = { kind: "workflow", id: "m12", label: "Deploy: prod (2)" } as const;
   const nightly = { kind: "automation", id: "n9", label: "Nightly" } as const;
+  const sam = { kind: "person", id: "j57", label: "Sam O'Neil (Ops)" } as const;
   expect(serializeModelMention(opus)).toBe("@[Claude Opus 5.5](model:claude-code/opus-5-5)");
   expect(serializeResourceMention(reviewer)).toBe("@[Code Review](agent:k57abc)");
-  const text = `${serializeModelMention(opus)} ${serializeResourceMention(reviewer)}, ${serializeResourceMention(deploy)}${serializeResourceMention(nightly)} @[X](model:cursor/x) @[Y](task:1).`;
+  const text = `${serializeModelMention(opus)} ${serializeResourceMention(reviewer)}, ${serializeResourceMention(deploy)}${serializeResourceMention(nightly)}${serializeResourceMention(sam)} @[X](model:cursor/x) @[Y](task:1).`;
   expect(splitMentionLinks(text)).toEqual([
     { type: "model", mention: opus },
     { type: "text", value: " " },
@@ -17,6 +18,7 @@ test("round-trips models, agents, workflows and automations, and leaves unknown 
     { type: "text", value: ", " },
     { type: "resource", mention: deploy },
     { type: "resource", mention: nightly },
+    { type: "resource", mention: sam },
     { type: "text", value: " @[X](model:cursor/x) @[Y](task:1)." },
   ]);
 });

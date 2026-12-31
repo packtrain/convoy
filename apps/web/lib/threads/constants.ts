@@ -1,7 +1,7 @@
 export const THREAD_TITLE_MAX_LENGTH = 120;
 
 /** What a composer mention can name by ID, besides a model (docs/specs/cli-composer-file-mentions.md#wire-format). */
-export const RESOURCE_MENTION_KINDS = ["agent", "workflow", "automation"] as const;
+export const RESOURCE_MENTION_KINDS = ["agent", "person", "workflow", "automation"] as const;
 
 /** `@[label](kind:slug)`, a composer mention with an identity. Groups: label, kind, slug. */
 export const MENTION_LINK_PATTERN = new RegExp(`@\\[([^[\\]\\n]+)\\]\\((model|${RESOURCE_MENTION_KINDS.join("|")}):([^\\s()]+)\\)`, "g");

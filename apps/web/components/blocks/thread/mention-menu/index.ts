@@ -1,3 +1,3 @@
 export { MentionMenu } from "./mention-menu";
 export { useMentionMenu } from "./use-mention-menu";
-export { mentionSearch } from "./categories";
+export { mentionSearch, type SkillMentions } from "./categories";

@@ -530,10 +530,8 @@ function ThreadComposerTiptapInputWithCatalog({
     api.skills.core.listByProject,
     shouldQueryLocal && projectId ? { projectId } : "skip"
   );
-  const localCatalog = useMemo(
-    () => [...(slashCommands ?? []), ...buildSkillComposerItems(skills ?? [])],
-    [skills, slashCommands]
-  );
+  const localSkills = useMemo(() => skills && buildSkillComposerItems(skills), [skills]);
+  const localCatalog = useMemo(() => [...(slashCommands ?? []), ...(localSkills ?? [])], [localSkills, slashCommands]);
   const catalog = useSharedCatalog ? sharedCatalog.catalog : localCatalog;
   // Both queries are already subscribed by the sidebar, so these add no reads.
   const orgRoute = useOptionalCurrentOrgProject();
@@ -555,6 +553,7 @@ function ThreadComposerTiptapInputWithCatalog({
   const pullRequestMentions = usePullRequestMentions(projectId, organizationId);
   const artifactMentions = useArtifactMentions({ projectId, organizationId, taskIds: artifactTaskIds, onSelect: onSelectArtifact, attachedIds: attachedArtifactIds });
   const resourceMentions = useResourceMentions(projectId);
+  const skillMentions = projectId ? { items: useSharedCatalog ? sharedCatalog.skills : localSkills } : null;
 
   return (
     <div className="w-full" onFocusCapture={activateCatalog}>
@@ -566,6 +565,7 @@ function ThreadComposerTiptapInputWithCatalog({
         pullRequestMentions={pullRequestMentions}
         artifactMentions={artifactMentions}
         resourceMentions={resourceMentions}
+        skillMentions={skillMentions}
       />
     </div>
   );
@@ -593,12 +593,14 @@ function ThreadComposerTiptapInputBase({
   pullRequestMentions,
   artifactMentions,
   resourceMentions,
+  skillMentions,
 }: Omit<ThreadComposerTiptapInputProps, "organizationId" | "projectId" | "artifactTaskIds" | "onSelectArtifact" | "attachedArtifactIds"> & {
   slashCommands: ComponentProps<typeof PromptInputTiptapTextarea>["slashCommands"];
   getPromptEditHref?: ComponentProps<typeof PromptInputTiptapTextarea>["getPromptEditHref"];
   pullRequestMentions?: PullRequestMentions;
   artifactMentions?: ArtifactMentions | null;
   resourceMentions?: ResourceMentions | null;
+  skillMentions?: ComponentProps<typeof PromptInputTiptapTextarea>["skillMentions"];
 }) {
   const initialEditorContent = isTiptapDocJsonContent(initialComposerContent) ? initialComposerContent : initialInput;
   const mergedSlashCommands = useMemo(
@@ -621,6 +623,7 @@ function ThreadComposerTiptapInputBase({
       pullRequestMentions={pullRequestMentions}
       artifactMentions={artifactMentions}
       resourceMentions={resourceMentions}
+      skillMentions={skillMentions}
       mentionApiRef={mentionApiRef}
       onChange={onInputChange}
       onComposerDocumentChange={onComposerDocumentChange}

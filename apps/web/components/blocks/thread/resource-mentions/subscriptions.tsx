@@ -6,7 +6,7 @@ import { useCurrentProject } from "@/lib/routing/use-current-project";
 import { useResourceLists } from "./use-resource-mentions";
 
 /**
- * Keeps the sidebar project's agents, workflows and automations subscribed for as long as the app is open, so every
+ * Keeps the sidebar project's agents, people, workflows and automations subscribed for as long as the app is open, so every
  * composer's `@` menu has them at once (docs/specs/cli-composer-file-mentions.md#reads). Mounted once, by the organization layout.
  */
 export function ResourceMentionSubscriptions({ organizationId, organizationSlug }: { organizationId: Id<"organizations">; organizationSlug: string }) {

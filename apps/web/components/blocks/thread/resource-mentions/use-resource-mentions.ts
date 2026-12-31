@@ -13,6 +13,7 @@ export interface ResourceMentionItem extends ResourceMention {
   /** Tells it from another item of the same name. */
   distinction?: string;
   color?: string;
+  avatarUrl?: string;
   paused?: boolean;
 }
 
@@ -46,12 +47,12 @@ function toItems(kind: ResourceMentionKind, rows: Parameters<(typeof RESOURCE_KI
       label: row.name,
       ...RESOURCE_KINDS[kind].details(row),
       // The end of the ID, which the pill's tooltip shows too: copies can share a name, a description and a date.
-      ...(count.get(row.name.toLowerCase()) !== 1 && { distinction: `${new Date(row.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })} · ${row._id.slice(-5)}` }),
+      ...(count.get(row.name.toLowerCase()) !== 1 && { distinction: [...(row.createdAt === undefined ? [] : [new Date(row.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" })]), row._id.slice(-5)].join(" · ") }),
     }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
 
-/** The project's agents, workflows and automations for the composer's `@` menu, read only while an open query searches them. */
+/** The project's agents, people, workflows and automations for the composer's `@` menu, read only while an open query searches them. */
 export function useResourceMentions(projectId: Id<"projects"> | undefined) {
   /** The category an open `@` query searches, "all" for a mixed one, null while closed. */
   const [scope, setScope] = useState<string | null>(null);

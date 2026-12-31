@@ -28,13 +28,13 @@ import { AppLink, type RouteTarget } from "@/lib/navigation";
 import { serializeAttachmentReference, fileReferenceNodes } from "@/lib/threads/message-attachments";
 import type {
   ComposerSlashCommandItem,
-  SkillCatalogItem,
   SlashCommandCatalogItem,
   SlashCommandNodeAttrs,
   ThreadComposerDocument,
   ThreadComposerCommandRef,
 } from "@/lib/slash-commands/composer";
 import {
+  attrsFromCommand,
   buildSlashCommandMarkdownLink,
   getSlashCommandMenuDescription,
   getSlashCommandMenuTitle,
@@ -47,7 +47,7 @@ import { mentionLinkNode, serializeModelMention, serializeResourceMention, split
 import { splitPullRequestMentions, toPullRequestMention, type PullRequestMention } from "@/lib/threads/pull-request-mentions";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
 import { keepUnreadableMentionsAsText, MentionLinkPaste } from "./mention-link-node";
-import { MentionMenu, mentionSearch, useMentionMenu } from "./mention-menu";
+import { MentionMenu, mentionSearch, useMentionMenu, type SkillMentions } from "./mention-menu";
 import { ModelMentionNode } from "./model-mentions";
 import { PullRequestMentionNode, PullRequestMentionRows, type PullRequestMentions } from "./pull-request-mentions";
 import { PromptInputSlashCommand } from "./prompt-input-slash-command-extension";
@@ -101,8 +101,10 @@ export interface PromptInputTiptapTextareaProps {
   pullRequestMentions?: PullRequestMentions | null;
   /** Artifacts the `@` menu lists, from useArtifactMentions (OS-2865). */
   artifactMentions?: ArtifactMentions | null;
-  /** The project's agents, workflows and automations for the `@` menu, from useResourceMentions (OS-3439). */
+  /** The project's agents, people, workflows and automations for the `@` menu, from useResourceMentions (OS-3439). */
   resourceMentions?: ResourceMentions | null;
+  /** The project's Skills for the `@` menu; `/` lists the same ones from `slashCommands` (OS-3441). */
+  skillMentions?: SkillMentions | null;
   /** Receives the imperative mention API while mounted (OS-1159). */
   mentionApiRef?: RefObject<PromptInputMentionApi | null>;
   onChange?: (value: string) => void;
@@ -110,17 +112,6 @@ export interface PromptInputTiptapTextareaProps {
   initialContent?: JSONContent | string;
   onEditorContentChange?: (content: JSONContent) => void;
   onAutoSubmit?: () => void;
-}
-
-/** Menu items carry `scope`, stored refs carry `type`; this is where the two meet. */
-function attrsFromCommand(command: SlashCommandCatalogItem | SkillCatalogItem): SlashCommandNodeAttrs {
-  const { key, canonicalKey, displayLabel } = command;
-
-  if (command.scope === "skill") {
-    return { type: "skill", id: command.id, scope: "skill", key, canonicalKey, displayLabel };
-  }
-
-  return { type: "slash-command", id: command.id, scope: command.scope, key, canonicalKey, displayLabel };
 }
 
 function isSlashCommandAttrs(attrs: unknown): attrs is SlashCommandNodeAttrs {
@@ -273,7 +264,8 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
     return null;
   }
 
-  const maxWidth = 520;
+  // The mention filters need the wider menu to fit in one row.
+  const maxWidth = suggestion.kind === "mention" ? 600 : 520;
   const viewportPadding = 12;
   const maxHeight = 280;
   // h-8 rows + container padding; the empty state is a single short row.
@@ -366,6 +358,7 @@ export function PromptInputTiptapTextarea({
   pullRequestMentions = null,
   artifactMentions = null,
   resourceMentions = null,
+  skillMentions = null,
   mentionApiRef,
   onChange,
   onComposerDocumentChange,
@@ -407,7 +400,8 @@ export function PromptInputTiptapTextarea({
   const lastSyncedTextRef = useRef(controller.textInput.value);
   const slashCommandsRef = useRef(slashCommands);
   const skipInitialProviderSyncRef = useRef(initialContent !== undefined && typeof initialContent !== "string");
-  const shouldHydrateInitialDocumentRef = useRef(initialContent !== undefined && typeof initialContent !== "string");
+  /** What the editor mounted with, until its owner has heard about it. */
+  const unreportedSeedRef = useRef<"document" | "text" | null>(initialContent !== undefined && typeof initialContent !== "string" ? "document" : "text");
 
   // Each source searches only while the `@` token asks for its category, so `@m:` never waits for files.
   const mentionText = suggestion?.kind === "mention" ? suggestion.query : null;
@@ -433,6 +427,7 @@ export function PromptInputTiptapTextarea({
       files: fileMention ? { isOnline: fileMention.isProfileOnline, isLoading: fileSearch.isLoading, paths: fileSearch.files } : null,
       models: modelMentions,
       resources: resourceMentions,
+      skills: skillMentions,
     },
     onInsert: (node) => {
       const range = suggestionRef.current?.range;
@@ -696,13 +691,19 @@ export function PromptInputTiptapTextarea({
   }, [mentionApiRef]);
 
   useEffect(() => {
-    if (!editor || !shouldHydrateInitialDocumentRef.current) {
+    const seed = unreportedSeedRef.current;
+    if (!editor || !seed) {
       return;
     }
 
-    attachmentsRef.current.reserveNames?.(attachmentNames(editor.state.doc));
-    shouldHydrateInitialDocumentRef.current = false;
+    unreportedSeedRef.current = null;
     const serialized = serializeComposerDocument(editor.getJSON());
+    if (seed === "text") {
+      // Its links are pills already, so no edit will report them before a send.
+      if (serialized.document.refs.length > 0) onComposerDocumentChange?.(serialized.document);
+      return;
+    }
+    attachmentsRef.current.reserveNames?.(attachmentNames(editor.state.doc));
     lastSyncedTextRef.current = serialized.text;
     if (typeof controller.textInput.setInput === "function") {
       controller.textInput.setInput(serialized.text);

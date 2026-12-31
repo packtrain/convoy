@@ -24,6 +24,7 @@ vi.mock("@/lib/navigation", () => ({ useRouteParams: () => ({ projectAlias: conv
 const AGENTS = "agents/projectAgents:listByProject";
 const WORKFLOWS = "workflows/core:listByProject";
 const AUTOMATIONS = "automations/core:listNames";
+const PEOPLE = "projects/members:listAssignable";
 const PROJECTS = "projects/core:listByOrganization";
 const projectId = "project_1" as Id<"projects">;
 const agent = (id: string, name: string) => ({ _id: id, name, description: "Reviews", appearance: { color: "#888888" }, createdAt: 0 });
@@ -33,6 +34,10 @@ beforeEach(() => {
   convex.data = {
     [AGENTS]: [agent("a1xxxx1", "Reviewer"), agent("a1xxxx2", "reviewer"), agent("a3", "Builder")],
     [WORKFLOWS]: [{ _id: "w1", name: "Deploy", createdAt: 0 }],
+    [PEOPLE]: [
+      { _id: "p1xxxx1", name: "Sam Lee", email: "sam@acme.com", role: "member" },
+      { _id: "p1xxxx2", name: "Sam Lee", email: "sam@contoso.com", role: "viewer" },
+    ],
     [AUTOMATIONS]: [{ _id: "u1", name: "Nightly", paused: true, triggerKind: "pull_request.opened", createdAt: 0 }],
   };
 });
@@ -58,13 +63,18 @@ test("reads only the list an open query searches, and tells same-name results ap
   act(() => result.current.setScope("all"));
   expect(result.current.items.workflow).toBeInstanceOf(Error);
   expect(result.current.items.automation).toMatchObject([{ id: "u1", hint: "Pull request opened", paused: true }]);
+  // OS-3441: people have no creation date to show.
+  expect(result.current.items.person).toEqual([
+    { kind: "person", id: "p1xxxx1", label: "Sam Lee", hint: "sam@acme.com", distinction: "xxxx1" },
+    { kind: "person", id: "p1xxxx2", label: "Sam Lee", hint: "sam@contoso.com", distinction: "xxxx2" },
+  ]);
 });
 
 // The composer reuses these subscriptions only while the arguments are the same.
 test.each([
-  ["project-admin", "OS", 3],
+  ["project-admin", "OS", 4],
   // CR round 1: the URL may spell the alias in lowercase.
-  ["project-admin", "os", 3],
+  ["project-admin", "os", 4],
   ["viewer", "OS", 0],
 ])("the layout keeps the open project's lists subscribed for a role that can run threads: %s at /%s", (myRole, alias, count) => {
   convex.alias = alias;

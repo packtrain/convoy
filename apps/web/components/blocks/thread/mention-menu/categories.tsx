@@ -1,16 +1,24 @@
 import type { ReactElement, ReactNode } from "react";
 import type { JSONContent } from "@tiptap/react";
 import type { FileUIPart } from "ai";
-import { Cpu, File as FileIcon, FileText, Paperclip, type LucideIcon } from "lucide-react";
+import { Cpu, File as FileIcon, FileText, Paperclip, Sparkles, type LucideIcon } from "lucide-react";
 import { AgentAvatar } from "@/components/blocks/agents/agent-avatar";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { CLI_TYPE_MAP, renderCliIcon } from "@/lib/cli-runtime-ui/registry";
+import { attrsFromCommand, type SkillCatalogItem } from "@/lib/slash-commands/composer";
 import { getFileIcon } from "@/lib/tasks/files";
 import { mentionLinkNode, type ModelMention, type ResourceMentionKind } from "@/lib/threads/mention-links";
 import { matchModelMentions } from "@/lib/threads/model-mentions";
+import { getInitials } from "@/lib/utils";
 import { ArtifactMentionRow, type ArtifactMentions } from "../artifact-mentions";
 import { AttachmentReferencePreview } from "../attachment-references";
 import { RESOURCE_KINDS, type ResourceMentions } from "../resource-mentions";
+
+/** The project's Skills, undefined while they load. */
+export interface SkillMentions {
+  items: readonly SkillCatalogItem[] | undefined;
+}
 
 /** What the composer has to search; a category reads only its own part. */
 export interface MentionSources {
@@ -20,6 +28,8 @@ export interface MentionSources {
   files: { isOnline: boolean; isLoading: boolean; paths: readonly string[] } | null;
   models: readonly ModelMention[];
   resources: ResourceMentions | null;
+  /** Null without a project. */
+  skills: SkillMentions | null;
 }
 
 export interface MentionRow {
@@ -45,7 +55,7 @@ export interface MentionSection extends MentionResults {
 
 type MentionSearch = { sources: MentionSources; query: string; scoped: boolean };
 
-export type MentionCategoryKey = "model" | "file" | "attachment" | "artifact" | ResourceMentionKind;
+export type MentionCategoryKey = "model" | "file" | "attachment" | "artifact" | "skill" | ResourceMentionKind;
 
 export interface MentionCategory {
   key: MentionCategoryKey;
@@ -58,13 +68,37 @@ export interface MentionCategory {
   search: (search: MentionSearch) => MentionResults;
 }
 
-/** Rows of one agent, workflow or automation list in a mixed menu; its own filter lists them all. */
-const MIXED_RESOURCE_ROWS = 8;
+/** Rows of one project list in a mixed menu; its own filter lists them all. */
+const MIXED_LIST_ROWS = 8;
+
+/** How well a name answers a lowercase query, best first: the whole name, its start, a word's start, inside a word; -1 for no match. */
+function rankName(name: string, query: string): number {
+  const text = name.toLowerCase();
+  if (text === query) return 0;
+  if (text.startsWith(query)) return 1;
+  let at = text.indexOf(query);
+  if (at === -1) return -1;
+  while (at !== -1 && /[\p{L}\p{N}]/u.test(text[at - 1])) at = text.indexOf(query, at + 1);
+  return at === -1 ? 3 : 2;
+}
+
+/** A project list by name: null without a project, undefined while it loads, an Error when its query failed. */
+function searchList<T>(items: readonly T[] | Error | null | undefined, plural: string, { query, scoped }: MentionSearch, nameOf: (item: T) => string, toRow: (item: T) => MentionRow): MentionResults {
+  if (items === null) return { rows: [], ...(scoped ? { note: { text: `Open a project to mention its ${plural}`, searching: false } } : {}) };
+  if (items === undefined) return { rows: [], note: { text: `Loading ${plural}…`, searching: true } };
+  if (items instanceof Error) return { rows: [], note: { text: `Couldn't load ${plural}`, searching: false } };
+  const needle = query.toLowerCase();
+  // These rows sit above the files, so a mixed list leaves out matches inside a word.
+  const matches = items
+    .map((item) => ({ item, rank: rankName(nameOf(item), needle) }))
+    .filter(({ rank }) => rank !== -1 && (scoped || rank < 3))
+    .sort((a, b) => a.rank - b.rank)
+    .map(({ item }) => item);
+  return { rows: (scoped ? matches : matches.slice(0, MIXED_LIST_ROWS)).map(toRow) };
+}
 
 function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<MentionCategory, "alias" | "rank">): MentionCategory {
-  const { name: kindName, icon: Icon } = RESOURCE_KINDS[kind];
-  const label = `${kindName}s`;
-  const plural = label.toLowerCase();
+  const { plural: label, icon: Icon } = RESOURCE_KINDS[kind];
   return {
     key: kind,
     label,
@@ -72,14 +106,13 @@ function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<Menti
     alias,
     icon: Icon,
     rank,
-    search: ({ sources, query, scoped }) => {
-      const items = sources.resources?.items[kind];
-      if (!sources.resources || items === null) return { rows: [], ...(scoped ? { note: { text: `Open a project to mention its ${plural}`, searching: false } } : {}) };
-      if (items === undefined) return { rows: [], note: { text: `Loading ${plural}…`, searching: true } };
-      if (items instanceof Error) return { rows: [], note: { text: `Couldn't load ${plural}`, searching: false } };
-      const matches = items.filter((item) => item.label.toLowerCase().includes(query.toLowerCase()));
-      return {
-        rows: (scoped ? matches : matches.slice(0, MIXED_RESOURCE_ROWS)).map(({ id, label: name, hint, distinction, color, paused }) => ({
+    search: (search) =>
+      searchList(
+        search.sources.resources ? search.sources.resources.items[kind] : null,
+        label.toLowerCase(),
+        search,
+        (item) => item.label,
+        ({ id, label: name, hint, distinction, color, avatarUrl, paused }) => ({
           key: `${kind}:${id}`,
           content: (
             <>
@@ -87,6 +120,11 @@ function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<Menti
                 <span aria-hidden className="flex shrink-0">
                   <AgentAvatar name={name} color={color ?? ""} size="xs" className="size-4" />
                 </span>
+              ) : kind === "person" ? (
+                <Avatar aria-hidden className="size-4">
+                  <AvatarImage src={avatarUrl} alt="" />
+                  <AvatarFallback className="text-[8px]">{getInitials(name)}</AvatarFallback>
+                </Avatar>
               ) : (
                 <Icon className="size-4 shrink-0" style={color ? { color } : undefined} />
               )}
@@ -100,9 +138,8 @@ function resourceCategory(kind: ResourceMentionKind, { alias, rank }: Pick<Menti
             </>
           ),
           pick: { type: "insert", node: () => mentionLinkNode({ type: "resource", mention: { kind, id, label: name } }) },
-        })),
-      };
-    },
+        })
+      ),
   };
 }
 
@@ -118,13 +155,40 @@ function RowText({ name, hint }: { name: string; hint?: string }) {
 /** Every `@` category, in filter order. Adding one here gives it a filter, both prefixes, a section and keyboard selection. */
 export const MENTION_CATEGORIES: readonly MentionCategory[] = [
   resourceCategory("agent", { alias: "a", rank: 3 }),
+  resourceCategory("person", { alias: "p", rank: 4 }),
+  {
+    key: "skill",
+    label: "Skills",
+    prefix: "skill",
+    alias: "s",
+    icon: Sparkles,
+    rank: 5,
+    search: (search) =>
+      searchList(
+        search.sources.skills ? search.sources.skills.items : null,
+        "skills",
+        search,
+        (skill) => skill.key,
+        (skill) => ({
+          key: `skill:${skill.id}`,
+          content: (
+            <>
+              <Sparkles className="size-4 shrink-0 text-violet-600 dark:text-violet-400" />
+              <RowText name={skill.displayLabel} hint={skill.description} />
+            </>
+          ),
+          // The `/` menu's pill, so the send check and the agent's wording are the same (docs/specs/skills.md#composer-mentions).
+          pick: { type: "insert", node: () => ({ type: "slashCommand", attrs: { ...attrsFromCommand(skill) } }) },
+        })
+      ),
+  },
   {
     key: "model",
     label: "Models",
     prefix: "model",
     alias: "m",
     icon: Cpu,
-    rank: 7,
+    rank: 9,
     search: ({ sources, query }) => ({
       rows: matchModelMentions(sources.models, query).map((mention) => ({
         key: `model:${mention.runtime}/${mention.model}`,
@@ -144,7 +208,7 @@ export const MENTION_CATEGORIES: readonly MentionCategory[] = [
     prefix: "file",
     alias: "f",
     icon: FileIcon,
-    rank: 6,
+    rank: 8,
     search: ({ sources: { files }, scoped }) => {
       if (!files?.isOnline) {
         const text = files ? "Can't search files while the agent is offline" : "Choose a working directory to search its files";
@@ -223,8 +287,8 @@ export const MENTION_CATEGORIES: readonly MentionCategory[] = [
       };
     },
   },
-  resourceCategory("workflow", { alias: "w", rank: 4 }),
-  resourceCategory("automation", { alias: "au", rank: 5 }),
+  resourceCategory("workflow", { alias: "w", rank: 6 }),
+  resourceCategory("automation", { alias: "au", rank: 7 }),
 ];
 
 const MIXED_ORDER = [...MENTION_CATEGORIES].sort((a, b) => a.rank - b.rank);

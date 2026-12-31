@@ -5,6 +5,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createRef, useImperativeHandle, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { Editor } from "@tiptap/react";
+import { getFunctionName } from "convex/server";
+import { buildSkillComposerItems } from "@/lib/slash-commands/composer";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { ThreadComposer, type ThreadComposerControllerApi } from "./thread-composer";
@@ -51,9 +54,10 @@ test.each([
 });
 
 // The catalog path (an organizationId) subscribes to Convex; these tests only read what the `@` artifacts hook gets.
+const queryMock = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
-  useQuery: () => undefined,
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => (args === "skip" ? undefined : queryMock.data[getFunctionName(query)]),
   useQueries: () => ({}),
   useAction: () => vi.fn(),
   useMutation: () => vi.fn(),
@@ -795,6 +799,34 @@ describe("ThreadComposer", () => {
     rerender(composer());
 
     expect(activate).toHaveBeenCalled();
+  });
+
+  // OS-3441. Closest: the command link test above, which only checks that the catalog is asked for.
+  test("the `@` menu lists the shared catalog's skills, and says they load until then", async () => {
+    const catalog = { organizationId: "org_1", projectId: "project_1", catalog: [], activate: vi.fn() };
+    onTestFinished(() => void (sharedCatalogMock.value = null));
+    const composer = (skills?: ReturnType<typeof buildSkillComposerItems>) => {
+      sharedCatalogMock.value = { ...catalog, skills };
+      return <ThreadComposer projectId={"project_1" as Id<"projects">} organizationId={"org_1" as Id<"organizations">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)} />;
+    };
+    const { rerender } = render(composer());
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as HTMLElement & { editor?: Editor };
+    act(() => void textbox.editor?.commands.insertContent("@s:"));
+    expect(await screen.findByText("Loading skills…")).toBeDefined();
+    rerender(composer(buildSkillComposerItems([{ _id: "skill_pdf" as Id<"skills">, name: "pdf-tools" }])));
+    expect(await screen.findByRole("button", { name: "/pdf-tools" })).toBeDefined();
+
+    // CR round 1: a composer outside the threads pages has no shared catalog and reads its own.
+    cleanup();
+    queryMock.data["skills/core:listByProject"] = [{ _id: "skill_sql", name: "sql-review" }];
+    onTestFinished(() => void (queryMock.data = {}));
+    const own = composer();
+    sharedCatalogMock.value = null;
+    render(own);
+    const alone = (await screen.findByRole("textbox", { name: "Message" })) as typeof textbox;
+    fireEvent.focus(alone);
+    act(() => void alone.editor?.commands.insertContent("@s:"));
+    expect(await screen.findByRole("button", { name: "/sql-review" })).toBeDefined();
   });
 
   // OS-3439 CR round 3. Closest: the command link test above, whose draft is text.
