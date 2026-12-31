@@ -1,3 +1,4 @@
+import { readData } from "@convoy/integrations";
 import { v } from "convex/values";
 import { internalMutation } from "../_generated/server";
 import { internal } from "../_generated/api";
@@ -101,8 +102,8 @@ export const fanOutConnectionEvent = internalMutation({
     const automations = await listActiveAutomationsForTrigger(ctx, source.projectId, triggerKind);
     const starting = new Set(await ctx.runQuery(internal.integrations.events.starting, { automationIds: automations.map(({ _id }) => _id), sourceId: source._id }));
     const ready = automations.filter(({ _id }) => starting.has(_id));
-    const fields = connectionEventFields(JSON.parse(event.data), ready.flatMap(({ trigger }) => trigger.conditions));
-    for (const automation of ready.filter(({ trigger }) => conditionsPass(trigger.conditions, fields))) {
+    const data = readData(event.data);
+    for (const automation of ready.filter(({ trigger: { conditions } }) => conditionsPass(conditions, connectionEventFields(data, conditions)))) {
       await ctx.scheduler.runAfter(0, internal.automations.runs.run, { automationId: automation._id, eventId, triggerKind, subject: { kind: "connection_event", id: connectorEventId }, runAs: automation.runAs });
     }
     return null;

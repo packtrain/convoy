@@ -593,6 +593,7 @@ test("an event's fields come from its own data schema, and are read from the dat
     tags: { type: "array", items: named }, words: { type: "array", items: text() }, ranges: { type: "array", items: object({ from: text() }) },
     state: named, owner: { type: ["object", "null"], properties: { email: text(), display_name: text() } }, priority: { type: "integer" }, priority_label: text(),
     id: text(), number: { type: "integer" }, orb_id: text(), ownerId: text(), idShort: text(), color: text(), web_url: text(), created_at: text(), date_closed: text(), due: text("ISO 8601 date."),
+    start_dates: { type: "array", items: text() }, stamps: { type: "array", description: "ISO 8601 dates", items: { type: "string" } }, notes: { type: "array", description: "Each has an ISO 8601 date.", items: object({ title: text() }) },
     seen: { type: "string", format: "date-time" }, extra: { type: "object" }, "a.b": text(),
   };
   const type = (slug, properties) => ({ slug, name: slug, type: "poll", version: "1", config: {}, payload: object(properties) });
@@ -615,7 +616,7 @@ test("an event's fields come from its own data schema, and are read from the dat
     ["title", "Title", "text"], ["description", "Description", "text"], ["kind", "Kind", "choice"], ["weight", "Weight", "number"], ["loud", "Loud", "boolean"], ["tags", "Tags", "list"], ["words", "Words", "list"],
     ["state", "State", "name"], ["owner", "Owner", "name"], ["priority_label", "Priority", "name"],
     ["id", "ID", "id"], ["number", "Number", "id"], ["orb_id", "Orb ID", "id"], ["ownerId", "Owner ID", "id"], ["idShort", "ID short", "id"], ["web_url", "Web URL", "link"],
-    ["created_at", "Created at", "time"], ["date_closed", "Date closed", "time"], ["due", "Due", "time"], ["seen", "Seen", "time"],
+    ["created_at", "Created at", "time"], ["date_closed", "Date closed", "time"], ["due", "Due", "time"], ["notes", "Notes", "list"], ["seen", "Seen", "time"],
   ]);
   assert.deepEqual(found.fields[2].options, ["big", "small"]);
   // Without a title it's a wrapper, whose objects count. A label that comes twice names its object.
@@ -646,7 +647,7 @@ test("only a fresh delivery signed with the account's secret counts", async () =
     const value = Buffer.from(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${id}.${timestamp}.${text}`))).toString("base64");
     return new Headers({ "webhook-id": id, "webhook-timestamp": String(timestamp), "webhook-signature": `v1,${value}` });
   };
-  assert.deepEqual(await readDelivery(body, await sign(body), "secret", now), { id: "msg_1", triggerId: "ti_1", accountId: "ca_1", slug: "ZORB_ORB_FOUND", data: { orb: { name: "Red" } } });
+  assert.deepEqual(await readDelivery(body, await sign(body), "secret", now), { id: "msg_1", triggerId: "ti_1", accountId: "ca_1", slug: "ZORB_ORB_FOUND", data: '{"orb":{"name":"Red"}}' });
   // While Composio changes the secret, a delivery can carry two signatures.
   const both = await sign(body);
   both.set("webhook-signature", `v1,AAAA ${both.get("webhook-signature")}`);

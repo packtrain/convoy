@@ -1381,7 +1381,8 @@ an edit by a member, the run limit, archiving the project. For each difference i
 An empty body probably isn't enough: Composio delivered our first live event 4 times when the test receiver answered 202 without one. With 200 and a body it delivered the next one once.
 
 - **Once.** Composio repeats a delivery with the same `webhook-id`, which `messageId` finds. A service can also report the same thing twice with new IDs. For an event with `item`
-  in the extras, a second delivery about the same item is counted but starts nothing.
+  in the extras, a second delivery about the same item is counted but starts nothing. For an event that nobody wants anymore Convoy keeps only the `webhook-id`, with `{}` as the data. Otherwise
+  a repeat would start the automation once it's resumed.
 - **How fast.** Composio looks for about half of the events on a timer. The live Linear issue arrived after 44 seconds, and up to 2 minutes is normal.
 - **What a thread gets.** The first message has the event's name, its link and all of its data as indented lines, up to 30,000 characters, and says that they are data, not instructions.
   A longer text ends with "…" or a line that says the rest is left out. `eventTitle` finds a title and a link by the field names that services use for them. Without one the run has the event's name.

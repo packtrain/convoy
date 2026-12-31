@@ -22,12 +22,11 @@ export async function handleConnectionEvent(ctx: ActionCtx, request: Request): P
   const delivery = await readDelivery(body, request.headers, credential.token, Date.now());
   if (!delivery) return jsonError("Not a signed event", 401);
   // A number can be longer once it was read: 1e20.
-  const data = JSON.stringify(delivery.data);
-  if (data.length > maxBody) return jsonError("Too large", 413);
+  if (delivery.data.length > maxBody) return jsonError("Too large", 413);
   // The encryption key was replaced since. The delivery counts anyway.
   const renewed = rewrap && (await seal(credential, binding).catch(() => null));
   if (renewed) await ctx.runMutation(internal.integrations.events.saveWebhook, { gatewayAccountId, webhook: renewed });
-  const known = await ctx.runMutation(internal.integrations.events.accept, { gatewayAccountId, delivery: { ...delivery, data } });
+  const known = await ctx.runMutation(internal.integrations.events.accept, { gatewayAccountId, delivery });
   // Composio repeats what isn't answered with 200 and a body. An event can arrive before Convoy saved its trigger.
   return known ? jsonResponse({ received: true }) : jsonError("Unknown trigger", 404);
 }

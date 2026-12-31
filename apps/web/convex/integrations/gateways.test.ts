@@ -3382,6 +3382,14 @@ test("an event starts only the automations whose conditions it meets, by the fie
   // One that doesn't match leaves no run, as for Convoy's own triggers.
   expect((await t.run((ctx) => ctx.db.query("automationRuns").collect())).filter(({ automationId }) => automationId === bugs)).toHaveLength(1);
 
+  // Two labels can differ in a space only. The one that was picked counts.
+  const spaced = await create({ ...trigger, conditions: [where("labels", "any_of", "Bug ")] });
+  expect((await saved(spaced)).trigger.conditions[0].values).toEqual(["Bug "]);
+  for (const [name, count] of [["Bug", 0], ["Bug ", 1]] as const) {
+    await deliver(source, { ...bug, id: `spaced_${count}`, labels: [{ id: "l_3", name }] });
+    expect([name, (await started(spaced)).length]).toEqual([name, count]);
+  }
+
   // The names that Linear has. A state is a team's, so without the team nobody can read them.
   const names = (field: string, settings: Record<string, string> = {}) => asUser.action(events.fieldNames, { projectId, connectionId, field, settings });
   expect([await names("labels"), await names("state", { team_id: "team_eng" })]).toEqual([["Bug", "UI"], ["Triage", "Done in team_eng"]]);
@@ -3417,12 +3425,26 @@ test("an event starts only the automations whose conditions it meets, by the fie
   // A number that isn't there is not a small one.
   await update([where("orb.weight", "at_most", "9")]);
   const before = (await started(automationId)).length;
-  for (const weight of [null, "", "heavy"]) await deliver(cave, { orb: { ...orb, weight } });
+  for (const weight of [null, "", "heavy", { name: "3" }, [10, 2]]) await deliver(cave, { orb: { ...orb, weight } });
+  await update([where("orb.weight", "any_of", "3")]);
+  await deliver(cave, { orb: { ...orb, weight: [10, 3] } });
+  await update([where("orb.glows", "any_of", "yes")]);
+  await deliver(cave, { orb: { ...orb, glows: { name: "true" } } });
   expect(await started(automationId)).toHaveLength(before);
+  // JavaScript rounds the last digit of these. A comparison that depends on it fails.
+  for (const [operator, value, weight, passes] of [
+    ["at_least", "9007199254740990", "9007199254740993", true], ["at_most", "9010000000000000", "9010000000000001", false], ["any_of", "9010000000000000", "9010000000000001", false],
+    ["at_least", "3", "2.9999999999999999999", false], ["at_least", "3", "3.3333333333333335", true], ["any_of", "3.5", "3.50", true], ["at_least", "3", "1e400", true],
+  ] as const) {
+    await update([where("orb.weight", operator, value)]);
+    const earlier = (await started(automationId)).length;
+    await deliver(cave, `{"orb":{"name":"Red orb","weight":${weight}}}`);
+    expect([operator, value, weight, (await started(automationId)).length - earlier]).toEqual([operator, value, weight, passes ? 1 : 0]);
+  }
 
   for (const [condition, problem] of [
     [where("orb.id", "any_of", "o_1"), 'Orb found has no condition "orb.id"'], [where("orb.colour", "any_of", "red"), 'no condition "orb.colour"'], [where("constructor", "any_of", "1"), "no condition"],
-    [where("orb.name", "all_of", "a"), 'Orb does not take "all_of"'], [where("orb.weight", "at_least", "heavy"), "Weight needs a number"], [where("orb.glows", "any_of", "yes", "no"), "Glows is either true or false"], [where("orb.size", "any_of", "huge"), 'Size has no value "huge"'],
+    [where("orb.name", "all_of", "a"), 'Orb does not take "all_of"'], [where("orb.weight", "at_least", "heavy"), "Weight needs a number"], [where("orb.weight", "at_least", "9007199254740993"), "Weight needs a number of at most 15 digits"], [where("orb.glows", "any_of", "yes", "no"), "Glows is either true or false"], [where("orb.size", "any_of", "huge"), 'Size has no value "huge"'],
   ] as const) await expect(update([condition])).rejects.toThrow(problem);
 
   // Later the catalog loses fields. What is saved stays and still counts, also while other things are edited. For another event or setting the field isn't there.
@@ -3455,7 +3477,7 @@ test("a precheck gets the event as JSON, whole or without its largest parts, and
   await settle();
   const [source] = await sources();
   /** Delivers the event, and returns what the script gets. */
-  const received = async (data: object) => {
+  const received = async (data: object | string) => {
     expect(await deliver(source, data)).toBe(200);
     const [op] = await t.run((ctx) => ctx.db.query("cliPrechecks").collect());
     const args = { opId: op._id, sessionId: session._id, apiKey: key.key };
@@ -3475,6 +3497,11 @@ test("a precheck gets the event as JSON, whole or without its largest parts, and
   const fits = { note: "secret words", list: "é".repeat(31_000), end: true };
   expect(await received(fits)).toEqual({ CONVOY_EVENT: JSON.stringify(fits), CONVOY_EVENT_INCOMPLETE: "0" });
   expect(await received({ ...fits, text: "x".repeat(31_500), more: "y".repeat(900) })).toEqual({ CONVOY_EVENT: JSON.stringify({ ...fits, more: "y".repeat(900) }), CONVOY_EVENT_INCOMPLETE: "1" });
+  // A number keeps its digits, though JavaScript has fewer.
+  const digits = '{"count":9007199254740993,"list":[{"id":-12345678901234567890}]';
+  expect(await received(`${digits}}`)).toEqual({ CONVOY_EVENT: `${digits}}`, CONVOY_EVENT_INCOMPLETE: "0" });
+  expect((await started(automationId)).at(-1)!.content).toContain("count: 9007199254740993\n  list:\n    -\n      id: -12345678901234567890");
+  expect(await received(`${digits},"text":"${"x".repeat(32_000)}"}`)).toEqual({ CONVOY_EVENT: `${digits}}`, CONVOY_EVENT_INCOMPLETE: "1" });
   // Nothing fits. It's still JSON, or jq would end well.
   expect(await received({ text: "x".repeat(40_000) })).toEqual({ CONVOY_EVENT: "{}", CONVOY_EVENT_INCOMPLETE: "1" });
 });
@@ -3819,6 +3846,16 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   await pause(true);
   await settle();
   expect(await source()).toMatchObject({ wanted: false, triggerId: expect.any(String) });
+  // What arrives until then is ignored for good, also when Composio repeats it after the automation is resumed. Convoy keeps only its ID.
+  const paused = await source();
+  expect(await deliver(paused, responseData, { id: "msg_paused" })).toBe(200);
+  expect(await t.run((ctx) => ctx.db.query("connectorEvents").collect())).toMatchObject([{ messageId: "msg_paused", data: "{}" }]);
+  await pause(false);
+  await settle();
+  expect(await deliver(paused, responseData, { id: "msg_paused" })).toBe(200);
+  expect(await started(automationId)).toEqual([]);
+  await pause(true);
+  await settle();
   let calls = altered(() => null);
   await asUser.mutation(automations.update, { automationId, name: "Reply" });
   await settle();
@@ -3862,6 +3899,7 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   const { _id, _creationTime, ...row } = await source();
   await t.run(async (ctx) => {
     await ctx.db.delete("connectorEventSources", _id);
+    for (const event of await ctx.db.query("connectorEvents").collect()) await ctx.db.delete("connectorEvents", event._id);
     for (let index = 0; index < 1000; index++) await ctx.db.insert("connectorEventSources", { ...row, wanted: false, triggerId: undefined, idle: true, operation: `event:OLD:[["n",${index}]]` });
     await ctx.db.insert("connectorEventSources", row);
   });

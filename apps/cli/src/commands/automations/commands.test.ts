@@ -148,6 +148,10 @@ describe("automations commands", () => {
     let now: object = { ...stored, trigger: { kind: "connection.event", conditions: [], source }, startBlock: "waiting" };
     query.mockImplementation(async (fn: FunctionReference<"query">) => (is(fn, api.automations.core.get) ? now : is(fn, api.integrations.automationTools.get) ? null : projects));
     const flags = { name: "Orbs", do: "thread", profileId: "profile_1", pathId: "path_1" };
+    // The help names no service, as a project can have none of it, and says which directory such an event takes.
+    const help = (flag: string) => createAutomationCommand.options.find(({ long }) => long === flag)!.description;
+    expect(help("--on")).not.toMatch(/linear/i);
+    expect(help("--check-path")).toContain("/path for task triggers and events of a connection");
     vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
     try {
       await invoke(createAutomationCommand, { ...flags, on: "caves:orb-found", set: ["Cave ID=c_1"] });

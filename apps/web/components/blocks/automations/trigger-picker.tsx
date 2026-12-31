@@ -65,7 +65,12 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
     </SearchablePickerItem>
   );
   const needle = query.trim().toLowerCase();
-  const matching = (row: ConnectionEvents) => (row.events ?? []).filter((event) => `${inside ? "" : row.name} ${event.name}`.toLowerCase().includes(needle));
+  const matching = (row: ConnectionEvents, text = needle, name = inside ? "" : row.name) => (row.events ?? []).filter((event) => `${name} ${event.name}`.toLowerCase().includes(text));
+  /** The search without the connection's name, which finds the same events inside it. */
+  const restOf = (row: ConnectionEvents) => {
+    const words = query.trim().split(/\s+/);
+    return words.map((_, index) => words.slice(index).join(" ")).find((text) => matching(row, text.toLowerCase(), "").length === matching(row).length) ?? "";
+  };
   const { icon: Icon } = TRIGGER_UI[kind];
   return (
     <SheetPopover
@@ -142,8 +147,7 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
                     {matches.length > FOUND ? (
                       <SearchablePickerItem
                         className="text-muted-foreground"
-                        // Every event matches the connection's own name, so inside it that finds nothing.
-                        onClick={() => go(row.connectionId, matches.length === row.events?.length ? "" : query)}
+                        onClick={() => go(row.connectionId, restOf(row))}
                       >
                         <span className="truncate">More in {visibleName(row.name)}</span>
                         <ChevronRight className="ml-auto" />

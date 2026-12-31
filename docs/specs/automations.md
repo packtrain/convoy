@@ -232,7 +232,8 @@ All conditions that are set must pass. A field left empty means any.
   twice (the list, then each patch), 12.5 MiB, under one transaction's
   16 MiB. Save refuses a larger rule: "This automation is too large to
   save". A test archives 200 rules at the budget with Convex's transaction
-  limits on. Save trims the values, drops
+  limits on. Save trims the values, except
+  names that a connection's service lists ([The fields of an event](#the-fields-of-an-event)), drops
   repeats ignoring case, and refuses a field the Trigger does not have or an
   operator the field does not take.
 - A task's description is matched against its Markdown projection.
@@ -291,15 +292,18 @@ choice, and whether [the service lists its names](connectors.md#event-extras). N
 | `choice` | A text with fixed values | Is |
 | `id`, `link`, `time` | An ID, a URL, a date | None, so it isn't offered |
 
-- **Left out:** colors, hashes, tokens, and what only says which event it is, also when the text has fixed values or it's a list. A list of IDs, links or colors is left out too, and so is an object whose name is an ID or a link. An object without a name or title is a wrapper, so its own fields count, down to 4 levels. An event has at most 100 fields.
+- **Left out:** lists of dates, colors, hashes, tokens, and what only says which event it is, also when the text has fixed values or it's a list. A list of IDs, links or colors is left out too, and so is an object whose name is an ID or a link. An object without a name or title is a wrapper, so its own fields count, down to 4 levels. An event has at most 100 fields.
 - **Labels** are unique, also as the CLI writes them ("Team name" is `team-name`), and none reads like the path of another field. Where two would be the same, each gets the name of what it is in.
   One that still isn't unique, or that has no Latin letters, has its path as its label, and the CLI writes that path as it is. `automations get` prints the path of each saved condition,
   because a label can belong to another field in a later version of the catalog. A name with a dot is always a path, so one that is gone is refused.
 - **The name of an object** is its first plain value of `name`, `title`, `display_name` and so on, in the schema and in the data. One that is missing, empty or an object is skipped.
 - **Values.** Matching works as for Convoy's own fields. A field that the event doesn't have fails its condition, so nothing starts and no run is recorded.
-  A number is compared as a number, and a boolean is stored as `true` or `false`.
+  A boolean is stored as `true` or `false`. A saved condition has the field's `kind`, so an object or a list in place of a number or a boolean fails it.
+- **Long numbers.** A number is compared as a number. JavaScript rounds one with more than about 15 digits, so Save refuses it, and one in the data that only looks equal once it's rounded
+  fails the condition. The data keeps the digits that the service wrote, for a precheck and for the thread (`readData` and `rawData` in `packages/integrations/events.ts`).
 - **Names from the service.** A `listed` field, such as Linear's labels, offers what `events.fieldNames` reads when its condition is in the form. Nothing stores the answer. Whoever can create an
   automation can read those names, so a connection that is limited to one team refuses: the answer can have names of other teams. The value can always be typed.
+  A picked name keeps its spaces, because "Bug" and "Bug " can be two labels. A typed one is trimmed.
 - **No fields.** Some schemas say nothing about the data: 74 of 694 events on 31 December 2026, such as Typeform's answers. The form then says "This event has no fields to filter on."
 - **When the catalog drops a field,** the saved condition stays, with the label it was saved with (`label`). It still counts: it passes when the data has the value, and fails when the data doesn't have the field.
   The event keeps its version, so the data usually stays the same too. Dropping the condition would start the automation for more than anyone agreed to. The form shows it read-only, with Remove.
@@ -1614,7 +1618,7 @@ The list:
   starts on shows its event's name. While the list loads, two skeleton rows take its place, and if it fails a row says so with "Try again".
 - **Second level:** one connection's events with a search. The row on top with the connection's icon and name goes back, and so does Escape.
 - **Search on the first level** finds Convoy's Triggers and the events of all connections, each under its connection's name with the service's icon. A connection
-  shows 4 matches, and "More in Linear" opens it with the same search. The connection's name matches too, so "linear" finds its events.
+  shows 4 matches, and "More in Linear" opens it with the same search. The connection's name matches too, so "linear" finds its events. That name is left out of the search inside the connection.
 - On a phone both levels are in the bottom drawer, which scrolls as a whole. The row that goes back stays in sight.
 - Connections show with the **Connections preview** on, and also on an Automation that starts on an event already.
 

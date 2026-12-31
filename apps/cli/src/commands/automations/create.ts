@@ -31,7 +31,7 @@ import {
 export function addAutomationOptions(command: Command): Command {
   return command
     .option("--name <name>", "The automation's name")
-    .option("--on <trigger>", `Trigger: ${Object.keys(TRIGGER_FLAGS).join(", ")}, or an event of a connection as connection:event from \`connectors events\`, e.g. linear:issue-created. Such an event has to be allowed by a project admin in Convoy; until then the automation doesn't start`)
+    .option("--on <trigger>", `Trigger: ${Object.keys(TRIGGER_FLAGS).join(", ")}, or an event of a connection as connection:event from \`connectors events\`. Such an event has to be allowed by a project admin in Convoy; until then the automation doesn't start`)
     .option("--set <setting=value>", "A setting of a connection's event, repeatable, e.g. team=Engineering. `connectors events --connection <id> --event <event>` lists them. Without a value it is cleared", (value: string, previous: string[] = []) => [...previous, value])
     .option("--do <action>", `Action: ${Object.keys(ACTION_FLAGS).join(", ")}. guide is for the pull request triggers; Convoy writes its prompt from the project's Guide prompt, or from --prompt`)
     .option(
@@ -48,7 +48,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--profile-id <profileId>", "Your CLI profile to start threads on (see `profiles list`); makes you the member it runs as")
     .option("--path-id <pathId>", "Working path on that profile")
     .option("--check-script <bash>", "Authorize unattended Bash in the local checkout. Exit 0 starts, 1 skips, other codes fail. An event of a connection is in $CONVOY_EVENT as JSON")
-    .option("--check-path <mapping>", "Reviewed directory: /path for task triggers or owner/repo=/path for each repository", (value: string, previous: string[] = []) => [...previous, value])
+    .option("--check-path <mapping>", "Reviewed directory: /path for task triggers and events of a connection, or owner/repo=/path for each repository", (value: string, previous: string[] = []) => [...previous, value])
     .option("--skip-reason <text>", "Reason to show on exit 1")
     .option("--check-timeout <seconds>", "Bash timeout (1–600 seconds, default 60). Pass with --check-script and --check-path", Number)
     .option("--cli-type <type>", `Runtime: ${CLI_TYPES.join(", ")}`)

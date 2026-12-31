@@ -156,6 +156,7 @@ function toFieldKind(key: string, schema: Fields): Pick<EventField, "kind" | "op
   // Composio adds its own name for the event.
   if (/^(event|webhook)_(type|name)$|^object$/.test(joined(key))) return null;
   if (type === "boolean") return kind("boolean");
+  const isTime = words.some((word) => /^dates?$/.test(word)) || (typeOf(toSchema(schema.items)) !== "object" && /ISO.?8601|RFC.?3339|\btimestamp\b/i.test(optional(schema.description) ?? ""));
   if (type === "array") {
     const item = toSchema(schema.items);
     const properties = inner(item.properties);
@@ -164,7 +165,7 @@ function toFieldKind(key: string, schema: Fields): Pick<EventField, "kind" | "op
     const one = last === "versions" ? last : last.replace(/(?<=sh)es$|s$/, "");
     const isCode = [...words, one].some((word) => ids.has(word)) || [last, one].some((word) => wordKinds.has(word));
     const part = name !== undefined ? toFieldKind(name, toSchema(properties[name])) : typeOf(item) === "string" ? toFieldKind("item", item) : null;
-    return kind(!isCode && isUseful(part) ? "list" : null);
+    return kind(!isCode && !isTime && isUseful(part) ? "list" : null);
   }
   if (type !== "string" && type !== "integer" && type !== "number") return null;
   if (words.some((word) => ids.has(word))) return kind("id");
@@ -172,7 +173,7 @@ function toFieldKind(key: string, schema: Fields): Pick<EventField, "kind" | "op
   if (known !== undefined) return kind(known);
   const options = Array.isArray(schema.enum) ? schema.enum.filter((item) => typeof item === "string") : [];
   if (options.length > 0) return kind("choice", options);
-  if (words.includes("date") || /ISO.?8601|RFC.?3339|\btimestamp\b/i.test(optional(schema.description) ?? "")) return kind("time");
+  if (isTime) return kind("time");
   return kind(type === "string" ? (prose.has(last) ? "text" : "name") : "number");
 }
 
@@ -222,14 +223,33 @@ function toFields(service: string, payload: Fields): EventField[] {
   });
 }
 
-/** What the data says at a field's path, as text: one value, or several for a list. Null when it says nothing there. */
-export function fieldValues(data: Fields, path: string): string[] | null {
+/** A number as JavaScript writes it. Null for what isn't one, or has more digits than JavaScript keeps. */
+export function exactNumber(text: string): string | null {
+  const number = Number(text);
+  const digits = /[1-9](?:.*[1-9])?/.exec(text.split(/e/i)[0].replaceAll(".", ""))?.[0] ?? "";
+  const isKept = Number.isFinite(number) && (number !== 0 || digits === "") && (digits.length <= 15 || String(number) === text.trim());
+  return text.trim() !== "" && isKept ? String(number) : null;
+}
+
+type Reviver = (key: string, value: unknown, context: { source: string }) => unknown;
+/** `JSON.parse`, but a number that JavaScript would round is what `keep` makes of its digits. */
+const parse = (json: string, keep: (digits: string) => unknown): unknown =>
+  JSON.parse(json, ((_, value, { source }) => (typeof value === "number" && exactNumber(source) === null ? keep(source) : value)) as Reviver as (key: string, value: unknown) => unknown);
+/** An event's data to read. A number with too many digits is a text. */
+export const readData = (json: string): Fields => fields(parse(json, (digits) => digits));
+/** An event's data to write again with `JSON.stringify`, which gives each number the digits it had. */
+export const rawData = (json: string): Fields => fields(parse(json, (JSON as typeof JSON & { rawJSON(digits: string): unknown }).rawJSON));
+
+/** What the data says at a field's path, as text: one value, or several for a list. Null when it says nothing there. A number, or a yes or no, is never the name of an object or an item of a list. */
+export function fieldValues(data: Fields, path: string, kind?: EventField["kind"]): string[] | null {
   let value: unknown = data;
   for (const key of path.split(".")) value = own(inner(value), key);
   const toText = (item: unknown): string[] => {
     const plain = typeof item === "object" && item !== null ? inner(item)[nameOf(inner(item), isPlainData) ?? ""] : item;
     return typeof plain === "string" || typeof plain === "number" || typeof plain === "boolean" ? [String(plain)] : [];
   };
+  if ((kind === "number" || kind === "boolean") && typeof value === "object") return null;
+  if (kind === "number") return toText(value).flatMap((text) => (text.trim() === "" || Number.isNaN(Number(text)) ? [] : [exactNumber(text) ?? text]));
   if (Array.isArray(value)) return value.flatMap(toText);
   return toText(value).length > 0 ? toText(value) : null;
 }
@@ -276,7 +296,8 @@ const freshSeconds = 300;
 /** The kind of message that says something happened. */
 export const delivered = "composio.trigger.message";
 
-export type Delivery = { id: string; triggerId: string; accountId: string; slug: string; data: Fields };
+/** `data` is JSON, with each number as the service wrote it. */
+export type Delivery = { id: string; triggerId: string; accountId: string; slug: string; data: string };
 
 /** What Composio delivered. Null when it isn't signed with `secret`, is too old or isn't an event. */
 export async function readDelivery(body: string, headers: Pick<Headers, "get">, secret: string, now: number): Promise<Delivery | null> {
@@ -295,10 +316,10 @@ export async function readDelivery(body: string, headers: Pick<Headers, "get">, 
   });
   if (!(await Promise.all(checks)).includes(true)) return null;
   try {
-    const payload = fields(JSON.parse(body));
+    const payload = rawData(body);
     if (payload.type !== delivered) return null;
     const metadata = fields(payload.metadata);
-    return { id, triggerId: text(metadata.trigger_id), accountId: text(metadata.connected_account_id), slug: text(metadata.trigger_slug), data: fields(payload.data) };
+    return { id, triggerId: text(metadata.trigger_id), accountId: text(metadata.connected_account_id), slug: text(metadata.trigger_slug), data: JSON.stringify(fields(payload.data)) };
   } catch {
     return null;
   }

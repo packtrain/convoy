@@ -3,7 +3,7 @@ import type { Doc } from "../../_generated/dataModel";
 import { storedComposerValidator } from "./storedComposer";
 import { cliEffortValidator, cliModelValidator, cliTypeValidator, statusValidator } from "./validators";
 import { isTrustedAuthor, settledReviewThreadValidator } from "./github";
-import type { EventField } from "./integrations";
+import { eventField, type EventField } from "./integrations";
 
 // Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
@@ -240,8 +240,9 @@ export const automationConditionValidator = v.object({
   field: v.string(),
   operator: v.union(...AUTOMATION_CONDITION_OPERATORS.map((operator) => v.literal(operator))),
   values: v.array(v.string()),
-  // A connection's field: what it's called, from the service's catalog.
+  // A connection's field: what it's called and what it holds, from the service's catalog.
   label: v.optional(v.string()),
+  kind: v.optional(eventField.fields.kind),
 });
 export type AutomationCondition = Infer<typeof automationConditionValidator>;
 
@@ -442,8 +443,9 @@ const MATCHES: Record<AutomationConditionOperator, (has: readonly string[], want
   contains: (has, [text = ""]) => has.some((item) => item.includes(text)),
   starts_with: (has, [text = ""]) => has.some((item) => item.startsWith(text)),
   ends_with: (has, [text = ""]) => has.some((item) => item.endsWith(text)),
-  at_least: (has, [least]) => has.some((item) => item.trim() !== "" && Number(item) >= Number(least)),
-  at_most: (has, [most]) => has.some((item) => item.trim() !== "" && Number(item) <= Number(most)),
+  // One with too many digits can look equal without being it.
+  at_least: (has, [least]) => has.some((item) => Number(item) > Number(least) || item === least),
+  at_most: (has, [most]) => has.some((item) => Number(item) < Number(most) || item === most),
 };
 
 /** Every condition passes. Matching ignores case; text is plain, no patterns (docs/specs/automations.md#conditions). */

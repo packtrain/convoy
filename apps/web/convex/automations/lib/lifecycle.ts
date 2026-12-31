@@ -1,4 +1,4 @@
-import { eventLines, eventTitle, fieldValues } from "@convoy/integrations";
+import { eventLines, eventTitle, exactNumber, fieldValues, rawData, readData } from "@convoy/integrations";
 import { ConvexError, getDocumentSize } from "convex/values";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -96,7 +96,7 @@ export function requireValidRule(trigger: AutomationTrigger, actions: Automation
     if (same) return same;
     const field = fields.find(({ path, operators }) => path === condition.field && operators.length > 0);
     if (!field) throw new ConvexError(errors.automationConditionUnknown(condition.field, trigger.source?.name ?? triggerEntry.label));
-    return event ? { ...requireValidCondition(field, condition), label: field.label } : requireValidCondition({ ...field, options: [...(KNOWN_VALUES[field.path as AutomationConditionField] ?? [])] }, condition);
+    return event ? { ...requireValidCondition(field, condition), label: field.label, kind: field.kind } : requireValidCondition({ ...field, options: [...(KNOWN_VALUES[field.path as AutomationConditionField] ?? [])] }, condition);
   });
   ensure(new Set(conditions.map((condition) => condition.field)).size === conditions.length).isTrue(errors.AUTOMATION_CONDITION_REPEATED);
   ensure(isAllowedActionList(actions.map((action) => action.kind))).isTrue(errors.AUTOMATION_ACTIONS);
@@ -188,19 +188,20 @@ export function changedBy({ ruleNumber = 0, tools }: Doc<"automations">, change:
 
 const conditionKey = ({ field, operator, values }: AutomationCondition) => JSON.stringify([field, operator, values]);
 
-/** An operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. */
-function requireValidCondition({ path: field, label, operators, kind, options }: TriggerField, condition: AutomationCondition): AutomationCondition {
+/** An operator the field takes, and values trimmed: one text for a text operator, else 1 to MAX_CONDITION_VALUES picks. A name that a service lists keeps its spaces: another one can differ in them only. */
+function requireValidCondition({ path: field, label, operators, kind, options, listed }: TriggerField, condition: AutomationCondition): AutomationCondition {
   const operator = operators.find((name) => name === condition.operator);
   if (operator === undefined) throw new ConvexError(errors.automationConditionOperator(label, condition.operator));
   // Matching ignores case, so `Main` and `main` are one value; the first spelling stays.
-  const trimmed = condition.values.map((value) => value.trim()).filter(Boolean);
-  const values = trimmed.filter((value, index) => trimmed.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index);
   const text = TEXT_OPERATORS[operator];
+  const trimmed = condition.values.map((value) => (listed && !text ? value : value.trim())).filter((value) => value.trim());
+  const values = trimmed.filter((value, index) => trimmed.findIndex((other) => other.toLowerCase() === value.toLowerCase()) === index);
   const count = text ? values.length === 1 : values.length >= 1 && values.length <= MAX_CONDITION_VALUES;
   ensure(count && values.every((value) => value.length <= MAX_CONDITION_VALUE_LENGTH)).isTrue(errors.automationConditionValues(label, text));
   if (kind === "number") {
-    ensure(values.every((value) => Number.isFinite(Number(value)))).isTrue(errors.automationConditionNumber(label));
-    return { field, operator, values: values.map((value) => String(Number(value))) };
+    const exact = values.flatMap((value) => exactNumber(value) ?? []);
+    ensure(exact.length === values.length).isTrue(errors.automationConditionNumber(label));
+    return { field, operator, values: exact };
   }
   if (kind === "boolean") {
     const value = values.length === 1 && { true: "true", yes: "true", false: "false", no: "false" }[values[0].toLowerCase()];
@@ -734,18 +735,18 @@ async function taskDetails(
   ].join("\n");
 }
 
-/** The values of the fields that these conditions test. A field that the event doesn't have fails its condition. */
+/** The values of the fields that an automation's conditions test. A field that the event doesn't have fails its condition. */
 export const connectionEventFields = (data: Record<string, unknown>, conditions: readonly AutomationCondition[]): AutomationFieldValues =>
-  Object.fromEntries([...new Set(conditions.map(({ field }) => field))].map((field) => [field, fieldValues(data, field) ?? undefined]));
+  Object.fromEntries(conditions.map(({ field, kind }) => [field, fieldValues(data, field, kind) ?? undefined]));
 
 /** Windows takes at most 32,767 characters in one environment value. Linux takes 128 KB, which is more in any script. */
 const MAX_EVENT_ENV = 32_000;
 
 /** An event as JSON for a precheck. One that is too large loses whole fields, the largest first, and says so. */
-function eventEnv(json: string, data: Record<string, unknown>): Record<string, string> {
+function eventEnv(json: string): Record<string, string> {
   // Always set: the CLI adds these to its own environment, which may have one.
   if (json.length <= MAX_EVENT_ENV) return { CONVOY_EVENT: json, CONVOY_EVENT_INCOMPLETE: "0" };
-  const parts = Object.entries(data).map(([key, value]) => ({ key, text: `${JSON.stringify(key)}:${JSON.stringify(value)}` }));
+  const parts = Object.entries(rawData(json)).map(([key, value]) => ({ key, text: `${JSON.stringify(key)}:${JSON.stringify(value)}` }));
   let left = MAX_EVENT_ENV;
   const kept = new Set([...parts].sort((a, b) => a.text.length - b.text.length).filter(({ text }) => (left -= text.length + 1) > 0));
   return { CONVOY_EVENT: `{${parts.filter((part) => kept.has(part)).map(({ text }) => text).join()}}`, CONVOY_EVENT_INCOMPLETE: "1" };
@@ -758,13 +759,13 @@ export async function loadConnectionEventSubject(ctx: MutationCtx, automation: D
   if (!source || !event) return null;
   const starting = await ctx.runQuery(internal.integrations.events.starting, { automationIds: [automation._id], sourceId: event.sourceId });
   if (starting.length === 0) return null;
-  const data = JSON.parse(event.data);
+  const data = readData(event.data);
   const { title, url } = eventTitle(source.provider, source.event, data);
   const label = oneLine(title ?? source.name);
   return {
     about: { kind: "connection_event", provider: source.provider, ...(url ? { url } : {}) },
     env: {},
-    precheckEnv: () => eventEnv(event.data, data),
+    precheckEnv: () => eventEnv(event.data),
     aboutLabel: label,
     fields: connectionEventFields(data, automation.trigger.conditions),
     readRounds: async () => undefined,

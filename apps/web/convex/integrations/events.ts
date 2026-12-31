@@ -1,4 +1,4 @@
-import { eventItem, GatewayError, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
+import { eventItem, GatewayError, readData, readsOutsiders, type CatalogEvent, type GatewayFailure } from "@convoy/integrations";
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -482,8 +482,13 @@ export const accept = internalMutation({
     if (!source || !connection || route?.gatewayAccountId !== gatewayAccountId || route.accountId !== delivery.accountId || readEventOperation(source.operation).event !== slug) return false;
     // An automation can have been resumed since `sync` looked.
     const isWanted = source.wanted ? await isConnected(ctx, connection) : (await wantedEvents(ctx, source.projectId)).has(eventKey(source));
-    if (!isWanted) return true;
-    const stored = await insertConnectorEvent(ctx, { sourceId: source._id, messageId: delivery.id, itemId: eventItem(connection.provider, slug, JSON.parse(data)) ?? undefined, data });
+    const row = { sourceId: source._id, messageId: delivery.id };
+    // Only its ID is kept, so a repeat isn't new once the automation is resumed.
+    if (!isWanted) {
+      await insertConnectorEvent(ctx, { ...row, data: "{}" });
+      return true;
+    }
+    const stored = await insertConnectorEvent(ctx, { ...row, itemId: eventItem(connection.provider, slug, readData(data)) ?? undefined, data });
     if (!stored) return true;
     await countEvent(ctx, source, new Date().toISOString().slice(0, 7));
     if (!stored.isRepeat) await emitEvent(ctx, { type: "connection.event", projectId: source.projectId, subject: { kind: "connection_event", id: stored.id }, payload: {} });

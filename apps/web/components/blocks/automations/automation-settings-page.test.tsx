@@ -750,6 +750,7 @@ describe("AutomationSettingsPage", () => {
         events: [
           happens("FOUND", "Orb found", [setting("cave", { label: "Cave ID", description: "From its link." }), setting("depth", { label: "Depth", required: false, kind: "integer", default: "3" }), setting("lit", { label: "Lit", required: false, kind: "boolean" }), setting("color", { label: "Color", required: false, kind: "choice", options: ["red", "blue"] })]),
           ...["moved", "lost", "painted", "sold"].map((what) => happens(what, `Orb ${what}`)),
+          happens("flooded", "Cave flooded"),
         ],
       },
       { connectionId: "conn_b", name: "Broken", provider: "broken", service: "Broken", outsiders: true, events: null },
@@ -785,9 +786,14 @@ describe("AutomationSettingsPage", () => {
       expect(screen.getByText("Acme Linear")).toBeTruthy();
       fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: "orb" } });
       expect(screen.queryByRole("button", { name: "Orb sold" })).toBeNull();
-      fireEvent.click(row("More in Caves"));
-      expect(screen.getByPlaceholderText<HTMLInputElement>("Search events...").value).toBe("");
-      expect(row("Orb sold")).toBeTruthy();
+      // Inside it the search goes on, without the connection's name.
+      for (const [typed, kept] of [["orb", "orb"], ["caves", ""], ["Caves orb", "orb"]]) {
+        fireEvent.change(screen.getByPlaceholderText("Search triggers..."), { target: { value: typed } });
+        fireEvent.click(row("More in Caves"));
+        expect([typed, screen.getByPlaceholderText<HTMLInputElement>("Search events...").value]).toEqual([typed, kept]);
+        expect([typed, row("Orb sold") !== null, screen.queryByRole("button", { name: "Cave flooded" }) !== null]).toEqual([typed, true, kept === ""]);
+        if (typed !== "Caves orb") fireEvent.click(row("Back from Caves"));
+      }
       fireEvent.click(row("Orb found"));
 
       expect(trigger().textContent).toBe("Orb foundCaves");
