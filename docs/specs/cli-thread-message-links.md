@@ -57,6 +57,9 @@ rendering free of per-link reads. To see the current state, open the task.
 - A bare `https://github.com/<owner>/<repo>/pull/<n>` link is not a preview.
   Recognizing it would need the organization's connected repositories on
   every message view; agents are taught the Convoy URL instead.
+- When Streamdown rejects a destination such as `file:` or `sandbox:`, show
+  the label as ordinary text. Omit the `[blocked]` suffix and discard the
+  destination so readers cannot open it or quote it as a link.
 - While a reply streams, Streamdown marks an unfinished link with the
   `streamdown:incomplete-link` href. It renders as a plain link until the URL
   is complete.

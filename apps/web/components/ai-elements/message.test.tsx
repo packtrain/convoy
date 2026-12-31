@@ -121,6 +121,17 @@ describe("MessageResponse streaming animation", () => {
 });
 
 describe("MessageResponse link safety", () => {
+  test("keeps rejected link labels as text without adding a warning", () => {
+    const { container } = render(
+      <MessageResponse>
+        {"[Episodes](file:///tmp/videos) and [Copy](sandbox:/mnt/data/copy.md) and [Unsafe](javascript:alert(1))"}
+      </MessageResponse>
+    );
+
+    expect(container.textContent).toBe("Episodes and Copy and Unsafe");
+    expect(container.querySelector("a, button, [data-href]")).toBeNull();
+  });
+
   test("portals the confirm dialog out of the message container (OS-2047)", async () => {
     const { container } = render(<MessageResponse>{"[docs](https://example.com/a)"}</MessageResponse>);
 

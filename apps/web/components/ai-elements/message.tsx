@@ -26,7 +26,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useTheme } from "next-themes";
 import type { ComponentProps, HTMLAttributes, ReactElement } from "react";
 import { createContext, memo, useContext, useEffect, useMemo, useState } from "react";
-import { defaultRemarkPlugins, Streamdown, type StreamdownProps } from "streamdown";
+import { defaultRehypePlugins, defaultRemarkPlugins, Streamdown, type StreamdownProps } from "streamdown";
 
 export type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: UIMessage["role"];
@@ -361,6 +361,15 @@ function lowercaseMermaidFences(node: MdastNode) {
   node.children?.forEach(lowercaseMermaidFences);
 }
 const mermaidFencePlugin = () => lowercaseMermaidFences;
+// Keep Streamdown's URL checks and plugin order. Rejected links keep only their labels.
+const messageRehypePlugins: NonNullable<StreamdownProps["rehypePlugins"]> = Object.values(defaultRehypePlugins).map(
+  (plugin) => {
+    if (plugin !== defaultRehypePlugins.harden || !Array.isArray(plugin)) return plugin;
+    const [harden, options] = plugin;
+    return [harden, { ...options, linkBlockPolicy: "text-only" }];
+  }
+);
+
 const defaultMessageRemarkPlugins = Object.values(defaultRemarkPlugins);
 
 /** Only attach heavy Streamdown plugins when the markdown actually contains their markers (OS-3193). */
@@ -441,6 +450,7 @@ export const MessageResponse = memo(
         shikiTheme={shikiTheme}
         mermaid={mermaidOptions}
         animated={streamAnimation}
+        rehypePlugins={messageRehypePlugins}
         {...props}
         remarkPlugins={allRemarkPlugins}
         components={components ? { ...markdownComponents, ...components } : markdownComponents}
