@@ -23,6 +23,8 @@ interface ResourceKind {
   name: string;
   plural: string;
   icon: LucideIcon;
+  /** The pill's color: one per kind, so a mention says what it is. */
+  pillClass: string;
   /** Kept subscribed for the current project, so its result should change only on an edit. A function, so showing a pill loads no `api`. */
   query: () => FunctionReference<"query", "public", { projectId: Id<"projects"> }, ResourceRow[]>;
   details: (row: ResourceRow) => ResourceDetails;
@@ -39,6 +41,7 @@ export const RESOURCE_KINDS: Record<ResourceMentionKind, ResourceKind> = {
     name: "Agent",
     plural: "Agents",
     icon: Bot,
+    pillClass: "text-teal-700 dark:text-teal-400",
     query: () => api.agents.projectAgents.listByProject,
     details: (row) => ({ hint: row.description, color: row.appearance.color }),
   }),
@@ -46,6 +49,7 @@ export const RESOURCE_KINDS: Record<ResourceMentionKind, ResourceKind> = {
     name: "Person",
     plural: "People",
     icon: User,
+    pillClass: "text-info",
     query: () => api.projects.members.listAssignable,
     details: (row) => ({ hint: row.email, avatarUrl: row.avatarUrl }),
   }),
@@ -53,6 +57,7 @@ export const RESOURCE_KINDS: Record<ResourceMentionKind, ResourceKind> = {
     name: "Workflow",
     plural: "Workflows",
     icon: Workflow,
+    pillClass: "text-pink-700 dark:text-pink-400",
     query: () => api.workflows.core.listByProject,
     details: (row) => ({ hint: row.description, color: row.color }),
   }),
@@ -60,6 +65,7 @@ export const RESOURCE_KINDS: Record<ResourceMentionKind, ResourceKind> = {
     name: "Automation",
     plural: "Automations",
     icon: Zap,
+    pillClass: "text-yellow-700 dark:text-yellow-400",
     query: () => api.automations.core.listNames,
     details: (row) => ({ hint: TRIGGER_CATALOG[row.triggerKind].label, paused: row.paused }),
   }),

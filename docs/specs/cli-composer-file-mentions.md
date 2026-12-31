@@ -55,9 +55,9 @@ Ticket: OS-1144 (part of the OS-1141 epic). Modeled on t3code
   [mode shortcut](cli-thread-modes.md), so the menus let it through. With a row to pick, those pick
   it too. The rules are in
   [project-artifacts.md](project-artifacts.md#threads).
-- Selection replaces the `@query` token with a blue pill (same accent as
-  slash-command pills) displaying `@path`, plus a trailing space. The pill is
-  atomic (deleted as a unit).
+- Selection replaces the `@query` token with a pill displaying `@path` in
+  the text color and medium weight, plus a trailing space. The pill is atomic
+  (deleted as a unit).
 - The message text sent to the agent contains plain `@path` at the pill's
   position. Drafts persist pills via the stored editor JSON; text loaded
   without it follows [Restored and sent text](#restored-and-sent-text).
@@ -146,7 +146,7 @@ keystroke → @-token detect (client, sync) → 150 ms debounce
 
 - `@` in a new-thread composer with a connected agent lists repo files;
   typing narrows with basename matches first.
-- Enter inserts a blue `@path` pill; the sent message contains plain `@path`.
+- Enter inserts an `@path` pill; the sent message contains plain `@path`.
 - `@` with the CLI offline lists everything but files; `@f:` says why.
   `@zzz` shows "No results found" and Enter does nothing until Escape;
   `@./` with no attachment or model rows stays plain text.
@@ -332,6 +332,24 @@ in [skills.md](skills.md#composer-mentions). Picking one sends nothing, and
 - The rows come from the `/` catalog, which loads when the composer gets focus,
   so they add no query. They share its failure too: a catalog query that fails
   takes the composer down, as it does for `/`.
+
+### Pill colors
+
+Each kind of mention has its own color, the same in the composer and in the sent
+message:
+
+| Kind | Color |
+|---|---|
+| Person | Blue (`info`) |
+| Agent | Teal |
+| Workflow | Pink |
+| Automation | Yellow |
+| Skill | Violet |
+| Model | Its runtime's color |
+| File, artifact | The text color |
+
+An agent's or workflow's own color stays in the menu. In a pill it would make two
+agents look like two kinds, and the link carries only the name and ID.
 
 ### Wire format
 

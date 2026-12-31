@@ -1062,7 +1062,7 @@ export function PromptInputTiptapTextarea({
         className={cn(
           // Accents are keyed off mutually exclusive kinds, so neither rule has to
           // out-specify the other.
-          "relative w-full [&_span[data-slash-command-kind=command]]:text-info [&_span[data-slash-command-kind=skill]]:text-violet-600 dark:[&_span[data-slash-command-kind=skill]]:text-violet-400 [&_span[data-slash-command]]:mx-0.5 [&_span[data-slash-command]]:inline-flex [&_span[data-slash-command]]:items-center [&_span[data-slash-command]]:align-baseline [&_span[data-slash-command]]:font-medium [&_span[data-file-mention]]:mx-0.5 [&_span[data-file-mention]]:inline-flex [&_span[data-file-mention]]:items-center [&_span[data-file-mention]]:align-baseline [&_span[data-file-mention]]:font-medium [&_span[data-file-mention]]:text-info",
+          "relative w-full [&_span[data-slash-command-kind=command]]:text-info [&_span[data-slash-command-kind=skill]]:text-violet-600 dark:[&_span[data-slash-command-kind=skill]]:text-violet-400 [&_span[data-slash-command]]:mx-0.5 [&_span[data-slash-command]]:inline-flex [&_span[data-slash-command]]:items-center [&_span[data-slash-command]]:align-baseline [&_span[data-slash-command]]:font-medium [&_span[data-file-mention]]:mx-0.5 [&_span[data-file-mention]]:inline-flex [&_span[data-file-mention]]:items-center [&_span[data-file-mention]]:align-baseline [&_span[data-file-mention]]:font-medium [&_span[data-file-mention]]:text-foreground",
           disabled && "pointer-events-none opacity-50"
         )}
         onCompositionEnd={() => setIsComposing(false)}

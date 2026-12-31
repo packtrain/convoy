@@ -40,7 +40,7 @@ interface Props {
 /** An `@path` repository file, colored like its composer pill. */
 export function FileMentionLabel({ path }: { path: string }) {
   return (
-    <span data-file-mention={path} className="font-medium text-info">
+    <span data-file-mention={path} className="font-medium text-foreground">
       @{path}
     </span>
   );
