@@ -1,1 +1,1 @@
-export { MdxEditor, type MdxEditorProps } from "./editor";
+export { MdxEditor } from "./editor";

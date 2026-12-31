@@ -5,7 +5,6 @@ import type { Command } from "commander";
 import { ENV_PROFILE, ENV_URL, ENV_API_KEY, ENV_THREAD_CONTEXT, withAgentContext } from "../constants.js";
 import type { Profile, ResolvedConfig, CliOverrides } from "./types.js";
 import {
-  readConfig,
   getProfileByKey,
   getDefaultProfileKey,
   listAllProfiles,
@@ -231,14 +230,6 @@ export function resolveConfigFromProfileCommand(
     // A bare --project parses as true: it names no project (docs/specs/project-artifacts.md#cli).
     projectId: typeof opts.project === "string" ? opts.project : undefined,
   });
-}
-
-/**
- * Check if any profiles exist
- */
-export function hasProfiles(): boolean {
-  const config = readConfig();
-  return Object.keys(config.profiles).length > 0;
 }
 
 /**

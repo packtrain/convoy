@@ -254,5 +254,3 @@ export function MdxEditor({
     </div>
   );
 }
-
-export type MdxEditorProps = MdxEditorKitProps;

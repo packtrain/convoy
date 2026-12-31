@@ -55,7 +55,6 @@ export {
   resolveProfile,
   resolveConfigFromProfile,
   resolveConfigFromProfileCommand,
-  hasProfiles,
   getAllProfiles,
   mapProfileToWorkspace,
   type ProfileResolution,
@@ -65,7 +64,6 @@ export {
 export {
   ConfigError,
   requireCredentials,
-  requireProject,
   handleConfigError,
   withConfigError,
 } from "./validate.js";
