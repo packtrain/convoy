@@ -285,6 +285,29 @@ describe("parseStoredTaskDescription", () => {
     expect(markdown({ markdown: "![Status " }, { text: "Release 1.2" }, { markdown: "](https://a.test/b.png)" }).markdown).toContain("![Status Release 1.2](https://a.test/b.png)");
     expect(markdown({ text: "javascript:alert(1)", isLink: true }).marks).toEqual([]);
 
+    // Someone's Markdown is read on its own, so nothing in it reaches what stands around it.
+    const blocks = (before: string, text: string, after = "") => {
+      const found = markdown({ markdown: before }, { text, isMarkdown: true }, { markdown: after });
+      return { ...found, blocks: JSON.parse(found.text).content.map(({ type }: { type: string }) => type) };
+    };
+    const around = "See [runbook] first.\n\n";
+    const definition = "\n\n[runbook]: https://a.test/team";
+    expect(blocks(around, "Notes\n\n[runbook]: https://b.test/other", definition).markdown).toBe("See [runbook](https://a.test/team) first.\n\nNotes");
+    expect(blocks("", "```\nopen", "\n\n**end**")).toMatchObject({ blocks: ["codeBlock", "paragraph"], marks: ["bold"] });
+    expect(blocks("", "<!-- open", "\n\n**end**").marks).toEqual(["bold"]);
+    expect(blocks("Mine\n", "===\n\n- a").blocks).toEqual(["paragraph", "paragraph", "bulletList"]);
+    // One paragraph stays in its line with its marks. More of them, or a list, part the line.
+    expect(blocks("**By:** ", "a *b* `c`", " end").markdown).toBe("**By:** a *b* `c` end");
+    expect(blocks("**", "a `c` [d](https://b.test)", "**").markdown).toBe("**a** `c` [**d**](https://b.test)");
+    expect(blocks("one\n", "a\n\n- b", "\ntwo").blocks).toEqual(["paragraph", "paragraph", "bulletList", "paragraph"]);
+    expect(blocks("one\n", "a\n\n- b", "\ntwo").markdown).toBe("one\n\na\n\n- b\n\ntwo");
+    expect(blocks("# Log: ", "a\n\nb").blocks).toEqual(["heading", "paragraph", "paragraph"]);
+    expect(blocks("- ", "# a\n\nb", "\n- next").blocks).toEqual(["bulletList"]);
+    // Where no block can stand, it's the text as it was written.
+    expect(blocks("```\n", "a\n```\n# b", "\n```")).toMatchObject({ blocks: ["codeBlock"], nodes: ["doc", "codeBlock", "text"] });
+    expect(blocks("[", "a](https://b.test)\n\n- b", "](https://a.test)").markdown).toContain("](https://a.test)");
+    expect(blocks("| A | B |\n| --- | --- |\n| ", "x | y\n\n- z", " | mine |").markdown).toMatch(/\| mine +\|$/);
+
     // A line that someone typed stays one, and code stays as it is.
     const code = "```sh\ncurl a \\\n  -d b\n```\n``` no end\nx";
     const { content } = JSON.parse(markdown({ markdown: `one\r\ntwo\n\n\`\`\`\`md\n${code}\n\`\`\`\`\na\nb\n\n    in\n    dented\n\n- c\n- d` }).text);

@@ -48,6 +48,8 @@ export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: Start
 export type ProjectRunComposer = { cliType: string; cliModel?: string; cliEffort?: string; mode?: string };
 export type RunAs = "member" | "project";
 type Action = StartThreadAction | CreateTaskAction | GeneratePrGuideAction;
+/** An Action as the server takes it: null takes a stored text away. */
+type SentAction = StartThreadAction | (Omit<CreateTaskAction, "title" | "description"> & { title?: string | null; description?: string | null }) | GeneratePrGuideAction;
 export type Automation = {
   _id: Id<"automations">;
   projectId: Id<"projects">;
@@ -328,7 +330,7 @@ export function buildActions(
   stored: Action[] | undefined,
   resolved: { agentId: Id<"projectAgents"> | null | undefined; listKey?: string; labelId?: Id<"projectLabels"> | null },
   storedRunAs: RunAs = "member"
-): Action[] | undefined {
+): SentAction[] | undefined {
   const storedThread = stored?.find((action): action is StartThreadAction => action.kind === "start_thread");
   const storedTask = stored?.find((action): action is CreateTaskAction => action.kind === "create_task");
   const storedGuide = stored?.find((action): action is GeneratePrGuideAction => action.kind === "generate_pr_guide");
@@ -387,9 +389,10 @@ export function buildActions(
   const taskTypeKey = flags.taskType === false ? undefined : (flags.taskType?.toLowerCase() ?? storedTask?.taskTypeKey);
   const labelId = resolved.labelId === null ? undefined : (resolved.labelId ?? storedTask?.labelId);
   // A flag over the stored text; `--no-title` and a blank title go back to the one Convoy writes, and an empty description is none.
-  const title = flags.title === false ? undefined : (flags.title?.trim() ?? storedTask?.title);
-  const description = flags.description === false ? undefined : (flags.description ?? storedTask?.description);
-  const task: CreateTaskAction = { kind: "create_task", listKey, ...(taskTypeKey ? { taskTypeKey } : {}), ...(labelId ? { labelId } : {}), ...(title ? { title } : {}), ...(description !== undefined ? { description } : {}) };
+  // Left out, a stored text would stay, so null takes it away.
+  const title = (flags.title === false ? "" : (flags.title?.trim() ?? storedTask?.title)) || (storedTask?.title === undefined ? undefined : null);
+  const description = flags.description === false ? (storedTask?.description === undefined ? undefined : null) : (flags.description ?? storedTask?.description);
+  const task: SentAction = { kind: "create_task", listKey, ...(taskTypeKey ? { taskTypeKey } : {}), ...(labelId ? { labelId } : {}), ...(title !== undefined ? { title } : {}), ...(description !== undefined ? { description } : {}) };
   const withThread = flags.startThread ?? (storedTask !== undefined && storedThread !== undefined);
   if (!withThread && anySet(flags, THREAD_FLAGS)) throw new Error("The thread flags need --start-thread on a Create a task automation.");
   return unlessUnchanged(withThread ? [task, thread()] : [task], stored);
@@ -408,7 +411,7 @@ function buildProjectComposer(flags: AutomationFlags, stored: ProjectRunComposer
   return Object.fromEntries(Object.entries(composer).filter(([, value]) => value !== undefined)) as ProjectRunComposer;
 }
 
-function unlessUnchanged(next: Action[], stored: Action[] | undefined): Action[] | undefined {
+function unlessUnchanged(next: SentAction[], stored: Action[] | undefined): SentAction[] | undefined {
   return stored && canonical(next) === canonical(stored) ? undefined : next;
 }
 

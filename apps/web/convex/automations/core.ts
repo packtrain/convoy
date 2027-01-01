@@ -20,12 +20,13 @@ import {
   DEFAULT_RUNS_PER_HOUR,
   MAX_RUNS_PER_HOUR,
   TRIGGER_CATALOG,
-  automationActionValidator,
+  sentActionValidator,
   automationChange,
   automationRunAsValidator,
   automationTriggerValidator,
   usesIntegrations,
   type AutomationAction,
+  type SentAction,
   type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
@@ -383,6 +384,16 @@ export const unknownVariables = query({
   },
 });
 
+/** The Actions to store, from what a client sent and what was there before. */
+function toStoredActions(sent: SentAction[], before: AutomationAction[] = []): AutomationAction[] {
+  const kept = before.find((action) => action.kind === "create_task");
+  return sent.map((action) => {
+    if (action.kind !== "create_task") return action;
+    const { title = kept?.title, description = kept?.description, ...task } = action;
+    return { ...task, ...(title != null ? { title } : {}), ...(description != null ? { description } : {}) };
+  });
+}
+
 /** A thread prompt left empty takes the Trigger's default (docs/specs/automations.md#cli). */
 function withDefaultPrompts(actions: AutomationAction[], kind: AutomationTrigger["kind"]): AutomationAction[] {
   return actions.map((action) =>
@@ -465,7 +476,7 @@ export const create = mutation({
     projectId: v.id("projects"),
     name: v.string(),
     trigger: automationTriggerValidator,
-    actions: v.array(automationActionValidator),
+    actions: v.array(sentActionValidator),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
     /** What its threads use without asking. Only a project admin in the browser can pass it. */
@@ -477,7 +488,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const runAs = args.runAs ?? "member";
-    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(args.actions, args.trigger.kind), runAs);
+    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(toStoredActions(args.actions), args.trigger.kind), runAs);
     const existing = await listAutomationsByProject(ctx, args.projectId);
     ensure(existing.length).lt(MAX_AUTOMATIONS_PER_PROJECT, errors.automationLimitReached(MAX_AUTOMATIONS_PER_PROJECT));
     const automation: AutomationInsert = {
@@ -521,7 +532,7 @@ export const update = mutation({
     automationId: v.id("automations"),
     name: v.optional(v.string()),
     trigger: v.optional(automationTriggerValidator),
-    actions: v.optional(v.array(automationActionValidator)),
+    actions: v.optional(v.array(sentActionValidator)),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
     /** As for `create`. */
@@ -545,7 +556,8 @@ export const update = mutation({
       // The stored profile is the Acting user's, so another member passes their own.
       const trigger = args.trigger ?? row.trigger;
       // A thread added to a rule that had none starts as a new one does; an existing thread's prompt cannot be cleared.
-      const added = row.actions.some((action) => action.kind === "start_thread") ? args.actions : args.actions && withDefaultPrompts(args.actions, trigger.kind);
+      const sent = args.actions && toStoredActions(args.actions, row.actions);
+      const added = row.actions.some((action) => action.kind === "start_thread") ? sent : sent && withDefaultPrompts(sent, trigger.kind);
       const actions = swapDefaultPrompts(added ?? row.actions, row.trigger.kind, trigger.kind);
       const rule = await requireRule(ctx, principal, row.projectId, trigger, actions, runAs, row.trigger);
       patch.actions = rule.actions;

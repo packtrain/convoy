@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { EventField } from "@convoy/integrations";
+import { toCatalogEvent, type EventField } from "@convoy/integrations";
 import { AUTOMATION_TRIGGER_KINDS } from "./automations";
 import { eventVariables, splitVariables, unknownVariables, variableLabel, variableNames, variableText } from "./eventVariables";
 
@@ -38,6 +38,11 @@ describe("event variables", () => {
     // Number can be one. A list is no text, so the field keeps its own name.
     const ticket = { ...linear, fields: [field("ticket_number", "Ticket", "number"), field("title", "Title", "number"), field("message", "Messages", "list")] };
     expect(eventVariables("connection.event", ticket).filter(({ repeats }) => !repeats).map(({ name }) => name)).toEqual(["number", "date", "time", "data.title", "data.message"]);
+    // Nor is an object, of which the catalog shows the name. An author can be one.
+    const person = { type: "object", properties: { name: { type: "string" } } };
+    const payload = { type: "object", properties: { title: { type: "string" }, message: person, sender: person, comments: { type: "array", items: person } } };
+    const { fields } = toCatalogEvent({ slug: "ORB_TOLD", name: "Orb told", version: "1", payload }, { slug: "zorb", name: "Zorb" })!;
+    expect(eventVariables("connection.event", { provider: "zorb", event: "ORB_TOLD", fields }).filter(({ repeats }) => !repeats).map(({ name }) => name)).toEqual(["title", "author", "date", "time", "data.message", "data.comments"]);
     // A name that every object has is a name like any other.
     eventVariables("connection.event", { ...linear, fields: [field("__proto__.zzz", "Odd"), field("constructor.name", "Odd")] });
     expect(Object.hasOwn(Object.prototype, "zzz")).toBe(false);

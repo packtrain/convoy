@@ -1458,6 +1458,9 @@ describe("issue Triggers and Create a task", () => {
       expect(task.unknown).toEqual(["branch"]);
       // It is tracked as before.
       expect(task.tracked).toMatchObject([{ number: 7, taskId: task._id }]);
+      // The issue can't send a link of the rule somewhere else.
+      const linked = await createdBy("issue.opened", { description: "See [runbook].\n\n{{event.description}}\n\n[runbook]: https://example.com/team" }, issue({ body: "Notes\n\n[runbook]: https://example.org/other" }));
+      expect(linked.markdown).toBe("See [runbook](https://example.com/team).\n\nNotes");
     });
 
     test("one left out, or a title that comes out empty, is what Convoy writes, and an empty description is none", async () => {
@@ -1474,6 +1477,9 @@ describe("issue Triggers and Create a task", () => {
       // A document's limit is in bytes, and these letters have three.
       const bytes = await createdBy("issue.opened", { description: "{{event.description}}".repeat(23) }, issue({ body: "漢".repeat(8_000) }));
       expect(bytes.runs).toMatchObject([{ outcome: "skipped", reason: "failed", error: "The task's description is too long to store" }]);
+      // The copy for the search is in lower case, where this letter has three bytes instead of two.
+      const lower = await createdBy("issue.opened", { description: "{{event.description}}".repeat(30) }, issue({ body: "İ".repeat(8_000) }));
+      expect(lower.runs).toMatchObject([{ outcome: "skipped", reason: "failed", error: "The task's description is too long to store" }]);
       const emoji = await createdBy("issue.opened", { title: "{{event.title}}" }, issue({ title: `${"a".repeat(498)}😀 and more` }));
       expect(emoji.name).toBe(`${"a".repeat(498)}…`);
     });

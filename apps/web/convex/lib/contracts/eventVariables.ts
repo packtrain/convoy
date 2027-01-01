@@ -49,15 +49,18 @@ export const variableNames = (texts: readonly string[]) => [...new Set(texts.fla
 /** A value of a field's kind. Every other kind is a text. */
 const SAMPLES: Partial<Record<EventField["kind"], unknown>> = { number: 1, boolean: true, list: ["a"] };
 
+/** An object's name under a key that is no shared name, so it counts for the object only. */
+const NAMED_SAMPLE = { display_name: "a" };
+
 /** The shared names that a service's event has: what `eventParts` finds in data with a value of its kind at every field's path. */
 function sharedOfSource({ provider, event, fields }: VariableSource) {
   // Without a prototype, a field called `__proto__` is a field like any other.
   const sample: Record<string, unknown> = Object.create(null);
-  for (const { path, kind } of fields) {
+  for (const { path, kind, named } of fields) {
     const keys = path.split(".");
     let item = sample;
     for (const key of keys.slice(0, -1)) item = (typeof item[key] === "object" ? item[key] : (item[key] = Object.create(null))) as Record<string, unknown>;
-    item[keys.at(-1)!] ??= SAMPLES[kind] ?? "https://a.test";
+    item[keys.at(-1)!] ??= named ? NAMED_SAMPLE : (SAMPLES[kind] ?? "https://a.test");
   }
   return eventParts(provider, event, sample);
 }

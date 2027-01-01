@@ -45,9 +45,8 @@ import {
   actionFits,
   fieldsOf,
   isDefaultPrompt,
-  type AutomationAction,
   type AutomationActionKind,
-  type CreateTaskAction,
+  type SentAction,
   type AutomationCondition,
   type AutomationAbout,
   type AutomationEventSource,
@@ -412,7 +411,7 @@ function AutomationForm({
     return { kind: "start_thread", composer: toStoredComposer(draftToStore), ...(agentId ? { projectAgentId: agentId as Id<"projectAgents"> } : {}), background, ...check.action };
   };
   // Create a task, then Start a thread on it when the checkbox asks (docs/specs/automations.md#create-a-task).
-  const actions = (): AutomationAction[] => {
+  const actions = (): SentAction[] => {
     if (actionKind === "start_thread") return [threadAction()];
     if (guides) {
       const guide: GeneratePrGuideAction = {
@@ -422,13 +421,14 @@ function AutomationForm({
       };
       return [guide];
     }
-    const created: CreateTaskAction = {
+    const created: SentAction = {
       kind: "create_task",
       listKey: task.listKey,
       ...(task.taskTypeKey ? { taskTypeKey: task.taskTypeKey } : {}),
       ...(task.labelId ? { labelId: task.labelId as Id<"projectLabels"> } : {}),
-      ...(task.title !== undefined ? { title: task.title } : {}),
-      ...(task.description !== undefined ? { description: task.description } : {}),
+      // Left out, they would stay as they were.
+      title: task.title ?? null,
+      description: task.description ?? null,
     };
     return startThread ? [created, threadAction()] : [created];
   };

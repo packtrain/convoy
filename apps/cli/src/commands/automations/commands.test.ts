@@ -401,11 +401,16 @@ describe("automations commands", () => {
     expect(mutation.mock.lastCall?.[1].actions).toMatchObject([{ kind: "create_task", listKey: "list:l1" }, { kind: "start_thread", composer: { cliModel: "gpt-6" } }]);
     taskStored.actions[0] = { kind: "create_task", listKey: "list:l1", title: "{{event.title}}!", description: "By {{event.author}}" };
     await invoke(updateAutomationCommand, { title: false, description: "From {{event.author}}" }, ["auto_1"]);
-    expect(mutation.mock.lastCall?.[1].actions[0]).toEqual({ kind: "create_task", listKey: "list:l1", description: "From {{event.author}}" });
+    expect(mutation.mock.lastCall?.[1].actions[0]).toEqual({ kind: "create_task", listKey: "list:l1", title: null, description: "From {{event.author}}" });
     await invoke(updateAutomationCommand, { description: false }, ["auto_1"]);
-    expect(mutation.mock.lastCall?.[1].actions[0]).toEqual({ kind: "create_task", listKey: "list:l1", title: "{{event.title}}!" });
+    expect(mutation.mock.lastCall?.[1].actions[0]).toEqual({ kind: "create_task", listKey: "list:l1", title: "{{event.title}}!", description: null });
     expect(output()).toContain("  Title: {{event.title}}!\n  Description:\n    By {{event.author}}");
+    await invoke(updateAutomationCommand, { title: " " }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions[0]).toMatchObject({ title: null, description: "By {{event.author}}" });
+    // Nothing to take away is no change, and a save would make the caller the member it runs as.
     taskStored.actions[0] = { kind: "create_task", listKey: "list:l1" };
+    await invoke(updateAutomationCommand, { name: "Renamed", title: false, description: false }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1]).toEqual({ automationId: "auto_1", name: "Renamed" });
     await invoke(updateAutomationCommand, { startThread: false, outsideAuthors: false }, ["auto_1"]);
     expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
       automationId: "auto_1",

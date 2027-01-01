@@ -388,7 +388,7 @@ describe("AutomationSettingsPage", () => {
     expect(updateMock).toHaveBeenCalledWith({
       automationId: "auto_1",
       trigger: { kind: "issue.labeled", conditions: [], outsideAuthors: true },
-      actions: [{ kind: "create_task", listKey: "list:now" }, { kind: "start_thread", composer, background: true }],
+      actions: [{ kind: "create_task", listKey: "list:now", title: null, description: null }, { kind: "start_thread", composer, background: true }],
     });
 
     // A task has nothing to create a task from: the Action falls back, and the switch is gone.
@@ -427,7 +427,7 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByText("“Issue opened” has no Branch, so it stays empty in the task.")).toBeTruthy();
     await waitFor(() => expect(save().disabled).toBe(false));
     fireEvent.click(save());
-    await waitFor(() => expect(sent()).toEqual([{ kind: "create_task", listKey: "list:now", description: "On {{event.branch}}" }]));
+    await waitFor(() => expect(sent()).toEqual([{ kind: "create_task", listKey: "list:now", title: null, description: "On {{event.branch}}" }]));
     type("Description", "{{event.link}}\n\n{{event.description}}");
     await waitFor(() => expect(save().disabled).toBe(true));
   });

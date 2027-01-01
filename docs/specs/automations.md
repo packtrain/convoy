@@ -1117,7 +1117,8 @@ What Linear says about it:
   of Convoy's or GitHub's trigger. It is decoration, so screen readers skip it.
 - `cliMessages.sentBy` gets a new kind, `{ kind: "automation", automationId, event }`. `event` holds the closed line, where the
   block starts in the message, the short values of the prompt's variables, and `trigger`: the trigger's kind, and a service's slug and
-  name. The icon comes from `trigger`, so opening a thread reads nothing for it. A line from before `trigger` has no icon. A message
+  name. The icon comes from `trigger`, so opening a thread reads nothing from the database for it. The logo of a service without an
+  icon of ours is a picture, which the browser keeps for a day. A line from before `trigger` has no icon. A message
   from before `event` shows the block open, as it did. The bubble uses the foreign background
   ([agent-sent messages](cli-thread-agent-sent-messages.md)), and its badge
   reads the Automation's name, or "Automation" once it is deleted.
@@ -1168,7 +1169,7 @@ later can't change an old prompt.
   and saving still works. The form reads the prompt only, and the CLI also the saved prompts in it. Nothing warns about `event.data.` when the catalog has no fields for the event.
 - **An issue's description** isn't stored, so a run that uses it reads it from GitHub first, as a condition on it does.
 - **In the thread** people see a short value in place, with a dotted underline. A value with a line break or more than 100 characters
-  shows the field's name.
+  shows the field's name, and so does each field after the first 50 with a short value.
   The event's details stand closed under the prompt, as one line such as "Issue created in Linear", and open as plain text.
   Editing that message changes the prompt only, and Convoy keeps the event under it. An edit from a tab that
   was opened before the prompt stood alone holds the event too, so Convoy refuses it and asks for a reload. An edit to a runtime command such as `/compact` drops
@@ -1177,7 +1178,7 @@ later can't change an old prompt.
 
 Names come from `convex/lib/contracts/eventVariables.ts`, which builds on `fieldsOf`. In a connection's data, `eventParts`
 (`packages/integrations/events.ts`) finds the title, text, author, number and link by the names that services use for them.
-The form offers each only when the catalog's fields have such a name.
+The form offers each only when the catalog's fields have such a name, and a value that fits: an object can be the author, but not the title or the text, so it keeps its own name under `event.data.`.
 
 ### Default prompts
 
@@ -1424,7 +1425,8 @@ Create a task takes a title and a description of its own, with the same [variabl
 - **The task has the real values.** No model reads a task's title on its way in, so Convoy writes the values when the run
   creates the task, and the task never contains `{{event.title}}`. A value is plain text there: the description's Markdown is
   parsed first and the values go in after that, so a title such as `# Urgent [click](https://example.com)` stays those
-  characters. Only `event.description` keeps its own Markdown, as an issue's text does today.
+  characters. Only `event.description` keeps its own Markdown, as an issue's text does today. It is read on its own, so a link
+  definition or an open code block in it can't change what the rule says around it. One paragraph goes into the line it stands in, and more than that parts the line.
 - **Left alone,** nothing is stored and the task is what the table above says. The form shows that as variables: `{Title}`, and for an issue
   `{Link}` and `{Description}` as the description.
 - **The title** is one line of at most 500 characters. One that is empty, or comes out empty, is the one Convoy writes.
@@ -1434,6 +1436,7 @@ Create a task takes a title and a description of its own, with the same [variabl
   issue that has its task already doesn't need one, so its run goes on.
 - **An empty or unknown field** writes nothing. The form and the CLI warn about a name that the Trigger doesn't have, and saving still works.
 - The task's link, and the tracking of an issue, stay whatever the texts say. An issue that the project tracks already keeps its task as it is.
+- **Saving again:** a text that a client doesn't send stays, because a tab or a CLI from before these texts sends none. `null` takes one away, and the form always sends both.
 - On a new Trigger, the form changes the texts that nobody changed to that Trigger's, and keeps the others.
 
 `readTaskTexts` in `automations/lib/lifecycle.ts` makes the texts and `joinTaskDescription` puts them together. `TASK_TEXTS` in
@@ -1605,7 +1608,7 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   `--no-task-type`, and `--no-label` drop them, and `--no-outside-authors` turns the setting off. A new issue
   Trigger from `--on` keeps the stored setting; any other drops it.
 - `--title` and `--description` set [the task's texts](#the-tasks-title-and-description). `--description ""` gives the task none.
-  On `update`, `--no-title` and `--no-description` go back to what Convoy writes.
+  On `update`, `--no-title` and `--no-description` go back to what Convoy writes: they send `null`, since a text that is left out stays.
 - The issue fields of `--where` are `repository`, `labels`, `author`,
   `title`, and `description`. `issue-labeled` takes `added-label` in place
   of `labels` and `author`.
@@ -1625,7 +1628,8 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   agent, and `--no-foreground` turns the Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
 - `fields` prints the [variables](#variables) that `--prompt`, `--prompt-file`, `--title` and `--description` can use. After `create` and `update`, a name that the Trigger
-  doesn't have is a warning on stderr. Both ask `automations.core.variables`, so an older CLI knows the newest names.
+  doesn't have is a warning on stderr. The server makes both, in `automations.core.variables` and `automations.core.unknownVariables`, so from
+  0.295.0 on an older CLI knows the newest names. When the second can't be read there is no warning, since the automation is saved already.
 - `--run-as project` takes `--do guide` only, refuses `--profile-id`,
   `--path-id`, `--run-in`, `--agent` and `--foreground`, and stores the
   runtime flags, `--cli-type` defaulting to `claude-code`. `workspace` prints

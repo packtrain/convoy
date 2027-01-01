@@ -70,7 +70,7 @@ export const eventField = v.object({
   kind: v.union(
     v.literal("text"), v.literal("name"), v.literal("list"), v.literal("number"), v.literal("boolean"), v.literal("choice"), v.literal("id"), v.literal("link"), v.literal("time")
   ),
-  options: v.array(v.string()), listed: v.boolean(),
+  options: v.array(v.string()), listed: v.boolean(), named: v.optional(v.literal(true)),
 });
 export type EventField = Infer<typeof eventField>;
 /** The event of a connection, as far as its variables need it. */

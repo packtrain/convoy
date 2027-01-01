@@ -383,7 +383,7 @@ export async function readTaskTexts(ctx: QueryCtx, trigger: AutomationTrigger, s
     if (typeof part === "string") return { markdown: part };
     const value = values[part.name];
     const text = value.length > MAX_TASK_VALUE_LENGTH ? `${clampChars(value, MAX_TASK_VALUE_LENGTH - 1)}…` : value;
-    return part.name === "description" ? { markdown: text } : { text, isLink: part.name === "link" };
+    return { text, isLink: part.name === "link", isMarkdown: part.name === "description" };
   });
   return { ...(name ? { name } : {}), description: joinTaskDescription(parts) };
 }

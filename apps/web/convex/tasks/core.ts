@@ -60,7 +60,7 @@ import {
   type TaskUpdateFields,
   assigneeIdInputValidator,
 } from "./lib/validators";
-import { buildTaskSearchText, normalizeWhitespace } from "./lib/searchText";
+import { buildTaskSearchText } from "./lib/searchText";
 import { assertProjectAllowsStatus, requireTaskCover } from "./lib/invariants";
 import { getAppendRankForList } from "./lib/ranking";
 import { enrichTasksWithUserDetails } from "./lib/hydrate";
@@ -592,13 +592,14 @@ export const createForAutomation = internalMutation({
     const project = await getProjectById(ctx, args.projectId);
     if (!user || !project) throw new Error(`Acting user ${userId} or project ${args.projectId} not found`);
     const listId = listKey === BACKLOG_SYSTEM_LIST.listKey ? BACKLOG_SYSTEM_LIST.ref : (parsePersistedTaskListKey(listKey) ?? listKey);
-    // The task holds the description twice, the second time for the search, and a document has at most 1 MiB.
-    ensure(getConvexSize([task.description ?? "", normalizeWhitespace(task.description ?? "")])).lte(1_000_000, errors.DESCRIPTION_TOO_LARGE);
     const now = Date.now();
     const externalLinks = externalLink ? [{ ...normalizeExternalLinkInput(externalLink.link), id: externalLink.id, createdAt: now, updatedAt: now }] : undefined;
     return insertCreatedTask(ctx, { user, project, attribution, automationRounds, externalLinks }, { ...task, listId, clientId: crypto.randomUUID(), priority: "None", status: Status.TODO });
   },
 });
+
+/** What a task's description and its text for the search may take of the 1 MiB that a document has. */
+const MAX_TASK_TEXT_BYTES = 1_040_000;
 
 /** The create path after its checks: `create` for the caller, `createForAutomation` for an Automation's Acting user. */
 async function insertCreatedTask(
@@ -674,6 +675,8 @@ async function insertCreatedTask(
     description,
     tags: args.tags,
   });
+  // The description is in it twice, the second time in lower case, which can take more bytes.
+  ensure(getConvexSize([description ?? "", searchText])).lte(MAX_TASK_TEXT_BYTES, errors.DESCRIPTION_TOO_LARGE);
   const taskId = await insertTask(ctx, {
     projectId: args.projectId,
     parentId: args.parentId,

@@ -334,6 +334,11 @@ export type ThreadAction = StartThreadAction | GeneratePrGuideAction;
 export const automationActionValidator = v.union(startThreadActionValidator, createTaskActionValidator, generatePrGuideActionValidator);
 export type AutomationAction = Infer<typeof automationActionValidator>;
 
+const sentText = v.optional(v.union(v.string(), v.null()));
+/** An Action as a client sends it. A created task's text that is left out stays as it was, since older clients don't know it; null takes it away. */
+export const sentActionValidator = v.union(startThreadActionValidator, createTaskActionValidator.omit("title", "description").extend({ title: sentText, description: sentText }), generatePrGuideActionValidator);
+export type SentAction = Infer<typeof sentActionValidator>;
+
 /** `member` is the Acting user; `project` is the project's service account (docs/specs/automations.md#run-as-project). */
 export const automationRunAsValidator = v.union(v.literal("member"), v.literal("project"));
 export type AutomationRunAs = Infer<typeof automationRunAsValidator>;

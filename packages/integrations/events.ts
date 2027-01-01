@@ -30,6 +30,8 @@ export type EventField = {
   options: string[];
   /** Its values can be read from the service. */
   listed: boolean;
+  /** An object, which counts as its name. Only what reads a name can read it. */
+  named?: true;
 };
 
 export type CatalogEvent = {
@@ -206,7 +208,7 @@ function toFields(service: string, payload: Fields): EventField[] {
       const path = keys.join(".");
       // The name of a card is called "Card". Each next name is longer, for when another field has the one before.
       const names = isWord && above.length > 0 ? [above.slice(-1), keys.slice(-2), keys] : [[short in properties ? short : key], keys.slice(-2), keys];
-      found.push({ field: { path, ...kind, listed: eventChoice(service, path, true) !== null }, names });
+      found.push({ field: { path, ...kind, listed: eventChoice(service, path, true) !== null, ...(name !== undefined ? { named: true as const } : {}) }, names });
     }
   }
   walk(inner(payload.properties), []);
