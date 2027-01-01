@@ -25,8 +25,12 @@ export interface FolderMoveItem {
 export interface FolderDestination {
   folderId: Id<"artifactFolders"> | null;
   folderName: string;
+  /** What tells it from a folder of the same name beside it (lib/artifacts/naming.ts). */
+  distinction?: string;
   isPrivate?: boolean;
 }
+
+export const folderLabel = ({ folderName, distinction }: FolderDestination) => `"${folderName}"${distinction ? ` (${distinction})` : ""}`;
 
 /** Who sees a file changes only on the way into a private folder; a private one coming out might look shared. */
 function visibilityNote(item: FolderMoveItem, to: FolderDestination): string {
@@ -61,7 +65,7 @@ export function useMoveToFolder() {
           ...(seenIn !== undefined && { expectedFolderId: seenIn }),
         });
       }
-      toast.success(`"${item.name}" moved to ${to.folderId ? `"${to.folderName}"` : to.folderName}${visibilityNote(item, to)}`);
+      toast.success(`"${item.name}" moved to ${to.folderId ? folderLabel(to) : to.folderName}${visibilityNote(item, to)}`);
       return true;
     } catch (error) {
       return STALE.includes(showConvexErrorToast(error, `Could not move the ${item.kind}`));

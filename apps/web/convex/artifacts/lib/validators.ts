@@ -63,6 +63,8 @@ export const taskArtifactSummaryValidator = v.object({
   projectId: v.id("projects"),
   taskId: v.optional(v.id("tasks")),
   folderId: v.optional(v.id("artifactFolders")),
+  /** Search results only: they come from every folder. Absent at the root. */
+  folderName: v.optional(v.string()),
   visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
@@ -99,7 +101,7 @@ export const taskArtifactValidator = v.object({
 });
 
 /** The artifact as list reads return it: attribution is recorded, not shown (docs/specs/agent-attribution.md); the sort key is internal. */
-export function toTaskArtifactSummary(artifact: Doc<"artifacts">) {
+export function toTaskArtifactSummary(artifact: Doc<"artifacts">): TaskArtifactSummary {
   const { createdAttribution: _created, updatedAttribution: _updated, nameSortKey: _sortKey, ...summary } = artifact;
   void _created;
   void _updated;

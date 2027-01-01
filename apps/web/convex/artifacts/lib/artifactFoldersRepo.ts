@@ -18,6 +18,10 @@ export async function getVisibleArtifactFolderById(ctx: Ctx, folderId: Id<"artif
   return folder && isArtifactVisibleTo(folder, userId) ? folder : null;
 }
 
+export async function getArtifactFoldersByIds(ctx: Ctx, folderIds: Id<"artifactFolders">[]): Promise<(Doc<"artifactFolders"> | null)[]> {
+  return Promise.all(folderIds.map((folderId) => ctx.db.get("artifactFolders", folderId)));
+}
+
 /** The team folders directly in `parentId` (the root without one), by name. */
 export async function listTeamArtifactFolders(
   ctx: Ctx,

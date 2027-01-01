@@ -135,16 +135,22 @@ export function TaskArtifactPanelHeader({
   const onlyInto = useArtifactOnlyInto();
   // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
   const showDisabledPin = pinFor !== null && !artifact.taskId && artifact.visibility === "private";
+  // Phones have no room for a project artifact's breadcrumb, so an arrow takes the type icon's place.
+  const showPhoneBack = taskBreadcrumb !== null && !taskRefId;
+  const TypeIcon = isHtml ? FileCode : FileText;
 
   return (
     <div className="flex items-center justify-between border-b border-border px-4 py-1">
       {/* The input's bottom padding lifts the shared text baseline 1px to center it with the icons. */}
       <div className="flex min-w-0 flex-1 items-baseline gap-2 pr-2">
-        {isHtml ? (
-          <FileCode className="size-4 shrink-0 self-center text-muted-foreground" />
-        ) : (
-          <FileText className="size-4 shrink-0 self-center text-muted-foreground" />
-        )}
+        {showPhoneBack ? (
+          <Button variant="ghost" size="icon-sm" className="-ml-2 shrink-0 self-center text-muted-foreground md:hidden" asChild>
+            <AppLink href={taskBreadcrumb} aria-label={`Back to ${folder?.name ?? "Artifacts"}`}>
+              <ChevronLeft />
+            </AppLink>
+          </Button>
+        ) : null}
+        <TypeIcon className={cn("size-4 shrink-0 self-center text-muted-foreground", showPhoneBack && "max-md:hidden")} />
         <input
           type="text"
           autoFocus={autoFocusName}
@@ -451,10 +457,11 @@ function ArtifactVisibilityMenu({
             const option = VISIBILITY[key];
             const isBlocked = key === "team" && isInPrivateFolder;
             return (
-              <DropdownMenuRadioItem key={key} value={key} disabled={isBlocked} className="items-start">
-                <option.icon className="mt-0.5" />
+              <DropdownMenuRadioItem key={key} value={key} disabled={isBlocked} className="items-start data-[disabled]:opacity-100">
+                {/* Only these dim: the reason below has to stay readable. */}
+                <option.icon className={cn("mt-0.5", isBlocked && "opacity-50")} />
                 <span className="flex flex-col">
-                  <span>{option.label}</span>
+                  <span className={cn(isBlocked && "opacity-50")}>{option.label}</span>
                   <span className="text-xs text-muted-foreground">{isBlocked ? "Move it out of its private folder first" : option.description}</span>
                 </span>
               </DropdownMenuRadioItem>

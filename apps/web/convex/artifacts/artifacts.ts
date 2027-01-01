@@ -62,7 +62,7 @@ import {
 import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import { errors as taskErrors } from "../tasks/errors";
 import { getReadableArtifact, requireArtifactAccess, requireArtifactFolderIn, requireWritableArtifact } from "./lib/permissions";
-import { getVisibleArtifactFolderById, normalizeArtifactFolderId } from "./lib/artifactFoldersRepo";
+import { getArtifactFoldersByIds, getVisibleArtifactFolderById, normalizeArtifactFolderId } from "./lib/artifactFoldersRepo";
 import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
 import { errors } from "./errors";
 import { join } from "../lib/shared/join";
@@ -171,6 +171,8 @@ export const listProjectArtifacts = query({
     contentType: v.optional(artifactContentTypeValidator),
     /** Covers the whole project, whatever `folderId` says. */
     search: v.optional(v.string()),
+    /** Adds `folderName` to search results, at a read for each folder they are in. */
+    withFolderNames: v.optional(v.boolean()),
     /** Only what is directly in this folder, or at the root for null. Without one, the whole project. */
     folderId: v.optional(v.union(v.string(), v.null())),
     apiKey: v.optional(v.string()),
@@ -184,6 +186,7 @@ export const listProjectArtifacts = query({
     if (!auth || isBadFolder || !(await hasProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) {
       return { page: [], isDone: true, continueCursor: "" };
     }
+    const search = normalizeArtifactSearch(args.search);
     const result = await paginateProjectArtifacts(
       ctx,
       {
@@ -193,11 +196,17 @@ export const listProjectArtifacts = query({
         owner: args.owner ?? "anyone",
         sort: args.sort ?? "updatedAt",
         contentType: args.contentType,
-        search: normalizeArtifactSearch(args.search),
+        search,
       },
       args.paginationOpts
     );
-    return { ...result, page: result.page.map(toTaskArtifactSummary) };
+    if (!search || !args.withFolderNames) return { ...result, page: result.page.map(toTaskArtifactSummary) };
+    // Whoever sees a file sees its folder: a private folder holds only its owner's files.
+    const page = await join(result.page)
+      .on((artifact) => artifact.folderId)
+      .with((ids) => getArtifactFoldersByIds(ctx, ids))
+      .selectAll((artifact, folder) => ({ ...toTaskArtifactSummary(artifact), ...(folder && { folderName: folder.name }) }));
+    return { ...result, page };
   },
 });
 

@@ -8,8 +8,8 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { showConvexErrorToast } from "@/lib/errors";
-import { dragFitsFolderKind, dragHasArtifactForProject, dragHasFolderItemForProject, readResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
-import { useMoveToFolder, type FolderDestination } from "./use-move-to-folder";
+import { dragFitsFolderKind, dragHasArtifactForProject, dragHasFolderItemForProject, dragIsPinned, readResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { folderLabel, useMoveToFolder, type FolderDestination } from "./use-move-to-folder";
 
 /** A folder also takes the project's own files and folders. */
 type MoveTo = "project" | FolderDestination | { taskId: Id<"tasks">; taskRef: string };
@@ -21,6 +21,8 @@ const targetKey = (to: MoveTo) => (to === "project" ? to : "taskId" in to ? to.t
 /** What makes an element a drop target, from `useArtifactMoveDrops`. */
 export interface DropTarget {
   isOver: boolean;
+  /** Whether what is over it is pinned. */
+  isPinned: boolean;
   dropProps: Required<Pick<HTMLAttributes<HTMLElement>, "onDragOver" | "onDragLeave" | "onDrop">>;
 }
 
@@ -28,7 +30,7 @@ function describeMove(artifact: ResourceDragPayload, to: MoveTo) {
   const task = taskOf(to);
   if (!task) {
     const folder = folderOf(to);
-    const place = folder?.folderId ? `"${folder.folderName}"` : "the workspace";
+    const place = folder?.folderId ? folderLabel(folder) : "the workspace";
     return {
       place,
       title: `Move "${artifact.name}" to ${place}?`,
@@ -61,6 +63,7 @@ export function useArtifactMoveDrop({ projectId, to }: { projectId: string | und
  */
 export function useArtifactMoveDrops({ projectId, scope }: { projectId: string | undefined; scope: string }) {
   const [over, setOver] = useState<string | null>(null);
+  const [isPinned, setIsPinned] = useState(false);
   const [pending, setPending] = useState<{ artifact: ResourceDragPayload; to: MoveTo; scope: string } | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
@@ -85,6 +88,7 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
       ((isMovable(dataTransfer) && !refuses(dataTransfer)) || (folder !== null && !tasksOnly && dragHasFolderItemForProject(dataTransfer, projectId, into)));
     return {
       isOver: over === key,
+      isPinned,
       dropProps: {
         onDragOver: (event: DragEvent<HTMLElement>) => {
           if (refuses(event.dataTransfer)) {
@@ -98,6 +102,7 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
           event.stopPropagation();
           event.dataTransfer.dropEffect = "move";
           setOver(key);
+          setIsPinned(dragIsPinned(event.dataTransfer));
         },
         onDragLeave: (event: DragEvent<HTMLElement>) => {
           if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;

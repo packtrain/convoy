@@ -22,6 +22,8 @@ export interface PageBreadcrumbParent {
   className?: string;
   /** For the item around the link, e.g. to make it a drop target. */
   itemProps?: ComponentProps<"li">;
+  /** Beside the link in that item, e.g. what a drop there does. */
+  note?: ReactNode;
 }
 
 /** A page's way back: its parents, then the page itself. A `page` that isn't text brings its own markup. */
@@ -50,8 +52,9 @@ export function PageBreadcrumb({
                   </AppLink>
                 </BreadcrumbLink>
               ) : (
-                <span className="truncate">{parent.label}</span>
+                <span title={parent.title} className="truncate">{parent.label}</span>
               )}
+              {parent.note}
             </BreadcrumbItem>
             <BreadcrumbSeparator className={cn(parent.className, "shrink-0")} />
           </Fragment>

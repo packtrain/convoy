@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps, type FocusEvent, type RefObject } from "react";
 import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, FolderInput, FolderLock, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
+import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, Folder, FolderInput, FolderLock, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
@@ -31,6 +31,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useIsMobile } from "@/hooks/browser/use-mobile";
 import { useDebounce } from "@/hooks/react/use-debounce";
 import { useLastResolvedValue } from "@/hooks/react/use-last-resolved-value";
 import { useAppAuth, useAppConvexAuth } from "@/lib/auth/hooks";
@@ -43,6 +44,7 @@ import { setResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/re
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, href, useNavigation, useRouteParams } from "@/lib/navigation";
+import { folderDistinctions } from "@/lib/artifacts/naming";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
@@ -51,6 +53,9 @@ import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, Private
 
 const PAGE_SIZE = 40;
 const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3";
+// Short cards, so phones fit two across.
+const FOLDER_GRID = cn(CARD_GRID, "max-sm:grid-cols-2");
+const EMPTY_ITEM_ID = "empty";
 const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
 
 const LAYOUTS = { grid: { label: "Grid", icon: LayoutGrid }, list: { label: "List", icon: List } } as const;
@@ -82,6 +87,60 @@ const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list"
 type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
 
 const toDestination = ({ _id, name, visibility }: Pick<ArtifactFolder, "_id" | "name" | "visibility">) => ({ folderId: _id, folderName: name, isPrivate: visibility === "private" });
+
+/**
+ * When the item that had focus leaves the list (moved, deleted), its menu button goes too and focus drops to the body.
+ * This hands it to the next item, else the one before, else the first there is, else `fallback`. Another `scope` is another list, so nothing left it.
+ */
+function useFocusAfterRemoval({ ids, scope, isDialogOpen, fallback }: { ids: string[]; scope: string; isDialogOpen: boolean; fallback: RefObject<HTMLElement | null> }) {
+  const focused = useRef<string | null>(null);
+  const last = useRef({ ids, scope });
+  const neighbors = useRef<string[] | null>(null);
+  const created = useRef<string | null>(null);
+  const key = ids.join();
+  useEffect(() => {
+    const before = last.current;
+    last.current = { ids, scope };
+    if (before.scope !== scope) {
+      focused.current = null;
+      neighbors.current = null;
+      return;
+    }
+    const index = focused.current === null || ids.includes(focused.current) ? -1 : before.ids.indexOf(focused.current);
+    if (index !== -1) neighbors.current = [...before.ids.slice(index + 1), ...before.ids.slice(0, index).reverse()];
+    if (!neighbors.current || isDialogOpen) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const restore = () => {
+      const active = document.activeElement;
+      // A dialog holds focus until it has faded out, then drops it.
+      if (active?.closest('[role="dialog"], [role="alertdialog"]')) {
+        timer = setTimeout(restore, 50);
+        return;
+      }
+      const next = [created.current, ...(neighbors.current ?? [])].find((id) => id !== null && ids.includes(id)) ?? ids[0];
+      neighbors.current = null;
+      created.current = null;
+      if (active && active !== document.body) return;
+      (document.querySelector<HTMLElement>(`[data-item-id="${next}"] a`) ?? fallback.current)?.focus();
+    };
+    // After the dialog that just closed has tried to return focus itself.
+    timer = setTimeout(restore);
+    return () => clearTimeout(timer);
+    // `key` stands for `ids`, a new array each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, scope, isDialogOpen, fallback]);
+  const onFocusCapture = (event: FocusEvent<HTMLElement>) => {
+    const id = event.target.closest<HTMLElement>("[data-item-id]")?.dataset.itemId;
+    if (id) focused.current = id;
+    // On to another control of the page. A menu or dialog of the item is a portal, so it is outside.
+    else if (event.currentTarget.contains(event.target)) focused.current = null;
+  };
+  /** The new folder takes over from the empty folder's button, which leaves; from the toolbar, focus goes back there. */
+  const onFolderCreated = (id: string) => {
+    if (focused.current === EMPTY_ITEM_ID) created.current = id;
+  };
+  return { onFocusCapture, onFolderCreated };
+}
 
 /** One folder of the project's own artifacts (docs/specs/project-artifacts.md#artifacts-page): its folders, then a paginated grid or list. */
 export function ProjectArtifactsPage() {
@@ -140,7 +199,7 @@ export function ProjectArtifactsPage() {
     api.artifacts.artifacts.listProjectArtifacts,
     projectId
       ? // A search covers the whole project; without one, only the open folder.
-        { projectId, owner, sort, ...(type !== "all" && { contentType: type }), ...(search ? { search } : { folderId: folderParam }) }
+        { projectId, owner, sort, ...(type !== "all" && { contentType: type }), ...(search ? { search, withFolderNames: true } : { folderId: folderParam }) }
       : "skip",
     { initialNumItems: PAGE_SIZE }
   );
@@ -178,7 +237,16 @@ export function ProjectArtifactsPage() {
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const isMobile = useIsMobile();
   const [isCreating, setIsCreating] = useState(false);
+  const itemIds = [...(search ? [] : (folders ?? [])), ...(shown ?? [])].map((item) => item._id);
+  const { onFocusCapture, onFolderCreated } = useFocusAfterRemoval({
+    // The empty folder's New folder button counts as an item: it leaves when the first folder arrives.
+    ids: itemIds.length > 0 ? itemIds : [EMPTY_ITEM_ID],
+    scope: [folderCacheKey, search, type, owner].join(),
+    isDialogOpen: moveTarget !== null || folderDialog !== null || deleteTarget !== null,
+    fallback: searchRef,
+  });
   // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
   const showCreate = myRole === undefined || readOnlyReason === null;
   const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating && (folderParam === null || folderId !== undefined);
@@ -254,16 +322,19 @@ export function ProjectArtifactsPage() {
     // The button leaves with the empty state.
     searchRef.current?.focus();
   };
+  const createFolder = () => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId, visibility: isPrivateFolder ? "private" : "team" });
   const createDocument = () => void create(async () => ({ name: "Untitled" }), "Could not create the document");
   // Search results are files only.
   const shownFolders = search ? [] : folders;
+  const distinctions = folderDistinctions(shownFolders ?? []);
   const folderItem = (folder: ArtifactFolder) => (
     <FolderItem
       key={folder._id}
       folder={folder}
+      distinction={distinctions.get(folder._id)}
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
-      drop={moveDrops.dropTarget(toDestination(folder))}
+      drop={moveDrops.dropTarget({ ...toDestination(folder), distinction: distinctions.get(folder._id) })}
       dragProps={dragProps({ kind: "folder", resourceId: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility })}
       onMove={canMove ? () => setMoveTarget({ kind: "folder", id: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility }) : null}
       onRename={canMove ? () => setFolderDialog({ kind: "rename", folder }) : null}
@@ -287,6 +358,7 @@ export function ProjectArtifactsPage() {
       <FileItem
         key={artifact._id}
         artifact={artifact}
+        location={found && (artifact.folderName ?? "Artifacts")}
         pin={pin}
         onMove={canMove ? () => setMoveTarget({ ...moving, id: artifact._id }) : null}
         onDelete={canMove ? () => setDeleteTarget(artifact) : null}
@@ -298,11 +370,12 @@ export function ProjectArtifactsPage() {
   const emptyCopy = isFiltered
     ? { title: "No artifacts match", description: "Try another name, type, or owner." }
     : folderParam
-      ? { title: "This folder is empty", description: isPrivateFolder ? "Only you and your agents can see what you create here." : "New documents and folders you create here show up here." }
+      ? { title: "This folder is empty", description: isPrivateFolder ? "Only you and your agents can see what is added here." : "New documents and folders show up here." }
       : { title: "No artifacts yet", description: "Documents the team and its agents write for the whole workspace show up here." };
   return (
     <main
       {...pageDrop?.dropProps}
+      onFocusCapture={onFocusCapture}
       className={cn("flex min-h-screen flex-col bg-background text-foreground", pageDrop?.isOver && "ring-2 ring-inset ring-ring")}
     >
       {moveDrops.dialog}
@@ -326,7 +399,7 @@ export function ProjectArtifactsPage() {
                 ref={searchRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={folderParam ? "Search all artifacts" : "Search artifacts"}
+                placeholder={!folderParam ? "Search artifacts" : isMobile ? "Search all" : "Search all artifacts"}
                 aria-label="Search artifacts"
                 showClearButton={query !== ""}
                 onClear={() => setQuery("")}
@@ -357,7 +430,7 @@ export function ProjectArtifactsPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-52">
-                      <DropdownMenuItem onSelect={() => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId, visibility: isPrivateFolder ? "private" : "team" })}>
+                      <DropdownMenuItem onSelect={createFolder}>
                         <FolderPlus /> New folder
                       </DropdownMenuItem>
                       {/* A team folder holds no private ones, and in a private folder everything new is private. */}
@@ -383,6 +456,8 @@ export function ProjectArtifactsPage() {
               <input ref={fileInputRef} type="file" accept=".md,.html,.htm" className="hidden" onChange={(event) => void upload(event)} />
             </div>
           </div>
+          {/* The breadcrumb still names the open folder, which the results don't stay in. */}
+          {search && folderParam !== null ? <p className="mb-3 text-xs text-muted-foreground">Results from all folders</p> : null}
           {/* Files wait for the folders above them, so nothing shifts. The list keeps both in one frame. */}
           {layout === "list" ? (
             folderItems.length + fileItems.length > 0 ? (
@@ -392,10 +467,12 @@ export function ProjectArtifactsPage() {
               </div>
             ) : null
           ) : folderItems.length > 0 ? (
-            <div role="group" aria-label="Folders" className={cn("mb-4", CARD_GRID)}>
+            <div role="group" aria-label="Folders" className={cn("mb-4", FOLDER_GRID)}>
               {folderItems}
             </div>
           ) : null}
+          {/* Only the root: a folder below it often holds none. */}
+          {shownFolders === undefined && folderParam === null && layout === "grid" ? <FoldersSkeleton /> : null}
           {isLoadingFiles ? (
             <ArtifactsSkeleton layout={layout} />
           ) : shown.length === 0 && folderItems.length > 0 && !isFiltered ? null : shown.length === 0 ? (
@@ -403,7 +480,7 @@ export function ProjectArtifactsPage() {
               variant={isFiltered ? "default" : "panel"}
               titleAs={isFiltered ? "h3" : "h2"}
               className={isFiltered ? undefined : "mx-auto mt-16 w-full max-w-4xl"}
-              icon={FileText}
+              icon={folderParam !== null && !isFiltered ? Folder : FileText}
               title={emptyCopy.title}
               description={emptyCopy.description}
               action={
@@ -412,9 +489,16 @@ export function ProjectArtifactsPage() {
                     Clear filters
                   </Button>
                 ) : showCreate ? (
-                  <Button disabled={!canCreate} onClick={createDocument}>
-                    {folderParam ? "New document" : "Write the first document"}
-                  </Button>
+                  <>
+                    {folderParam !== null ? (
+                      <Button data-item-id={EMPTY_ITEM_ID} variant="outline" disabled={!canCreate} onClick={createFolder}>
+                        New folder
+                      </Button>
+                    ) : null}
+                    <Button disabled={!canCreate} onClick={createDocument}>
+                      {folderParam !== null ? "New document" : "Write the first document"}
+                    </Button>
+                  </>
                 ) : null
               }
             />
@@ -426,7 +510,7 @@ export function ProjectArtifactsPage() {
           {moveTarget && projectId ? (
             <MoveToFolderDialog projectId={projectId} item={moveTarget} onClose={() => setMoveTarget((current) => (current === moveTarget ? null : current))} />
           ) : null}
-          {folderDialog ? <FolderDialog target={folderDialog} onClose={() => setFolderDialog((current) => (current === folderDialog ? null : current))} /> : null}
+          {folderDialog ? <FolderDialog target={folderDialog} onCreated={onFolderCreated} onClose={() => setFolderDialog((current) => (current === folderDialog ? null : current))} /> : null}
           {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
         </div>
       </div>
@@ -540,6 +624,8 @@ function updatedLabel(updatedAt: number) {
 
 type ItemProps = {
   artifact: ArtifactSummary;
+  /** The folder it is in, for a search result: those come from everywhere. */
+  location: string | undefined;
   /** Null for viewers, task artifacts and private ones (docs/specs/project-artifacts.md#pins). */
   pin: ArtifactPin | null;
   /** Move and Delete are null for viewers. */
@@ -640,15 +726,25 @@ function ArtifactActions({
   );
 }
 
-/** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
-function ArtifactCard({ artifact, pin, onMove, onDelete, dragProps, href }: ItemProps) {
+function ItemLocation({ name, className }: { name: string | undefined; className?: string }) {
+  if (name === undefined) return null;
   return (
-    <div className="group relative">
+    <span title={name} className={cn("flex min-w-0 items-center gap-1 text-xs text-muted-foreground", className)}>
+      <Folder className="size-3 shrink-0" aria-hidden="true" />
+      <span className="truncate">{name}</span>
+    </span>
+  );
+}
+
+/** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
+function ArtifactCard({ artifact, location, pin, onMove, onDelete, dragProps, href }: ItemProps) {
+  return (
+    <div data-item-id={artifact._id} className="group relative">
       <AppLink
         href={href}
         {...dragProps}
         // The explicit label overrides the badge's text, so it carries the type itself.
-        aria-label={[artifact.name, TYPE_NAMES[artifact.contentType], artifact.visibility === "private" && "private"].filter(Boolean).join(", ")}
+        aria-label={[artifact.name, TYPE_NAMES[artifact.contentType], artifact.visibility === "private" && "private", location !== undefined && `in ${location}`].filter(Boolean).join(", ")}
         className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex items-center gap-1.5">
@@ -659,6 +755,7 @@ function ArtifactCard({ artifact, pin, onMove, onDelete, dragProps, href }: Item
         <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium wrap-anywhere">
           {artifact.name}
         </span>
+        <ItemLocation name={location} className="mt-0.5" />
         <span className="mt-0.5 text-xs text-muted-foreground">{updatedLabel(artifact.updatedAt)}</span>
         {artifact.preview ? (
           <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
@@ -669,9 +766,9 @@ function ArtifactCard({ artifact, pin, onMove, onDelete, dragProps, href }: Item
   );
 }
 
-function ArtifactRow({ artifact, pin, onMove, onDelete, dragProps, href }: ItemProps) {
+function ArtifactRow({ artifact, location, pin, onMove, onDelete, dragProps, href }: ItemProps) {
   return (
-    <div className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
+    <div data-item-id={artifact._id} className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
       {/* The right padding keeps the name clear of the actions and time. */}
       <AppLink
         href={href}
@@ -679,13 +776,31 @@ function ArtifactRow({ artifact, pin, onMove, onDelete, dragProps, href }: ItemP
         className="flex items-center gap-3 py-3 pr-20 pl-4"
       >
         <ArtifactIcon contentType={artifact.contentType} />
-        <span className="flex min-w-0 flex-1 items-center gap-1.5">
-          <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
-          <TypeBadge contentType={artifact.contentType} />
-          <PrivateLock visibility={artifact.visibility} />
+        {/* On phones the folder goes under the name, which needs the width. */}
+        <span className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center">
+          <span className="flex min-w-0 items-center gap-1.5 sm:flex-1">
+            <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
+            <TypeBadge contentType={artifact.contentType} />
+            <PrivateLock visibility={artifact.visibility} />
+          </span>
+          <ItemLocation name={location} className="sm:max-w-48 sm:shrink-0" />
         </span>
       </AppLink>
       <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
+    </div>
+  );
+}
+
+/** A row of folder cards at their loaded size. */
+function FoldersSkeleton() {
+  return (
+    <div className={cn("mb-4", FOLDER_GRID)} aria-label="Loading folders">
+      {Array.from({ length: 4 }, (_, index) => (
+        <div key={index} className="flex items-center gap-2 rounded-xl border edge-quiet bg-card px-3.5 py-3">
+          <Skeleton className="size-4 rounded-sm" />
+          <Skeleton className="h-5 w-20 rounded-sm" />
+        </div>
+      ))}
     </div>
   );
 }

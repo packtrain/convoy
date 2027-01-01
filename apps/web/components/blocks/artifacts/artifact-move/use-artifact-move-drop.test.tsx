@@ -207,6 +207,11 @@ describe("useArtifactMoveDrop", () => {
     await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Runbook" moved to "Mine". Now Private and unpinned: only you and your agents can see it'));
     drop({ ...privateArtifact, folderId: null });
     await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Notes" moved to "Mine"'));
+    // Another folder beside it has its name, so the toast says which one.
+    cleanup();
+    render(<Target to={{ folderId: "folder_9" as Id<"artifactFolders">, folderName: "Mine", isPrivate: true, distinction: "Mar 5, 2026" }} />);
+    drop({ ...privateArtifact, folderId: null });
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Notes" moved to "Mine" (Mar 5, 2026)'));
 
     drop(taskArtifact);
     expect(screen.getByRole("dialog").textContent).toContain("becomes Private, so only you and your agents see it");

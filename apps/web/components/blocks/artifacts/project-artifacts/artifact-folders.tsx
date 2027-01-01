@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent, type HTMLAttributes } from "react";
+import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes } from "react";
 import { useMutation } from "convex/react";
 import { Copy, Folder, FolderInput, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
@@ -25,7 +25,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
-import { showConvexErrorToast } from "@/lib/errors";
+import { errors } from "@/convex/artifacts/errors";
+import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, href, type RouteTarget } from "@/lib/navigation";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -63,7 +64,17 @@ export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibi
   );
 }
 
-/** `Artifacts > … > parent > folder`; phones show only the parent and the folder. Undefined while the path loads. Each link takes drops. */
+/** On a private folder's edge while a drag is over it: a drop has no confirm, so the target says who will see the file. */
+function PrivateDropNote({ visibility, drop, className }: { visibility: ArtifactFolder["visibility"]; drop: DropTarget; className: string }) {
+  if (!drop.isOver || visibility !== "private") return null;
+  return (
+    <span className={cn("pointer-events-none absolute z-10 w-max rounded-full border bg-popover px-2 py-0.5 text-xs text-popover-foreground shadow-sm", className)}>
+      {drop.isPinned ? "Becomes private and leaves the team's sidebar" : "Only you and your agents will see it"}
+    </span>
+  );
+}
+
+/** `Artifacts > … > grandparent > parent > folder`; phones leave the grandparent out. Undefined while the path loads. Each link takes drops. */
 export function FolderBreadcrumb({
   path,
   organizationSlug,
@@ -76,43 +87,44 @@ export function FolderBreadcrumb({
   /** For a folder above, or the root (null). */
   dropTarget: (folder: FolderPath[number] | null) => DropTarget;
 }) {
-  const dropItemProps = (folder: FolderPath[number] | null) => {
-    const { isOver, dropProps } = dropTarget(folder);
-    // The padding makes a line of text easier to hit.
-    return { ...dropProps, className: cn("-mx-1 -my-2 rounded-md px-1 py-2", isOver && "ring-2 ring-ring") };
+  const droppable = (folder: FolderPath[number] | null): Pick<PageBreadcrumbParent, "itemProps" | "note"> => {
+    const drop = dropTarget(folder);
+    return {
+      // The padding makes a line of text easier to hit.
+      itemProps: { ...drop.dropProps, className: cn("relative -mx-1 -my-2 rounded-md px-1 py-2", drop.isOver && "ring-2 ring-ring") },
+      note: folder ? <PrivateDropNote visibility={folder.visibility} drop={drop} className="top-full left-0 mt-1" /> : null,
+    };
   };
   const root: PageBreadcrumbParent = {
     label: "Artifacts",
     href: appRoute.projectArtifacts(organizationSlug, projectAlias),
-    itemProps: dropItemProps(null),
+    ...droppable(null),
   };
   if (!path) return <PageBreadcrumb className="flex-1" parents={[root]} page={<Skeleton className="h-4 w-28" />} />;
   const link = (folderId: string) => appRoute.projectArtifacts(organizationSlug, projectAlias, folderId);
   const current = path[path.length - 1];
   const above = path.slice(0, -1);
-  const hidden = above.length > 2 ? above.slice(0, -1) : [];
-  const shown = above.slice(hidden.length);
-  const nearestHidden = hidden.at(-1);
+  const label = (folder: FolderPath[number], className = ""): PageBreadcrumbParent => ({
+    label: folder.name,
+    title: folder.name,
+    href: link(folder._id),
+    className: cn("max-w-48 shrink", className),
+    ...droppable(folder),
+  });
+  // Dots for a single folder would save no room. They open nothing: every link says where it leads.
+  const dots = (hidden: FolderPath, className: string): PageBreadcrumbParent[] =>
+    hidden.length > 0 ? [{ label: "…", title: hidden.map((folder) => folder.name).join(" / "), className }] : [];
+  const wideFrom = above.length > 3 ? above.length - 2 : 0;
   const parents: PageBreadcrumbParent[] = [
     root,
-    // One step up from what shows; that page's breadcrumb has the rest.
-    ...(nearestHidden
-      ? [
-          {
-            label: "…",
-            title: hidden.map((folder) => folder.name).join(" / "),
-            ariaLabel: `${nearestHidden.name}, folder above`,
-            href: link(nearestHidden._id),
-            itemProps: dropItemProps(nearestHidden),
-          },
-        ]
-      : []),
-    ...shown.map((folder) => ({ label: folder.name, title: folder.name, href: link(folder._id), className: "max-w-48 shrink", itemProps: dropItemProps(folder) })),
+    ...dots(above.slice(0, wideFrom), "max-md:hidden"),
+    ...dots(above.slice(0, -1), "md:hidden"),
+    ...above.slice(wideFrom).map((folder, index, shown) => label(folder, index < shown.length - 1 ? "max-md:hidden" : "")),
   ];
   return (
     <PageBreadcrumb
       className="flex-1"
-      parents={parents.map((parent, index) => (index === parents.length - 1 ? parent : { ...parent, className: cn(parent.className, "max-md:hidden") }))}
+      parents={parents}
       page={
         <>
           <h1 title={current.name} aria-current="page" className="min-w-0 truncate text-sm font-medium text-foreground">
@@ -128,6 +140,7 @@ export function FolderBreadcrumb({
 /** One folder: a short card in the grid, a row in the list. It takes drops. Rename, Move and Delete are null for viewers, who can't drag it either. */
 export function FolderItem({
   folder,
+  distinction,
   layout,
   link,
   drop,
@@ -137,6 +150,8 @@ export function FolderItem({
   onDelete,
 }: {
   folder: ArtifactFolder;
+  /** When it was made, for a folder that shares its name with one beside it. */
+  distinction: string | undefined;
   layout: "grid" | "list";
   link: RouteTarget;
   drop: DropTarget;
@@ -150,6 +165,7 @@ export function FolderItem({
   return (
     <div
       {...drop.dropProps}
+      data-item-id={folder._id}
       className={cn(
         "group relative",
         isGrid ? "rounded-xl" : "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50",
@@ -159,21 +175,27 @@ export function FolderItem({
     >
       <AppLink
         href={link}
-        aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}`}
+        aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}${distinction ? `, created ${distinction}` : ""}`}
         {...dragProps}
         className={cn(
           "flex items-center py-3",
           isGrid
-            ? "gap-2 rounded-xl border edge-quiet bg-card pr-11 pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            ? "h-full gap-2 rounded-xl border edge-quiet bg-card pr-10 pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             : "gap-3 pr-20 pl-4"
         )}
       >
         <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span title={folder.name} className="min-w-0 truncate text-sm font-medium">
-          {folder.name}
+        <span className={cn("flex min-w-0", isGrid ? "flex-col" : "items-center gap-1.5")}>
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span title={folder.name} className={cn("min-w-0 text-sm font-medium", isGrid ? "line-clamp-2 leading-snug wrap-anywhere" : "truncate")}>
+              {folder.name}
+            </span>
+            <PrivateLock visibility={folder.visibility} />
+          </span>
+          {distinction ? <span title={`Created ${distinction}`} className="shrink-0 text-xs text-muted-foreground">{distinction}</span> : null}
         </span>
-        <PrivateLock visibility={folder.visibility} />
       </AppLink>
+      <PrivateDropNote visibility={folder.visibility} drop={drop} className="-bottom-2.5 left-3" />
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
         <DropdownMenuTrigger asChild>
           <Button
@@ -223,11 +245,11 @@ export type FolderDialogTarget =
   | { kind: "delete"; folder: ArtifactFolder };
 
 /** Mounted while a target is set, so each opening starts from its own name. */
-export function FolderDialog({ target, onClose }: { target: FolderDialogTarget; onClose: () => void }) {
-  return target.kind === "delete" ? <DeleteFolderDialog folder={target.folder} onClose={onClose} /> : <FolderNameDialog target={target} onClose={onClose} />;
+export function FolderDialog({ target, onCreated, onClose }: { target: FolderDialogTarget; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
+  return target.kind === "delete" ? <DeleteFolderDialog folder={target.folder} onClose={onClose} /> : <FolderNameDialog target={target} onCreated={onCreated} onClose={onClose} />;
 }
 
-function FolderNameDialog({ target, onClose }: { target: Exclude<FolderDialogTarget, { kind: "delete" }>; onClose: () => void }) {
+function FolderNameDialog({ target, onCreated, onClose }: { target: Exclude<FolderDialogTarget, { kind: "delete" }>; onCreated: (folderId: Id<"artifactFolders">) => void; onClose: () => void }) {
   const createFolder = useMutation(api.artifacts.artifactFolders.create);
   const renameFolder = useMutation(api.artifacts.artifactFolders.rename);
   const currentName = target.kind === "create" ? "" : target.folder.name;
@@ -246,7 +268,7 @@ function FolderNameDialog({ target, onClose }: { target: Exclude<FolderDialogTar
     if (isInvalid || isSaving) return;
     setIsSaving(true);
     try {
-      if (target.kind === "create") await createFolder({ projectId: target.projectId, parentId: target.parentId, visibility: target.visibility, name: trimmed });
+      if (target.kind === "create") onCreated(await createFolder({ projectId: target.projectId, parentId: target.parentId, visibility: target.visibility, name: trimmed }));
       else await renameFolder({ folderId: target.folder._id, name: trimmed });
       toast.success(copy.done);
       onClose();
@@ -290,29 +312,60 @@ function FolderNameDialog({ target, onClose }: { target: Exclude<FolderDialogTar
   );
 }
 
+/** Stays open on a refusal: the folder still holds something, and only then is there anything to explain. Closed before the answer, a toast says it. */
 function DeleteFolderDialog({ folder, onClose }: { folder: ArtifactFolder; onClose: () => void }) {
   const removeFolder = useMutation(api.artifacts.artifactFolders.remove);
-  const remove = () => {
-    removeFolder({ folderId: folder._id })
-      .then(() => toast.success("Folder deleted"))
-      .catch((error) => showConvexErrorToast(error, "Could not delete the folder"));
+  const [state, setState] = useState<"asking" | "deleting" | "refused">("asking");
+  const isPrivate = folder.visibility === "private";
+  const isMounted = useRef(false);
+  useEffect(() => {
+    isMounted.current = true;
+    return () => {
+      isMounted.current = false;
+    };
+  }, []);
+  const remove = async () => {
+    setState("deleting");
+    try {
+      await removeFolder({ folderId: folder._id });
+      toast.success("Folder deleted");
+      onClose();
+    } catch (error) {
+      if (isMounted.current && getErrorMessage(error, "") === errors.ARTIFACT_FOLDER_NOT_EMPTY) return setState("refused");
+      showConvexErrorToast(error, "Could not delete the folder");
+      onClose();
+    }
   };
+  const isRefused = state === "refused";
   return (
     <AlertDialog open onOpenChange={onClose}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete folder?</AlertDialogTitle>
-          <AlertDialogDescription>
-            {folder.visibility === "private"
-              ? `"${folder.name}" will be deleted. Only an empty folder can be deleted.`
-              : `"${folder.name}" will be deleted for everyone in the workspace. Only an empty folder can be deleted. Private files left by former members move out of it and stay private.`}
+          <AlertDialogTitle className="wrap-anywhere">{isRefused ? `"${folder.name}" isn't empty` : "Delete folder?"}</AlertDialogTitle>
+          <AlertDialogDescription aria-live="polite" className="wrap-anywhere">
+            {isRefused
+              ? `Move or delete what's in it first.${isPrivate ? "" : " If it looks empty, it may hold private files that only their owner sees."}`
+              : `"${folder.name}" will be deleted${isPrivate ? "" : " for everyone in the workspace"}. Only an empty folder can be deleted.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={remove}>
-            Delete
-          </AlertDialogAction>
+          {/* Keyed, so it takes focus from the Delete that leaves. */}
+          <AlertDialogCancel key={String(isRefused)} autoFocus={isRefused}>
+            {isRefused ? "Close" : "Cancel"}
+          </AlertDialogCancel>
+          {isRefused ? null : (
+            <AlertDialogAction
+              variant="destructive"
+              disabled={state === "deleting"}
+              onClick={(event) => {
+                // The dialog waits for the answer.
+                event.preventDefault();
+                void remove();
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

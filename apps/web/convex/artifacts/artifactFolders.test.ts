@@ -172,6 +172,12 @@ describe("artifact folders", () => {
     expect(await names({})).toEqual(["a doc", "B doc", "Deep doc", "Mine doc", "Root doc", "Second root doc"]);
     expect((await names({ search: "doc", folderId: deep })).sort()).toEqual(["B doc", "Deep doc", "Mine doc", "Root doc", "Second root doc", "a doc"]);
     expect((await names({ search: "deep" }))).toEqual(["Deep doc"]);
+    // A result can be anywhere, so the page asks for its folder's name; other searches and a folder's own list don't read it.
+    const where = async (args: Partial<Parameters<typeof asUser.query<typeof artifacts.listProjectArtifacts>>[1]>) =>
+      (await asUser.query(artifacts.listProjectArtifacts, { projectId, paginationOpts: firstPage, ...args })).page.map((item) => [item.name, item.folderName]).sort();
+    expect(await where({ search: "doc", withFolderNames: true })).toEqual([["B doc", "Design"], ["Deep doc", "Deep"], ["Mine doc", "Design"], ["Root doc", undefined], ["Second root doc", undefined], ["a doc", "Design"]]);
+    expect(await where({ search: "deep" })).toEqual([["Deep doc", undefined]]);
+    expect(await where({ folderId: deep })).toEqual([["Deep doc", undefined]]);
   });
 
   test("an artifact knows its folder, and leaves it for a task and back at the root", async () => {

@@ -20,17 +20,25 @@ let pinnedIds: string[] | null = [];
 let locationSearch = "";
 let viewerId: string | undefined;
 let authUserId = "auth_1";
-let folders: { _id: string; name: string; parentId?: string; visibility?: "private" | "team" }[] | undefined = [];
+type FolderList = { _id: string; name: string; parentId?: string; visibility?: "private" | "team"; createdAt?: number }[] | undefined;
+let folders: FolderList = [];
 let folderPath: { _id: string; name: string; visibility?: "private" | "team" }[] | null | undefined;
-const folderArgs = vi.fn();
+/** Per parent, for a test that needs levels to differ or to load; the rest get `folders`. */
+const foldersIn = new Map<string, FolderList>();
+const folderArgs = vi.fn<(args: { parentId?: string }) => void>();
 const paginatedArgs = vi.fn();
 const loadMore = vi.fn();
 const createArtifact = vi.fn<(args: unknown) => Promise<string>>(async () => "artifact_new");
-const mutate = vi.fn<(name: string, args: unknown) => Promise<null>>(async () => null);
+const mutate = vi.fn<(name: string, args: unknown) => Promise<string | null>>(async () => null);
 const toastError = vi.fn();
 const toastSuccess = vi.fn();
 vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: (...args: unknown[]) => toastSuccess(...args) } }));
 const push = vi.fn();
+
+function listFolders(args: { parentId?: string }) {
+  folderArgs(args);
+  return args.parentId && foldersIn.has(args.parentId) ? foldersIn.get(args.parentId) : folders;
+}
 
 vi.mock("convex/react", () => ({
   useQuery: (fn: Parameters<typeof getFunctionName>[0], args: unknown) =>
@@ -42,7 +50,7 @@ vi.mock("convex/react", () => ({
           ? // null: an archived project, which has no entry.
             pinnedIds && [{ projectId: "project_1", artifacts: pinnedIds.map((_id) => ({ _id, name: "Pinned", contentType: "markdown" })) }]
           : getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.list)
-            ? (folderArgs(args), folders)
+            ? listFolders(args as { parentId?: string })
             : getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.getPath)
               ? folderPath
               : getFunctionName(fn) === getFunctionName(api.users.core.current)
@@ -85,6 +93,7 @@ afterEach(() => {
   pinnedIds = [];
   locationSearch = "";
   folders = [];
+  foldersIn.clear();
   folderPath = undefined;
   viewerId = undefined;
   authUserId = "auth_1";
@@ -239,7 +248,7 @@ describe("ProjectArtifactsPage", () => {
     expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search artifacts" }));
 
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: " run " } });
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", search: "run" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", search: "run", withFolderNames: true });
     // Search ranks by relevance, so the menu says so in place of the sort rows until it clears.
     openMenu();
     expect(await screen.findByText("Search results sort by relevance")).toBeTruthy();
@@ -349,14 +358,20 @@ describe("ProjectArtifactsPage", () => {
   // docs/specs/project-artifacts.md#folders. The card tests above have no folders; these need their own queries.
   test("folders come before the files in the grid and the list, link by ID, and stay out of search results", async () => {
     folders = [
-      { _id: "f1", name: "Reports" },
-      { _id: "f2", name: "Reports" },
+      { _id: "f1", name: "Reports", createdAt: new Date(2026, 2, 5, 9, 30).getTime() },
+      { _id: "f2", name: "reports", createdAt: new Date(2026, 3, 7).getTime() },
+      { _id: "f3", name: "Weekly", createdAt: new Date(2026, 3, 7).getTime() },
     ];
     results = [artifact("a1", "Runbook", { projectId: "project_1" })];
     render(<ProjectArtifactsPage />);
+    // Names can repeat, so namesakes say when they were made; a unique name needs nothing.
+    const day = (date: Date) => date.toLocaleDateString(undefined, { dateStyle: "medium" });
+    expect(screen.getByRole("link", { name: `Reports, folder, created ${day(new Date(2026, 2, 5))}` }).textContent).toContain(day(new Date(2026, 2, 5)));
+    expect(screen.getByRole("link", { name: `reports, folder, created ${day(new Date(2026, 3, 7))}` })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Weekly, folder" }).textContent).toBe("Weekly");
 
     const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href"));
-    const expected = ["/o/org/WEB/artifacts?folder=f1", "/o/org/WEB/artifacts?folder=f2", "/o/org/WEB/artifacts/a1"];
+    const expected = ["/o/org/WEB/artifacts?folder=f1", "/o/org/WEB/artifacts?folder=f2", "/o/org/WEB/artifacts?folder=f3", "/o/org/WEB/artifacts/a1"];
     expect(links()).toEqual(expected);
     expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1" });
 
@@ -365,34 +380,47 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
     expect(links()).toEqual(expected);
 
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    // Results come from every folder, so each says where it is, in rows and in cards.
+    results = [artifact("a1", "Runbook"), artifact("a2", "Run log", { folderId: "f9", folderName: "Archive" })];
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "run" } });
-    expect(links()).toEqual(["/o/org/WEB/artifacts/a1"]);
+    expect(links()).toEqual(["/o/org/WEB/artifacts/a1", "/o/org/WEB/artifacts/a2"]);
+    expect(within(screen.getByRole("link", { name: /Runbook/ })).getByText("Artifacts")).toBeTruthy();
+    expect(within(screen.getByRole("link", { name: /Run log/ })).getByText("Archive")).toBeTruthy();
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter and sort" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Grid" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(screen.getByRole("link", { name: "Run log, Markdown, in Archive" })).toBeTruthy();
+    // At the root the scope is the page's own; only inside a folder does it need saying.
+    expect(screen.queryByText("Results from all folders")).toBeNull();
   });
 
   test("an open folder lists and creates in itself, and its breadcrumb leads up", async () => {
-    locationSearch = "?folder=f4";
-    folderPath = ["f1", "f2", "f3", "f4"].map((_id) => ({ _id, name: _id === "f4" ? "Weekly" : "Same" }));
+    locationSearch = "?folder=f5";
+    folderPath = ["f1", "f2", "f3", "f4", "f5"].map((_id) => ({ _id, name: _id === "f5" ? "Weekly" : `Level ${_id}` }));
     const { rerender } = render(<ProjectArtifactsPage />);
 
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: "f4" });
-    expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1", parentId: "f4" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: "f5" });
+    expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1", parentId: "f5" });
     const breadcrumb = within(screen.getByRole("navigation", { name: "breadcrumb" }));
-    // The middle folds into one link, to the folder above the parent.
+    // Every link says the folder it opens; what is between them and the root folds into plain dots.
     expect(breadcrumb.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
       ["Artifacts", "/o/org/WEB/artifacts"],
-      ["…", "/o/org/WEB/artifacts?folder=f2"],
-      ["Same", "/o/org/WEB/artifacts?folder=f3"],
+      ["Level f3", "/o/org/WEB/artifacts?folder=f3"],
+      ["Level f4", "/o/org/WEB/artifacts?folder=f4"],
     ]);
-    // Read aloud as the folder it opens, not as dots.
-    expect(breadcrumb.getByRole("link", { name: "Same, folder above" }).textContent).toBe("…");
+    expect(breadcrumb.getByTitle("Level f1 / Level f2")).toBeTruthy();
     expect(breadcrumb.getByRole("heading", { name: "Weekly" })).toBeTruthy();
 
     fireEvent.click(within(screen.getByRole("region", { name: "This folder is empty" })).getByRole("button", { name: "New document" }));
-    await waitFor(() => expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", folderId: "f4", name: "Untitled" }));
+    await waitFor(() => expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", folderId: "f5", name: "Untitled" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "This folder is empty" })).getByRole("button", { name: "New folder" }));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "New folder" })).getByRole("button", { name: "Cancel" }));
 
     // A search covers every folder; opening another folder ends it.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "run" } });
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", search: "run" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", search: "run", withFolderNames: true });
+    expect(screen.getByText("Results from all folders")).toBeTruthy();
     locationSearch = "?folder=f3";
     rerender(<ProjectArtifactsPage />);
     expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: "f3" });
@@ -483,11 +511,11 @@ describe("ProjectArtifactsPage", () => {
     folderPath = [{ _id: "f1", name: "Reports" }];
     folders = [
       { _id: "f2", name: "Weekly", parentId: "f1" },
-      { _id: "f3", name: "Same", parentId: "f1" },
-      { _id: "f4", name: "Same", parentId: "f1" },
+      { _id: "f3", name: "Same", parentId: "f1", createdAt: new Date(2026, 2, 5).getTime() },
+      { _id: "f4", name: "Same", parentId: "f1", createdAt: new Date(2026, 3, 7).getTime() },
     ];
     results = [artifact("a1", "Runbook", { folderId: "f1" })];
-    render(<ProjectArtifactsPage />);
+    const { rerender } = render(<ProjectArtifactsPage />);
     const open = async (name: string) => {
       fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${name}` }), { button: 0, ctrlKey: false });
       fireEvent.click(await screen.findByRole("menuitem", { name: "Move to…" }));
@@ -499,9 +527,17 @@ describe("ProjectArtifactsPage", () => {
     expect(file.getByText("Reports")).toBeTruthy();
     expect(file.getByText("Current location")).toBeTruthy();
     expect(moveHere(file).disabled).toBe(true);
+    // A step replaces the focused button, so focus goes on: into the new list, then back to the folder it came from.
     fireEvent.click(file.getByRole("button", { name: "Weekly" }));
     expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1", parentId: "f2" });
+    expect(document.activeElement?.textContent).toBe("Weekly");
+    expect(file.getByText("Artifacts / Reports")).toBeTruthy();
+    // Deeper, the nearest folder above stays in view and the far ones go.
+    fireEvent.click(file.getByRole("button", { name: "Weekly" }));
+    expect(file.getByText("… / Weekly")).toBeTruthy();
+    fireEvent.click(file.getByRole("button", { name: "Back to Weekly" }));
     fireEvent.click(file.getByRole("button", { name: "Back to Reports" }));
+    expect(document.activeElement).toBe(file.getByRole("button", { name: "Weekly" }));
     fireEvent.click(file.getByRole("button", { name: "Back to Artifacts" }));
     expect(file.queryByRole("button", { name: /^Back to/ })).toBeNull();
     // A refused move keeps the picker open, to choose another place.
@@ -521,12 +557,27 @@ describe("ProjectArtifactsPage", () => {
     // Two folders of one name: the one picked is the one that gets it. And it moved meanwhile, so the picker
     // closes: it opened from a place the item has left, and would be refused every time.
     const stale = await open("Runbook");
-    fireEvent.click(stale.getAllByRole("button", { name: "Same" })[1]);
+    fireEvent.click(stale.getAllByRole("button", { name: /^Same/ })[1]);
+    // What told the two apart in the list still does once one is open.
+    expect(stale.getByText(new Date(2026, 3, 7).toLocaleDateString(undefined, { dateStyle: "medium" }), { selector: "[aria-live] *" })).toBeTruthy();
     mutate.mockRejectedValueOnce(new ConvexError(errors.ARTIFACT_MOVED));
     fireEvent.click(moveHere(stale));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mutate.mock.lastCall?.[1]).toMatchObject({ folderId: "f4", expectedFolderId: "f1" });
     expect(toastError).toHaveBeenLastCalledWith(errors.ARTIFACT_MOVED);
+
+    // A level that loads late takes focus only if nothing else has it: Enter on Move here must not open a folder.
+    for (const isWaiting of [true, false]) {
+      foldersIn.set("f2", undefined);
+      const slow = await open("Runbook");
+      fireEvent.click(slow.getByRole("button", { name: "Weekly" }));
+      if (!isWaiting) moveHere(slow).focus();
+      foldersIn.set("f2", [{ _id: "f5", name: "January", parentId: "f2" }]);
+      rerender(<ProjectArtifactsPage />);
+      expect(document.activeElement).toBe(isWaiting ? slow.getByRole("button", { name: "January" }) : moveHere(slow));
+      fireEvent.click(slow.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    }
 
     // A folder can't be opened as its own destination.
     const folder = await open("Weekly");
@@ -534,6 +585,88 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.click(folder.getByRole("button", { name: "Back to Artifacts" }));
     fireEvent.click(moveHere(folder));
     await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.move), { folderId: "f2", parentId: null, expectedParentId: "f1" }));
+  });
+
+  // The picker test above leaves the moved item in the list; here it goes, and its menu button with it.
+  test("when the item that had focus leaves the page, focus goes to the next one, and never to another folder's", async () => {
+    folders = [{ _id: "f1", name: "Reports" }];
+    const [one, two, three] = [artifact("a1", "One"), artifact("a2", "Two"), artifact("a3", "Three")];
+    results = [one, two, three];
+    const { rerender } = render(<ProjectArtifactsPage />);
+    const menuButton = screen.getByRole("button", { name: "Actions for Two" });
+    menuButton.focus();
+    fireEvent.pointerDown(menuButton, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: 'Move "Two"' }));
+    fireEvent.click(dialog.getByRole("button", { name: "Reports" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Move here" }));
+    results = [one, three];
+    rerender(<ProjectArtifactsPage />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: /Three/ })));
+    // The last one has only the item before it.
+    results = [one];
+    rerender(<ProjectArtifactsPage />);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: /One/ })));
+
+    // Focus that went on to the toolbar stays away, also once it is nowhere.
+    results = [one, two];
+    rerender(<ProjectArtifactsPage />);
+    screen.getByRole("link", { name: /One/ }).focus();
+    screen.getByRole("searchbox").focus();
+    screen.getByRole("searchbox").blur();
+    results = [two];
+    rerender(<ProjectArtifactsPage />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(document.body);
+
+    // A confirm that is still fading out holds focus, and drops it when it goes.
+    results = [one, two];
+    rerender(<ProjectArtifactsPage />);
+    const computed = window.getComputedStyle.bind(window);
+    const styles = vi.spyOn(window, "getComputedStyle").mockImplementation((element, pseudo) => {
+      const style = computed(element, pseudo);
+      return element.getAttribute("role") === "alertdialog" ? new Proxy(style, { get: (target, key) => (key === "animationName" ? `fade-${element.getAttribute("data-state")}` : Reflect.get(target, key)) }) : style;
+    });
+    const oneMenu = screen.getByRole("button", { name: "Actions for One" });
+    oneMenu.focus();
+    fireEvent.pointerDown(oneMenu, { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const fading = await screen.findByRole("alertdialog");
+    const confirmDelete = within(fading).getByRole("button", { name: "Delete" });
+    confirmDelete.focus();
+    fireEvent.click(confirmDelete);
+    results = [two];
+    rerender(<ProjectArtifactsPage />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(confirmDelete);
+    styles.mockRestore();
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    fireEvent(fading, Object.assign(new Event("animationend"), { animationName: "fade-closed" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    vi.unstubAllGlobals();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: /Two/ })));
+
+    // Opening a folder takes the items away too, but that is no removal.
+    [folders, results, locationSearch] = [[], [artifact("a4", "Inside")], "?folder=f1"];
+    folderPath = [{ _id: "f1", name: "Reports" }];
+    rerender(<ProjectArtifactsPage />);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(document.activeElement).toBe(document.body);
+
+    // The empty folder's New folder button goes once there is a folder, so focus goes to the new one, not to a teammate's.
+    results = [];
+    rerender(<ProjectArtifactsPage />);
+    const button = within(screen.getByRole("region", { name: "This folder is empty" })).getByRole("button", { name: "New folder" });
+    button.focus();
+    fireEvent.click(button);
+    const create = within(await screen.findByRole("dialog", { name: "New folder" }));
+    fireEvent.change(create.getByRole("textbox"), { target: { value: "First" } });
+    mutate.mockImplementationOnce(async () => {
+      folders = [{ _id: "f7", name: "Earlier" }, { _id: "f8", name: "First" }];
+      return "f8";
+    });
+    fireEvent.click(create.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: "First, folder" })));
   });
 
   // docs/specs/project-artifacts.md#private-folders. Every folder above is a team one.
@@ -567,9 +700,35 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.click(theirs.getByRole("button", { name: "Cancel" }));
     const own = await pick("My doc");
     fireEvent.click(own.getByRole("button", { name: /Mine/ }));
-    expect(own.getByText("Becomes private here")).toBeTruthy();
+    expect(own.getByText("Becomes private: only you and your agents will see it.")).toBeTruthy();
     fireEvent.click(own.getByRole("button", { name: "Move here" }));
     await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"My doc" moved to "Mine". Now Private: only you and your agents can see it'));
+    // The team loses a pinned file's shortcut too, which the picker says before the move.
+    unmount();
+    pinnedIds = ["a1"];
+    results = results.map((item) => ({ ...(item as object), projectId: "project_1" }));
+    const pinned = render(<ProjectArtifactsPage />);
+    const shared = await pick("My doc");
+    fireEvent.click(shared.getByRole("button", { name: /Mine/ }));
+    const note = "Becomes private and leaves the team's sidebar: only you and your agents will see it.";
+    expect(shared.getByText(note)).toBeTruthy();
+    // Focus went past the note to the folders, so the button that commits says it too.
+    const describedBy = shared.getByRole("button", { name: "Move here" }).getAttribute("aria-describedby") ?? "";
+    expect(document.getElementById(describedBy)?.textContent).toBe(note);
+    fireEvent.click(shared.getByRole("button", { name: "Cancel" }));
+    // A drop has no picker, so the folder under the pointer says it.
+    const mineNow = screen.getByRole("link", { name: "Mine, private folder" });
+    takes(mineNow, dragStart(screen.getByRole("link", { name: /My doc/ })));
+    expect(screen.getByText("Becomes private and leaves the team's sidebar")).toBeTruthy();
+    pinnedIds = [];
+    pinned.rerender(<ProjectArtifactsPage />);
+    takes(mineNow, dragStart(screen.getByRole("link", { name: /My doc/ })));
+    expect(screen.getByText("Only you and your agents will see it")).toBeTruthy();
+    fireEvent.dragLeave(mineNow);
+    // The only private folder has nowhere to go, and says so instead of showing itself as the one disabled choice.
+    const only = await pick("Mine");
+    expect(only.getByText("No other private folders here")).toBeTruthy();
+    fireEvent.click(only.getByRole("button", { name: "Cancel" }));
 
     const menu = async () => {
       fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to create an artifact" }), { button: 0, ctrlKey: false });
@@ -581,17 +740,25 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.change(dialog.getByRole("textbox", { name: "Folder name" }), { target: { value: "Drafts" } });
     fireEvent.click(dialog.getByRole("button", { name: "Create" }));
     await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", visibility: "private", name: "Drafts" }));
-    unmount();
+    pinned.unmount();
 
     // Inside one, everything new is private without a choice. A team folder holds no private folder.
     [folders, results, locationSearch] = [[], [], "?folder=f1"];
     folderPath = [{ _id: "f1", name: "Mine", visibility: "private" }];
     const inside = render(<ProjectArtifactsPage />);
-    expect(screen.getByText("Only you and your agents can see what you create here.")).toBeTruthy();
+    expect(screen.getByText("Only you and your agents can see what is added here.")).toBeTruthy();
     expect(await menu()).toEqual(["New folder", "Upload .md or .html"]);
     fireEvent.click(screen.getByRole("menuitem", { name: "New folder" }));
     expect(await screen.findByRole("dialog", { name: "New private folder" })).toBeTruthy();
     inside.unmount();
+    // A folder above it takes a sidebar pin too, and says the same as a folder on the page.
+    folderPath = [{ _id: "f1", name: "Mine", visibility: "private" }, { _id: "f3", name: "Ideas", visibility: "private" }];
+    const nested = render(<ProjectArtifactsPage />);
+    const pinDrag = new Map<string, string>();
+    setResourceDragPayload({ setData: (type: string, value: string) => pinDrag.set(type, value) } as unknown as DataTransfer, { kind: "artifact", projectId: "project_1", resourceId: "a1", name: "My doc", isPinned: true });
+    expect(takes(screen.getByRole("link", { name: "Mine" }), pinDrag)).toBe(true);
+    expect(screen.getByText("Becomes private and leaves the team's sidebar")).toBeTruthy();
+    nested.unmount();
     folderPath = [{ _id: "f1", name: "Reports", visibility: "team" }];
     render(<ProjectArtifactsPage />);
     expect(await menu()).toEqual(["New folder", "Private document", "Upload .md or .html"]);
@@ -690,12 +857,37 @@ describe("ProjectArtifactsPage", () => {
     await nameFolder("Rename folder", "Daily", "Rename");
     expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.rename), { folderId: "f2", name: "Daily" });
 
-    // A refused delete (the folder holds something) reaches the user.
-    mutate.mockRejectedValueOnce(new Error("not empty"));
+    // Closed before the answer, a refusal still says so.
+    let refuse: (error: Error) => void = () => {};
+    mutate.mockImplementationOnce(() => new Promise((_resolve, reject) => (refuse = reject)));
+    openMenu("Actions for Weekly");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    const waiting = within(await screen.findByRole("alertdialog", { name: "Delete folder?" }));
+    fireEvent.click(waiting.getByRole("button", { name: "Delete" }));
+    fireEvent.click(waiting.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    refuse(new ConvexError(errors.ARTIFACT_FOLDER_NOT_EMPTY));
+    await waitFor(() => expect(toastError).toHaveBeenLastCalledWith(errors.ARTIFACT_FOLDER_NOT_EMPTY));
+    toastError.mockClear();
+
+    // A folder that holds something: the dialog stays, and says what to do instead of offering Delete again.
+    mutate.mockRejectedValueOnce(new ConvexError(errors.ARTIFACT_FOLDER_NOT_EMPTY));
     openMenu("Actions for Weekly");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
     fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete folder?" })).getByRole("button", { name: "Delete" }));
     expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.remove), { folderId: "f2" });
+    const refused = within(await screen.findByRole("alertdialog", { name: '"Weekly" isn\'t empty' }));
+    // It may look empty: someone's private file is hidden from everyone else.
+    expect(refused.getByText(/private files that only their owner sees/)).toBeTruthy();
+    expect(refused.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(toastError).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(refused.getByRole("button", { name: "Close" }));
+    fireEvent.click(refused.getByRole("button", { name: "Close" }));
+    // Any other failure is a toast, as before.
+    mutate.mockRejectedValueOnce(new Error("offline"));
+    openMenu("Actions for Weekly");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete folder?" })).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(toastError).toHaveBeenCalled());
 
     cleanup();
@@ -719,12 +911,24 @@ describe("ProjectArtifactsPage", () => {
     results = [];
     render(<ProjectArtifactsPage />);
     expect(screen.queryByRole("button", { name: "Write the first document" })).toBeNull();
+    cleanup();
+    locationSearch = "?folder=f1";
+    folderPath = [{ _id: "f1", name: "Reports" }];
+    render(<ProjectArtifactsPage />);
+    expect(screen.getByText("New documents and folders show up here.")).toBeTruthy();
   });
 
   test("the first page loads as card-shaped skeletons", () => {
     pageStatus = "LoadingFirstPage";
     render(<ProjectArtifactsPage />);
     expect(screen.getByLabelText("Loading artifacts").children).toHaveLength(12);
+    expect(screen.queryByLabelText("Loading folders")).toBeNull();
+    cleanup();
+    // Folders come first, so until they load their row holds its place.
+    folders = undefined;
+    clearLastResolvedValueCacheForTests();
+    render(<ProjectArtifactsPage />);
+    expect(screen.getByLabelText("Loading folders")).toBeTruthy();
   });
 
   // A Type filter can read a full page of other types and find no match yet.

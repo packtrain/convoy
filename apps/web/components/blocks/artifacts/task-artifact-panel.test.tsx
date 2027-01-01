@@ -2083,6 +2083,8 @@ describe("TaskArtifactPanel", () => {
     );
 
     expect(screen.getByRole("link", { name: "Reports" }).getAttribute("href")).toBe("/o/acme/OS/artifacts?folder=folder_1");
+    // Phones have no room for the breadcrumb; an arrow leads back there instead.
+    expect(screen.getByRole("link", { name: "Back to Reports" }).getAttribute("href")).toBe("/o/acme/OS/artifacts?folder=folder_1");
   });
 
   // The breadcrumb test above renders the same page but opens no menu; a delete needs the confirm and the redirect.

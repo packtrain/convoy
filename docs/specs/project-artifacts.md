@@ -298,7 +298,10 @@ renaming, deleting, and browsing team folders, OS-3496
   is refused. A private artifact can sit in a team folder, where only its
   owner sees it. The folder then looks empty to everyone else, so the refusal
   always says that it can hold private artifacts only their owner sees. It
-  names nobody and no file. Moving those files out instead would change
+  names nobody and no file. In the app the delete dialog stays open and turns
+  into that message, with Close in place of Delete; closed before the answer,
+  a toast says it. Moving those files out
+  instead would change
   someone's private work without telling them.
 - **A departed member's private files don't block a delete.** Nobody else
   could see or move them, so the folder would stay forever. When they are all
@@ -430,24 +433,32 @@ or with a picker.
   rejects the move if it is somewhere else by now. The CLI and MCP name the
   item by ID and send none.
 - **Drag and drop:** drag a card or row onto a folder, or onto a name in the
-  breadcrumb, where "…" stands for the folder it opens. It moves at once, with
-  a toast that says where. There is no confirm: a move into a private folder
-  changes who sees a file, but so does the header's switch, which has none
-  either. The toast says it: "Now Private: …", or "Now Private and unpinned:
-  …". For a private file that goes anywhere else it ends in "and stays
-  private". A folder doesn't take itself, a folder of the other visibility,
-  or, for a private folder, someone else's file or task artifact. The page's
-  background takes only a task's artifact, which still gets the confirm. A
-  sidebar pin can be dropped on a folder too. It doesn't know its folder, so
-  that move sends no expected one. It doesn't know its file's owner either, so
-  a private folder takes the drop and the server refuses someone else's file.
+  breadcrumb. It moves at once, with a toast that says where. There is no
+  confirm: a move into a private folder changes who sees a file, but so does
+  the header's switch, which has none either. The toast says it: "Now Private:
+  …", or "Now Private and unpinned: …". A private folder under the pointer, on
+  the page or in the breadcrumb, says "Only you and your agents will see it",
+  or for a pinned file "Becomes private and leaves the team's sidebar". For a
+  private file that goes anywhere else the toast ends in "and stays private". A
+  folder doesn't take itself, a folder of the other visibility, or, for a
+  private folder, someone else's file or task artifact. The page's background
+  takes only a task's artifact, which still gets the confirm. A sidebar pin can
+  be dropped on a folder too. It doesn't know its folder, so that move sends no
+  expected one. It doesn't know its file's owner either, so a private folder
+  takes the drop and the server refuses someone else's file.
 - **Picker:** **Move to…** in a card's, row's, or folder's `...` menu and in
   the artifact page's, for members. It opens where the item is and shows one
   level: open a folder to go in, the arrow to go back up, **Move here** to
-  move. Move here is disabled at the current location, and a folder can't open
-  itself. Folders that could never take the item aren't listed, private ones
-  carry a lock, and in one the header says "Becomes private here" for a Team
-  file. A refused destination keeps the picker open, to choose another. If the
+  move. Its header names the folder and the one above it, with "…" for the
+  ones further up. Each step moves focus: into the new
+  list, or back up to the folder just left, unless it has gone to another button
+  while the list loaded. Move here is disabled at the
+  current location, and a folder can't open itself. Folders that could never
+  take the item aren't listed, and a level with nowhere to go says so ("No
+  other private folders here"). Private folders carry a lock, and in one a
+  line above the buttons says what a Team file loses: "Becomes private: …",
+  or for a pinned one "Becomes private and leaves the team's sidebar: …". A
+  refused destination keeps the picker open, to choose another. If the
   item itself moved meanwhile, the picker closes, since it started from a
   place the item has left. The picker subscribes to the level it shows, only
   while it is open.
@@ -727,14 +738,25 @@ sidebar's **Artifacts** row sits under Threads.
   (`appRoute.projectArtifacts(org, alias, folderId)`). Opening a folder pushes
   a history entry, so back and forward walk through folders.
   - Folders come first, by name, as short cards in the grid and rows in the
-    list. Files follow, and wait for the folders, so nothing shifts.
+    list. Files follow, and wait for the folders, so nothing shifts. Phones
+    show two folder cards across.
+  - Folders that share a name in one place also show the day they were made,
+    the time if the days match, or their IDs if the minutes do too.
+    The picker shows it, also once the folder is open, and so does the toast
+    after a move.
   - Type, Owner, and Sort apply to files only; folders stay in view so you can
     keep browsing. With no matching file they show above "No artifacts match".
   - A search replaces both with matches from the whole project. Opening
-    another folder ends the search and closes an open dialog.
+    another folder ends the search and closes an open dialog. Each result
+    names its folder ("Artifacts" at the root), and inside a folder a line
+    above them says "Results from all folders". `listProjectArtifacts` adds
+    `folderName` for a search with `withFolderNames`, one read per distinct
+    folder. Only this page asks: a search can match 200 files, and the composer
+    and MCP show no folder.
   - Inside a folder the header is a breadcrumb: `Artifacts > Design > Q3`. The
-    folder and its parent always show. Folders between them and the root
-    collapse into a "…" that opens the nearest hidden one.
+    folder and the two above it always show, and deeper paths fold the rest
+    into a "…" that opens nothing: every link says where it leads. Phones show
+    the root, "…", the parent, and the folder.
   - New document, Private document, and Upload create in the open folder.
     **New folder** is in the same menu, and at the root **Private folder**. In a
     private folder everything new is private, so Private document is left out.
@@ -745,8 +767,12 @@ sidebar's **Artifacts** row sits under Threads.
     Rename, Move, and Delete are for members.
   - Files and folders [move](#moving-within-the-project) by drag and drop or
     from their `...` menu.
-  - An empty folder says "This folder is empty" and offers New document. In a
-    private one it adds who sees what you create.
+  - An empty folder says "This folder is empty" and offers New document and
+    New folder. In a private one it says who sees what is added.
+  - When a focused file or folder leaves the page (moved or deleted), focus
+    goes to the next item, else the one before, else the search field. After
+    New folder in an empty folder, whose button goes away, it goes to the new
+    folder. Focus that had moved on to the toolbar or header stays there.
   - A folder that is gone, in another project, or not yours to see shows
     "Folder not found" with a "Back to artifacts" link.
 - **Pagination:** the grid and the list load pages as you scroll
@@ -801,7 +827,8 @@ sidebar's **Artifacts** row sits under Threads.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
   "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
-  the way back (hidden on phones, where the name needs the room). For an
+  the way back. On phones, where the name needs the room, a back arrow in the
+  type icon's place does it. For an
   artifact in a folder the breadcrumb is the folder's name and opens it. A Markdown
   project artifact also shows its name as a large title above the document,
   below the toolbar: a plain text field (placeholder "Untitled", no
