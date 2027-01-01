@@ -1071,7 +1071,9 @@ convoy automations workspace [--retry]
   it, and an issue the project already tracks gets no second task. An event of a
   connection makes a task with its title and description, and its link when Convoy
   can trust it. When Convoy can tell that a later event is about the same item, it
-  creates nothing, and `runs` shows it as skipped.
+  creates nothing, and `runs` shows it as skipped with the task. When the service
+  reports the same event twice, Convoy can drop the second one before it gets to
+  the automation, and then `runs` doesn't show it.
   `--start-thread` also starts a thread on the new task and takes the thread
   flags. On `update`, `--no-start-thread`, `--no-task-type`, and `--no-label`
   drop them.

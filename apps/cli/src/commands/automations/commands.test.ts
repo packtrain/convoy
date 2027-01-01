@@ -661,7 +661,7 @@ describe("automations commands", () => {
             { _id: "run_3", at: 0, aboutLabel: "acme/web#6 PR 6", outcome: "queued" },
             { _id: "run_4", at: 0, aboutLabel: "acme/web#7 PR 7", outcome: "skipped", reason: "unavailable", missing: "workspace" },
             { _id: "run_5", at: 0, aboutLabel: "acme/web#8 PR 8", outcome: "skipped", reason: "unavailable", missing: "grant" },
-            { _id: "run_6", at: 0, aboutLabel: "ENG-7 Login fails", outcome: "skipped", reason: "has_task", taskId: "task_1", taskRef: "WEB-12" },
+            { _id: "run_6", at: 0, aboutLabel: "ENG-7 Login fails", outcome: "skipped", reason: "precheck", error: "this item already has its task", taskId: "task_1", taskRef: "WEB-12" },
           ],
           isDone: true,
           continueCursor: "",

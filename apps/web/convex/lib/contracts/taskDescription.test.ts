@@ -278,6 +278,12 @@ describe("parseStoredTaskDescription", () => {
     // Markdown someone wrote is still Markdown, and a stored doc in it is text.
     expect(markdown({ markdown: '{"type":"doc","content":[]}' }, { text: "" }).nodes).toEqual(["doc", "paragraph", "text"]);
     expect(markdown({ text: "" }).markdown).toBe("");
+    // An empty one leaves the Markdown around it as it is, and no empty line of its own.
+    expect(markdown({ markdown: "**Ticket: " }, { text: "" }, { markdown: "**" })).toMatchObject({ nodes: ["doc", "paragraph", "text"], marks: ["bold"] });
+    for (const mark of ["**", "***", "_", "`", "~~"]) expect(markdown({ markdown: mark }, { text: "" }, { markdown: mark })).toMatchObject({ nodes: ["doc", "paragraph"], markdown: "" });
+    expect(markdown({ text: "", isLink: true }, { markdown: "\n\n" }, { text: "Hi", isMarkdown: true }, { markdown: "\n" }, { text: "" }).markdown).toBe("Hi");
+    expect(markdown({ markdown: "## " }, { text: "" }, { markdown: "\n- " }, { text: "", isMarkdown: true }, { markdown: "\n- b" }).nodes).toEqual(["doc", "bulletList", "listItem", "paragraph", "text"]);
+    expect(markdown({ markdown: "| A |\n| --- |\n| " }, { text: "" }, { markdown: " |" }).nodes).toContain("tableCell");
     // An entity is no way to write the word that stands for a text.
     expect(markdown({ text: "Title" }, { markdown: " valu&#101;0z" }).markdown).toBe("Title value0z");
     // Only an address is encoded, and only a web address is a link.

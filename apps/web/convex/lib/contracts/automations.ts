@@ -389,7 +389,9 @@ export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 
 // `queued`: a project run waiting for the project's Space to finish setting up (docs/specs/automations.md#run-as-project).
 export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"), v.literal("queued"), v.literal("pending"));
-export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"), v.literal("precheck"), v.literal("precheck_failed"), v.literal("has_task"));
+/** The skip reasons that the runs list gets. A stored one that isn't here goes out as one of them, for open tabs and older CLIs (docs/specs/automations.md#automation-runs). */
+export const automationRunReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"), v.literal("precheck"), v.literal("precheck_failed"));
+export const automationSkipReasonValidator = v.union(...automationRunReasonValidator.members, v.literal("has_task"));
 export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));
 
 /** The last run, on the Automation's row for the settings list. */

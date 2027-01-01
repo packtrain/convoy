@@ -5,7 +5,7 @@ import { findConnection, isIssueTrigger, parseTrigger, parseWheres, readWhere, t
 
 type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean };
 type Field = { path: string; label: string; kind: string; options: string[] };
-type CatalogEvent = { slug: string; name: string; description: string; version: string; timer: boolean; settings: Setting[]; fields: Field[] };
+type CatalogEvent = { slug: string; name: string; description: string; version: string; timer: boolean; settings: Setting[]; fields: Field[]; shared?: string[] };
 type ConnectionEvents = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string; outsiders: boolean; events: CatalogEvent[] | null };
 
 /** "Issue created" is written "issue-created". */
@@ -37,7 +37,7 @@ export function findEvent({ name, events }: { name: string; events: CatalogEvent
 
 /** One event with its settings, and the values of those that the service lists. */
 export async function describeEvent(client: ConvoyClient, projectId: Id<"projects">, connectionId: Id<"connectorConnections">, { slug: _slug, version: _version, timer, name, settings, ...rest }: CatalogEvent) {
-  const { fields: _fields, ...event } = rest;
+  const { fields: _fields, shared: _shared, ...event } = rest;
   return {
     event: flagName(name),
     name,

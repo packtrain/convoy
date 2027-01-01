@@ -308,11 +308,10 @@ function AutomationForm({
   const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
   const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
   // Until its catalog is read, the event has every shared name and none of its own, so nothing warns too early.
-  const catalogFields = event?.fields;
   const eventFields = useMemo(() => {
-    const from = source && { provider: source.provider, event: source.event, service: source.service, fields: catalogFields ?? [] };
+    const from = source && { provider: source.provider, event: source.event, service: source.service, fields: event?.fields ?? [], shared: event?.shared };
     return { variables: eventVariables(triggerKind, from), source: from };
-  }, [triggerKind, source, catalogFields]);
+  }, [triggerKind, source, event]);
   /** “Issue opened” has no Branch, so … */
   const unknownWarning = (texts: string[], so: (many: boolean) => string) => {
     const names = unknownVariables(variableNames(texts), eventFields.variables, eventFields.source);

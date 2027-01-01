@@ -3599,6 +3599,9 @@ test("an event becomes one task for each item, once an admin allowed it, and no 
   const ref = (await runs(issues))[0][2];
   expect(ref).toMatch(/-1$/);
   expect(await runs(issues)).toEqual([["ran", undefined, ref, "ENG-7 Login fails"], ["skipped", "has_task", ref, "ENG-7 Login still fails"]]);
+  // An open tab and a CLI from before this don't know that reason, and show a precheck's own words.
+  const [latest] = (await asUser.query(automations.runs, { automationId: issues, paginationOpts: { numItems: 5, cursor: null } })).page;
+  expect(latest).toMatchObject({ outcome: "skipped", reason: "precheck", error: "this item already has its task", taskRef: ref });
   expect(await started(issues)).toEqual([]);
 
   // Any other service, through the same code. Two automations on one event make a task each.

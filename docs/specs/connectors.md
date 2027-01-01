@@ -1297,7 +1297,7 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 
 | Field | What it's for | Without it |
 |---|---|---|
-| `inTeam` | Only people of the team write there | The outside-text warning shows |
+| `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments | The outside-text warning shows |
 | `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |
@@ -1319,8 +1319,9 @@ An automation that creates tasks makes [one for each item](automations.md#one-ta
 
 1. The item is the noun before the verb. "Card moved to board" is about the card, and "Task status updated" about the task. Its ID is `card_id`, `card.id` or `card.card_id`, or the same with `gid`, `sid`, `uuid`, `guid` or `key`.
 2. When the name has another thing with an ID in the data, both count. "Label added to card" makes a task for each label on each card.
-3. Without such a field, it's the ID at the top of the data. Services that put `data` or `object` around everything are read inside that.
-4. What a setting names doesn't count, because every delivery has the same one. That goes by the setting's name, because its value can be another word for the ID: `board_id` takes a short link,
+3. A reply has an ID of its own next to the one of what it answers, and then both count, also when the event's name doesn't mention replies. Monday's `update_id` is the whole conversation, so without `reply_id` every later reply would be skipped.
+4. Without such a field, it's the ID at the top of the data. Services that put `data` or `object` around everything are read inside that.
+5. What a setting names doesn't count, because every delivery has the same one. That goes by the setting's name, because its value can be another word for the ID: `board_id` takes a short link,
    and a Google task list can be "@default". An equal value alone isn't enough: issue 10000 isn't project 10000.
 
 A wrong ID is worse than none. The board's or the store's would allow one task ever, and without an ID each event makes one. So the rule takes nothing when the name and the data don't match,
@@ -1407,9 +1408,20 @@ An empty body probably isn't enough: Composio delivered our first live event 4 t
 - **How fast.** Composio looks for about half of the events on a timer. The live Linear issue arrived after 44 seconds, and up to 2 minutes is normal.
 - **What a thread gets.** The first message has the event's name, its link and all of its data as indented lines, up to 30,000 characters, and says that they are data, not instructions.
   A longer text ends with "…" or a line that says the rest is left out. `eventTitle` finds a title and a link by the field names that services use for them. `eventParts` also finds the number, the text and the author, for [variables](automations.md#variables). Without one the run has the event's name.
-  Of two objects with a title, it takes the one that the event's name is about, so "Board label updated" has the label's name, and an item without a name isn't called after its board or its team. A comment has the title of what it's on.
   What was there before an update and who did it don't count.
 - **Kept** for 7 days, then the daily `events.purge` deletes them. A thread keeps its text.
+
+### The title and the link
+
+Both come from the event's item itself (`ownPart`). If it has none, the task and the run have the event's name, and no link: a task called "Support" after the issue's team, or one that links to the project, is worse.
+
+- **The item** is the object that the event's name is about, so "Board label updated" has the label's name. With its ID at the top, the data is the item. What a service puts around its fields, such as `data` or `fields`, belongs to it.
+- **Another object around it** never counts: its team, project, board or folder. An empty title counts as the item's own, and so does a link that isn't a whole `https` address.
+- **A comment, a reply, a message or a form's response** has no title, so it has the one of what it's on, and the same link if it has none of its own. A task or a share without a title field has the one of its `item` or `page`.
+- **"Label added to card"** is about two things. The first one in the data counts.
+
+On 1 January 2027 we emptied and removed each title and link in the saved catalog's 694 events, one after the other. For the 383 that Convoy offers, nothing around the item took its place, except in four of Calendly's, whose
+schema always has a name.
 
 ### What events cost
 

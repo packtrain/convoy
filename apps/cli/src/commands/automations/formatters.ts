@@ -75,7 +75,6 @@ export function formatRunOutcome(run: AutomationRun): string {
   if (run.reason === "unavailable") return `skipped: ${run.missing ? MISSING[run.missing](run.actingUserName) : "unavailable"}`;
   if (run.reason === "run_limit") return "skipped: Runs per hour reached, paused";
   if (run.reason === "round_limit") return "skipped: round limit reached";
-  if (run.reason === "has_task") return "skipped: this item already has its task";
   return `failed: ${run.error ?? "the run did not finish"}`;
 }
 

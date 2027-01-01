@@ -51,7 +51,6 @@ export const eventExtras: Record<string, ServiceExtras> = {
   confluence: { inTeam: true },
   // Every envelope counts its recipients from 1.
   docusign: { noItem: ["DOCUSIGN_RECIPIENT_AUTORESPONDED", "DOCUSIGN_RECIPIENT_COMPLETED", "DOCUSIGN_RECIPIENT_DECLINED", "DOCUSIGN_RECIPIENT_DELIVERED", "DOCUSIGN_RECIPIENT_SENT"] },
-  jira: { inTeam: true },
   mailerlite: { noItem: ["MAILERLITE_CAMPAIGN_OPENED"] },
   microsoft_teams: { inTeam: true },
   monday: { inTeam: true },

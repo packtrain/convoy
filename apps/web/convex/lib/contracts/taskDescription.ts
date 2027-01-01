@@ -127,12 +127,13 @@ function partLine(line: JSONContent, content: JSONContent[]): JSONContent[] {
 
 /**
  * Pieces as one stored description. A text goes in after the Markdown is parsed, in place of a word that stood for it,
- * so nothing in it can become a link, a mention, or a heading, and someone's Markdown can't change what stands around it.
+ * so nothing in it can become a link, a mention, or a heading, and someone's Markdown can't change what stands around it. Nor can an empty text:
+ * `**` with nothing in it would be a line.
  */
 export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): string {
   // Nobody can have written it, also not as an entity.
   const word = `v${Math.random().toString(36).slice(2)}x`;
-  const markdown = parts.map((part, index) => ("markdown" in part ? part.markdown : part.text && `${word}${index}z`)).join("");
+  const markdown = parts.map((part, index) => ("markdown" in part ? part.markdown : `${word}${index}z`)).join("");
   const token = new RegExp(`(${word}\\d+z)`);
   const partOf = (piece: string) => {
     const part = token.test(piece) ? parts[Number(piece.slice(word.length, -1))] : undefined;
@@ -152,14 +153,22 @@ export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): stri
     const marks = node.marks?.map(fillAttributes);
     if (node.type !== "text") {
       if (!node.content) return [fillAttributes(node)];
-      const content = node.content.flatMap((child) => fill(child, node.type));
-      if (content.some(({ type }) => type === "doc")) return partLine(fillAttributes(node), content);
+      const filled = node.content.flatMap((child) => fill(child, node.type));
+      const content = filled.filter(({ type, text }) => type !== "text" || text);
+      const line = fillAttributes(node);
+      const isCut = content.length < filled.length && (node.type === "paragraph" || node.type === "heading");
+      if (isCut || content.some(({ type }) => type === "doc")) {
+        const lines = partLine(line, content);
+        // A list, a quote and a table need a paragraph, also an empty one.
+        return lines.length > 0 || parent === "doc" ? lines : [{ type: "paragraph" }];
+      }
       // An item of a list starts with a paragraph.
       const isItem = node.type === "listItem" || node.type === "taskItem";
       return [{ ...fillAttributes(node), content: isItem && content[0]?.type !== "paragraph" ? [{ type: "paragraph" }, ...content] : content }];
     }
     return (node.text ?? "").split(token).filter(Boolean).flatMap((piece) => {
       const part = partOf(piece);
+      if (part?.text === "") return [{ type: "text", text: "" }];
       const read = part?.isMarkdown && parent !== "codeBlock" && !marks?.some(({ type }) => type === "code") ? markdownInLine(part, marks) : null;
       if (read) return read;
       const links = part?.isLink && isWebAddress(part.text) && parent !== "codeBlock" && !marks?.some(({ type }) => type === "link" || type === "code");
@@ -167,7 +176,8 @@ export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): stri
     });
   };
   // Someone who typed two lines in a form means two.
-  return JSON.stringify(fill(parseTaskDescriptionMarkdownOrText(markdown, true))[0]);
+  const [doc] = fill(parseTaskDescriptionMarkdownOrText(markdown, true));
+  return JSON.stringify(doc.content?.length ? doc : createPlainTextTaskDescriptionDoc(""));
 }
 
 /** A stored description as the Markdown agents read. Legacy plain text passes through. */

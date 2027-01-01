@@ -77,7 +77,7 @@ export function eventVariables(kind: AutomationTriggerKind, source?: VariableSou
   const parts = sharedOfSource(source);
   const same = new Set(Object.values(parts).map((part) => part?.path));
   const own = source.fields.map(({ path, label }) => ({ name: OWN_FIELD + path, label, own: true, ...(same.has(path) ? { repeats: true as const } : {}) }));
-  return [...shared((name) => name === "date" || name === "time" || parts[name] !== null), ...own.filter(({ name }) => variableNames([variableText(name)])[0] === name)];
+  return [...shared((name) => name === "date" || name === "time" || parts[name] !== null || !!source.shared?.includes(name)), ...own.filter(({ name }) => variableNames([variableText(name)])[0] === name)];
 }
 
 /** The names that the Trigger doesn't have. A service's own can't be checked when its catalog has no fields. */

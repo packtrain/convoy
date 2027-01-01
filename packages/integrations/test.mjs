@@ -570,6 +570,8 @@ test("a service's events come from the catalog alone, also for a service that Co
   assert.equal(events[0].settings[0].description, "The orb.");
   assert.equal(readsOutsiders("zorb"), true);
   assert.equal(readsOutsiders("linear"), false);
+  // Its customers write issues and comments too.
+  assert.equal(readsOutsiders("jira"), true);
 
   assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
   for (const [given, problem] of [[{}, "Orb ID is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
@@ -705,6 +707,23 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
   assert.equal(eventParts("linear", "LINEAR_PROJECT_UPDATE_POSTED", { id: "u1", project: { name: "Web" } }).title.text, "Web");
   // A comment never has a title, so what it's on gives one.
   assert.equal(eventParts("jira", "JIRA_COMMENT_CREATED", { comment: { body: "Hi" }, issue: { fields: { summary: "Login" } } }).title.text, "Login");
+  // Nor is anything else around the item its name or its link, however deep it is and however the item has none.
+  const around = { id: "x", name: "Support", url: "https://a.test/around" };
+  for (const empty of [{}, { name: null, url: null }, { title: " ", url: "/relative" }]) for (const [slug, data] of [
+    ["LINEAR_PRIVATE_TEAM_ISSUE_PROPERTIES_UPDATED", { id: "i1", ...empty, project: around }],
+    ["LINEAR_PRIVATE_TEAM_COMMENT_CREATED", { id: "c1", body: "Hi", issue: { id: "i1", ...empty, team: around } }],
+    ["BOX_NEW_FILE_ADDED_TRIGGER", { file: { id: "f1", ...empty, parent: around } }],
+    ["TRELLO_COMMENT_ADDED_TO_CARD", { id: "c1", card: { id: "k1", ...empty }, board: around }],
+    ["CRM_DEAL_UPDATED", { data: { id: "d1", ...empty, account: around } }],
+    ["JIRA_ISSUE_UPDATED", { issue: { id: "i1", fields: { ...empty, parent: around } }, project: around }],
+  ]) assert.deepEqual(eventTitle("linear", slug, data), { title: null, url: null }, `${slug} ${JSON.stringify(empty)}`);
+  // Someone can nest their data as deep as it fits.
+  for (const key of ["a", "data", "item"]) assert.equal(eventParts("zorb", "X", JSON.parse(`{"${key}":`.repeat(20_000) + "1" + "}".repeat(20_000))).title, null);
+  // A comment without a link of its own has the one of its issue.
+  assert.equal(eventParts("linear", "LINEAR_PRIVATE_TEAM_COMMENT_CREATED", { id: "c1", url: null, issue: { id: "i1", url: "https://a.test/i1" } }).link.text, "https://a.test/i1");
+  assert.equal(eventParts("confluence", "CONFLUENCE_ATTACHMENT_ADDED_TRIGGER", { attachment: { id: "a1", title: "Plan", downloadLink: "/x", webuiLink: "https://a.test/plan" } }).link.text, "https://a.test/plan");
+  // Other words for a title.
+  for (const [slug, data] of [["ZOOM_NEW_MEETING_CREATED_TRIGGER", { meeting: { topic: "Plan" } }], ["MICROSOFT_TEAMS_CHANNEL_CREATED", { display_name: "Plan" }], ["GOOGLEDOCS_KEYWORD_DETECTED_TRIGGER", { document_title: "Plan" }]]) assert.equal(eventParts("zorb", slug, data).title?.text, "Plan", slug);
   // A person isn't what a task is called, unless the event is about one.
   for (const task of [{ created_by: { name: "Pat" }, item: { name: "Report.pdf" } }, { item: { name: "Report.pdf" }, created_by: { name: "Pat" } }]) assert.equal(eventParts("box", "BOX_NEW_TASK_CREATED_TRIGGER", { task }).title.text, "Report.pdf");
   assert.equal(eventParts("box", "BOX_FILE_COMMENT_ADDED_TRIGGER", { comment: { message: "Hi", created_by: { name: "Pat" } } }).title, null);
@@ -748,6 +767,10 @@ test("an event's item is what its name is about, and no board, store or other th
     ["SHEETS_ROW_CHANGED", { spreadsheet_id: "s", board_id: "b" }, null],
     // The two together: the same label goes on many cards.
     ["TRELLO_LABEL_ADDED_TO_CARD", { board: { id: "b" }, card: { id: "c" }, label: { id: "l" } }, "l c"],
+    // A reply comes with the ID of what it answers. Each one is an item of its own.
+    ["MONDAY_SUBITEM_UPDATE_POSTED", { update_id: 41, reply_id: null, board_id: 11 }, "41"],
+    ["MONDAY_SUBITEM_UPDATE_POSTED", { update_id: 41, reply_id: 42, board_id: 11 }, "41 42"],
+    ["MONDAY_SUBITEM_UPDATE_POSTED", { update_id: 41, reply_id: 43, board_id: 11 }, "41 43"],
     ["SHOPIFY_SHOP_SETTINGS_UPDATED", { id: "store" }, null],
     ["ZORB_ORB_FOUND", { orb: { id: "  ", name: "Red" } }, null],
     ["ZORB_ORB_FOUND", { orb: { id: { deep: "x" } } }, null],

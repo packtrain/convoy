@@ -1180,7 +1180,8 @@ later can't change an old prompt.
 
 Names come from `convex/lib/contracts/eventVariables.ts`, which builds on `fieldsOf`. In a connection's data, `eventParts`
 (`packages/integrations/events.ts`) finds the title, text, author, number and link by the names that services use for them.
-The form offers each only when the catalog's fields have such a name, and a value that fits: an object can be the author, but not the title or the text, so it keeps its own name under `event.data.`.
+The form offers each only when the event's data schema has such a name, and a value that fits: an object can be the author, but not the title or the text, so it keeps its own name under `event.data.`.
+The catalog keeps these names in `shared`, because its `fields` are only what a condition can test: a Teams message's text is in `body.content`, which isn't one of them.
 
 ### Default prompts
 
@@ -1445,7 +1446,7 @@ Create a task takes a title and a description of its own, with the same [variabl
   creates the task, and the task never contains `{{event.title}}`. A value is plain text there: the description's Markdown is
   parsed first and the values go in after that, so a title such as `# Urgent [click](https://example.com)` stays those
   characters. Only `event.description` keeps its own Markdown, as an issue's text does today. It is read on its own, so a link
-  definition or an open code block in it can't change what the rule says around it. Where people outside the team write
+  definition or an open code block in it can't change what the rule says around it. An empty value doesn't change it either: `**Ticket: {{event.title}}**` stays bold, and a line with nothing in it is left out. Where people outside the team write
   ([Event extras](connectors.md#event-extras)), a picture in it is a link, because a picture loads as soon as someone opens the task and tells its owner so. One paragraph goes into the line it stands in, and more than that parts the line.
 - **Left alone,** nothing is stored and the task is what the table above says. The form shows that as variables: `{Title}`, and for an issue
   `{Link}` and `{Description}` as the description. A connection's event starts with `{Title}` and `{Description}`.
@@ -1535,7 +1536,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 |---|---|---|
 | `precheck` | Bash exited 1 | Skipped with the saved reason or “Precheck returned exit 1” |
 | `precheck_failed` | Other nonzero exit, missing Bash, signal, timeout, expiry, incompatible CLI or invalidated check | Precheck failed with Convoy's explanation |
-| `has_task` | The event's item [has its task](#one-task-for-each-item) from this Automation | "Skipped: this item already has its task", with the task |
+| `has_task` | The event's item [has its task](#one-task-for-each-item) from this Automation | "Skipped: this item already has its task", with the task. `runs` sends it as a `precheck` with that text, because a tab that was open before OS-3475 breaks on a reason it doesn't know, and an older CLI calls it a failure |
 | `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
 | `unavailable` | The Acting user, CLI profile, Project agent, or List is gone (`list`: Create a task's List was archived or deleted), the profile has no [checkout](#which-checkout) of the event's repository, or a task run's stored path is gone or can no longer hold a worktree (`path`) | A warning that names what is gone |
 | `run_limit` | The Automation reached the project's Runs per hour | "Skipped, Runs per hour reached; the automation paused". The row and the page say "Paused after 100 runs in an hour" |

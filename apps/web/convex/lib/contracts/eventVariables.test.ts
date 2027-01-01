@@ -43,6 +43,12 @@ describe("event variables", () => {
     const payload = { type: "object", properties: { title: { type: "string" }, message: person, sender: person, comments: { type: "array", items: person } } };
     const { fields } = toCatalogEvent({ slug: "ORB_TOLD", name: "Orb told", version: "1", payload }, { slug: "zorb", name: "Zorb" })!;
     expect(eventVariables("connection.event", { provider: "zorb", event: "ORB_TOLD", fields }).filter(({ repeats }) => !repeats).map(({ name }) => name)).toEqual(["title", "author", "date", "time", "data.message", "data.comments"]);
+    // A text that no condition can test is one that a task can have, as the run reads it from all of the data.
+    const message = { type: "object", properties: { subject: { type: "string" }, body: { type: "object", properties: { content: { type: "string" } } } } };
+    const told = toCatalogEvent({ slug: "ORB_MESSAGE_SENT", name: "Orb message sent", version: "1", payload: message }, { slug: "zorb", name: "Zorb" })!;
+    const source = { provider: "zorb", event: told.slug, fields: told.fields, shared: told.shared };
+    expect(eventVariables("connection.event", source).filter(({ repeats }) => !repeats).map(({ name }) => name)).toEqual(["title", "description", "date", "time"]);
+    expect(unknownVariables(["description", "author"], eventVariables("connection.event", source), source)).toEqual(["author"]);
     // A name that every object has is a name like any other.
     eventVariables("connection.event", { ...linear, fields: [field("__proto__.zzz", "Odd"), field("constructor.name", "Odd")] });
     expect(Object.hasOwn(Object.prototype, "zzz")).toBe(false);
