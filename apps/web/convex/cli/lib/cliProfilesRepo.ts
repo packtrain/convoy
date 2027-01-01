@@ -2,7 +2,7 @@ import type { Doc, Id } from "../../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import { failMovedWorktreeOps } from "./cliWorktreeOpsRepo";
 import { deleteOnDemandWorkByProfile } from "./onDemandWorkRepo";
-import { isDesktopProfile } from "./validators";
+import { hasOneFolder, isDesktopProfile } from "./validators";
 import { sameStoredValue } from "../../lib/shared/patch";
 import { getBasename } from "./paths";
 import { forgetDefaultKeyUsageLimits, reloggedRuntimes } from "./keyUsageLimits";
@@ -159,6 +159,7 @@ type InsertProfileProps = {
   paths?: ProfilePathEntry[];
   lastKnownClis?: Doc<"cliProfiles">["lastKnownClis"];
   environmentId?: Id<"environments">;
+  oneFolder?: boolean;
   onDemand?: Doc<"cliProfiles">["onDemand"];
 };
 
@@ -177,6 +178,7 @@ export async function insertCliProfile(ctx: MutationCtx, props: InsertProfilePro
     paths: props.paths ?? [],
     lastKnownClis: props.lastKnownClis?.length ? props.lastKnownClis : undefined,
     environmentId: props.environmentId,
+    oneFolder: props.oneFolder,
     onDemand: props.onDemand,
     createdAt: now,
     lastConnectedAt: now,
@@ -192,6 +194,8 @@ type ProfileReconnectInput = {
   availableClis?: Doc<"cliProfiles">["lastKnownClis"];
   /** Set by a registration on an environment key; never cleared by one on another key. */
   environmentId?: Id<"environments">;
+  /** What this registration says; one that says nothing clears it. */
+  oneFolder?: boolean;
   /** Set only by a service's publish; a worker's own registration leaves it. */
   onDemand?: Doc<"cliProfiles">["onDemand"];
   /** The known usage limits that still hold. Omit to forget all: keys are snapshotted at connect, so a reconnect may bring a replaced one (OS-2974). */
@@ -209,6 +213,7 @@ export function buildProfileReconnectPatch(input: ProfileReconnectInput): Partia
     hostname: input.hostname,
     lastConnectedAt: input.now,
     keyUsageLimits: input.keyUsageLimits,
+    oneFolder: input.oneFolder,
     ...(input.paths !== undefined ? { paths: input.paths } : {}),
     // An empty detection (fixture/stream mode) must not wipe the snapshot.
     ...(input.availableClis?.length ? { lastKnownClis: input.availableClis } : {}),
@@ -310,7 +315,7 @@ export function buildInitialProfilePaths(incomingPaths: IncomingPath[]): Profile
 }
 
 /**
- * A Desktop project has one folder, so another one is the same folder moved: it keeps its id, and so do the entries
+ * The profile has one folder, so another one is the same folder moved: it keeps its id, and so do the entries
  * inside it. The worker's scans drop what is not there. Spec: docs/specs/cli-user-environments.md#a-moved-folder
  */
 function relocateRoot(existingPaths: ProfilePathEntry[], incomingPaths: IncomingPath[]): ProfilePathEntry[] {
@@ -430,6 +435,8 @@ export async function findOrCreateProfile(
     incomingPaths?: IncomingPath[];
     availableClis?: Doc<"cliProfiles">["lastKnownClis"];
     environmentId?: Id<"environments">;
+    /** The worker follows its workspace's one folder (docs/specs/cli-user-environments.md#a-moved-folder). */
+    oneFolder?: boolean;
     onDemand?: Doc<"cliProfiles">["onDemand"];
     keyUsageLimits?: Doc<"cliProfiles">["keyUsageLimits"];
   }
@@ -440,13 +447,14 @@ export async function findOrCreateProfile(
   if (disconnected) await ctx.db.patch("cliProfiles", disconnected._id, { isDeleted: false, deletedAt: undefined, deletedBy: undefined });
 
   if (existing) {
-    const known = isDesktopProfile(existing) && args.incomingPaths ? relocateRoot(existing.paths, args.incomingPaths) : existing.paths;
+    const known = hasOneFolder({ ...existing, oneFolder: args.oneFolder }) && args.incomingPaths ? relocateRoot(existing.paths, args.incomingPaths) : existing.paths;
     const paths = args.incomingPaths ? mergeProfilePaths(known, args.incomingPaths) : undefined;
     await patchProfileOnReconnect(ctx, existing, {
       hostname: args.hostname,
       paths,
       availableClis: args.availableClis,
       environmentId: args.environmentId,
+      oneFolder: args.oneFolder,
       onDemand: args.onDemand,
       // An on-demand worker starts at every turn, so only a changed login makes a limit stale. Its service's publish reports a new key.
       keyUsageLimits: !args.onDemand && existing.onDemand && existing.environmentId === args.environmentId
@@ -467,6 +475,7 @@ export async function findOrCreateProfile(
     paths: buildInitialProfilePaths(args.incomingPaths ?? []),
     lastKnownClis: args.availableClis,
     environmentId: args.environmentId,
+    oneFolder: args.oneFolder,
     onDemand: args.onDemand,
   });
 }

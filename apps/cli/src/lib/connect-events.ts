@@ -38,6 +38,8 @@ export type ConnectEvent =
 export const EXIT_CLEAN = 0;
 export const EXIT_FATAL = 1;
 export const EXIT_SESSION_REPLACED = 3;
+/** Its workspace was disconnected or moved here, so the supervisor looks what it is now. */
+export const EXIT_WORKSPACE_CHANGED = 4;
 
 /**
  * The runs its service lets this worker have, one per thread turn: the service counts them for all projects of the

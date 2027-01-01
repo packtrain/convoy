@@ -3,7 +3,7 @@ import { serviceRequest, serviceEndpoint } from "../service/client.js";
 import { confirm } from "@inquirer/prompts";
 import { Command, InvalidArgumentError, Option } from "commander";
 import { addGlobalOptions } from "../../cli.js";
-import { addProject, checkProject, setProjectConcurrency, readProjectAccounts, listProjects, loginProject, openProjectShell, projectRepos, removeProject, disconnectProject, locateProject, reconnectProject, recreateProject, requireBrokenProject, requireDesktopProject, type ProjectAddOptions } from "./workflow.js";
+import { addProject, checkProject, setProjectConcurrency, readProjectAccounts, listProjects, loginProject, openProjectShell, projectRepos, removeProject, disconnectProject, locateProject, reconnectProject, recreateProject, requireBrokenProject, requireWorkspace, type ProjectAddOptions } from "./workflow.js";
 import { checkLines, repoLines } from "./formatters.js";
 import { loginRuntimeSchema, parseConcurrencyOption, type LoginRuntime } from "./validators.js";
 
@@ -46,7 +46,7 @@ projectCommand.command("remove <profile>").option("--yes", "Confirm local unregi
     await serviceRequest(serviceEndpoint(), { op: "project.remove", profile, interrupt: options.interrupt });
     console.log(`Unregistered ${profile}. Files retained.`);
   }));
-/** Folder repairs and disconnects belong to Convoy Desktop's projects, which only the computer itself has. */
+/** Folders and disconnects are the computer's own, in its config.toml. */
 const onThisComputer = (action: () => Promise<void>) => report(async () => {
   if (targetEnvironment()) throw new Error("Run this on the computer itself, without --env.");
   await action();
@@ -58,8 +58,8 @@ async function confirmed(yes: boolean | undefined, message: string, flag: string
   return false;
 }
 /** A repair doesn't reconnect a project. */
-const queuedWork = (profile: string) => requireDesktopProject(profile).profile.disconnected ? "Queued work waits until you reconnect the project." : "Queued work resumes there.";
-projectCommand.command("locate <profile> <folder>").description("Tell Convoy where a Desktop project's folder is after it moved")
+const queuedWork = (profile: string) => requireWorkspace(profile).profile.disconnected ? "Queued work waits until you reconnect the project." : "Queued work resumes there.";
+projectCommand.command("locate <profile> <folder>").description("Tell Convoy where a workspace's folder is after it moved")
   .option("--yes", "Confirm the folder when it is the one the project used").option("--different-folder", "Confirm a folder that Convoy doesn't recognize")
   .action((profile: string, folder: string, options: { yes?: boolean; differentFolder?: boolean }) => onThisComputer(async () => {
     const found = await locateProject(profile, folder);
@@ -69,22 +69,31 @@ projectCommand.command("locate <profile> <folder>").description("Tell Convoy whe
     if (!(await locateProject(profile, folder, found.identity)).saved) throw new Error("That folder changed meanwhile. Choose it again.");
     console.log(`Located ${profile} at ${found.folder}. ${queuedWork(profile)}`);
   }));
-projectCommand.command("recreate <profile>").description("Give a Desktop project whose folder is gone a new empty one; no existing file is changed")
+projectCommand.command("change-folder <profile> <folder>").description("Run a workspace in another folder; no file is moved")
+  .option("--yes", "Confirm the new folder")
+  .action((profile: string, folder: string, options: { yes?: boolean }) => onThisComputer(async () => {
+    const { folder: from } = requireWorkspace(profile);
+    const found = await locateProject(profile, folder, undefined, undefined, from);
+    if (!await confirmed(options.yes, `Change the folder of ${profile} from ${from} to ${found.folder}? A running turn finishes first, and no files move. ${queuedWork(profile)}`, "--yes")) return;
+    if (!(await locateProject(profile, folder, found.identity, undefined, from)).saved) throw new Error("That folder changed meanwhile. Choose it again.");
+    console.log(`${profile} now uses ${found.folder}. ${queuedWork(profile)}`);
+  }));
+projectCommand.command("recreate <profile>").description("Give a workspace whose folder is gone a new empty one; no existing file is changed")
   .option("--yes", "Confirm that queued work resumes in an empty folder")
   .action((profile: string, options: { yes?: boolean }) => onThisComputer(async () => {
     requireBrokenProject(profile);
     if (!await confirmed(options.yes, `Create a new empty folder, without the project's old files? ${queuedWork(profile)}`, "--yes")) return;
     console.log(`Created ${(await recreateProject(profile)).folder} for ${profile}. ${queuedWork(profile)}`);
   }));
-projectCommand.command("disconnect <profile>").description("Stop running a Desktop project on this computer; its files stay")
+projectCommand.command("disconnect <profile>").description("Stop running a workspace on this computer; its files and settings stay")
   .option("--yes", "Confirm the disconnect")
   .action((profile: string, options: { yes?: boolean }) => onThisComputer(async () => {
-    requireDesktopProject(profile);
+    requireWorkspace(profile);
     if (!await confirmed(options.yes, `Disconnect ${profile}? A running turn finishes, new work waits, and the files stay.`, "--yes")) return;
     await disconnectProject(profile);
     console.log(`Disconnected ${profile}. Its files stay. Reconnect it with convoy project reconnect ${profile}.`);
   }));
-projectCommand.command("reconnect <profile>").description("Run a disconnected Desktop project on this computer again, in its folder")
+projectCommand.command("reconnect <profile>").description("Run a disconnected workspace on this computer again, in its folder")
   .action((profile: string) => onThisComputer(async () => {
     await reconnectProject(profile);
     console.log(`Reconnected ${profile}. Its queued work resumes once the service has registered it.`);

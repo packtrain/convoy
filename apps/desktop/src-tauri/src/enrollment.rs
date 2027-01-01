@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
+use tauri::Manager;
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,6 +173,7 @@ static TAKEOVER: Mutex<()> = Mutex::new(());
 pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Result<Value, String> {
     // Settings lists the projects on its own whenever it gets the focus, and saves the number when it loses it, so neither may take it.
     let passive = matches!(input["op"].as_str(), Some("projects" | "enrollments" | "concurrency" | "settings" | "agents" | "serviceVersion" | "updateService"));
+    let app = window.app_handle().clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
         if crate::show_onboarding() && saved().is_some() {
             return Err("This Mac already has a Desktop enrollment. Use a separate macOS account to test a new connection.".into());
@@ -188,7 +190,7 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
             Some("forget") => return forget_approval(&pending).map(|_| Value::Null),
             _ => {}
         }
-        if matches!(input["op"].as_str(), Some("settings" | "update" | "pause" | "location" | "signOut" | "add" | "stopRun")) {
+        if matches!(input["op"].as_str(), Some("settings" | "update" | "pause" | "location" | "signOut" | "add" | "stopRun" | "reconnectSaved")) {
             let computer = saved().ok_or("No Desktop enrollment")?;
             if input["url"] != computer.url || input["environmentId"] != computer.environment_id {
                 return Err("This computer changed. Reopen Settings.".into());
@@ -203,6 +205,13 @@ pub async fn desktop_request(window: tauri::WebviewWindow, input: Value) -> Resu
         if input["op"] == "signOut" {
             forget_approval(&pending)?;
             std::fs::remove_file(path().ok_or("Missing home directory")?).map_err(|e| e.to_string())?;
+        }
+        // Here and not in the window, which may be closed by now. Unsaved, the older profile only stays listed: it is disconnected.
+        if let (true, Some(key)) = (result["kept"] == false, input["profileKey"].as_str()) {
+            let dropped = crate::drop_profile(&app.state::<crate::connections::Connections>(), key.to_string()).recv();
+            if !matches!(dropped, Ok(Ok(()))) {
+                supervisor::log_line(&format!("{key} couldn't be removed from Desktop: {dropped:?}"));
+            }
         }
         if input["op"] == "connect" {
             let enrollment = &input["enrollment"];

@@ -42,10 +42,10 @@ vi.mock("../../lib/config/convex-client.js", () => ({ createConvexClient: mocks.
 vi.mock("convex/browser", () => ({ ConvexHttpClient: class { query = async () => null; } }));
 vi.mock("../../lib/config/credentials/store.js", () => ({ CredentialStore: class { read() { return { entries: {}, bindings: {} }; } } }));
 import { ServiceUnavailableError } from "../service/errors.js";
-import { acquireLock, leasePath } from "../service/paths.js";
+import { acquireLock, foldersInUse, holdFolders, leasePath } from "../service/paths.js";
 import { projectIdentity } from "./validators.js";
 import { chooseEnvironmentMode } from "../environment/resolution.js";
-import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setConcurrency, setProjectConcurrency, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, folderWatch, saveFolderIdentities } from "./workflow.js";
+import { addProjectGuided, addProject, checkProject, readProjectAccounts, listProjects, loginProject, openProjectShell, removeProject, configureProject, setConcurrency, setProjectConcurrency, desktopProjectProblem, disconnectProject, listDesktopProjects, locateProject, reconnectProject, recreateProject, folderWatch, saveFolderIdentities, isDisconnected, unregisterProject } from "./workflow.js";
 import { desktopProfileKey, folderIdentity, updateEnrollment } from "../environment/paths.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";
 import { stubPlatform } from "../../__tests__/test-helpers.js";
@@ -783,10 +783,12 @@ describe("shared project workflow", () => {
       saved(other).paths = [join(root, "Taxes")];
       renameSync(sales, join(root, "Moved")); symlinkSync(join(root, "Moved"), sales, "junction");
       expect([problem(), problem(other)]).toEqual(["unusable", undefined]);
-      // Only what Desktop or a one-click setup registered is checked: other registrations keep their own rules.
-      saved().paths = ["/nowhere"];
-      mocks.state.config.profiles.byhand = saved(); delete mocks.state.config.profiles[key];
+      // A registration whose folder Desktop never checked keeps its own rules, so a machine with only the CLI sees no change.
+      const { folder_id: _, ...unchecked } = { ...saved(), paths: ["/nowhere"] };
+      mocks.state.config.profiles.byhand = unchecked; delete mocks.state.config.profiles[key];
       expect(problem("byhand")).toBeUndefined();
+      mocks.state.config.profiles.byhand.folder_id = "1:1:1";
+      expect(problem("byhand")).toBe("missing");
     });
 
     it("a registration from before folder identities gets its folder's from the service, and the check itself writes nothing", () => {
@@ -905,7 +907,214 @@ describe("shared project workflow", () => {
       await expect(disconnectProject(key, root)).rejects.toThrow();
       expect(saved().disconnected).toBeUndefined();
       // Desktop shows this one too, so it names no command.
-      await expect(disconnectProject("a", root)).rejects.toThrow("Convoy Desktop has no such project on this computer. It may have been removed.");
+      await expect(disconnectProject("a", root)).rejects.toThrow("This computer has no such workspace. It may have been removed.");
+    });
+
+    /** What `project add` saves for a workspace, and with `older` what `convoy setup` saved before there were registrations. */
+    const byhand = (project_id: string, folder: string, older = false): ConfigFile["profiles"][string] => ({ name: folder, url, api_key: "own", project_id, paths: [join(root, folder)],
+      ...(!older && { project_mode: "shared" as const, project_organization: "org" }) });
+    const mac = { url, environmentId: "mac" };
+    /** Read again each time: a write replaces the object. */
+    const profiles = () => mocks.state.config.profiles;
+
+    // Closest are "moved", "gone or replaced" and "disconnect keeps", which cover only what Desktop registered (OS-3415).
+    it("a workspace the CLI registered is changed, repaired, disconnected and reconnected the same way, and Convoy's server isn't asked", async () => {
+      const api = join(root, "Api"), moved = join(root, "Moved");
+      for (const folder of ["Api", "Next"]) mkdirSync(join(root, folder));
+      Object.assign(profiles(), { api: byhand("project-c", "Api"), zeta: byhand("project-c", "Api"), older: byhand("project-c", "Api", true) });
+      const names = ["api", "zeta", "older"], problems = () => names.map(problem);
+      const row = async () => (await listDesktopProjects(root, mac)).projects.find(({ projectId }) => projectId === "project-c");
+      // Without Desktop asking, nothing about it is saved.
+      await listDesktopProjects(root);
+      expect(profiles().api.folder_id).toBeUndefined();
+      expect([await row(), profiles().api.folder_id]).toEqual([expect.not.objectContaining({ problem: expect.anything() }), folderIdentity(api)]);
+
+      renameSync(api, moved); mkdirSync(api);
+      expect(await row()).toMatchObject({ problem: "replaced" });
+      // None of them has saved that folder's identity itself but the first, and none may run in the other one.
+      expect(problems()).toEqual(["replaced", "replaced", "replaced"]);
+      await disconnectProject("zeta", root);
+      expect([profiles().api.disconnected, profiles().zeta.disconnected, (await row())?.status]).toEqual([true, true, "disconnected"]);
+      await expect(reconnectProject("api", root)).rejects.toThrow(/project locate api/);
+      // A repair alone leaves it disconnected, and both names follow.
+      expect(await locateProject("api", moved, folderIdentity(moved), root)).toMatchObject({ same: true, saved: true });
+      expect([profiles().api, profiles().zeta]).toEqual([1, 2].map(() => expect.objectContaining({ paths: [moved], folder_id: folderIdentity(moved), disconnected: true, api_key: "own" })));
+      await reconnectProject("api", root);
+      expect([profiles().api.disconnected, profiles().zeta.disconnected, Object.keys(profiles()).length]).toEqual([undefined, undefined, 5]);
+
+      const next = join(root, "Next");
+      await expect(locateProject("api", sales, folderIdentity(sales), root, moved)).rejects.toThrow(/overlaps/);
+      await locateProject("api", next, folderIdentity(next), root, moved);
+      expect([problems(), profiles().older.paths]).toEqual([[undefined, undefined, undefined], [next]]);
+      // The older name works in each command as well.
+      await disconnectProject("older", root);
+      expect(names.map(name => profiles()[name].disconnected)).toEqual([true, true, true]);
+      await reconnectProject("older", root);
+      rmSync(next, { recursive: true });
+      expect(await row()).toMatchObject({ problem: "missing", folder: next });
+      expect(await recreateProject("api", root)).toEqual({ folder: next });
+      expect(mocks.mutation).not.toHaveBeenCalled();
+    });
+
+    it("registered by both, it is disconnected and reconnected under each name, and adding it again never undoes Desktop's disconnect", async () => {
+      profiles().alias = byhand("project-a", "Sales");
+      mocks.mutation.mockResolvedValueOnce(null);
+      await disconnectProject("alias", root);
+      expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "project-a", profileKey: key });
+      expect([saved().disconnected, profiles().alias.disconnected]).toEqual([true, true]);
+      await addProject(sales, { ...options, profileKey: "alias" });
+      expect([saved().disconnected, profiles().alias.disconnected]).toEqual([true, true]);
+      mocks.mutation.mockResolvedValueOnce("requested");
+      await reconnectProject("alias", root);
+      expect([saved().disconnected, profiles().alias.disconnected]).toEqual([undefined, undefined]);
+      // Without Desktop's, the command in the terminal is the reconnect.
+      delete profiles()[key]; profiles().alias.disconnected = true;
+      await addProject(sales, { ...options, profileKey: "alias" });
+      expect(profiles().alias.disconnected).toBeUndefined();
+    });
+
+    // Closest is "the list adds the projects the CLI registered", whose other profile has no folder in common (OS-3415).
+    it("an older profile is the workspace's own only with its server, project and single folder; then it goes where the workspace goes", async () => {
+      const others = { server: { ...byhand("project-a", "Sales", true), url: "https://dev.convex.cloud" }, project: byhand("project-x", "Elsewhere", true), folder: byhand("project-a", "Old", true),
+        more: { ...byhand("project-a", "Sales", true), paths: [sales, join(root, "Notes")] } };
+      Object.assign(profiles(), others, { older: { ...byhand("project-a", "Sales", true), url: `${url}/` } });
+      delete profiles().more; delete profiles().server;
+      const list = async () => (await listDesktopProjects(root, mac)).projects.map(({ profileKey, older, problem }) => ({ profileKey, older, problem }));
+      expect(await list()).toEqual([{ profileKey: key, older: ["older"] }, { profileKey: other, older: undefined }]);
+      for (const name of ["server", "more"] as const) {
+        profiles()[name] = others[name];
+        // It shares the folder with something else, which the workspace's own check reports.
+        expect(await list()).toEqual([{ profileKey: key, older: ["older"], problem: "overlap" }, { profileKey: other, older: undefined }]);
+        // Once Desktop stopped it for good, the folder is free.
+        profiles()[name] = { ...others[name], disconnected: true };
+        expect((await list())[0].problem).toBeUndefined();
+        delete profiles()[name];
+      }
+
+      await disconnectProject(key, root);
+      expect([profiles().older.disconnected, profiles().folder.disconnected]).toEqual([true, undefined]);
+      mocks.mutation.mockResolvedValueOnce("requested");
+      await reconnectProject(key, root);
+      const next = join(root, "Next"); mkdirSync(next);
+      await locateProject(key, next, folderIdentity(next), root, sales);
+      expect([profiles().older, profiles().folder]).toEqual([expect.objectContaining({ paths: [next], folder_id: folderIdentity(next), api_key: "own" }), others.folder]);
+      expect([profiles().older.disconnected, problem("older")]).toEqual([undefined, undefined]);
+      mocks.mutation.mockResolvedValueOnce(null);
+      await disconnectProject("older", root);
+      expect(mocks.mutation).toHaveBeenLastCalledWith(expect.anything(), { apiKey: "secret", projectId: "project-a", profileKey: key });
+      expect(saved().disconnected).toBe(true);
+    });
+
+    // Closest is the one about a workspace the CLI registered, where no service runs (CR OS-3415 round 1 #8).
+    it("a service from before this leaves a CLI workspace's worker running, so its folder and connection stay as they are until a restart", async () => {
+      for (const folder of ["Api", "Next"]) mkdirSync(join(root, folder));
+      const next = join(root, "Next");
+      profiles().api = byhand("project-c", "Api");
+      const move = () => locateProject("api", next, folderIdentity(next), root, join(root, "Api"));
+      for (const answer of [() => mocks.service.mockResolvedValue({ capabilities: ["desktop-pause-v2"] }), () => mocks.service.mockRejectedValue(new Error("timed out"))]) {
+        answer();
+        await expect(disconnectProject("api", root)).rejects.toThrow(/service/);
+        await expect(move()).rejects.toThrow(/service/);
+        // The same under its older name (CR OS-3415 round 2 #8).
+        profiles().older = byhand("project-c", "Api", true);
+        await expect(disconnectProject("older", root)).rejects.toThrow(/service/);
+        await expect(locateProject("older", next, folderIdentity(next), root, join(root, "Api"))).rejects.toThrow(/service/);
+        delete profiles().older;
+        expect(profiles().api).toEqual(byhand("project-c", "Api"));
+      }
+      // Convoy itself refuses new starts for what Desktop registered.
+      mocks.mutation.mockResolvedValueOnce(null);
+      await disconnectProject(key, root);
+      expect(saved().disconnected).toBe(true);
+      mocks.service.mockResolvedValue({ capabilities: ["workspace-v1"] });
+      await move(); await disconnectProject("api", root);
+      expect(profiles().api).toMatchObject({ paths: [next], disconnected: true });
+    });
+
+    // Closest is "a folder is moved" above, where nothing else ever used the new one (CR OS-3415 round 2 #2, #5).
+    it("a folder another workspace's connection still uses is given to nobody until that connection ended", async () => {
+      const next = join(root, "Next"); mkdirSync(next);
+      const move = () => locateProject(key, next, folderIdentity(next), root, sales);
+      for (const folder of [next, `${next}-worktrees`, join(next, "inner")]) {
+        const release = holdFolders({ profile: "x", url, project_id: "project-x", folders: [folder] }, root);
+        await expect(move()).rejects.toThrow(/still uses/);
+        release();
+      }
+      const own = holdFolders({ profile: key, url: `${url}/`, project_id: "project-a", folders: [sales] }, root);
+      await move();
+      // Its last turn still runs in the old one.
+      await expect(locateProject(other, sales, folderIdentity(sales), root, join(root, "Taxes"))).rejects.toThrow(/still uses/);
+      profiles().older = { ...byhand("project-x", "Sales", true), disconnected: true };
+      await expect(reconnectProject("older", root)).rejects.toThrow(/still uses/);
+      own();
+      await reconnectProject("older", root);
+      expect([saved().paths, foldersInUse(root)]).toEqual([[next], []]);
+    });
+
+    it("another workspace that took the key meanwhile gets no folder (CR OS-3415 round 2 #1)", async () => {
+      const next = join(root, "Next"); mkdirSync(next); mkdirSync(join(root, "Api"));
+      profiles().api = byhand("project-c", "Api");
+      mocks.service.mockImplementationOnce(async () => { profiles().api = byhand("project-d", "Api"); return { capabilities: ["workspace-v1"] }; });
+      await expect(locateProject("api", next, folderIdentity(next), root, join(root, "Api"))).rejects.toThrow(/changed/);
+      expect(profiles().api.paths).toEqual([join(root, "Api")]);
+    });
+
+    // Closest is the one about a workspace the CLI registered, whose folder is in order at the first look (CR OS-3415 round 2 #3).
+    it("a CLI workspace whose folder is a link or shared at the first look says so, and neither runs nor reconnects there", async () => {
+      const api = join(root, "Api"), real = join(root, "Real");
+      mkdirSync(real); symlinkSync(real, api, "junction");
+      profiles().api = byhand("project-c", "Api");
+      const row = async () => (await listDesktopProjects(root, mac)).projects.find(({ projectId }) => projectId === "project-c")?.problem;
+      expect([problem("api"), await row(), problem("api")]).toEqual([undefined, "unusable", "unusable"]);
+      await disconnectProject("api", root);
+      await expect(reconnectProject("api", root)).rejects.toThrow(/project locate api/);
+      // A folder there now is still not one that anybody confirmed.
+      rmSync(api); mkdirSync(api);
+      expect([await row(), problem("api")]).toEqual(["replaced", "replaced"]);
+      await locateProject("api", api, folderIdentity(api), root);
+      expect(await row()).toBeUndefined();
+
+      profiles().api = byhand("project-c", "Api"); profiles().unrelated = byhand("project-x", "Api", true);
+      expect([await row(), problem("api")]).toEqual(["overlap", "overlap"]);
+      // The home folder can't be a Desktop project's, but the CLI allows it.
+      delete profiles().unrelated; profiles().api = { ...byhand("project-c", "Api"), paths: [root] };
+      for (const name of [key, other]) delete profiles()[name];
+      expect([await row(), problem("api")]).toEqual([undefined, undefined]);
+    });
+
+    it("removing one name keeps the folder's identity for the others (CR OS-3415 round 2 #4)", async () => {
+      mkdirSync(join(root, "Api"));
+      Object.assign(profiles(), { api: byhand("project-c", "Api"), zeta: byhand("project-c", "Api"), older: byhand("project-c", "Api", true) });
+      await listDesktopProjects(root, mac);
+      renameSync(join(root, "Api"), join(root, "Away")); mkdirSync(join(root, "Api"));
+      for (const gone of ["api", "zeta"]) {
+        unregisterProject(gone);
+        expect(Object.keys(profiles()).filter(name => ["api", "zeta", "older"].includes(name)).map(problem)).not.toContain(undefined);
+      }
+    });
+
+    it("disconnected before this version, or before a name was added, every name is disconnected (CR OS-3415 round 2 #7)", async () => {
+      Object.assign(profiles(), { older: byhand("project-a", "Sales", true), alias: byhand("project-a", "Sales") });
+      saved().disconnected = true;
+      expect(["older", "alias", other].map(isDisconnected)).toEqual([true, true, false]);
+      await addProject(sales, { ...options, profileKey: "fresh" });
+      expect([profiles().fresh.disconnected, isDisconnected("fresh")]).toEqual([true, true]);
+      // Only its own: that older profile's flag says nothing about the workspace.
+      delete saved().disconnected; for (const name of ["fresh", "alias"]) delete profiles()[name].disconnected;
+      profiles().older.disconnected = true;
+      expect(["older", "alias", key].map(isDisconnected)).toEqual([true, false, false]);
+    });
+
+    it("an older profile without a workspace keeps its other folders when its first one changes, and can't return to a folder that is taken", async () => {
+      const old = join(root, "Old"), next = join(root, "Next");
+      for (const folder of [old, next]) mkdirSync(folder);
+      profiles().older = { ...byhand("project-x", "Old", true), paths: [old, join(root, "Notes")] };
+      await locateProject("older", next, folderIdentity(next), root, old);
+      expect(profiles().older.paths).toEqual([next, join(root, "Notes")]);
+      await disconnectProject("older", root);
+      expect(profiles().older.disconnected).toBe(true);
+      saved(other).paths = [next];
+      await expect(reconnectProject("older", root)).rejects.toThrow(/overlaps/);
     });
   });
   it("creates a missing folder relative to the current directory and repeats idempotently", async () => {

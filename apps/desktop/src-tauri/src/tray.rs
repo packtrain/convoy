@@ -156,6 +156,7 @@ impl Tray {
         let status = serde_json::json!({
             "headline": view.headline, "runs": snapshot.rows.iter().chain(snapshot.computer.iter()).map(|row| row.runs).sum::<usize>(),
             "paused": view.resume && snapshot.computer.is_none(),
+            "connections": snapshot.connections,
         });
         *self.app.state::<std::sync::Mutex<serde_json::Value>>().lock().unwrap() = status;
         self.headline.set_text(&view.headline)?;

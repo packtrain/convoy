@@ -887,7 +887,8 @@ service too.
 ## A moved folder
 
 OS-3358, CLI 0.282.0. A project that Desktop or a managed setup registered has
-one folder on the computer. Its mapping is the registration in `config.toml`,
+one folder on the computer. Since CLI 0.295.0 (OS-3415) the same rules cover a
+project the CLI registered, see [below](#projects-the-cli-registered). Its mapping is the registration in `config.toml`,
 under a key derived from the server, environment ID and project ID. Renaming the
 project, restarting and reconnecting all keep it. Beside the path it saves
 `folder_id`, the folder's inode, birth time and disk number. The first two stay
@@ -902,13 +903,17 @@ registration of a new project is refused, also while Desktop creates the project
 
 A project can have a second registration under another name in the same folder.
 The Desktop one decides for both: it is the one that runs and is checked, and once
-it is disconnected neither runs.
+it is disconnected neither runs. An older `convoy connect` profile with the same
+server, project and single folder is another name too. Every command below takes
+any of the names, and a new folder or a disconnect is saved under all of them. All
+names are checked against one `folder_id`: Desktop's, or the first one saved.
 
 The service checks the folder before it starts a worker, and again every two
 seconds. The worker checks it before each turn, precheck and worktree operation.
 `desktopProjectProblem` in `project/workflow.ts` is the one check, and it writes
 nothing. While `config.toml` is broken, the last valid one still counts. A
-`convoy connect` in a terminal exits after its running turns when the check fails.
+`convoy connect` without a service looks every 5 seconds and exits after its
+running turns when the check fails. Desktop starts its own again, in the new folder.
 
 | Reason | What it found |
 |---|---|
@@ -933,9 +938,11 @@ projects and overlapping ones are refused. Locate then runs `git worktree repair
 in the folder's repositories, because worktrees beside a moved repository still
 point at its old place.
 
-**Change folder** in Settings uses the same identity check and confirmation
-on a working folder. It refuses the change if the current path differs from
-the one the user saw. The CLI's Locate still requires a broken mapping.
+**Change folder** (`convoy project change-folder <profile> <folder>`, or Desktop's
+Settings) uses the same identity check and confirmation on a working folder. It
+refuses the change if the current path differs from the one the user saw. A
+running turn finishes in the old folder, and new work waits until the worker for
+the new one has reported what it found. Locate still requires a broken mapping.
 
 **Recreate** (`convoy project recreate <profile>`) makes a new empty folder at
 the saved path. If something is there, or its parent is gone, the new folder goes
@@ -984,17 +991,54 @@ project's. One that became a link is reported again, and never run in.
   project's folder, with the [vanished repo](cli-multi-repo-projects.md#vanished-repo)
   notice.
 
-Known limits:
+### Projects the CLI registered
 
+OS-3415, CLI 0.295.0. A registration from `convoy project add` may have a folder
+the CLI never checked, so it gets a `folder_id` when Desktop first lists it. From
+then on the folder check applies. What that first look finds:
+
+- A missing folder shows in Settings and can be located or recreated. Nothing is
+  saved, so the folder is fine again once it is back.
+- A link or a file where the folder was saves an identity that no folder has. The
+  project stops until the user confirms a folder with Locate.
+- A folder shared with an unrelated profile saves its identity, and `overlap` stops
+  the project.
+- A folder Desktop wouldn't accept but the CLI does, such as the home folder, is
+  left alone and never checked.
+
+Removing one name passes the identity on to the others. Removing a profile's first
+path with `convoy paths remove` forgets it, because it named that folder.
+
+The worker says in its registration that the profile has one folder
+(`oneFolder`, saved on `cliProfiles`). The backend then moves the profile's
+threads and holds work for the first report, like for a Desktop profile. A
+registration without the field clears it, so an older CLI or a profile with
+several folders keeps its own rules.
+
+These commands need a running service that is as new: one from before 0.295.0
+(no `workspace-v1` capability) would leave a busy worker of such a project
+running. They then change nothing and ask for a restart. A project that Desktop
+registered doesn't need this, because Convoy itself refuses new starts.
+
+### Folders in use
+
+Every `convoy connect` and service worker writes the folders it uses to
+`~/.convoy/service/leases/folders-<pid>.lease` and deletes the file when its process
+ends. Change folder, Locate, Recreate, `project add` and Reconnect refuse a folder that a
+connection of another project still uses, or its worktrees. So a turn that
+finishes in an old folder never shares it with another project, whatever
+`config.toml` says by then. A crashed process counts for nothing.
+
+### Known limits of a moved folder
+
+- A connection that started with a CLI before 0.295.0 writes no such file, so its
+  folder counts as free.
 - The check is a moment before the start. A folder moved in between fails that
   run, like any folder removed during a run.
 - On a disk without birth times only the inode counts, so a new folder that
   reuses it passes as the old one.
 - The server sees only paths. When the user confirms an unrecognized folder at
   the same path, an operation queued in the 10 minutes before runs there.
-- A project that has a second registration, made by hand, can still be started in
-  a terminal with `convoy connect --profile <name>` after a disconnect. That is
-  the user's own step, and registrations made by hand keep their own rules.
 - A thread on a worktree beside the project's only repository fails after
   Recreate, because the empty folder has no repository to check it against.
 
@@ -1003,6 +1047,9 @@ Known limits:
 OS-3358, CLI 0.282.0. `convoy project disconnect <profile>`, Desktop's Settings
 and Delete on the profile in the web app all end one project's connection to a
 Desktop computer. Its files and its mapping stay. Other projects keep running.
+Since CLI 0.295.0 (OS-3415) the command and Settings also take a project that only
+the CLI registered. Convoy isn't told about that one: the flag on the computer
+stops it, and its queue waits like for an offline computer.
 
 - **On the server.** The profile is soft-deleted. That row is the record of the
   disconnect: while it exists, `publishByKey` answers `disconnected` and
@@ -1021,11 +1068,18 @@ Desktop computer. Its files and its mapping stay. Other projects keep running.
   for example offline, nothing changes. After a Delete in the web app the service
   sets the flag as soon as Convoy tells it: at its next publish or hourly check, or
   when the project's worker was ended.
+- **Under every name.** The flag is set on each registration and older profile of
+  the project. A name added later gets it too, and one that lacks it is disconnected
+  all the same while a registration has it. Each worker reads it before a turn, so
+  a service that can't read its configuration starts nothing either. The service drains the worker, and a `convoy connect` leaves after
+  its turns and refuses to start until the project is reconnected. One that Desktop
+  runs comes back when the project was reconnected before it left.
 
 Only an explicit step reconnects: `convoy project reconnect <profile>`,
 Reconnect in Desktop's Settings, Set up in the web app, or choosing the project
 again in Desktop's setup, once its registration was accepted. Each makes a
-set-up request. The next registration then restores the same profile row, so
+set-up request, except for a project that only the CLI registered: there the flag
+is all there is to clear, and `convoy project add` clears it too. The next registration then restores the same profile row, so
 threads, path IDs and queued work are back, and there is one registration.
 Reconnect refuses while the folder needs a repair, and when the computer itself
 is no longer in Convoy. Locate and Recreate don't reconnect a disconnected

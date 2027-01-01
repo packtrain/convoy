@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use serde::Serialize;
 use toml_edit::{DocumentMut, Item};
@@ -13,6 +13,8 @@ pub struct ProfileInfo {
     pub api_key: String,
     pub project_id: String,
     pub paths: Vec<String>,
+    /// The user disconnected its workspace here, so nothing starts it until they reconnect.
+    pub disconnected: bool,
 }
 
 /// The profiles Desktop can run. Ones registered with the CLI service are left
@@ -25,7 +27,7 @@ pub struct ConfigInfo {
     pub computer: Option<crate::enrollment::Computer>,
     /// Setup asks whether to add the CLI's connection, though there are profiles to show in Settings.
     pub offer: bool,
-    /// Whose first folder is the work folder: the default profile, else the first.
+    /// Whose first folder the menu opens: the default profile, else the first.
     pub primary_profile: Option<String>,
 }
 
@@ -78,6 +80,7 @@ fn profile_from_item(key: &str, item: &Item) -> Option<ProfileInfo> {
         api_key: string_field(table, "api_key")?,
         project_id: string_field(table, "project_id")?,
         paths,
+        disconnected: table.get("disconnected").and_then(Item::as_bool).unwrap_or(false),
     })
 }
 
@@ -166,36 +169,6 @@ pub fn project_folder(key: &str) -> Option<String> {
     registered_folder(&current_document(), key)
 }
 
-/// Replaces the profile's first folder, keeping its other folders, unknown keys and comments.
-fn replace_work_folder(doc: &mut DocumentMut, profile_key: &str, folder: &str) -> Result<(), String> {
-    let paths = doc
-        .get_mut("profiles")
-        .and_then(Item::as_table_like_mut)
-        .and_then(|profiles| profiles.get_mut(profile_key))
-        .and_then(Item::as_table_like_mut)
-        .and_then(|profile| profile.get_mut("paths"))
-        .and_then(Item::as_array_mut)
-        .ok_or(format!("Unknown profile: {profile_key}"))?;
-    let previous = (!paths.is_empty()).then(|| paths.remove(0));
-    // The new folder may already be one of the profile's others.
-    paths.retain(|path| path.as_str() != Some(folder));
-    paths.insert(0, folder);
-    if let (Some(previous), Some(first)) = (previous, paths.get_mut(0)) {
-        *first.decor_mut() = previous.decor().clone();
-    }
-    Ok(())
-}
-
-pub fn set_work_folder(profile_key: &str, folder: &str) -> Result<(), String> {
-    if !Path::new(folder).is_dir() {
-        return Err("That folder doesn't exist.".into());
-    }
-    let path = config_path().ok_or("Could not resolve home directory")?;
-    let mut doc = read_document(&path)?;
-    replace_work_folder(&mut doc, profile_key, folder)?;
-    write_document(&path, &doc)
-}
-
 /// Whether the system refuses to list a folder. On macOS the first call asks the
 /// user, and waits for the answer.
 pub fn is_blocked(folder: &str) -> bool {
@@ -259,6 +232,9 @@ token = "t"
         let config = config_info(&doc);
         assert_eq!(config.profiles.len(), 1);
         assert_eq!(config.primary_profile.as_deref(), Some("work"));
+        assert!(!config.profiles[0].disconnected);
+        doc["profiles"]["work"]["disconnected"] = toml_edit::value(true);
+        assert!(config_info(&doc).profiles[0].disconnected);
         doc["settings"]["default_profile"] = toml_edit::value("service");
         assert_eq!(config_info(&doc).primary_profile.as_deref(), Some("work"));
     }
@@ -286,16 +262,6 @@ token = "t"
         fs::remove_dir(&folder).unwrap();
         assert!(refused);
         assert!(!is_blocked(path), "a missing folder is not a permission problem");
-    }
-
-    #[test]
-    fn replaces_only_the_first_folder() {
-        let mut doc: DocumentMut = CONFIG.parse().unwrap();
-        replace_work_folder(&mut doc, "work", "/new").unwrap();
-        assert_eq!(doc.to_string(), CONFIG.replace("\"/a\"", "\"/new\""));
-        replace_work_folder(&mut doc, "work", "/b").unwrap();
-        assert_eq!(config_info(&doc).profiles[0].paths, ["/b"]);
-        assert!(replace_work_folder(&mut doc, "missing", "/new").is_err());
     }
 
     #[test]

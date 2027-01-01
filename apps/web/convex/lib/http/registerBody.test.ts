@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MIN_SUPPORTED_CLI_VERSION, checkMinSupportedCliVersion, parseRegisterAvailableClis } from "./registerBody";
+import { MIN_SUPPORTED_CLI_VERSION, checkMinSupportedCliVersion, parseRegisterAvailableClis, validateRegisterScalars } from "./registerBody";
 
 async function errorBody(response: Response) {
   return (await response.json()) as {
@@ -8,6 +8,13 @@ async function errorBody(response: Response) {
     minVersion: string;
   };
 }
+
+// No other test covers the scalars; http.test.ts covers the route around them (CR OS-3415 round 1 #11).
+test("a registration says it has one folder only with exactly one path", () => {
+  const accepts = (paths?: { path: string }[], oneFolder = true) => validateRegisterScalars({ instanceId: "i", projectId: "p", oneFolder, paths }).success;
+  expect([accepts([{ path: "/a" }]), accepts([{ path: "/a" }, { path: "/b" }], false)]).toEqual([true, true]);
+  expect([accepts(), accepts([]), accepts([{ path: "/a" }, { path: "/b" }])]).toEqual([false, false, false]);
+});
 
 describe("checkMinSupportedCliVersion", () => {
   // Older CLIs heartbeat over the HTTP route that OS-2627 removed; the minimum keeps them out at register.

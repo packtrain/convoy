@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ shell: vi.fn(), check: vi.fn(), setup: vi.fn(), concurrency: vi.fn(), locate: vi.fn(), recreate: vi.fn(), disconnect: vi.fn(), confirm: vi.fn(), broken: vi.fn(), desktop: vi.fn() }));
 vi.mock("@inquirer/prompts", () => ({ confirm: mocks.confirm }));
 vi.mock("../environment/setup-entrypoint.js", () => { mocks.setup(); return {}; });
-vi.mock("./workflow.js", () => ({ addProject: vi.fn(), listProjects: vi.fn(), removeProject: vi.fn(), checkProject: mocks.check, openProjectShell: mocks.shell, setProjectConcurrency: mocks.concurrency, locateProject: mocks.locate, recreateProject: mocks.recreate, disconnectProject: mocks.disconnect, reconnectProject: vi.fn(), requireBrokenProject: mocks.broken, requireDesktopProject: mocks.desktop }));
+vi.mock("./workflow.js", () => ({ addProject: vi.fn(), listProjects: vi.fn(), removeProject: vi.fn(), checkProject: mocks.check, openProjectShell: mocks.shell, setProjectConcurrency: mocks.concurrency, locateProject: mocks.locate, recreateProject: mocks.recreate, disconnectProject: mocks.disconnect, reconnectProject: vi.fn(), requireBrokenProject: mocks.broken, requireWorkspace: mocks.desktop }));
 vi.mock("../../cli.js", () => ({ addGlobalOptions: (value: unknown) => value }));
 vi.mock("../environment/index.js", () => ({ targetEnvironment: () => undefined, targetCommands: {} }));
 import { projectCommand } from "./command.js";
@@ -58,7 +58,7 @@ it("changes a project's folder or connection only once it is confirmed, and an u
   const found = { folder: "/new", same: false, identity: "7:7" };
   mocks.locate.mockImplementation(async (_key, _folder, confirmed) => ({ ...found, saved: confirmed !== undefined }));
   mocks.recreate.mockResolvedValue({ folder: "/empty" });
-  const project = { profile: { disconnected: false } };
+  const project = { folder: "/old", profile: { disconnected: false } };
   mocks.desktop.mockReturnValue(project);
   try {
     await run("locate", "a", "/new", "--yes"); await run("recreate", "a"); await run("disconnect", "a");
@@ -71,8 +71,12 @@ it("changes a project's folder or connection only once it is confirmed, and an u
     expect(mocks.locate).toHaveBeenLastCalledWith("a", "/new", "7:7");
     expect([mocks.recreate.mock.calls, mocks.disconnect.mock.calls]).toEqual([[["a"]], [["a"]]]);
     expect(error).toHaveBeenCalledTimes(3);
+    // A working folder changes only from the path the user saw (OS-3415).
+    await run("change-folder", "a", "/new"); expect(mocks.locate).toHaveBeenLastCalledWith("a", "/new", undefined, undefined, "/old");
+    await run("change-folder", "a", "/new", "--yes"); expect(mocks.locate).toHaveBeenLastCalledWith("a", "/new", "7:7", undefined, "/old");
+    expect(error).toHaveBeenCalledTimes(4); error.mockClear();
     // A repair doesn't reconnect a project, so it promises no resumed work then.
-    expect(log.mock.calls.filter(([line]) => /resumes/.test(line))).toHaveLength(3);
+    expect(log.mock.calls.filter(([line]) => /resumes/.test(line))).toHaveLength(4);
     project.profile.disconnected = true; log.mockClear();
     await run("locate", "a", "/new", "--yes"); await run("recreate", "a", "--yes");
     expect(log.mock.calls).toEqual([[expect.stringMatching(/until you reconnect/)], [expect.stringMatching(/until you reconnect/)]]);

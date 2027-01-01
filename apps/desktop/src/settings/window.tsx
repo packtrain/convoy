@@ -38,7 +38,7 @@ const tabs = [
 ] as const;
 export type Tab = (typeof tabs)[number][0];
 type Computer = NonNullable<ConfigInfo["computer"]>;
-type Accessible = Project & { profileKey: string };
+export type Accessible = Project & { profileKey: string };
 interface Account {
   name: string;
   email?: string;
@@ -51,6 +51,8 @@ interface Status {
   headline: string;
   paused: boolean;
   runs: number;
+  /** Threads per connection Desktop runs itself, by profile key. */
+  connections?: Record<string, number>;
 }
 export const nativeOpen = (action: string, profile?: string) => invoke<void>("desktop_open", { action, profile });
 export function projectUrl(computer: Computer, project: Project, thread?: string) {
@@ -58,7 +60,12 @@ export function projectUrl(computer: Computer, project: Project, thread?: string
   return new URL(href(thread ? appRoute.projectThreadDetail(org, alias, thread) : appRoute.project(org, alias)), computer.destination)
     .href;
 }
-export function useComputer(computer: ConfigInfo["computer"]) {
+/** `activity`: whether the running threads are on screen. Without them the account is read from the server once a minute. */
+export function useComputer(computer: ConfigInfo["computer"], activity: boolean) {
+  const watching = useRef(activity);
+  useEffect(() => {
+    watching.current = activity;
+  }, [activity]);
   const [account, setAccount] = useState<Account>();
   const [status, setStatus] = useState<Status>();
   const [offline, setOffline] = useState(false);
@@ -74,19 +81,23 @@ export function useComputer(computer: ConfigInfo["computer"]) {
     let live = true,
       pending = false,
       last = 0,
-      interval = 5000,
+      active = false,
+      failed = false,
       count = -1;
     async function read() {
       const next = await invoke<Status>("desktop_status").catch(() => undefined);
       if (!live) return;
       setStatus(next);
-      if (!computer || pending || (count === next?.runs && Date.now() - last < interval)) return;
+      const changed = watching.current && count !== (next?.runs ?? 0);
+      const wait = failed || (watching.current && active) ? 5000 : 60000;
+      if (!computer || pending || (!changed && Date.now() - last < wait)) return;
       count = next?.runs ?? 0;
       pending = true;
       try {
         const version = agentRevision.current;
         const value = await desktopRequest<Account>({ op: "settings", url: computer.url, environmentId: computer.environmentId });
-        interval = value.runs.length || count ? 5000 : 60000;
+        active = value.runs.length > 0 || count > 0;
+        failed = false;
         if (live) {
           setAccount(current => version === agentRevision.current
             ? value
@@ -94,7 +105,7 @@ export function useComputer(computer: ConfigInfo["computer"]) {
           setOffline(false);
         }
       } catch (reason) {
-        interval = 5000;
+        failed = true;
         console.error(reason);
         if (live) setOffline(true);
       } finally {

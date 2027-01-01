@@ -81,9 +81,9 @@ underline on the active tab. Keep the account and Sign out in a quiet footer.
 | Tab | Main group | Separate card below |
 | --- | --- | --- |
 | Overview | Current task, agent, project, elapsed time, View thread and Stop | Connected projects with Manage leading to Projects |
-| Projects | Project names, local paths, status, recovery and row menus. Put Connect project beside the heading | Default location for new projects and Change |
+| Projects | Project names, local paths, status, recovery and row menus. Put Connect project beside the heading | Saved on this Mac, when a saved folder matches no project |
 | Agents | Agent logo, name, version, setup status and the next available action | Preferred agent and its scope, “Used for new threads on this computer” |
-| Preferences | Start at login, notifications, keep awake and appearance | App version, Diagnostics, View logs, background service version and Update service |
+| Preferences | Threads at once, start at login, notifications, keep awake and appearance | Default location for new workspaces and Change. App version, Diagnostics, View logs, background service version and Update service |
 
 Use the same project row in Overview and Projects. Group related rows inside
 one bordered card with hairline dividers. Give the independent setting below
@@ -91,10 +91,36 @@ the list its own full-width card. Match its outer edges, text inset, icon
 column and control alignment to the list above. Keep one consistent gap between
 cards. Avoid loose controls on the window background.
 
+Give every project the same menu, whether Desktop, the web or the CLI connected
+it. Put a separator before its last item, and color Disconnect and Remove as
+destructive. Don't say in the row where a project was set up.
+
 Align the right edges of **Working**, **Ready** and **Locate** before a fixed
 overflow button column. Account for the button's internal padding. In the
 missing-folder row, show a warning icon, “Folder missing” and an underlined
-Locate action. Keep recovery visible even when other actions move into the menu.
+Locate action, all in that same right-hand column. Keep recovery visible even
+when other actions move into the menu.
+
+### Keep rows short
+
+People scan these rows. Check every new string and state against this list:
+
+- **A row never grows.** It holds a name, one line under it (a path or a short
+  sentence), a status and its actions. Only a long path in a narrow window or an
+  error may add a line. Nothing opens inside a row: no question, form or text.
+- **Ask in a dialog.** The title names the action and the thing: “Change folder
+  for Billing API”. Show values as labeled lines, never inside a sentence.
+  “Current folder” and “New folder” each get their own line, with Choose… beside
+  the new one so it's clear where that folder came from. Add at most two short
+  lines of text below. Keep errors in the dialog.
+- **Put explanations behind an (i) beside the label.** If a sentence tells how
+  something works and people can act without it, it goes in the popover. If the
+  choice has a result they wouldn't expect, one short sentence stays visible.
+- **The status keeps its place.** Every state, problems too, shows at the right
+  of the row, in two or three words. The reason goes behind an (i) next to it.
+- **Leave out what the status already says.** Show a thread count only above
+  zero, as in “Working · 1 thread”. A missing folder runs nothing, so it says
+  “Folder missing” and no more.
 
 ## Visual reference
 
@@ -142,6 +168,7 @@ the user confirms a change.
 Compare the screen with the relevant playground reference in both themes.
 Check a narrow window, long names and paths, keyboard navigation and reduced
 motion. Exercise the states affected by the change, including empty, busy,
-paused and recovery paths. For native work, verify that reopening the window
+paused and recovery paths. Open every question and compare each row's height and
+status position with its neighbors. For native work, verify that reopening the window
 shows current state and closing it leaves no webview running. Follow the
 [UI verification guide](../../docs/agents/ui-verification.md) for screenshots.

@@ -214,7 +214,7 @@ describe("agent-runner shutdown lifecycle", () => {
       const syncRepos = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(["api"]);
       const scanAndSync = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(true);
       vi.mocked(createWorktreeOpProcessor).mockReturnValueOnce({ enqueue: vi.fn(), scanAndSync, syncRepos, resendBranches: vi.fn(), drain: vi.fn() });
-      const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"], folderProblem: () => undefined });
+      const runner = await createAgentRunner({ convexUrl: "https://example.convex.cloud", apiKey: "test", projectId: "project_123", paths: ["/tmp/repo"], folderProblem: () => undefined, oneFolder: true });
       void runner.run();
       await vi.waitFor(() => expect(syncRepos).toHaveBeenCalledTimes(1));
       const subscribed = () => subscribeMock.mock.calls.map(([fn]: unknown[]) => getFunctionName(fn as never));
@@ -227,6 +227,8 @@ describe("agent-runner shutdown lifecycle", () => {
       await vi.advanceTimersByTimeAsync(5000);
       expect(syncRepos).toHaveBeenLastCalledWith("/tmp/repo", { published: true });
       expect(subscribed().filter((name) => /listPending/.test(name))).toHaveLength(3);
+      // Convoy moves the project's threads along only when the worker says so (OS-3415).
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toMatchObject({ oneFolder: true });
       void runner.stop();
       await vi.advanceTimersByTimeAsync(1000);
     } finally { vi.useRealTimers(); }

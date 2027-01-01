@@ -120,6 +120,7 @@ When a connection ends on its own:
 | Exit 1, or a signal | Starts it again after 5 s, doubling to 5 min. Going online resets the delay |
 | Exit 0 | Leaves it stopped until Resume |
 | Exit 3 (taken over) | Leaves it stopped until Resume |
+| Exit 4 (disconnected or moved here) | Starts it again, unless it is disconnected by then |
 | `failed` with `auth-rejected` | Leaves it stopped; the menu says to sign out and connect again |
 | Unknown exit code after a crash recovery, last status `failed` | Leaves it stopped until Resume |
 
@@ -231,17 +232,15 @@ brings them back.
   elapsed time and links to their threads. Stop asks first and sends the
   selected run ID so a later turn cannot be stopped by mistake. Manage
   opens Projects. Settings checks the tray every two seconds while focused
-  and refreshes account details on focus, activity changes and after edits.
+  and refreshes account details on focus, activity changes on Overview and after edits.
+  The details come from the server, one read at a time: every 5 seconds while
+  threads run and Overview shows them, otherwise once a minute. A failed read is
+  repeated after 5 seconds. Without focus or a window nothing is read.
 - **Projects** uses the onboarding picker and the same project keys and
-  folder checks as setup. The menu opens a project, shows its folder in
-  Finder, changes the folder after confirmation or opens macOS permissions.
-  The list includes the projects the CLI added on this connection, marked Set up
-  in Terminal. Their menu opens the project, its folder or macOS permissions.
-  Moving, repairing and disconnecting them stays in the CLI. Connect project
-  leaves out every project in the list.
-  Center Connect project vertically with the heading. Show the default location
-  and work folder as a label and path each. The default location applies to future folders, including managed setup
-  from the web. Changing it leaves all existing mappings alone.
+  folder checks as setup. [The list](#project-list) includes the projects the
+  CLI added on this connection, with the same menu. Connect project leaves out
+  every project in the list. Center Connect project vertically with the heading.
+  Folders that no project matches are under [Saved on this Mac](#saved-on-this-mac).
 - **Agents** shows installed versions, setup guides and sign-in steps.
   Only a positive CLI login check shows Ready. An unavailable check shows
   unknown. A supported preferred agent takes precedence over the remembered
@@ -251,7 +250,10 @@ brings them back.
   The sign-in panel pairs the Terminal command with Check sign-in. The footer
   uses an outlined Sign out button. These Settings changes add no CLI action.
 - **Preferences** includes Threads at once, launch at login, Desktop alerts,
-  keeping the Mac awake during work and appearance. Desktop uses
+  keeping the Mac awake during work and appearance. A card of its own shows the
+  default location for new workspaces with Change, and an (i) that explains it. It applies to folders created
+  later, including managed setup from the web. Changing it leaves all existing
+  mappings alone. Desktop uses
   `caffeinate -i` while work runs if requested. The version card has
   diagnostics to copy and opens the Desktop log folder. Desktop and the background service have
   separate versions. Desktop itself still has no native updater.
@@ -291,17 +293,39 @@ each other.
 
 #### Project list
 
-An enrolled computer lists its projects with folder and state (OS-3358). A
-project whose folder is missing or was replaced shows a warning with Locate, which
+An enrolled computer lists its projects with folder, state and the number of
+running threads (OS-3358). Each project has one row, however it was connected:
+in Desktop, on the web or with the CLI (OS-3415). Projects that run only on another
+computer or in a separate dev container aren't listed.
+
+Every row has the same menu, in this order: Open in Convoy, Show in Finder,
+Change folder, Folder permissions and Disconnect. Reconnect replaces Disconnect
+on a disconnected project. Change folder opens the native folder picker, then a
+dialog with the current and the new folder on a line each. Choose… beside the new
+one opens the picker again. The dialog says that agents can read and edit the
+files and that no files move. An (i) says that a running turn finishes in the
+current folder and that new work waits for the new one.
+
+The status is at the right of the row in every state, in two or three words, with
+a thread count only when threads run. A problem replaces the other states there,
+so a disconnected project with a missing folder says Folder missing until it is
+repaired, then Disconnected. An (i) beside the status explains the less obvious
+ones.
+
+An older profile, saved by `convoy setup` before there were registrations, has
+no row when a listed project has the same server, project ID and folder. Its
+threads count in that project's row, because Desktop runs it itself. Any
+difference, or a second folder in the profile, leaves it under
+[Saved on this Mac](#saved-on-this-mac).
+
+A project whose folder is missing or was replaced shows a warning with Locate, which
 opens the native folder picker, and Recreate. The full path of a missing folder
-appears in red, with the warning beside it when space allows. Each project
-has Disconnect, or
-Reconnect once disconnected. Everything but Reconnect asks in the row first and
-says what happens to queued work and files. The project's folder stays in view
-while it asks, because two projects can have the same name. Escape cancels, focus
-returns to the button that asked or to what replaced it, and the confirm button
-ignores a pointer for the first half second, so a double-click can't confirm.
-One row asks at a time. The question closes when a refresh changes the project's
+appears in red. Both repairs also
+work on a disconnected project and leave it disconnected. Everything but Reconnect asks in a dialog first and
+says what happens to queued work and files. A question never makes the row grow.
+The dialog shows the project's folder, because two projects can have the same
+name. It opens with the focus on Cancel, keeps errors inside, and Escape cancels.
+Focus returns to the button that asked or to what replaced it. The question closes when a refresh changes the project's
 folder, its problem or whether it is connected; other status changes keep it.
 Errors name no `convoy` command. The list is read when the window opens and gets focus, and every
 5 seconds while the window has focus and a project is working, connecting,
@@ -309,6 +333,51 @@ waiting for a run or failed to start, or [the number below](#threads-at-once)
 isn't in use yet. A failed read doesn't end that. What the actions do is in
 [a moved folder](cli-user-environments.md#a-moved-folder) and
 [disconnecting one project](cli-user-environments.md#disconnecting-one-project).
+
+#### Saved on this Mac
+
+OS-3415. Older profiles that no listed project matches are in a second card. An (i)
+beside the heading says that an earlier setup saved them. They have a thread count only
+in the menu bar's total. Their menu has:
+
+- **Show in Finder** and **Change folder**, as above. Change folder replaces the
+  profile's first folder and keeps the others. In a profile with several folders,
+  existing threads stay in the current one and the question says so, because Convoy
+  can't tell which folder a moved thread belongs to.
+- **Reconnect** asks for the project that should use the folder, and connects it
+  there like Connect project does. It suggests only the profile's own project or
+  one with the same name, since a wrong one would move that project's folder. A
+  project that is already connected switches to the folder. Without an enrollment
+  it opens setup's sign-in.
+- **Remove from Desktop** takes the profile out of `connections`. The profile,
+  its key and the files stay, so `convoy connect --profile <name>` still works.
+
+Desktop stops a removed or disconnected connection once its turns have ended.
+Removing is done only once `desktop-state.json` is written.
+
+Reconnect is one CLI request (`reconnectSaved`), so closing Settings doesn't stop it
+halfway. Settings refuses it while a thread runs in the older connection. Then:
+
+1. The CLI compares the folder, its identity and the project's current folder with
+   what the question showed. Any difference changes nothing, here and in step 3.
+2. It sets `disconnected = true` on the profile and waits up to 40 seconds until its
+   connection no longer [uses the folder](cli-user-environments.md#folders-in-use).
+3. It saves the folder for the project. From then on the project owns it, also
+   when the service fails afterwards.
+4. An older profile of that same project becomes another name for it, and its flag
+   is cleared. One of another project stays disconnected, and Desktop takes it out
+   of `connections`.
+
+After a failure the CLI reconnects the older profile, unless the project has the
+folder by then.
+
+Known limits:
+
+- A connection removed from Desktop can take another turn until it is idle. The
+  CLI has no signal that tells it to take no more work. Disconnect doesn't have
+  this gap.
+- A profile of a project that is set up twice on the same Mac with different
+  folders shows here, although its project is in the list.
 
 #### Threads at once
 
@@ -335,12 +404,7 @@ For a Mac without an enrollment, the legacy settings cover the profiles in `conn
 `config.toml`:
 
 - **Computer name**: see below.
-- **Work folder**: the default profile's first folder. Change replaces that
-  folder in `paths`, keeps the others, and reconnects the profile if it runs.
-  After the user picks a different folder, Desktop checks that profile for
-  active runs before writing. If any are active, ask before stopping them.
-  Cancel leaves the folder and runs alone. This confirmation is specific to
-  the Desktop picker and adds no CLI action.
+- **Folders**: every profile is under [Saved on this Mac](#saved-on-this-mac).
 - **Launch at login**: a LaunchAgent on macOS.
 - **Assistants**: finds, installs and gives sign-in steps for the agent CLIs.
 - **Sign out**: after a confirmation that names them, stops every connection on

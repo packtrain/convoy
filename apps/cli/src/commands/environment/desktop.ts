@@ -4,8 +4,9 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ConvexError } from "convex/values";
 import { z } from "zod";
-import { readConfig } from "../../lib/config/toml.js";
-import { SettingsSchema } from "../../lib/config/types.js";
+import { mutateConfig, readConfig } from "../../lib/config/toml.js";
+import { normalizeConvexUrl } from "../../lib/url.js";
+import { SettingsSchema, type Profile } from "../../lib/config/types.js";
 import { toUserFacingError } from "../../lib/convex-error.js";
 import { createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { api } from "../../convex/_generated/api.js";
@@ -16,7 +17,7 @@ import { ProjectAddError } from "../project/validators.js";
 import { serviceRequest } from "../service/client.js";
 import { enrollmentSummaries, reconcileEnrollments, unenrollLocal } from "./enroll.js";
 import { isAvailable } from "../service/validators.js";
-import { holdRecordLock, servicePaths } from "../service/paths.js";
+import { foldersInUse, holdRecordLock, servicePaths } from "../service/paths.js";
 import { desktopLocation, pausedDesktop, convoyFolder, desktopProfileKey, folderIdentity, isProjectFolder, readLocalEnvironment, updateEnrollment } from "./paths.js";
 import { environmentMode } from "./resolution.js";
 import { enrollmentSchema, type Enrollment } from "./validators.js";
@@ -48,12 +49,15 @@ export function desktopFolder(name: string, picked?: string, home = homedir()) {
 
 const projectSchema = z.object({ id: z.string().min(1), folder: z.string(), /** What `folder` answered; an older Desktop sends none. */ identity: z.string().optional() });
 const target = { url: z.string().url(), environmentId: z.string().min(1) };
+/** `folder`, `identity` and `previous`, where the workspace runs now, are what the question showed. */
+const reconnectSavedSchema = z.object({ op: z.literal("reconnectSaved"), ...target, projectId: z.string().min(1), profileKey: z.string(), folder: z.string(), identity: z.string(), previous: z.string().optional() });
 const requestSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("agents") }),
   z.object({ op: z.literal("settings"), ...target }),
   z.object({ op: z.literal("pause"), ...target, paused: z.boolean() }),
   z.object({ op: z.literal("location"), ...target, folder: z.string().min(1) }),
   z.object({ op: z.literal("add"), ...target, project: projectSchema }),
+  reconnectSavedSchema,
   z.object({ op: z.literal("change"), profileKey: z.string(), previous: z.string(), folder: z.string().min(1), confirmed: z.string().optional() }),
   z.object({ op: z.literal("signOut"), ...target, confirmed: z.literal(true) }),
   z.object({ op: z.literal("stopRun"), ...target, threadId: z.string(), runId: z.string().min(1) }),
@@ -107,7 +111,48 @@ async function adoptEnrollment({ url, environmentId, apiKey }: Enrollment, home:
 function addedWithCli({ url, environmentId }: Pick<Enrollment, "url" | "environmentId">, projectId: string) {
   const { profiles } = readConfig();
   if (profiles[desktopProfileKey(url, environmentId, projectId)]) return undefined;
-  return cliProjects({ url, environmentId }, profiles).find(([, profile]) => profile.project_id === projectId && !profile.disconnected);
+  return cliProjects({ url, environmentId }, profiles).find(([, profile]) => profile.project_id === projectId);
+}
+
+/** Long enough for an idle connection to notice. */
+const STOP_LOOKS = 80, STOP_LOOK_MS = 500;
+
+/**
+ * Runs the workspace the user picked in the folder of an older `convoy connect` profile, whose connection leaves first.
+ * Of the same project it goes on as another name (`kept`), else it stays disconnected: two projects can't share a
+ * folder. Whatever fails, the folder has one owner. Spec: docs/specs/desktop-app.md#saved-on-this-mac
+ */
+async function reconnectSaved({ url, environmentId, projectId, profileKey, folder, identity, previous }: z.infer<typeof reconnectSavedSchema>, home: string) {
+  const changed = () => { throw new Error("The folders changed meanwhile. Check them and try again."); };
+  const isOlder = (profile?: Profile) => profile && !profile.project_mode && !profile.project_isolation;
+  /** What the question showed, read again. */
+  const look = () => {
+    const { profiles } = readConfig(), older = profiles[profileKey], desktopKey = desktopProfileKey(url, environmentId, projectId);
+    if (!isOlder(older)) throw new Error("This saved folder is no longer on this Mac.");
+    const current = profiles[desktopKey] ? [desktopKey, profiles[desktopKey]] as const : addedWithCli({ url, environmentId }, projectId);
+    if (desktopFolder("", older.paths[0], home) !== folder || folderIdentity(folder) !== identity || current?.[1].paths[0] !== previous) changed();
+    return { older, current };
+  };
+  const { older: before } = look();
+  const isBefore = (profile?: Profile) => isOlder(profile) && profile?.project_id === before.project_id && profile.url === before.url;
+  const change = (write: (profile: Profile) => void) => mutateConfig(({ profiles }) => { if (isBefore(profiles[profileKey])) write(profiles[profileKey]); });
+  change(profile => { profile.disconnected = true; });
+  try {
+    for (let looks = 0; foldersInUse(home).some(({ profile }) => profile === profileKey); looks++) {
+      if (looks === STOP_LOOKS) throw new Error("A thread is still running in this folder. Connect it once the thread has finished.");
+      await delay(STOP_LOOK_MS);
+    }
+    const { current } = look();
+    if (current && previous !== folder && !(await locateProject(current[0], folder, identity, home, previous)).saved) changed();
+    const { profileKey: connected } = await desktopRequest({ op: "add", url, environmentId, project: { id: projectId, folder, identity } }, home) as { profileKey: string };
+    const kept = before.project_id === projectId && normalizeConvexUrl(before.url) === normalizeConvexUrl(url) && before.paths.length === 1;
+    if (kept) change(profile => { delete profile.disconnected; });
+    return { profileKey: connected, kept };
+  } catch (error) {
+    // Refused once the workspace has the folder, and then it stays stopped.
+    if (!before.disconnected) await reconnectProject(profileKey, home).catch(() => {});
+    throw error;
+  }
 }
 
 /** One bounded stdin request. The key never appears in argv or the reply. */
@@ -115,9 +160,14 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   const parsed = requestSchema.safeParse(input);
   if (!parsed.success) throw new Error("Invalid Desktop request. Update Convoy Desktop and the CLI.");
   const request = parsed.data;
+  // Desktop's user has no terminal, so its errors name no command.
+  const onOverlap = (text: string) => (error: unknown) => { throw error instanceof ProjectAddError && error.reason === "workspace-overlap" ? new Error(text) : error; };
+  const reconnect = (profileKey: string) => reconnectProject(profileKey, home).catch((error: unknown) => {
+    throw desktopProjectProblem(profileKey, undefined, home) ? new Error("This project's folder needs a repair first. Locate or recreate it, then reconnect.") : error;
+  }).catch(onOverlap("Another workspace uses this folder now. Choose another one."));
   if (request.op === "agents") return sharedRuntimeStates();
   if (request.op === "change") {
-    return locateProject(request.profileKey, request.folder, request.confirmed, home, request.previous);
+    return locateProject(request.profileKey, request.folder, request.confirmed, home, request.previous).catch(onOverlap("This folder overlaps another workspace's. Choose another one."));
   }
   if (request.op === "enrollments") {
     return environmentMode(home) !== "shared" ? [] : enrollmentSummaries(home).filter(item => !item.scope)
@@ -168,6 +218,7 @@ export async function desktopRequest(input: unknown, home = homedir()) {
       } finally { release(); }
       return {};
     }
+    if (request.op === "reconnectSaved") return reconnectSaved(request, home).catch(onOverlap("This folder overlaps another workspace's. Change one of them first."));
     if (request.op === "add") {
       return desktopRequest({ op: "connect", enrollment, project: request.project }, home);
     }
@@ -198,17 +249,10 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   if (request.op === "check") return desktopPreflight(request.url, home);
   // One project of this computer. Spec: docs/specs/cli-user-environments.md#a-moved-folder
   if (request.op === "concurrency") return { applied: (await setConcurrency(request.value)).applied };
-  // Desktop's user has no terminal, so its errors name no command.
-  const onOverlap = (text: string) => (error: unknown) => { throw error instanceof ProjectAddError && error.reason === "workspace-overlap" ? new Error(text) : error; };
   if (request.op === "locate") return locateProject(request.profileKey, request.folder, request.confirmed, home).catch(onOverlap("This folder overlaps another project's. Choose another one."));
   if (request.op === "recreate") return recreateProject(request.profileKey, home).catch(onOverlap("A new folder would overlap another project's. Locate a folder instead."));
   if (request.op === "disconnect") { await disconnectProject(request.profileKey, home); return {}; }
-  if (request.op === "reconnect") {
-    await reconnectProject(request.profileKey, home).catch((error: unknown) => {
-      throw desktopProjectProblem(request.profileKey, undefined, home) ? new Error("This project's folder needs a repair first. Locate or recreate it, then reconnect.") : error;
-    });
-    return {};
-  }
+  if (request.op === "reconnect") { await reconnect(request.profileKey); return {}; }
   if (request.op === "folder") {
     const folder = desktopFolder(request.name, request.picked, home);
     return { folder, identity: folderIdentity(folder) };
@@ -236,9 +280,10 @@ export async function desktopRequest(input: unknown, home = homedir()) {
   }
   const project = request.project;
   let profileKey = project && desktopProfileKey(url, environmentId, project.id);
-  // The CLI already runs it here: it keeps its name and folder.
+  // The CLI registered it here: it keeps its name and folder, and a disconnected one comes back.
   const existing = project && addedWithCli({ url, environmentId }, project.id);
   if (existing) profileKey = existing[0];
+  if (existing?.[1].disconnected) await reconnect(existing[0]);
   let registered = false, offered = false;
   for (let attempt = 0; attempt < 60; attempt++) {
     const status = await serviceRequest(socket, { op: "status" });

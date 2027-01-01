@@ -128,9 +128,17 @@ emit).
 | `0`  | Clean shutdown (SIGINT/SIGTERM/SIGHUP)      | Do not respawn           |
 | `1`  | Fatal error (config, registration, crash)   | Respawn with backoff     |
 | `3`  | Session replaced or profile deleted         | Do not respawn — another CLI deliberately took over |
+| `4`  | The workspace was disconnected or moved on this computer | Read `config.toml`. Respawn unless the profile has `disconnected = true` |
 
 Constants live in `apps/cli/src/lib/connect-events.ts`. Note: pre-OS-1236,
 a kicked session exited `0`; supervisors must rely on code `3` now.
+
+With `--json`, a connection whose workspace was
+[disconnected](cli-user-environments.md#disconnecting-one-project) or whose
+[folder changed](cli-user-environments.md#a-moved-folder) finishes its turns and
+exits `4`. The code doesn't say which, because the user may have changed it again
+meanwhile. One started while disconnected reports `failed`, saves the flag under its
+own name and exits `4`, or `1` when that can't be saved.
 
 Heartbeat results are classified, not lumped: `session_not_found` (the
 session row is gone) → the CLI checks why. If `listByProject` no longer has

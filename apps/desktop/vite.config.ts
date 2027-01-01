@@ -7,6 +7,8 @@ import tailwindcss from "@tailwindcss/vite";
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
+    // apps/web has its own copy. With two, Escape in a picker would also close the dialog around it.
+    dedupe: ["radix-ui"],
     alias: {
       "@": path.resolve(__dirname, "./src"),
     },

@@ -244,6 +244,8 @@ export function removePathFromProfile(key: string, targetPath: string): void {
       throw new Error(`Cannot remove last path from profile "${key}"`);
     }
     profile.paths.splice(idx, 1);
+    // It names the first folder.
+    if (idx === 0) delete profile.folder_id;
   });
 }
 
