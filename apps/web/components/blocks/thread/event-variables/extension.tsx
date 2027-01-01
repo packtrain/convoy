@@ -18,10 +18,12 @@ function View({ node }: NodeViewProps) {
   );
 }
 
-/** By paragraph, not by text node: the editor's autolink splits `{{event.link}}`, because `.link` is a domain. */
+/** Every name becomes a pill, and a pill behind a `$` is text again: `${{ … }}` is GitHub's. By paragraph, not by text node: the editor's autolink splits `{{event.link}}`, because `.link` is a domain. */
 function pillify(tr: Transaction, type: NodeType): boolean {
   const found: { from: number; to: number; name: string }[] = [];
+  const escaped: number[] = [];
   tr.doc.descendants((node, pos) => {
+    if (node.type === type && tr.doc.textBetween(pos - 1, pos) === "$") escaped.push(pos);
     if (!node.isTextblock) return;
     let at = pos + 1;
     // No name has a line break, so none reaches over a pill.
@@ -31,8 +33,12 @@ function pillify(tr: Transaction, type: NodeType): boolean {
       at = to;
     }
   });
-  for (const { from, to, name } of found.reverse()) tr.replaceWith(from, to, type.create({ name }));
-  return found.length > 0;
+  const changes = [
+    ...found.map(({ from, to, name }) => ({ from, to, node: type.create({ name }) })),
+    ...escaped.map((from) => ({ from, to: from + 1, node: type.schema.text(variableText(tr.doc.nodeAt(from)!.attrs.name)) })),
+  ].sort((a, b) => b.from - a.from);
+  for (const { from, to, node } of changes) tr.replaceWith(from, to, node);
+  return changes.length > 0;
 }
 
 /** Atomic composer pill; serializes as `{{event.title}}`. Typed, pasted and stored text becomes one as soon as it is complete. */

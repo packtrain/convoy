@@ -17,7 +17,7 @@ import { RemoveScroll } from "react-remove-scroll";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import { closeHistory } from "@tiptap/pm/history";
 import { NodeSelection, TextSelection } from "@tiptap/pm/state";
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Placeholder } from "@tiptap/extension-placeholder";
 import { StarterKit } from "@tiptap/starter-kit";
 import { Pencil, Sparkles, TerminalSquare } from "lucide-react";
@@ -211,7 +211,8 @@ function plainTextToDoc(
   text: string,
   files: readonly { id: string; filename?: string }[] = [],
   repos: readonly { owner: string; name: string }[] = [],
-  commands: readonly ComposerSlashCommandItem[] = []
+  commands: readonly ComposerSlashCommandItem[] = [],
+  hasQuotes = true
 ): JSONContent {
   const mentionContent = (value: string) => value === "" ? [] : splitMentionLinks(value).flatMap<JSONContent>(segment => segment.type !== "text"
     ? [mentionLinkNode(segment)]
@@ -224,8 +225,15 @@ function plainTextToDoc(
     ...(line ? { content: lineContent(line) } : {}),
   }));
   // `>` lines and code citations come back as quote blocks (docs/specs/thread-selection-quote.md#editing-a-message).
-  const blocks = splitQuotes(text, { citations: true }).flatMap((part) => part.type === "quote" ? [{ type: "quoteBlock", attrs: { text: part.text } }] : paragraphs(part.value));
+  const parts = hasQuotes ? splitQuotes(text, { citations: true }) : [{ type: "text" as const, value: text }];
+  const blocks = parts.flatMap((part) => part.type === "quote" ? [{ type: "quoteBlock", attrs: { text: part.text } }] : paragraphs(part.value));
   return { type: "doc", content: blocks.length ? blocks : paragraphs("") };
+}
+
+/** A copied quote as the lines it stands for, where a field has no quotes. */
+function quotesAsText({ content, openStart, openEnd }: Slice): Slice {
+  const nodes = content.content.flatMap((node) => node.type.name !== "quoteBlock" ? [node] : quoteBlockMarkdown(node.attrs.text).split("\n").map((line) => node.type.schema.node("paragraph", null, line ? [node.type.schema.text(line)] : [])));
+  return new Slice(Fragment.from(nodes), openStart, openEnd);
 }
 
 function serializeComposerDocument(json: JSONContent): {
@@ -412,6 +420,8 @@ export function PromptInputTiptapTextarea({
   onAutoSubmit,
 }: PromptInputTiptapTextareaProps) {
   const controller = usePromptInputController();
+  // A form field's text is not a message, and a `>` in it can be code.
+  const hasQuotes = enterKey === "submit";
   const eventVariables = useEventVariables();
   const variablesRef = useRef<readonly EventVariable[]>([]);
   useLayoutEffect(() => { variablesRef.current = eventVariables?.variables ?? []; }, [eventVariables]);
@@ -612,8 +622,9 @@ export function PromptInputTiptapTextarea({
       QuoteBlockNode,
       ...(eventVariables ? [EventVariableNode] : []),
     ],
-    content: typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", referenceFiles, pullRequestMentions?.repos, slashCommands),
+    content: typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", referenceFiles, pullRequestMentions?.repos, slashCommands, hasQuotes),
     editorProps: {
+      ...(hasQuotes ? {} : { transformPasted: quotesAsText }),
       handleDOMEvents: { drop: (_view, event) => (event.dataTransfer?.files.length ?? 0) > 0 },
       attributes: {
         class: editorClassName,
@@ -798,7 +809,7 @@ export function PromptInputTiptapTextarea({
     if (reseeded) {
       appliedSeedKeyRef.current = seedKey;
       editor.commands.setContent(
-        typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? "", referenceFilesRef.current, pullRequestsRef.current?.repos, slashCommandsRef.current),
+        typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? "", referenceFilesRef.current, pullRequestsRef.current?.repos, slashCommandsRef.current, hasQuotes),
         { emitUpdate: false }
       );
       // Not `focus` for both: it waits a frame, and could take the focus back.
@@ -827,7 +838,7 @@ export function PromptInputTiptapTextarea({
     }
     onChange?.(serialized.text);
     onComposerDocumentChange?.(serialized.document);
-  }, [autoFocus, controller.textInput, disabled, editor, initialContent, onChange, onComposerDocumentChange, seedKey]);
+  }, [autoFocus, controller.textInput, disabled, editor, hasQuotes, initialContent, onChange, onComposerDocumentChange, seedKey]);
 
   // Same for command links: the catalog loads only once a composer needs it.
   useEffect(() => {
@@ -875,11 +886,11 @@ export function PromptInputTiptapTextarea({
     }
 
     lastSyncedTextRef.current = providerText;
-    editor.commands.setContent(plainTextToDoc(providerText || "", referenceFilesRef.current, pullRequestsRef.current?.repos, slashCommandsRef.current), {
+    editor.commands.setContent(plainTextToDoc(providerText || "", referenceFilesRef.current, pullRequestsRef.current?.repos, slashCommandsRef.current, hasQuotes), {
       emitUpdate: false,
     });
     onComposerDocumentChange?.(serializeComposerDocument(editor.getJSON()).document);
-  }, [controller.textInput.value, editor, onComposerDocumentChange]);
+  }, [controller.textInput.value, editor, hasQuotes, onComposerDocumentChange]);
 
   useEffect(() => {
     if (!editor) {

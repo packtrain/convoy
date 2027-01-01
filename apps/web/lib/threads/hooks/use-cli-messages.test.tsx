@@ -1136,6 +1136,14 @@ describe("useCliMessages", () => {
     expect(result.current.visibleMessageIds.filter((id) => id === "message_assistant_files")).toHaveLength(1);
   });
 
+  // OS-3474. New: no test here sends an edit. Without the flag the server refuses one of an automation's message.
+  test("an edit says that it holds the prompt only", async () => {
+    mockCliQueryRouter({ envelopes: [], window: { page: [], nextOlderCursor: null, hasMore: false }, live: { page: [], nextCursor: null, resetRequired: false } });
+    const { result } = renderHook(() => useCliMessages("thread_1" as Id<"cliThreads">));
+    await result.current.editLastMessage("message_1" as Id<"cliMessages">, "Again", { cliMode: "plan" });
+    expect(editLastResendMutationMock).toHaveBeenCalledWith({ messageId: "message_1", content: "Again", isPromptOnly: true, cliMode: "plan" });
+  });
+
   test("hides chunkless user envelopes older than the loaded suffix", async () => {
     const envelopesResult = [
       {

@@ -3,7 +3,7 @@ import { mutation, query, internalMutation, internalQuery } from "../_generated/
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { paginationOptsValidator } from "convex/server";
-import { v, ConvexError, type ObjectType } from "convex/values";
+import { v, ConvexError, getConvexSize, type ObjectType } from "convex/values";
 import { automationAttributionValidator, type Attribution } from "../lib/contracts/attribution";
 import { automationRoundsValidator, type AutomationRounds } from "../lib/contracts/automations";
 import { parsePersistedTaskListKey } from "../lib/contracts/taskListKeys";
@@ -60,7 +60,7 @@ import {
   type TaskUpdateFields,
   assigneeIdInputValidator,
 } from "./lib/validators";
-import { buildTaskSearchText } from "./lib/searchText";
+import { buildTaskSearchText, normalizeWhitespace } from "./lib/searchText";
 import { assertProjectAllowsStatus, requireTaskCover } from "./lib/invariants";
 import { getAppendRankForList } from "./lib/ranking";
 import { enrichTasksWithUserDetails } from "./lib/hydrate";
@@ -592,6 +592,8 @@ export const createForAutomation = internalMutation({
     const project = await getProjectById(ctx, args.projectId);
     if (!user || !project) throw new Error(`Acting user ${userId} or project ${args.projectId} not found`);
     const listId = listKey === BACKLOG_SYSTEM_LIST.listKey ? BACKLOG_SYSTEM_LIST.ref : (parsePersistedTaskListKey(listKey) ?? listKey);
+    // The task holds the description twice, the second time for the search, and a document has at most 1 MiB.
+    ensure(getConvexSize([task.description ?? "", normalizeWhitespace(task.description ?? "")])).lte(1_000_000, errors.DESCRIPTION_TOO_LARGE);
     const now = Date.now();
     const externalLinks = externalLink ? [{ ...normalizeExternalLinkInput(externalLink.link), id: externalLink.id, createdAt: now, updatedAt: now }] : undefined;
     return insertCreatedTask(ctx, { user, project, attribution, automationRounds, externalLinks }, { ...task, listId, clientId: crypto.randomUUID(), priority: "None", status: Status.TODO });

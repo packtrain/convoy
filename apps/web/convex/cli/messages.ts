@@ -1523,6 +1523,9 @@ export const removeQueued = mutation({
     ensure(message.processedAt).isNull(errors.MESSAGE_NOT_QUEUED);
     ensure(message.steerRequestedAt).isNull(errors.MESSAGE_NOT_QUEUED);
 
+    // In the composer the event would be the person's own text (docs/specs/automations.md#variables).
+    ensure(args.preserveAttachments === true && message.sentBy?.kind === "automation" && message.sentBy.event !== undefined).isFalse(errors.QUEUED_AUTOMATION_NOT_EDITABLE);
+
     const now = Date.now();
     const chunks = await listChunksByMessage(ctx, message.threadId, message._id, QUEUED_TEXT_CHUNK_LIMIT);
     const text = chunksText(chunks);
@@ -1602,6 +1605,8 @@ export const editLastResend = mutation({
     pullRequestUrl: v.optional(v.union(v.string(), v.null())),
     attachments: v.optional(v.array(cliMessageAttachmentInputValidator)),
     runtimeCommand: v.optional(v.boolean()),
+    /** `content` is the prompt without the event under it. A tab opened before the two stood apart sends both, and not this. */
+    isPromptOnly: v.optional(v.boolean()),
   },
   returns: v.null(),
   handler: async (ctx, args) => {
@@ -1615,12 +1620,13 @@ export const editLastResend = mutation({
     const latestUserMessage = await getLatestUserMessage(ctx, message.threadId);
     ensure(latestUserMessage?._id).eq(message._id, errors.EDIT_LAST_NOT_LAST_USER_MESSAGE);
 
-    const prompt = args.content.trim();
     // An Automation's message: the edit is its prompt, and the event stays under it as it was (docs/specs/automations.md#variables).
     const automation = message.sentBy?.kind === "automation" ? message.sentBy : undefined;
     const event = automation?.event;
-    const underPrompt = event ? chunksText(await listAllChunksByMessage(ctx, message.threadId, message._id)).slice(event.at) : "";
-    const trimmedContent = prompt + underPrompt;
+    const eventText = event ? chunksText(await listAllChunksByMessage(ctx, message.threadId, message._id)).slice(event.at) : "";
+    // Else the links in the event would be commands.
+    ensure(event === undefined || args.isPromptOnly === true).isTrue(errors.EDIT_LAST_RELOAD);
+    const prompt = args.content.trim();
     const attachments = assertValidMessageAttachments(args.attachments ?? message.attachments);
     const taskId = args.taskId === undefined ? message.taskId : args.taskId ?? undefined;
     if (taskId) {
@@ -1629,7 +1635,7 @@ export const editLastResend = mutation({
     const pullRequest = args.pullRequestUrl === undefined ? message.pullRequest : requireAttachedPullRequest(args.pullRequestUrl ?? undefined);
     // The message's Issue and artifacts stay as they were (docs/specs/github-issues.md#attached-issues).
     const hasArtifacts = (message.artifacts?.length ?? 0) > 0;
-    ensure(trimmedContent.length > 0 || attachments.length > 0 || hasArtifacts || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
+    ensure(prompt.length > 0 || Boolean(event) || attachments.length > 0 || hasArtifacts || Boolean(taskId) || Boolean(pullRequest) || Boolean(message.issue)).isTrue(errors.MESSAGE_CONTENT_REQUIRED);
     const selection = normalizeMessageSelection({
       cliType: message.cliType,
       cliMode: args.cliMode === undefined ? message.cliMode : args.cliMode ?? undefined,
@@ -1637,7 +1643,10 @@ export const editLastResend = mutation({
       cliEffort: args.cliEffort === undefined ? message.cliEffort : args.cliEffort ?? undefined,
     });
     const runtimeCommand = (args.runtimeCommand ?? message.runtimeCommand) === true &&
-      attachments.length === 0 && !hasArtifacts && trimmedContent.startsWith("/") ? true : undefined;
+      attachments.length === 0 && !hasArtifacts && prompt.startsWith("/") ? true : undefined;
+    // What follows a runtime command is its arguments, so the event can't.
+    const underPrompt = runtimeCommand ? "" : eventText;
+    const trimmedContent = prompt + underPrompt;
     await requireRuntimeCommandRunner(ctx, { profileId: chat.profileId, cliType: message.cliType ?? chat.cliType, content: trimmedContent, runtimeCommand });
     let processedContent: string | undefined;
     if (!runtimeCommand && (args.composerDocument?.refs.length ?? 0) > 0) {
@@ -1735,7 +1744,7 @@ export const editLastResend = mutation({
         errorMessage: undefined,
         processedContent,
         runtimeCommand,
-        ...(automation && event ? { sentBy: { ...automation, event: { ...event, at: prompt.length } } } : {}),
+        ...(automation && event ? { sentBy: { ...automation, event: runtimeCommand ? undefined : { ...event, at: prompt.length } } } : {}),
         // Kept unless a command became prose or the other way round.
         queueFirst: runtimeCommand === message.runtimeCommand ? message.queueFirst : undefined,
         ...selection,

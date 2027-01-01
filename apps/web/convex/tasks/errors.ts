@@ -72,6 +72,7 @@ export const errors = {
   LIST_NAME_TAKEN: "A List with this name already exists in this workspace",
   LIST_REF_TAKEN: "A List with this ref already exists in this workspace",
   LIST_NOT_FOUND: "List not found",
+  DESCRIPTION_TOO_LARGE: "The task's description is too long to store",
   LIST_IDENTIFIER_CONFLICT: "Provide only one of listId or listRef",
   LIST_IDENTIFIER_REQUIRED: "listId is required",
   LIST_IDENTIFIER_NOT_BARE: "listId must be a raw List ID or bare List ref",

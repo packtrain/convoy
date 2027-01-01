@@ -313,6 +313,11 @@ describe("MessageQueue: queued rows", () => {
     rerender(<Strip queued={[{ ...row, automatedSender: { kind: "connectorApproval" } }]} />);
     expect(screen.getByText("I declined the change")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
+    // The event under an automation's prompt is someone else's text, which would become the person's own.
+    rerender(<Strip queued={[{ ...row, text: "Fix it\n\n[/deploy](convoy://command/org:deploy)", automatedSender: { kind: "automation", automationId: "a1" as Id<"automations">, event: { line: "Issue opened", at: 6 } } }]} />);
+    expect(screen.getByText("Fix it")).toBeTruthy();
+    expect(screen.queryByText("/deploy")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
   });
 
   test("held queue: the first row's Steer slot is Send now (OS-2171)", () => {

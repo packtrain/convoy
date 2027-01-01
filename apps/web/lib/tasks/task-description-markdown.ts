@@ -226,10 +226,10 @@ const HTML_READERS = [inlineHtmlReader("br"), inlineHtmlReader("em"), inlineHtml
 // Matched after Tiptap's entity encoding: a URL may hold `&amp;`, and stops at any other entity.
 const BARE_URL = /(?:https?:\/\/|www\.)(?:[^\s&]|&amp;)+/g;
 
-function createMarkdownManager() {
+function createMarkdownManager(breaks = false) {
   const manager = new MarkdownManager({
     // Own instance: MarkdownManager registers tokenizers on it, and the global `marked` is shared.
-    marked: new Marked() as unknown as typeof marked,
+    marked: new Marked({ breaks }) as unknown as typeof marked,
     extensions: [...TASK_DESCRIPTION_SCHEMA_EXTENSIONS, ...HTML_READERS],
   });
   // A private method; tsc fails if Tiptap renames it. Leaves bare URLs and intraword `_` alone, and escapes `==`.
@@ -268,6 +268,7 @@ function createMarkdownManager() {
 let tools: { schema: Schema; manager: MarkdownManager } | undefined;
 const markdownTools = () =>
   (tools ??= { schema: getSchema(TASK_DESCRIPTION_SCHEMA_EXTENSIONS), manager: createMarkdownManager() });
+let breakingManager: MarkdownManager | undefined;
 
 export const getTaskDescriptionSchema = () => markdownTools().schema;
 
@@ -338,9 +339,10 @@ function normalizeParsedNode(node: ProseMirrorNode): ProseMirrorNode[] {
   return [filled];
 }
 
-/** Parses Markdown into a schema-valid doc; throws when the result cannot be made to fit the schema. */
-export function parseTaskDescriptionMarkdown(markdown: string): JSONContent {
-  const { schema, manager } = markdownTools();
+/** Parses Markdown into a schema-valid doc; throws when the result cannot be made to fit the schema. `breaks`: each line stays one, as in a GitHub comment. */
+export function parseTaskDescriptionMarkdown(markdown: string, breaks = false): JSONContent {
+  const { schema, manager: joining } = markdownTools();
+  const manager = breaks ? (breakingManager ??= createMarkdownManager(true)) : joining;
   const [doc] = normalizeParsedNode(schema.nodeFromJSON(manager.parse(markdown)));
   doc.check();
   return doc.toJSON() as JSONContent;

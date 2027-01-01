@@ -240,7 +240,9 @@ All conditions that are set must pass. A field left empty means any.
   a "description contains" condition on an issue, or with Create a task,
   reads the issue from GitHub before its description is checked. Every other
   condition is checked first, so an issue that fails one costs no read.
-  Without either there is no read. The run schedules
+  A text that names the description needs the read too ([Variables](#variables)).
+  If only a prompt names it, the read waits until the precheck passed.
+  Without any of these there is no read. The run schedules
   `integrations/github/trackedIssues.ts` `readIssueForAutomation`, one read
   per matching Automation, which runs the Automation again with the body,
   its hidden HTML comments stripped as the import strips them. A failed read
@@ -1152,20 +1154,24 @@ later can't change an old prompt.
   A stranger can write a title. Pasted into the prompt, it would read as the user's own words: a small model followed 33 of 72
   hostile values that way, and 7 of 72 this way.
 - **Without a variable** the message is exactly as before.
-- **Saved prompts** that the prompt uses can name fields too. Their editor doesn't know the Trigger, so it has no menu.
+- **Saved prompts** that the prompt uses can name fields too, if this project can use the saved prompt. Their editor doesn't know the Trigger, so it has no menu.
 - **What counts:** only `{{event.` and a name, with no space after the braces. `{{name}}` and `${{ github.ref }}` are left alone.
   A value is never searched for variables.
 - **Never filled in:** the Bash precheck and its skip reason, the model, the folder, the branch, the Automation's name, the Project
   agent's instructions, and a Guide prompt.
 - **Values:** a list is its items with commas. Dates are `2026-12-31` and times `17:16 UTC`, both of the event. A long text ends with "…"
-  after 8,000 characters, and all values together have 30,000. What the service says about a used field isn't repeated below.
-- **Empty:** the agent reads `(empty)` for a field that is missing, empty or misspelled. The form and the CLI warn about a name that the Trigger doesn't have,
+  after 8,000 characters. The short values, which people see in place, come first, so they always fit. All named values together have 30,000, and the rest of the event has 30,000 of its own. What the service says about a used field isn't repeated below.
+- **Empty:** the agent reads `(empty)` for a field that is missing, empty or misspelled, or that the Trigger doesn't have. A connection's
+  event still gives a value that its catalog doesn't list. The form and the CLI warn about a name that the Trigger doesn't have,
   and saving still works. The form reads the prompt only, and the CLI also the saved prompts in it. Nothing warns about `event.data.` when the catalog has no fields for the event.
 - **An issue's description** isn't stored, so a run that uses it reads it from GitHub first, as a condition on it does.
 - **In the thread** people see a short value in place, with a dotted underline. A value with a line break or more than 100 characters
   shows the field's name.
   The event's details stand closed under the prompt, as one line such as "Issue created in Linear", and open as plain text.
-  Editing that message changes the prompt only, and Convoy keeps the event under it.
+  Editing that message changes the prompt only, and Convoy keeps the event under it. An edit from a tab that
+  was opened before the prompt stood alone holds the event too, so Convoy refuses it and asks for a reload. An edit to a runtime command such as `/compact` drops
+  the event, since what follows a command is its arguments. While the message is queued it can be deleted but not edited, because the
+  composer would make the event the person's own text.
 
 Names come from `convex/lib/contracts/eventVariables.ts`, which builds on `fieldsOf`. In a connection's data, `eventParts`
 (`packages/integrations/events.ts`) finds the title, text, author, number and link by the names that services use for them.
@@ -1420,7 +1426,10 @@ Create a task takes a title and a description of its own, with the same [variabl
 - **Left alone,** nothing is stored and the task is what the table above says. The form shows that as variables: `{Title}`, and for an issue
   `{Link}` and `{Description}` as the description.
 - **The title** is one line of at most 500 characters. One that is empty, or comes out empty, is the one Convoy writes.
-- **The description** has at most 8,000 characters in the rule. A value in it ends with "…" after 8,000. An emptied one is stored as `""`, and the task has none. A line that someone typed stays a line of its own.
+- **The description** has at most 8,000 characters in the rule. A value in it ends with "…" after 8,000. An emptied one is stored as `""`, and the task has none. Each line stays a line of its own, also in the
+  event's description, as GitHub shows a comment. Code stays as
+  it was typed. A description too long for Convoy to store fails the run, which says so. An
+  issue that has its task already doesn't need one, so its run goes on.
 - **An empty or unknown field** writes nothing. The form and the CLI warn about a name that the Trigger doesn't have, and saving still works.
 - The task's link, and the tracking of an issue, stay whatever the texts say. An issue that the project tracks already keeps its task as it is.
 - On a new Trigger, the form changes the texts that nobody changed to that Trigger's, and keeps the others.

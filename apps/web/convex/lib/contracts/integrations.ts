@@ -73,6 +73,9 @@ export const eventField = v.object({
   options: v.array(v.string()), listed: v.boolean(),
 });
 export type EventField = Infer<typeof eventField>;
+/** The event of a connection, as far as its variables need it. */
+export const variableSource = v.object({ provider: v.string(), event: v.string(), fields: v.array(eventField) });
+export type VariableSource = Infer<typeof variableSource>;
 export const catalogEvent = v.object({ slug: v.string(), name: v.string(), description: v.string(), version: v.string(), timer: v.boolean(), settings: v.array(eventSetting), fields: v.array(eventField) });
 
 /** What such a connection grants, in place of a team or a project. */

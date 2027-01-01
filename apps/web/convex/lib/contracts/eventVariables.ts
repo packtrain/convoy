@@ -1,5 +1,6 @@
-import { eventParts, type EventField } from "@convoy/integrations";
+import { eventParts } from "@convoy/integrations";
 import { TRIGGER_CATALOG, TRIGGER_FIELDS, type AutomationAbout, type AutomationTriggerKind } from "./automations";
+import type { EventField, VariableSource } from "./integrations";
 
 // An event's fields as variables, `{{event.title}}`, in an automation's texts (docs/specs/automations.md#variables).
 
@@ -15,9 +16,6 @@ export type EventVariable = { name: string; label: string; own: boolean; repeats
 
 /** In front of a name that is a service's own. */
 export const OWN_FIELD = "data.";
-
-/** The event of a connection, as far as its variables need it. */
-export type VariableSource = { provider: string; event: string; fields: readonly EventField[] };
 
 // `${{ … }}` is GitHub's. A name ends at the first brace or line break.
 const variable = /(?<!\$)\{\{event\.([^\s{}](?:[^{}\r\n\u2028\u2029]{0,198}[^\s{}])?)\}\}/g;
@@ -48,14 +46,18 @@ export function splitVariables(text: string): (string | { name: string })[] {
 /** The names in the texts, each once. */
 export const variableNames = (texts: readonly string[]) => [...new Set(texts.flatMap(splitVariables).flatMap((part) => (typeof part === "string" ? [] : [part.name])))];
 
-/** The shared names that a service's event has: what `eventParts` finds in data with a text at every field's path. */
+/** A value of a field's kind. Every other kind is a text. */
+const SAMPLES: Partial<Record<EventField["kind"], unknown>> = { number: 1, boolean: true, list: ["a"] };
+
+/** The shared names that a service's event has: what `eventParts` finds in data with a value of its kind at every field's path. */
 function sharedOfSource({ provider, event, fields }: VariableSource) {
-  const sample: Record<string, unknown> = {};
-  for (const { path } of fields) {
+  // Without a prototype, a field called `__proto__` is a field like any other.
+  const sample: Record<string, unknown> = Object.create(null);
+  for (const { path, kind } of fields) {
     const keys = path.split(".");
     let item = sample;
-    for (const key of keys.slice(0, -1)) item = (typeof item[key] === "object" ? item[key] : (item[key] = {})) as Record<string, unknown>;
-    item[keys.at(-1)!] ??= "https://a.test";
+    for (const key of keys.slice(0, -1)) item = (typeof item[key] === "object" ? item[key] : (item[key] = Object.create(null))) as Record<string, unknown>;
+    item[keys.at(-1)!] ??= SAMPLES[kind] ?? "https://a.test";
   }
   return eventParts(provider, event, sample);
 }

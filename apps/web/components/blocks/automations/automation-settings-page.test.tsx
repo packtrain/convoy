@@ -88,7 +88,7 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
 vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey }: { value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
+  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey, variables }: { variables?: object | null; value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
     // The real editor reads its content again only when the key changes.
     const [mounted, setMounted] = useState({ seedKey, text: value.text });
     if (mounted.seedKey !== seedKey) setMounted({ seedKey, text: value.text });
@@ -96,6 +96,7 @@ vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOrigin
     <div>
       {promptReplacement ?? <div data-testid="composer-prompt">{value.text}</div>}
       <div data-testid="composer-mounted">{mounted.text}</div>
+      {variables ? <div data-testid="composer-variables" /> : null}
       <button type="button" onClick={() => onChange({ ...value, text: "Edited prompt" })}>
         Edit the prompt
       </button>
@@ -471,8 +472,11 @@ describe("AutomationSettingsPage", () => {
   test("Generate a PR Guide keeps the composer's selectors, links to the Guide prompt in place of the prompt, and saves no prompt", async () => {
     live.automation = stored;
     const { unmount } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByTestId("composer-variables")).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Generate a PR Guide" }));
+    // A Guide prompt is never filled in, so it offers no fields.
+    expect(screen.queryByTestId("composer-variables")).toBeNull();
     expect(screen.getByRole("link", { name: "Change it in Pull requests settings" }).getAttribute("href")).toBe("/o/acme/WEB/settings/pull-requests");
     expect(screen.queryByTestId("composer-prompt")).toBeNull();
     // A Guide run is always a background thread.

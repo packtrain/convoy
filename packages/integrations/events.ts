@@ -353,26 +353,35 @@ function near(data: Fields, slug: string, names: string[], read: (value: unknown
 }
 
 const readLine = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : null);
-const readLink = (value: unknown) => (typeof value === "string" && value.length <= 2000 && /^https:\/\/\S+$/.test(value) ? value : null);
+const readLink = (value: unknown) => (typeof value === "string" && /^https:\/\/\S+$/.test(value) ? value : null);
+const readNumber = (value: unknown) => readLine(typeof value === "number" ? String(value) : value);
 const readName = (value: unknown) => readLine(toText(value)[0]);
 const oneLine = (part: EventPart | null) => part && { ...part, text: part.text.replace(/\s+/g, " ").trim() };
 
+const numbers = ["identifier", "key", "ticket_number"];
+
+/** At most `max` characters, and no half of an emoji. */
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).replace(/[\ud800-\udbff]$/, "")}…` : text);
+
 /** What an event is about, by the field names that services use. Null for what none fits. Where outsiders write, a link could be one of theirs. */
 export function eventParts(service: string, slug: string, data: Fields): Record<"title" | "description" | "link" | "author" | "number", EventPart | null> {
+  const link = readsOutsiders(service) ? null : near(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "link", "short_url"], readLink);
   return {
     title: oneLine(near(data, slug, ["title", "name", "subject", "summary", "file_name"], readLine)),
     description: near(data, slug, ["description", "desc", "body", "text", "content", "message", "message_text", "comment", "note", "snippet", "preview"], readLine),
-    link: readsOutsiders(service) ? null : near(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "link", "short_url"], readLink),
+    link: link && link.text.length <= 2000 ? link : null,
     author: oneLine(near(data, slug, ["creator", "author", "sender", "created_by", "reporter", "from"], readName)),
-    number: oneLine(near(data, slug, ["identifier", "key", "ticket_number"], readLine)),
+    number: oneLine(near(data, slug, numbers, readNumber)),
   };
 }
 
 /** What to call the item, and its link. Null when the data has none. */
 export function eventTitle(service: string, slug: string, data: Fields): { title: string | null; url: string | null } {
-  const { title, number, link } = eventParts(service, slug, data);
+  const { title, link } = eventParts(service, slug, data);
+  // A plain number says too little in front of a title.
+  const number = oneLine(near(data, slug, numbers, readLine));
   const found = [number?.text, title?.text].filter(Boolean).join(" ");
-  return { title: found ? (found.length > 200 ? `${found.slice(0, 199)}…` : found) : null, url: link?.text ?? null };
+  return { title: found ? (found.length > 200 ? cut(found, 199) : found) : null, url: link?.text ?? null };
 }
 
 const longestText = 8_000;
@@ -390,7 +399,7 @@ export function eventLines(data: Fields, margin = "  "): string {
     if (value === null || value === undefined || value === "" || size > longest) return;
     if (typeof value !== "object") {
       const whole = String(value);
-      const parts = (whole.length > longestText ? `${whole.slice(0, longestText)}…` : whole).split(/\r\n|[\n\r\u2028\u2029]/);
+      const parts = cut(whole, longestText).split(/\r\n|[\n\r\u2028\u2029]/);
       if (parts.length === 1) return add(indent, `${name} ${parts[0]}`);
       add(indent, name);
       for (const part of parts) add(`${indent}  `, part);

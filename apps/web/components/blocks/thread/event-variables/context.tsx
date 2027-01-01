@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useContext } from "react";
-import type { EventVariable, VariableSource } from "@/convex/lib/contracts/eventVariables";
+import type { EventVariable } from "@/convex/lib/contracts/eventVariables";
+import type { VariableSource } from "@/convex/lib/contracts/integrations";
 
 export interface EventVariablesValue {
   variables: readonly EventVariable[];

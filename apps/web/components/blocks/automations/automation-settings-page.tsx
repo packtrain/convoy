@@ -2,7 +2,7 @@
 
 import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { eventChoice, readsOutsiders } from "@convoy/integrations";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -309,14 +309,17 @@ function AutomationForm({
   const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
   const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
   // Until its catalog is read, the event has every shared name and none of its own, so nothing warns too early.
-  const variableSource = source && { provider: source.provider, event: source.event, service: source.service, fields: event?.fields ?? [] };
-  const variables = eventVariables(triggerKind, variableSource);
+  const catalogFields = event?.fields;
+  const eventFields = useMemo(() => {
+    const from = source && { provider: source.provider, event: source.event, service: source.service, fields: catalogFields ?? [] };
+    return { variables: eventVariables(triggerKind, from), source: from };
+  }, [triggerKind, source, catalogFields]);
   /** “Issue opened” has no Branch, so … */
   const unknownWarning = (texts: string[], so: (many: boolean) => string) => {
-    const names = unknownVariables(variableNames(texts), variables, variableSource);
+    const names = unknownVariables(variableNames(texts), eventFields.variables, eventFields.source);
     if (names.length === 0) return null;
-    const event = `“${visibleName(source?.name ?? TRIGGER_CATALOG[triggerKind].label)}”${source ? ` in ${visibleName(source.service)}` : ""}`;
-    return `${event} has no ${new Intl.ListFormat("en", { type: "disjunction" }).format(names.map((name) => visibleName(variableLabel(name))))}, so ${so(names.length > 1)}.`;
+    const trigger = `“${visibleName(source?.name ?? TRIGGER_CATALOG[triggerKind].label)}”${source ? ` in ${visibleName(source.service)}` : ""}`;
+    return `${trigger} has no ${new Intl.ListFormat("en", { type: "disjunction" }).format(names.map((name) => visibleName(variableLabel(name))))}, so ${so(names.length > 1)}.`;
   };
   const promptWarning = startsThread ? unknownWarning([draft.text], (many) => `the agent reads ${many ? "them" : "it"} as empty`) : null;
   // What is saved for this event stays valid when the catalog changes. Another one is checked again, with each condition.
@@ -732,7 +735,7 @@ function AutomationForm({
               about={about}
               value={task}
               onChange={setTask}
-              variables={{ variables, source: variableSource }}
+              variables={eventFields}
               warning={unknownWarning([task.title ?? "", task.description ?? ""], (many) => `${many ? "they stay" : "it stays"} empty in the task`)}
               options={taskOptions}
               startThread={startThread}
@@ -798,7 +801,7 @@ function AutomationForm({
                   projectAgentId={guides ? undefined : agentId}
                   onProjectAgentChange={changeAgent}
                   placeholder="Prompt for every thread. Type / for a saved prompt or {{ for an event field."
-                  variables={{ variables, source: variableSource }}
+                  variables={guides ? null : eventFields}
                   worktreeOnly={guides}
                   promptReplacement={
                     guides && customGuidePrompt !== null ? (

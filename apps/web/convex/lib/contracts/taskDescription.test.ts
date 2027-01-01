@@ -278,5 +278,18 @@ describe("parseStoredTaskDescription", () => {
     // Markdown someone wrote is still Markdown, and a stored doc in it is text.
     expect(markdown({ markdown: '{"type":"doc","content":[]}' }, { text: "" }).nodes).toEqual(["doc", "paragraph", "text"]);
     expect(markdown({ text: "" }).markdown).toBe("");
+    // An entity is no way to write the word that stands for a text.
+    expect(markdown({ text: "Title" }, { markdown: " valu&#101;0z" }).markdown).toBe("Title value0z");
+    // Only an address is encoded, and only a web address is a link.
+    expect(JSON.parse(markdown({ markdown: "[a](https://a.test \"Status " }, { text: "Release 1.2" }, { markdown: "\")" }).text).content[0].content[0].marks[0].attrs.title).toBe("Status Release 1.2");
+    expect(markdown({ markdown: "![Status " }, { text: "Release 1.2" }, { markdown: "](https://a.test/b.png)" }).markdown).toContain("![Status Release 1.2](https://a.test/b.png)");
+    expect(markdown({ text: "javascript:alert(1)", isLink: true }).marks).toEqual([]);
+
+    // A line that someone typed stays one, and code stays as it is.
+    const code = "```sh\ncurl a \\\n  -d b\n```\n``` no end\nx";
+    const { content } = JSON.parse(markdown({ markdown: `one\r\ntwo\n\n\`\`\`\`md\n${code}\n\`\`\`\`\na\nb\n\n    in\n    dented\n\n- c\n- d` }).text);
+    expect(content.map(({ type }: { type: string }) => type)).toEqual(["paragraph", "codeBlock", "paragraph", "codeBlock", "bulletList"]);
+    expect([0, 2].map((at) => content[at].content.map(({ type }: { type: string }) => type))).toEqual(Array(2).fill(["text", "hardBreak", "text"]));
+    expect([1, 3].map((at) => content[at].content[0].text)).toEqual([code, "in\ndented"]);
   });
 });

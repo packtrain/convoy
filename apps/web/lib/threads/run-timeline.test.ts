@@ -50,10 +50,10 @@ describe("buildTimelineRuns", () => {
     const change = { decision: "declined", operation: "NOTION_CREATE_PAGE", tool: "create page", service: "Notion" } as const;
     const decided = envelopes.with(0, { ...envelopes[0], sentBy: { kind: "connectorApproval", change } });
     expect(buildTimelineRuns(decided, userText)[0].prompt).toBe("Declined: create page in Notion");
-    // An automation's run reads as its prompt with the values, without the event under it.
+    // An automation's run has its prompt and the values for it, without the event under it.
     const event = { line: "Issue opened", at: 31, values: [{ name: "title", value: "Login fails" }] };
     const automated = envelopes.with(0, { ...envelopes[0], sentBy: { kind: "automation", automationId: "x" as Id<"automations">, event } });
-    expect(buildTimelineRuns(automated, new Map([["u1", "Fix {{event.title}} {{event.x}}\n\nEvent"]]))[0].prompt).toBe("Fix Login fails {X}");
+    expect(buildTimelineRuns(automated, new Map([["u1", "Fix {{event.title}} {{event.x}}\n\nEvent"]]))[0]).toMatchObject({ prompt: "Fix {{event.title}} {{event.x}}", values: event.values });
   });
 
   it("reads totals and file count off the preview, not the previewed rows", () => {

@@ -121,6 +121,8 @@ export const errors = {
   SESSION_PROFILE_MISMATCH: "Session cannot process threads for a different profile",
   USER_MESSAGES_NOT_PENDING: "One or more user messages are no longer pending",
   MESSAGE_NOT_QUEUED: "Message is not a queued user message",
+  EDIT_LAST_RELOAD: "Reload the page to edit this message",
+  QUEUED_AUTOMATION_NOT_EDITABLE: "An automation's message can't be edited before it is sent",
   EDIT_LAST_NOT_LAST_USER_MESSAGE: "Only the latest user message can be edited",
   EDIT_LAST_THREAD_PROCESSING: "Stop the response before editing the message",
   EDIT_LAST_LEGACY_MESSAGE: "This message predates editing and can't be edited",

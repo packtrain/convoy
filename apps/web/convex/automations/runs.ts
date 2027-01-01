@@ -418,13 +418,13 @@ async function runActions(
       // Each is a subtransaction: a refused one writes nothing.
       if (action.kind === "create_task") {
         if (!subject.createTask) return { result: { outcome: "skipped", reason: "failed", error: "This event has nothing to create a task from" } };
-        created = await subject.createTask(action, run.rounds, await readTaskTexts(ctx, subject, action, run.eventId));
+        created = await subject.createTask(action, run.rounds, await readTaskTexts(ctx, automation.trigger, subject, action, run.eventId));
       } else {
         if (action.kind === "generate_pr_guide" && !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide" } };
         const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.(action.guidePrompt) : undefined;
         if (!isMemberComposer(action.composer)) throw new Error("Missing member profile");
         const as = { userId: automation.actingUserId, profileId: action.composer.profileId };
-        const values = await readEventValues(ctx, subject, await namedVariables(ctx, [action]), run.eventId);
+        const values = await readEventValues(ctx, automation.trigger, subject, await namedVariables(ctx, automation.projectId, [action]), run.eventId);
         threadId = await startAutomationThread(ctx, automation, action, { as, pathId: pathId!, thread: await subject.describeThread(created, Object.keys(values)), values, ...(guide ? { guide } : {}), ...run });
       }
     } catch (error) {

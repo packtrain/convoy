@@ -9,7 +9,7 @@ import { getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { automationEventSourceValidator } from "../lib/contracts/automations";
-import { catalogEvent, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential } from "../lib/contracts/integrations";
+import { catalogEvent, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, variableSource } from "../lib/contracts/integrations";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { errors } from "./errors";
@@ -206,7 +206,7 @@ async function storedFields(ctx: QueryCtx, connection: Doc<"connectorConnections
 /** The fields of an event of one of the project's connections, for the variables of an automation. The caller checked access. */
 export const fieldsOfEvent = internalQuery({
   args: { projectId: v.id("projects"), connectionId: v.id("connectorConnections"), event: v.string() },
-  returns: v.union(v.object({ provider: v.string(), event: v.string(), fields: v.array(eventField) }), v.null()),
+  returns: v.union(variableSource, v.null()),
   handler: async (ctx, { projectId, connectionId, event }) => {
     const connection = await getConnection(ctx, connectionId);
     return connection?.projectId === projectId ? { provider: connection.provider, event, fields: await storedFields(ctx, connection, event) } : null;

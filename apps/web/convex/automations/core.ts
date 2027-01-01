@@ -29,7 +29,8 @@ import {
   type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
-import { eventVariables, unknownVariables as findUnknownVariables, type EventVariable, type VariableSource } from "../lib/contracts/eventVariables";
+import { eventVariables, unknownVariables as findUnknownVariables, type EventVariable } from "../lib/contracts/eventVariables";
+import type { VariableSource } from "../lib/contracts/integrations";
 import { chosenTool, eventOperation } from "../lib/contracts/integrations";
 import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
 import { getUsersByIds } from "../users/lib/usersRepo";
@@ -374,7 +375,7 @@ export const unknownVariables = query({
     const id = normalizeAutomationId(ctx, automationId);
     const automation = id && (await getAutomationById(ctx, id));
     if (!auth || !automation || !(await authorizeProjectAccess(ctx, auth.principal, automation.projectId, ProjectPermission.PROJECT_VIEW))) return [];
-    const names = await namedVariables(ctx, automation.actions);
+    const names = await namedVariables(ctx, automation.projectId, automation.actions);
     const { kind, source } = automation.trigger;
     if (names.length === 0) return [];
     const event: VariableSource | undefined = source ? ((await ctx.runQuery(internal.integrations.events.fieldsOfEvent, { projectId: automation.projectId, connectionId: source.connectionId, event: source.event })) ?? { ...source, fields: [] }) : undefined;
@@ -610,7 +611,7 @@ export const noteEdit = internalMutation({
     let stops = false;
     for (const row of await listAutomationsByProject(ctx, projectId)) {
       if (!usesIntegrations(row)) continue;
-      const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, action, loaded)))).flat() : [];
+      const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, projectId, action, loaded)))).flat() : [];
       const name = names.find((item) => texts.some((text) => mentions(text, item)));
       if (name === undefined && !row.actions.some((action) => readsOf(action).includes(id))) continue;
       await patchAutomation(ctx, row._id, changedBy(row, { ...change, name: name ?? change.name, by }));

@@ -35,6 +35,13 @@ describe("event variables", () => {
     const bare = { ...linear, fields: [] };
     expect(eventVariables("connection.event", bare)).toHaveLength(7);
     expect(unknownVariables(["data.answer", "branch"], eventVariables("connection.event", bare), bare)).toEqual(["branch"]);
+    // Number can be one. A list is no text, so the field keeps its own name.
+    const ticket = { ...linear, fields: [field("ticket_number", "Ticket", "number"), field("title", "Title", "number"), field("message", "Messages", "list")] };
+    expect(eventVariables("connection.event", ticket).filter(({ repeats }) => !repeats).map(({ name }) => name)).toEqual(["number", "date", "time", "data.title", "data.message"]);
+    // A name that every object has is a name like any other.
+    eventVariables("connection.event", { ...linear, fields: [field("__proto__.zzz", "Odd"), field("constructor.name", "Odd")] });
+    expect(Object.hasOwn(Object.prototype, "zzz")).toBe(false);
+    expect(Object.name).toBe("Object");
   });
 
   test("a name that the Trigger doesn't have still reads as words", () => {
