@@ -9,6 +9,13 @@ Hide Recent during search so each match appears once. Clearing the field or
 pressing Escape in it restores the directory. This is local navigation only,
 so it needs no CLI command.
 
+## Edit approvals
+
+OS-3485, `/playground/edit-approvals`. Compare today’s Claude and Codex cards
+with inline diffs for short, long, multi-file and partial changes, including
+file creation and deletion. Try opening one file at a time or all at once.
+Decisions stay local to the mockup, so it needs no CLI command.
+
 ## Task thread setup
 
 OS-3404. The composer at `/playground/task-thread-setup` accepts a message before
