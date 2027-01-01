@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, type LucideIcon } from "lucide-react";
-import { ServiceIcon } from "@/components/blocks/integrations";
+import { ServiceIcon, TriggerIcon } from "@/components/blocks/integrations";
 import { SheetPopover } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
 import { Button } from "@/components/ui/button";
@@ -71,7 +71,6 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
     const words = query.trim().split(/\s+/);
     return words.map((_, index) => words.slice(index).join(" ")).find((text) => matching(row, text.toLowerCase(), "").length === matching(row).length) ?? "";
   };
-  const { icon: Icon } = TRIGGER_UI[kind];
   return (
     <SheetPopover
       open={open}
@@ -86,7 +85,7 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
       trigger={
         <Button id={id} type="button" variant="outline" disabled={disabled} className="w-full justify-between gap-1.5 font-normal">
           <span className="flex min-w-0 items-center gap-2">
-            {source ? <ServiceIcon provider={source.provider} name={source.service} className="size-4" /> : <Icon className="size-4 shrink-0 text-muted-foreground" />}
+            <TriggerIcon trigger={{ kind, source }} />
             <span className="truncate">{source ? visibleName(source.name) : TRIGGER_CATALOG[kind].label}</span>
             {source ? <span className="truncate text-muted-foreground">{visibleName(current?.name ?? savedName ?? source.service)}</span> : null}
           </span>
@@ -134,7 +133,7 @@ export function TriggerPicker({ id, kind, source, events, connection: savedName,
                           close();
                         }}
                       >
-                        <item.icon className="text-muted-foreground" />
+                        <TriggerIcon trigger={item} />
                         <span className="truncate">{item.label}</span>
                       </SearchablePickerItem>
                     ))}

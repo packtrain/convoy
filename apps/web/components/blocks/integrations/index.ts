@@ -2,7 +2,7 @@
 export { ProjectIntegrationsPage } from "./project-integrations-page";
 export { ConnectionOverviewSection, ConnectorsSection, EventUsage, GatewayAccountsSection, ServiceIcon, useConnectorTool } from "./connectors";
 export { ApprovalPage, useThreadApprovals } from "./approvals";
-export { AutomationTools, OutsideTextWarning, useAutomationRequests } from "./automations";
+export { AutomationTools, OutsideTextWarning, TriggerIcon, useAutomationRequests } from "./automations";
 export { PullRequestsPage } from "./github/pull-requests-page";
 export { AttachedIssuePill, IssuesPage } from "./github/issues";
 export { PullRequestSettingsSection } from "./github/pull-request-settings-section";

@@ -439,7 +439,7 @@ export async function createThreadCore(
     workflowRunStepId,
     scriptRequest,
     sentBy: automation
-      ? { kind: "automation", automationId: automation.automationId, ...(event ? { event: { line: event.line, at: prompt.length, ...(event.values ? { values: event.values } : {}) } } : {}) }
+      ? { kind: "automation", automationId: automation.automationId, ...(event ? { event: { line: event.line, at: prompt.length, ...(event.values ? { values: event.values } : {}), ...(event.trigger ? { trigger: event.trigger } : {}) } } : {}) }
       : undefined,
     attachments: attachments.map((attachment) => ({
       storageId: attachment.storageId,

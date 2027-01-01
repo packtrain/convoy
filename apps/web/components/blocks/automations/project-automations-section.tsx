@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { AlertTriangle, MoreHorizontal, Plus, Zap } from "lucide-react";
 import { SettingsCatalogDeleteDialog } from "@/components/blocks/settings-catalog/settings-catalog-delete-dialog";
 import { SettingsCatalogListFrame } from "@/components/blocks/settings-catalog/settings-catalog-list-frame";
-import { ServiceIcon, useAutomationRequests } from "@/components/blocks/integrations";
+import { TriggerIcon, useAutomationRequests } from "@/components/blocks/integrations";
 import { InteractionRequestStack } from "@/components/blocks/thread/interaction-request-stack";
 import { EmptySection, EmptyShortcut, EmptyState } from "@/components/custom/empty-state";
 import { Badge } from "@/components/ui/badge";
@@ -20,7 +20,7 @@ import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { showConvexErrorToast } from "@/lib/errors";
 import { AppLink, appRoute, useNavigation } from "@/lib/navigation";
 import { formatRelativeTime } from "@/lib/format-relative-time";
-import { AUTOMATION_TEMPLATES, TRIGGER_UI, automationProblem, ruleInWords } from "./automation-catalog";
+import { AUTOMATION_TEMPLATES, automationProblem, ruleInWords } from "./automation-catalog";
 import { AutomationRunLimit, RunLimitSkeleton } from "./automation-run-limit";
 import { useRepositoryNames } from "./use-condition-options";
 
@@ -159,7 +159,6 @@ function AutomationRow({
 }) {
   const navigation = useNavigation();
   const { kind, source } = automation.trigger;
-  const Icon = TRIGGER_UI[kind].icon;
   // A problem takes the last result's place (docs/specs/automations.md#ui).
   const problem = automationProblem(automation);
   const { lastRun } = automation;
@@ -173,7 +172,7 @@ function AutomationRow({
         {/* Below sm a warning takes the Trigger icon's place and its text is for screen readers only. */}
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
           <span data-automation-tile-trigger className={problem ? "max-sm:hidden" : undefined} aria-hidden="true">
-            {source ? <ServiceIcon provider={source.provider} name={source.service} className="size-4" /> : <Icon className="size-4" />}
+            <TriggerIcon trigger={automation.trigger} />
           </span>
           {problem ? <AlertTriangle data-automation-tile-warning className="size-4 text-warning sm:hidden" aria-hidden="true" /> : null}
         </span>

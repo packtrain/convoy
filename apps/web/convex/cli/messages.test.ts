@@ -5947,14 +5947,15 @@ describe("cliMessages", () => {
       const command = { type: "slash-command" as const, scope: "project" as const, key: "fix", canonicalKey: "project:fix", displayLabel: "/fix" };
       const id = await asUser.mutation(api.slashCommands.core.createInProject, { projectId: project._id, key: "fix", content: "Repair" });
       const values = [{ name: "title", value: "Login fails" }];
-      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, { sentBy: { kind: "automation", automationId, event: { line: "Issue opened", at: 3, values } } }));
+      const trigger = { kind: "issue.opened" };
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, { sentBy: { kind: "automation", automationId, event: { line: "Issue opened", at: 3, values, trigger } } }));
 
       const prompt = "[/fix](convoy://command/project:fix) {{event.title}}";
       await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: prompt, isPromptOnly: true, composerDocument: { version: 1, refs: [{ ...command, id }] } });
       const [chunk] = await getMessageTextChunks(t, chat._id, lastMessageId);
       expect(chunk.normalizedEvent).toMatchObject({ kind: "text", text: `${prompt} the bug` });
       const message = await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId));
-      expect(message?.sentBy).toEqual({ kind: "automation", automationId, event: { line: "Issue opened", at: prompt.length, values } });
+      expect(message?.sentBy).toEqual({ kind: "automation", automationId, event: { line: "Issue opened", at: prompt.length, values, trigger } });
       expect(message?.processedContent).toBe("Repair {{event.title}} the bug");
 
       // A tab from before the prompt stood alone sends the event with it, and its links as commands.

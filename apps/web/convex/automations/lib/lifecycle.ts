@@ -336,6 +336,9 @@ function oneLine(text: string, max = TITLE_MAX): string {
 /** "Issue created in Linear": what the details say first, and all that people see of them until they open them. */
 const eventName = ({ kind, source }: AutomationTrigger) => (source ? `${source.name} in ${source.service}` : TRIGGER_CATALOG[kind].label);
 
+/** What the closed line's icon needs, kept on the message so that a thread reads nothing for it. */
+const eventIcon = ({ kind, source }: AutomationTrigger) => ({ kind, ...(source ? { source: { provider: source.provider, service: source.service } } : {}) });
+
 /** The values that a prompt names, by name without the `event.`. Empty for one that the event doesn't have. */
 export type EventValues = Record<string, string>;
 
@@ -997,7 +1000,7 @@ export async function startAutomationThread(
       ? { content: guide.prompt, pullRequestGuide: { headSha: guide.headSha, ...(guide.instructions ? { guidePrompt: guide.instructions } : {}) } }
       : {
           content: prompt,
-          event: { text: eventText(automation, values, thread.details), line: eventName(automation.trigger), ...shortValues(prompt, values) },
+          event: { text: eventText(automation, values, thread.details), line: eventName(automation.trigger), trigger: eventIcon(automation.trigger), ...shortValues(prompt, values) },
           composerDocument: member?.prompt.composerDocument,
         }),
   });

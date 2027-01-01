@@ -3,7 +3,7 @@ import { useQuery } from "convex/react";
 import { ChevronRight } from "lucide-react";
 import { SlashCommandDisplayText } from "@/lib/slash-commands/display";
 
-import { PullRequestReferenceChip } from "@/components/blocks/integrations";
+import { PullRequestReferenceChip, TriggerIcon } from "@/components/blocks/integrations";
 import { SentVariables } from "@/components/blocks/thread/event-variables";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
 import { ResourceMentionPill } from "@/components/blocks/thread/resource-mentions";
@@ -47,14 +47,14 @@ const NO_REPOS: readonly { owner: string; name: string }[] = [];
 
 export function UserMessageText({ sentBy, ...props }: UserMessageTextProps) {
   if (sentBy?.kind === "automation" && sentBy.event) {
-    const { line, at, values = [] } = sentBy.event;
+    const { line, at, values = [], trigger } = sentBy.event;
     const prompt = <MessageText {...props} text={props.text.slice(0, at)} values={values} />;
     if (props.oneLine) return prompt;
     return (
       <div className="flex flex-col gap-2">
         {prompt}
         {/* Someone else's text: shown as it is, with nothing in it a link or a command. */}
-        <ClosedText line={visibleName(line)} className="text-muted-foreground">
+        <ClosedText line={visibleName(line)} icon={trigger && <TriggerIcon trigger={trigger} />} className="text-muted-foreground">
           <span className="whitespace-pre-wrap wrap-anywhere">{props.text.slice(at).trim()}</span>
         </ClosedText>
       </div>
@@ -70,11 +70,12 @@ export function UserMessageText({ sentBy, ...props }: UserMessageTextProps) {
   );
 }
 
-function ClosedText({ line, className, children }: { line: string; className?: string; children: ReactNode }) {
+function ClosedText({ line, icon, className, children }: { line: string; icon?: ReactNode; className?: string; children: ReactNode }) {
   return (
     <details className={cn("group/closed", className)}>
       <summary className="flex cursor-pointer list-none items-start gap-1.5 rounded-sm wrap-anywhere outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight className="mt-0.5 size-4 shrink-0 text-muted-foreground group-open/closed:rotate-90" />
+        {icon ? <span aria-hidden className="mt-0.5 flex shrink-0">{icon}</span> : null}
         <span className="min-w-0">{line}</span>
       </summary>
       <div className="mt-2 pl-5.5 text-foreground/75">

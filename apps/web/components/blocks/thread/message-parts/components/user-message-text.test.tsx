@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { getFunctionName } from "convex/server";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { MessageEvent } from "@/convex/lib/contracts/validators";
 import { UserMessageText } from "./user-message-text";
 
 describe("UserMessageText", () => {
@@ -73,6 +74,34 @@ describe("UserMessageText", () => {
     expect(render(<UserMessageText text={text} sentBy={sentBy} oneLine />).container.textContent).not.toContain("Event: Issue opened");
     cleanup();
     expect(render(<UserMessageText text="{{event.title}}" sentBy={{ kind: "automation", automationId: sentBy.automationId }} />).container.textContent).toBe("{{event.title}}");
+  });
+
+  // OS-3474. Closest: the test above, whose line is from before the message kept its trigger.
+  test("the event's closed line has the trigger's icon, without a read", () => {
+    query.mockClear();
+    const line = (trigger?: NonNullable<MessageEvent["trigger"]>) => {
+      cleanup();
+      const { container } = render(<UserMessageText text="Fix it" sentBy={{ kind: "automation", automationId: "a1" as Id<"automations">, event: { line: "It happened", at: 6, trigger } }} />);
+      const summary = container.querySelector("summary")!;
+      expect(summary.textContent).toBe("It happened");
+      return summary;
+    };
+    const source = (provider: string, service: string) => ({ kind: "connection.event", source: { provider, service } });
+    // The arrow is the only picture without a trigger, and with one that Convoy no longer has.
+    expect(line().querySelectorAll("svg, img")).toHaveLength(1);
+    expect(line({ kind: "gone.trigger" }).querySelectorAll("svg, img")).toHaveLength(1);
+    expect(line({ kind: "task.created" }).querySelector("[aria-hidden] > .lucide-square-plus")).not.toBeNull();
+    expect(line(source("linear", "Linear")).querySelectorAll("svg")).toHaveLength(2);
+    // Any other service's logo. Its box has one size, also once the logo fails and a letter takes its place.
+    const logo = line(source("acme", "Acme")).querySelector("[aria-hidden] img")!;
+    expect(logo.getAttribute("src")).toBe("/api/connector-logo/acme");
+    const box = logo.closest(".size-4")!;
+    fireEvent.error(logo);
+    expect(box.isConnected).toBe(true);
+    expect(box.textContent).toBe("A");
+    expect(box.classList.contains("overflow-hidden")).toBe(true);
+    // The only query is the repositories' shared subscription, which is skipped here.
+    expect(query.mock.calls.every(([, args]) => args === "skip")).toBe(true);
   });
 
   test("leaves non-command slash text and urls unwrapped", () => {

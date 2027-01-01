@@ -1113,10 +1113,12 @@ What Linear says about it:
 - Slash command refs in the prompt expand through the normal create path, before the block is added. So a slash command
   link in a title can't take the place of the one in the prompt.
 - In the thread the block is closed, as one line such as "Issue created in Linear". A click opens it. The agent gets
-  the whole text either way.
+  the whole text either way. In front of the line's text stands the icon that the trigger picker shows: the service's own, or the one
+  of Convoy's or GitHub's trigger. It is decoration, so screen readers skip it.
 - `cliMessages.sentBy` gets a new kind, `{ kind: "automation", automationId, event }`. `event` holds the closed line, where the
-  block starts in the message, and the short values of the prompt's variables. A message from before it shows the block
-  open, as it did. The bubble uses the foreign background
+  block starts in the message, the short values of the prompt's variables, and `trigger`: the trigger's kind, and a service's slug and
+  name. The icon comes from `trigger`, so opening a thread reads nothing for it. A line from before `trigger` has no icon. A message
+  from before `event` shows the block open, as it did. The bubble uses the foreign background
   ([agent-sent messages](cli-thread-agent-sent-messages.md)), and its badge
   reads the Automation's name, or "Automation" once it is deleted.
 
