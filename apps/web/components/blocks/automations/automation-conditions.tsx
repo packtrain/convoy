@@ -9,6 +9,7 @@ import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 import { SheetMenu, SheetMenuItem, SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
+import { EmptyList } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/convex/_generated/api";
@@ -141,7 +142,6 @@ export function AutomationConditions({
 }) {
   const [adding, setAdding] = useState(false);
   const [query, setQuery] = useState("");
-  const empty = conditions.length === 0;
   const fields = fieldsOf(triggerKind, event?.fields).filter(({ operators }) => operators.length > 0);
   const unused = fields.filter(({ path }) => !conditions.some((condition) => condition.field === path));
   const add = ({ path, label, kind, operators }: TriggerField) => {
@@ -168,7 +168,7 @@ export function AutomationConditions({
         const label = visibleName(known?.label ?? condition.label ?? condition.field);
         const operators = known?.operators ?? [];
         const Icon = conditionIcon(condition.field, event ? (known?.kind ?? "text") : undefined);
-        const operatorName = operatorLabel(known?.kind, condition.operator);
+        const operatorName = operatorLabel(known?.kind ?? condition.kind, condition.operator);
         const setValues = (values: string[]) => replace(index, { ...condition, values });
         return (
           // On a narrow screen the value takes its own line under the field.
@@ -226,62 +226,57 @@ export function AutomationConditions({
           </div>
         );
       })}
-      {empty ? (
-        <div className="pt-3 text-center text-sm">
-          <p className="font-medium">No conditions</p>
-          <p className="text-muted-foreground">{event?.fields && fields.length === 0 ? "This event has no fields to filter on. " : ""}{EMPTY_TEXT[TRIGGER_CATALOG[triggerKind].about]}</p>
-        </div>
-      ) : null}
-      {/* Outside the empty state so the button keeps its place, and its focus, when the first condition lands. */}
-      {unused.length > 0 ? (
-        <div className={empty ? "flex justify-center pb-3 pt-1" : undefined}>
-          {fields.length > MENU_MAX ? (
-            <SheetPopover
-              open={adding}
-              onOpenChange={(next) => {
-                setAdding(next);
-                if (!next) setQuery("");
-              }}
-              title="Add condition"
-              contentClassName="w-72 p-0"
-              trigger={addButton}
-            >
-              <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search fields..." onInputEnter={() => found.length === 1 && add(found[0])}>
-                {found.map((field) => {
-                  const Icon = conditionIcon(field.path, event && field.kind);
-                  return (
-                    <SearchablePickerItem key={field.path} onClick={() => add(field)}>
-                      <Icon className="size-4 shrink-0 text-muted-foreground" />
-                      <span className="truncate">{visibleName(field.label)}</span>
-                    </SearchablePickerItem>
-                  );
-                })}
-                {found.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">Nothing found.</div>}
-              </SearchablePicker>
-            </SheetPopover>
-          ) : (
-            <SheetMenu
-              open={adding}
-              onOpenChange={setAdding}
-              title="Add condition"
-              description="The fields this Trigger can check"
-              // The menu fits its longest field rather than the button.
-              contentClassName="w-auto"
-              trigger={addButton}
-            >
-              {unused.map((field) => {
+      <EmptyList
+        empty={conditions.length === 0}
+        title="No conditions"
+        description={`${event?.fields && fields.length === 0 ? "This event has no fields to filter on. " : ""}${EMPTY_TEXT[TRIGGER_CATALOG[triggerKind].about]}`}
+      >
+        {unused.length === 0 ? null : fields.length > MENU_MAX ? (
+          <SheetPopover
+            open={adding}
+            onOpenChange={(next) => {
+              setAdding(next);
+              if (!next) setQuery("");
+            }}
+            title="Add condition"
+            contentClassName="w-72 p-0"
+            trigger={addButton}
+          >
+            <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search fields..." onInputEnter={() => found.length === 1 && add(found[0])}>
+              {found.map((field) => {
                 const Icon = conditionIcon(field.path, event && field.kind);
                 return (
-                  <SheetMenuItem key={field.path} role="menuitem" onClick={() => add(field)}>
-                    <Icon className="size-4 text-muted-foreground" />
-                    {visibleName(field.label)}
-                  </SheetMenuItem>
+                  <SearchablePickerItem key={field.path} onClick={() => add(field)}>
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{visibleName(field.label)}</span>
+                  </SearchablePickerItem>
                 );
               })}
-            </SheetMenu>
-          )}
-        </div>
-      ) : null}
+              {found.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">Nothing found.</div>}
+            </SearchablePicker>
+          </SheetPopover>
+        ) : (
+          <SheetMenu
+            open={adding}
+            onOpenChange={setAdding}
+            title="Add condition"
+            description="The fields this Trigger can check"
+            // The menu fits its longest field rather than the button.
+            contentClassName="w-auto"
+            trigger={addButton}
+          >
+            {unused.map((field) => {
+              const Icon = conditionIcon(field.path, event && field.kind);
+              return (
+                <SheetMenuItem key={field.path} role="menuitem" onClick={() => add(field)}>
+                  <Icon className="size-4 text-muted-foreground" />
+                  {visibleName(field.label)}
+                </SheetMenuItem>
+              );
+            })}
+          </SheetMenu>
+        )}
+      </EmptyList>
     </div>
   );
 }

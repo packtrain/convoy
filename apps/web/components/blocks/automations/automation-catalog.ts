@@ -116,9 +116,10 @@ const KIND_ICON: Record<EventField["kind"], LucideIcon> = { text: AlignLeft, nam
 /** A field of Convoy's own has its icon. One of a connection's event (`kind`) has the icon of its kind. */
 export const conditionIcon = (field: string, kind?: EventField["kind"]): LucideIcon => (kind ? KIND_ICON[kind] : CONDITION_UI[field as AutomationConditionField].icon);
 
-/** The operator's name in the form: a list, such as Labels, reads "Any of", the single-valued fields "Is". */
+/** The operator's name in the form: a list, such as Labels, reads "Any of", a yes or no "Is", and any other field "Is any of". */
 export function operatorLabel(kind: EventField["kind"] | undefined, operator: AutomationConditionOperator): string {
-  const labels: Record<AutomationConditionOperator, string> = { any_of: kind === "list" ? "Any of" : "Is", all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with", at_least: "At least", at_most: "At most" };
+  const anyOf = kind === "list" ? "Any of" : kind === "boolean" ? "Is" : "Is any of";
+  const labels: Record<AutomationConditionOperator, string> = { any_of: anyOf, all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with", at_least: "At least", at_most: "At most" };
   return labels[operator];
 }
 

@@ -579,6 +579,9 @@ Use the shared empty state component when a page has no entities to show.
 
 ### Empty states
 
+A list inside a form, such as an Automation's conditions, uses the small
+`EmptyList` from the same file around its add button.
+
 For a full page with no items, follow Project settings → Agents
 (`project-agents-section.tsx`).
 

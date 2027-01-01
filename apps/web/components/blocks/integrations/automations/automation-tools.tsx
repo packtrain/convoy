@@ -8,6 +8,7 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { AutomationToolList, ManagedConnection } from "@/convex/integrations/lib/validators";
 import { coversTool } from "@/convex/lib/contracts/integrations";
 import { SheetMenu, SheetMenuItem } from "@/components/blocks/mobile/mobile-sheet-menu";
+import { EmptyList } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -40,9 +41,10 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
   const usable = settings?.accounts.filter((account) => account.health === "connected" && account.writes.length > 0);
   const others = usable?.filter((account) => !connections.has(account.connectionId));
   const account = usable?.find((item) => item.connectionId === editing);
+  const nothingOn = onChange && usable?.length === 0;
   const without = (id: string) => tools.filter((tool) => tool.connectionId !== id);
   return (
-    <div className="space-y-3">
+    <div className="space-y-2">
       {connections.size > 0 && (
         <ul aria-label="Integrations" className="divide-y rounded-md border text-sm">
           {[...connections].map(([id, own]) => {
@@ -71,8 +73,7 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
         </ul>
       )}
       {outsideText && connections.size > 0 && <OutsideTextWarning where="GitHub issues" />}
-      {!onChange && connections.size === 0 && <p className="text-sm text-muted-foreground">Its threads ask before each change.</p>}
-      {onChange && usable?.length === 0 && connections.size === 0 && (
+      {nothingOn && connections.size === 0 && (
         <p className="text-sm text-muted-foreground">
           No tool that changes data is on.{" "}
           <AppLink href={integrationsHref} className="underline underline-offset-4 hover:text-foreground">
@@ -80,27 +81,30 @@ export function AutomationTools({ projectId, tools, onChange, outsideText, integ
           </AppLink>
         </p>
       )}
-      {onChange && others !== undefined && others.length > 0 && (
-        <SheetMenu
-          open={adding}
-          onOpenChange={setAdding}
-          title="Add integration"
-          description="Pick a connection"
-          trigger={
-            <Button type="button" size="sm" variant="outline">
-              <Plus /> Add integration
-            </Button>
-          }
-        >
-          {others.map((item) => (
-            <SheetMenuItem key={item.connectionId} onSelect={() => { setAdding(false); setEditing(item.connectionId); }}>
-              <ServiceIcon provider={item.provider} name={item.service ?? item.name} />
-              <span className="truncate">{visibleName(item.name)}</span>
-            </SheetMenuItem>
-          ))}
-        </SheetMenu>
-      )}
-      {onChange && settings === undefined && <Skeleton className="h-8 w-36 rounded-md" />}
+      <EmptyList empty={connections.size === 0 && !nothingOn} title="No integrations" description="Every change needs approval.">
+        {onChange && settings === undefined ? (
+          <Skeleton className="h-8 w-36 rounded-md" />
+        ) : onChange && others?.length ? (
+          <SheetMenu
+            open={adding}
+            onOpenChange={setAdding}
+            title="Add integration"
+            description="Pick a connection"
+            trigger={
+              <Button type="button" size="sm" variant="outline">
+                <Plus /> Add integration
+              </Button>
+            }
+          >
+            {others.map((item) => (
+              <SheetMenuItem key={item.connectionId} onSelect={() => { setAdding(false); setEditing(item.connectionId); }}>
+                <ServiceIcon provider={item.provider} name={item.service ?? item.name} />
+                <span className="truncate">{visibleName(item.name)}</span>
+              </SheetMenuItem>
+            ))}
+          </SheetMenu>
+        ) : null}
+      </EmptyList>
       {onChange && account && (
         <AutomationToolsDialog
           key={account.connectionId}

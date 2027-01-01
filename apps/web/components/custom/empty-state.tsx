@@ -222,8 +222,32 @@ const EmptyState = React.forwardRef<HTMLDivElement, EmptyStateProps>(
 );
 EmptyState.displayName = "EmptyState";
 
+interface EmptyListProps {
+  empty: boolean;
+  title: string;
+  description: string;
+  /** The add button, which stays mounted when the first item lands, so it keeps its focus. */
+  children?: React.ReactNode;
+}
+
+/** What goes under a list inside a form: its add button, and a title and one line over it while the list is empty. */
+function EmptyList({ empty, title, description, children }: EmptyListProps) {
+  return (
+    <>
+      {empty ? (
+        <div className="pt-3 text-center text-sm">
+          <p className="font-medium">{title}</p>
+          <p className="text-muted-foreground">{description}</p>
+        </div>
+      ) : null}
+      {children ? <div className={empty ? "flex justify-center pb-3 pt-1" : undefined}>{children}</div> : null}
+    </>
+  );
+}
+
 export {
   EmptyState,
+  EmptyList,
   EmptyMessage,
   Empty,
   EmptyHeader,

@@ -731,10 +731,10 @@ describe("AutomationSettingsPage", () => {
     ].map((tool) => ({ ...tool, offered: true, always: false }));
     beforeEach(() => window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, "1"));
     afterEach(() => void (integrations.list = null));
-    const show = (list: object = { review: "3.a", paused: null, tools: [create] }) => {
+    const show = (list: object = { review: "3.a", paused: null, tools: [create] }, more: object[] = []) => {
       live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
       integrations.list = list;
-      integrations.settings = { accounts: [on, { ...on, connectionId: "conn_2", name: "Reads only", writes: [] }, { ...on, connectionId: "conn_3", name: "Blocked", health: "blocked" }] };
+      integrations.settings = { accounts: [on, { ...on, connectionId: "conn_2", name: "Reads only", writes: [] }, { ...on, connectionId: "conn_3", name: "Blocked", health: "blocked" }, ...more] };
       integrations.tools.mockResolvedValue({ version: "v", latest: "v", review: "r", locked: 0, tools: offered });
       return render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     };
@@ -850,7 +850,7 @@ describe("AutomationSettingsPage", () => {
         field("id", "ID", "id"), field("title", "Title", "text"), field("labels", "Labels", "list", { listed: true }), field("repository", "Repository", "name"), field("points", "Points", "number"),
         field("open", "Open", "boolean"), field("lit", "Lit", "boolean"), field("new_status", "Size", "choice", { options: ["Big", "Small"] }),
       ];
-      // "Mood" is a text now, which has no "Is". To the form it is as lost as a field that is gone.
+      // "Mood" is a text now, which has no "Is any of". To the form it is as lost as a field that is gone.
       const issue = happens("ISSUE", "Issue created", [setting("team_id", { label: "Team" })], [...fields, field("mood", "Mood", "text")]);
       const many = happens("MANY", "Many", [], [...fields, ...Array.from({ length: 12 }, (_, index) => field(`part_${index}`, `Part ${index}`, "text"))]);
       events.list.mockResolvedValue([{ ...connections[0], events: [issue, many] }]);
@@ -860,12 +860,16 @@ describe("AutomationSettingsPage", () => {
       // What these were saved with, before the service made them a yes or no.
       const both = { field: "open", operator: "any_of", values: ["true", "manual"], label: "Open" };
       const other = { field: "lit", operator: "any_of", values: ["manual"], label: "Lit" };
-      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [lost, both, other], source } };
+      const gone = { field: "away", operator: "any_of", values: ["true"], label: "Away", kind: "boolean" };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [lost, both, other, gone], source } };
       integrations.list = { review: "3.a", paused: null, tools: [] };
       render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
       await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Open").value).toBe("Yes, manual"));
       expect(screen.getByLabelText<HTMLInputElement>("Lit")).toMatchObject({ value: "manual", disabled: true });
-      for (const name of ["Remove Open", "Remove Lit"]) fireEvent.click(screen.getByRole("button", { name }));
+      // A yes or no takes one value, also when the catalog lost it. The others take several.
+      const reads = (name: string) => screen.getByRole("button", { name: `Remove ${name}` }).parentElement!.textContent;
+      expect(["Mood", "Open", "Away"].map(reads)).toEqual(["MoodIs any of", "OpenIs", "AwayIs"]);
+      for (const name of ["Remove Open", "Remove Lit", "Remove Away"]) fireEvent.click(screen.getByRole("button", { name }));
       const add = async (name: string) => {
         fireEvent.pointerDown(await screen.findByRole("button", { name: "Add condition" }), { button: 0, ctrlKey: false });
         fireEvent.click(await screen.findByRole("menuitem", { name }));
@@ -900,7 +904,7 @@ describe("AutomationSettingsPage", () => {
       fireEvent.keyDown(document.activeElement!, { key: "Escape" });
       await add("Points");
       fireEvent.keyDown(screen.getByRole("combobox", { name: "Points operator" }), { key: "Enter" });
-      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Is", "At least", "At most"]);
+      expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["Is any of", "At least", "At most"]);
       fireEvent.click(screen.getByRole("option", { name: "At least" }));
       fireEvent.change(await screen.findByLabelText("Points at least"), { target: { value: "3" } });
       await add("Open");
@@ -1052,6 +1056,7 @@ describe("AutomationSettingsPage", () => {
 
     test("an admin sets tools in a list of those that change data, and Save sends them with what the page showed", async () => {
       show({ review: "3", paused: null, tools: [] });
+      expect(screen.getByText("No integrations").nextSibling?.textContent).toBe("Every change needs approval.");
       expect(screen.queryByText("This automation reads what people outside your team write in GitHub issues, which can steer it.")).toBeNull();
       fireEvent.pointerDown(screen.getByRole("button", { name: "Add integration" }), { button: 0, ctrlKey: false });
       // Not one with only reads, and not one that doesn't work.
@@ -1131,6 +1136,26 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(screen.getByRole("button", { name: "Remove Acme" }));
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       expect(updateMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a", tools: [] });
+    });
+
+    // Closest: the two above. The admin's has one connection, whose button goes, and the other looks only at what Save sends.
+    test("the first integration takes the empty text away and leaves the button, and someone who can only look gets the text alone", async () => {
+      show({ review: "3", paused: null, tools: [] }, [{ ...on, connectionId: "conn_4", name: "Beta" }]);
+      const add = screen.getByRole("button", { name: "Add integration" });
+      fireEvent.pointerDown(add, { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Acme" }));
+      await screen.findByRole("dialog", { name: "Acme" });
+      await set("Create issue", "Always allow");
+      fireEvent.click(screen.getByRole("button", { name: "Done" }));
+      expect(screen.queryByText("No integrations")).toBeNull();
+      expect(screen.getByRole("button", { name: "Add integration" })).toBe(add);
+      await waitFor(() => expect(document.activeElement).toBe(add));
+      cleanup();
+      live.canEditProject = false;
+      show({ review: "3", paused: null, tools: [] });
+      expect(screen.getByText("No integrations").nextSibling?.textContent).toBe("Every change needs approval.");
+      expect(screen.queryByRole("button", { name: "Add integration" })).toBeNull();
+      live.canEditProject = true;
     });
 
     test("a paused list says why, and only an admin approves the edit, for what the form opened with", async () => {
@@ -1296,11 +1321,11 @@ describe("AutomationSettingsPage", () => {
   });
 
   test("a branch switched to Starts with keeps its first pick as the text, and the description says so", async () => {
-    // Closest: the case test above, which stays on Is.
+    // Closest: the case test above, which stays on Is any of.
     live.automation = { ...stored, trigger: { kind: "pull_request.opened", conditions: [{ field: "target_branch", operator: "any_of", values: ["release/", "main"] }] } };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     const operator = screen.getByRole("combobox", { name: "Target branch operator" });
-    expect(operator.textContent).toBe("Is");
+    expect(operator.textContent).toBe("Is any of");
     fireEvent.keyDown(operator, { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Starts with" }));
     expect((screen.getByLabelText("Target branch starts with") as HTMLInputElement).value).toBe("release/");

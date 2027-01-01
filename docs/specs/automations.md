@@ -201,8 +201,8 @@ All conditions that are set must pass. A field left empty means any.
 | Checks failed on a branch | repository, branch |
 
 - Repository, target branch, branch, author, List, task type, and the
-  statuses take one or more values, and one of them must match. The target
-  branch and the branch can instead take one text: **Starts with**
+  statuses take one or more values, and one of them must match (**Is any
+  of**). The target branch and the branch can instead take one text: **Starts with**
   (`release/`) or **Contains**. The branch picker offers the target branches
   of the stored pull requests.
 - The title takes one text and **Contains**, **Starts with**, or **Ends
@@ -287,11 +287,11 @@ choice, and whether [the service lists its names](connectors.md#event-extras). N
 | Kind | What the schema says | Operators |
 |---|---|---|
 | `text` | A title, a description or another long text | Contains, Starts with, Ends with |
-| `name` | Another text, or an object with a name, such as a state or an assignee. Its name counts | Is, Starts with, Contains |
+| `name` | Another text, or an object with a name, such as a state or an assignee. Its name counts | Is any of, Starts with, Contains |
 | `list` | A list of texts, or of objects with a name, such as labels | Any of, All of |
-| `number` | A number | Is, At least, At most |
+| `number` | A number | Is any of, At least, At most |
 | `boolean` | Yes or no | Is |
-| `choice` | A text with fixed values | Is |
+| `choice` | A text with fixed values | Is any of |
 | `id`, `link`, `time` | An ID, a URL, a date | None, so it isn't offered |
 
 - **Left out:** lists of dates, colors, hashes, tokens, and what only says which event it is, also when the text has fixed values or it's a list. A list of IDs, links or colors is left out too, and so is an object whose name is an ID or a link. An object without a name or title is a wrapper, so its own fields count, down to 4 levels. An event has at most 100 fields.
@@ -1652,7 +1652,7 @@ connection's event are all counted.
   as the rest of the app does (a label with its color, a status with its
   badge, a List with its icon), with several picks where the field allows
   them. A field with more than one operator has a select for it: Any of or
-  All of on Labels, Is, Starts with, or Contains on the target branch, and
+  All of on Labels, Is any of, Starts with, or Contains on the target branch, and
   Contains, Starts with, or Ends with on the title. The text operators take
   typed text, and switching to one keeps the first pick as the text. The
   "Add condition" menu is as wide as its longest field, not its button. On
@@ -1695,7 +1695,8 @@ connection's event are all counted.
   icon of its kind.
 - **Integrations:** the tools its threads [use without asking](connectors.md#allow-for-an-automation),
   one row per connection with Edit and Remove. **Add integration** lists the connected ones and opens
-  the list of all their tools. Save stores the list with the rest of the form. The section shows only with a
+  the list of all their tools. With none, the section shows "No integrations" and "Every change needs approval."
+  over the button, as Conditions does. Save stores the list with the rest of the form. The section shows only with a
   thread and Run as Me. Other members see it read-only. A paused list has a warning in this section, with **Approve** for a
   project admin.
 - **Run as:** the Acting user's avatar and name, or Project. Project is
