@@ -443,12 +443,13 @@ const inlineForkValidator = v.object({
   /** The reply it shows under. */
   replyId: v.id("cliMessages"),
   title: v.string(),
+  createdAt: v.number(),
   isWorking: v.boolean(),
   /** An unread answer, or a run that failed or waits on the user. Always false for a viewer. */
   hasUnread: v.boolean(),
 });
 
-/** The markers under a thread's replies (docs/specs/cli-thread-fork.md#inline-forks). */
+/** A thread's Inline forks, newest first: its markers and the Side chats panel (docs/specs/cli-thread-fork.md#inline-forks). */
 export const listInlineForks = query({
   args: { threadId: v.id("cliThreads") },
   returns: v.array(inlineForkValidator),
@@ -456,13 +457,15 @@ export const listInlineForks = query({
     const auth = await getOptionalAuthenticatedAccess(ctx);
     const view = auth && (await getViewableThreadAccess(ctx, auth.principal, args.threadId));
     if (!view) return [];
-    return (await listInlineForksOf(ctx, args.threadId)).flatMap((fork) => {
+    const forks = (await listInlineForksOf(ctx, args.threadId)).sort((a, b) => b._creationTime - a._creationTime);
+    return forks.flatMap((fork) => {
       if (!fork.forkedFrom) return [];
       const watchStatus = deriveThreadWatchStatus(fork);
       return [{
         threadId: fork._id,
         replyId: fork.forkedFrom.reply.messageId,
         title: fork.title,
+        createdAt: fork._creationTime,
         isWorking: watchStatus === "running",
         hasUnread: view.isOwner && watchStatus !== "running" && (hasUnreadThreadActivity(fork) || watchStatus === "failed" || watchStatus === "waiting_input"),
       }];

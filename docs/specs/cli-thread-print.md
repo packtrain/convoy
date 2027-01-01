@@ -40,7 +40,8 @@ The transcript is **copied out of the shell**, not restyled in place:
   `data-thread-print-root` and, on `beforeprint`, appends a deep clone of it to
   `<body>` inside a `data-print-clone` host, flagging `<html>` with
   `data-printing="thread"`. `afterprint` (which also fires on cancel) and unmount
-  remove it. Split panes each print their own copy.
+  remove it. Split panes each print their own copy, and so does a side chat open
+  in the sidebar.
 - The `@media print` block in `apps/web/app/globals.css` then hides
   `body > *:not([data-print-clone])` — one rule for the whole app — and
   unclips `html`/`body`.

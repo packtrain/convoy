@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import type { ThreadComposer, ThreadComposerControllerApi } from "../thread-composer";
 import { ThreadDraftProvider } from "../thread-draft-provider";
 import type { ThreadMessageList } from "./thread-message-list";
-import { ThreadView, type ThreadViewProps } from "./thread-view";
+import { InlineForkThread, ThreadView, type ThreadViewProps } from "./thread-view";
 
 const { listProps, composerProps, composerMounts, forksProps, state } = vi.hoisted(() => ({
   listProps: vi.fn(), composerProps: vi.fn(), composerMounts: vi.fn(), forksProps: vi.fn(), state: { fork: {} as unknown, forkMessages: {} as unknown, profile: {} },
@@ -58,7 +58,7 @@ function renderInline(loaded: typeof own, overrides: Record<string, unknown> = {
   };
   render(
     <ThreadDraftProvider storageKey="thread-view-test">
-      <ThreadView {...({ inline, chat, cliMessages, organizationSlug: "org", projectAlias: "ABC" } as unknown as ThreadViewProps)} />
+      <ThreadView {...({ inline: inline ? "card" : undefined, chat, cliMessages, organizationSlug: "org", projectAlias: "ABC" } as unknown as ThreadViewProps)} />
     </ThreadDraftProvider>
   );
   return { chat, cliMessages, loadOlderChunks, list: listProps.mock.lastCall![0] as ComponentProps<typeof ThreadMessageList> };
@@ -78,6 +78,22 @@ describe("ThreadView inline (docs/specs/cli-thread-fork.md#inline-forks)", () =>
     expect(list.transcriptHeader).toBeUndefined();
     expect(loadOlderChunks).not.toHaveBeenCalled();
     expect(composerProps.mock.lastCall![0] as ComponentProps<typeof ThreadComposer>).toMatchObject({ textareaPlaceholder: "Reply in this fork…", textareaDisabled: false });
+  });
+
+  // The card's test above has no scroller, pager or banner of its own to check.
+  test("in the Side chats panel it scrolls and pages like a thread, still without the copied run", () => {
+    const { chat, cliMessages } = renderInline([copied[1]!, ...own]);
+    cleanup();
+    state.fork = { thread: chat, isLoading: false };
+    state.forkMessages = cliMessages;
+    state.profile = { activeProfile: { isOnline: false, availableClis: [], paths: [] } };
+    render(<ThreadDraftProvider storageKey="thread-view-test"><InlineForkThread forkId={"fork_1" as never} inline="panel" hostPathId="repo" organizationSlug="org" projectAlias="ABC" /></ThreadDraftProvider>);
+    const list = listProps.mock.lastCall![0] as ComponentProps<typeof ThreadMessageList>;
+    expect(list.visibleMessages.map((row) => row._id)).toEqual(["q1", "a1", "q2", "a2"]);
+    expect(list).toMatchObject({ embedded: false, showOlderMessagesCut: false });
+    expect(list.transcriptHeader).toBeUndefined();
+    expect(screen.getByText(/^CLI offline/)).toBeTruthy();
+    expect(composerProps.mock.lastCall![0]).toMatchObject({ textareaPlaceholder: "Reply in this fork…", textareaDisabled: false });
   });
 
   test("what comes and goes on its own is above the requests, so it never moves their buttons", () => {
