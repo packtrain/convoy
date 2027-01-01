@@ -277,12 +277,10 @@ export function buildUnifiedDiff(filePath: string, hunks: StructuredPatchHunk[])
   return `${header}\n${body}\n`;
 }
 
-function splitDiffLines(value: string): string[] {
-  return value.split("\n");
-}
-
-function countEditableLines(value: string): number {
-  return value.length === 0 ? 0 : splitDiffLines(value).length;
+/** With nothing on the other side, a final line break ends the last line instead of starting one more. */
+function splitDiffLines(value: string, other: string): string[] {
+  if (value === "") return [];
+  return (other === "" && value.endsWith("\n") ? value.slice(0, -1) : value).split("\n");
 }
 
 function getCommonPrefixLength(oldLines: string[], newLines: string[]): number {
@@ -308,8 +306,8 @@ function getCommonSuffixLength(
 }
 
 function buildReplacementHunkLines(oldString: string, newString: string): string[] {
-  const oldLines = oldString.length === 0 ? [] : splitDiffLines(oldString);
-  const newLines = newString.length === 0 ? [] : splitDiffLines(newString);
+  const oldLines = splitDiffLines(oldString, newString);
+  const newLines = splitDiffLines(newString, oldString);
   const prefixLength = getCommonPrefixLength(oldLines, newLines);
   const suffixLength = getCommonSuffixLength(oldLines, newLines, prefixLength);
   const oldChangeEnd =
@@ -325,22 +323,19 @@ function buildReplacementHunkLines(oldString: string, newString: string): string
   ];
 }
 
+/** The replacement as one hunk. Its line numbers are placeholders: the request doesn't say where the text is. */
+export function buildReplacementHunk(oldString: string, newString: string): string {
+  const oldLineCount = splitDiffLines(oldString, newString).length;
+  const newLineCount = splitDiffLines(newString, oldString).length;
+  return [`@@ -1,${oldLineCount} +1,${newLineCount} @@`, ...buildReplacementHunkLines(oldString, newString)].join("\n");
+}
+
 export function buildReplacementPatch(
   filePath: string,
   oldString: string,
   newString: string
 ): string {
-  const hunkLines = buildReplacementHunkLines(oldString, newString);
-  const oldLineCount = countEditableLines(oldString);
-  const newLineCount = countEditableLines(newString);
-
-  return [
-    `--- a/${filePath}`,
-    `+++ b/${filePath}`,
-    `@@ -1,${oldLineCount} +1,${newLineCount} @@`,
-    ...hunkLines,
-    "",
-  ].join("\n");
+  return `--- a/${filePath}\n+++ b/${filePath}\n${buildReplacementHunk(oldString, newString)}\n`;
 }
 
 export function countStructuredPatchLines(

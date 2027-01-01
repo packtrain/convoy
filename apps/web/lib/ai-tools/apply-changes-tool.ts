@@ -35,17 +35,41 @@ function parseChangeKind(raw: unknown): { kind?: string; movePath?: string } {
   return {};
 }
 
+/** Codex's app-server ends a renamed file's diff with the new path, which `movePath` already holds. */
+function parseChangeDiff(item: Record<string, unknown>, movePath: string | undefined): string | undefined {
+  const diff = getString(item, "diff");
+  const suffix = `\n\nMoved to: ${movePath}`;
+  return movePath && diff?.endsWith(suffix) ? diff.slice(0, -suffix.length) : diff;
+}
+
 function parseChanges(raw: unknown): ApplyChangesFileChange[] {
   if (!Array.isArray(raw)) return [];
   const changes: ApplyChangesFileChange[] = [];
   for (const item of raw) {
     if (!isRecord(item)) continue;
+    const kind = parseChangeKind(item.kind);
     const path = getString(item, "path");
-    const diff = getString(item, "diff");
+    const diff = parseChangeDiff(item, kind.movePath);
     if (path === undefined || diff === undefined) continue;
-    changes.push({ path, diff, ...parseChangeKind(item.kind) });
+    changes.push({ path, diff, ...kind });
   }
   return changes;
+}
+
+/** A file an approval card asks about; `partial` when the request doesn't hold its whole change. */
+export type RequestedChange = ApplyChangesFileChange & { partial?: boolean };
+
+/** Every file of an approval request, including those the tool row's parser would drop. */
+export function parseRequestedChanges(raw: unknown[]): RequestedChange[] {
+  return raw.map((value) => {
+    const item = isRecord(value) ? value : {};
+    const kind = parseChangeKind(item.kind);
+    const path = getString(item, "path");
+    const diff = parseChangeDiff(item, kind.movePath);
+    const change = { path: path ?? "Unknown file", diff: diff ?? "", ...kind };
+    const whole = isWholeFile(change) || (diff === "" ? kind.movePath !== undefined : isWholeDiff(change.diff));
+    return { ...change, partial: path === undefined || diff === undefined || !whole };
+  });
 }
 
 function extractChanges(record: unknown): ApplyChangesFileChange[] {
@@ -92,13 +116,16 @@ export function parseApplyChangesToolPart(
   };
 }
 
+/** An added or deleted file's `diff` is its raw content, even when that reads like a patch. */
+export const isWholeFile = (change: ApplyChangesFileChange) => change.kind === "add" || change.kind === "delete";
+
 /**
  * Codex `update` diffs are hunk-only unified diffs (no `---`/`+++` headers),
  * but `add`/`delete` diffs are the raw file content with no hunk markers at
  * all. Normalize both to hunk form so PatchDiff can render them.
  */
 function toHunkDiff(change: ApplyChangesFileChange): string {
-  if (change.diff.startsWith("@@")) return change.diff;
+  if (change.diff.startsWith("@@") && !isWholeFile(change)) return change.diff;
 
   const sign = change.kind === "delete" ? "-" : "+";
   const content = change.diff.endsWith("\n")
@@ -171,7 +198,7 @@ export function parseSingleFilePatch(path: string, patch: string): { change: App
  * `-- x` or an added `++ x` from reading as the next file's header.
  */
 export function buildApplyChangePatch(change: ApplyChangesFileChange): string {
-  if (change.diff.startsWith("---") || change.diff.startsWith("diff --git")) {
+  if (!isWholeFile(change) && (change.diff.startsWith("---") || change.diff.startsWith("diff --git"))) {
     return change.diff.endsWith("\n") ? change.diff : `${change.diff}\n`;
   }
   const body = toHunkDiff(change);

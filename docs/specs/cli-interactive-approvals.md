@@ -205,10 +205,11 @@ No URL opens automatically. Completion-only notifications remain silent.
    it: `ExitPlanMode` → `plan-approval` (payload: plan markdown),
    `AskUserQuestion` → `question` (payload: questions), else `tool-approval`
    (payload: toolName, inputJson, SDK `title`/`displayName`/`description`/
-   `decisionReason`/`blockedPath`, hasSuggestions). The web card previews
+   `decisionReason`/`blockedPath`, hasSuggestions). The web card shows an
+   edit as a diff ([Edit previews](#edit-previews)). Otherwise it previews
    the first of `inputJson`'s `command`, `file_path`, `path`, `url` and
-   `pattern`, with a string `content` (a write's) or git `diff` (an edit's) under the
-   path, else the JSON.
+   `pattern`, with a string `content` (a write's) under the path, else the
+   whole JSON in a box that scrolls.
 2. CLI parks the resolver by requestId (register **before** the create
    mutation so an instant answer cannot be missed) and inserts the row.
 3. One standing per-session subscription (`listAnsweredBySession`) routes
@@ -300,6 +301,30 @@ Response contracts (`responseJson`):
   `ExitPlanMode` still at `input-streaming`/`input-available`) drops its
   `Working` indicator — the run is waiting on the user, and the prompt's
   own card carries that state.
+
+### Edit previews
+
+An edit's card lists the files it changes and shows their diffs (OS-3485).
+
+| Runtime | Where the diff comes from |
+|---|---|
+| Claude | `Edit`'s `old_string` and `new_string`. The line numbers start at 1, because the request doesn't say where the text is. `replace_all` adds "Replaces every match in this file." |
+| Codex | Each entry of `changes`. `add` and `delete` hold the file's raw content, `update` holds hunks |
+| Copilot | The request's git patch, under the [ACP card rules](cli-acp-runtime.md#permissions) |
+
+- Each file has a header with its path, its added and removed line counts, and
+  "New", "Deleted" or "Moved" where that applies. A move shows both paths.
+- The first file starts open. Opening another closes it, and the opened file
+  starts at its first line. Headers stay in view while their diff scrolls.
+- The list scrolls inside the card, so the decision buttons stay in reach.
+- The card says "This request doesn't include the whole change. Allowing it
+  applies all of it." when `changes` is empty, or when an entry has no path, no
+  diff, or a hunk shorter than its header counts. That file is marked "Partial",
+  has no line counts, and shows whatever text arrived.
+- Codex's `grantRoot` shows as "Also asks to write anywhere under `<root>` for
+  the rest of the session."
+
+This only changes how the card looks, so it has no CLI command.
 
 ## Plan decisions
 
