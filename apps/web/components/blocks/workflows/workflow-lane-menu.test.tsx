@@ -226,7 +226,7 @@ describe("WorkflowLaneMenu", () => {
       defaults: { cliType: "codex", mode: "plan", projectAgentId: "agent-2" },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Default" }));
+    fireEvent.click(screen.getByRole("button", { name: "No agent" }));
     expect(lastSelection(onSelect)).toEqual({
       type: "single",
       defaults: { cliType: "codex", mode: "plan", projectAgentId: undefined },
@@ -250,10 +250,10 @@ describe("WorkflowLaneMenu", () => {
   test("the agent submenu hides when the project has no agents", () => {
     render(<WorkflowLaneMenu lane={singleLane()} projectAgents={[]} onSelect={vi.fn()} />);
 
-    expect(screen.queryByText("Default")).toBeNull();
+    expect(screen.queryByText("No agent")).toBeNull();
   });
 
-  test("a stored agent that no longer exists stays clearable: Unknown agent trigger, Default clears", () => {
+  test("a stored agent that no longer exists stays clearable: Unknown agent trigger, No agent clears", () => {
     const onSelect = vi.fn();
     render(
       <WorkflowLaneMenu
@@ -265,7 +265,7 @@ describe("WorkflowLaneMenu", () => {
 
     expect(screen.getByText("Unknown agent")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Default" }));
+    fireEvent.click(screen.getByRole("button", { name: "No agent" }));
     expect(lastSelection(onSelect)).toEqual({
       type: "single",
       defaults: { cliType: "codex", projectAgentId: undefined },
@@ -287,7 +287,7 @@ describe("WorkflowLaneMenu", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Parallel" }));
     fireEvent.click(screen.getByRole("button", { name: getCliModes("codex")[0].label }));
-    fireEvent.click(screen.getByRole("button", { name: "Default" }));
+    fireEvent.click(screen.getByRole("button", { name: "No agent" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete lane" }));
 
     expect(onSelect).not.toHaveBeenCalled();

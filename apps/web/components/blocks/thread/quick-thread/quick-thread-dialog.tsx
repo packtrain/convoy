@@ -16,7 +16,7 @@ import {
   isOverlayHotkeyTarget,
   QUICK_THREAD_SEND_AND_OPEN_SHORTCUT,
 } from "@/lib/browser/hotkeys";
-import { appRoute, externalRoutes, useNavigation } from "@/lib/navigation";
+import { appRoute, externalRoutes, useNavigation, useNavigationLocation } from "@/lib/navigation";
 import { getLastProjectAlias } from "@/lib/routing/last-project-storage";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
 import { useCliProfiles, useManagedComputerOffered } from "@/lib/threads/hooks/use-cli-profiles";
@@ -191,6 +191,13 @@ interface QuickThreadDialogProps {
 export function QuickThreadDialog({ organizationId, organizationSlug, projectAlias }: QuickThreadDialogProps) {
   const navigation = useNavigation();
   const [open, setOpen] = useState(false);
+  // Leaving the page, as "New agent…" does, closes it: the layout that mounts it stays.
+  const { pathname } = useNavigationLocation();
+  const [page, setPage] = useState(pathname);
+  if (page !== pathname) {
+    setPage(pathname);
+    setOpen(false);
+  }
   // Same fallback as G, T: the current project, else the last one visited.
   const alias = projectAlias ?? getLastProjectAlias(organizationSlug);
   const project = useQuery(api.projects.core.getByAlias, alias ? { organizationId, alias } : "skip");

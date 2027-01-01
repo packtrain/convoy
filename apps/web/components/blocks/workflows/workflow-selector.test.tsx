@@ -36,6 +36,7 @@ vi.mock("@/components/ai-elements/model-selector-dropdown", () => ({
       {children}
     </button>
   ),
+  ModelSelectorDropdownAction: (props: ComponentProps<"button">) => <button type="button" {...props} />,
   ModelSelectorDropdownName: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
 }));
 
@@ -63,8 +64,8 @@ describe("WorkflowSelector", () => {
     render(<WorkflowSelector {...BASE_PROPS} onChange={onChange} value={null} />);
 
     expect(screen.getByTitle("Workflow: none")).toBeDefined();
-    // Icon-only below a 2xl composer bar; the title carries the value.
-    expect(screen.getByTitle("Workflow: none").querySelector("span")?.className).toMatch(/\bhidden\b.*@2xl\/composer-bar:inline/);
+    // Icon-only until one is picked; the title carries the value.
+    expect(screen.getByTitle("Workflow: none").textContent).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Plan and build" }));
     expect(onChange).toHaveBeenCalledWith({ _id: "wf_1", name: "Plan and build" });
   });
@@ -80,7 +81,9 @@ describe("WorkflowSelector", () => {
       />
     );
 
-    expect(screen.getByTitle("Workflow: Review sweep")).toBeDefined();
+    const label = screen.getByTitle("Workflow: Review sweep").querySelector("span");
+    expect(label?.textContent).toBe("Review sweep");
+    expect(label?.className).toContain("@md/composer-bar:inline");
     fireEvent.click(screen.getByRole("button", { name: "No workflow" }));
     expect(onChange).toHaveBeenLastCalledWith(null);
     fireEvent.click(screen.getByRole("button", { name: "Review sweep" }));

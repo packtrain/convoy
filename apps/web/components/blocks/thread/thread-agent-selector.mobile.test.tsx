@@ -7,6 +7,10 @@ import { ThreadAgentSelector } from "./thread-agent-selector";
 
 vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => true, isDesktopViewport: () => false }));
 
+// cmdk measures and scrolls its list; jsdom has neither API.
+vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+Element.prototype.scrollIntoView = () => {};
+
 afterEach(() => {
   cleanup();
   // jsdom unmounts without vaul's exit lifecycle, which restores aria-hidden.
@@ -21,11 +25,11 @@ test("on mobile, agents open in a bottom drawer and a pick closes it", () => {
   const agents = [{ _id: "agent-1", name: "Implementer", appearance: { color: "#3b82f6" } }];
   render(<ThreadAgentSelector agents={agents} value={undefined} onChange={onChange} />);
 
-  fireEvent.click(screen.getByRole("button", { name: "Agent: Default" }));
+  fireEvent.click(screen.getByRole("button", { name: "Agent: No agent" }));
   const sheet = document.querySelector('[data-slot="drawer-content"]');
   expect(sheet?.getAttribute("data-vaul-drawer-direction")).toBe("bottom");
 
-  fireEvent.click(screen.getByRole("button", { name: /Implementer/ }));
+  fireEvent.click(screen.getByRole("option", { name: /Implementer/ }));
   expect(onChange).toHaveBeenCalledWith("agent-1");
   expect(sheet?.getAttribute("data-state")).toBe("closed");
 });

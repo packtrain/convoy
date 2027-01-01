@@ -155,7 +155,7 @@ export function WorkflowLaneMenu({
                   ) : (
                     <>
                       <Bot className="size-4 shrink-0" />
-                      <span>{lane.defaults?.projectAgentId !== undefined ? "Unknown agent" : "Default"}</span>
+                      <span>{lane.defaults?.projectAgentId !== undefined ? "Unknown agent" : "No agent"}</span>
                     </>
                   )}
                 </div>
@@ -170,7 +170,7 @@ export function WorkflowLaneMenu({
                     onClick={() => selectSingle({ projectAgentId: undefined })}
                   >
                     <Bot className="size-4" />
-                    <span>Default</span>
+                    <span>No agent</span>
                     {lane.defaults?.projectAgentId === undefined ? <CheckIcon className="ml-auto size-4" /> : null}
                   </DropdownMenuItem>
                   {sortAgentsByName(projectAgents).map((agent) => (

@@ -178,7 +178,8 @@ test('Agent threads page: overview, the CLIs, three steps, steering, annotations
     assert.equal(new Set(await line(steps.locator('h3'), 'top')).size, 1, 'the captions start on one line');
     const terminal = await stepCells.first().locator('[inert]').evaluate(stage => { const box = stage.firstElementChild.getBoundingClientRect(), style = getComputedStyle(stage); return stage.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - box.width; });
     assert.ok(Math.abs(terminal) <= 1, `the terminal spans its cell (${terminal}px short)`);
-    for (const label of ['Local Dev', 'From main', 'Workflow']) assert.ok(await steps.getByText(label, { exact: true }).isVisible(), `the composer toolbar keeps ${label}`);
+    for (const label of ['Local Dev', 'From main']) assert.ok(await steps.getByText(label, { exact: true }).isVisible(), `the composer toolbar keeps ${label}`);
+    assert.ok(await steps.locator('[aria-label="Workflow: none"]').isVisible(), 'the composer toolbar keeps the Workflow icon');
     assert.equal(await steps.locator('[data-step-rule]').count(), 3, 'a rule runs from marker to marker');
     const wrapped = await steps.locator('code:not(:has(span))').evaluateAll(all => all.filter(code => code.getBoundingClientRect().height > parseFloat(getComputedStyle(code).lineHeight) * 1.5).map(code => code.textContent));
     assert.deepEqual(wrapped, [], 'no terminal line wraps in its step');

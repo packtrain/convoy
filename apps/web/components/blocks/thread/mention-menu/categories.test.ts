@@ -169,7 +169,7 @@ test("picking calls the control's own handler, and the current value changes not
   setFirst(settings, "@w:review");
   expect(settings.agent?.onChange).not.toHaveBeenCalled();
   expect(settings.workflow?.onChange).not.toHaveBeenCalled();
-  setFirst(settings, "@a:default");
+  setFirst(settings, "@a:no");
   setFirst(settings, "@w:no");
   setFirst(settings, "@mode:plan");
   setFirst(settings, "@effort:high");
@@ -211,8 +211,9 @@ test("the best match leads a mixed @@ search, whatever setting it belongs to", (
 // CR OS-3446 round 3 #1. Closest: the ranking above. "agent" is the value behind the full-access mode "Act".
 test("a mode is found by the name it shows, so @@agent never leaves Plan", () => {
   const settings = (name: string) => controls({ agent: { ...controls().agent!, agents: [{ _id: "a1", name, appearance: { color: "#888888" } }] }, mode: { cliType: "claude-code", value: "plan", onChange: vi.fn() } });
-  expect(settingRows(settings("Agent Smith"), "@agent").map((row) => row.key)).toEqual(["agent:a1"]);
-  expect(settingRows(settings("Reviewer"), "@agent")).toEqual([]);
+  expect(settingRows(settings("Agent Smith"), "@agent").map((row) => row.key)).toEqual(["agent:a1", "agent:"]);
+  // "No agent" matches; the mode doesn't.
+  expect(settingRows(settings("Reviewer"), "@agent").map((row) => row.key)).toEqual(["agent:"]);
   expect(settingRows(settings("Reviewer"), "@act")[0].key).toBe("mode:agent");
   expect(settingRows(settings("Reviewer"), "@mode:act")[0].key).toBe("mode:agent");
 });

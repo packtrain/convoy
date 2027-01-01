@@ -200,7 +200,9 @@ Use `DropdownSearchInput` from
 pickers. It provides the shared transparent, borderless search row for both
 Command-backed and native-filtered menus; do not place a standard bordered
 field inside a dropdown. `ModelSelectorDropdownInput`, used by the composer's
-working-directory, branch and workflow menus, renders it too.
+working-directory, branch, agent and workflow menus, renders it too. Put a menu's
+"New …" or "Manage …" button below the list with `ModelSelectorDropdownAction`:
+its divider runs from edge to edge, and Tab reaches it from the search.
 
 Searchable dropdowns and pickers focus their search input when they open so
 typing can begin immediately. `ArrowDown` and `ArrowUp` move focus through

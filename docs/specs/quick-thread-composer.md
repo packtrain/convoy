@@ -23,6 +23,8 @@ Start a thread from any page without opening the new-thread page.
 - The same new-thread composer as `/threads`: profile, working directory,
   agent, model, effort, mode, attachments and the task picker. The workflow
   picker is omitted.
+- Leaving the page closes the dialog, so the agent menu's **New agent…** does
+  too. Going back does not reopen it.
 - The draft lives under its own key, `quick`, in the project's draft storage.
   It doesn't share text with the `/threads` composer. Closing the dialog keeps
   the draft, and a successful send clears its text.

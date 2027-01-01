@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ChevronDown, ChevronRight, CircleAlert, Clock, Loader2, Settings2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { MiddleTruncate } from "@/components/ui/middle-truncate";
 import {
   ModelSelectorDropdown,
+  ModelSelectorDropdownAction,
   ModelSelectorDropdownContent,
   ModelSelectorDropdownEmpty,
   ModelSelectorDropdownGroup,
@@ -41,11 +42,6 @@ interface WorkingDirectorySelectorProps {
   managedSend?: ManagedSend;
   /** Called instead of opening the menu when there is nothing to pick (cli-no-profiles-onboarding.md#task-thread-composer). */
   onSetUp?: () => void;
-}
-
-/** Keys the search leaves to the browser: Tab, which the menu swallows, reaches Manage machines. */
-function keepTab(event: KeyboardEvent) {
-  if (event.key === "Tab") event.stopPropagation();
 }
 
 const ARROW_KEYS = ["ArrowDown", "ArrowUp", "Home", "End"];
@@ -255,18 +251,13 @@ export function WorkingDirectorySelector({
           defaultHighlight={current?.id}
           shouldFilter={false}
         >
-          {/* Focused on open so typing and arrows work at once; not on touch, where it would raise the keyboard. */}
           <ModelSelectorDropdownInput
             placeholder="Search folders and machines…"
             aria-label="Search folders and machines"
             value={search}
             onValueChange={setSearch}
-            onKeyDown={(event) => {
-              keepTab(event);
-              setByKeyboard(ARROW_KEYS.includes(event.key));
-            }}
+            onKeyDown={(event) => setByKeyboard(ARROW_KEYS.includes(event.key))}
             onBlur={() => setByKeyboard(false)}
-            autoFocus={typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches}
           />
           {/* Leaves Manage machines in view; a drawer scrolls as a whole and drops this cap. */}
           <ModelSelectorDropdownList
@@ -310,21 +301,14 @@ export function WorkingDirectorySelector({
               </ModelSelectorDropdownGroup>
             )}
           </ModelSelectorDropdownList>
-          <div className="mt-1 border-t border-border px-1 pt-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="w-full cursor-pointer justify-start gap-2 px-2 text-muted-foreground max-md:min-h-10"
-              // cmdk would take Enter for the highlighted row.
-              onKeyDown={(event) => event.stopPropagation()}
-              onClick={() => {
-                closeMenu();
-                setSettingsSection("environments");
-              }}
-            >
-              <Settings2 aria-hidden /> Manage machines
-            </Button>
-          </div>
+          <ModelSelectorDropdownAction
+            onClick={() => {
+              closeMenu();
+              setSettingsSection("environments");
+            }}
+          >
+            <Settings2 aria-hidden /> Manage machines
+          </ModelSelectorDropdownAction>
         </ModelSelectorDropdownContent>
       </ModelSelectorDropdown>
       {setup.dialog}

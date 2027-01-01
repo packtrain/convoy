@@ -3,9 +3,10 @@
  */
 import type { ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Id } from "@/convex/_generated/dataModel";
+import { emitNavigationLocationChange } from "@/lib/navigation";
 import { appRoute } from "@/lib/navigation/routes";
 import { QuickThreadDialog } from "./index";
 
@@ -120,6 +121,21 @@ describe("QuickThreadDialog", () => {
 
     openWithShiftN();
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
+  // Closest: the test above, which stays on one page. The dialog sits in the organization layout, so it outlives the page.
+  test("leaving the page, as New agent… does, closes the dialog", () => {
+    renderDialog();
+    openWithShiftN();
+    onTestFinished(() => window.history.replaceState(null, "", "/"));
+    const goTo = (path: string) => act(() => {
+      window.history.pushState(null, "", path);
+      emitNavigationLocationChange();
+    });
+    goTo("/o/contoso/OS/settings/agents/new");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    goTo("/");
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   test("Shift+N does nothing without threads access", () => {

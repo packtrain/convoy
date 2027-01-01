@@ -14,12 +14,12 @@ const task = { id: threads[0].id, title: threads[0].title, icon: Bug, color: "#e
 const Avatar = ({ name, color, size = 16 }: { name: string; color: string; size?: number }) => <span className={styles.avatar} style={{ background: color, width: size, height: size, fontSize: size > 20 ? 14 : 10 }}>{name.slice(0, 1)}</span>;
 const Command = ({ name, skill = false }: { name: string; skill?: boolean }) => <span className={styles.cmd} data-command={skill ? "skill" : "command"}>{name}</span>;
 
-// thread-agent-selector.tsx: "Default", then the project's agents by name, the selected one checked. The menu opens under the Agent pill.
+// thread-agent-selector.tsx: "No agent", then the project's agents by name, the selected one checked. The menu opens under the Agent pill.
 export function AgentMenu() {
   return <div className={styles.hero}>
     <PreviewComposer projectAgent={reviewer} directory={["dev-box", "ns"]} placeholder="Describe a task or ask a question" />
     <div className={`${styles.menu} ${styles.agentMenu}`}>
-      <span className={styles.item}><Bot /><span>Default</span></span>
+      <span className={styles.item}><Bot /><span>No agent</span></span>
       {projectAgents.map(item => <span key={item.name} className={styles.item} data-focused={item === reviewer || undefined}><Avatar {...item} /><span>{item.name}</span>{item === reviewer && <Check className={styles.end} />}</span>)}
     </div>
   </div>;

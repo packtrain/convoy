@@ -74,12 +74,19 @@ Related specs: `agents.md` (Agent/Project-agent model, the `prompt` field),
   layout, see `docs/specs/cli-thread-context-selectors.md`);
   existing-thread composers render the read-only bound-agent chip in the same
   position. Options:
-  `Default` (no Project agent) plus the project's active Project agents (initials
-  avatar in the agent color). The selector is hidden entirely when the project
+  `No agent` (the default) plus the project's active Project agents (initials
+  avatar in the agent color). The trigger shows a name only once an agent is
+  picked; on `No agent` it is the bot icon, with the label in its title and
+  accessible name. The selector is hidden entirely when the project
   has no active Project agents.
+- The menu is built like the workflow selector's: a search input on top that
+  matches agent names, and **New agent…** below the list, which opens the
+  project's new agent page. The row is left out where no project page exists,
+  as in onboarding, and needs no permission check: everyone who can start a
+  thread can manage Project agents.
 - The selection participates in composer draft persistence like the other
   pills; a persisted selection that no longer resolves to an active project
-  agent falls back to `Default`.
+  agent falls back to `No agent`.
 - Selecting an agent whose `automation` config is present and enabled
   defaults the other pills (`cliType`, `cliModel`, `cliEffort`, `mode`,
   `workspace`) from that config, and seeds `automation.prompt` into the

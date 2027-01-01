@@ -11,6 +11,7 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Button } from "@/components/ui/button";
 import { MobileSheet } from "@/components/blocks/mobile/mobile-sheet";
 import { DropdownSearchInput } from "@/components/custom/dropdown-search-input";
 import { useIsMobile } from "@/hooks/browser/use-mobile";
@@ -119,14 +120,43 @@ export type ModelSelectorDropdownInputProps = Omit<
 >;
 
 /** The flat search row the status dropdown uses, with a clear button. */
-export const ModelSelectorDropdownInput = (props: ModelSelectorDropdownInputProps) => (
-  <DropdownSearchInput
-    mode="command"
-    showClearButton={Boolean(props.value)}
-    onClear={() => props.onValueChange?.("")}
-    {...props}
-  />
-);
+export const ModelSelectorDropdownInput = ({ onKeyDown, ...props }: ModelSelectorDropdownInputProps) => {
+  const sheet = useContext(SheetContext);
+  return (
+    <DropdownSearchInput
+      mode="command"
+      showClearButton={Boolean(props.value)}
+      onClear={() => props.onValueChange?.("")}
+      // Not on touch, where it would raise the keyboard.
+      autoFocus={!sheet && typeof window !== "undefined" && !window.matchMedia?.("(pointer: coarse)").matches}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+        // The menu would cancel Tab, which reaches the action below the list.
+        if (event.key === "Tab") event.stopPropagation();
+      }}
+      {...props}
+    />
+  );
+};
+
+/** The button below the list, under a divider from edge to edge. */
+export const ModelSelectorDropdownAction = ({ className, ...props }: ComponentProps<typeof Button>) => {
+  const sheet = useContext(SheetContext);
+  return (
+    // The negative margin cancels the Command's padding, which the sheet doubles.
+    <div className={cn("mt-1 border-t border-border pt-1", sheet ? "-mx-2 px-3" : "-mx-1 px-2")}>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className={cn("w-full cursor-pointer justify-start gap-2 px-2 text-muted-foreground max-md:min-h-10", className)}
+        // cmdk would take Enter for the highlighted row.
+        onKeyDown={(event) => event.stopPropagation()}
+        {...props}
+      />
+    </div>
+  );
+};
 
 export type ModelSelectorDropdownListProps = Omit<
   ComponentPropsWithoutRef<typeof CommandList>,
