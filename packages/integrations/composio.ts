@@ -341,7 +341,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     /** What can happen in a service and Convoy can offer. Composio describes them with the newest version. The service's tools are read only for settings that take an ID. */
     async events(service: Pick<CatalogService, "slug" | "name">): Promise<CatalogEvent[]> {
       const found = (await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service))).filter((event) => event !== null);
-      const isOpen = ({ name, kind, listed }: CatalogEvent["settings"][number]) => !listed && isIdName(name) && ["text", "number", "integer"].includes(kind);
+      const isOpen = ({ name, kind, many, listed }: CatalogEvent["settings"][number]) => !listed && !many && isIdName(name) && ["text", "number", "integer"].includes(kind);
       if (!found.some(({ settings }) => settings.some(isOpen))) return found;
       const tools = await pages("/tools", { toolkit_slug: service.slug, limit: "200" }, (row) => ({ ...toCatalogTool(row), listsIds: listsIds(row.output_parameters) }));
       return found.map((event) => ({

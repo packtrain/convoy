@@ -11,6 +11,8 @@ export type EventSetting = {
   description: string;
   required: boolean;
   kind: "text" | "number" | "integer" | "boolean" | "choice";
+  /** It takes several of them. */
+  many?: true;
   /** For `choice`. */
   options: string[];
   /** What applies when it's left out, as text. */
@@ -65,7 +67,9 @@ export const readsOutsiders = (service: string) => !extrasOf(service).inTeam;
 function toEventName(name: string, service: string) {
   const kept = new Set(service.split(/\s+/));
   const words = name.trim().replace(/\s*trigger$/i, "").split(/\s+/);
-  return words.map((word, index) => (index === 0 || /[A-Z0-9].*[A-Z]/.test(word) || kept.has(word) ? word : word.toLowerCase())).join(" ");
+  // "No-Show" has two capitals, and is no abbreviation.
+  const isAbbreviation = (word: string) => /[A-Z0-9].*[A-Z]/.test(word) && !/^[A-Z][a-z]+(-[A-Z][a-z]+)+$/.test(word);
+  return words.map((word, index) => (index === 0 || isAbbreviation(word) || kept.has(word) ? word : word.toLowerCase())).join(" ");
 }
 
 /** "Board Id" becomes "Board ID". */
@@ -77,15 +81,17 @@ const toHelp = (description: string) => description.split(/(?<=[.!?])\s+/).filte
 const kinds: Record<string, EventSetting["kind"]> = { string: "text", number: "number", integer: "integer", boolean: "boolean" };
 
 /** Null for one that the form can't show. */
-function toSetting(service: string, name: string, schema: Fields, required: boolean): EventSetting | null {
+function toSetting(service: string, name: string, given: Fields, required: boolean): EventSetting | null {
+  const isMany = given.type === "array";
+  const schema = isMany ? inner(given.items) : given;
   const options = Array.isArray(schema.enum) ? schema.enum.filter((item) => typeof item === "string") : [];
   const kind = options.length > 0 ? "choice" : own(kinds, String(schema.type));
-  if (!kind) return null;
+  if (!kind || (isMany && kind !== "choice" && kind !== "text")) return null;
   const choice = eventChoice(service, name);
-  const preset = ["string", "number", "boolean"].includes(typeof schema.default) ? String(schema.default) : null;
+  const preset = Array.isArray(given.default) ? given.default.join(", ") : ["string", "number", "boolean"].includes(typeof given.default) ? String(given.default) : null;
   // Nobody who picks a board calls it a board ID.
-  const label = toLabel(optional(schema.title) || name);
-  return { name, label: choice?.label ?? (isIdName(name) ? label.replace(/ (ID|GID|URI)$/i, "") : label), description: toHelp(optional(schema.description) ?? ""), required, kind, options, default: preset || null, listed: choice !== null };
+  const label = toLabel(optional(given.title) || name);
+  return { name, label: choice?.label ?? (isIdName(name) ? label.replace(/ (ID|GID|URI)$/i, "") : label), description: toHelp(optional(given.description) ?? ""), required, kind, ...(isMany && { many: true as const }), options, default: preset || null, listed: choice !== null };
 }
 
 const secret = /((api|developer|access|private)_?key|secret|password|token)/i;
@@ -317,14 +323,26 @@ export function fieldValues(data: Fields, path: string, kind?: EventField["kind"
   return toText(value).length > 0 ? toText(value) : null;
 }
 
-export type EventSettings = Record<string, string | number | boolean>;
+export type EventSettings = Record<string, string | number | boolean | string[]>;
 
 /** The settings as Composio takes them, in one order. `problem` names the first that doesn't fit. */
 export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
   const settings: EventSettings = {};
   const unknown = Object.keys(given).find((name) => !event.settings.some((setting) => setting.name === name));
   if (unknown !== undefined) return { problem: `This event has no setting "${unknown}"` };
-  for (const { name, label, kind, options, required } of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+  for (const { name, label, kind, many, options, required } of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    if (many) {
+      // A text has them with commas, as the CLI takes them.
+      const values: unknown = typeof given[name] === "string" ? given[name].split(",") : (given[name] ?? []);
+      if (!Array.isArray(values) || values.some((value) => typeof value !== "string")) return { problem: `${label} has to be a list of texts` };
+      // In one order, so automations that pick the same ones share the event.
+      const picked = [...new Set((values as string[]).map((value) => value.trim()).filter(Boolean))].sort();
+      if (picked.length === 0 && required) return { problem: `${label} is required` };
+      if (picked.join().length > 500) return { problem: `${label} has to have at most 500 characters in all` };
+      if (kind === "choice" && picked.some((value) => !options.includes(value))) return { problem: `${label} has to be some of: ${options.join(", ")}` };
+      if (picked.length > 0) settings[name] = picked;
+      continue;
+    }
     const typed = typeof given[name] === "string" ? given[name].trim() : given[name];
     const linked = typeof typed === "string" ? idInLink(name, typed) : undefined;
     if (linked === null) return { problem: `${label} needs its ID. This link doesn’t show clearly which one that is.` };

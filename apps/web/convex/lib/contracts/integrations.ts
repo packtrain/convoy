@@ -37,10 +37,14 @@ const eventPrefix = "event:";
  * An event with its exact settings, as an operation: what an admin allows for an automation, next to its tools, and what Composio is asked for once
  * (docs/specs/connectors.md#who-may-use-an-event). A tool's own name never starts like this.
  */
-export const eventOperation = ({ event, settings }: { event: string; settings: { name: string; value: string | number | boolean }[] }) =>
+export const eventOperation = ({ event, settings }: { event: string; settings: { name: string; value: SettingValue }[] }) =>
   `${eventPrefix}${event}:${JSON.stringify(settings.map(({ name, value }) => [name, value]))}`;
+/** The value of an event's setting. Several texts are one value. */
+export const settingValue = v.union(v.string(), v.number(), v.boolean(), v.array(v.string()));
+export type SettingValue = Infer<typeof settingValue>;
+export const valueText = (value: SettingValue) => (Array.isArray(value) ? value.join(", ") : String(value));
 /** What a value of an event's setting is called: its name, with the ID when two have the same one. */
-export function choiceName(options: { id: string; name: string }[], value: string | number | boolean) {
+export function choiceName(options: { id: string; name: string }[], value: SettingValue) {
   const name = options.find(({ id }) => id === value)?.name;
   return name !== undefined && options.filter((option) => option.name === name).length > 1 ? `${name} (${value})` : name;
 }
@@ -55,7 +59,7 @@ export function choicesKey({ name, list }: { name: string; list?: Infer<typeof s
 export const eventBlock = v.union(v.literal("waiting"), v.literal("gone"), v.literal("resource"));
 export type EventBlock = Infer<typeof eventBlock>;
 export const isEventOperation = (operation: string) => operation.startsWith(eventPrefix);
-export function readEventOperation(operation: string): { event: string; settings: Record<string, string | number | boolean> } {
+export function readEventOperation(operation: string): { event: string; settings: Record<string, SettingValue> } {
   const [event] = operation.slice(eventPrefix.length).split(":", 1);
   return { event, settings: Object.fromEntries(JSON.parse(operation.slice(eventPrefix.length + event.length + 1))) };
 }
@@ -72,6 +76,8 @@ export const settingList = v.object({
 export const eventSetting = v.object({
   name: v.string(), label: v.string(), description: v.string(), required: v.boolean(),
   kind: v.union(v.literal("text"), v.literal("number"), v.literal("integer"), v.literal("boolean"), v.literal("choice")),
+  // It takes several of them.
+  many: v.optional(v.literal(true)),
   options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
   // A setting without it takes a typed ID, also in a catalog stored before OS-3476.
   list: v.optional(settingList),

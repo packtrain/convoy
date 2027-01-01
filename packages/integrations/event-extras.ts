@@ -28,6 +28,11 @@ type ServiceExtras = {
 const names = (tool: string, list: string, given?: string[]): EventChoice => ({ tool, input: { first: 250 }, list, id: "id", name: "name", field: true, ...(given && { given }) });
 const addsWebhook = "It adds a webhook inside the Linear workspace. The event that Composio looks for on a timer doesn't.";
 
+const eventWithDetails = "Event created or updated, with all details";
+const foundDocument = "Document matching a search created or updated";
+const foundSpreadsheet = "New spreadsheet matching a search";
+const sameAsCreated = "It says the same as \"New document created\", and every document would count twice.";
+
 export const eventExtras: Record<string, ServiceExtras> = {
   linear: {
     inTeam: true,
@@ -50,15 +55,38 @@ export const eventExtras: Record<string, ServiceExtras> = {
   },
   one_drive: { inTeam: true, noItem: ["ONE_DRIVE_SHARING_PERMISSION_CHANGED_TRIGGER"], leftOut: { ONE_DRIVE_BASE_TRIGGER: "An internal leftover of Composio's, without a meaning of its own." } },
   airtable: { noItem: ["AIRTABLE_USER_PROFILE_CHANGED_TRIGGER"] },
-  confluence: { inTeam: true },
+  confluence: { inTeam: true, names: { CONFLUENCE_NEW_CQL_CONTENT_MATCH_TRIGGER: "New content matching a search" } },
   // Every envelope counts its recipients from 1.
   docusign: { noItem: ["DOCUSIGN_RECIPIENT_AUTORESPONDED", "DOCUSIGN_RECIPIENT_COMPLETED", "DOCUSIGN_RECIPIENT_DECLINED", "DOCUSIGN_RECIPIENT_DELIVERED", "DOCUSIGN_RECIPIENT_SENT"] },
+  googlecalendar: { names: { GOOGLECALENDAR_GOOGLE_CALENDAR_EVENT_SYNC_TRIGGER: eventWithDetails } },
+  googledocs: { names: { GOOGLEDOCS_DOCUMENT_SEARCH_UPDATE_TRIGGER: foundDocument }, leftOut: { GOOGLEDOCS_PAGE_ADDED_TRIGGER: sameAsCreated } },
+  googlesheets: { names: { GOOGLESHEETS_SPREADSHEET_SEARCH_MATCH_TRIGGER: foundSpreadsheet } },
+  // Google's services in one sign-in, with the same events.
+  googlesuper: {
+    names: {
+      GOOGLESUPER_GOOGLE_CALENDAR_EVENT_SYNC_TRIGGER: eventWithDetails,
+      GOOGLESUPER_DOCUMENT_SEARCH_UPDATE_TRIGGER: foundDocument,
+      GOOGLESUPER_SPREADSHEET_SEARCH_MATCH_TRIGGER: foundSpreadsheet,
+    },
+    leftOut: { GOOGLESUPER_PAGE_ADDED_TRIGGER: sameAsCreated },
+  },
+  // Its own names are its webhooks' ("subscribe", "profile").
+  mailchimp: {
+    names: {
+      MAILCHIMP_CAMPAIGN_TRIGGER: "Campaign sent or changed",
+      MAILCHIMP_PROFILE_UPDATE_TRIGGER: "Contact updated",
+      MAILCHIMP_SUBSCRIBE_TRIGGER: "Contact subscribed",
+      MAILCHIMP_UNSUBSCRIBE_TRIGGER: "Contact unsubscribed",
+    },
+  },
   mailerlite: { noItem: ["MAILERLITE_CAMPAIGN_OPENED"] },
   microsoft_teams: { inTeam: true },
   notion: { inTeam: true },
+  outlook: { names: { OUTLOOK_EVENT_CHANGE_TRIGGER: "Calendar event created, updated or deleted" } },
   shopify: { noItem: ["SHOPIFY_SHOP_SETTINGS_UPDATED"] },
   slack: { inTeam: true },
   slackbot: { inTeam: true },
+  stripe: { names: { STRIPE_INVOICEITEM_CREATED: "Invoice item created" } },
   todoist: { inTeam: true },
   // Trello calls a workspace an organization.
   trello: { inTeam: true, lists: { workspace_id: { tool: "TRELLO_GET_MEMBERS_ORGANIZATIONS_BY_ID_MEMBER", inputs: [{ name: "idMember", value: "me" }] } } },

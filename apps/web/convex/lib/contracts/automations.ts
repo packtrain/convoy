@@ -3,7 +3,7 @@ import type { Doc } from "../../_generated/dataModel";
 import { storedComposerValidator } from "./storedComposer";
 import { cliEffortValidator, cliModelValidator, cliTypeValidator, statusValidator } from "./validators";
 import { isTrustedAuthor, settledReviewThreadValidator } from "./github";
-import { eventField, type EventField } from "./integrations";
+import { eventField, settingValue, type EventField, type SettingValue } from "./integrations";
 
 // Stored Automation shapes and the two catalogs (docs/specs/automations.md#the-catalog).
 // The stored shape is wider than v1's UI, so conditions and chains need no migration.
@@ -251,7 +251,7 @@ export type AutomationCondition = Infer<typeof automationConditionValidator>;
 export type AutomationFieldValues = Partial<Record<string, readonly string[] | string>>;
 
 /** One value of an event's settings. `shown`: the name of what an ID stands for, as the service gave it. */
-export const eventSettingValue = v.object({ name: v.string(), label: v.string(), value: v.union(v.string(), v.number(), v.boolean()), shown: v.optional(v.string()) });
+export const eventSettingValue = v.object({ name: v.string(), label: v.string(), value: settingValue, shown: v.optional(v.string()) });
 
 /** The event of a connection that starts the automation. The server fills in every name and the version (docs/specs/connectors.md#events). */
 export const automationEventSourceValidator = v.object({
@@ -267,11 +267,14 @@ export const automationEventSourceValidator = v.object({
 export type AutomationEventSource = Infer<typeof automationEventSourceValidator>;
 
 /** Quoted when it could pass for more than one value. */
-const oneValue = (value: string) => (/["·\p{C}]/u.test(value) ? JSON.stringify(value) : value);
+const oneValue = (value: SettingValue): string => {
+  if (Array.isArray(value)) return value.map((item) => (item.includes(",") ? JSON.stringify(item) : oneValue(item))).join(", ");
+  return /["·\p{C}]/u.test(String(value)) ? JSON.stringify(String(value)) : String(value);
+};
 
 /** "Issue created · Engineering": the event with its settings, as an admin allows it. */
 export const eventSourceName = ({ name, settings }: Pick<AutomationEventSource, "name" | "settings">) =>
-  [name, ...settings.map(({ label, value, shown }) => (shown === undefined ? `${label}: ${oneValue(String(value))}` : oneValue(shown)))].join(" · ");
+  [name, ...settings.map(({ label, value, shown }) => (shown === undefined ? `${label}: ${oneValue(value)}` : oneValue(shown)))].join(" · ");
 
 export const automationTriggerValidator = v.object({
   kind: v.union(...AUTOMATION_TRIGGER_KINDS.map((kind) => v.literal(kind))),

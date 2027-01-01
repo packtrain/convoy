@@ -251,7 +251,8 @@ describe("automations commands", () => {
       const eventError = "This event couldn’t be turned on. Composio says: “Team not found.”";
       expect(formatProblem({ ...now, eventError } as never)).toBe("Its event couldn't be turned on");
       const print = vi.spyOn(console, "log").mockImplementation(() => undefined);
-      printAutomation({ ...now, eventError } as never);
+      printAutomation({ ...now, eventError, trigger: { ...now.trigger, source: { ...source, settings: [{ name: "hours", label: "Hours", value: ["dawn", "noon"] }] } } } as never);
+      expect(print.mock.calls.flat().join("\n")).toContain("Set: hours=dawn,noon\n");
       expect(print.mock.calls.flat().join("\n")).toContain(`Warning: ${eventError}`);
       print.mockRestore();
       await invoke(updateAutomationCommand, { name: "New" }, ["auto_1"]);

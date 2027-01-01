@@ -1274,12 +1274,14 @@ own fields:
 | "Deprecated" in the description | Composio is about to remove it |
 | A text setting whose name contains secret, password, token, or key after api, developer, access or private | Convoy doesn't store a service's secret in an automation |
 | Everything on a connection without a sign-in | A delivery says which sign-in it is for, and there is none |
-| A required setting that is a list or an object | The form has no field for it. An optional one is left out of the form, and so is a deprecated one |
+| A required setting that is an object, or a list of objects | The form has no field for it. An optional one is left out of the form, and so is a deprecated one |
 
-On 31 December 2026 that left 383 events in 35 services. A connection without any of them doesn't show in the picker. A connection that
+On 1 January 2027 that left 383 events in 36 services. A connection without any of them doesn't show in the picker. A connection that
 [is limited to one team or project](#the-reads) has only the events with a setting for that resource, and only its own can be chosen.
 
 - **Names.** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. Setting labels work the same way, and one that takes an ID is called "Board", not "Board ID".
+- **Several values.** A setting that is a list of texts or of fixed options has `many`, such as Fathom's "Triggered for" and Asana's "Fields". Its value is a list of at most 500 characters in all, in alphabetical order, so automations that pick the same ones share the event.
+  The form has the picker that conditions have. The CLI takes them with commas. Zendesk's catalog doesn't say which events it takes, so those are typed.
 - **Help texts** lose the sentences that name Composio's tools, because those are written for agents.
 - **Stored** per gateway account and service in `gatewayEvents`, and read again after a day, when someone opens the picker. If that fails, the old list stays.
 - **Values of a setting,** such as Linear's teams, [come from the service](#the-values-of-a-setting) and are stored in `connectorEventChoices`. Whoever can create an
@@ -1328,10 +1330,10 @@ On 1 January 2027 this found a list for every required ID of 173 events, with on
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |
 | `names` | A name for an event whose own name misleads | The name from the catalog |
-| `leftOut` | An event that is wrong in a way the catalog doesn't show | It's offered |
+| `leftOut` | An event that is wrong in a way the catalog doesn't show, or that another one repeats | It's offered |
 
 Linear has all of them but `noItem`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
-OneDrive has one event left out. Trello and YouTube have one entry each in `lists`. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
+OneDrive and Google Docs have one event left out each. Trello and YouTube have one entry each in `lists`. Mailchimp, Stripe, Confluence, Outlook and Google's services have `names`, such as "Contact subscribed" for Mailchimp's "Subscribe". Google Super repeats the events of Google's other services, so it has their entries too. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
 without an entry, through the whole path.
 
 The warning says "This automation reads what people outside your team write in Typeform, which can steer it." For an automation that only

@@ -9,7 +9,7 @@ import { getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { automationEventSourceValidator } from "../lib/contracts/automations";
-import { catalogEvent, choicesKey, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, settingList, variableSource, type EventBlock } from "../lib/contracts/integrations";
+import { catalogEvent, choicesKey, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, settingList, settingValue, variableSource, type EventBlock } from "../lib/contracts/integrations";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { errors } from "./errors";
@@ -150,7 +150,7 @@ export const opened = internalQuery({
   },
 });
 
-const values = v.record(v.string(), v.union(v.string(), v.number(), v.boolean()));
+const values = v.record(v.string(), settingValue);
 
 /**
  * The values that a `listed` setting can have, or one with a `list`: that one needs its `event`, and the `settings` that its tool takes.
@@ -162,7 +162,7 @@ export const choices = action({
   handler: async (ctx, { settings: given = {}, event, ...args }): Promise<Infer<typeof options>> => {
     // As long as a setting's own text can be.
     ensure(Object.values(given).every((value) => String(value).length <= 500)).isTrue(errors.event);
-    const settings = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, idInLink(name, String(value)) ?? value]));
+    const settings = Object.fromEntries(Object.entries(given).map(([name, value]) => [name, (typeof value === "string" && idInLink(name, value)) || value]));
     const { provider, granted, list, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
     const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await (list ? client.listed(provider, list, binding, settings) : client.choices(provider, args.setting, binding))).notNull(errors.event)));
     return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, ...(list && { key: choicesKey({ name: args.setting, list }, settings) }), options: found });

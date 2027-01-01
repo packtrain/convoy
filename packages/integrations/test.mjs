@@ -574,10 +574,13 @@ test("a service's events come from the catalog alone, also for a service that Co
     type("PROJECT", "Project", config({ project_key: { type: "string", title: "Project Key" } })),
     type("ODD", "Odd", config({ ranges: { type: "array", items: { type: "object" } } }, ["ranges"])),
     type("TOKENS", "Tokens", config({ include_token: { type: "boolean", title: "Include Token" } })),
+    type("ORB_MARKED_LOST", "Orb Marked No-Show", config({
+      hunters: { type: "array", items: { type: "string", enum: ["me", "my_team"] }, title: "Hunters" }, parts: { type: "array", items: { type: "string" }, default: ["Rim", "Core"], title: "Parts" },
+    }, ["hunters"])),
   ];
   const client = composio("key", async (url) => Response.json({ items: url.includes("/triggers_types?toolkit_slugs=zorb&") ? items : [] }));
   const events = await client.events({ slug: "zorb", name: "Zorb Orbs" });
-  assert.deepEqual(events.map(({ slug, name, timer }) => [slug, name, timer]), [["ZORB_ORB_FOUND", "Orb found in Zorb API", false], ["ZORB_ORB_LOST", "Orb lost", true], ["ZORB_PROJECT", "Project", false], ["ZORB_TOKENS", "Tokens", false]]);
+  assert.deepEqual(events.map(({ slug, name, timer }) => [slug, name, timer]), [["ZORB_ORB_FOUND", "Orb found in Zorb API", false], ["ZORB_ORB_LOST", "Orb lost", true], ["ZORB_PROJECT", "Project", false], ["ZORB_TOKENS", "Tokens", false], ["ZORB_ORB_MARKED_LOST", "Orb marked no-show", false]]);
   assert.equal(events[0].description, "Triggers when it happens.");
   assert.deepEqual(events[0].settings.map(({ name, label, kind, required, default: preset }) => [name, label, kind, required, preset]), [
     ["orb_id", "Orb", "text", true, null], ["limit", "Page limit", "integer", false, "5"], ["colour", "Colour", "choice", false, null], ["loud", "Loud", "boolean", false, null],
@@ -591,6 +594,14 @@ test("a service's events come from the catalog alone, also for a service that Co
   assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
   for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
     assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
+
+  // Several values, in one order, so two automations with the same ones share the event. The CLI sends them as one text.
+  const marked = events.at(-1);
+  assert.deepEqual(marked.settings.map(({ name, kind, many, options, default: preset }) => [name, kind, many, options, preset]), [["hunters", "choice", true, ["me", "my_team"], null], ["parts", "text", true, [], "Rim, Core"]]);
+  assert.deepEqual(checkSettings(marked, { hunters: ["my_team", "me", "me"], parts: " Rim,, Core " }), { settings: { hunters: ["me", "my_team"], parts: ["Core", "Rim"] } });
+  assert.deepEqual(checkSettings(marked, { hunters: "me", parts: [] }), { settings: { hunters: ["me"] } });
+  for (const [given, problem] of [[{ hunters: [" "] }, "Hunters is required"], [{ hunters: ["you"] }, "me, my_team"], [{ hunters: ["me", 1] }, "texts"], [{ hunters: "me", parts: ["x".repeat(300), "y".repeat(300)] }, "500 characters"]])
+    assert.ok(checkSettings(marked, given).problem?.includes(problem), problem);
 
   // A link counts as the ID in it. Without a clear one the person has to give it.
   const link = "https://zorb.test/orbs/1234/find";

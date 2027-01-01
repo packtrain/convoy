@@ -18,7 +18,7 @@ export type EventSource = {
   event: string;
   name: string;
   version: string;
-  settings: { name: string; label: string; value: string | number | boolean; shown?: string }[];
+  settings: { name: string; label: string; value: string | number | boolean | string[]; shown?: string }[];
 };
 export type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS] | "connection.event"; conditions: Condition[]; outsideAuthors?: boolean; source?: EventSource };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list" | "workspace" | "grant";

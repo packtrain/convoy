@@ -3363,7 +3363,7 @@ test("an event of any connected service starts one thread, through the same code
 
 // Closest: the test above, where an entry in `event-extras.ts` says how to read Linear's teams. Here the service's own tools do, one of them for what was picked in another setting.
 test("what a setting takes is listed with the service's own tool, for the board that was picked", async () => {
-  const { asUser, projectId, zorb, on, create, t } = await eventFixture();
+  const { asUser, projectId, zorb, settle, on, create, t } = await eventFixture();
   const id = { type: "string" };
   const config = { type: "object", required: ["cave_id"], properties: { cave_id: { ...id, title: "Cave Id" }, tunnel_id: { ...id, title: "Tunnel Id" } } };
   const tool = (slug: string, required: string[] = []) => ({ slug, name: slug, description: "", version: "7", tags: ["readOnlyHint"], input_parameters: { type: "object", required, properties: Object.fromEntries(required.map((name) => [name, { type: "integer" }])) } });
@@ -3391,6 +3391,14 @@ test("what a setting takes is listed with the service's own tool, for the board 
   expect(await named({ cave_id: "1", tunnel_id: "t" })).toBe("Orb found · Deep · North");
   // A tunnel of another cave has no name here. An ID that isn't listed can still be the right one.
   expect(await named({ cave_id: "2", tunnel_id: "t" })).toBe("Orb found · Cave: 2 · Tunnel: t");
+
+  // Several values are one setting, and Composio gets them as a list.
+  const many = { type: "array", items: { type: "string", enum: ["dawn", "noon"] }, title: "Hours" };
+  const stored = (await t.run((ctx) => ctx.db.query("gatewayEvents").collect())).find(({ service }) => service === "zorb")!;
+  await t.run((ctx) => ctx.db.patch("gatewayEvents", stored._id, { events: stored.events.map((item) => ({ ...item, settings: [...item.settings, { name: "hours", label: "Hours", description: "", required: false, kind: "choice" as const, many: true as const, options: many.items.enum, default: null, listed: false }] })) }));
+  expect(await named({ cave_id: "1", hours: "noon, dawn" })).toBe("Orb found · Deep · Hours: dawn, noon");
+  await settle();
+  expect(request.mock.calls.flatMap(([url, init]) => (String(url).endsWith("/upsert") ? [JSON.parse(String(init!.body)).trigger_config] : []))).toContainEqual({ cave_id: "1", hours: ["dawn", "noon"] });
 
   // A pasted link counts as the ID in it, for the cave and for what is listed in it.
   await choices("tunnel_id", { cave_id: "https://zorb.test/caves/1234/map" });

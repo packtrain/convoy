@@ -15,8 +15,9 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ConnectionEvents } from "@/convex/integrations/lib/validators";
 import type { AutomationEventSource } from "@/convex/lib/contracts/automations";
-import { choiceName } from "@/convex/lib/contracts/integrations";
+import { choiceName, valueText } from "@/convex/lib/contracts/integrations";
 import { visibleName } from "@/lib/integrations/naming";
+import { ValuePicker } from "./automation-conditions";
 import { FieldError } from "./field-error";
 
 type CatalogEvent = NonNullable<ConnectionEvents["events"]>[number];
@@ -84,19 +85,19 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
   const saved = settings.filter((item) => !isKnown(item)).map(({ name, label, value, shown }) => (
     <div key={name} className="space-y-2 sm:col-span-4">
       <Label htmlFor={fieldId(name)}>{visibleName(label)}</Label>
-      <Input id={fieldId(name)} disabled value={shown ?? String(value)} readOnly />
+      <Input id={fieldId(name)} disabled value={shown ?? valueText(value)} readOnly />
     </div>
   ));
   if (!event) return saved;
   const field = (setting: Setting) => {
-    const { name, label, description, kind } = setting;
+    const { name, label, description, kind, many } = setting;
     const listed = setting.listed || !!setting.list;
     const value = settings.find((item) => item.name === name);
-    const set = (next: string, shown?: string) => {
+    const set = (next: string | string[], shown?: string) => {
       // What was picked of one board isn't there in another.
       const isOfThis = (item: Value) => next !== String(value?.value ?? "") && event.settings.some((other) => other.name === item.name && parentsOf(other).includes(name));
       const others = settings.filter((item) => item.name !== name && isKnown(item) && !isOfThis(item));
-      onChange(next === "" ? others : [...others, { name, label, value: next, ...(shown !== undefined && { shown }) }]);
+      onChange(next.length === 0 ? others : [...others, { name, label, value: next, ...(shown !== undefined && { shown }) }]);
     };
     const problem = missing === name ? `${label} is required` : value && idInLink(name, String(value.value)) === null ? UNCLEAR_LINK : null;
     const errorId = problem ? `${fieldId(name)}-error` : undefined;
@@ -109,7 +110,7 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
           <Label htmlFor={fieldId(name)}>{visibleName(label)}</Label>
           {description && !listed ? <InfoPopover label={`About ${visibleName(label)}`}>{description}</InfoPopover> : null}
         </div>
-        {listed ? <Listed key={JSON.stringify([connectionId, event.slug, given])} {...props} target={{ projectId, connectionId, event: event.slug, setting: name, settings: given }} first={first?.label} /> : kind === "choice" || kind === "boolean" ? <Choice {...props} /> : <Text {...props} />}
+        {listed ? <Listed key={JSON.stringify([connectionId, event.slug, given])} {...props} target={{ projectId, connectionId, event: event.slug, setting: name, settings: given }} first={first?.label} /> : many ? <Several {...props} /> : kind === "choice" || kind === "boolean" ? <Choice {...props} /> : <Text {...props} />}
         <FieldError id={errorId} field={fieldId(name)} problem={problem} />
       </div>
     );
@@ -132,7 +133,7 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
   );
 }
 
-type InputProps = { setting: Setting; value: Value | undefined; set: (value: string, shown?: string) => void; disabled: boolean; errorId: string | undefined };
+type InputProps = { setting: Setting; value: Value | undefined; set: (value: string | string[], shown?: string) => void; disabled: boolean; errorId: string | undefined };
 
 function Text({ setting: { name, kind, default: preset }, value, set, disabled, errorId, autoFocus }: InputProps & { autoFocus?: boolean }) {
   return (
@@ -157,12 +158,34 @@ function Text({ setting: { name, kind, default: preset }, value, set, disabled, 
   );
 }
 
+/** "my_recordings" is "My recordings". What has no words in it stays as the service writes it. */
+const optionName = (value: string) => (/^[a-z]+(_[a-z0-9]+)+$/.test(value) ? value.replaceAll("_", " ").replace(/^./, (letter) => letter.toUpperCase()) : visibleName(value));
+
+/** Several values, from the service's own or typed. */
+function Several({ setting: { name, label, kind, options, default: preset }, value, set, disabled, errorId }: InputProps) {
+  return (
+    <ValuePicker
+      triggerId={fieldId(name)}
+      label={visibleName(label)}
+      options={options.map((option) => ({ value: option, label: optionName(option) }))}
+      allowTyped={kind === "text"}
+      placeholder={preset === null ? "Choose…" : `Default (${preset})`}
+      searchPlaceholder={kind === "text" ? "Type a value..." : undefined}
+      // Saved before it took several.
+      values={value === undefined ? [] : Array.isArray(value.value) ? value.value : [String(value.value)]}
+      disabled={disabled}
+      errorId={errorId}
+      onChange={(next) => set(next)}
+    />
+  );
+}
+
 /** A select can't have an empty value. No service has this one. */
 const UNSET = "\u0000";
 
 function Choice({ setting: { name, label, kind, options, required, default: preset }, value, set, disabled }: InputProps) {
   // A saved value can be from when the setting had another kind.
-  const text = (option: string) => (kind === "boolean" ? ({ true: "Yes", false: "No" }[option] ?? option) : option);
+  const text = (option: string) => (kind === "boolean" ? ({ true: "Yes", false: "No" }[option] ?? option) : optionName(option));
   const offered = kind === "boolean" ? ["true", "false"] : options;
   // The catalog can have lost the saved one. It counts until another is picked, so it shows.
   const lost = value && !offered.includes(String(value.value)) ? [String(value.value)] : [];

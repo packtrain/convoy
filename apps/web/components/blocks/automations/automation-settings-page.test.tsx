@@ -966,6 +966,30 @@ describe("AutomationSettingsPage", () => {
       expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["note", "hi"], ["board_id", "b2"], ["list_id", "l2"]]);
     });
 
+    // Closest: "conditions picked from the options, or typed…", which has the same picker.
+    test("a setting that takes several values is picked from its options, or typed", async () => {
+      const ready = happens("READY", "Meeting ready", [setting("triggered_for", { label: "Triggered for", kind: "choice", many: true, options: ["my_recordings", "team_recordings"] }), setting("fields", { label: "Fields", many: true, default: "Name, Phone" })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_f", name: "Acme Fathom", provider: "fathom", service: "Fathom", outsiders: false, events: [ready] }]);
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_f", provider: "fathom", service: "Fathom", event: "READY", name: "Meeting ready", version: "7", settings: [] } } };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      await screen.findByLabelText("Triggered for");
+      expect(screen.getByLabelText("Fields").textContent).toBe("Default (Name, Phone)");
+      fireEvent.click(screen.getByLabelText("Fields"));
+      fireEvent.change(screen.getByPlaceholderText("Type a value..."), { target: { value: "Email" } });
+      fireEvent.keyDown(screen.getByPlaceholderText("Type a value..."), { key: "Enter" });
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      fireEvent.click(row("Save"));
+      expect(screen.getByText("Triggered for is required")).toBeTruthy();
+      fireEvent.click(screen.getByLabelText("Triggered for"));
+      fireEvent.click(row("My recordings"));
+      fireEvent.click(row("Team recordings"));
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.getByLabelText("Triggered for").textContent).toBe("My recordings, Team recordings");
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value }: { name: string; value: unknown }) => [name, value])).toEqual([["fields", ["Email"]], ["triggered_for", ["my_recordings", "team_recordings"]]]);
+    });
+
     // Closest: the test above, which picks what the list has.
     test("a pasted link fills in the ID, in the search of a list and in a text field", async () => {
       const list = { tool: "FORMS", inputs: [] };
