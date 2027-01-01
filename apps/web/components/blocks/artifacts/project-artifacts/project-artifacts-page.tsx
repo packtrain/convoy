@@ -327,11 +327,13 @@ export function ProjectArtifactsPage() {
   // Search results are files only.
   const shownFolders = search ? [] : folders;
   const distinctions = folderDistinctions(shownFolders ?? []);
+  const shortDistinctions = folderDistinctions(shownFolders ?? [], "short");
   const folderItem = (folder: ArtifactFolder) => (
     <FolderItem
       key={folder._id}
       folder={folder}
       distinction={distinctions.get(folder._id)}
+      shortDistinction={shortDistinctions.get(folder._id)}
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
       drop={moveDrops.dropTarget({ ...toDestination(folder), distinction: distinctions.get(folder._id) })}
@@ -641,7 +643,7 @@ const TIME_IN_SLOT =
 
 /**
  * Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page).
- * A row passes `time`, which holds the `...` slot until then.
+ * A row passes `time`, which holds the `...` slot until then. On a card the pin is last, so at rest it sits in the corner.
  */
 function ArtifactActions({
   artifact,
@@ -662,24 +664,26 @@ function ArtifactActions({
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const PinIcon = pin?.isPinned ? PinOff : Pin;
+  const isRow = time !== undefined;
+  const pinButton = pin ? (
+    <TooltipExt content={pin.label}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={pin.isPinned ? `Unpin ${artifact.name} from sidebar` : `Pin ${artifact.name} to sidebar`}
+        onClick={pin.toggle}
+        className={cn("size-7 text-muted-foreground", !pin.isPinned && !isMenuOpen && HOVER_ONLY)}
+      >
+        <Pin className={cn(pin.isPinned && "fill-current")} />
+      </Button>
+    </TooltipExt>
+  ) : null;
   return (
     <div className={cn("flex items-center gap-0.5", className)}>
-      {pin ? (
-        <TooltipExt content={pin.label}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={pin.isPinned ? `Unpin ${artifact.name} from sidebar` : `Pin ${artifact.name} to sidebar`}
-            onClick={pin.toggle}
-            className={cn("size-7 text-muted-foreground", !pin.isPinned && !isMenuOpen && HOVER_ONLY)}
-          >
-            <Pin className={cn(pin.isPinned && "fill-current")} />
-          </Button>
-        </TooltipExt>
-      ) : null}
+      {isRow ? pinButton : null}
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
         <span className="grid items-center justify-items-end">
-          {time !== undefined ? (
+          {isRow ? (
             <span className={cn("pointer-events-none text-xs text-muted-foreground [grid-area:1/1]", TIME_IN_SLOT)}>
               {formatCompactRelativeTime(time)}
             </span>
@@ -722,6 +726,7 @@ function ArtifactActions({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
+      {isRow ? null : pinButton}
     </div>
   );
 }
@@ -777,8 +782,8 @@ function ArtifactRow({ artifact, location, pin, onMove, onDelete, dragProps, hre
       >
         <ArtifactIcon contentType={artifact.contentType} />
         {/* On phones the folder goes under the name, which needs the width. */}
-        <span className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-center">
-          <span className="flex min-w-0 items-center gap-1.5 sm:flex-1">
+        <span className="flex min-w-0 flex-1 flex-col gap-x-2 sm:flex-row sm:items-center">
+          <span className="flex min-w-0 items-center gap-1.5">
             <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
             <TypeBadge contentType={artifact.contentType} />
             <PrivateLock visibility={artifact.visibility} />

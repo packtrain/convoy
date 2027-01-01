@@ -141,6 +141,7 @@ export function FolderBreadcrumb({
 export function FolderItem({
   folder,
   distinction,
+  shortDistinction,
   layout,
   link,
   drop,
@@ -152,6 +153,8 @@ export function FolderItem({
   folder: ArtifactFolder;
   /** When it was made, for a folder that shares its name with one beside it. */
   distinction: string | undefined;
+  /** The same for a card, which has less room. */
+  shortDistinction: string | undefined;
   layout: "grid" | "list";
   link: RouteTarget;
   drop: DropTarget;
@@ -185,14 +188,12 @@ export function FolderItem({
         )}
       >
         <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className={cn("flex min-w-0", isGrid ? "flex-col" : "items-center gap-1.5")}>
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span title={folder.name} className={cn("min-w-0 text-sm font-medium", isGrid ? "line-clamp-2 leading-snug wrap-anywhere" : "truncate")}>
-              {folder.name}
-            </span>
-            <PrivateLock visibility={folder.visibility} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span title={folder.name} className="min-w-0 truncate text-sm font-medium">
+            {folder.name}
           </span>
-          {distinction ? <span title={`Created ${distinction}`} className="shrink-0 text-xs text-muted-foreground">{distinction}</span> : null}
+          <PrivateLock visibility={folder.visibility} />
+          {distinction ? <span title={`Created ${distinction}`} className="shrink-0 text-xs text-muted-foreground">{isGrid ? shortDistinction : distinction}</span> : null}
         </span>
       </AppLink>
       <PrivateDropNote visibility={folder.visibility} drop={drop} className="-bottom-2.5 left-3" />

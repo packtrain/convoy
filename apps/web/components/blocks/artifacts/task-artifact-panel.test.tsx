@@ -1186,12 +1186,12 @@ describe("TaskArtifactPanel", () => {
     // The switch changes who sees it, so it says so.
     await waitFor(() => expect(success).toHaveBeenLastCalledWith("Now Team: everyone in the workspace can see it"));
 
-    // In a private folder it stays private, and the menu says what to do instead.
+    // In a private folder it stays private, and the menu says why.
     updateArtifactMock.mockClear();
     renderPanel({ ...projectArtifact, createdBy: "user_owner", folderId: "folder_1", folder: { _id: "folder_1", name: "Mine", visibility: "private" } });
     fireEvent.keyDown(screen.getByRole("button", { name: "Visibility: Private" }), { key: "ArrowDown" });
     const team = await screen.findByRole("menuitemradio", { name: /Team/ });
-    expect(team.textContent).toContain("Move it out of its private folder first");
+    expect(team.textContent).toContain("Artifacts in private folders can't be shared.");
     fireEvent.click(team);
     expect(updateArtifactMock).not.toHaveBeenCalled();
 

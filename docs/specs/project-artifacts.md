@@ -335,7 +335,7 @@ OS-3497. A private folder is for work its owner hasn't shared yet.
   "Folder not found".
 - **No sharing inside:** the server refuses to make a file in it Team, and a
   private file can't be pinned. The header's Private/Team menu shows Team
-  disabled, with "Move it out of its private folder first".
+  disabled, with "Artifacts in private folders can't be shared."
 - **Moving a file in** makes it private and clears its pin, so only its owner
   can do it. Otherwise any member could take a team document from the team. This
   holds for a task's artifact too. Within the project it isn't an edit, so
@@ -739,20 +739,25 @@ sidebar's **Artifacts** row sits under Threads.
   a history entry, so back and forward walk through folders.
   - Folders come first, by name, as short cards in the grid and rows in the
     list. Files follow, and wait for the folders, so nothing shifts. Phones
-    show two folder cards across.
+    show two folder cards across. Every folder card is one line at one height:
+    icon, name, lock. A long name is cut with an ellipsis.
   - Folders that share a name in one place also show the day they were made,
-    the time if the days match, or their IDs if the minutes do too.
-    The picker shows it, also once the folder is open, and so does the toast
-    after a move.
+    the time if the days match, or their IDs if the minutes do too. A card
+    shortens that to "Dec 20" ("12/20/26" if only the years differ), to the
+    time alone if the days match, or to the end of the ID. The name gives way
+    first, and the full date is in the tooltip and the accessible name. The
+    picker shows the full date, also once the folder is open, and so does the
+    toast after a move.
   - Type, Owner, and Sort apply to files only; folders stay in view so you can
     keep browsing. With no matching file they show above "No artifacts match".
-  - A search replaces both with matches from the whole project. Opening
-    another folder ends the search and closes an open dialog. Each result
-    names its folder ("Artifacts" at the root), and inside a folder a line
-    above them says "Results from all folders". `listProjectArtifacts` adds
-    `folderName` for a search with `withFolderNames`, one read per distinct
-    folder. Only this page asks: a search can match 200 files, and the composer
-    and MCP show no folder.
+  - A search replaces both with matches from the whole project. Opening another
+    folder ends the search and closes an open dialog. Each result names its
+    folder ("Artifacts" at the root). In a list row the folder is muted text
+    right after the name and badge, and on phones under them. Inside a folder a
+    line above them says "Results from all folders". `listProjectArtifacts`
+    adds `folderName` for a search with `withFolderNames`, one read per
+    distinct folder. Only this page asks: a search can match 200 files, and the
+    composer and MCP show no folder.
   - Inside a folder the header is a breadcrumb: `Artifacts > Design > Q3`. The
     folder and the two above it always show, and deeper paths fold the rest
     into a "…" that opens nothing: every link says where it leads. Phones show
@@ -810,11 +815,12 @@ sidebar's **Artifacts** row sits under Threads.
   - "Updated …";
   - the `preview` in muted text, fading out over its last lines.
 
-  Pin and `...` appear on hover; a pinned artifact keeps its pin in view.
+  Pin and `...` appear on hover, the pin in the card's right corner and `...`
+  to its left. A pinned artifact keeps its pin in view, and it doesn't move.
 - **List rows** show icon, name, type badge, and lock, and end in the
   relative time. On hover, keyboard focus within the row, or an open menu, the
-  time gives way to the row's `...`; the pin sits just before it, as on cards
-  (in view when pinned, on hover otherwise). Touch screens show `...` in the
+  time gives way to the row's `...`; the pin sits just before it, in view when
+  pinned and on hover otherwise. Touch screens show `...` in the
   time's place.
 - **Empty states.** The "No artifacts yet" panel sits 80px below the toolbar,
   centered horizontally. It offers members

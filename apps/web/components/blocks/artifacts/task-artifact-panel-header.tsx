@@ -462,7 +462,7 @@ function ArtifactVisibilityMenu({
                 <option.icon className={cn("mt-0.5", isBlocked && "opacity-50")} />
                 <span className="flex flex-col">
                   <span className={cn(isBlocked && "opacity-50")}>{option.label}</span>
-                  <span className="text-xs text-muted-foreground">{isBlocked ? "Move it out of its private folder first" : option.description}</span>
+                  <span className="text-xs text-muted-foreground">{isBlocked ? "Artifacts in private folders can't be shared." : option.description}</span>
                 </span>
               </DropdownMenuRadioItem>
             );

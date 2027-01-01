@@ -366,7 +366,7 @@ describe("ProjectArtifactsPage", () => {
     render(<ProjectArtifactsPage />);
     // Names can repeat, so namesakes say when they were made; a unique name needs nothing.
     const day = (date: Date) => date.toLocaleDateString(undefined, { dateStyle: "medium" });
-    expect(screen.getByRole("link", { name: `Reports, folder, created ${day(new Date(2026, 2, 5))}` }).textContent).toContain(day(new Date(2026, 2, 5)));
+    expect(screen.getByRole("link", { name: `Reports, folder, created ${day(new Date(2026, 2, 5))}` }).textContent).toBe(`Reports${new Date(2026, 2, 5).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`);
     expect(screen.getByRole("link", { name: `reports, folder, created ${day(new Date(2026, 3, 7))}` })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Weekly, folder" }).textContent).toBe("Weekly");
 
