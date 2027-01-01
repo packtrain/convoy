@@ -14,7 +14,10 @@ so it needs no CLI command.
 OS-3485, `/playground/edit-approvals`. Compare today’s Claude and Codex cards
 with inline diffs for short, long, multi-file and partial changes, including
 file creation and deletion. Try opening one file at a time or all at once.
-Decisions stay local to the mockup, so it needs no CLI command.
+Decisions stay local to the mockup, so it needs no CLI command. "One open" is
+the layout that shipped, see
+[Edit previews](cli-interactive-approvals.md#edit-previews). "Today" shows the
+cards before it.
 
 ## Task thread setup
 

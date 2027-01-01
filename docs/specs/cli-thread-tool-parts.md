@@ -121,7 +121,8 @@ accordion once they are done (OS-1440).
 - The part renders a collapsible row titled `Apply changes to <filename>` for a single file, or `Apply changes to <N> files` for multiple.
 - Completed rows include the compact `+N -N` line-change summary derived from the diffs.
 - The expanded body renders each change's diff through the standard unified diff component; hunk-only diffs get synthesized `diff --git`, `---` and `+++` file headers (the first keeps a removed `-- x` line from reading as another header; using `move_path` for the new-file side when present).
-- `add`/`delete` diffs arrive as raw file content with no hunk markers; the UI synthesizes a whole-file hunk (all lines `+` for add, all `-` for delete) so the body is never empty and line counts stay accurate.
+- `add`/`delete` diffs arrive as raw file content with no hunk markers; the UI synthesizes a whole-file hunk (all lines `+` for add, all `-` for delete) so the body is never empty and line counts stay accurate. Content that itself starts like a patch (`---` front matter, `@@`) is still raw content.
+- Codex's app-server ends a renamed file's diff with `Moved to: <path>`. The UI drops that line, since the header shows both paths.
 - A row with one file and no diff for it has no body to open: its title names the file.
 - In an opened row, a change with an empty `diff` (Copilot's, when its patch was cut) shows the file with "No diff to show.", and the row shows no `+N -N` summary, which would read as the whole patch's.
 - With multiple files, each diff is preceded by a header showing the file path (and `old → new` for moves).
@@ -148,6 +149,7 @@ accordion once they are done (OS-1440).
   - `new_string` or `newString`
 - When recognized fallback fields are available, the expanded body renders a compact replacement diff.
 - Synthetic replacement diffs may use placeholder line numbers because the event does not include the replacement's actual file offset.
+- When one side is empty, a final line break on the other side is not counted as one more line.
 - Completed edit rows may include a compact `+N -N` line-change summary derived from structured hunks or fallback replacement strings. Additions render green; removals render red/destructive.
 - If the edit tool output is only a plain success string and no diffable fields are available, that message renders as muted status text.
 - Raw edit input/output remains available through the debug action (developer setting), not as the primary expanded body.
