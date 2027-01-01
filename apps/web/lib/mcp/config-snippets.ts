@@ -77,6 +77,7 @@ export const CODEX_APPROVAL_TOOLS = [
   "list_artifact_folders",
   "create_artifact_folder",
   "update_artifact_folder",
+  "move_artifact_folder",
   "delete_artifact_folder",
   "list_artifact_comments",
   "create_artifact_comment",

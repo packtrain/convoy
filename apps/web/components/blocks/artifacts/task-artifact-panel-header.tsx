@@ -9,6 +9,7 @@ import {
   FilePenLine,
   FileText,
   FoldHorizontal,
+  FolderInput,
   History,
   Link2,
   Lock,
@@ -23,7 +24,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentProps } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { showConvexErrorToast } from "@/lib/errors";
@@ -44,6 +45,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { AppLink, useNavigation, type RouteTarget } from "@/lib/navigation";
+import { MoveToFolderDialog } from "@/components/blocks/artifacts/artifact-move";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { UNTITLED_ARTIFACT_NAME, type useArtifactNameAutosave } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
@@ -83,7 +85,7 @@ export function TaskArtifactPanelHeader({
   isDetailsOpen = false,
   onToggleDetails,
 }: {
-  artifact: PinnableArtifact & { name: string; projectId: Id<"projects">; createdBy: Id<"users"> };
+  artifact: PinnableArtifact & { name: string; projectId: Id<"projects">; folderId?: Id<"artifactFolders">; createdBy: Id<"users"> };
   /** The panel's name autosave, shared with the title above a project artifact's doc. */
   name: ReturnType<typeof useArtifactNameAutosave>;
   autoFocusName: boolean;
@@ -121,9 +123,12 @@ export function TaskArtifactPanelHeader({
   const { nameInputValue, setNameInputValue, saveState, saveStatusText } = name;
   const navigation = useNavigation();
   const [isDeleting, setIsDeleting] = useState(false);
+  const [moveTarget, setMoveTarget] = useState<ComponentProps<typeof MoveToFolderDialog>["item"] | null>(null);
   const historyOpening = useRef(false);
-  // Members delete project artifacts here; a task artifact's delete is on its task (docs/specs/project-artifacts.md#artifacts-page).
-  const canDelete = !disabled && !artifact.taskId;
+  // Members move and delete project artifacts here; a task artifact's are on its task (docs/specs/project-artifacts.md#artifacts-page).
+  const canManage = !disabled && !artifact.taskId;
+  // Else an artifact that leaves the project and returns would reopen its old picker.
+  if (moveTarget && !canManage) setMoveTarget(null);
   const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
   const pin = pinFor?.(artifact) ?? null;
   // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
@@ -322,13 +327,19 @@ export function TaskArtifactPanelHeader({
                 <DropdownMenuItem onSelect={onDownloadPdf}>PDF</DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
+            {canManage ? (
+              <DropdownMenuItem onSelect={() => setMoveTarget({ kind: "artifact", id: artifact._id, name: artifact.name, folderId: artifact.folderId ?? null })}>
+                <FolderInput />
+                Move to…
+              </DropdownMenuItem>
+            ) : null}
             {fullPageHref ? (
               <DropdownMenuItem onSelect={() => void copyArtifactLink(fullPageHref)}>
                 <Link2 />
                 Copy link
               </DropdownMenuItem>
             ) : null}
-            {canDelete ? (
+            {canManage ? (
               <>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onSelect={() => setIsDeleting(true)}>
@@ -339,7 +350,14 @@ export function TaskArtifactPanelHeader({
             ) : null}
           </DropdownMenuContent>
         </DropdownMenu>
-        {canDelete ? (
+        {moveTarget ? (
+          <MoveToFolderDialog
+            projectId={artifact.projectId}
+            item={moveTarget}
+            onClose={() => setMoveTarget((current) => (current === moveTarget ? null : current))}
+          />
+        ) : null}
+        {canManage ? (
           <DeleteArtifactDialog
             artifact={isDeleting ? artifact : null}
             onOpenChange={setIsDeleting}

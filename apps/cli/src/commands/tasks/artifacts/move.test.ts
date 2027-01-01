@@ -44,6 +44,8 @@ describe("tasks artifacts move command", () => {
     // One Commander instance serves every case, so target options must not leak between them.
     moveTaskArtifactCommand.setOptionValue("toTask", undefined);
     moveTaskArtifactCommand.setOptionValue("toProject", undefined);
+    moveTaskArtifactCommand.setOptionValue("toFolder", undefined);
+    moveTaskArtifactCommand.setOptionValue("toRoot", undefined);
 
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
@@ -102,16 +104,19 @@ describe("tasks artifacts move command", () => {
   });
 
   // docs/specs/project-artifacts.md#cli. The cases above pass --to-task, which this one must not.
-  it("with --to-project moves it to the project, and needs exactly one target", async () => {
-    const run = (options: { toTask?: string; toProject?: boolean; json?: boolean }) => {
+  it("with --to-project, --to-folder or --to-root moves it in the project, and needs exactly one target", async () => {
+    const run = (options: { toTask?: string; toProject?: boolean; toFolder?: string; toRoot?: boolean; json?: boolean }) => {
       moveTaskArtifactCommand.setOptionValue("json", options.json ?? true);
       moveTaskArtifactCommand.setOptionValue("toTask", options.toTask);
       moveTaskArtifactCommand.setOptionValue("toProject", options.toProject);
+      moveTaskArtifactCommand.setOptionValue("toFolder", options.toFolder);
+      moveTaskArtifactCommand.setOptionValue("toRoot", options.toRoot);
       return Reflect.get(moveTaskArtifactCommand, "_actionHandler").call(moveTaskArtifactCommand, ["artifact_1"]);
     };
 
-    await expect(run({})).rejects.toThrow("Pass --to-task <ref> or --to-project");
-    await expect(run({ toTask: "task_2", toProject: true })).rejects.toThrow("Pass --to-task <ref> or --to-project");
+    for (const wrong of [{}, { toTask: "task_2", toProject: true }, { toFolder: "folder_1", toRoot: true }]) {
+      await expect(run(wrong)).rejects.toThrow("Pass exactly one of --to-task");
+    }
     expect(mutation).not.toHaveBeenCalled();
 
     await run({ toProject: true });
@@ -126,5 +131,10 @@ describe("tasks artifacts move command", () => {
     const printed = vi.mocked(console.log).mock.calls.flat().join("\n");
     expect(printed).toContain("Location: project");
     expect(printed).not.toContain("Team");
+
+    for (const [options, folderId] of [[{ toFolder: "folder_1" }, "folder_1"], [{ toRoot: true }, null]] as const) {
+      await run(options);
+      expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifacts.moveTaskArtifact, { artifactId: "artifact_1", taskId: null, folderId });
+    }
   });
 });

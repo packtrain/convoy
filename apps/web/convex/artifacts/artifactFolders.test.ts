@@ -193,4 +193,119 @@ describe("artifact folders", () => {
     const again = await folder("Design");
     await expect(asUser.mutation(artifacts.createTaskArtifact, { taskId: task._id, folderId: again, name: "Both" })).rejects.toThrow(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
   });
+
+  // docs/specs/project-artifacts.md#moving. The tests above never change a parent, and artifacts.test.ts covers moves to and from tasks.
+  test("a file moves between folders and the root with everything on it, and a private one stays private", async () => {
+    const { ctx, org, asUser, asMember, user, projectId, folder, t } = await setup();
+    const design = await folder("Design");
+    const deep = await folder("Deep", design);
+    const artifactId = await asUser.mutation(artifacts.createTaskArtifact, { projectId, name: "Spec", content: "findings here" });
+    await asUser.mutation(artifacts.createTaskArtifact, { folderId: deep, name: "Spec" });
+    await asUser.mutation(artifacts.pinArtifact, { artifactId });
+    await asUser.mutation(api.artifacts.artifactComments.create, { artifactId, content: "Check this", anchorText: "findings" });
+    const secret = await asMember.mutation(artifacts.createTaskArtifact, { projectId, name: "Secret", visibility: "private" });
+    const everything = () =>
+      t.run(async (run) => ({
+        artifact: await run.db.get("artifacts", artifactId),
+        pins: await run.db.query("artifactPins").collect(),
+        comments: await run.db.query("artifactComments").collect(),
+        versions: await run.db.query("artifactVersions").collect(),
+      }));
+    const before = await everything();
+    const move = (folderId: Id<"artifactFolders"> | null, expectedFolderId?: Id<"artifactFolders"> | null) =>
+      asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId, expectedFolderId });
+
+    // Only the folder changes: not the editor, not the time.
+    await move(design, null);
+    expect(await everything()).toEqual({ ...before, artifact: { ...before.artifact, folderId: design } });
+    await move(deep, design);
+    // No folder named: a move to the project leaves it where it is.
+    await asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null });
+    expect((await everything()).artifact?.folderId).toBe(deep);
+
+    // It was shown somewhere else, so the move is refused, to another place or to the one it is in.
+    for (const expected of [design, null]) {
+      await expect(move(null, expected)).rejects.toThrow(errors.ARTIFACT_MOVED);
+      await expect(move(deep, expected)).rejects.toThrow(errors.ARTIFACT_MOVED);
+    }
+    await move(null, deep);
+    expect(await everything()).toEqual(before);
+
+    await asMember.mutation(artifacts.moveTaskArtifact, { artifactId: secret, taskId: null, folderId: design });
+    expect(await t.run((run) => run.db.get("artifacts", secret))).toMatchObject({ folderId: design, visibility: "private" });
+    await expect(asUser.mutation(artifacts.moveTaskArtifact, { artifactId: secret, taskId: null, folderId: null })).rejects.toThrow(errors.ARTIFACT_NOT_FOUND);
+
+    const other = await ctx.project(org._id, user._id);
+    const elsewhere = await asUser.mutation(artifactFolders.create, { projectId: other._id, name: "Elsewhere" });
+    const gone = await folder("Gone");
+    await asUser.mutation(artifactFolders.remove, { folderId: gone });
+    for (const bad of [elsewhere, gone]) {
+      await expect(asUser.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId: bad })).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
+      await expect(asUser.mutation(artifactFolders.move, { folderId: deep, parentId: bad })).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
+    }
+  });
+
+  test("a task's artifact moves straight into a folder; a task has no folders", async () => {
+    const { ctx, org, user, asUser, projectId, folder, t } = await setup();
+    const task = await ctx.task(projectId, user._id);
+    const design = await folder("Design");
+    const artifactId = await asUser.mutation(artifacts.createTaskArtifact, { taskId: task._id, name: "Spec" });
+    await expect(asUser.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: task._id, folderId: design })).rejects.toThrow(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
+    // The root is a place in the project too: naming it with a task must not share a private file there.
+    const secret = await asUser.mutation(artifacts.createTaskArtifact, { folderId: design, name: "Secret", visibility: "private" });
+    await expect(asUser.mutation(artifacts.moveTaskArtifact, { artifactId: secret, taskId: task._id, folderId: null })).rejects.toThrow(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
+    expect(await t.run((run) => run.db.get("artifacts", secret))).toMatchObject({ folderId: design, visibility: "private" });
+    const other = await ctx.project(org._id, user._id);
+    const elsewhere = await asUser.mutation(artifactFolders.create, { projectId: other._id, name: "Elsewhere" });
+    await expect(asUser.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId: elsewhere })).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
+
+    await asUser.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId: design, expectedTaskId: task._id });
+    const moved = await t.run((run) => run.db.get("artifacts", artifactId));
+    expect(moved).toMatchObject({ folderId: design, visibility: "team" });
+    expect(moved).not.toHaveProperty("taskId");
+    expect((await t.run((run) => run.db.get("tasks", task._id)))?.artifactCount).toBe(0);
+  });
+
+  test("a folder moves with what it holds, next to a namesake too, but never into itself or below", async () => {
+    const { ctx, org, user, asUser, asMember, asViewer, projectId, folder, t } = await setup();
+    const design = await folder("Design");
+    const q3 = await folder("Q3", design);
+    const deep = await folder("Deep", q3);
+    const archive = await folder("Archive");
+    const namesake = await folder("Q3", archive);
+    const artifactId = await asMember.mutation(artifacts.createTaskArtifact, { folderId: q3, name: "Mine", visibility: "private" });
+    const move = (folderId: Id<"artifactFolders">, parentId: Id<"artifactFolders"> | null, expectedParentId?: Id<"artifactFolders"> | null) =>
+      asUser.mutation(artifactFolders.move, { folderId, parentId, expectedParentId });
+    const path = async (folderId: Id<"artifactFolders">) => (await asUser.query(artifactFolders.getPath, { projectId, folderId }))?.map((item) => item._id);
+
+    for (const inside of [design, q3, deep]) await expect(move(design, inside)).rejects.toThrow(errors.ARTIFACT_FOLDER_INTO_ITSELF);
+    await move(q3, archive, design);
+    expect(await path(deep)).toEqual([archive, q3, deep]);
+    expect((await asUser.query(artifactFolders.list, { projectId, parentId: archive })).map((item) => item._id).sort()).toEqual([q3, namesake].sort());
+    // What it holds still points at it, so a hidden private file comes along unseen.
+    expect(await t.run((run) => run.db.get("artifacts", artifactId))).toMatchObject({ folderId: q3, visibility: "private" });
+
+    await expect(move(q3, null, design)).rejects.toThrow(errors.ARTIFACT_FOLDER_MOVED);
+    await expect(move(q3, null, null)).rejects.toThrow(errors.ARTIFACT_FOLDER_MOVED);
+    await move(q3, null, archive);
+    expect(await path(deep)).toEqual([q3, deep]);
+    // Its old parent can go below it now.
+    await move(design, deep);
+    expect(await path(design)).toEqual([q3, deep, design]);
+
+    await expect(asViewer.mutation(artifactFolders.move, { folderId: q3, parentId: archive })).rejects.toThrow("Permission denied: task:update");
+    const other = await ctx.project(org._id, user._id);
+    const elsewhere = await asUser.mutation(artifactFolders.create, { projectId: other._id, name: "Elsewhere" });
+    await expect(move(q3, elsewhere)).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
+
+    // A full place takes no more, but a folder already in it stays put without an error.
+    await t.run(async (run) => {
+      const { _id, _creationTime, ...row } = (await run.db.get("artifactFolders", namesake))!;
+      void _id;
+      void _creationTime;
+      for (let index = 0; index < 199; index++) await run.db.insert("artifactFolders", row);
+    });
+    await expect(move(q3, archive)).rejects.toThrow("At most 200 folders fit in one place");
+    await move(namesake, archive);
+  });
 });

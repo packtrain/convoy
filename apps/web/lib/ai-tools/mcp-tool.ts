@@ -98,6 +98,7 @@ const CONVOY_TOOL_NAMES = {
   list_artifact_folders: true,
   create_artifact_folder: true,
   update_artifact_folder: true,
+  move_artifact_folder: true,
   delete_artifact_folder: true,
   list_task_artifacts: true,
   get_task_artifact: true,

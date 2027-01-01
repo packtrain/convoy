@@ -84,6 +84,29 @@ const renameCommand = addGlobalOptions(
   });
 });
 
+const moveCommand = addGlobalOptions(
+  addOutputOptions(
+    new Command("move")
+      .description("Move a folder, with everything in it, into another folder or to the project's root")
+      .argument("<folderId>", "Folder ID")
+      .option("--to-folder <folderId>", "Folder to move it into; not itself or one inside it")
+      .option("--to-root", "Move it to the project's root")
+  )
+).action(async (id: string, options: OutputOptions & { toFolder?: string; toRoot?: boolean }, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client }) => {
+    const folderId = parseId<"artifactFolders">(id, "folderId");
+    if ((options.toFolder === undefined) === (options.toRoot !== true)) throw new Error("Pass --to-folder <folderId> or --to-root, exactly one.");
+    const parentId = options.toFolder === undefined ? null : parseId<"artifactFolders">(options.toFolder, "folderId");
+    await client.mutation(api.artifacts.artifactFolders.move, { folderId, parentId });
+    printOutput(resolveOutputMode(options), { folderId, parentId }, () => {
+      console.log(chalk.green("✓") + " Folder moved");
+      console.log(`  ID: ${folderId}`);
+      console.log(parentId ? `  Folder: ${parentId}` : "  Location: project root");
+      console.log();
+    });
+  });
+});
+
 const deleteCommand = addGlobalOptions(
   addOutputOptions(new Command("delete").description("Delete an empty folder; one that holds a folder or an artifact is refused. Private files of former members don't count: they move to the root, still private").argument("<folderId>", "Folder ID"))
 ).action(async (id: string, options: OutputOptions, cmd: Command) => {
@@ -104,4 +127,5 @@ export const artifactFoldersCommand = new Command("folders")
   .addCommand(listCommand)
   .addCommand(createCommand)
   .addCommand(renameCommand)
+  .addCommand(moveCommand)
   .addCommand(deleteCommand);

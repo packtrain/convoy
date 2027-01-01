@@ -359,21 +359,25 @@ export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts"
   await ctx.db.delete("artifacts", artifact._id);
 }
 
+/** Files a project artifact in a folder, or at the root. Not an edit, so its time and editor stay (docs/specs/project-artifacts.md#moving-within-the-project). */
+export async function setArtifactFolder(ctx: MutationCtx, artifactId: Id<"artifacts">, folderId: Id<"artifactFolders"> | undefined): Promise<void> {
+  await ctx.db.patch("artifacts", artifactId, { folderId });
+}
+
 /**
- * Moves an artifact to a task, or to its project with no task: project artifacts store `visibility` and a name
+ * Moves an artifact to a task, or to its project (in `folderId`, or at the root) with no task: project artifacts store `visibility` and a name
  * sort key. Comments' denormalized `taskId` follows (docs/specs/project-artifacts.md#artifactcomments-changed).
  */
 export async function moveArtifact(
   ctx: MutationCtx,
   artifact: Doc<"artifacts">,
-  taskId: Id<"tasks"> | undefined,
+  { taskId, folderId }: { taskId?: Id<"tasks">; folderId?: Id<"artifactFolders"> },
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
   await ctx.db.patch("artifacts", artifact._id, {
     taskId,
-    // A task artifact is in no folder, and one that joins the project starts at the root.
-    folderId: undefined,
+    folderId,
     visibility: taskId ? undefined : "team",
     // Task artifacts from before OS-2860 have none, and the project's Name sort reads it.
     nameSortKey: toArtifactNameSortKey(artifact.name),

@@ -1,16 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type ComponentProps } from "react";
 import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
+import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, FolderInput, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
 import { NotFoundState } from "@/components/blocks/not-found-state";
-import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
+import { MoveToFolderDialog, useArtifactMoveDrops } from "@/components/blocks/artifacts/artifact-move";
 import {
   SheetMenu,
   SheetMenuLabel,
@@ -38,7 +38,7 @@ import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
 import { useProjectArtifactPins, type ArtifactPin } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
-import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { setResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { showConvexErrorToast } from "@/lib/errors";
 import { formatCompactRelativeTime } from "@/lib/format-relative-time";
 import { AppLink, appRoute, href, useNavigation, useRouteParams } from "@/lib/navigation";
@@ -46,7 +46,7 @@ import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
-import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, type ArtifactFolder, type FolderDialogTarget } from "./artifact-folders";
+import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
 
 const PAGE_SIZE = 40;
 const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3";
@@ -105,6 +105,7 @@ export function ProjectArtifactsPage() {
   const folderParam = new URLSearchParams(navigation.location.search).get("folder");
   const [deleteTarget, setDeleteTarget] = useState<ArtifactSummary | null>(null);
   const [folderDialog, setFolderDialog] = useState<FolderDialogTarget | null>(null);
+  const [moveTarget, setMoveTarget] = useState<ComponentProps<typeof MoveToFolderDialog>["item"] | null>(null);
   const [shownFolder, setShownFolder] = useState(folderParam);
   if (shownFolder !== folderParam) {
     setShownFolder(folderParam);
@@ -112,6 +113,7 @@ export function ProjectArtifactsPage() {
     // An open dialog would act on the folder the page has left.
     setFolderDialog(null);
     setDeleteTarget(null);
+    setMoveTarget(null);
   }
   const folderCacheKey = projectId ? `${projectId}:${folderParam ?? "root"}` : null;
   const folderPath = useLastResolvedValue({
@@ -193,23 +195,19 @@ export function ProjectArtifactsPage() {
     if (!file || !contentType) return;
     await create(async () => ({ name: artifactNameFromFile(file), content: await file.text(), contentType }), `Could not upload "${file.name}"`);
   };
-  // Members move artifacts between the page and a task's Resources (docs/specs/project-artifacts.md#moving).
+  // Members move files and folders on the page, and artifacts between it and a task's Resources (docs/specs/project-artifacts.md#moving).
   const canMove = projectId !== undefined && readOnlyReason === null;
-  // A move lands at the root, so an open folder takes no drop (until OS-3496 picks the folder).
-  const moveDrop = useArtifactMoveDrop({ projectId: canMove && folderParam === null ? projectId : undefined, to: "project" });
+  const moveDrops = useArtifactMoveDrops({ projectId: canMove ? projectId : undefined, scope: folderParam ?? "" });
+  // The page itself takes a task's artifacts, into the open folder; its own files and folders go onto a folder or a breadcrumb.
+  const pageDrop =
+    folderParam === null ? moveDrops.dropTarget("project") : folderId ? moveDrops.dropTarget({ folderId, folderName: folderPath?.at(-1)?.name ?? "" }, { tasksOnly: true }) : null;
   const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
-  const dragProps = (artifact: ArtifactSummary) =>
+  const dragProps = (payload: Omit<ResourceDragPayload, "projectId">): DragProps =>
     canMove
       ? {
           draggable: true,
-          onDragStart: (event: DragEvent<HTMLElement>) => {
-            setResourceDragPayload(event.dataTransfer, {
-              kind: "artifact",
-              projectId,
-              resourceId: artifact._id,
-              name: artifact.name,
-              isPrivate: artifact.visibility === "private",
-            });
+          onDragStart: (event) => {
+            setResourceDragPayload(event.dataTransfer, { ...payload, projectId });
             event.dataTransfer.effectAllowed = "move";
           },
         }
@@ -255,6 +253,9 @@ export function ProjectArtifactsPage() {
       folder={folder}
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
+      drop={moveDrops.dropTarget({ folderId: folder._id, folderName: folder.name })}
+      dragProps={dragProps({ kind: "folder", resourceId: folder._id, name: folder.name, folderId: folder.parentId ?? null })}
+      onMove={canMove ? () => setMoveTarget({ kind: "folder", id: folder._id, name: folder.name, folderId: folder.parentId ?? null }) : null}
       onRename={canMove ? () => setFolderDialog({ kind: "rename", folder }) : null}
       onDelete={canMove ? () => setFolderDialog({ kind: "delete", folder }) : null}
     />
@@ -267,9 +268,16 @@ export function ProjectArtifactsPage() {
       key={artifact._id}
       artifact={artifact}
       pin={pinFor?.(artifact) ?? null}
+      onMove={canMove ? () => setMoveTarget({ kind: "artifact", id: artifact._id, name: artifact.name, folderId: artifact.folderId ?? null }) : null}
       onDelete={canMove ? () => setDeleteTarget(artifact) : null}
       href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
-      dragProps={dragProps(artifact)}
+      dragProps={dragProps({
+        kind: "artifact",
+        resourceId: artifact._id,
+        name: artifact.name,
+        folderId: artifact.folderId ?? null,
+        isPrivate: artifact.visibility === "private",
+      })}
     />
   ));
   const emptyCopy = isFiltered
@@ -279,13 +287,18 @@ export function ProjectArtifactsPage() {
       : { title: "No artifacts yet", description: "Documents the team and its agents write for the whole workspace show up here." };
   return (
     <main
-      {...moveDrop.dropProps}
-      className={cn("flex min-h-screen flex-col bg-background text-foreground", moveDrop.isOver && "ring-2 ring-inset ring-ring")}
+      {...pageDrop?.dropProps}
+      className={cn("flex min-h-screen flex-col bg-background text-foreground", pageDrop?.isOver && "ring-2 ring-inset ring-ring")}
     >
-      {moveDrop.dialog}
+      {moveDrops.dialog}
       <header className="flex h-14 shrink-0 items-center border-b px-4">
         {folderParam !== null ? (
-          <FolderBreadcrumb path={folderPath ?? undefined} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+          <FolderBreadcrumb
+            path={folderPath ?? undefined}
+            organizationSlug={organizationSlug}
+            projectAlias={projectAlias}
+            dropTarget={(folderId, folderName) => moveDrops.dropTarget({ folderId, folderName })}
+          />
         ) : (
           <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
         )}
@@ -387,6 +400,9 @@ export function ProjectArtifactsPage() {
           ) : null}
           <div ref={sentinelRef} className="h-px" />
           <DeleteArtifactDialog artifact={deleteTarget} onOpenChange={() => setDeleteTarget(null)} />
+          {moveTarget && projectId ? (
+            <MoveToFolderDialog projectId={projectId} item={moveTarget} onClose={() => setMoveTarget((current) => (current === moveTarget ? null : current))} />
+          ) : null}
           {folderDialog ? <FolderDialog target={folderDialog} onClose={() => setFolderDialog((current) => (current === folderDialog ? null : current))} /> : null}
           {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
         </div>
@@ -512,10 +528,11 @@ type ItemProps = {
   artifact: ArtifactSummary;
   /** Null for viewers, task artifacts and private ones (docs/specs/project-artifacts.md#pins). */
   pin: ArtifactPin | null;
-  /** Null for viewers. */
+  /** Move and Delete are null for viewers. */
+  onMove: (() => void) | null;
   onDelete: (() => void) | null;
+  dragProps: DragProps;
   href: ReturnType<typeof appRoute.projectArtifact>;
-  dragProps: { draggable?: boolean; onDragStart?: (event: DragEvent<HTMLElement>) => void };
 };
 
 // A row's time sits in the ... slot and gives way to it; touch screens show the ... instead.
@@ -530,6 +547,7 @@ function ArtifactActions({
   artifact,
   link,
   pin,
+  onMove,
   onDelete,
   time,
   className,
@@ -537,6 +555,7 @@ function ArtifactActions({
   artifact: ArtifactSummary;
   link: ItemProps["href"];
   pin: ArtifactPin | null;
+  onMove: (() => void) | null;
   onDelete: (() => void) | null;
   time?: number;
   className?: string;
@@ -582,6 +601,11 @@ function ArtifactActions({
               <PinIcon /> {pin.label}
             </DropdownMenuItem>
           ) : null}
+          {onMove ? (
+            <DropdownMenuItem onSelect={onMove}>
+              <FolderInput /> Move to…
+            </DropdownMenuItem>
+          ) : null}
           <DropdownMenuItem onSelect={() => void copyArtifactLink(href(link))}>
             <Link2 /> Copy link
           </DropdownMenuItem>
@@ -603,7 +627,7 @@ function ArtifactActions({
 }
 
 /** A card, clickable anywhere: name, "Updated …", and the preview fading out. */
-function ArtifactCard({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
+function ArtifactCard({ artifact, pin, onMove, onDelete, dragProps, href }: ItemProps) {
   return (
     <div className="group relative">
       <AppLink
@@ -626,16 +650,20 @@ function ArtifactCard({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
           <p className="mt-2.5 min-h-0 flex-1 overflow-hidden text-xs whitespace-pre-line text-muted-foreground mask-b-from-60%">{artifact.preview}</p>
         ) : null}
       </AppLink>
-      <ArtifactActions artifact={artifact} link={href} pin={pin} onDelete={onDelete} className="absolute top-2 right-2" />
+      <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} className="absolute top-2 right-2" />
     </div>
   );
 }
 
-function ArtifactRow({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
+function ArtifactRow({ artifact, pin, onMove, onDelete, dragProps, href }: ItemProps) {
   return (
     <div className="group relative transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50">
       {/* The right padding keeps the name clear of the actions and time. */}
-      <AppLink href={href} {...dragProps} className="flex items-center gap-3 py-3 pr-20 pl-4">
+      <AppLink
+        href={href}
+        {...dragProps}
+        className="flex items-center gap-3 py-3 pr-20 pl-4"
+      >
         <ArtifactIcon contentType={artifact.contentType} />
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
@@ -643,7 +671,7 @@ function ArtifactRow({ artifact, pin, onDelete, href, dragProps }: ItemProps) {
           <PrivateLock artifact={artifact} />
         </span>
       </AppLink>
-      <ArtifactActions artifact={artifact} link={href} pin={pin} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
+      <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />
     </div>
   );
 }

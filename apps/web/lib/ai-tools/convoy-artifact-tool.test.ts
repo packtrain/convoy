@@ -190,6 +190,21 @@ describe("parseConvoyArtifactToolPart", () => {
     } as const);
     expect(toProject).toMatchObject({ action: "Moved artifact to the workspace", artifactId: "k123abc" });
     expect(toProject).not.toHaveProperty("taskRef");
+
+    for (const [input, action] of [
+      [{ folderId: "folder_1" }, "Moved artifact to a folder"],
+      [{ folderId: null }, "Moved artifact to the workspace"],
+    ] as const) {
+      const toFolder = parseConvoyArtifactToolPart({
+        type: "dynamic-tool",
+        toolName: "mcp__convoy__move_artifact",
+        toolCallId: "call_7e",
+        state: "output-available",
+        input: { artifactId: "k123abc", ...input },
+        output: textBlocks(null),
+      } as const);
+      expect(toFolder).toMatchObject({ action, artifactId: "k123abc" });
+    }
   });
 
   test("returns null for other servers and unrecognized output shapes", () => {

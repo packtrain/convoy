@@ -75,6 +75,13 @@ export async function requireWritableArtifactFolder(ctx: MutationCtx, folderId: 
   return { user, folder, project };
 }
 
+/** The folder a write puts something into: one the user can see, in this project. Callers have checked access to the project. */
+export async function requireArtifactFolderIn(ctx: MutationCtx, projectId: Id<"projects">, folderId: Id<"artifactFolders">, userId: Id<"users">) {
+  const folder = await ensure(getVisibleArtifactFolderById(ctx, folderId, userId)).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND);
+  ensure(folder.projectId).eq(projectId, errors.ARTIFACT_FOLDER_NOT_FOUND);
+  return folder;
+}
+
 /** Live edits need a writable Markdown artifact. Format first: unarchiving would not make HTML editable. */
 export async function requireLiveEditableArtifact(ctx: MutationCtx, artifactId: Id<"artifacts">) {
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE);

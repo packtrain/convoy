@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type HTMLAttributes } from "react";
 import { useMutation } from "convex/react";
-import { Copy, Folder, Link2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, Folder, FolderInput, Link2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { DropTarget } from "@/components/blocks/artifacts/artifact-move";
 import { PageBreadcrumb, type PageBreadcrumbParent } from "@/components/custom/page-breadcrumb";
 import {
   AlertDialog,
@@ -33,6 +34,9 @@ import { cn } from "@/lib/utils";
 export type ArtifactFolder = FunctionReturnType<typeof api.artifacts.artifactFolders.list>[number];
 type FolderPath = NonNullable<FunctionReturnType<typeof api.artifacts.artifactFolders.getPath>>;
 
+/** What makes an item draggable; empty for viewers. */
+export type DragProps = Pick<HTMLAttributes<HTMLElement>, "draggable" | "onDragStart">;
+
 // The server enforces it (convex/artifacts/lib/normalize.ts).
 const MAX_FOLDER_NAME_LENGTH = 120;
 
@@ -48,28 +52,50 @@ export async function copyId(id: string, label: "Artifact" | "Folder") {
   }
 }
 
-/** `Artifacts > … > parent > folder`; phones show only the parent and the folder. Undefined while the path loads. */
+/** `Artifacts > … > parent > folder`; phones show only the parent and the folder. Undefined while the path loads. Each link takes drops. */
 export function FolderBreadcrumb({
   path,
   organizationSlug,
   projectAlias,
+  dropTarget,
 }: {
   path: FolderPath | undefined;
   organizationSlug: string;
   projectAlias: string;
+  dropTarget: (folderId: Id<"artifactFolders"> | null, folderName: string) => DropTarget;
 }) {
-  const root: PageBreadcrumbParent = { label: "Artifacts", href: appRoute.projectArtifacts(organizationSlug, projectAlias) };
+  const dropItemProps = (folderId: Id<"artifactFolders"> | null, folderName: string) => {
+    const { isOver, dropProps } = dropTarget(folderId, folderName);
+    // The padding makes a line of text easier to hit.
+    return { ...dropProps, className: cn("-mx-1 -my-2 rounded-md px-1 py-2", isOver && "ring-2 ring-ring") };
+  };
+  const root: PageBreadcrumbParent = {
+    label: "Artifacts",
+    href: appRoute.projectArtifacts(organizationSlug, projectAlias),
+    itemProps: dropItemProps(null, "Artifacts"),
+  };
   if (!path) return <PageBreadcrumb className="flex-1" parents={[root]} page={<Skeleton className="h-4 w-28" />} />;
   const link = (folderId: string) => appRoute.projectArtifacts(organizationSlug, projectAlias, folderId);
   const current = path[path.length - 1];
   const above = path.slice(0, -1);
   const hidden = above.length > 2 ? above.slice(0, -1) : [];
   const shown = above.slice(hidden.length);
+  const nearestHidden = hidden.at(-1);
   const parents: PageBreadcrumbParent[] = [
     root,
     // One step up from what shows; that page's breadcrumb has the rest.
-    ...(hidden.length > 0 ? [{ label: "…", title: hidden.map((folder) => folder.name).join(" / "), ariaLabel: `${hidden[hidden.length - 1].name}, folder above`, href: link(hidden[hidden.length - 1]._id) }] : []),
-    ...shown.map(({ _id, name }) => ({ label: name, title: name, href: link(_id), className: "max-w-48 shrink" })),
+    ...(nearestHidden
+      ? [
+          {
+            label: "…",
+            title: hidden.map((folder) => folder.name).join(" / "),
+            ariaLabel: `${nearestHidden.name}, folder above`,
+            href: link(nearestHidden._id),
+            itemProps: dropItemProps(nearestHidden._id, nearestHidden.name),
+          },
+        ]
+      : []),
+    ...shown.map(({ _id, name }) => ({ label: name, title: name, href: link(_id), className: "max-w-48 shrink", itemProps: dropItemProps(_id, name) })),
   ];
   return (
     <PageBreadcrumb
@@ -84,27 +110,42 @@ export function FolderBreadcrumb({
   );
 }
 
-/** One folder: a short card in the grid, a row in the list. Rename and Delete are null for viewers. */
+/** One folder: a short card in the grid, a row in the list. It takes drops. Rename, Move and Delete are null for viewers, who can't drag it either. */
 export function FolderItem({
   folder,
   layout,
   link,
+  drop,
+  dragProps,
   onRename,
+  onMove,
   onDelete,
 }: {
   folder: ArtifactFolder;
   layout: "grid" | "list";
   link: RouteTarget;
+  drop: DropTarget;
+  dragProps: DragProps;
   onRename: (() => void) | null;
+  onMove: (() => void) | null;
   onDelete: (() => void) | null;
 }) {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const isGrid = layout === "grid";
   return (
-    <div className={cn("group relative", !isGrid && "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50")}>
+    <div
+      {...drop.dropProps}
+      className={cn(
+        "group relative",
+        isGrid ? "rounded-xl" : "transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/50",
+        // The card's background would cover an inset ring.
+        drop.isOver && (isGrid ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset")
+      )}
+    >
       <AppLink
         href={link}
         aria-label={`${folder.name}, folder`}
+        {...dragProps}
         className={cn(
           "flex items-center py-3",
           isGrid
@@ -132,6 +173,11 @@ export function FolderItem({
           {onRename ? (
             <DropdownMenuItem onSelect={onRename}>
               <Pencil /> Rename…
+            </DropdownMenuItem>
+          ) : null}
+          {onMove ? (
+            <DropdownMenuItem onSelect={onMove}>
+              <FolderInput /> Move to…
             </DropdownMenuItem>
           ) : null}
           <DropdownMenuItem onSelect={() => void copyArtifactLink(href(link))}>

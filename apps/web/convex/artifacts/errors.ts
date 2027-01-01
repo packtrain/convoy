@@ -1,7 +1,7 @@
 /** User-facing error messages thrown by the artifacts domain. Specs and tests assert on these strings. */
 export const errors = {
   ARTIFACT_NOT_FOUND: "Artifact not found",
-  ARTIFACT_MOVED: "This artifact moved since you dragged it. Drag it again.",
+  ARTIFACT_MOVED: "This artifact moved in the meantime. Check where it is now and try again.",
   ARTIFACT_DATA_IMAGE:
     "Markdown artifacts can't hold data: image URLs. Upload the image with `convoy tasks artifacts upload-image <taskId> <file>` and link the /files/ URL it prints.",
   ARTIFACT_LIVE_MARKDOWN_ONLY: "Only Markdown artifacts can be edited live",
@@ -25,12 +25,14 @@ export const errors = {
   ARTIFACT_VERSION_NOT_FOUND: "Version not found on this artifact",
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
   ARTIFACT_FOLDER_NOT_FOUND: "Folder not found",
+  ARTIFACT_FOLDER_MOVED: "This folder moved in the meantime. Check where it is now and try again.",
+  ARTIFACT_FOLDER_INTO_ITSELF: "A folder can't move into itself or a folder inside it",
   ARTIFACT_FOLDER_PROJECT_ONLY: "Only workspace artifacts go in folders; leave out the task",
   ARTIFACT_FOLDER_NAME_REQUIRED: "Folder name is required",
   // One message whatever it holds: a private artifact in it is hidden from everyone but its owner.
   ARTIFACT_FOLDER_NOT_EMPTY: "This folder isn't empty, so it can't be deleted. It can also hold private artifacts that only their owner sees",
   artifactFolderNameTooLong: (max: number) => `Folder name must be at most ${max} characters`,
-  artifactFolderLimit: (max: number) => `At most ${max} folders fit in one place. Put the new one inside another folder`,
+  artifactFolderLimit: (max: number) => `At most ${max} folders fit in one place. Choose another folder`,
   artifactPinLimit: (max: number) => `A workspace can pin at most ${max} artifacts. Unpin one first`,
   artifactNameTooLong: (max: number) => `Artifact name must be at most ${max} characters`,
 } as const;

@@ -617,10 +617,14 @@ describe("MCP tools", () => {
   it("offers folders to a person's agent only", () => {
     const naming = (teamAgent: boolean) =>
       getToolDefinitions({ teamAgent })
-        .filter((tool) => ["list_artifacts", "create_artifact", "list_task_artifacts", "create_task_artifact"].includes(tool.name) && /folder/i.test(JSON.stringify(tool)))
+        .filter((tool) => ["list_artifacts", "create_artifact", "move_artifact", "list_task_artifacts", "create_task_artifact", "move_task_artifact"].includes(tool.name) && /folder/i.test(JSON.stringify(tool)))
         .map((tool) => tool.name);
-    expect(naming(false)).toHaveLength(4);
+    expect(naming(false)).toHaveLength(6);
     expect(naming(true)).toEqual([]);
+    // With no folder to name, a team agent's move needs its task.
+    const moveRequires = (teamAgent: boolean) => getToolDefinitions({ teamAgent }).find((tool) => tool.name === "move_artifact")?.inputSchema.required;
+    expect(moveRequires(false)).toEqual(["artifactId"]);
+    expect(moveRequires(true)).toEqual(["artifactId", "taskId"]);
   });
 
   it("should have correct required fields for get_task_artifact", () => {
@@ -693,7 +697,9 @@ describe("MCP tools", () => {
     const tool = tools.find((t) => t.name === "move_task_artifact");
 
     expect(tool).toBeDefined();
-    expect(tool?.inputSchema.required).toEqual(["artifactId", "taskId"]);
+    // A person's agent can name a folder instead of a task.
+    expect(tool?.inputSchema.required).toEqual(["artifactId"]);
+    expect(tool?.inputSchema.properties).toHaveProperty("taskId");
     // Advertises the ref form, so unscoped clients need projectId exposed.
     expect(tool?.inputSchema.properties.projectId).toBeDefined();
   });

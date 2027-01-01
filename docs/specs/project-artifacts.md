@@ -272,8 +272,8 @@ artifact's visibility check. Comment rows keep everything else.
 ## Folders
 
 OS-3112. Folders organize project artifacts. OS-3495 shipped creating,
-renaming, deleting, and browsing team folders. Moving files and folders is
-OS-3496, and private folders are OS-3497.
+renaming, deleting, and browsing team folders, and OS-3496
+[moving](#moving-within-the-project). Private folders are OS-3497.
 
 - **Any depth, any name.** Folders nest without a limit, and two folders in
   one place can share a name: IDs identify them, in links and commands too. A
@@ -300,16 +300,17 @@ OS-3496, and private folders are OS-3497.
   `@` mentions, and pins find an artifact wherever it is, under the same
   privacy rules.
 - **Leaving the project clears the folder.** An artifact moved into a task
-  loses its `folderId`. A task artifact moved to the project lands at the
-  root; picking a folder comes with OS-3496. Until then an open folder takes
-  no drop, since the artifact would land somewhere else.
+  loses its `folderId`. A task artifact moved to the project lands in the
+  folder the move names, or at the root.
 
 ## Moving
 
 Drag a task artifact pill onto the Artifacts page, or onto the sidebar's
 Artifacts item, to move it to the project: `taskId` is cleared and the task no
-longer lists it. Drag a project artifact onto a task's Resources to move it
-into the task. A confirm dialog names the direction.
+longer lists it. The page puts it in the open folder, a folder on the page in
+that folder, and the sidebar item at the root. Drag a project artifact onto a
+task's Resources to move it into the task. A confirm dialog names the
+direction.
 
 Rules:
 
@@ -318,15 +319,22 @@ Rules:
   is unchanged.
 - Activity log: `artifact_removed` / `artifact_added` on the task, as today.
 - The move is a no-op when the artifact is already there: on that task, or a
-  project artifact sent to the project, which keeps its visibility.
+  project artifact sent to the project without a folder named, which keeps its
+  folder and visibility.
 - The file name stays unchanged, even when the target has the same one. A
   move to the project writes `nameSortKey`, which task artifacts from before
   OS-2860 lack.
-- A move counts as an edit: `updatedAt` and `updatedBy` are stamped, so the
-  artifact rises in "Last updated" (unlike a visibility switch).
+- A move to or from a task counts as an edit: `updatedAt` and `updatedBy` are
+  stamped, so the artifact rises in "Last updated" (unlike a visibility
+  switch).
 - The dialog's confirm sends the task it was dragged from
-  (`expectedTaskId`, null for the project). If the artifact moved since, the
-  server rejects the move and asks for a new drag.
+  (`expectedTaskId`, null for the project) and the folder, if the drag knew it
+  (`expectedFolderId`). If the artifact moved since, the server rejects the
+  move and says to check where it is now.
+- A move the server refuses closes the dialog, which has nothing to change. Any
+  other error, such as a lost connection, leaves it open for a retry.
+- A move names a task or a folder, never both. A task with `folderId`, null
+  included, is rejected.
 - `artifactCount` drops on the task it leaves and rises on the task it joins.
 - A move into a task clears the pin: only project artifacts are pinned. The
   confirm dialog says a pinned one leaves the sidebar; dragged from its
@@ -345,6 +353,47 @@ Rules:
   second window or tab; in one window the sidebar's Artifacts item is the only
   target. Members can drag a pinned sidebar row ([Pins](#pins)) onto a task's
   Resources, an in-window source; the wider UX is OS-3059.
+
+### Moving within the project
+
+OS-3496. Files and folders move between folders and the root, by drag and drop
+or with a picker.
+
+- **Two mutations.** `moveTaskArtifact` takes `folderId` with `taskId: null`:
+  an ID, or null for the root. Absent, a project artifact stays where it is,
+  so older callers keep their meaning. `artifactFolders.move` takes `parentId`,
+  null for the root. Both need `TASK_UPDATE`.
+- **Only the place changes.** A file keeps its ID, link, versions, comments,
+  pin, visibility, `updatedAt`, and `updatedBy`. Filing a document isn't an
+  edit, and tidying up would otherwise push every moved file to the top of
+  "Last updated". A private file in a team folder stays private.
+- **A folder takes everything along.** What is in it points at the folder, so
+  one row changes, whatever it holds. That includes private files the mover
+  can't see, which stay private. The moved folder's own `updatedAt` and
+  `updatedBy` are stamped, as on a rename; nothing sorts by them.
+- **Rejected:** a folder into itself or a folder inside it, a destination in
+  another project or not there ("Folder not found"), and a destination that
+  already holds 200 folders. The server walks up from the destination to find
+  a cycle, one read a level. Names can repeat, so a namesake at the
+  destination is fine.
+- **Stale moves:** the app sends the folder it showed the item in
+  (`expectedFolderId`, `expectedParentId`, null for the root), and the server
+  rejects the move if it is somewhere else by now. The CLI and MCP name the
+  item by ID and send none.
+- **Drag and drop:** drag a card or row onto a folder, or onto a name in the
+  breadcrumb, where "…" stands for the folder it opens. It moves at once, with
+  a toast that says where: who sees it doesn't change, so there is no confirm.
+  A folder doesn't take itself. The page's background takes only a task's
+  artifact, which still gets the confirm. A sidebar pin can be dropped on a
+  folder too; it doesn't know its folder, so that move sends no expected one.
+- **Picker:** **Move to…** in a card's, row's, or folder's `...` menu and in
+  the artifact page's, for members. It opens where the item is and shows one
+  level: open a folder to go in, the arrow to go back up, **Move here** to
+  move. Move here is disabled at the current location, and a folder can't
+  open itself. A refused destination keeps the picker open, to choose another.
+  If the item itself moved meanwhile, the picker closes, since it started from
+  a place the item has left. The picker subscribes to
+  the level it shows, only while it is open.
 
 ## Lifecycle
 
@@ -631,8 +680,10 @@ sidebar's **Artifacts** row sits under Threads.
     collapse into a "…" that opens the nearest hidden one.
   - New document, Private document, and Upload create in the open folder.
     **New folder** is in the same menu.
-  - A folder's `...` menu: Rename…, Copy link, Copy ID, Delete… . Rename and
-    Delete are for members.
+  - A folder's `...` menu: Rename…, Move to…, Copy link, Copy ID, Delete… .
+    Rename, Move, and Delete are for members.
+  - Files and folders [move](#moving-within-the-project) by drag and drop or
+    from their `...` menu.
   - An empty folder says "This folder is empty" and offers New document.
   - A folder that is gone, in another project, or not yours to see shows
     "Folder not found" with a "Back to artifacts" link.
@@ -682,8 +733,8 @@ sidebar's **Artifacts** row sits under Threads.
   **Write the first document**. A filter or search with no match shows
   an unframed message with **Clear filters**, which resets search, Type, and owner, keeps the sort, and moves
   focus to the search box.
-- **The `...` menu:** Pin/Unpin, Copy link, Copy ID,
-  Delete…. Delete is for members. It asks first, since there is no undo, and
+- **The `...` menu:** Pin/Unpin, Move to…, Copy link, Copy ID,
+  Delete…. Move and Delete are for members. Delete asks first, since there is no undo, and
   says the artifact's version history and comments go with it.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
@@ -713,7 +764,7 @@ sidebar's **Artifacts** row sits under Threads.
 - **The header** shows the Private/Team menu (owner only) as the first
   control of its right-hand group, then pin, comments, and the `...` menu
   ([task artifacts](task-artifacts.md#task-sidebar-behavior)). Members
-  get Delete… at the bottom of that menu; everyone gets Copy link.
+  get Move to… in that menu and Delete… at its bottom; everyone gets Copy link.
   Deleting from the full page goes to the Artifacts page (the artifact's
   folder, if it has one) before the delete is sent, so the page never shows "Artifact not found".
 
@@ -921,7 +972,8 @@ alias for existing scripts.
 - `upload-image` still takes a task: project files belong to the project, so
   any task of it works for a project artifact's images.
 - `replace <id> …` (unchanged rules)
-- `move <id> (--to-task <ref> | --to-project)`
+- `move <id> (--to-task <ref> | --to-project | --to-folder <folderId> | --to-root)`.
+  `--to-project` leaves a project artifact in its folder; `--to-root` takes it out.
 - `pin <id>`, `unpin <id>`
 - `versions <id>`, `restore <id> --version <versionId>` (OS-2864). `get
   --version` prints that version's name and content.
@@ -929,7 +981,8 @@ alias for existing scripts.
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
 - `folders list [--parent <folderId>]`, `folders create --name <name>
   [--parent <folderId>]`, `folders rename <folderId> --name <name>`,
-  `folders delete <folderId>` (OS-3495). `list` shows one level; without
+  `folders delete <folderId>` (OS-3495), and `folders move <folderId>
+  (--to-folder <folderId> | --to-root)` (OS-3496). `list` shows one level; without
   `--parent`, the root's folders.
 - `create --folder` means a project artifact in that folder, Team unless
   `--private`, and takes the folder's project when no `--project` names one.
@@ -955,7 +1008,8 @@ new name and, for existing configs, its old `*_task_artifact*` name
 - `update_artifact` adds `visibility` and `preview`.
 - `list_artifacts` returns `preview` in each summary that has one, so
   agents can scan artifacts without fetching content.
-- `move_artifact`: `taskId: null` moves to the project.
+- `move_artifact`: `taskId: null` moves to the project. `folderId` moves to a
+  folder, or to the root with null, and needs no `taskId` (OS-3496).
 - OS-2860 shipped `create_artifact`'s `project` and `preview`, `preview` on
   `update_artifact`, and the project list, which returns its first 100
   artifacts. OS-2861 added `visibility` to both, which on create implies
@@ -967,7 +1021,9 @@ new name and, for existing configs, its old `*_task_artifact*` name
   `create_artifact_folder { name, parentId? }`, `update_artifact_folder
   { folderId, name }`, `delete_artifact_folder { folderId }`. `create_artifact`
   and `list_artifacts` take `folderId`, and summaries carry it. Listing a
-  missing folder fails, as on the CLI. `create_artifact` with a `folderId` and
+  missing folder fails, as on the CLI. OS-3496 added `move_artifact_folder
+  { folderId, parentId }`, with null for the root. It is its own tool, like
+  `move_artifact`, so a rename and a move can't half succeed. `create_artifact` with a `folderId` and
   no `projectId` uses the folder's project. A team
   Space's agent gets no folder tools and no `folderId` argument: its key can't
   list project artifacts either.

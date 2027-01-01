@@ -1,5 +1,6 @@
 import { v } from "convex/values";
-import { mutation, query } from "../_generated/server";
+import { mutation, query, type MutationCtx } from "../_generated/server";
+import type { Id } from "../_generated/dataModel";
 import { getAuthenticatedAccess, getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { ensure } from "../lib/shared/ensure";
@@ -12,11 +13,12 @@ import {
   listArtifactFolderPath,
   listPrivateArtifactsOnlyIn,
   listTeamArtifactFolders,
+  moveArtifactFolder,
   normalizeArtifactFolderId,
   renameArtifactFolder,
 } from "./lib/artifactFoldersRepo";
 import { normalizeArtifactFolderName } from "./lib/normalize";
-import { requireWritableArtifactFolder } from "./lib/permissions";
+import { requireArtifactFolderIn, requireWritableArtifactFolder } from "./lib/permissions";
 import { artifactFolderRefValidator, artifactFolderValidator, toArtifactFolder, toArtifactFolderRef } from "./lib/validators";
 
 // Folders of project artifacts (docs/specs/project-artifacts.md#folders).
@@ -52,6 +54,11 @@ export const getPath = query({
   },
 });
 
+async function requireRoomForFolder(ctx: MutationCtx, projectId: Id<"projects">, parentId: Id<"artifactFolders"> | undefined): Promise<void> {
+  const siblings = await listTeamArtifactFolders(ctx, projectId, parentId, MAX_FOLDERS_PER_PARENT);
+  ensure(siblings.length < MAX_FOLDERS_PER_PARENT).isTrue(errors.artifactFolderLimit(MAX_FOLDERS_PER_PARENT));
+}
+
 /** Creates a team folder in `parentId`, or at the root. Names can repeat. */
 export const create = mutation({
   args: { projectId: v.id("projects"), parentId: v.optional(v.id("artifactFolders")), name: v.string(), apiKey: v.optional(v.string()) },
@@ -59,11 +66,9 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_UPDATE);
-    const parent = args.parentId ? await getVisibleArtifactFolderById(ctx, args.parentId, user._id) : null;
-    if (args.parentId) ensure(parent?.projectId).eq(args.projectId, errors.ARTIFACT_FOLDER_NOT_FOUND);
+    const parent = args.parentId ? await requireArtifactFolderIn(ctx, args.projectId, args.parentId, user._id) : null;
     const name = normalizeArtifactFolderName(args.name);
-    const siblings = await listTeamArtifactFolders(ctx, args.projectId, args.parentId, MAX_FOLDERS_PER_PARENT);
-    ensure(siblings.length < MAX_FOLDERS_PER_PARENT).isTrue(errors.artifactFolderLimit(MAX_FOLDERS_PER_PARENT));
+    await requireRoomForFolder(ctx, args.projectId, args.parentId);
     return insertArtifactFolder(ctx, { projectId: args.projectId, parentId: args.parentId, visibility: parent?.visibility ?? "team", name }, user._id);
   },
 });
@@ -74,6 +79,30 @@ export const rename = mutation({
   handler: async (ctx, args) => {
     const { user, folder } = await requireWritableArtifactFolder(ctx, args.folderId, args.apiKey);
     await renameArtifactFolder(ctx, folder._id, normalizeArtifactFolderName(args.name), user._id);
+    return null;
+  },
+});
+
+/** Moves a folder, with everything in it, into `parentId` or to the root (null) (docs/specs/project-artifacts.md#moving-within-the-project). */
+export const move = mutation({
+  args: {
+    folderId: v.id("artifactFolders"),
+    parentId: v.union(v.id("artifactFolders"), v.null()),
+    /** The parent (null: the root) the caller saw it in; a move since then is rejected. */
+    expectedParentId: v.optional(v.union(v.id("artifactFolders"), v.null())),
+    apiKey: v.optional(v.string()),
+  },
+  returns: v.null(),
+  handler: async (ctx, args) => {
+    const { user, folder } = await requireWritableArtifactFolder(ctx, args.folderId, args.apiKey);
+    const from = folder.parentId ?? null;
+    if (args.expectedParentId !== undefined) ensure(from).eq(args.expectedParentId, errors.ARTIFACT_FOLDER_MOVED);
+    if (from === args.parentId) return null;
+    const parent = args.parentId ? await requireArtifactFolderIn(ctx, folder.projectId, args.parentId, user._id) : null;
+    const path = parent ? await listArtifactFolderPath(ctx, parent) : [];
+    ensure(path.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
+    await requireRoomForFolder(ctx, folder.projectId, parent?._id);
+    await moveArtifactFolder(ctx, folder._id, parent?._id, user._id);
     return null;
   },
 });

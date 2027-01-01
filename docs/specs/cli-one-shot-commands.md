@@ -47,13 +47,14 @@ Commands covered:
 - `convoy artifacts get <artifactId> [--version <versionId>]`
 - `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] [--folder <folderId>] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
-- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
+- `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project | --to-folder <folderId> | --to-root)`
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts folders list [--parent <folderId>]`
 - `convoy artifacts folders create --name <name> [--parent <folderId>]`
 - `convoy artifacts folders rename <folderId> --name <name>`
+- `convoy artifacts folders move <folderId> (--to-folder <folderId> | --to-root)`
 - `convoy artifacts folders delete <folderId>`
 - `convoy artifacts threads <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
@@ -695,16 +696,23 @@ does not repeat". `--limit` takes a whole number from 1.
 ### `artifacts move`
 
 - Calls `artifacts.artifacts.moveTaskArtifact`.
-- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project)`.
-- Exactly one of `--to-task` and `--to-project` is required.
+- Usage: `convoy artifacts move <artifactId> (--to-task <taskId> | --to-project | --to-folder <folderId> | --to-root)`.
+- Exactly one of the four is required.
 - `--to-task` accepts a task ID or ref, resolved like `tasks get` (`--project`,
   `--org`). A private project artifact moved into a task becomes Team, and the
   help says so: the CLI has no confirm dialog.
 - `--to-project` moves the artifact out of its task into its own project, as a
-  Team artifact ([project-artifacts.md](project-artifacts.md#moving)).
+  Team artifact ([project-artifacts.md](project-artifacts.md#moving)). One
+  already in the project stays in its folder.
+- `--to-folder` and `--to-root` send `folderId` (null for the root) and change
+  only where a project artifact is
+  ([project-artifacts.md](project-artifacts.md#moving-within-the-project)).
 - JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
-  move to the project. Text output says `Location: project` and claims no
-  visibility: a project artifact sent there stays as it is.
+  move to the project, plus `folderId` for `--to-folder` and `--to-root`.
+- Text output names the place: `Task: <id>`, `Folder: <id>`,
+  `Location: project root` for `--to-root`, or `Location: project` for
+  `--to-project`. It claims no visibility: a project artifact sent there stays
+  as it is.
 
 ### `artifacts pin` / `artifacts unpin`
 
@@ -738,12 +746,15 @@ does not repeat". `--limit` takes a whole number from 1.
 
 ### `artifacts folders`
 
-- `list`, `create`, `rename` and `delete` call `artifacts.artifactFolders.list`,
-  `create`, `rename` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
+- `list`, `create`, `rename`, `move` and `delete` call `artifacts.artifactFolders.list`,
+  `create`, `rename`, `move` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
 - `list` and `create` use the project (`--project`, else the configured one);
   `--parent <folderId>` is the folder to look or create in, else the root.
   A missing folder fails with "Folder not found", here and in `artifacts list --folder`.
+- `move` needs exactly one of `--to-folder` and `--to-root`, so a forgotten
+  target never means the root.
 - JSON output: `list` the folders, `create` and `rename` `{ folderId }`,
+  `move` `{ folderId, parentId }` (null for the root),
   `delete` `{ folderId, deleted }`.
 
 ### `artifacts threads`

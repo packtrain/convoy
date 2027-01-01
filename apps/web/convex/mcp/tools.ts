@@ -86,6 +86,7 @@ export type ToolName =
   | "list_artifact_folders"
   | "create_artifact_folder"
   | "update_artifact_folder"
+  | "move_artifact_folder"
   | "delete_artifact_folder"
   | "list_artifact_comments"
   | "create_artifact_comment"
@@ -2020,7 +2021,7 @@ export function getToolDefinitions(
     {
       name: "move_artifact",
       description:
-        "Move an artifact to another task in the same project, or to the project with taskId null. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.",
+        `Move an artifact to another task in the same project, or to the project with taskId null${forPerson ? ", or into a project folder with folderId" : ""}. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -2032,9 +2033,16 @@ export function getToolDefinitions(
             type: ["string", "null"],
             description: 'Target task ID or ref (e.g. "ABC-5") in the same project, or null to move it to the project',
           },
+          ...(forPerson && {
+            folderId: {
+              type: ["string", "null"],
+              description:
+                "Target project folder, from list_artifact_folders, or null for the project's root. Leave out taskId with it. Without it, a task artifact lands at the root and a project artifact stays in its folder.",
+            },
+          }),
           projectId: projectIdProperty,
         },
-        required: ["artifactId", "taskId"],
+        required: forPerson ? ["artifactId"] : ["artifactId", "taskId"],
       },
     },
     {
@@ -2085,6 +2093,18 @@ export function getToolDefinitions(
           name: { type: "string", description: "New folder name (max 120 chars)" },
         },
         required: ["folderId", "name"],
+      },
+    },
+    {
+      name: "move_artifact_folder",
+      description: "Move an artifact folder, with everything in it, into another folder or to the project's root. Fails for the folder itself and the folders inside it.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folderId: { type: "string", description: "The folder ID to move" },
+          parentId: { type: ["string", "null"], description: "Folder ID to move it into, or null for the root" },
+        },
+        required: ["folderId", "parentId"],
       },
     },
     {

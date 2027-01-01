@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   RESOURCE_DRAG_MIME,
   dragHasArtifactForProject,
+  dragHasFolderItemForProject,
   dragHasResourceForProject,
   dragHasTaskResourceForProject,
   readResourceDragPayload,
@@ -67,6 +68,21 @@ describe("resource drag payload", () => {
     expect(dragHasTaskResourceForProject(fromTask, "project_1")).toBe(true);
     expect(dragHasTaskResourceForProject(fromProject, "project_1")).toBe(false);
 
+    // A folder takes the project's own files and folders, but never itself.
+    const folder = createDataTransfer();
+    setResourceDragPayload(folder, { kind: "folder", projectId: "project_1", resourceId: "folder_1", name: "Design", folderId: null });
+    expect(readResourceDragPayload(folder)).toEqual({ kind: "folder", projectId: "project_1", resourceId: "folder_1", name: "Design", folderId: null });
+    for (const own of [fromProject, folder]) expect(dragHasFolderItemForProject(own, "project_1", "folder_2")).toBe(true);
+    expect(dragHasFolderItemForProject(folder, "project_1", null)).toBe(true);
+    expect(dragHasFolderItemForProject(folder, "project_1", "folder_1")).toBe(false);
+    // Type names are readable by any page while the drag hovers, so only a folder puts its ID in one.
+    expect(fromProject.types.some((type) => type.includes("resource_1"))).toBe(false);
+    expect(dragHasFolderItemForProject(folder, "project_2", "folder_2")).toBe(false);
+    expect(dragHasFolderItemForProject(fromTask, "project_1", "folder_2")).toBe(false);
+    // Tasks and the composer take no folders.
+    expect(dragHasArtifactForProject(folder, "project_1")).toBe(false);
+    expect(dragHasTaskResourceForProject(folder, "project_1")).toBe(false);
+
     // An attachment always has a task.
     const taskless = createDataTransfer();
     taskless.setData(RESOURCE_DRAG_MIME, JSON.stringify({ kind: "attachment", projectId: "project_1", resourceId: "resource_1", name: "a.png" }));
@@ -108,6 +124,13 @@ describe("resource drag payload", () => {
       })
     );
     expect(readResourceDragPayload(emptyTask)).toBeNull();
+
+    // A folder has no task, and an unreadable source folder must not pass as an unknown one.
+    for (const wrong of [{ kind: "folder", taskId: "task_1" }, { kind: "artifact", folderId: 1 }, { kind: "folder", folderId: "" }]) {
+      const dataTransfer = createDataTransfer();
+      dataTransfer.setData(RESOURCE_DRAG_MIME, JSON.stringify({ projectId: "project_1", resourceId: "resource_1", name: "Plan", ...wrong }));
+      expect(readResourceDragPayload(dataTransfer)).toBeNull();
+    }
   });
 
   test("rejects an unknown kind", () => {

@@ -1112,16 +1112,19 @@ inside a successful JSON-RPC response.
 
 ### `move_artifact`
 
-Move an artifact to another task in the same project, or to the project. The
-artifact leaves the source task, taking its comments with it. A task artifact
+Move an artifact to another task in the same project, to the project, or into
+one of the project's folders. An artifact that leaves a task takes its comments
+with it. A task artifact
 moved to the project is Team, and a private project artifact moved into a task
 becomes Team. Sending an artifact where it already is changes nothing: a private
-project artifact sent to the project stays private.
+project artifact sent to the project stays private. A move between folders keeps
+everything on the artifact, including who can see it and its "last updated" time.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `artifactId` | `string` | Yes | |
-| `taskId` | `string \| null` | Yes | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
+| `taskId` | `string \| null` | Unless `folderId` is given | Target task ID or ref (e.g. `ABC-5`) in the same project, or `null` to move it to the project. |
+| `folderId` | `string \| null` | No | Target project folder, or `null` for the root. Leave out `taskId` with it. Without it, a task artifact lands at the root and a project artifact stays in its folder. |
 | `projectId` | `string` | No | Required to resolve a ref on a connection with no `?project=` default. |
 
 ### `delete_artifact`
@@ -1160,6 +1163,16 @@ Rename a folder.
 |---|---|---|
 | `folderId` | `string` | Yes |
 | `name` | `string` | Yes |
+
+### `move_artifact_folder`
+
+Move a folder, with everything in it, into another folder or to the root. The
+call fails when the target is the folder itself or a folder inside it.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `folderId` | `string` | Yes | |
+| `parentId` | `string \| null` | Yes | Folder to move it into, or `null` for the root. |
 
 ### `delete_artifact_folder`
 

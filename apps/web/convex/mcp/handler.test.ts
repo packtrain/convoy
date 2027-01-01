@@ -4958,16 +4958,20 @@ describe("handleMcpRequest artifact tools", () => {
     const created = await call("create_artifact_folder", { name: "Weekly", parentId: "folder_1" });
     expect(JSON.parse((created?.result as { content: { text: string }[] }).content[0].text)).toEqual({ folderId: "folder_2" });
     await call("update_artifact_folder", { folderId: "folder_2", name: "Daily" });
+    await call("move_artifact_folder", { folderId: "folder_2", parentId: null });
     await call("delete_artifact_folder", { folderId: "folder_2" });
     expect(runMutation.mock.calls).toEqual([
       [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Weekly", parentId: "folder_1", apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.move, { folderId: "folder_2", parentId: null, apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.remove, { folderId: "folder_2", apiKey: "sk_user_test" }],
     ]);
 
     runMutation.mockClear();
     expect((await call("create_artifact_folder", { name: " " }))?.error?.code).toBe(-32602);
     expect((await call("delete_artifact_folder", {}))?.error?.code).toBe(-32602);
+    // A forgotten parent is a mistake, not the root.
+    expect((await call("move_artifact_folder", { folderId: "folder_2" }))?.error?.code).toBe(-32602);
     expect(runMutation).not.toHaveBeenCalled();
   });
 
@@ -5506,6 +5510,20 @@ describe("handleMcpRequest artifact tools", () => {
       taskId: null,
       apiKey: "sk_user_test",
     });
+  });
+
+  // The test above passes taskId: null; a folder alone means the project too.
+  test("move_artifact with a folderId files it in that folder, or at the root with null; with neither it fails", async () => {
+    const { ctx, runMutation } = createActionCtx(null);
+    const call = (args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, "sk_user_test", { jsonrpc: "2.0", id: 23.88, method: "tools/call", params: { name: "move_artifact", arguments: { artifactId: "artifact_1", ...args } } });
+    for (const folderId of ["folder_1", null]) {
+      expect((await call({ folderId }))?.error).toBeUndefined();
+      expect(runMutation).toHaveBeenLastCalledWith(api.artifacts.artifacts.moveTaskArtifact, { artifactId: "artifact_1", taskId: null, folderId, apiKey: "sk_user_test" });
+    }
+    runMutation.mockClear();
+    expect((await call({}))?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
   });
 
   test("move_task_artifact rejects invalid artifact ID shapes before mutation", async () => {

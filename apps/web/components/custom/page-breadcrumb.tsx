@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, type ComponentProps, type ReactNode } from "react";
 
 import {
   Breadcrumb,
@@ -20,6 +20,8 @@ export interface PageBreadcrumbParent {
   ariaLabel?: string;
   /** Also applies to the separator after it, so hiding a parent hides both. */
   className?: string;
+  /** For the item around the link, e.g. to make it a drop target. */
+  itemProps?: ComponentProps<"li">;
 }
 
 /** A page's way back: its parents, then the page itself. A `page` that isn't text brings its own markup. */
@@ -40,7 +42,7 @@ export function PageBreadcrumb({
         {parents.map((parent, index) => (
           // Two parents can share a label: nested folders of one name.
           <Fragment key={index}>
-            <BreadcrumbItem className={cn("min-w-0 shrink-0", parent.className)}>
+            <BreadcrumbItem {...parent.itemProps} className={cn("min-w-0 shrink-0", parent.className, parent.itemProps?.className)}>
               {parent.href ? (
                 <BreadcrumbLink asChild className="truncate">
                   <AppLink href={parent.href} title={parent.title} aria-label={parent.ariaLabel}>

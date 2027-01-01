@@ -188,15 +188,17 @@ export const handleMoveTaskArtifact: ToolHandler = async ({
   getProjectId,
 }) => {
   const artifactId = should.beId<"artifacts">(args, "artifactId");
-  // Null moves it to the project (docs/specs/project-artifacts.md#mcp).
+  const folderId = should.beNullableId<"artifactFolders">(args, "folderId");
+  // Null moves it to the project, and so does a folder (docs/specs/project-artifacts.md#mcp).
   const taskId =
-    args.taskId === null
+    args.taskId === null || (args.taskId === undefined && folderId !== undefined)
       ? null
       : await resolveTaskIdOrRef(ctx, apiKey, should.beString(args, "taskId"), "taskId", getProjectId);
 
   return ctx.runMutation(api.artifacts.artifacts.moveTaskArtifact, {
     artifactId,
     taskId,
+    ...(folderId !== undefined && { folderId }),
     apiKey,
     attributionToken,
   });

@@ -95,6 +95,8 @@ vi.mock("convex/react", async () => {
       if (getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.listPinnedArtifactsForOrganization)) {
         return [{ projectId: "project_1", artifacts: pinned.ids.map((_id) => ({ _id, name: "Plan", contentType: "markdown" })) }];
       }
+      if (getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.list)) return [];
+      if (getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.getPath)) return [{ _id: (args as { folderId: string }).folderId, name: "Reports" }];
       if (getFunctionName(fn) !== getFunctionName(api.users.core.current)) throw new Error(`Unmocked query ${getFunctionName(fn)}`);
       return { _id: "user_owner" };
     },
@@ -2075,21 +2077,23 @@ describe("TaskArtifactPanel", () => {
   });
 
   // The breadcrumb test above renders the same page but opens no menu; a delete needs the confirm and the redirect.
-  test("the header's ... menu copies the page's link and deletes a project artifact after a confirm; read-only and task artifacts get no Delete", async () => {
+  test("the header's ... menu copies the page's link, moves a project artifact, and deletes it after a confirm; read-only and task artifacts get neither", async () => {
     const projectArtifact = { _id: "artifact_1", projectId: "project_1", name: "Runbook", fileName: "runbook.md", content: "# Runbook" };
+    const page = (disabled = false) => (
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_1"
+        fullPage
+        disabled={disabled}
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+    let view!: ReturnType<typeof render>;
     const renderPage = (artifact: Record<string, unknown>, disabled = false) => {
       cleanup();
       useTaskArtifactMock.mockReturnValue(artifact);
-      render(
-        <TaskArtifactPanel
-          selectedArtifactId="artifact_1"
-          fullPage
-          disabled={disabled}
-          onClose={vi.fn()}
-          onInvalidSelection={vi.fn()}
-          onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
-        />
-      );
+      view = render(page(disabled));
     };
 
     renderPage(projectArtifact);
@@ -2098,6 +2102,30 @@ describe("TaskArtifactPanel", () => {
     pickAction("Copy link");
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/o/acme/OS/artifacts/artifact_1`);
 
+    pickAction("Move to…");
+    expect(screen.getByRole("dialog", { name: 'Move "Runbook"' })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    // A teammate moves it while the picker is open: the move still names the folder it was opened from.
+    const inFolder = (folderId: string) => ({ ...projectArtifact, folderId, folder: { _id: folderId, name: "Reports" } });
+    renderPage(inFolder("folder_a"));
+    pickAction("Move to…");
+    fireEvent.click(screen.getByRole("button", { name: "Back to Artifacts" }));
+    useTaskArtifactMock.mockReturnValue(inFolder("folder_c"));
+    view.rerender(page());
+    fireEvent.click(screen.getByRole("button", { name: "Move here" }));
+    expect(pinMock).toHaveBeenLastCalledWith("artifacts/artifacts:moveTaskArtifact", expect.objectContaining({ folderId: null, expectedFolderId: "folder_a" }));
+
+    // It leaves for a task and comes back: the old picker stays closed.
+    renderPage(projectArtifact);
+    pickAction("Move to…");
+    for (const artifact of [{ ...projectArtifact, taskId: "task_1" }, projectArtifact]) {
+      useTaskArtifactMock.mockReturnValue(artifact);
+      view.rerender(page());
+      expect(screen.queryByRole("dialog")).toBeNull();
+    }
+    renderPage(projectArtifact);
+
     pickAction("Delete…");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     // It leaves first, so the page never flashes "Artifact not found".
@@ -2105,9 +2133,9 @@ describe("TaskArtifactPanel", () => {
     expect(pinMock).toHaveBeenLastCalledWith("artifacts/artifacts:deleteTaskArtifact", { artifactId: "artifact_1" });
 
     renderPage(projectArtifact, true);
-    expect(actionNames()).not.toContain("Delete…");
+    expect(actionNames()).not.toEqual(expect.arrayContaining([expect.stringMatching(/Delete|Move/)]));
     renderPage({ ...projectArtifact, taskId: "task_1" });
-    expect(actionNames()).not.toContain("Delete…");
+    expect(actionNames()).not.toEqual(expect.arrayContaining([expect.stringMatching(/Delete|Move/)]));
   });
 
   test("full-page mode never wraps in the mobile drawer", () => {

@@ -37,5 +37,13 @@ export const handleUpdateArtifactFolder: ToolHandler = async ({ ctx, apiKey, arg
     apiKey,
   });
 
+export const handleMoveArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) => {
+  const folderId = should.beId<"artifactFolders">(args, "folderId");
+  const parentId = should.beNullableId<"artifactFolders">(args, "parentId");
+  // Null is the root, so a forgotten parentId must not mean it.
+  if (parentId === undefined) throwInvalidParams("parentId is required: a folder ID, or null for the root");
+  return ctx.runMutation(api.artifacts.artifactFolders.move, { folderId, parentId, apiKey });
+};
+
 export const handleDeleteArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) =>
   ctx.runMutation(api.artifacts.artifactFolders.remove, { folderId: should.beId<"artifactFolders">(args, "folderId"), apiKey });

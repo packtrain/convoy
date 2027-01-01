@@ -75,6 +75,11 @@ export async function renameArtifactFolder(ctx: MutationCtx, folderId: Id<"artif
   await ctx.db.patch("artifactFolders", folderId, { name, nameSortKey: toArtifactNameSortKey(name), updatedBy: userId, updatedAt: Date.now() });
 }
 
+/** Only its parent changes: what it holds points at the folder itself. */
+export async function moveArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, parentId: Id<"artifactFolders"> | undefined, userId: Id<"users">): Promise<void> {
+  await ctx.db.patch("artifactFolders", folderId, { parentId, updatedBy: userId, updatedAt: Date.now() });
+}
+
 /** Deletes the folder and moves the `artifacts` left in it to the root. */
 export async function deleteArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, artifacts: Doc<"artifacts">[]): Promise<void> {
   for (const artifact of artifacts) await ctx.db.patch("artifacts", artifact._id, { folderId: undefined });

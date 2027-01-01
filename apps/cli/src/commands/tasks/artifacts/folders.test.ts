@@ -23,7 +23,7 @@ describe("artifacts folders", () => {
     });
   });
 
-  it("lists, creates, renames, and deletes by folder ID", async () => {
+  it("lists, creates, renames, moves, and deletes by folder ID", async () => {
     const folders = [{ _id: "folder_1", name: "Reports" }];
     query.mockResolvedValue(folders);
     await run("list", "--json");
@@ -37,6 +37,15 @@ describe("artifacts folders", () => {
 
     await run("rename", "folder_2", "--name", "Daily", "--json");
     expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily" });
+
+    await expect(run("move", "folder_2", "--json")).rejects.toThrow("Pass --to-folder <folderId> or --to-root");
+    await run("move", "folder_2", "--to-folder", "folder_1", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.move, { folderId: "folder_2", parentId: "folder_1" });
+    // Commander keeps the last parse's options.
+    artifactFoldersCommand.commands.find((command) => command.name() === "move")?.setOptionValue("toFolder", undefined);
+    await run("move", "folder_2", "--to-root", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.move, { folderId: "folder_2", parentId: null });
+    expect(printed()).toEqual({ folderId: "folder_2", parentId: null });
 
     await run("delete", "folder_2", "--json");
     expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.remove, { folderId: "folder_2" });

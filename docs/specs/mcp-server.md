@@ -481,11 +481,12 @@ names and arguments keep "project".
 | `create_artifact` | Create a document artifact (markdown or html) on a task, or with `project: true`, `visibility` or `folderId` on the project; with neither in a thread, the agent default; `preview` for html | Sometimes** |
 | `update_artifact` | Update artifact name, content, html `preview`, and a project artifact's `visibility` (owner only) | No |
 | `replace_in_artifact` | Replace an exact string in artifact content | No |
-| `move_artifact` | Move an artifact to another task in the same project, or to the project with `taskId: null` | Sometimes** |
+| `move_artifact` | Move an artifact to another task in the same project, to the project with `taskId: null`, or to a folder with `folderId` | Sometimes** |
 | `delete_artifact` | Delete an artifact | No |
 | `list_artifact_folders` | List the project's artifact folders in `parentId`, or at the root | Yes* |
 | `create_artifact_folder` | Create a Team folder for project artifacts, in `parentId` or at the root | Yes* |
 | `update_artifact_folder` | Rename an artifact folder | No |
+| `move_artifact_folder` | Move an artifact folder into another one, or to the root | No |
 | `delete_artifact_folder` | Delete an empty artifact folder | No |
 | `list_artifact_comments` | List an artifact's comment threads | No |
 | `create_artifact_comment` | Comment on a text snippet in a markdown artifact | No |
@@ -1475,7 +1476,8 @@ Semantics mirror targeted editor replacement:
 | Param | Type | Required | Description |
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
-| `taskId` | string \| null | Yes | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
+| `taskId` | string \| null | Unless `folderId` is given | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
+| `folderId` | string \| null | No | Target project folder, or `null` for the root. Implies `taskId: null`; fails with a task. A team Space's agent has no `folderId`, so its `taskId` is required |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Moves the artifact — it leaves the source task, taking its comments. The target
@@ -1492,13 +1494,14 @@ project artifact sent to the project stays private. See
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
 
-#### list_artifact_folders, create_artifact_folder, update_artifact_folder, delete_artifact_folder
+#### list_artifact_folders, create_artifact_folder, update_artifact_folder, move_artifact_folder, delete_artifact_folder
 
 | Tool | Params | Returns |
 |------|--------|---------|
 | `list_artifact_folders` | `parentId?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId` |
 | `create_artifact_folder` | `name`, `parentId?`, `projectId?` | `{ folderId }` |
 | `update_artifact_folder` | `folderId`, `name` | `null` |
+| `move_artifact_folder` | `folderId`, `parentId` (null: the root) | `null`; an error for the folder itself or one inside it. A missing `parentId` is invalid, not the root |
 | `delete_artifact_folder` | `folderId` | `null`; an error while the folder holds a folder or an artifact. Former members' private files move to the root instead |
 
 Names can repeat, so every call takes IDs. A `parentId` or `folderId` that

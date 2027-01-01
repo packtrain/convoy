@@ -1,27 +1,32 @@
 // Cross-surface resource drag payload. The task-details Resources section
 // writes it on drag start so task rows can accept the drag and move the
-// artifact or attachment (OS-1711). Mirrors task-drag.ts.
+// artifact or attachment (OS-1711), and the Artifacts page for its files and
+// folders (OS-3496). Mirrors task-drag.ts.
 export const RESOURCE_DRAG_MIME = "application/x-convoy-resource";
 const RESOURCE_DRAG_PROJECT_MIME_PREFIX = "application/x-convoy-resource-project-";
 // Kind marker for targets that accept one kind only, e.g. the thread composer (OS-3036).
 const RESOURCE_DRAG_KIND_MIME_PREFIX = "application/x-convoy-resource-kind-";
-// A project artifact, with no task (docs/specs/project-artifacts.md#moving).
+// A project artifact or folder, with no task (docs/specs/project-artifacts.md#moving).
 const RESOURCE_DRAG_FROM_PROJECT_MIME = "application/x-convoy-resource-from-project";
+// The dragged folder, so it can refuse itself while the drag hovers.
+const RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX = "application/x-convoy-resource-folder-id-";
 
-const RESOURCE_KINDS = ["artifact", "attachment"] as const;
+const RESOURCE_KINDS = ["artifact", "attachment", "folder"] as const;
 
 export type ResourceDragKind = (typeof RESOURCE_KINDS)[number];
 
 export interface ResourceDragPayload {
   kind: ResourceDragKind;
   projectId: string;
-  // `artifacts` or `taskAttachments` id, per `kind`.
+  // `artifacts`, `taskAttachments` or `artifactFolders` id, per `kind`.
   resourceId: string;
-  // Owning task, so a drop on it can be ignored as a no-op. Absent on a project artifact.
+  // Owning task, so a drop on it can be ignored as a no-op. Absent on a project artifact or folder.
   taskId?: string;
   // The owning task's ref, for the move dialog's copy.
   taskRef?: string;
   name: string;
+  // The folder a project artifact or folder is in; null at the root, absent when the source doesn't know (a sidebar pin).
+  folderId?: string | null;
   // A private project artifact, so a move into a task can say it becomes Team.
   isPrivate?: boolean;
   // Dragged from its sidebar pin, so a move into a task can say it leaves the sidebar.
@@ -43,6 +48,7 @@ export function setResourceDragPayload(
   dataTransfer.setData(RESOURCE_DRAG_MIME, JSON.stringify(payload));
   dataTransfer.setData(resourceDragProjectMime(payload.projectId), "");
   dataTransfer.setData(`${RESOURCE_DRAG_KIND_MIME_PREFIX}${payload.kind}`, "");
+  if (payload.kind === "folder") dataTransfer.setData(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${payload.resourceId.toLowerCase()}`, "");
   if (payload.taskId === undefined) dataTransfer.setData(RESOURCE_DRAG_FROM_PROJECT_MIME, "");
 }
 
@@ -63,6 +69,15 @@ export function dragHasArtifactForProject(
     dragHasResourceForProject(dataTransfer, projectId) &&
     dataTransfer.types.includes(`${RESOURCE_DRAG_KIND_MIME_PREFIX}artifact`) &&
     (from === undefined || dataTransfer.types.includes(RESOURCE_DRAG_FROM_PROJECT_MIME) === (from === "project"))
+  );
+}
+
+/** One of the project's own artifacts or folders, which a folder can take; not the folder `intoId` itself. */
+export function dragHasFolderItemForProject(dataTransfer: DataTransfer, projectId: string, intoId: string | null): boolean {
+  return (
+    dragHasResourceForProject(dataTransfer, projectId) &&
+    dataTransfer.types.includes(RESOURCE_DRAG_FROM_PROJECT_MIME) &&
+    (intoId === null || !dataTransfer.types.includes(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${intoId.toLowerCase()}`))
   );
 }
 
@@ -102,7 +117,7 @@ export function readResourceDragPayload(
     return null;
   }
 
-  const { kind, projectId, resourceId, taskId, taskRef, name, isPrivate, isPinned } = parsed as Record<
+  const { kind, projectId, resourceId, taskId, taskRef, name, folderId, isPrivate, isPinned } = parsed as Record<
     string,
     unknown
   >;
@@ -116,10 +131,14 @@ export function readResourceDragPayload(
   if (typeof resourceId !== "string" || resourceId.length === 0) {
     return null;
   }
-  // Only a project artifact has no task.
+  // Only the project's own artifacts and folders have no task.
   if (taskId === undefined) {
-    if (kind !== "artifact") return null;
-  } else if (typeof taskId !== "string" || taskId.length === 0) {
+    if (kind === "attachment") return null;
+  } else if (kind === "folder" || typeof taskId !== "string" || taskId.length === 0) {
+    return null;
+  }
+  // Absent means unknown and skips the server's stale check, so a malformed one can't pass as absent.
+  if (folderId !== undefined && folderId !== null && (typeof folderId !== "string" || folderId.length === 0)) {
     return null;
   }
 
@@ -131,6 +150,7 @@ export function readResourceDragPayload(
     ...(typeof taskRef === "string" && taskRef.length > 0 && { taskRef }),
     // A missing name only costs the toast its label.
     name: typeof name === "string" && name.length > 0 ? name : kind,
+    ...(folderId !== undefined && { folderId }),
     ...(isPrivate === true && { isPrivate }),
     ...(isPinned === true && { isPinned }),
   };

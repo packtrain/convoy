@@ -149,8 +149,10 @@ function parseArtifactAction(
   }
 
   if (kind === "move_task_artifact") {
-    if (input.taskId === null) {
-      return { action: done ? "Moved artifact to the workspace" : "Move artifact to the workspace", artifactId };
+    // A folder needs no taskId; null is the workspace's root.
+    if (input.taskId === null || (input.taskId === undefined && input.folderId !== undefined)) {
+      const place = typeof input.folderId === "string" ? "a folder" : "the workspace";
+      return { action: `${done ? "Moved" : "Move"} artifact to ${place}`, artifactId };
     }
     if (typeof input.taskId !== "string") return null;
     return {

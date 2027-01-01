@@ -4,6 +4,8 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
+import { ConvexError } from "convex/values";
+import { errors } from "@/convex/artifacts/errors";
 import { api } from "@/convex/_generated/api";
 import { appRoute } from "@/lib/navigation";
 import { withProjectRole } from "@/test-utils/project-role";
@@ -16,7 +18,7 @@ let pageStatus = "Exhausted";
 let role: "member" | "viewer" = "member";
 let pinnedIds: string[] | null = [];
 let locationSearch = "";
-let folders: { _id: string; name: string }[] | undefined = [];
+let folders: { _id: string; name: string; parentId?: string }[] | undefined = [];
 let folderPath: { _id: string; name: string }[] | null | undefined;
 const folderArgs = vi.fn();
 const paginatedArgs = vi.fn();
@@ -125,7 +127,7 @@ describe("ProjectArtifactsPage", () => {
 
     // Cards drag onto a task's Resources; a private one says so, for the "becomes Team" warning.
     const payload = JSON.parse(dragStart(screen.getByRole("link", { name: "Report, HTML, private" })).get(RESOURCE_DRAG_MIME) ?? "");
-    expect(payload).toEqual({ kind: "artifact", projectId: "project_1", resourceId: "a2", name: "Report", isPrivate: true });
+    expect(payload).toEqual({ kind: "artifact", projectId: "project_1", resourceId: "a2", name: "Report", folderId: null, isPrivate: true });
   });
 
   // docs/specs/project-artifacts.md#pins. The card test above has no actions, so this one can't extend it.
@@ -425,17 +427,107 @@ describe("ProjectArtifactsPage", () => {
     expect((screen.getByRole("button", { name: "More ways to create an artifact" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  // use-artifact-move-drop.test.tsx covers the drop itself; which pages take one is this page's choice.
-  test("a task artifact can be dropped at the root, not in a folder, where it would land elsewhere", () => {
-    const dataTransfer = { types: [] as string[], setData: (type: string) => void dataTransfer.types.push(type), dropEffect: "none" };
-    setResourceDragPayload(dataTransfer as unknown as DataTransfer, { kind: "artifact", projectId: "project_1", resourceId: "a9", taskId: "task_1", taskRef: "WEB-1", name: "Spec" });
-    const { rerender } = render(<ProjectArtifactsPage />);
-    // fireEvent returns false when the page takes the drag.
-    expect(fireEvent.dragOver(screen.getByRole("main"), { dataTransfer })).toBe(false);
+  // use-artifact-move-drop.test.tsx covers the drop itself; what on the page takes one, and what it drags, is this page's choice.
+  test("files and folders drag onto folders and the breadcrumb; the page itself takes only a task's artifact", async () => {
+    locationSearch = "?folder=f2";
+    folderPath = [{ _id: "f1", name: "Reports" }, { _id: "f2", name: "Weekly" }];
+    folders = [{ _id: "f3", name: "Old", parentId: "f2" }, { _id: "f4", name: "New", parentId: "f2" }];
+    results = [artifact("a1", "Runbook", { folderId: "f2" })];
+    render(<ProjectArtifactsPage />);
+    const transfer = (store: Map<string, string>) => ({ types: [...store.keys()], getData: (type: string) => store.get(type) ?? "", dropEffect: "none" });
+    // fireEvent returns false when the element takes the drag.
+    const takes = (element: HTMLElement, store: Map<string, string>) => !fireEvent.dragOver(element, { dataTransfer: transfer(store) });
+    const old = screen.getByRole("link", { name: "Old, folder" });
+    const breadcrumb = within(screen.getByRole("navigation", { name: "breadcrumb" }));
+
+    const file = dragStart(screen.getByRole("link", { name: /Runbook/ }));
+    const folder = dragStart(old);
+    for (const own of [file, folder]) {
+      expect(takes(screen.getByRole("main"), own)).toBe(false);
+      expect(takes(screen.getByRole("link", { name: "New, folder" }), own)).toBe(true);
+      expect(takes(breadcrumb.getByRole("link", { name: "Reports" }), own)).toBe(true);
+    }
+    expect(takes(old, folder)).toBe(false);
+
+    fireEvent.drop(old, { dataTransfer: transfer(file) });
+    fireEvent.drop(breadcrumb.getByRole("link", { name: "Artifacts" }), { dataTransfer: transfer(folder) });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Old" moved to Artifacts'));
+    expect(mutate.mock.calls).toEqual([
+      [getFunctionName(api.artifacts.artifacts.moveTaskArtifact), { artifactId: "a1", taskId: null, folderId: "f3", expectedTaskId: null, expectedFolderId: "f2" }],
+      [getFunctionName(api.artifacts.artifactFolders.move), { folderId: "f3", parentId: null, expectedParentId: "f2" }],
+    ]);
+
+    const fromTask = new Map<string, string>();
+    setResourceDragPayload({ setData: (type: string, value: string) => void fromTask.set(type, value) } as unknown as DataTransfer, {
+      kind: "artifact",
+      projectId: "project_1",
+      resourceId: "a9",
+      taskId: "task_1",
+      taskRef: "WEB-1",
+      name: "Spec",
+    });
+    expect(takes(screen.getByRole("main"), fromTask)).toBe(true);
+    fireEvent.drop(screen.getByRole("main"), { dataTransfer: transfer(fromTask) });
+    expect(await screen.findByRole("dialog", { name: 'Move "Spec" to "Weekly"?' })).toBeTruthy();
+  });
+
+  // Drags need a mouse; this is the other way, from the ... menu.
+  test("Move to… walks the folders from where the item is, and moves it to the one shown", async () => {
     locationSearch = "?folder=f1";
     folderPath = [{ _id: "f1", name: "Reports" }];
-    rerender(<ProjectArtifactsPage />);
-    expect(fireEvent.dragOver(screen.getByRole("main"), { dataTransfer })).toBe(true);
+    folders = [
+      { _id: "f2", name: "Weekly", parentId: "f1" },
+      { _id: "f3", name: "Same", parentId: "f1" },
+      { _id: "f4", name: "Same", parentId: "f1" },
+    ];
+    results = [artifact("a1", "Runbook", { folderId: "f1" })];
+    render(<ProjectArtifactsPage />);
+    const open = async (name: string) => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${name}` }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+      return within(await screen.findByRole("dialog", { name: `Move "${name}"` }));
+    };
+    const moveHere = (dialog: ReturnType<typeof within>) => dialog.getByRole("button", { name: "Move here" }) as HTMLButtonElement;
+
+    const file = await open("Runbook");
+    expect(file.getByText("Reports")).toBeTruthy();
+    expect(file.getByText("Current location")).toBeTruthy();
+    expect(moveHere(file).disabled).toBe(true);
+    fireEvent.click(file.getByRole("button", { name: "Weekly" }));
+    expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1", parentId: "f2" });
+    fireEvent.click(file.getByRole("button", { name: "Back to Reports" }));
+    fireEvent.click(file.getByRole("button", { name: "Back to Artifacts" }));
+    expect(file.queryByRole("button", { name: /^Back to/ })).toBeNull();
+    // A refused move keeps the picker open, to choose another place.
+    mutate.mockRejectedValueOnce(new Error("full"));
+    fireEvent.click(moveHere(file));
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+    fireEvent.click(moveHere(file));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifacts.moveTaskArtifact), {
+      artifactId: "a1",
+      taskId: null,
+      folderId: null,
+      expectedTaskId: null,
+      expectedFolderId: "f1",
+    });
+
+    // Two folders of one name: the one picked is the one that gets it. And it moved meanwhile, so the picker
+    // closes: it opened from a place the item has left, and would be refused every time.
+    const stale = await open("Runbook");
+    fireEvent.click(stale.getAllByRole("button", { name: "Same" })[1]);
+    mutate.mockRejectedValueOnce(new ConvexError(errors.ARTIFACT_MOVED));
+    fireEvent.click(moveHere(stale));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mutate.mock.lastCall?.[1]).toMatchObject({ folderId: "f4", expectedFolderId: "f1" });
+    expect(toastError).toHaveBeenLastCalledWith(errors.ARTIFACT_MOVED);
+
+    // A folder can't be opened as its own destination.
+    const folder = await open("Weekly");
+    expect((folder.getByRole("button", { name: "Weekly" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(folder.getByRole("button", { name: "Back to Artifacts" }));
+    fireEvent.click(moveHere(folder));
+    await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.move), { folderId: "f2", parentId: null, expectedParentId: "f1" }));
   });
 
   test("a save that finishes after Cancel leaves the next dialog open", async () => {
@@ -516,6 +608,7 @@ describe("ProjectArtifactsPage", () => {
     cleanup();
     role = "viewer";
     render(<ProjectArtifactsPage />);
+    expect(dragStart(screen.getByRole("link", { name: "Weekly, folder" })).size).toBe(0);
     openMenu("Actions for Weekly");
     expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim())).toEqual(["Copy link", "Copy ID"]);
   });

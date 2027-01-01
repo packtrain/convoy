@@ -28,6 +28,7 @@ import {
   readArtifactContent,
   readArtifactMarkdown,
   readArtifactVersion,
+  setArtifactFolder,
   setArtifactVisibility,
   toArtifactFileName,
   updateArtifact,
@@ -60,7 +61,7 @@ import {
 } from "./lib/validators";
 import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import { errors as taskErrors } from "../tasks/errors";
-import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
+import { getReadableArtifact, requireArtifactAccess, requireArtifactFolderIn, requireWritableArtifact } from "./lib/permissions";
 import { getVisibleArtifactFolderById, normalizeArtifactFolderId } from "./lib/artifactFoldersRepo";
 import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
 import { errors } from "./errors";
@@ -548,23 +549,39 @@ export const replaceInTaskArtifact = mutation({
   },
 });
 
-/** Moves an artifact to another task, or to its project with `taskId: null` (docs/specs/project-artifacts.md#moving). */
+/**
+ * Moves an artifact to another task, or with `taskId: null` to its project, where `folderId` picks the folder
+ * (docs/specs/project-artifacts.md#moving-within-the-project).
+ */
 export const moveTaskArtifact = mutation({
   args: {
     artifactId: v.id("artifacts"),
     taskId: v.union(v.id("tasks"), v.null()),
-    /** The task (null: the project) the caller saw it on; a move since then is rejected. */
+    /** With `taskId: null`; null is the root. Absent, a task artifact lands at the root and a project one stays in its folder. */
+    folderId: v.optional(v.union(v.id("artifactFolders"), v.null())),
+    /** The task (null: the project) and folder (null: the root) the caller saw it in; a move since then is rejected. */
     expectedTaskId: v.optional(v.union(v.id("tasks"), v.null())),
+    expectedFolderId: v.optional(v.union(v.id("artifactFolders"), v.null())),
     apiKey: v.optional(v.string()),
     ...attributionTokenArgs,
   },
   returns: v.null(),
   handler: async (ctx, args) => {
     const { user, principal, artifact, task } = await requireArtifactAccess(ctx, args.artifactId, ProjectPermission.TASK_UPDATE, args.apiKey);
-    if (args.expectedTaskId !== undefined && (artifact.taskId ?? null) !== args.expectedTaskId) {
+    if (
+      (args.expectedTaskId !== undefined && (artifact.taskId ?? null) !== args.expectedTaskId) ||
+      (args.expectedFolderId !== undefined && (artifact.folderId ?? null) !== args.expectedFolderId)
+    ) {
       throw new ConvexError(errors.ARTIFACT_MOVED);
     }
+    ensure(args.taskId !== null && args.folderId !== undefined).isFalse(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
+    const folder = args.folderId ? await requireArtifactFolderIn(ctx, artifact.projectId, args.folderId, user._id) : null;
+    // A folder move records no attribution, but refuses the same contexts.
+    const attribution = await verifyThreadContext(args.attributionToken, principal);
     if ((artifact.taskId ?? null) === args.taskId) {
+      if (args.taskId === null && args.folderId !== undefined && artifact.folderId !== folder?._id) {
+        await setArtifactFolder(ctx, artifact._id, folder?._id);
+      }
       return null;
     }
 
@@ -573,8 +590,7 @@ export const moveTaskArtifact = mutation({
     // above covers the target, and comments keep their project scope.
     if (target) ensure(target.projectId).eq(artifact.projectId, taskErrors.TASKS_SAME_PROJECT);
 
-    const attribution = await verifyThreadContext(args.attributionToken, principal);
-    await moveArtifact(ctx, artifact, target?._id, user._id, attribution);
+    await moveArtifact(ctx, artifact, { taskId: target?._id, folderId: folder?._id }, user._id, attribution);
 
     await transferTaskResourceCount(ctx, { from: task, to: target, field: "artifactCount" });
 
