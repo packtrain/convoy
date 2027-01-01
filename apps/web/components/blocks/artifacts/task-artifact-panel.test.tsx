@@ -2048,6 +2048,32 @@ describe("TaskArtifactPanel", () => {
     expect(screen.queryByRole("link", { name: "Back to task" })).toBeNull();
   });
 
+  // The test above is at the root; this one's artifact sits in a folder.
+  test("a project artifact in a folder links back to that folder", () => {
+    useTaskArtifactMock.mockReturnValue({
+      _id: "artifact_1",
+      projectId: "project_1",
+      folderId: "folder_1",
+      folder: { _id: "folder_1", name: "Reports" },
+      name: "Runbook",
+      fileName: "runbook.md",
+      content: "# Runbook",
+    });
+
+    render(
+      <TaskArtifactPanel
+        selectedArtifactId="artifact_1"
+        fullPage
+        backTarget={{ pathname: "/o/acme/ABC/artifacts" }}
+        onClose={vi.fn()}
+        onInvalidSelection={vi.fn()}
+        onUpdateArtifact={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: "Reports" }).getAttribute("href")).toBe("/o/acme/OS/artifacts?folder=folder_1");
+  });
+
   // The breadcrumb test above renders the same page but opens no menu; a delete needs the confirm and the redirect.
   test("the header's ... menu copies the page's link and deletes a project artifact after a confirm; read-only and task artifacts get no Delete", async () => {
     const projectArtifact = { _id: "artifact_1", projectId: "project_1", name: "Runbook", fileName: "runbook.md", content: "# Runbook" };

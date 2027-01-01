@@ -78,6 +78,7 @@ export function TaskArtifactPanelHeader({
   rootCommentCount,
   onClose,
   taskBreadcrumb,
+  folderName,
   taskRefId,
   isDetailsOpen = false,
   onToggleDetails,
@@ -110,6 +111,8 @@ export function TaskArtifactPanelHeader({
   rootCommentCount: number;
   onClose: () => void;
   taskBreadcrumb: RouteTarget | null;
+  /** A project artifact's folder, which the breadcrumb then opens. */
+  folderName?: string;
   taskRefId?: string;
   isDetailsOpen?: boolean;
   /** Shows the Details button, for a host with a details sidebar. */
@@ -155,9 +158,10 @@ export function TaskArtifactPanelHeader({
             <ChevronLeft aria-hidden className={cn("size-3.5 shrink-0 self-center text-muted-foreground", !taskRefId && "max-md:hidden")} />
             <AppLink
               href={taskBreadcrumb}
-              className={cn("shrink-0 text-sm font-medium text-muted-foreground hover:text-foreground", !taskRefId && "max-md:hidden")}
+              title={folderName}
+              className={cn("max-w-48 shrink-0 truncate text-sm font-medium text-muted-foreground hover:text-foreground", !taskRefId && "max-md:hidden")}
             >
-              {taskRefId ?? "Artifacts"}
+              {taskRefId ?? folderName ?? "Artifacts"}
             </AppLink>
           </>
         ) : null}

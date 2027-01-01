@@ -43,6 +43,7 @@ import {
 } from "./lib/normalize";
 import {
   artifactContentTypeValidator,
+  artifactFolderRefValidator,
   artifactListSortValidator,
   artifactOwnerFilterValidator,
   artifactVersionValidator,
@@ -52,6 +53,7 @@ import {
   taskArtifactSummaryValidator,
   taskArtifactValidator,
   toTaskArtifact,
+  toArtifactFolderRef,
   toArtifactVersion,
   toPinnedArtifact,
   toTaskArtifactSummary,
@@ -59,6 +61,7 @@ import {
 import { exactReplaceResultValidator, type ExactReplaceResult } from "../lib/contracts/validators";
 import { errors as taskErrors } from "../tasks/errors";
 import { getReadableArtifact, requireArtifactAccess, requireWritableArtifact } from "./lib/permissions";
+import { getVisibleArtifactFolderById, normalizeArtifactFolderId } from "./lib/artifactFoldersRepo";
 import { deleteArtifactPin, getArtifactPin, insertArtifactPin, listArtifactPinsByProject } from "./lib/artifactPinsRepo";
 import { errors } from "./errors";
 import { join } from "../lib/shared/join";
@@ -165,19 +168,26 @@ export const listProjectArtifacts = query({
     owner: v.optional(artifactOwnerFilterValidator),
     sort: v.optional(artifactListSortValidator),
     contentType: v.optional(artifactContentTypeValidator),
+    /** Covers the whole project, whatever `folderId` says. */
     search: v.optional(v.string()),
+    /** Only what is directly in this folder, or at the root for null. Without one, the whole project. */
+    folderId: v.optional(v.union(v.string(), v.null())),
     apiKey: v.optional(v.string()),
   },
   returns: paginationResultValidator(taskArtifactSummaryValidator),
   handler: async (ctx, args) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, args.apiKey);
-    if (!auth || !(await hasProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) {
+    // A string that is no folder ID comes from a bad link, so it lists nothing instead of throwing.
+    const folderId = args.folderId == null ? args.folderId : normalizeArtifactFolderId(ctx, args.folderId);
+    const isBadFolder = args.folderId != null && folderId === null;
+    if (!auth || isBadFolder || !(await hasProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) {
       return { page: [], isDone: true, continueCursor: "" };
     }
     const result = await paginateProjectArtifacts(
       ctx,
       {
         projectId: args.projectId,
+        folderId,
         userId: auth.user._id,
         owner: args.owner ?? "anyone",
         sort: args.sort ?? "updatedAt",
@@ -274,6 +284,8 @@ export const getTaskArtifactSafe = query({
       // The details sidebar's Owner and Updated rows; the last write's agent picks its avatar (docs/specs/project-artifacts.md#artifact-sidebar).
       createdByUser: artifactPersonValidator,
       updatedByUser: v.object({ ...artifactPersonValidator.fields, attribution: v.optional(attributionValidator) }),
+      /** The folder it is in, for the page's way back; null at the root and on a task. */
+      folder: v.union(artifactFolderRefValidator, v.null()),
     }),
     v.null()
   ),
@@ -288,14 +300,16 @@ export const getTaskArtifactSafe = query({
       return null;
     }
     // The web's subscription: the read copy, so it doesn't rerun on every keystroke batch.
-    const [content, [createdBy, updatedBy]] = await Promise.all([
+    const [content, [createdBy, updatedBy], folder] = await Promise.all([
       readArtifactContent(ctx, artifact),
       getUsersByIds(ctx, [artifact.createdBy, artifact.updatedBy]),
+      artifact.folderId ? getVisibleArtifactFolderById(ctx, artifact.folderId, auth.user._id) : null,
     ]);
     return {
       ...toTaskArtifact(artifact, content),
       createdByUser: toArtifactPerson(createdBy),
       updatedByUser: { ...toArtifactPerson(updatedBy), attribution: artifact.updatedAttribution },
+      folder: folder && toArtifactFolderRef(folder),
     };
   },
 });
@@ -313,7 +327,7 @@ async function resolveDefaultTarget(ctx: MutationCtx, attribution: Attribution |
 
 /**
  * Creates a task artifact, or a project artifact when `projectId` is given instead of `taskId` (Team unless
- * `visibility` says otherwise). With neither, an agent in a thread gets the agent default.
+ * `visibility` says otherwise). A `folderId` alone means its project. With none, an agent in a thread gets the agent default.
  */
 export const createTaskArtifact = mutation({
   args: {
@@ -321,6 +335,8 @@ export const createTaskArtifact = mutation({
     projectId: v.optional(v.id("projects")),
     /** Project artifacts only; `private` on a task is rejected. */
     visibility: v.optional(artifactVisibilityValidator),
+    /** Project artifacts only; the root without one. */
+    folderId: v.optional(v.id("artifactFolders")),
     name: v.string(),
     content: v.optional(v.string()),
     contentType: v.optional(artifactContentTypeValidator),
@@ -334,17 +350,23 @@ export const createTaskArtifact = mutation({
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey, AGENT);
     ensure(args.taskId === undefined || args.projectId === undefined).isTrue(errors.ARTIFACT_TARGET_AMBIGUOUS);
     ensure(args.taskId === undefined || args.visibility !== "private").isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
+    ensure(args.taskId === undefined || args.folderId === undefined).isTrue(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
     const attribution = await verifyThreadContext(args.attributionToken, principal);
 
+    const folder = args.folderId
+      ? await ensure(getVisibleArtifactFolderById(ctx, args.folderId, user._id)).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND)
+      : null;
+    const explicitProjectId = args.projectId ?? folder?.projectId;
     const explicitTask = args.taskId ? await ensure(getTaskById(ctx, args.taskId)).notDeleted(taskErrors.TASK_NOT_FOUND) : null;
     const target =
-      explicitTask || args.projectId
-        ? { task: explicitTask, projectId: args.projectId, visibility: args.visibility }
+      explicitTask || explicitProjectId
+        ? { task: explicitTask, projectId: explicitProjectId, visibility: args.visibility }
         : await ensure(args.visibility === undefined ? resolveDefaultTarget(ctx, attribution) : null).notNull(errors.ARTIFACT_TARGET_REQUIRED);
     const { task } = target;
     const projectId = task?.projectId ?? target.projectId!;
 
     await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_UPDATE);
+    if (folder) ensure(folder.projectId).eq(projectId, errors.ARTIFACT_FOLDER_NOT_FOUND);
 
     const name = normalizeArtifactName(args.name);
     // No length cap: Convex's 1 MB document limit bounds the row, and the sync component's bounds a live doc.
@@ -353,7 +375,7 @@ export const createTaskArtifact = mutation({
     ensureNoNewDataImage(content, "", contentType);
     const preview = mapDefined(args.preview, (raw) => normalizeArtifactPreview(raw, contentType));
     const runId = normalizeArtifactRunId(args.runId);
-    const owner = task ? { projectId, taskId: task._id } : { projectId };
+    const owner = task ? { projectId, taskId: task._id } : { projectId, folderId: folder?._id };
     const fileName = toArtifactFileName(name, contentType);
 
     const artifactId = await insertArtifact(

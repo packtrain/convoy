@@ -8,13 +8,17 @@ import { api } from "@/convex/_generated/api";
 import { appRoute } from "@/lib/navigation";
 import { withProjectRole } from "@/test-utils/project-role";
 import { clearLastResolvedValueCacheForTests } from "@/hooks/react/use-last-resolved-value";
-import { RESOURCE_DRAG_MIME } from "@/lib/tasks/resource-drag";
+import { RESOURCE_DRAG_MIME, setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { ProjectArtifactsPage } from "./index";
 
 let results: unknown[] = [];
 let pageStatus = "Exhausted";
 let role: "member" | "viewer" = "member";
 let pinnedIds: string[] | null = [];
+let locationSearch = "";
+let folders: { _id: string; name: string }[] | undefined = [];
+let folderPath: { _id: string; name: string }[] | null | undefined;
+const folderArgs = vi.fn();
 const paginatedArgs = vi.fn();
 const loadMore = vi.fn();
 const createArtifact = vi.fn<(args: unknown) => Promise<string>>(async () => "artifact_new");
@@ -33,7 +37,11 @@ vi.mock("convex/react", () => ({
         : getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.listPinnedArtifactsForOrganization)
           ? // null: an archived project, which has no entry.
             pinnedIds && [{ projectId: "project_1", artifacts: pinnedIds.map((_id) => ({ _id, name: "Pinned", contentType: "markdown" })) }]
-          : withProjectRole(role)(fn, args),
+          : getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.list)
+            ? (folderArgs(args), folders)
+            : getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.getPath)
+              ? folderPath
+              : withProjectRole(role)(fn, args),
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.createTaskArtifact)
       ? createArtifact
@@ -60,7 +68,7 @@ vi.mock("@/hooks/react/use-debounce", () => ({ useDebounce: <T,>(value: T) => va
 vi.mock("@/lib/navigation", async (importActual) => ({
   ...(await importActual<typeof import("@/lib/navigation")>()),
   useRouteParams: () => ({ organizationSlug: "org", projectAlias: "WEB" }),
-  useNavigation: () => ({ location: { pathname: "/o/org/WEB/artifacts", search: "", hash: "" }, push }),
+  useNavigation: () => ({ location: { pathname: "/o/org/WEB/artifacts", search: locationSearch, hash: "" }, push }),
 }));
 
 afterEach(() => {
@@ -69,6 +77,9 @@ afterEach(() => {
   pageStatus = "Exhausted";
   role = "member";
   pinnedIds = [];
+  locationSearch = "";
+  folders = [];
+  folderPath = undefined;
   isMobile = false;
   vi.clearAllMocks();
   localStorage.clear();
@@ -110,7 +121,7 @@ describe("ProjectArtifactsPage", () => {
     expect(within(runbook).getByText("md").getAttribute("aria-hidden")).toBe("true");
     expect(within(runbook).getByText("Markdown")).toBeTruthy();
     expect(within(screen.getByRole("link", { name: /Report/ })).getByText("html")).toBeTruthy();
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: null });
 
     // Cards drag onto a task's Resources; a private one says so, for the "becomes Team" warning.
     const payload = JSON.parse(dragStart(screen.getByRole("link", { name: "Report, HTML, private" })).get(RESOURCE_DRAG_MIME) ?? "");
@@ -194,12 +205,12 @@ describe("ProjectArtifactsPage", () => {
     // One open covers several picks: a choice leaves the menu up.
     openMenu();
     await choose("HTML");
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", contentType: "html" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", contentType: "html", folderId: null });
     await choose("Name");
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", contentType: "html" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", contentType: "html", folderId: null });
     // "Shared" read as sharing with chosen people; these are the other members' Team artifacts.
     await choose("Team, by others");
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "sharedWithYou", sort: "name", contentType: "html" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "sharedWithYou", sort: "name", contentType: "html", folderId: null });
     expect(screen.getByRole("menu")).toBeTruthy();
     // Nothing matches: Clear filters resets search, Type, and owner, and keeps the sort.
     cleanup();
@@ -214,7 +225,7 @@ describe("ProjectArtifactsPage", () => {
     expect(screen.getByText("No artifacts match")).toBeTruthy();
     expect(screen.queryByRole("region", { name: "No artifacts match" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", folderId: null });
     expect((screen.getByRole("searchbox", { name: "Search artifacts" }) as HTMLInputElement).value).toBe("");
     // The button leaves with the empty state, so focus goes to the search box.
     expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search artifacts" }));
@@ -229,7 +240,7 @@ describe("ProjectArtifactsPage", () => {
 
     // Punctuation holds no search terms, so the server lists everything sorted.
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "-- /" } });
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "name", folderId: null });
     openMenu();
     expect(await screen.findByRole("menuitemradio", { name: "Name" })).toBeTruthy();
   });
@@ -243,7 +254,7 @@ describe("ProjectArtifactsPage", () => {
     const sheet = await screen.findByRole("dialog", { name: "Filter and sort" });
     fireEvent.click(within(sheet).getByRole("radio", { name: "HTML" }));
     fireEvent.click(within(sheet).getByRole("radio", { name: "Private" }));
-    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "private", sort: "updatedAt", contentType: "html" });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "private", sort: "updatedAt", contentType: "html", folderId: null });
     expect(within(sheet).getByRole("radio", { name: "Private" }).getAttribute("aria-checked")).toBe("true");
     expect(screen.getByRole("dialog", { name: "Filter and sort" })).toBeTruthy();
   });
@@ -325,6 +336,188 @@ describe("ProjectArtifactsPage", () => {
     fireEvent.change(input, { target: { files: [unreadable] } });
     await waitFor(() => expect(toastError).toHaveBeenCalled());
     expect(createArtifact).not.toHaveBeenCalled();
+  });
+
+  // docs/specs/project-artifacts.md#folders. The card tests above have no folders; these need their own queries.
+  test("folders come before the files in the grid and the list, link by ID, and stay out of search results", async () => {
+    folders = [
+      { _id: "f1", name: "Reports" },
+      { _id: "f2", name: "Reports" },
+    ];
+    results = [artifact("a1", "Runbook", { projectId: "project_1" })];
+    render(<ProjectArtifactsPage />);
+
+    const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href"));
+    const expected = ["/o/org/WEB/artifacts?folder=f1", "/o/org/WEB/artifacts?folder=f2", "/o/org/WEB/artifacts/a1"];
+    expect(links()).toEqual(expected);
+    expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1" });
+
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Filter and sort" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "List" }));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+    expect(links()).toEqual(expected);
+
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "run" } });
+    expect(links()).toEqual(["/o/org/WEB/artifacts/a1"]);
+  });
+
+  test("an open folder lists and creates in itself, and its breadcrumb leads up", async () => {
+    locationSearch = "?folder=f4";
+    folderPath = ["f1", "f2", "f3", "f4"].map((_id) => ({ _id, name: _id === "f4" ? "Weekly" : "Same" }));
+    const { rerender } = render(<ProjectArtifactsPage />);
+
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: "f4" });
+    expect(folderArgs).toHaveBeenLastCalledWith({ projectId: "project_1", parentId: "f4" });
+    const breadcrumb = within(screen.getByRole("navigation", { name: "breadcrumb" }));
+    // The middle folds into one link, to the folder above the parent.
+    expect(breadcrumb.getAllByRole("link").map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Artifacts", "/o/org/WEB/artifacts"],
+      ["…", "/o/org/WEB/artifacts?folder=f2"],
+      ["Same", "/o/org/WEB/artifacts?folder=f3"],
+    ]);
+    // Read aloud as the folder it opens, not as dots.
+    expect(breadcrumb.getByRole("link", { name: "Same, folder above" }).textContent).toBe("…");
+    expect(breadcrumb.getByRole("heading", { name: "Weekly" })).toBeTruthy();
+
+    fireEvent.click(within(screen.getByRole("region", { name: "This folder is empty" })).getByRole("button", { name: "New document" }));
+    await waitFor(() => expect(createArtifact).toHaveBeenCalledWith({ projectId: "project_1", folderId: "f4", name: "Untitled" }));
+
+    // A search covers every folder; opening another folder ends it.
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "run" } });
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", search: "run" });
+    locationSearch = "?folder=f3";
+    rerender(<ProjectArtifactsPage />);
+    expect(paginatedArgs).toHaveBeenLastCalledWith({ projectId: "project_1", owner: "anyone", sort: "updatedAt", folderId: "f3" });
+  });
+
+  // The test above changes the folder with nothing open and every query answered.
+  test("another folder closes an open dialog, and its files never mix with a search's", async () => {
+    locationSearch = "?folder=f1";
+    folderPath = [{ _id: "f1", name: "Reports" }];
+    results = [artifact("a1", "In the folder")];
+    const { rerender } = render(<ProjectArtifactsPage />);
+    const search = screen.getByRole("searchbox", { name: "Search artifacts" });
+    results = [artifact("a2", "From elsewhere")];
+    fireEvent.change(search, { target: { value: "else" } });
+    expect(screen.getByRole("link", { name: /From elsewhere/ })).toBeTruthy();
+    // Cleared, while the folder's own page loads again.
+    results = [];
+    pageStatus = "LoadingFirstPage";
+    fireEvent.change(search, { target: { value: "" } });
+    expect(screen.queryByRole("link", { name: /From elsewhere/ })).toBeNull();
+    expect(screen.getByRole("link", { name: /In the folder/ })).toBeTruthy();
+
+    // A dialog left open would create in the folder the page has left.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to create an artifact" }), { button: 0, ctrlKey: false });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    expect(await screen.findByRole("dialog", { name: "New folder" })).toBeTruthy();
+    locationSearch = "";
+    rerender(<ProjectArtifactsPage />);
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "New folder" })).toBeNull());
+
+    // So would the open menu, which could still create at the root while the next folder's path loads.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to create an artifact" }), { button: 0, ctrlKey: false });
+    expect(await screen.findByRole("menuitem", { name: "New folder" })).toBeTruthy();
+    locationSearch = "?folder=f2";
+    folderPath = undefined;
+    rerender(<ProjectArtifactsPage />);
+    await waitFor(() => expect(screen.queryByRole("menuitem")).toBeNull());
+    expect((screen.getByRole("button", { name: "More ways to create an artifact" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // use-artifact-move-drop.test.tsx covers the drop itself; which pages take one is this page's choice.
+  test("a task artifact can be dropped at the root, not in a folder, where it would land elsewhere", () => {
+    const dataTransfer = { types: [] as string[], setData: (type: string) => void dataTransfer.types.push(type), dropEffect: "none" };
+    setResourceDragPayload(dataTransfer as unknown as DataTransfer, { kind: "artifact", projectId: "project_1", resourceId: "a9", taskId: "task_1", taskRef: "WEB-1", name: "Spec" });
+    const { rerender } = render(<ProjectArtifactsPage />);
+    // fireEvent returns false when the page takes the drag.
+    expect(fireEvent.dragOver(screen.getByRole("main"), { dataTransfer })).toBe(false);
+    locationSearch = "?folder=f1";
+    folderPath = [{ _id: "f1", name: "Reports" }];
+    rerender(<ProjectArtifactsPage />);
+    expect(fireEvent.dragOver(screen.getByRole("main"), { dataTransfer })).toBe(true);
+  });
+
+  test("a save that finishes after Cancel leaves the next dialog open", async () => {
+    folders = [{ _id: "f2", name: "Weekly" }];
+    let finish!: () => void;
+    mutate.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve(null))));
+    render(<ProjectArtifactsPage />);
+    const openNew = async () => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to create an artifact" }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "New folder" }));
+      return within(await screen.findByRole("dialog", { name: "New folder" }));
+    };
+    const first = await openNew();
+    fireEvent.change(first.getByRole("textbox"), { target: { value: "One" } });
+    fireEvent.click(first.getByRole("button", { name: "Create" }));
+    fireEvent.click(first.getByRole("button", { name: "Cancel" }));
+    const second = await openNew();
+    fireEvent.change(second.getByRole("textbox"), { target: { value: "Two" } });
+    finish();
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("Folder created"));
+    expect((second.getByRole("textbox") as HTMLInputElement).value).toBe("Two");
+    expect(screen.getByRole("dialog", { name: "New folder" })).toBeTruthy();
+  });
+
+  test("list rows of folders stay mounted when the first file arrives", async () => {
+    localStorage.setItem("project-artifacts-layout", "list");
+    folders = [{ _id: "f1", name: "Reports" }];
+    const { rerender } = render(<ProjectArtifactsPage />);
+    const row = screen.getByRole("link", { name: "Reports, folder" });
+    results = [artifact("a1", "Runbook", { projectId: "project_1" })];
+    rerender(<ProjectArtifactsPage />);
+    expect(screen.getByRole("link", { name: /Runbook/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Reports, folder" })).toBe(row);
+  });
+
+  test.each(["?folder=gone", "?folder="])("a folder link that doesn't resolve (%s) says so and leads back", (bad) => {
+    locationSearch = bad;
+    folderPath = null;
+    render(<ProjectArtifactsPage />);
+    expect(screen.getByText("Folder not found")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Back to artifacts" }).getAttribute("href")).toBe("/o/org/WEB/artifacts");
+  });
+
+  test("members create, rename, and delete folders; viewers only copy their link and ID", async () => {
+    locationSearch = "?folder=f1";
+    folderPath = [{ _id: "f1", name: "Reports" }];
+    folders = [{ _id: "f2", name: "Weekly" }];
+    render(<ProjectArtifactsPage />);
+    const openMenu = (name: string) => fireEvent.pointerDown(screen.getByRole("button", { name }), { button: 0, ctrlKey: false });
+    const nameFolder = async (title: string, name: string, action: string) => {
+      const dialog = within(await screen.findByRole("dialog", { name: title }));
+      const button = dialog.getByRole("button", { name: action }) as HTMLButtonElement;
+      // Nothing typed, or nothing changed.
+      expect(button.disabled).toBe(true);
+      fireEvent.change(dialog.getByRole("textbox", { name: "Folder name" }), { target: { value: ` ${name} ` } });
+      fireEvent.click(button);
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: title })).toBeNull());
+    };
+
+    openMenu("More ways to create an artifact");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New folder" }));
+    await nameFolder("New folder", "Monthly", "Create");
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", parentId: "f1", name: "Monthly" });
+
+    openMenu("Actions for Weekly");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));
+    await nameFolder("Rename folder", "Daily", "Rename");
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.rename), { folderId: "f2", name: "Daily" });
+
+    // A refused delete (the folder holds something) reaches the user.
+    mutate.mockRejectedValueOnce(new Error("not empty"));
+    openMenu("Actions for Weekly");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete…" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Delete folder?" })).getByRole("button", { name: "Delete" }));
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.remove), { folderId: "f2" });
+    await waitFor(() => expect(toastError).toHaveBeenCalled());
+
+    cleanup();
+    role = "viewer";
+    render(<ProjectArtifactsPage />);
+    openMenu("Actions for Weekly");
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim())).toEqual(["Copy link", "Copy ID"]);
   });
 
   test("viewers see no create actions, and can't drag cards to move them", () => {

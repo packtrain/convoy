@@ -4,6 +4,7 @@ import { should, throwInvalidParams } from "../../lib/should";
 import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
 import { fetchArtifactCommentThreads } from "./artifactComments";
+import { requireListedFolder } from "./artifactFolders";
 
 const MAX_LISTED_PROJECT_ARTIFACTS = 100;
 const VISIBILITIES = ["private", "team"] as const;
@@ -15,9 +16,14 @@ export const handleListTaskArtifacts: ToolHandler = async ({
   getProjectId,
 }) => {
   const taskIdentifier = should.beOptionalString(args, "taskId");
+  const folderId = should.beOptionalId<"artifactFolders">(args, "folderId");
+  if (taskIdentifier !== undefined && folderId !== undefined) throwInvalidParams("Pass taskId or folderId, not both: task artifacts are in no folder");
   if (taskIdentifier === undefined) {
+    const projectId = await getProjectId();
+    if (folderId !== undefined) await requireListedFolder({ ctx, apiKey }, projectId, folderId);
     const { page } = await ctx.runQuery(api.artifacts.artifacts.listProjectArtifacts, {
-      projectId: await getProjectId(),
+      projectId,
+      ...(folderId !== undefined && { folderId }),
       // ponytail: first page only; add a cursor arg when projects outgrow it.
       paginationOpts: { numItems: MAX_LISTED_PROJECT_ARTIFACTS, cursor: null },
       apiKey,
@@ -85,17 +91,20 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
 }) => {
   const taskIdentifier = should.beOptionalString(args, "taskId");
   const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
+  const folderId = should.beOptionalId<"artifactFolders">(args, "folderId");
   const explicitProject = should.beOptionalBoolean(args, "project") === true;
   if (explicitProject && taskIdentifier !== undefined) throwInvalidParams("Pass taskId, or project: true, but not both");
-  if (taskIdentifier === undefined && !explicitProject && visibility === undefined && should.beOptionalString(args, "projectId") !== undefined) {
-    throwInvalidParams("projectId alone picks no target: pass project: true or visibility for a project artifact, or leave projectId out for the default");
+  const namesProject = should.beOptionalString(args, "projectId") !== undefined;
+  if (taskIdentifier === undefined && !explicitProject && visibility === undefined && folderId === undefined && namesProject) {
+    throwInvalidParams("projectId alone picks no target: pass project: true, visibility or folderId for a project artifact, or leave projectId out for the default");
   }
-  // Without a task a visibility means the project; neither leaves the agent default to the backend
-  // (docs/specs/project-artifacts.md#agent-defaults). With one, the backend rejects `private`.
+  // Without a task a visibility means the project, and a folder names its own. With none of them the backend applies
+  // the agent default (docs/specs/project-artifacts.md#agent-defaults). With a task, it rejects `private` and a folder.
+  const needsProject = folderId !== undefined ? namesProject : explicitProject || visibility !== undefined;
   const target =
     taskIdentifier !== undefined
       ? { taskId: await resolveTaskIdOrRef(ctx, apiKey, taskIdentifier, "taskId", getProjectId) }
-      : explicitProject || visibility !== undefined
+      : needsProject
         ? { projectId: await getProjectId() }
         : {};
   const name = should.beTrimmedString(args, "name");
@@ -107,6 +116,7 @@ export const handleCreateTaskArtifact: ToolHandler = async ({
   return ctx.runMutation(api.artifacts.artifacts.createTaskArtifact, {
     ...target,
     ...(visibility !== undefined && { visibility }),
+    ...(folderId !== undefined && { folderId }),
     name,
     ...(preview !== undefined && { preview }),
     ...(content !== undefined && { content }),

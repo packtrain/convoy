@@ -62,6 +62,7 @@ export const taskArtifactSummaryValidator = v.object({
   _creationTime: v.number(),
   projectId: v.id("projects"),
   taskId: v.optional(v.id("tasks")),
+  folderId: v.optional(v.id("artifactFolders")),
   visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
@@ -80,6 +81,7 @@ export const taskArtifactValidator = v.object({
   _creationTime: v.number(),
   projectId: v.id("projects"),
   taskId: v.optional(v.id("tasks")),
+  folderId: v.optional(v.id("artifactFolders")),
   visibility: v.optional(artifactVisibilityValidator),
   name: v.string(),
   fileName: v.string(),
@@ -110,6 +112,33 @@ export function toTaskArtifact(artifact: Doc<"artifacts">, content: string) {
 }
 
 export type TaskArtifactSummary = Infer<typeof taskArtifactSummaryValidator>;
+
+/** A folder as lists return it (docs/specs/project-artifacts.md#folders). */
+export const artifactFolderValidator = v.object({
+  _id: v.id("artifactFolders"),
+  _creationTime: v.number(),
+  projectId: v.id("projects"),
+  parentId: v.optional(v.id("artifactFolders")),
+  visibility: artifactVisibilityValidator,
+  name: v.string(),
+  createdBy: v.id("users"),
+  updatedBy: v.id("users"),
+  createdAt: v.number(),
+  updatedAt: v.number(),
+});
+export type ArtifactFolder = Infer<typeof artifactFolderValidator>;
+
+export function toArtifactFolder({ nameSortKey: _sortKey, ...folder }: Doc<"artifactFolders">): ArtifactFolder {
+  void _sortKey;
+  return folder;
+}
+
+/** A folder as breadcrumbs show it. */
+export const artifactFolderRefValidator = v.object({ _id: v.id("artifactFolders"), name: v.string() });
+
+export function toArtifactFolderRef({ _id, name }: Doc<"artifactFolders">): Infer<typeof artifactFolderRefValidator> {
+  return { _id, name };
+}
 
 /** A project's pinned artifacts, for the sidebar (docs/specs/project-artifacts.md#pins). */
 export const pinnedArtifactsEntryValidator = v.object({

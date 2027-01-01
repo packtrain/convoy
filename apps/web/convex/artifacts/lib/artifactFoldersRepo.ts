@@ -1,0 +1,82 @@
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
+import type { Doc, Id } from "../../_generated/dataModel";
+import { isArtifactVisibleTo, toArtifactNameSortKey } from "./artifactsRepo";
+import type { ArtifactVisibility } from "./validators";
+
+type Ctx = QueryCtx | MutationCtx;
+
+/** Null for a string that is no folder ID, so a bad link reads as not found. */
+export function normalizeArtifactFolderId(ctx: Ctx, id: string): Id<"artifactFolders"> | null {
+  return ctx.db.normalizeId("artifactFolders", id);
+}
+
+/** Null for a missing folder and for another member's private one. */
+export async function getVisibleArtifactFolderById(ctx: Ctx, folderId: Id<"artifactFolders">, userId: Id<"users">): Promise<Doc<"artifactFolders"> | null> {
+  const folder = await ctx.db.get("artifactFolders", folderId);
+  return folder && isArtifactVisibleTo(folder, userId) ? folder : null;
+}
+
+/** The team folders directly in `parentId` (the root without one), by name. */
+export async function listTeamArtifactFolders(
+  ctx: Ctx,
+  projectId: Id<"projects">,
+  parentId: Id<"artifactFolders"> | undefined,
+  limit: number
+): Promise<Doc<"artifactFolders">[]> {
+  return ctx.db
+    .query("artifactFolders")
+    .withIndex("by_project_parent_visibility_nameSortKey", (q) => q.eq("projectId", projectId).eq("parentId", parentId).eq("visibility", "team"))
+    .take(limit);
+}
+
+/** The folder and the ones above it, from the root down: one read per level. */
+export async function listArtifactFolderPath(ctx: Ctx, folder: Doc<"artifactFolders">): Promise<Doc<"artifactFolders">[]> {
+  const path = [folder];
+  for (let parentId = folder.parentId; parentId; parentId = path[0].parentId) {
+    const parent = await ctx.db.get("artifactFolders", parentId);
+    if (!parent) break;
+    path.unshift(parent);
+  }
+  return path;
+}
+
+/** The private artifacts in a folder that holds nothing else. Null when it holds a folder, a team artifact, or more than `limit`. */
+export async function listPrivateArtifactsOnlyIn(ctx: Ctx, { _id, projectId }: Doc<"artifactFolders">, limit: number): Promise<Doc<"artifacts">[] | null> {
+  const [folder, artifacts] = await Promise.all([
+    ctx.db
+      .query("artifactFolders")
+      .withIndex("by_project_parent_visibility_nameSortKey", (q) => q.eq("projectId", projectId).eq("parentId", _id))
+      .first(),
+    ctx.db
+      .query("artifacts")
+      .withIndex("by_project_folder_visibility_updatedAt", (q) => q.eq("projectId", projectId).eq("folderId", _id))
+      .take(limit + 1),
+  ]);
+  return folder || artifacts.length > limit || artifacts.some((artifact) => artifact.visibility !== "private") ? null : artifacts;
+}
+
+export async function insertArtifactFolder(
+  ctx: MutationCtx,
+  folder: { projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactVisibility; name: string },
+  userId: Id<"users">
+): Promise<Id<"artifactFolders">> {
+  const now = Date.now();
+  return ctx.db.insert("artifactFolders", {
+    ...folder,
+    nameSortKey: toArtifactNameSortKey(folder.name),
+    createdBy: userId,
+    updatedBy: userId,
+    createdAt: now,
+    updatedAt: now,
+  });
+}
+
+export async function renameArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, name: string, userId: Id<"users">): Promise<void> {
+  await ctx.db.patch("artifactFolders", folderId, { name, nameSortKey: toArtifactNameSortKey(name), updatedBy: userId, updatedAt: Date.now() });
+}
+
+/** Deletes the folder and moves the `artifacts` left in it to the root. */
+export async function deleteArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, artifacts: Doc<"artifacts">[]): Promise<void> {
+  for (const artifact of artifacts) await ctx.db.patch("artifacts", artifact._id, { folderId: undefined });
+  await ctx.db.delete("artifactFolders", folderId);
+}

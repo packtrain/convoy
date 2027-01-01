@@ -1,0 +1,41 @@
+import { api } from "../../../_generated/api";
+import type { Id } from "../../../_generated/dataModel";
+import { errors } from "../../../artifacts/errors";
+import { should, throwInvalidParams } from "../../lib/should";
+import type { ToolHandler, ToolHandlerContext } from "../context";
+
+/** The list queries answer a missing folder with nothing, which an agent would read as an empty one. */
+export async function requireListedFolder({ ctx, apiKey }: Pick<ToolHandlerContext, "ctx" | "apiKey">, projectId: Id<"projects">, folderId: Id<"artifactFolders">) {
+  const path = await ctx.runQuery(api.artifacts.artifactFolders.getPath, { projectId, folderId, apiKey });
+  if (!path) throwInvalidParams(errors.ARTIFACT_FOLDER_NOT_FOUND);
+}
+
+export const handleListArtifactFolders: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {
+  const parentId = should.beOptionalId<"artifactFolders">(args, "parentId");
+  const projectId = await getProjectId();
+  if (parentId !== undefined) await requireListedFolder({ ctx, apiKey }, projectId, parentId);
+  const folders = await ctx.runQuery(api.artifacts.artifactFolders.list, { projectId, ...(parentId !== undefined && { parentId }), apiKey });
+  return folders.map((folder) => ({ _id: folder._id, name: folder.name, parentId: folder.parentId }));
+};
+
+export const handleCreateArtifactFolder: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {
+  const name = should.beTrimmedString(args, "name");
+  const parentId = should.beOptionalId<"artifactFolders">(args, "parentId");
+  const folderId = await ctx.runMutation(api.artifacts.artifactFolders.create, {
+    projectId: await getProjectId(),
+    name,
+    ...(parentId !== undefined && { parentId }),
+    apiKey,
+  });
+  return { folderId };
+};
+
+export const handleUpdateArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) =>
+  ctx.runMutation(api.artifacts.artifactFolders.rename, {
+    folderId: should.beId<"artifactFolders">(args, "folderId"),
+    name: should.beTrimmedString(args, "name"),
+    apiKey,
+  });
+
+export const handleDeleteArtifactFolder: ToolHandler = async ({ ctx, apiKey, args }) =>
+  ctx.runMutation(api.artifacts.artifactFolders.remove, { folderId: should.beId<"artifactFolders">(args, "folderId"), apiKey });

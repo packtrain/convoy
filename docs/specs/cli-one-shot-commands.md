@@ -43,14 +43,18 @@ Commands covered:
 - `convoy tasks attachments download <taskId> <attachmentId> [--output <path>] [--force]`
 - `convoy tasks attachments move <taskId> <attachmentId> --to-task <taskId>`
 - `convoy tasks attachments delete <taskId> <attachmentId> [--yes]`
-- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team]`
+- `convoy artifacts list [<taskId|ref> | --task <ref> | --private | --team | --folder <folderId>]`
 - `convoy artifacts get <artifactId> [--version <versionId>]`
-- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] ...`
+- `convoy artifacts create [<taskId|ref> | --task <ref> | --project [id]] [--private | --team] [--folder <folderId>] ...`
 - `convoy artifacts update <artifactId> [--private | --team] ...`
 - `convoy artifacts move <artifactId> (--to-task <taskId|ref> | --to-project)`
 - `convoy artifacts pin <artifactId>`, `convoy artifacts unpin <artifactId>`
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
+- `convoy artifacts folders list [--parent <folderId>]`
+- `convoy artifacts folders create --name <name> [--parent <folderId>]`
+- `convoy artifacts folders rename <folderId> --name <name>`
+- `convoy artifacts folders delete <folderId>`
 - `convoy artifacts threads <artifactId>`
 - `convoy artifacts upload-image <taskId|ref> <file>`
 - `convoy tasks artifacts ...` is an alias that hands its arguments to
@@ -653,6 +657,7 @@ does not repeat". `--limit` takes a whole number from 1.
 - Without one, reads every page of `artifacts.artifacts.listProjectArtifacts` for the
   project (`--project`, else the configured one): the team's artifacts and your private ones.
   `--private` (`owner: "private"`) or `--team` (`owner: "team"`) narrows it; neither combines with a task.
+  `--folder <folderId>` lists only what is directly in that folder; without it every folder is covered.
 - Returns artifact summaries only (no content). `--json` includes each `preview` there is; the text output shows names and IDs, and `private` on private ones.
 - An empty task value fails instead of listing the project.
 
@@ -670,6 +675,8 @@ does not repeat". `--limit` takes a whole number from 1.
 - The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
 - Without a task, `--project` (bare or with an ID or alias) creates a project artifact, Team unless
   `--private`. `--private` or `--team` without a task means `--project`; they conflict with each other.
+- `--folder <folderId>` creates it in that folder, in the folder's own project unless `--project` names one.
+  It fails with a task.
 - Neither a task nor `--project` sends no target, and the server applies the agent default
   (docs/specs/project-artifacts.md#agent-defaults): it fails outside a Convoy thread. An empty task value fails.
 - Supports `--name`, `--content`, `--content-file`, `--content-type`, `--preview`, and `--run-id`.
@@ -728,6 +735,16 @@ does not repeat". `--limit` takes a whole number from 1.
 ### `artifacts delete`
 
 - Calls `artifacts.artifacts.deleteTaskArtifact`.
+
+### `artifacts folders`
+
+- `list`, `create`, `rename` and `delete` call `artifacts.artifactFolders.list`,
+  `create`, `rename` and `remove` ([project-artifacts.md](project-artifacts.md#folders)).
+- `list` and `create` use the project (`--project`, else the configured one);
+  `--parent <folderId>` is the folder to look or create in, else the root.
+  A missing folder fails with "Folder not found", here and in `artifacts list --folder`.
+- JSON output: `list` the folders, `create` and `rename` `{ folderId }`,
+  `delete` `{ folderId, deleted }`.
 
 ### `artifacts threads`
 

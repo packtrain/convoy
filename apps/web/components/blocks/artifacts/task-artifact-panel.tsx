@@ -223,13 +223,13 @@ function TaskArtifactPanelContent({
     setIsSourceMode(false);
     return true;
   };
-  // A task artifact's page names its task; a project artifact's, the Artifacts page.
+  // A task artifact's page names its task; a project artifact's, its folder or the Artifacts page.
   const taskBreadcrumb = !fullPage || !params.organizationSlug
     ? null
     : taskRefId
       ? appRoute.task(params.organizationSlug, taskRefId)
       : !artifact.taskId && params.projectAlias
-        ? appRoute.projectArtifacts(params.organizationSlug, params.projectAlias)
+        ? appRoute.projectArtifacts(params.organizationSlug, params.projectAlias, artifact.folder?._id)
         : null;
   const fullPageHref =
     params.organizationSlug && params.projectAlias
@@ -740,6 +740,7 @@ function TaskArtifactPanelContent({
         rootCommentCount={rootCommentCount}
         onClose={onClose}
         taskBreadcrumb={taskBreadcrumb}
+        folderName={artifact.folder?.name}
         taskRefId={taskRefId}
         isDetailsOpen={isDetailsOpen}
         onToggleDetails={details ? toggleDetails : undefined}

@@ -94,6 +94,12 @@ import {
   handleDeleteTaskArtifact,
 } from "./artifacts/artifacts";
 import {
+  handleCreateArtifactFolder,
+  handleDeleteArtifactFolder,
+  handleListArtifactFolders,
+  handleUpdateArtifactFolder,
+} from "./artifacts/artifactFolders";
+import {
   handleListArtifactComments,
   handleCreateArtifactComment,
   handleReplyToArtifactComment,
@@ -166,6 +172,10 @@ const PRIMARY_HANDLERS: Record<Exclude<ToolName, LegacyArtifactToolName>, ToolHa
   replace_in_artifact: handleReplaceInTaskArtifact,
   move_artifact: handleMoveTaskArtifact,
   delete_artifact: handleDeleteTaskArtifact,
+  list_artifact_folders: handleListArtifactFolders,
+  create_artifact_folder: handleCreateArtifactFolder,
+  update_artifact_folder: handleUpdateArtifactFolder,
+  delete_artifact_folder: handleDeleteArtifactFolder,
   list_artifact_comments: handleListArtifactComments,
   create_artifact_comment: handleCreateArtifactComment,
   reply_to_artifact_comment: handleReplyToArtifactComment,

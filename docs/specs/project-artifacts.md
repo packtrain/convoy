@@ -19,6 +19,8 @@ Terms to add to `CONTEXT.md`:
   sidebar.
 - **Artifact preview**: an artifact's plain-text card summary (see `preview`
   below).
+- **Artifact folder**: a named place for project artifacts and other folders
+  ([Folders](#folders)). Task artifacts are never in one.
 
 OS-2860 added Project artifact, Private artifact, and Artifact preview,
 OS-2863 Artifact pin, and OS-2864 Artifact version.
@@ -94,6 +96,10 @@ Fields that change from `taskArtifacts`:
   so the Name sort ignores case. Every project artifact has it; task artifacts
   created before OS-2860 don't, and no list sorts them by name.
 
+- `folderId?: Id<"artifactFolders">`: the folder that holds a project
+  artifact. Absent means the root, so artifacts from before folders need no
+  migration. Task artifacts never have one.
+
 Indexes. Each list index exists once per sort key `S`: `updatedAt`,
 `createdAt`, `nameSortKey`.
 
@@ -110,8 +116,26 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
   The server keeps the query's first 16 runs of letters and digits, the terms
   Convex reads and its limit. A query of only punctuation lists everything.
 - a task's artifacts: unchanged, `by_task_and_updatedAt`.
+- `[projectId, folderId, visibility, S]` and
+  `[projectId, folderId, createdBy, visibility, S]` (OS-3495): the same two
+  lists for one folder, which is what the Artifacts page reads. The
+  project-wide ones above serve agents, `@` mentions, and the CLI. Those only
+  sort by `updatedAt`; the project-wide `createdAt` and `nameSortKey` indexes
+  stay for tabs opened before folders and can go later.
 
 The Type filter is a stream filter, not an index field.
+
+### `artifactFolders` (new, OS-3495)
+
+`{ projectId, parentId?, visibility, name, nameSortKey, createdBy, updatedBy,
+createdAt, updatedAt }`, indexed `[projectId, parentId, visibility,
+nameSortKey]`. An absent `parentId` means the root.
+
+- `createdBy` is the owner and `visibility` is stored from the start, so
+  private folders (OS-3497) need no migration. Until then every folder is
+  `team`; a subfolder copies its parent's visibility.
+- The path isn't stored. Breadcrumbs walk up the parents, one read a level.
+- No attribution: a folder keeps no history.
 
 ### `artifactContents` (new)
 
@@ -244,6 +268,41 @@ artifact's visibility check. Comment rows keep everything else.
   private artifact into a task does the same.
 - **Other members' private artifacts never appear** in lists, search, the
   sidebar, `@` mentions, MCP, or the CLI.
+
+## Folders
+
+OS-3112. Folders organize project artifacts. OS-3495 shipped creating,
+renaming, deleting, and browsing team folders. Moving files and folders is
+OS-3496, and private folders are OS-3497.
+
+- **Any depth, any name.** Folders nest without a limit, and two folders in
+  one place can share a name: IDs identify them, in links and commands too. A
+  name is 1 to 120 characters after trimming.
+- **Who can:** `TASK_VIEW` lists folders. `TASK_UPDATE` creates, renames, and
+  deletes them, as for Team artifacts. Without access, reads find nothing and
+  writes fail with the missing permission, as for artifacts.
+- **Only an empty folder can be deleted.** One that holds a folder or a file
+  is refused. A private artifact can sit in a team folder, where only its
+  owner sees it. The folder then looks empty to everyone else, so the refusal
+  always says that it can hold private artifacts only their owner sees. It
+  names nobody and no file. Moving those files out instead would change
+  someone's private work without telling them.
+- **A departed member's private files don't block a delete.** Nobody else
+  could see or move them, so the folder would stay forever. When they are all
+  that's left in it (up to 200), the delete moves them to the root, still
+  private, where their owner finds them after coming back.
+- **At most 200 folders in one folder** (or at the root). The list shows them
+  all, without pages, and the 201st is refused.
+- **One level at a time.** `listArtifactFolders` returns the direct
+  subfolders, and `listProjectArtifacts` with a `folderId` (null for the
+  root) the direct files. Without a `folderId` it still lists the whole
+  project, and a search always covers the whole project. So agent listings,
+  `@` mentions, and pins find an artifact wherever it is, under the same
+  privacy rules.
+- **Leaving the project clears the folder.** An artifact moved into a task
+  loses its `folderId`. A task artifact moved to the project lands at the
+  root; picking a folder comes with OS-3496. Until then an open folder takes
+  no drop, since the artifact would land somewhere else.
 
 ## Moving
 
@@ -558,6 +617,25 @@ is disabled until the artifact has two versions, and the rail says why
 Route: `/o/<org>/<alias>/artifacts`, built with `appRoute` (hard rule 17). The
 sidebar's **Artifacts** row sits under Threads.
 
+- **Folders.** The page shows one folder: the root, or `?folder=<id>`
+  (`appRoute.projectArtifacts(org, alias, folderId)`). Opening a folder pushes
+  a history entry, so back and forward walk through folders.
+  - Folders come first, by name, as short cards in the grid and rows in the
+    list. Files follow, and wait for the folders, so nothing shifts.
+  - Type, Owner, and Sort apply to files only; folders stay in view so you can
+    keep browsing. With no matching file they show above "No artifacts match".
+  - A search replaces both with matches from the whole project. Opening
+    another folder ends the search and closes an open dialog.
+  - Inside a folder the header is a breadcrumb: `Artifacts > Design > Q3`. The
+    folder and its parent always show. Folders between them and the root
+    collapse into a "…" that opens the nearest hidden one.
+  - New document, Private document, and Upload create in the open folder.
+    **New folder** is in the same menu.
+  - A folder's `...` menu: Rename…, Copy link, Copy ID, Delete… . Rename and
+    Delete are for members.
+  - An empty folder says "This folder is empty" and offers New document.
+  - A folder that is gone, in another project, or not yours to see shows
+    "Folder not found" with a "Back to artifacts" link.
 - **Pagination:** the grid and the list load pages as you scroll
   (`convex-helpers/react`'s `usePaginatedQuery`, which pins each loaded page's
   end, so a rerun can't skip or repeat rows across pages; stream pages don't
@@ -610,7 +688,8 @@ sidebar's **Artifacts** row sits under Threads.
 - **Opening an artifact** uses the existing full-page route. A project
   artifact has no "Back to task" button: the name is followed by an
   "Artifacts" breadcrumb, where a task artifact shows its task ref, and that is
-  the way back (hidden on phones, where the name needs the room). A Markdown
+  the way back (hidden on phones, where the name needs the room). For an
+  artifact in a folder the breadcrumb is the folder's name and opens it. A Markdown
   project artifact also shows its name as a large title above the document,
   below the toolbar: a plain text field (placeholder "Untitled", no
   formatting) bound to the header's name, so typing in either updates both
@@ -635,8 +714,8 @@ sidebar's **Artifacts** row sits under Threads.
   control of its right-hand group, then pin, comments, and the `...` menu
   ([task artifacts](task-artifacts.md#task-sidebar-behavior)). Members
   get Delete… at the bottom of that menu; everyone gets Copy link.
-  Deleting from the full page goes to the Artifacts page before the delete
-  is sent, so the page never shows "Artifact not found".
+  Deleting from the full page goes to the Artifacts page (the artifact's
+  folder, if it has one) before the delete is sent, so the page never shows "Artifact not found".
 
 ## Threads
 
@@ -817,9 +896,9 @@ and to pass `project` to create a project artifact in a thread that has a task.
 `convoy artifacts` is the full surface. `convoy tasks artifacts` stays as an
 alias for existing scripts.
 
-- `list [--task <ref>] [--private|--team]`
+- `list [--task <ref>] [--folder <folderId>] [--private|--team]`
 - `get <id> [--version <versionId>]`
-- `create [--task <ref> | --project] [--private|--team] --name … (--content … | --content-file …) [--content-type markdown|html] [--preview …]`
+- `create [--task <ref> | --project] [--folder <folderId>] [--private|--team] --name … (--content … | --content-file …) [--content-type markdown|html] [--preview …]`
 - `update <id> [--name …] [--content … | --content-file …] [--preview …] [--private|--team]`
 - `--preview` is rejected for Markdown artifacts, whose preview is derived.
 - On `create`, `--project` takes an optional value (`--project [id]`), so a
@@ -848,6 +927,17 @@ alias for existing scripts.
   --version` prints that version's name and content.
 - `delete <id>`
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
+- `folders list [--parent <folderId>]`, `folders create --name <name>
+  [--parent <folderId>]`, `folders rename <folderId> --name <name>`,
+  `folders delete <folderId>` (OS-3495). `list` shows one level; without
+  `--parent`, the root's folders.
+- `create --folder` means a project artifact in that folder, Team unless
+  `--private`, and takes the folder's project when no `--project` names one.
+  `list --folder` lists the files directly in it. Neither combines with a
+  task. Without `--folder`, `list` still covers the whole project, and a
+  nested artifact's line ends in `folder=<id>`.
+- `list --folder` and `folders list --parent` fail with "Folder not found" for
+  a folder that isn't there; an empty list means an empty folder.
 
 ## MCP
 
@@ -873,6 +963,14 @@ new name and, for existing configs, its old `*_task_artifact*` name
   passed.
 - New tool: `list_artifact_versions { artifactId }`, the first 100
   versions without content (OS-2864, with `versionId` on `get_artifact`).
+- Folders (OS-3495): `list_artifact_folders { parentId? }`,
+  `create_artifact_folder { name, parentId? }`, `update_artifact_folder
+  { folderId, name }`, `delete_artifact_folder { folderId }`. `create_artifact`
+  and `list_artifacts` take `folderId`, and summaries carry it. Listing a
+  missing folder fails, as on the CLI. `create_artifact` with a `folderId` and
+  no `projectId` uses the folder's project. A team
+  Space's agent gets no folder tools and no `folderId` argument: its key can't
+  list project artifacts either.
 - **No MCP tools for pins or restore.** Pinning arranges the sidebar for
   people, and restore is a human decision after reading history. Both stay
   CLI and UI only (hard rule 19 reason).
@@ -897,4 +995,4 @@ commands already emit the event through the same mutations.
 - Per-user pins (a `userId` on `artifactPins`).
 - Search over artifact content, and artifacts in the command palette (OS-2858).
 - Live co-editing; descriptions come first in OS-2849.
-- Folders or nesting.
+- Searching folder names.

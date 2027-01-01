@@ -613,6 +613,16 @@ describe("MCP tools", () => {
     }
   });
 
+  // docs/specs/project-artifacts.md#mcp. The test above reads a person's tools; a team Space's agent gets no folder tools.
+  it("offers folders to a person's agent only", () => {
+    const naming = (teamAgent: boolean) =>
+      getToolDefinitions({ teamAgent })
+        .filter((tool) => ["list_artifacts", "create_artifact", "list_task_artifacts", "create_task_artifact"].includes(tool.name) && /folder/i.test(JSON.stringify(tool)))
+        .map((tool) => tool.name);
+    expect(naming(false)).toHaveLength(4);
+    expect(naming(true)).toEqual([]);
+  });
+
   it("should have correct required fields for get_task_artifact", () => {
     const tools = getToolDefinitions();
     const tool = tools.find((t) => t.name === "get_task_artifact");

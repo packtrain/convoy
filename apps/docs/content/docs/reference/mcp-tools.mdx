@@ -1018,10 +1018,12 @@ you can see (the team's and your private ones), most recently updated first
 (at most 100). A summary carries `preview` when it
 has one, a plain-text summary of up to 500 characters, so you can scan
 artifacts without fetching their content. HTML uploaded in the app has none.
+A project artifact in a folder carries its `folderId`.
 
-| Argument | Type | Required |
-|---|---|---|
-| `taskId` | `string` | No |
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `taskId` | `string` | No | Task ID or ref. |
+| `folderId` | `string` | No | Only the project artifacts directly in this folder. Without it the list covers every folder. Don't pass `taskId` with it. |
 
 ### `get_artifact`
 
@@ -1064,6 +1066,7 @@ project artifact only you and your agents see. Outside a thread, pass one.
 | `taskId` | `string` | No | Task ID or ref. |
 | `project` | `boolean` | No | `true` creates a project artifact, Team by default. Don't pass `taskId` with it. |
 | `visibility` | `string` | No | `private` (only you and your agents) or `team`. Implies `project`. |
+| `folderId` | `string` | No | Project folder to create it in, from `list_artifact_folders`. Implies `project`. Omit for the root. |
 | `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
@@ -1128,6 +1131,45 @@ Delete an artifact.
 | Argument | Type | Required |
 |---|---|---|
 | `artifactId` | `string` | Yes |
+
+### `list_artifact_folders`
+
+List the folders of the project's artifacts directly in `parentId`, or at the
+root without it, by name. Folder names can repeat, so the other tools take IDs.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | No | Defaults to the connection's project. |
+| `parentId` | `string` | No | Folder to look in. Omit for the root. |
+
+### `create_artifact_folder`
+
+Create a folder every project member can see. Returns `{ folderId }`.
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `projectId` | `string` | No | Defaults to the connection's project. |
+| `name` | `string` | Yes | Up to 120 characters. |
+| `parentId` | `string` | No | Folder to create it in. Omit for the root. |
+
+### `update_artifact_folder`
+
+Rename a folder.
+
+| Argument | Type | Required |
+|---|---|---|
+| `folderId` | `string` | Yes |
+| `name` | `string` | Yes |
+
+### `delete_artifact_folder`
+
+Delete an empty folder. The call fails while the folder holds a folder or an
+artifact, including a teammate's private one that you can't see. Private files
+of former members don't count: they move to the root and stay private.
+
+| Argument | Type | Required |
+|---|---|---|
+| `folderId` | `string` | Yes |
 
 ---
 

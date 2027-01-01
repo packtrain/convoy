@@ -1,0 +1,62 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { runOneShotCommandMock } = vi.hoisted(() => ({ runOneShotCommandMock: vi.fn() }));
+vi.mock("../../../lib/one-shot-command.js", () => ({ runOneShotCommand: runOneShotCommandMock }));
+vi.mock("../../../cli.js", () => ({ addGlobalOptions: <T>(cmd: T) => cmd }));
+vi.mock("../../../lib/project-resolution.js", () => ({ resolveProjectFromCommand: async () => ({ projectId: "proj_1" }) }));
+
+import { api } from "../../../convex/_generated/api.js";
+import { artifactFoldersCommand } from "./folders.js";
+
+// pin.test.ts is the closest; it drives one mutation per command and no project.
+describe("artifacts folders", () => {
+  const mutation = vi.fn();
+  const query = vi.fn();
+  const run = (...args: string[]) => artifactFoldersCommand.parseAsync(args, { from: "user" });
+  const printed = () => JSON.parse(String(vi.mocked(console.log).mock.lastCall?.[0]));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.spyOn(console, "log").mockImplementation(() => undefined);
+    runOneShotCommandMock.mockImplementation(async (_cmd, action) => {
+      await action({ client: { query, mutation }, config: {} });
+    });
+  });
+
+  it("lists, creates, renames, and deletes by folder ID", async () => {
+    const folders = [{ _id: "folder_1", name: "Reports" }];
+    query.mockResolvedValue(folders);
+    await run("list", "--json");
+    expect(query).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.list, { projectId: "proj_1" });
+    expect(printed()).toEqual(folders);
+
+    mutation.mockResolvedValueOnce("folder_2");
+    await run("create", "--name", "Weekly", "--parent", "folder_1", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.create, { projectId: "proj_1", name: "Weekly", parentId: "folder_1" });
+    expect(printed()).toEqual({ folderId: "folder_2" });
+
+    await run("rename", "folder_2", "--name", "Daily", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily" });
+
+    await run("delete", "folder_2", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.remove, { folderId: "folder_2" });
+    expect(printed()).toEqual({ folderId: "folder_2", deleted: true });
+  });
+
+  it("prints one safe row per folder, and fails for a parent that is gone", async () => {
+    query.mockResolvedValueOnce([{ _id: "folder_1", name: "Re\nports\u001b[2J" }]);
+    // Commander keeps the last parse's options.
+    artifactFoldersCommand.commands.find((command) => command.name() === "list")?.setOptionValue("json", undefined);
+    await run("list");
+    expect(vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("folder_1"))).toEqual(["  - Re ports (folder_1)"]);
+
+    query.mockReset().mockResolvedValueOnce(null);
+    await expect(run("list", "--parent", "folder_gone")).rejects.toThrow("Folder not found");
+    expect(query).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects an empty --parent instead of using the root", async () => {
+    await expect(run("create", "--name", "Weekly", "--parent", "")).rejects.toThrow("parentId is required");
+    expect(mutation).not.toHaveBeenCalled();
+  });
+});

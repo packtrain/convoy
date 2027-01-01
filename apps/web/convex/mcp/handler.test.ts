@@ -4916,6 +4916,59 @@ describe("handleMcpRequest artifact tools", () => {
       apiKey: "sk_user_test",
     });
     expect(JSON.parse((response?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "artifact_1", preview: "Steps" }]);
+
+    // One folder; a task's artifacts are in none.
+    const list = (args: Record<string, unknown>) =>
+      handleMcpRequest(
+        ctx,
+        "sk_user_test",
+        { jsonrpc: "2.0", id: 20.8, method: "tools/call", params: { name: "list_artifacts", arguments: args } },
+        `${BASE_URL}?project=url_project_456`
+      );
+    runQuery.mockResolvedValueOnce([{ _id: "folder_1", name: "Reports" }]);
+    await list({ folderId: "folder_1" });
+    expect(runQuery.mock.lastCall?.[1]).toMatchObject({ projectId: "url_project_456", folderId: "folder_1" });
+    expect((await list({ folderId: "folder_1", taskId: "task_1" }))?.error?.code).toBe(-32602);
+    // A deleted folder is a mistake to report, not an empty list.
+    runQuery.mockResolvedValueOnce(null);
+    expect(JSON.stringify(await list({ folderId: "folder_gone" }))).toContain("Folder not found");
+  });
+
+  // docs/specs/project-artifacts.md#folders. No artifact test above reaches another module's functions.
+  test("the folder tools call artifactFolders, in the connection's project", async () => {
+    const row = { _id: "folder_1", name: "Reports", projectId: "url_project_456", visibility: "team", createdBy: "user_1", updatedBy: "user_1", createdAt: 1, updatedAt: 1 };
+    const runQuery = vi.fn().mockResolvedValue([row]);
+    const runMutation = vi.fn().mockResolvedValue("folder_2");
+    const ctx = { runQuery, runMutation } as unknown as ActionCtx;
+    const call = (name: string, args: Record<string, unknown>) =>
+      handleMcpRequest(ctx, "sk_user_test", { jsonrpc: "2.0", id: 22.8, method: "tools/call", params: { name, arguments: args } }, `${BASE_URL}?project=url_project_456`);
+
+    const listed = await call("list_artifact_folders", {});
+    // Only what an agent acts on, for up to 200 folders.
+    expect(JSON.parse((listed?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "folder_1", name: "Reports" }]);
+    await call("list_artifact_folders", { parentId: "folder_1" });
+    expect(runQuery.mock.calls).toEqual([
+      [api.artifacts.artifactFolders.list, { projectId: "url_project_456", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.getPath, { projectId: "url_project_456", folderId: "folder_1", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.list, { projectId: "url_project_456", parentId: "folder_1", apiKey: "sk_user_test" }],
+    ]);
+    runQuery.mockResolvedValueOnce(null);
+    expect(JSON.stringify(await call("list_artifact_folders", { parentId: "folder_gone" }))).toContain("Folder not found");
+
+    const created = await call("create_artifact_folder", { name: "Weekly", parentId: "folder_1" });
+    expect(JSON.parse((created?.result as { content: { text: string }[] }).content[0].text)).toEqual({ folderId: "folder_2" });
+    await call("update_artifact_folder", { folderId: "folder_2", name: "Daily" });
+    await call("delete_artifact_folder", { folderId: "folder_2" });
+    expect(runMutation.mock.calls).toEqual([
+      [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Weekly", parentId: "folder_1", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.remove, { folderId: "folder_2", apiKey: "sk_user_test" }],
+    ]);
+
+    runMutation.mockClear();
+    expect((await call("create_artifact_folder", { name: " " }))?.error?.code).toBe(-32602);
+    expect((await call("delete_artifact_folder", {}))?.error?.code).toBe(-32602);
+    expect(runMutation).not.toHaveBeenCalled();
   });
 
   test("create_task_artifact with project: true or a visibility creates a project artifact; with neither the backend picks the target", async () => {
@@ -4943,9 +4996,12 @@ describe("handleMcpRequest artifact tools", () => {
     // A visibility implies project; neither target leaves the agent default to the backend.
     runMutation.mockClear();
     await call({ visibility: "private" });
+    await call({ folderId: "folder_1" });
     await call({});
     expect(runMutation.mock.calls.map(([, args]) => args)).toEqual([
       { projectId: "url_project_456", visibility: "private", name: "Report", apiKey: "sk_user_test" },
+      // A folder names its own project, as on the CLI.
+      { folderId: "folder_1", name: "Report", apiKey: "sk_user_test" },
       { name: "Report", apiKey: "sk_user_test" },
     ]);
 
@@ -4956,7 +5012,7 @@ describe("handleMcpRequest artifact tools", () => {
 
     // A projectId alone names a project without picking a target, so the default can't quietly go elsewhere.
     runMutation.mockClear();
-    expect((await call({ projectId: "project_b" }))?.error?.message).toContain("pass project: true or visibility");
+    expect((await call({ projectId: "project_b" }))?.error?.message).toContain("pass project: true, visibility or folderId");
     expect(runMutation).not.toHaveBeenCalled();
     await call({ projectId: "project_b", project: true });
     expect(runMutation.mock.calls[0]?.[1]).toMatchObject({ projectId: "project_b" });

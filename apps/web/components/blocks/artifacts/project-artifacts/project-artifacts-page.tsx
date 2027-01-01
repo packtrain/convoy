@@ -5,11 +5,11 @@ import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
-import { toast } from "sonner";
+import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
+import { NotFoundState } from "@/components/blocks/not-found-state";
 import { useArtifactMoveDrop } from "@/components/blocks/artifacts/artifact-move";
 import {
   SheetMenu,
@@ -46,8 +46,10 @@ import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
+import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, type ArtifactFolder, type FolderDialogTarget } from "./artifact-folders";
 
 const PAGE_SIZE = 40;
+const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3";
 const LAYOUT_STORAGE_KEY = "project-artifacts-layout";
 
 const LAYOUTS = { grid: { label: "Grid", icon: LayoutGrid }, list: { label: "List", icon: List } } as const;
@@ -78,7 +80,7 @@ const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list"
 
 type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
 
-/** The project's own artifacts (docs/specs/project-artifacts.md#artifacts-page): a paginated grid or list. */
+/** One folder of the project's own artifacts (docs/specs/project-artifacts.md#artifacts-page): its folders, then a paginated grid or list. */
 export function ProjectArtifactsPage() {
   const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
   const { organizationId } = useCurrentOrgProject();
@@ -95,21 +97,56 @@ export function ProjectArtifactsPage() {
   const [sort, setSort] = useState<Sort>("updatedAt");
   const [owner, setOwner] = useState<Owner>("anyone");
   // The server searches letter and digit runs only (normalizeArtifactSearch); punctuation alone is no search.
-  const search = useDebounce(/[\p{L}\p{N}]/u.test(query) ? query.trim() : "", 200);
+  const searchTerms = /[\p{L}\p{N}]/u.test(query) ? query.trim() : "";
+  const debouncedSearch = useDebounce(searchTerms, 200);
+  // Clearing takes effect at once, so an opened folder doesn't wait out the delay.
+  const search = searchTerms && debouncedSearch;
+  // The open folder's ID, unchecked; null at the root. The server answers a bad one with null and empty lists.
+  const folderParam = new URLSearchParams(navigation.location.search).get("folder");
+  const [deleteTarget, setDeleteTarget] = useState<ArtifactSummary | null>(null);
+  const [folderDialog, setFolderDialog] = useState<FolderDialogTarget | null>(null);
+  const [shownFolder, setShownFolder] = useState(folderParam);
+  if (shownFolder !== folderParam) {
+    setShownFolder(folderParam);
+    setQuery("");
+    // An open dialog would act on the folder the page has left.
+    setFolderDialog(null);
+    setDeleteTarget(null);
+  }
+  const folderCacheKey = projectId ? `${projectId}:${folderParam ?? "root"}` : null;
+  const folderPath = useLastResolvedValue({
+    cacheKey: folderCacheKey && `project-artifact-path:${folderCacheKey}`,
+    enabled: true,
+    value: useQuery(api.artifacts.artifactFolders.getPath, projectId && folderParam !== null ? { projectId, folderId: folderParam } : "skip"),
+  });
+  const folderId = folderPath?.at(-1)?._id;
+  const folders = useLastResolvedValue({
+    cacheKey: folderCacheKey && `project-artifact-folders:${folderCacheKey}`,
+    enabled: true,
+    value: useQuery(api.artifacts.artifactFolders.list, projectId && !search ? { projectId, ...(folderParam !== null && { parentId: folderParam }) } : "skip"),
+  });
   const { results, status, loadMore } = usePaginatedQuery(
     api.artifacts.artifacts.listProjectArtifacts,
     projectId
-      ? { projectId, owner, sort, ...(type !== "all" && { contentType: type }), ...(search && { search }) }
+      ? // A search covers the whole project; without one, only the open folder.
+        { projectId, owner, sort, ...(type !== "all" && { contentType: type }), ...(search ? { search } : { folderId: folderParam }) }
       : "skip",
     { initialNumItems: PAGE_SIZE }
   );
-  // A new search or filter keeps the last cards up until its first match or its end.
+  // A new search or filter keeps the last cards up until its first match or its end. Search results are
+  // cached apart: they come from every folder, so the open one must not show them as its own.
   const isPending = status === "LoadingFirstPage" || (results.length === 0 && status !== "Exhausted");
-  const shown = useLastResolvedValue({
-    cacheKey: projectId ? `project-artifacts:${projectId}` : null,
+  const files = useLastResolvedValue({
+    cacheKey: folderCacheKey && `project-artifacts:${folderCacheKey}`,
     enabled: true,
-    value: isPending ? undefined : results,
+    value: isPending || search ? undefined : results,
   });
+  const found = useLastResolvedValue({
+    cacheKey: projectId && search ? `project-artifacts-search:${projectId}` : null,
+    enabled: true,
+    value: isPending || !search ? undefined : results,
+  });
+  const shown = found ?? files;
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -133,16 +170,16 @@ export function ProjectArtifactsPage() {
   const [isCreating, setIsCreating] = useState(false);
   // Viewers get no create actions (docs/specs/read-only-viewer-ux.md); while the role loads they show disabled.
   const showCreate = myRole === undefined || readOnlyReason === null;
-  const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating;
+  const canCreate = projectId !== undefined && readOnlyReason === null && !isCreating && (folderParam === null || folderId !== undefined);
   const open = (artifactId: Id<"artifacts">) => navigation.push(appRoute.projectArtifact(organizationSlug, projectAlias, artifactId));
   const create = async (
     args: () => Promise<{ name: string; content?: string; contentType?: "markdown" | "html"; visibility?: "private" }>,
     failure: string
   ) => {
-    if (!projectId || isCreating) return;
+    if (!projectId || !canCreate) return;
     setIsCreating(true);
     try {
-      open(await createArtifact({ projectId, ...(await args()) }));
+      open(await createArtifact({ projectId, ...(folderId && { folderId }), ...(await args()) }));
     } catch (error) {
       showConvexErrorToast(error, failure);
     } finally {
@@ -158,9 +195,9 @@ export function ProjectArtifactsPage() {
   };
   // Members move artifacts between the page and a task's Resources (docs/specs/project-artifacts.md#moving).
   const canMove = projectId !== undefined && readOnlyReason === null;
-  const moveDrop = useArtifactMoveDrop({ projectId: canMove ? projectId : undefined, to: "project" });
+  // A move lands at the root, so an open folder takes no drop (until OS-3496 picks the folder).
+  const moveDrop = useArtifactMoveDrop({ projectId: canMove && folderParam === null ? projectId : undefined, to: "project" });
   const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
-  const [deleteTarget, setDeleteTarget] = useState<ArtifactSummary | null>(null);
   const dragProps = (artifact: ArtifactSummary) =>
     canMove
       ? {
@@ -186,6 +223,21 @@ export function ProjectArtifactsPage() {
     return <NoAccess organizationSlug={organizationSlug} message="You don't have access to this workspace." />;
   }
 
+  if (folderParam !== null && folderPath === null) {
+    return (
+      <div className="flex min-h-screen flex-col">
+        <NotFoundState
+          title="Folder not found"
+          action={
+            <Button variant="secondary" asChild>
+              <AppLink href={appRoute.projectArtifacts(organizationSlug, projectAlias)}>Back to artifacts</AppLink>
+            </Button>
+          }
+        />
+      </div>
+    );
+  }
+
   const isFiltered = search !== "" || type !== "all" || owner !== "anyone";
   const clearFilters = () => {
     setQuery("");
@@ -195,6 +247,36 @@ export function ProjectArtifactsPage() {
     searchRef.current?.focus();
   };
   const createDocument = () => void create(async () => ({ name: "Untitled" }), "Could not create the document");
+  // Search results are files only.
+  const shownFolders = search ? [] : folders;
+  const folderItem = (folder: ArtifactFolder) => (
+    <FolderItem
+      key={folder._id}
+      folder={folder}
+      layout={layout}
+      link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
+      onRename={canMove ? () => setFolderDialog({ kind: "rename", folder }) : null}
+      onDelete={canMove ? () => setFolderDialog({ kind: "delete", folder }) : null}
+    />
+  );
+  const isLoadingFiles = shownFolders === undefined || shown === undefined || (isPending && shown.length === 0);
+  const folderItems = (shownFolders ?? []).map(folderItem);
+  const FileItem = layout === "grid" ? ArtifactCard : ArtifactRow;
+  const fileItems = (isLoadingFiles ? [] : shown).map((artifact) => (
+    <FileItem
+      key={artifact._id}
+      artifact={artifact}
+      pin={pinFor?.(artifact) ?? null}
+      onDelete={canMove ? () => setDeleteTarget(artifact) : null}
+      href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+      dragProps={dragProps(artifact)}
+    />
+  ));
+  const emptyCopy = isFiltered
+    ? { title: "No artifacts match", description: "Try another name, type, or owner." }
+    : folderParam
+      ? { title: "This folder is empty", description: "New documents and folders you create here show up here." }
+      : { title: "No artifacts yet", description: "Documents the team and its agents write for the whole workspace show up here." };
   return (
     <main
       {...moveDrop.dropProps}
@@ -202,7 +284,11 @@ export function ProjectArtifactsPage() {
     >
       {moveDrop.dialog}
       <header className="flex h-14 shrink-0 items-center border-b px-4">
-        <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
+        {folderParam !== null ? (
+          <FolderBreadcrumb path={folderPath ?? undefined} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+        ) : (
+          <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
+        )}
       </header>
       <div className="flex flex-1 flex-col overflow-y-auto">
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 py-6 max-md:pb-(--mobile-nav-clearance) md:px-8">
@@ -212,7 +298,7 @@ export function ProjectArtifactsPage() {
                 ref={searchRef}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search artifacts"
+                placeholder={folderParam ? "Search all artifacts" : "Search artifacts"}
                 aria-label="Search artifacts"
                 showClearButton={query !== ""}
                 onClear={() => setQuery("")}
@@ -235,13 +321,17 @@ export function ProjectArtifactsPage() {
                     <Plus />
                     New document
                   </Button>
-                  <DropdownMenu>
+                  {/* Keyed, so another folder closes the open menu along with its dialog. */}
+                  <DropdownMenu key={folderParam}>
                     <DropdownMenuTrigger asChild>
                       <Button variant="outline" size="settings" className="px-2" aria-label="More ways to create an artifact" disabled={!canCreate}>
                         <ChevronDown />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-52">
+                      <DropdownMenuItem onSelect={() => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId })}>
+                        <FolderPlus /> New folder
+                      </DropdownMenuItem>
                       <DropdownMenuItem
                         onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
                       >
@@ -257,16 +347,29 @@ export function ProjectArtifactsPage() {
               <input ref={fileInputRef} type="file" accept=".md,.html,.htm" className="hidden" onChange={(event) => void upload(event)} />
             </div>
           </div>
-          {shown === undefined || (isPending && shown.length === 0) ? (
+          {/* Files wait for the folders above them, so nothing shifts. The list keeps both in one frame. */}
+          {layout === "list" ? (
+            folderItems.length + fileItems.length > 0 ? (
+              <div className="mb-4 divide-y rounded-lg border edge-quiet">
+                {folderItems}
+                {fileItems}
+              </div>
+            ) : null
+          ) : folderItems.length > 0 ? (
+            <div role="group" aria-label="Folders" className={cn("mb-4", CARD_GRID)}>
+              {folderItems}
+            </div>
+          ) : null}
+          {isLoadingFiles ? (
             <ArtifactsSkeleton layout={layout} />
-          ) : shown.length === 0 ? (
+          ) : shown.length === 0 && folderItems.length > 0 && !isFiltered ? null : shown.length === 0 ? (
             <EmptyState
               variant={isFiltered ? "default" : "panel"}
               titleAs={isFiltered ? "h3" : "h2"}
               className={isFiltered ? undefined : "mx-auto mt-16 w-full max-w-4xl"}
               icon={FileText}
-              title={isFiltered ? "No artifacts match" : "No artifacts yet"}
-              description={isFiltered ? "Try another name, type, or owner." : "Documents the team and its agents write for the whole workspace show up here."}
+              title={emptyCopy.title}
+              description={emptyCopy.description}
               action={
                 isFiltered ? (
                   <Button variant="secondary" onClick={clearFilters}>
@@ -274,40 +377,17 @@ export function ProjectArtifactsPage() {
                   </Button>
                 ) : showCreate ? (
                   <Button disabled={!canCreate} onClick={createDocument}>
-                    Write the first document
+                    {folderParam ? "New document" : "Write the first document"}
                   </Button>
                 ) : null
               }
             />
           ) : layout === "grid" ? (
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3">
-              {shown.map((artifact) => (
-                <ArtifactCard
-                  key={artifact._id}
-                  artifact={artifact}
-                  pin={pinFor?.(artifact) ?? null}
-                  onDelete={canMove ? () => setDeleteTarget(artifact) : null}
-                  href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
-                  dragProps={dragProps(artifact)}
-                />
-              ))}
-            </div>
-          ) : (
-            <div className="divide-y rounded-lg border edge-quiet">
-              {shown.map((artifact) => (
-                <ArtifactRow
-                  key={artifact._id}
-                  artifact={artifact}
-                  pin={pinFor?.(artifact) ?? null}
-                  onDelete={canMove ? () => setDeleteTarget(artifact) : null}
-                  href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
-                  dragProps={dragProps(artifact)}
-                />
-              ))}
-            </div>
-          )}
+            <div className={CARD_GRID}>{fileItems}</div>
+          ) : null}
           <div ref={sentinelRef} className="h-px" />
           <DeleteArtifactDialog artifact={deleteTarget} onOpenChange={() => setDeleteTarget(null)} />
+          {folderDialog ? <FolderDialog target={folderDialog} onClose={() => setFolderDialog((current) => (current === folderDialog ? null : current))} /> : null}
           {status === "LoadingMore" && !isPending ? <ArtifactsSkeleton layout={layout} count={layout === "grid" ? 6 : 3} className="mt-3" /> : null}
         </div>
       </div>
@@ -438,20 +518,9 @@ type ItemProps = {
   dragProps: { draggable?: boolean; onDragStart?: (event: DragEvent<HTMLElement>) => void };
 };
 
-// Only where the input can hover: a touch tablet at `md` width would tap invisible buttons.
-const HOVER_ONLY = "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
 // A row's time sits in the ... slot and gives way to it; touch screens show the ... instead.
 const TIME_IN_SLOT =
   "[@media(hover:hover)]:group-hover:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-0 group-has-[[aria-expanded=true]]:opacity-0 [@media(hover:none)]:hidden";
-
-async function copyArtifactId(artifactId: string) {
-  try {
-    await navigator.clipboard.writeText(artifactId);
-    toast.success("Artifact ID copied to clipboard");
-  } catch {
-    toast.error("Could not copy the artifact ID");
-  }
-}
 
 /**
  * Pin and `...`, shown on hover; a pinned artifact keeps its pin in view (docs/specs/project-artifacts.md#artifacts-page).
@@ -516,7 +585,7 @@ function ArtifactActions({
           <DropdownMenuItem onSelect={() => void copyArtifactLink(href(link))}>
             <Link2 /> Copy link
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => void copyArtifactId(artifact._id)}>
+          <DropdownMenuItem onSelect={() => void copyId(artifact._id, "Artifact")}>
             <Copy /> Copy ID
           </DropdownMenuItem>
           {onDelete ? (
@@ -595,7 +664,7 @@ function ArtifactsSkeleton({ layout, count, className }: { layout: Layout; count
     );
   }
   return (
-    <div className={cn("grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3", className)} aria-label="Loading artifacts">
+    <div className={cn(CARD_GRID, className)} aria-label="Loading artifacts">
       {Array.from({ length: count ?? 12 }, (_, index) => (
         <div key={index} className="flex h-44 flex-col rounded-xl border edge-quiet bg-card p-3.5">
           <Skeleton className="size-4 rounded-sm" />

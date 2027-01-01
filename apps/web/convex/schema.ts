@@ -1018,6 +1018,7 @@ export default defineSchema({
   artifacts: defineTable({
     projectId: v.id("projects"),
     taskId: v.optional(v.id("tasks")), // absent = a project artifact
+    folderId: v.optional(v.id("artifactFolders")), // absent = the project's root, or a task artifact
     // Project artifacts always store it; task artifacts leave it absent, which means team.
     visibility: v.optional(v.union(v.literal("private"), v.literal("team"))),
     name: v.string(),
@@ -1046,7 +1047,28 @@ export default defineSchema({
     .index("by_project_and_createdBy_and_visibility_and_updatedAt", ["projectId", "createdBy", "visibility", "updatedAt"])
     .index("by_project_and_createdBy_and_visibility_and_createdAt", ["projectId", "createdBy", "visibility", "createdAt"])
     .index("by_project_and_createdBy_and_visibility_and_nameSortKey", ["projectId", "createdBy", "visibility", "nameSortKey"])
+    // The same lists for one folder, or the root (docs/specs/project-artifacts.md#folders).
+    .index("by_project_folder_visibility_updatedAt", ["projectId", "folderId", "visibility", "updatedAt"])
+    .index("by_project_folder_visibility_createdAt", ["projectId", "folderId", "visibility", "createdAt"])
+    .index("by_project_folder_visibility_nameSortKey", ["projectId", "folderId", "visibility", "nameSortKey"])
+    .index("by_project_folder_createdBy_visibility_updatedAt", ["projectId", "folderId", "createdBy", "visibility", "updatedAt"])
+    .index("by_project_folder_createdBy_visibility_createdAt", ["projectId", "folderId", "createdBy", "visibility", "createdAt"])
+    .index("by_project_folder_createdBy_visibility_nameSortKey", ["projectId", "folderId", "createdBy", "visibility", "nameSortKey"])
     .searchIndex("search_name", { searchField: "name", filterFields: ["projectId", "visibility", "createdBy", "contentType"] }),
+
+  // A folder of project artifacts and other folders (docs/specs/project-artifacts.md#artifactfolders-new-os-3495).
+  artifactFolders: defineTable({
+    projectId: v.id("projects"),
+    parentId: v.optional(v.id("artifactFolders")), // absent = the root
+    // Always "team" until private folders (OS-3497); the owner is `createdBy`.
+    visibility: v.union(v.literal("private"), v.literal("team")),
+    name: v.string(),
+    nameSortKey: v.string(),
+    createdBy: v.id("users"),
+    updatedBy: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_project_parent_visibility_nameSortKey", ["projectId", "parentId", "visibility", "nameSortKey"]),
 
   // A team-wide sidebar pin of a project Team artifact (docs/specs/project-artifacts.md#pins).
   // Its own table, with the name copied, so edits to a pinned artifact don't rerun the sidebar.

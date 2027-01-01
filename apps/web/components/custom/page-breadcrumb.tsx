@@ -16,6 +16,8 @@ export interface PageBreadcrumbParent {
   /** Without one the parent is plain text. */
   href?: RouteTarget | string;
   title?: string;
+  /** For a label that says nothing read aloud, like "…". */
+  ariaLabel?: string;
   /** Also applies to the separator after it, so hiding a parent hides both. */
   className?: string;
 }
@@ -35,12 +37,13 @@ export function PageBreadcrumb({
   return (
     <Breadcrumb className={cn("min-w-0", className)}>
       <BreadcrumbList className="flex-nowrap">
-        {parents.map((parent) => (
-          <Fragment key={parent.label}>
+        {parents.map((parent, index) => (
+          // Two parents can share a label: nested folders of one name.
+          <Fragment key={index}>
             <BreadcrumbItem className={cn("min-w-0 shrink-0", parent.className)}>
               {parent.href ? (
                 <BreadcrumbLink asChild className="truncate">
-                  <AppLink href={parent.href} title={parent.title}>
+                  <AppLink href={parent.href} title={parent.title} aria-label={parent.ariaLabel}>
                     {parent.label}
                   </AppLink>
                 </BreadcrumbLink>

@@ -1,0 +1,107 @@
+import { Command } from "commander";
+import chalk from "chalk";
+import type { FunctionReturnType } from "convex/server";
+import { api } from "../../../convex/_generated/api.js";
+import type { Id } from "../../../convex/_generated/dataModel.js";
+import { addGlobalOptions } from "../../../cli.js";
+import type { ConvoyClient } from "../../../lib/config/index.js";
+import { parseId } from "../../../lib/id.js";
+import { runOneShotCommand } from "../../../lib/one-shot-command.js";
+import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../../lib/output.js";
+import { resolveProjectFromCommand } from "../../../lib/project-resolution.js";
+import { plain } from "../../tui/formatters.js";
+
+// `convoy artifacts folders` (docs/specs/project-artifacts.md#cli). Names can repeat, so every command takes IDs.
+
+type ArtifactFolder = FunctionReturnType<typeof api.artifacts.artifactFolders.list>[number];
+
+interface ParentOptions extends OutputOptions {
+  org?: string;
+  parent?: string;
+}
+
+/** The list queries answer a missing folder with nothing, which would read as an empty one. */
+export async function requireListedFolder(client: Pick<ConvoyClient, "query">, projectId: Id<"projects">, folderId: Id<"artifactFolders">): Promise<void> {
+  if (!(await client.query(api.artifacts.artifactFolders.getPath, { projectId, folderId }))) throw new Error("Folder not found");
+}
+
+const parentArgs = (parent: string | undefined): { parentId?: Id<"artifactFolders"> } => (parent === undefined ? {} : { parentId: parseId<"artifactFolders">(parent, "parentId") });
+
+const listCommand = addGlobalOptions(
+  addOutputOptions(
+    new Command("list")
+      .description("List the folders directly in a folder, or at the project's root, by name")
+      .option("--parent <folderId>", "Folder to look in (default: the root)")
+      .option("--org <org>", "Organization ID or slug (used with --project alias)")
+  )
+).action(async (options: ParentOptions, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client, config }) => {
+    const parent = parentArgs(options.parent);
+    const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
+    if (parent.parentId) await requireListedFolder(client, projectId, parent.parentId);
+    const folders: ArtifactFolder[] = await client.query(api.artifacts.artifactFolders.list, { projectId, ...parent });
+    printOutput(resolveOutputMode(options), folders, (value) => {
+      console.log(chalk.bold(options.parent ? `\nFolders in ${options.parent}` : "\nFolders"));
+      if (value.length === 0) console.log("  (none)");
+      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})`);
+      console.log();
+    });
+  });
+});
+
+const createCommand = addGlobalOptions(
+  addOutputOptions(
+    new Command("create")
+      .description("Create a folder for project artifacts, visible to every project member")
+      .requiredOption("--name <name>", "Folder name")
+      .option("--parent <folderId>", "Folder to create it in (default: the root)")
+      .option("--org <org>", "Organization ID or slug (used with --project alias)")
+  )
+).action(async (options: ParentOptions & { name: string }, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client, config }) => {
+    const parent = parentArgs(options.parent);
+    const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
+    const folderId: string = await client.mutation(api.artifacts.artifactFolders.create, { projectId, name: options.name, ...parent });
+    printOutput(resolveOutputMode(options), { folderId }, () => {
+      console.log(chalk.green("✓") + " Folder created");
+      console.log(`  ID: ${folderId}`);
+      console.log();
+    });
+  });
+});
+
+const renameCommand = addGlobalOptions(
+  addOutputOptions(new Command("rename").description("Rename a folder").argument("<folderId>", "Folder ID").requiredOption("--name <name>", "New folder name"))
+).action(async (id: string, options: OutputOptions & { name: string }, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client }) => {
+    const folderId = parseId<"artifactFolders">(id, "folderId");
+    await client.mutation(api.artifacts.artifactFolders.rename, { folderId, name: options.name });
+    printOutput(resolveOutputMode(options), { folderId }, () => {
+      console.log(chalk.green("✓") + " Folder renamed");
+      console.log(`  ID: ${folderId}`);
+      console.log();
+    });
+  });
+});
+
+const deleteCommand = addGlobalOptions(
+  addOutputOptions(new Command("delete").description("Delete an empty folder; one that holds a folder or an artifact is refused. Private files of former members don't count: they move to the root, still private").argument("<folderId>", "Folder ID"))
+).action(async (id: string, options: OutputOptions, cmd: Command) => {
+  await runOneShotCommand(cmd, async ({ client }) => {
+    const folderId = parseId<"artifactFolders">(id, "folderId");
+    await client.mutation(api.artifacts.artifactFolders.remove, { folderId });
+    printOutput(resolveOutputMode(options), { folderId, deleted: true }, () => {
+      console.log(chalk.green("✓") + " Folder deleted");
+      console.log(`  ID: ${folderId}`);
+      console.log();
+    });
+  });
+});
+
+export const artifactFoldersCommand = new Command("folders")
+  .alias("folder")
+  .description("Folders of project artifacts")
+  .addCommand(listCommand)
+  .addCommand(createCommand)
+  .addCommand(renameCommand)
+  .addCommand(deleteCommand);

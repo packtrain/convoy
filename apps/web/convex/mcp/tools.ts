@@ -83,6 +83,10 @@ export type ToolName =
   | "replace_in_artifact"
   | "move_artifact"
   | "delete_artifact"
+  | "list_artifact_folders"
+  | "create_artifact_folder"
+  | "update_artifact_folder"
+  | "delete_artifact_folder"
   | "list_artifact_comments"
   | "create_artifact_comment"
   | "reply_to_artifact_comment"
@@ -407,7 +411,7 @@ export function getToolDefinitions(
   const recurrencePatchProperties = Object.fromEntries(
     Object.entries(recurrenceProperties).map(([field, schema]) => [field, { ...schema, description: undefined }])
   );
-  // A team Space's agent sets no repeat and no auto-merge: both need the person.
+  // A team Space's agent sets no repeat and no auto-merge: both need the person. Nor can its key list project folders.
   const forPerson = !options.teamAgent;
   const recurringTaskNote =
     "A Recurring task is a schedule: at every slot it creates an Occurrence, a new task, as a subtask or in its Create in List. " +
@@ -1822,6 +1826,13 @@ export function getToolDefinitions(
             description:
               "Task ID or ref (e.g. 'ABC-5'). Omit to list project artifacts.",
           },
+          ...(forPerson && {
+            folderId: {
+              type: "string",
+              description:
+                "Only the project artifacts directly in this folder, from list_artifact_folders. Without it the list covers every folder; each summary's folderId says where it is (absent at the root). Don't pass taskId with it.",
+            },
+          }),
           projectId: {
             type: "string",
             description:
@@ -1877,8 +1888,8 @@ export function getToolDefinitions(
       name: "create_artifact",
       description:
         "Create a document artifact (markdown or html) on a task, or with project: true an artifact owned by the project. " +
-        "Pass the task when the user mentions one; pass project: true for a document that belongs to the whole project, even in a thread that has a task. " +
-        "With neither, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
+        `Pass the task when the user mentions one; pass project: true${forPerson ? ", or the folderId of a project folder," : ""} for a document that belongs to the whole project, even in a thread that has a task. ` +
+        "With none of them, in a Convoy thread it goes on the thread's attached task, or, when the thread has none, becomes a private project artifact only you see.",
       inputSchema: {
         type: "object",
         properties: {
@@ -1896,6 +1907,13 @@ export function getToolDefinitions(
             enum: ["private", "team"],
             description: "Project artifacts only, and implies project: private (only you and your agents) or team (every project member).",
           },
+          ...(forPerson && {
+            folderId: {
+              type: "string",
+              description:
+                "Create the artifact in this project folder, from list_artifact_folders; implies project. Omit for the root. Don't pass taskId with it.",
+            },
+          }),
           preview: {
             type: "string",
             description:
@@ -1904,7 +1922,7 @@ export function getToolDefinitions(
           projectId: {
             type: "string",
             description:
-              "Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project or visibility.",
+              `Project ID. Optional if configured via ?project= URL parameter. Without taskId, pass it only with project${forPerson ? ", visibility or folderId" : " or visibility"}.`,
           },
           name: {
             type: "string",
@@ -2031,6 +2049,53 @@ export function getToolDefinitions(
           },
         },
         required: ["artifactId"],
+      },
+    },
+    {
+      name: "list_artifact_folders",
+      description: "List the folders of the project's artifacts directly in parentId, or at the root without it, by name. Folder names can repeat, so use IDs.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          parentId: { type: "string", description: "Folder ID to look in. Omit for the root." },
+        },
+      },
+    },
+    {
+      name: "create_artifact_folder",
+      description: "Create a folder for project artifacts, visible to every project member. Names can repeat, so check list_artifact_folders first.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          projectId: projectIdProperty,
+          name: { type: "string", description: "Folder name (max 120 chars)" },
+          parentId: { type: "string", description: "Folder ID to create it in. Omit for the root." },
+        },
+        required: ["name"],
+      },
+    },
+    {
+      name: "update_artifact_folder",
+      description: "Rename an artifact folder",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folderId: { type: "string", description: "The folder ID to rename" },
+          name: { type: "string", description: "New folder name (max 120 chars)" },
+        },
+        required: ["folderId", "name"],
+      },
+    },
+    {
+      name: "delete_artifact_folder",
+      description: "Delete an empty artifact folder. Fails while it holds a folder or an artifact, including private ones you can't see. Private files of former members don't count: they move to the root, still private.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          folderId: { type: "string", description: "The folder ID to delete" },
+        },
+        required: ["folderId"],
       },
     },
     {

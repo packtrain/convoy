@@ -13,6 +13,7 @@ import { ProjectPermission } from "../../../lib/authz/permissions";
 import { errors } from "../errors";
 import { errors as taskErrors } from "../../tasks/errors";
 import { getVisibleArtifactById, isArtifactVisibleTo } from "./artifactsRepo";
+import { getVisibleArtifactFolderById } from "./artifactFoldersRepo";
 import { getActiveTaskById, getTaskById } from "../../tasks/lib/tasksRepo";
 import { canHaveLiveDoc } from "./validators";
 
@@ -64,6 +65,14 @@ export async function requireWritableArtifact(ctx: MutationCtx, artifactId: Id<"
   const found = await requireArtifactAccess(ctx, artifactId, ProjectPermission.TASK_UPDATE, apiKey);
   ensure(found.task?.isArchived ?? false).isFalse(errors.ARTIFACT_ARCHIVED_READ_ONLY);
   return found;
+}
+
+/** Throws unless the folder exists for the caller, who may edit its project's artifacts (docs/specs/project-artifacts.md#folders). */
+export async function requireWritableArtifactFolder(ctx: MutationCtx, folderId: Id<"artifactFolders">, apiKey?: string) {
+  const { user, principal } = await getAuthenticatedAccess(ctx, apiKey);
+  const folder = await ensure(getVisibleArtifactFolderById(ctx, folderId, user._id)).notNull(errors.ARTIFACT_FOLDER_NOT_FOUND);
+  const { project } = await requireAuthorizedProject(ctx, principal, folder.projectId, ProjectPermission.TASK_UPDATE);
+  return { user, folder, project };
 }
 
 /** Live edits need a writable Markdown artifact. Format first: unarchiving would not make HTML editable. */

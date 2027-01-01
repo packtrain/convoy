@@ -24,6 +24,13 @@ export const errors = {
   ARTIFACT_PIN_PRIVATE: "Private artifacts can't be pinned. Share it with the team first",
   ARTIFACT_VERSION_NOT_FOUND: "Version not found on this artifact",
   ARTIFACT_NAME_REQUIRED: "Artifact name is required",
+  ARTIFACT_FOLDER_NOT_FOUND: "Folder not found",
+  ARTIFACT_FOLDER_PROJECT_ONLY: "Only workspace artifacts go in folders; leave out the task",
+  ARTIFACT_FOLDER_NAME_REQUIRED: "Folder name is required",
+  // One message whatever it holds: a private artifact in it is hidden from everyone but its owner.
+  ARTIFACT_FOLDER_NOT_EMPTY: "This folder isn't empty, so it can't be deleted. It can also hold private artifacts that only their owner sees",
+  artifactFolderNameTooLong: (max: number) => `Folder name must be at most ${max} characters`,
+  artifactFolderLimit: (max: number) => `At most ${max} folders fit in one place. Put the new one inside another folder`,
   artifactPinLimit: (max: number) => `A workspace can pin at most ${max} artifacts. Unpin one first`,
   artifactNameTooLong: (max: number) => `Artifact name must be at most ${max} characters`,
 } as const;
