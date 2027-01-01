@@ -740,14 +740,19 @@ sidebar's **Artifacts** row sits under Threads.
   - Folders come first, by name, as short cards in the grid and rows in the
     list. Files follow, and wait for the folders, so nothing shifts. Phones
     show two folder cards across. Every folder card is one line at one height:
-    icon, name, lock. A long name is cut with an ellipsis.
-  - Folders that share a name in one place also show the day they were made,
-    the time if the days match, or their IDs if the minutes do too. A card
-    shortens that to "Dec 20" ("12/20/26" if only the years differ), to the
-    time alone if the days match, or to the end of the ID. The name gives way
-    first, and the full date is in the tooltip and the accessible name. The
-    picker shows the full date, also once the folder is open, and so does the
-    toast after a move.
+    icon, name, lock. A long name is cut with an ellipsis. In cards and rows it
+    has the full width, and gives way to the folder's `...` only while that
+    shows.
+  - Folders that share a name in one place are told apart by the day they were
+    made, with the time if the days match, or the end of their IDs if the
+    minutes do too. The page shows none of it: it is in the folder's tooltip and
+    accessible name. The move picker shows it, also once the folder is open, and
+    so does the toast after a move.
+  - Every folder has a tooltip, on hover and keyboard focus: its full name, then
+    "Created by Ann Lee on Dec 20, 2026". The name comes from
+    `projects.members.listAssignable`, read only while a tooltip is open, so the
+    page load has no extra subscription. While it loads, or if the creator has
+    left the project, the line says "Created on Dec 20, 2026".
   - Type, Owner, and Sort apply to files only; folders stay in view so you can
     keep browsing. With no matching file they show above "No artifacts match".
   - A search replaces both with matches from the whole project. Opening another

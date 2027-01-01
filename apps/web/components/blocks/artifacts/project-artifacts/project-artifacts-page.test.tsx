@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { getFunctionName } from "convex/server";
 import { ConvexError } from "convex/values";
@@ -20,11 +20,18 @@ let pinnedIds: string[] | null = [];
 let locationSearch = "";
 let viewerId: string | undefined;
 let authUserId = "auth_1";
-type FolderList = { _id: string; name: string; parentId?: string; visibility?: "private" | "team"; createdAt?: number }[] | undefined;
+type FolderList = { _id: string; name: string; parentId?: string; visibility?: "private" | "team"; createdAt?: number; createdBy?: string; projectId?: string }[] | undefined;
 let folders: FolderList = [];
 let folderPath: { _id: string; name: string; visibility?: "private" | "team" }[] | null | undefined;
 /** Per parent, for a test that needs levels to differ or to load; the rest get `folders`. */
 const foldersIn = new Map<string, FolderList>();
+/** Who can be named; undefined while it loads. */
+let members: { _id: string; name: string }[] | undefined;
+const memberArgs = vi.fn();
+function listMembers(args: unknown) {
+  memberArgs(args);
+  return members;
+}
 const folderArgs = vi.fn<(args: { parentId?: string }) => void>();
 const paginatedArgs = vi.fn();
 const loadMore = vi.fn();
@@ -53,9 +60,11 @@ vi.mock("convex/react", () => ({
             ? listFolders(args as { parentId?: string })
             : getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.getPath)
               ? folderPath
-              : getFunctionName(fn) === getFunctionName(api.users.core.current)
-                ? viewerId && { _id: viewerId }
-                : withProjectRole(role)(fn, args),
+              : getFunctionName(fn) === getFunctionName(api.projects.members.listAssignable)
+                ? listMembers(args)
+                : getFunctionName(fn) === getFunctionName(api.users.core.current)
+                  ? viewerId && { _id: viewerId }
+                  : withProjectRole(role)(fn, args),
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.createTaskArtifact)
       ? createArtifact
@@ -85,8 +94,12 @@ vi.mock("@/lib/navigation", async (importActual) => ({
   useNavigation: () => ({ location: { pathname: "/o/org/WEB/artifacts", search: locationSearch, hash: "" }, push }),
 }));
 
+// A folder that takes focus opens its tooltip, which measures itself.
+beforeEach(() => void vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} }));
+
 afterEach(() => {
   cleanup();
+  vi.unstubAllGlobals();
   results = [];
   pageStatus = "Exhausted";
   role = "member";
@@ -95,6 +108,7 @@ afterEach(() => {
   folders = [];
   foldersIn.clear();
   folderPath = undefined;
+  members = undefined;
   viewerId = undefined;
   authUserId = "auth_1";
   isMobile = false;
@@ -360,15 +374,38 @@ describe("ProjectArtifactsPage", () => {
     folders = [
       { _id: "f1", name: "Reports", createdAt: new Date(2026, 2, 5, 9, 30).getTime() },
       { _id: "f2", name: "reports", createdAt: new Date(2026, 3, 7).getTime() },
-      { _id: "f3", name: "Weekly", createdAt: new Date(2026, 3, 7).getTime() },
+      { _id: "f3", name: "Weekly", createdAt: new Date(2026, 3, 7).getTime(), createdBy: "user_ann", projectId: "project_1" },
     ];
     results = [artifact("a1", "Runbook", { projectId: "project_1" })];
     render(<ProjectArtifactsPage />);
-    // Names can repeat, so namesakes say when they were made; a unique name needs nothing.
+    // Names can repeat, so a namesake's accessible name says when it was made; the page shows the name only.
     const day = (date: Date) => date.toLocaleDateString(undefined, { dateStyle: "medium" });
-    expect(screen.getByRole("link", { name: `Reports, folder, created ${day(new Date(2026, 2, 5))}` }).textContent).toBe(`Reports${new Date(2026, 2, 5).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`);
+    const expectNameOnly = () => {
+      const link = screen.getByRole("link", { name: `Reports, folder, created ${day(new Date(2026, 2, 5))}` });
+      expect(link.textContent).toBe("Reports");
+    };
+    expectNameOnly();
     expect(screen.getByRole("link", { name: `reports, folder, created ${day(new Date(2026, 3, 7))}` })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Weekly, folder" }).textContent).toBe("Weekly");
+
+    // Every folder's tooltip says who made it and when. Members are read only while one is open.
+    const weekly = screen.getByRole("link", { name: "Weekly, folder" });
+    expect(memberArgs).not.toHaveBeenCalled();
+    fireEvent.focus(weekly);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(`WeeklyCreated on ${day(new Date(2026, 3, 7))}`);
+    expect(memberArgs).toHaveBeenLastCalledWith({ projectId: "project_1" });
+    fireEvent.blur(weekly);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    members = [{ _id: "user_ann", name: "Ann Lee" }];
+    fireEvent.focus(weekly);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(`WeeklyCreated by Ann Lee on ${day(new Date(2026, 3, 7))}`);
+    fireEvent.blur(weekly);
+    await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    // A creator who has left isn't named, and a namesake has what tells it apart.
+    const reports = screen.getByRole("link", { name: /^Reports, folder/ });
+    fireEvent.focus(reports);
+    expect((await screen.findByRole("tooltip")).textContent).toBe(`ReportsCreated on ${day(new Date(2026, 2, 5))}`);
+    fireEvent.blur(reports);
 
     const links = () => screen.getAllByRole("link").map((link) => link.getAttribute("href"));
     const expected = ["/o/org/WEB/artifacts?folder=f1", "/o/org/WEB/artifacts?folder=f2", "/o/org/WEB/artifacts?folder=f3", "/o/org/WEB/artifacts/a1"];
@@ -381,6 +418,7 @@ describe("ProjectArtifactsPage", () => {
     expect(links()).toEqual(expected);
 
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expectNameOnly();
     // Results come from every folder, so each says where it is, in rows and in cards.
     results = [artifact("a1", "Runbook"), artifact("a2", "Run log", { folderId: "f9", folderName: "Archive" })];
     fireEvent.change(screen.getByRole("searchbox", { name: "Search artifacts" }), { target: { value: "run" } });
@@ -643,7 +681,6 @@ describe("ProjectArtifactsPage", () => {
     vi.stubGlobal("CSS", { escape: (value: string) => value });
     fireEvent(fading, Object.assign(new Event("animationend"), { animationName: "fade-closed" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-    vi.unstubAllGlobals();
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("link", { name: /Two/ })));
 
     // Opening a folder takes the items away too, but that is no removal.

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type FormEvent, type HTMLAttributes } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { Copy, Folder, FolderInput, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
@@ -24,6 +24,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { DAY } from "@/lib/artifacts/naming";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { errors } from "@/convex/artifacts/errors";
 import { getErrorMessage, showConvexErrorToast } from "@/lib/errors";
@@ -44,6 +46,11 @@ const MAX_FOLDER_NAME_LENGTH = 120;
 
 // Only where the input can hover: a touch tablet at `md` width would tap invisible buttons.
 export const HOVER_ONLY = "[@media(hover:hover)]:opacity-0 group-hover:opacity-100 group-focus-within:opacity-100";
+// Room for the `...` of a folder, only while HOVER_ONLY shows it: until then the name has the full width.
+const MENU_ROOM = {
+  grid: { open: "pr-10", closed: "pr-10 [@media(hover:hover)]:pr-3.5 group-hover:pr-10 group-focus-within:pr-10" },
+  list: { open: "pr-12", closed: "pr-12 [@media(hover:hover)]:pr-4 group-hover:pr-12 group-focus-within:pr-12" },
+} as const;
 
 export async function copyId(id: string, label: "Artifact" | "Folder") {
   try {
@@ -137,11 +144,35 @@ export function FolderBreadcrumb({
   );
 }
 
+/** Who made a folder and when. Mounted only while its tooltip is open, so the page itself reads no members. */
+function FolderOrigin({ folder, distinction }: { folder: ArtifactFolder; distinction: string | undefined }) {
+  const members = useQuery(api.projects.members.listAssignable, { projectId: folder.projectId });
+  // Missing while it loads, and for someone who has left.
+  const creator = members?.find((member) => member._id === folder.createdBy)?.name;
+  return (
+    <>
+      <span className="block font-medium wrap-anywhere">{folder.name}</span>
+      {/* One line whatever the name, so nothing moves when it arrives. */}
+      <span className="flex whitespace-pre opacity-80">
+        {creator ? (
+          <>
+            {"Created by "}
+            <span className="min-w-0 truncate">{creator}</span>
+            {" on "}
+          </>
+        ) : (
+          "Created on "
+        )}
+        {distinction ?? DAY.format(folder.createdAt)}
+      </span>
+    </>
+  );
+}
+
 /** One folder: a short card in the grid, a row in the list. It takes drops. Rename, Move and Delete are null for viewers, who can't drag it either. */
 export function FolderItem({
   folder,
   distinction,
-  shortDistinction,
   layout,
   link,
   drop,
@@ -151,10 +182,8 @@ export function FolderItem({
   onDelete,
 }: {
   folder: ArtifactFolder;
-  /** When it was made, for a folder that shares its name with one beside it. */
+  /** When it was made, for a folder that shares its name with one beside it. In the tooltip and the accessible name only. */
   distinction: string | undefined;
-  /** The same for a card, which has less room. */
-  shortDistinction: string | undefined;
   layout: "grid" | "list";
   link: RouteTarget;
   drop: DropTarget;
@@ -176,26 +205,36 @@ export function FolderItem({
         drop.isOver && (isGrid ? "ring-2 ring-ring" : "bg-accent ring-2 ring-ring ring-inset")
       )}
     >
-      <AppLink
-        href={link}
-        aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}${distinction ? `, created ${distinction}` : ""}`}
-        {...dragProps}
-        className={cn(
-          "flex items-center py-3",
-          isGrid
-            ? "h-full gap-2 rounded-xl border edge-quiet bg-card pr-10 pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            : "gap-3 pr-20 pl-4"
-        )}
-      >
-        <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span title={folder.name} className="min-w-0 truncate text-sm font-medium">
-            {folder.name}
-          </span>
-          <PrivateLock visibility={folder.visibility} />
-          {distinction ? <span title={`Created ${distinction}`} className="shrink-0 text-xs text-muted-foreground">{isGrid ? shortDistinction : distinction}</span> : null}
-        </span>
-      </AppLink>
+      {/* Gone as soon as the pointer leaves, so it isn't in the way of the folders around it. */}
+      <Tooltip disableHoverableContent>
+        <TooltipTrigger asChild>
+          <AppLink
+            href={link}
+            aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}${distinction ? `, created ${distinction}` : ""}`}
+            {...dragProps}
+            className={cn(
+              "flex items-center py-3",
+              MENU_ROOM[layout][isMenuOpen ? "open" : "closed"],
+              isGrid
+                ? "h-full gap-2 rounded-xl border edge-quiet bg-card pl-3.5 transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                : "gap-3 pl-4"
+            )}
+          >
+            <Folder className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span className="min-w-0 truncate text-sm font-medium">{folder.name}</span>
+              {/* The lock has its own tooltip, which the folder's would replace. */}
+              <span className="flex shrink-0 empty:hidden" onPointerMove={(event) => event.stopPropagation()}>
+                <PrivateLock visibility={folder.visibility} />
+              </span>
+            </span>
+          </AppLink>
+        </TooltipTrigger>
+        {/* The delay keeps it out of sight while the pointer passes over folders. One width, so a name that arrives moves nothing. */}
+        <TooltipContent side="bottom" align="start" className="w-72 data-closed:hidden data-[state=delayed-open]:fill-mode-backwards data-[state=delayed-open]:delay-300">
+          <FolderOrigin folder={folder} distinction={distinction} />
+        </TooltipContent>
+      </Tooltip>
       <PrivateDropNote visibility={folder.visibility} drop={drop} className="-bottom-2.5 left-3" />
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
         <DropdownMenuTrigger asChild>

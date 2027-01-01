@@ -327,13 +327,11 @@ export function ProjectArtifactsPage() {
   // Search results are files only.
   const shownFolders = search ? [] : folders;
   const distinctions = folderDistinctions(shownFolders ?? []);
-  const shortDistinctions = folderDistinctions(shownFolders ?? [], "short");
   const folderItem = (folder: ArtifactFolder) => (
     <FolderItem
       key={folder._id}
       folder={folder}
       distinction={distinctions.get(folder._id)}
-      shortDistinction={shortDistinctions.get(folder._id)}
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
       drop={moveDrops.dropTarget({ ...toDestination(folder), distinction: distinctions.get(folder._id) })}
