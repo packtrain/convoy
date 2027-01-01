@@ -19,6 +19,50 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2027-01-01",
+    title: "See edits before you approve",
+    summary:
+      "When an agent asks to edit files, the approval card shows the diff of each one. You can read the change before you allow it.",
+    image: {
+      src: "/images/changelog/2027-01-01-edit-approval.png",
+      alt: "An approval card in a thread, showing one line removed and one added in webhooks.js above the Allow, Always allow and Deny buttons",
+    },
+    features: [
+      {
+        text: "The thread's sidebar has a Side chats tab that lists every side chat, newest first. Open one to read it and reply there.",
+        image: {
+          src: "/images/changelog/2027-01-01-side-chats.png",
+          alt: "The Side chats tab in a thread's sidebar, listing three questions with when each was asked and dots on the two unread ones",
+        },
+      },
+      {
+        text: "Type `{{` in an automation's prompt to name a field of the event that started it, such as its title. The agent gets the value from each event.",
+        image: {
+          src: "/images/changelog/2027-01-01-event-fields.png",
+          alt: "An automation's prompt with the Title field in it, and the menu of event fields open after typing two braces",
+        },
+      },
+    ],
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Automations that create a task can set its title and description from the event's fields.",
+          "Move a connected workspace to another folder with `convoy project change-folder`. It doesn't move any files.",
+          "Agents can show a file from another thread's reply with `convoy threads attach --reuse`, without uploading it again.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "Search the composer's agent menu by name, or create an agent from it. Default is now called No agent.",
+          "An automation's page now has Edit and Runs tabs.",
+          "Agents save what they learn to memory as they work, and correct wrong entries.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-31",
     title: "Mention anything with @",
     summary:
