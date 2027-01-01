@@ -44,9 +44,6 @@ export type AssigneeFilter = TaskAssigneeFilter;
 // Archive filter: "active" (non-archived) or "archived" (archived only)
 export type ArchiveFilter = "active" | "archived";
 
-// Legacy FilterKey for backwards compatibility (deprecated - use StatusFilterKey + AssigneeFilter)
-export type FilterKey = StatusFilterKey | "assigned";
-
 export type PersistedTaskListSummary = {
   type: "list";
   id: Id<"taskLists">;
