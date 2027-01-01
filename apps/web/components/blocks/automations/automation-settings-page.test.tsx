@@ -920,15 +920,49 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(row("Acme Linear"));
       fireEvent.click(row("Issue created"));
       expect(screen.queryByText(/which can steer it/)).toBeNull();
-      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Choose…"));
-      expect(events.choices).toHaveBeenCalledWith({ projectId: "project_1", connectionId: "conn_l", setting: "team_id" });
+      // The service is asked once someone looks.
+      expect(screen.getByLabelText("Team").textContent).toBe("Choose…");
+      expect(events.choices).not.toHaveBeenCalled();
       fireEvent.click(screen.getByLabelText("Team"));
-      fireEvent.click(row("Design"));
+      fireEvent.click(await screen.findByRole("button", { name: "Design" }));
+      expect(events.choices.mock.calls).toEqual([[{ projectId: "project_1", connectionId: "conn_l", event: "ISSUE", setting: "team_id", settings: {} }]]);
       expect(screen.getByLabelText("Team").textContent).toBe("Design");
       await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(false));
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(2));
       expect(updateMock.mock.calls[1][0].trigger.source).toMatchObject({ connectionId: "conn_l", event: "ISSUE", settings: [{ name: "team_id", value: "t2", shown: "Design" }] });
+    });
+
+    // Closest: the test above, whose team doesn't depend on another setting.
+    test("a list of a board is picked after its board, and goes when the board changes", async () => {
+      const list = (tool: string, inputs: object[] = []) => ({ list: { tool, inputs } });
+      const moved = happens("MOVED", "Card moved", [setting("board_id", { label: "Board", ...list("BOARDS") }), setting("list_id", { label: "List", required: false, ...list("LISTS", [{ name: "idBoard", setting: "board_id" }]) }), setting("note", { label: "Note", required: false })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [moved] }]);
+      const answers: Record<string, { id: string; name: string }[]> = { b1: [{ id: "l1", name: "Doing" }], b2: [{ id: "l2", name: "Ready" }] };
+      events.choices.mockReset().mockImplementation(async ({ setting: name, settings }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }, { id: "b2", name: "Website" }] : answers[settings.board_id]));
+      const source = { connectionId: "conn_t", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "7", settings: [{ name: "note", label: "Note", value: "hi" }] };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source } };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      const pick = async (field: string, name: string) => {
+        fireEvent.click(screen.getByLabelText(field));
+        fireEvent.click(await screen.findByRole("button", { name }));
+        await waitFor(() => expect(screen.getByLabelText(field).textContent).toBe(name));
+      };
+      const field = () => screen.getByLabelText<HTMLButtonElement>("List");
+      await screen.findByLabelText("Board");
+      expect([field().textContent, field().disabled]).toEqual(["Choose a board first", true]);
+      await pick("Board", "Roadmap");
+      await pick("List", "Doing");
+      // The same board again changes nothing. Another one has other lists.
+      await pick("Board", "Roadmap");
+      expect(field().textContent).toBe("Doing");
+      await pick("Board", "Website");
+      expect([field().textContent, field().disabled]).toEqual(["Choose…", false]);
+      await pick("List", "Ready");
+      expect(events.choices.mock.calls.flatMap(([{ setting: name, settings }]) => (name === "list_id" ? [settings] : []))).toEqual([{ board_id: "b1" }, { board_id: "b2" }]);
+      fireEvent.click(row("Save"));
+      await waitFor(() => expect(updateMock).toHaveBeenCalledTimes(1));
+      expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["note", "hi"], ["board_id", "b2"], ["list_id", "l2"]]);
     });
 
     // Closest: "conditions picked from the options, or typed…", whose fields are the same for every pull request. An event brings its own.
@@ -1072,6 +1106,8 @@ describe("AutomationSettingsPage", () => {
       expect(screen.getByText("1,280 events this month")).toBeTruthy();
       expect(screen.getByText(/refused to turn this event on/)).toBeTruthy();
       // Without the list its ID can still be typed. Looking at it changes nothing.
+      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));
+      fireEvent.click(screen.getByLabelText("Team"));
       expect(await screen.findByText("Couldn’t load the list. Enter its ID.")).toBeTruthy();
       expect(screen.getByLabelText<HTMLInputElement>("Team").value).toBe("t2");
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
@@ -1136,9 +1172,9 @@ describe("AutomationSettingsPage", () => {
       // Two teams of one name have their IDs behind it, in the field and in its list.
       events.choices.mockReset().mockResolvedValue([{ id: "t1", name: "Platform" }, { id: "t2", name: "Platform" }]);
       open();
-      await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Platform (t2)"));
-      fireEvent.click(screen.getByLabelText("Team"));
-      expect(row("Platform (t1)")).toBeTruthy();
+      fireEvent.click(await screen.findByRole("button", { name: "Team" }));
+      expect(await screen.findByRole("button", { name: "Platform (t1)" })).toBeTruthy();
+      expect(screen.getByLabelText("Team").textContent).toBe("Platform (t2)");
       open(orb([{ name: "spell", label: "Spell", value: "xyzzy" }]));
       await screen.findByLabelText("Cave ID");
       // A new value counts for the event as it is now.

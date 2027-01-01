@@ -45,6 +45,12 @@ export function choiceName(options: { id: string; name: string }[], value: strin
   return name !== undefined && options.filter((option) => option.name === name).length > 1 ? `${name} (${value})` : name;
 }
 
+/** Where the values of a setting are stored. Those of one board's lists are next to those of another board's. */
+export function choicesKey({ name, list }: { name: string; list?: Infer<typeof settingList> }, settings: Record<string, unknown>) {
+  const given = (list?.inputs ?? []).flatMap(({ setting }) => (setting === undefined ? [] : [[setting, String(settings[setting] ?? "").trim()]]));
+  return given.length > 0 ? `${name}:${JSON.stringify(given)}` : name;
+}
+
 /** Why an automation doesn't start on its event: no admin allowed it, the connection is gone, or it was limited to something else since. */
 export const eventBlock = v.union(v.literal("waiting"), v.literal("gone"), v.literal("resource"));
 export type EventBlock = Infer<typeof eventBlock>;
@@ -58,11 +64,17 @@ export function readEventOperation(operation: string): { event: string; settings
 export const toolPermission = v.union(v.literal("ask"), v.literal("always"));
 export type ToolPermission = Infer<typeof toolPermission>;
 
+/** The service's own tool that lists what a setting can be (docs/specs/connectors.md#the-values-of-a-setting). */
+export const settingList = v.object({
+  tool: v.string(), inputs: v.array(v.object({ name: v.string(), value: v.optional(v.union(v.string(), v.number())), setting: v.optional(v.string()) })),
+});
 /** One value to fill in for an event, and one event, as a gateway's catalog describes them (docs/specs/connectors.md#events). */
 export const eventSetting = v.object({
   name: v.string(), label: v.string(), description: v.string(), required: v.boolean(),
   kind: v.union(v.literal("text"), v.literal("number"), v.literal("integer"), v.literal("boolean"), v.literal("choice")),
   options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
+  // A setting without it takes a typed ID, also in a catalog stored before OS-3476.
+  list: v.optional(settingList),
 });
 /** One thing that an event says, by its path in the data (docs/specs/automations.md#the-fields-of-an-event). */
 export const eventField = v.object({

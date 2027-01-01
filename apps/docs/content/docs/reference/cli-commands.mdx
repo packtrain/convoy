@@ -375,6 +375,14 @@ convoy connectors events --project PROJECT
 convoy connectors events --project PROJECT --connection linear --event issue-created
 ```
 
+Where a setting's `values` is a flag, such as `--values list_id --set board_id=<value>`, add that
+flag to list them. `--set` takes an ID or a name:
+
+```bash
+convoy connectors events --project PROJECT --connection trello --event card-created --values board
+convoy connectors events --project PROJECT --connection trello --event card-created --values list --set board=Roadmap
+```
+
 `outsideText` says that people outside your team can write what the event contains.
 `checkedOnTimer` means that Composio looks for it every few minutes.
 
@@ -1043,7 +1051,7 @@ convoy automations workspace [--retry]
 - `--on linear:issue-created` starts a thread or creates a task on an event of a connection. Name
   the connection by its ID, name or service, and the event as
   `convoy connectors events` prints it. `--set <setting>=<value>` fills in what
-  the event needs, and repeats. On `update`, `--set` alone changes one setting,
+  the event needs, and repeats. A value is an ID or a name that the service lists. On `update`, `--set` alone changes one setting,
   and `--set team=` clears it. The command doesn't allow the event: a project
   admin does that in Convoy, and the automation doesn't start until then. See
   [Start an automation from a service](/docs/using/connections#start-an-automation-from-a-service).

@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { eventExtras } from "./event-extras.ts";
+import { findList, listsIds, readRows } from "./event-choices.ts";
 import {
   checkSettings,
   composio,
@@ -23,6 +25,9 @@ import {
   registry,
   toolEffect,
 } from "./index.ts";
+
+/** The tools around each setting's own words, from Composio's catalog of 1 January 2027: [slug, required inputs, description where it counts]. */
+const realLists = JSON.parse(readFileSync(new URL("./setting-lists.json", import.meta.url), "utf8"));
 
 test("an in-memory host discovers, refreshes and reads without Convoy", async () => {
   const native = referenceFixture("native");
@@ -560,12 +565,12 @@ test("a service's events come from the catalog alone, also for a service that Co
     type("ODD", "Odd", config({ ranges: { type: "array", items: { type: "object" } } }, ["ranges"])),
     type("TOKENS", "Tokens", config({ include_token: { type: "boolean", title: "Include Token" } })),
   ];
-  const client = composio("key", async (url) => (assert.match(url, /triggers_types\?toolkit_slugs=zorb&/), Response.json({ items })));
+  const client = composio("key", async (url) => Response.json({ items: url.includes("/triggers_types?toolkit_slugs=zorb&") ? items : [] }));
   const events = await client.events({ slug: "zorb", name: "Zorb Orbs" });
   assert.deepEqual(events.map(({ slug, name, timer }) => [slug, name, timer]), [["ZORB_ORB_FOUND", "Orb found in Zorb API", false], ["ZORB_ORB_LOST", "Orb lost", true], ["ZORB_PROJECT", "Project", false], ["ZORB_TOKENS", "Tokens", false]]);
   assert.equal(events[0].description, "Triggers when it happens.");
   assert.deepEqual(events[0].settings.map(({ name, label, kind, required, default: preset }) => [name, label, kind, required, preset]), [
-    ["orb_id", "Orb ID", "text", true, null], ["limit", "Page limit", "integer", false, "5"], ["colour", "Colour", "choice", false, null], ["loud", "Loud", "boolean", false, null],
+    ["orb_id", "Orb", "text", true, null], ["limit", "Page limit", "integer", false, "5"], ["colour", "Colour", "choice", false, null], ["loud", "Loud", "boolean", false, null],
   ]);
   assert.equal(events[0].settings[0].description, "The orb.");
   assert.equal(readsOutsiders("zorb"), true);
@@ -574,7 +579,7 @@ test("a service's events come from the catalog alone, also for a service that Co
   for (const service of ["jira", "airtable", "asana", "clickup", "monday"]) assert.equal(readsOutsiders(service), true, service);
 
   assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
-  for (const [given, problem] of [[{}, "Orb ID is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
+  for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
     assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
 
   // The extras only add to what the catalog says. "Team" is what a person calls it.
@@ -585,6 +590,69 @@ test("a service's events come from the catalog alone, also for a service that Co
   ]);
   // An entry that explains why an event is missing is only useful with its reason.
   for (const { leftOut } of Object.values(eventExtras)) for (const reason of Object.values(leftOut ?? {})) assert.ok(reason.length > 20);
+});
+
+// Closest: the test above, for a setting's own words. Which of the service's tools lists its values takes tools too.
+test("a setting that takes an ID gets the service's own tool that lists what it can be", async () => {
+  const id = { type: "string" };
+  const rows = (properties) => ({ type: "object", properties: { data: { type: "object", properties: { rows: { type: "array", items: { type: "object", properties } } } } } });
+  const tool = (slug, required = [], fields = {}, properties = {}) => ({
+    slug: `ZORB_${slug}`, name: slug, description: "", version: "1", tags: ["readOnlyHint"], output_parameters: rows({ id, name: id }),
+    input_parameters: { type: "object", required, properties: { ...Object.fromEntries(required.map((name) => [name, id])), ...properties } }, ...fields,
+  });
+  const event = (properties, required) => ({ slug: "ZORB_IT", name: "It", description: "", type: "webhook", version: "1", config: { type: "object", properties: Object.fromEntries(properties.map((name) => [name, id])), required }, requires_webhook_endpoint_setup: false });
+  const read = async (tools, properties, required = properties) => {
+    const asked = [];
+    const client = composio("key", async (url) => (asked.push(url.split("?")[0].split("/").at(-1)), Response.json({ items: url.includes("/tools?") ? tools : [event(properties, required)] })));
+    const [{ settings }] = await client.events({ slug: "zorb", name: "Zorb" });
+    return { asked, lists: Object.fromEntries(settings.map(({ name, list }) => [name, list])) };
+  };
+
+  // By name, whatever else the service has. The largest page is asked for, and no more than 250.
+  const { lists, asked } = await read([
+    tool("LIST_ORBS", [], {}, { page_size: { type: "integer", maximum: 1000 }, cursor: id }),
+    tool("LIST_ARCHIVED_ORBS"), tool("GET_ORB", ["orb_id"]), tool("DELETE_ORBS", [], { tags: ["destructiveHint"] }), tool("SEARCH_ORBS_BY_RED_GLOW_LEVEL"), tool("LIST_STORE_ORBS", ["store_id"]),
+    tool("GET_ORBS_RINGS_BY_ID_ORB", ["idOrb"], {}, { page: { type: "integer", maximum: 900 }, limit: { type: "integer" }, count: { type: "boolean" } }), tool("LIST_ALL_RINGS"),
+    tool("LIST_USERS_CATEGORIES", ["userId"], { description: "Lists them. Pass 'me' for your own." }),
+  ], ["orb_id", "fromRingId", "category_gid", "sky_id", "glow"]);
+  assert.deepEqual(asked, ["triggers_types", "tools"]);
+  assert.deepEqual(lists, {
+    orb_id: { tool: "ZORB_LIST_ORBS", inputs: [{ name: "page_size", value: 250 }] },
+    // Those of the chosen orb, before all of them.
+    fromRingId: { tool: "ZORB_GET_ORBS_RINGS_BY_ID_ORB", inputs: [{ name: "idOrb", setting: "orb_id" }, { name: "limit", value: 100 }] },
+    category_gid: { tool: "ZORB_LIST_USERS_CATEGORIES", inputs: [{ name: "userId", value: "me" }] },
+    sky_id: undefined, glow: undefined,
+  });
+  // Only a required setting surely has a value.
+  assert.deepEqual((await read([tool("LIST_RINGS", ["orb_id"])], ["orb_id", "ring_id"], ["ring_id"])).lists.ring_id, undefined);
+  // One that can't run, needs something it doesn't declare, or answers with something else.
+  for (const fields of [{ tags: [] }, { is_deprecated: true }, { tags: ["readOnlyHint", "paid"] }, { description: "Filtered by team or sky (one required)." }, { output_parameters: rows({ objectId: id }) }, { output_parameters: { type: "object", properties: { id } } }])
+    assert.equal((await read([tool("LIST_ORBS", [], fields)], ["orb_id"])).lists.orb_id, undefined, JSON.stringify(fields));
+  // Nothing says what it answers, so it may be the one.
+  for (const output_parameters of [undefined, { type: "object", properties: { data: { type: "object" } } }]) assert.ok((await read([tool("LIST_ORBS", [], { output_parameters })], ["orb_id"])).lists.orb_id);
+  // Without an ID to find there is nothing to read.
+  assert.deepEqual((await read([], ["colour"])).asked, ["triggers_types"]);
+});
+
+// Closest: the test above, whose service is made up. These are the real ones, so a change of the rule shows what it does to each.
+test("each setting of a real service gets the tool that lists it", () => {
+  for (const { service, setting, needs, list, tools } of realLists) {
+    const found = findList(service, { name: setting }, needs.map((name) => ({ name, required: true })), tools.map(([slug, required = [], description = ""]) => ({ slug, description, effect: "read", paid: false, deprecated: false, listsIds: true, input: { required } })));
+    assert.equal(found?.tool ?? null, list, `${service}.${setting}`);
+  }
+});
+
+test("the values of a setting are the first list with IDs in an answer, with the names that people know", () => {
+  const names = (data) => readRows(data).map(({ id, name }) => [id, name]);
+  assert.deepEqual(names([{ id: "b1", name: "Roadmap", closed: false }, { id: "b2", name: "Old", closed: true }, { id: "b3", name: " " }]), [["b1", "Roadmap"], ["b3", "b3"]]);
+  assert.deepEqual(names({ _links: [{ rel: "self" }], count: 1, lists: [{ gid: 7, title: "Seven" }, { gid: "8", displayName: "Eight", is_archived: true }] }), [["7", "Seven"]]);
+  assert.deepEqual(names({ raw: { data: { boards: [{ groups: [{ id: "g1", title: "Top" }] }] } } }), [["g1", "Top"]]);
+  // YouTube keeps the title apart, WhatsApp has a word of its own for it, and who made something isn't its name.
+  assert.deepEqual(names({ items: [{ id: "p1", created_by: { name: "Sam" }, snippet: { title: "Talks" } }, { id: "n1", verified_name: "Acme" }, { Id: "s1", Title: "Files" }, { id: "x", created_by: { name: "Sam" } }] }), [["p1", "Talks"], ["n1", "Acme"], ["s1", "Files"], ["x", "x"]]);
+  assert.deepEqual(names({ items: [] }), []);
+  // An answer without any list isn't an empty one.
+  for (const data of [{ id: "me", name: "Sam" }, { rows: [{ rel: "x" }] }, null, "text"]) assert.equal(readRows(data), null);
+  assert.equal(listsIds(undefined), true);
 });
 
 // Closest: the test above, for what an event is turned on with. This is what it brings along.

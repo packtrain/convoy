@@ -7,7 +7,7 @@ import { getThreadById, listUserThreadsByProcessingState } from "../../cli/threa
 import { isThreadContextEnabled, readThreadContext } from "../../lib/access/threadContext";
 import type { Attribution } from "../../lib/contracts/attribution";
 import { usesIntegrations, type AutomationEventSource } from "../../lib/contracts/automations";
-import { choiceName, coversTool, eventOperation, isEventOperation, readEventOperation, type EventBlock } from "../../lib/contracts/integrations";
+import { choiceName, choicesKey, coversTool, eventOperation, isEventOperation, readEventOperation, type EventBlock } from "../../lib/contracts/integrations";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { composioMode } from "./composio";
@@ -176,8 +176,9 @@ export async function resolveEventSource(ctx: QueryCtx, project: Doc<"projects">
     ensure(connection.resources.includes(String(checked.settings[limit.name]))).isTrue(errors.eventResource(limit.label));
   }
   const settings = await Promise.all(Object.entries(checked.settings).map(async ([name, value]) => {
-    const { label, listed } = event.settings.find((setting) => setting.name === name)!;
-    const options = listed ? (await getEventChoices(ctx, connectionId, name))?.options : undefined;
+    const setting = event.settings.find((item) => item.name === name)!;
+    const { label } = setting;
+    const options = setting.listed || setting.list ? (await getEventChoices(ctx, connectionId, choicesKey(setting, checked.settings)))?.options : undefined;
     const shown = choiceName(options ?? [], value);
     return { name, label, value, ...(shown !== undefined && { shown }) };
   }));

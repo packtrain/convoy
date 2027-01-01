@@ -1,3 +1,5 @@
+import type { SettingList } from "./event-choices.ts";
+
 // What Composio's catalog doesn't say about a service's events. Every service works without an entry (docs/specs/connectors.md#event-extras).
 
 /**
@@ -11,6 +13,8 @@ type ServiceExtras = {
   inTeam?: true;
   /** By setting, or by the path of a field. */
   choices?: Record<string, EventChoice>;
+  /** By setting: the tool that lists its values, where its name doesn't say so. Null when the one that the name suggests is wrong. */
+  lists?: Record<string, SettingList | null>;
   /** By event: where its data has the ID of the item that the event happens to only once, so a service that repeats itself starts one thread. */
   item?: Record<string, string>;
   /** Events whose ID would be taken for an item's, but is the store's or repeats. Each one makes its own task (docs/specs/connectors.md#the-item-of-an-event). */
@@ -56,7 +60,10 @@ export const eventExtras: Record<string, ServiceExtras> = {
   slack: { inTeam: true },
   slackbot: { inTeam: true },
   todoist: { inTeam: true },
-  trello: { inTeam: true },
+  // Trello calls a workspace an organization.
+  trello: { inTeam: true, lists: { workspace_id: { tool: "TRELLO_GET_MEMBERS_ORGANIZATIONS_BY_ID_MEMBER", inputs: [{ name: "idMember", value: "me" }] } } },
+  // The list has your own channels, and an event is about someone else's.
+  youtube: { lists: { channel_id: null } },
   // A meeting that repeats keeps its ID, and its people keep theirs.
   zoom: { noItem: ["ZOOM_MEETING_RECORDING_CHANGED_TRIGGER", "ZOOM_NEW_MEETING_PARTICIPANT_TRIGGER", "ZOOM_NEW_WEBINAR_PARTICIPANT_TRIGGER"] },
 };

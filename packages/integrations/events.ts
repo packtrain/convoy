@@ -1,3 +1,4 @@
+import type { SettingList } from "./event-choices.ts";
 import { eventExtras, type EventChoice } from "./event-extras.ts";
 import { fields, optional, text, type Fields } from "./gateway.ts";
 
@@ -16,6 +17,8 @@ export type EventSetting = {
   default: string | null;
   /** Its values can be read from the service. */
   listed: boolean;
+  /** Its values can probably be read too, with a tool found by its name. Otherwise its ID is typed. */
+  list?: SettingList;
 };
 
 /**
@@ -80,7 +83,9 @@ function toSetting(service: string, name: string, schema: Fields, required: bool
   if (!kind) return null;
   const choice = eventChoice(service, name);
   const preset = ["string", "number", "boolean"].includes(typeof schema.default) ? String(schema.default) : null;
-  return { name, label: choice?.label ?? toLabel(optional(schema.title) || name), description: toHelp(optional(schema.description) ?? ""), required, kind, options, default: preset || null, listed: choice !== null };
+  // Nobody who picks a board calls it a board ID.
+  const label = toLabel(optional(schema.title) || name);
+  return { name, label: choice?.label ?? (isIdName(name) ? label.replace(/ (ID|GID|URI)$/i, "") : label), description: toHelp(optional(schema.description) ?? ""), required, kind, options, default: preset || null, listed: choice !== null };
 }
 
 const secret = /((api|developer|access|private)_?key|secret|password|token)/i;
@@ -124,12 +129,19 @@ function toSample(value: unknown): unknown {
 }
 
 /** "teamIDs" is "team ids". */
-const keyWords = (key: string) => key.replace(/([A-Z]{2,})s(?![a-z])/g, "$1S").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-const joined = (key: string) => keyWords(key).join("_");
+export const keyWords = (key: string) => key.replace(/([A-Z]{2,})s(?![a-z])/g, "$1S").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+export const joined = (key: string) => keyWords(key).join("_");
+export const idWords = new Set(["id", "gid", "uri"]);
+/** What an ID is of. `idBoard` and `board_id` are both of a board. */
+export const nounOf = (name: string) => keyWords(name).filter((word) => !idWords.has(word));
+/** Whether a setting takes an ID, by its name. */
+export const isIdName = (name: string) => keyWords(name).some((word) => idWords.has(word)) && nounOf(name).length > 0;
 /** What services call the name of something, the best one first. */
 const nameKeys = ["name", "title", "display_name", "full_name", "subject", "summary"];
 /** The key of an item's name: the first that is a plain value, in its schema or in its data. */
-const nameOf = (item: Fields, isPlain: (value: unknown) => boolean) => nameKeys.flatMap((name) => Object.keys(item).filter((key) => joined(key) === name)).find((key) => isPlain(item[key]));
+export const nameOf = (item: Fields, isPlain: (value: unknown) => boolean) => nameKeys.flatMap((name) => Object.keys(item).filter((key) => joined(key) === name)).find((key) => isPlain(item[key]));
+/** A text or a number as text. */
+export const plainText = (value: unknown) => (isPlainData(value) ? String(value).trim() : null);
 const isPlainData = (value: unknown) => typeof value === "number" || (typeof value === "string" && value.trim() !== "");
 const isPlainSchema = (value: unknown) => ["string", "integer", "number"].includes(String(typeOf(toSchema(value))));
 /** The last word of a long text's key. Any other text is short. */
@@ -144,10 +156,10 @@ const wordKinds = new Map<string, "id" | "link" | "time" | null>([
 const ids = new Set(["id", "ids", "uuid", "guid", "gid", "sid", "uid"]);
 const formats: Record<string, "id" | "link" | "time"> = { "date-time": "time", date: "time", time: "time", uri: "link", url: "link", uuid: "id" };
 
-const typeOf = ({ type }: Fields) => (Array.isArray(type) ? type.find((item) => item !== "null") : type);
-const inner = (value: unknown): Fields => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : {});
+export const typeOf = ({ type }: Fields) => (Array.isArray(type) ? type.find((item) => item !== "null") : type);
+export const inner = (value: unknown): Fields => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : {});
 /** `anyOf: [{ type: "string" }, { type: "null" }]` is a text that can be missing. */
-function toSchema(value: unknown): Fields {
+export function toSchema(value: unknown): Fields {
   const schema = inner(value);
   const [either, ...others] = [schema.anyOf, schema.oneOf].flatMap((item) => (Array.isArray(item) ? item : [])).map(inner).filter(({ type }) => type !== "null");
   return either && others.length === 0 ? { ...schema, ...either } : schema;

@@ -151,5 +151,6 @@ export function referenceFixture(mode: "native" | "tools" | "hybrid", active?: C
 export * from "./composio.ts";
 export { isReadScope, toolEffect, type CatalogService, type CatalogTool, type SignInPlan, type ToolEffect } from "./catalog.ts";
 export { checkSettings, eventChoice, eventItem, eventItemKey, eventLines, eventParts, eventPrices, eventTitle, exactNumber, fieldValues, rawData, readData, readDelivery, readsOutsiders, toCatalogEvent, type CatalogEvent, type Delivery, type EventField, type EventSetting, type EventSettings } from "./events.ts";
+export type { SettingList } from "./event-choices.ts";
 export { GatewayError, type GatewayFailure } from "./gateway.ts";
 export { composioFixture } from "./composio-fixture.ts";

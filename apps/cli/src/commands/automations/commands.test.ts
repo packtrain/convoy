@@ -172,6 +172,28 @@ describe("automations commands", () => {
         await invoke(createAutomationCommand, { ...flags, on: "Acme: Linear:Issue created", set: [`team=${team}`] });
         expect(mutation.mock.lastCall?.[1].trigger.source).toMatchObject({ connectionId: "conn_1", event: "ISSUE", settings: [{ name: "team_id", value: "t2" }] });
       }
+      // One that the service's own tool lists also goes by name, for the board it is set with, whatever comes first. An ID that isn't listed stays.
+      const trello = { ...source, connectionId: "conn_4", provider: "trello", service: "Trello", event: "MOVED", name: "Card moved", version: "1" };
+      const [board, column] = [setting("board_id", "Board", { list: { tool: "BOARDS", inputs: [] } }), setting("list_id", "List", { required: false, list: { tool: "LISTS", inputs: [{ name: "idBoard", setting: "board_id" }] } })];
+      connections.push({ connectionId: "conn_4", name: "Acme Trello", provider: "trello", service: "Trello", outsiders: false, events: [{ slug: "MOVED", name: "Card moved", description: "", version: "1", timer: false, fields: [], settings: [board, column] }] } as never);
+      const listed = vi.fn(async ({ setting: name }: { setting: string }) => (name === "board_id" ? [{ id: "b1", name: "Roadmap" }] : [{ id: "l1", name: "Doing" }]));
+      const answer = action.getMockImplementation()!;
+      action.mockImplementation(async (fn: unknown, args: never) => (is(fn, choices) ? listed(args) : answer(fn)));
+      await invoke(createAutomationCommand, { ...flags, on: "Acme Trello:card-moved", set: ["list=doing", "board=Roadmap"] });
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["board_id", "b1"], ["list_id", "l1"]]);
+      const target = { projectId: "proj_1", connectionId: "conn_4", event: "MOVED" };
+      expect(listed.mock.calls).toEqual([[{ ...target, setting: "board_id", settings: {} }], [{ ...target, setting: "list_id", settings: { board_id: "b1" } }]]);
+      // Another board has other lists. When the lists can't be read, what was typed is the ID.
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source: { ...trello, settings: [{ name: "board_id", label: "Board", value: "b1" }, { name: "list_id", label: "List", value: "l1" }] } } };
+      listed.mockRejectedValue(new Error("down"));
+      const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await invoke(updateAutomationCommand, { set: ["board=b2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([{ name: "board_id", label: "Board", value: "b2" }]);
+      expect(warn).toHaveBeenCalledWith(`Couldn't read what Board can be, so "b2" counts as its ID.`);
+      warn.mockRestore();
+      connections.pop();
+      action.mockImplementation(answer);
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source } };
       // --set alone changes one setting. An edit that leaves the Trigger alone doesn't send it.
       await invoke(updateAutomationCommand, { set: ["depth=3"] }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([source.settings[0], { name: "depth", label: "Depth", value: "3" }]);

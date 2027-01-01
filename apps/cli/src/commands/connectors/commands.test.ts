@@ -220,6 +220,25 @@ it("lists what can start an automation, and one event with the values its settin
     action.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ id: "t1", name: "Engineering" }]);
     await run("--connection", "linear", "--event", "issue-created");
     expect(action).toHaveBeenLastCalledWith(api.integrations.events.choices, { projectId: "proj_web_1", connectionId: "conn_1", setting: "team_id" });
+    // What another tool lists is read for one setting at a time, because a service can have many.
+    const lists = [{ ...setting, name: "board_id", label: "Board", listed: false, list: { tool: "B", inputs: [{ name: "limit", value: 100 }] } }, { ...setting, name: "list_id", label: "List", listed: false, list: { tool: "L", inputs: [{ name: "idBoard", setting: "board_id" }] } }, { ...setting, name: "note", label: "Note", listed: false }];
+    const moved = { ...row, events: [{ ...events[0], slug: "MOVED", name: "Card moved", settings: lists }] };
+    action.mockReset().mockResolvedValueOnce([moved]);
+    await run("--connection", "linear", "--event", "card-moved");
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(printed().settings.map(({ name, values }: { name: string; values?: string }) => [name, values])).toEqual([["board_id", "--values board_id"], ["list_id", "--values list_id --set board_id=<value>"], ["note", undefined]]);
+    action.mockResolvedValueOnce([moved]).mockResolvedValueOnce([{ id: "b1", name: "Roadmap" }]).mockResolvedValueOnce([{ id: "l1", name: "Doing" }]);
+    await run("--connection", "linear", "--event", "card-moved", "--values", "list", "--set", "board=roadmap");
+    expect(action).toHaveBeenLastCalledWith(api.integrations.events.choices, { projectId: "proj_web_1", connectionId: "conn_1", event: "MOVED", setting: "list_id", settings: { board_id: "b1" } });
+    expect(printed()).toEqual([{ id: "l1", name: "Doing" }]);
+    const failing = vi.spyOn(process, "exit").mockImplementation(() => { throw new Error("exit"); });
+    for (const [args, message] of [[["--values", "list"], "List depends on Board. Pass --set board_id=<value>."], [["--values", "note"], "Nothing lists what Note can be."]] as const) {
+      action.mockResolvedValueOnce([moved]);
+      await expect(run("--connection", "linear", "--event", "card-moved", ...args)).rejects.toThrow(message);
+    }
+    failing.mockRestore();
+    action.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ id: "t1", name: "Engineering" }]);
+    await run("--connection", "linear", "--event", "issue-created");
     // What nobody compares isn't there.
     expect(printed().fields).toEqual([{ field: "labels", label: "Labels", where: "= +" }, { field: "size", label: "Size", where: "=", options: ["Big"] }]);
     expect(printed()).toMatchObject({ event: "issue-created", connection: "Acme", checkedOnTimer: true, settings: [{ name: "team_id", label: "Team", required: true, values: [{ id: "t1", name: "Engineering" }] }] });

@@ -1279,10 +1279,10 @@ own fields:
 On 31 December 2026 that left 383 events in 35 services. A connection without any of them doesn't show in the picker. A connection that
 [is limited to one team or project](#the-reads) has only the events with a setting for that resource, and only its own can be chosen.
 
-- **Names.** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. Setting labels work the same way.
+- **Names.** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. Setting labels work the same way, and one that takes an ID is called "Board", not "Board ID".
 - **Help texts** lose the sentences that name Composio's tools, because those are written for agents.
 - **Stored** per gateway account and service in `gatewayEvents`, and read again after a day, when someone opens the picker. If that fails, the old list stays.
-- **Values of a setting,** such as Linear's teams, come from one free read of the service and are stored in `connectorEventChoices`. Whoever can create an
+- **Values of a setting,** such as Linear's teams, [come from the service](#the-values-of-a-setting) and are stored in `connectorEventChoices`. Whoever can create an
   automation can see those names. The card shows the stored name, so an agent can't make one up. For a whole account a value that isn't among them is
   allowed, and shows as its ID. When two have the same name, the ID follows the name, also in the picker (`choiceName`). A value with a dot or a quote in it shows in quotes, so it can't pass for two.
   Access is checked before the read and again before its answer goes back, and a connection limited to one team
@@ -1290,6 +1290,28 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 - **What the catalog lost.** A saved value that the catalog doesn't offer anymore stays in its field until another is picked. A setting that's gone shows read-only,
   and is dropped with the first new value, in the form and with the CLI's `--set`.
 - **Fields.** Each event also has the fields that [conditions can test](automations.md#the-fields-of-an-event).
+
+### The values of a setting
+
+201 of the 383 events need an ID, such as a board's. `findList` (`packages/integrations/event-choices.ts`) finds the service's own tool that lists them, so nobody has to look one up (OS-3476).
+It goes by names: `board_id` is what "get boards" answers. A tool counts when
+
+- it only reads, by Composio's own mark, and is neither deprecated nor paid,
+- its name has the setting's noun in the plural and at most one word that says something else,
+- its answer can have a list of things with IDs, by its schema,
+- each input it requires is another required setting of the event, or "me" where the tool's description offers that. A list is then picked after its board.
+
+With several, the one that uses more of the event's settings wins, so a card's list comes from its board and not from the whole account. Then comes the closest name. Without one, the setting takes a typed ID, as before.
+
+On 1 January 2027 this found a list for every required ID of 173 events, with one entry in the extras. The other 28 have none, mostly because no tool lists the thing without another ID that the event doesn't have.
+`setting-lists.json` in the package has each of these settings with the tools around it and the right answer, and a test compares them. We checked the rule on the real tool list, but the answers only on made-up ones.
+
+- **Stored** as `list` on the setting in `gatewayEvents`: the tool and its inputs. It's optional, and a list of events from before has it after its daily refresh. Services whose events take an ID then also need their tools read, which is free.
+- **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens.
+- **The names** are in `connectorEventChoices`, for the lists of a board under a key with the board's ID (`choicesKey`). So each board's lists stay apart, and the automation's page shows names without a call.
+- **Rows** come from the first list in the answer whose things have IDs (`readRows`). What the service marks as closed, archived or deleted is left out. Without a name the ID shows.
+- **When it fails,** for example because the sign-in lacks the permission, the field takes a typed ID and says so. The save never depends on the list.
+- **A connection limited to one team or project** never lists more than that.
 
 ### Event extras
 
@@ -1299,13 +1321,14 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 |---|---|---|
 | `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments. Neither are Airtable, Asana, ClickUp and monday.com, where anyone with the link can fill in a public form | The outside-text warning shows |
 | `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
+| `lists` | The tool that lists a setting's values, where its name doesn't say so, or `null` where the name suggests a wrong one | [The rule](#the-values-of-a-setting) decides |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |
 | `names` | A name for an event whose own name misleads | The name from the catalog |
 | `leftOut` | An event that is wrong in a way the catalog doesn't show | It's offered |
 
 Linear has all of them but `noItem`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
-OneDrive has one event left out. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
+OneDrive has one event left out. Trello and YouTube have one entry each in `lists`. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
 without an entry, through the whole path.
 
 The warning says "This automation reads what people outside your team write in Typeform, which can steer it." For an automation that only

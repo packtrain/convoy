@@ -10,7 +10,8 @@ import {
   type CatalogTool,
   type SignInPlan,
 } from "./catalog.ts";
-import { delivered, eventChoice, toCatalogEvent, type CatalogEvent, type EventSettings } from "./events.ts";
+import { findList, listsIds, readRows, type SettingList } from "./event-choices.ts";
+import { delivered, eventChoice, inner, isIdName, toCatalogEvent, toSchema, typeOf, type CatalogEvent, type EventSettings } from "./events.ts";
 import {
   fields,
   GatewayError,
@@ -151,7 +152,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
     return text(fields(created.auth_config).id);
   }
 
-  function tool({ version }: { version: string }, { accountId, userId }: GatewayBinding): GatewayTool {
+  function tool({ version }: { version: string }, { accountId, userId }: GatewayBinding, max = MAX_RESULT): GatewayTool {
     return async (slug, input) => {
       const body = {
         ...(accountId === undefined ? {} : { connected_account_id: accountId }),
@@ -159,7 +160,7 @@ export function composio(key: string, request: typeof fetch = fetch) {
         version,
         arguments: input,
       };
-      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max: MAX_RESULT, odd: "uncertain" });
+      const result = await call("POST", `/tools/execute/${encodeURIComponent(slug)}`, body, { max, odd: "uncertain" });
       if (result.successful === true) return { data: result.data };
       if (result.successful === false) return { error: result.error, unclear: brokeOff(result.data) };
       throw new GatewayError("uncertain", "The gateway didn't say if the tool ran");
@@ -325,10 +326,34 @@ export function composio(key: string, request: typeof fetch = fetch) {
       await call("DELETE", `/connected_accounts/${encodeURIComponent(accountId)}?revoke_on_delete=true`);
     },
 
-    /** What can happen in a service and Convoy can offer. Composio describes them with the newest version. */
+    /** What can happen in a service and Convoy can offer. Composio describes them with the newest version. The service's tools are read only for settings that take an ID. */
     async events(service: Pick<CatalogService, "slug" | "name">): Promise<CatalogEvent[]> {
-      const found = await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service));
-      return found.filter((event) => event !== null);
+      const found = (await pages("/triggers_types", { toolkit_slugs: service.slug, limit: "200" }, (row) => toCatalogEvent(row, service))).filter((event) => event !== null);
+      const isOpen = ({ name, kind, listed }: CatalogEvent["settings"][number]) => !listed && isIdName(name) && ["text", "number", "integer"].includes(kind);
+      if (!found.some(({ settings }) => settings.some(isOpen))) return found;
+      const tools = await pages("/tools", { toolkit_slug: service.slug, limit: "200" }, (row) => ({ ...toCatalogTool(row), listsIds: listsIds(row.output_parameters) }));
+      return found.map((event) => ({
+        ...event,
+        settings: event.settings.map((setting) => {
+          const list = isOpen(setting) ? findList(service.slug, setting, event.settings, tools) : null;
+          return list ? { ...setting, list } : setting;
+        }),
+      }));
+    },
+
+    /** What a setting can be, read with the tool that `findList` found. Null when the event's `settings` lack one that the tool needs. */
+    async listed(service: string, { tool: slug, inputs }: SettingList, binding: GatewayBinding, settings: EventSettings): Promise<Resource[] | null> {
+      const values = inputs.map(({ name, value, setting }) => ({ name, value: setting === undefined ? value : settings[setting] }));
+      if (values.some(({ value }) => value === undefined || String(value).trim() === "")) return null;
+      const { version, input: schema } = await this.runnable(slug, (await current(service)).version);
+      // One service takes a board's ID as a number here and as a text there.
+      const isNumber = (name: string) => ["integer", "number"].includes(String(typeOf(toSchema(inner(schema.properties)[name]))));
+      const input = Object.fromEntries(values.map(({ name, value }) => [name, isNumber(name) ? Number(value) : String(value)]));
+      // Services send much more about each board than its name, and only that is kept.
+      const answer = await tool({ version }, binding, MAX_ANSWER)(slug, input);
+      const rows = "error" in answer ? null : readRows(parsed(answer.data));
+      if (!rows) throw new GatewayError("rejected", "The service refused to list the values");
+      return rows;
     },
 
     /** The values a setting can have, or with the event's `settings` a field of its data. Null when nothing says how to read them (`event-extras.ts`). */

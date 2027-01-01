@@ -9,7 +9,7 @@ import { getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { automationEventSourceValidator } from "../lib/contracts/automations";
-import { catalogEvent, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, variableSource } from "../lib/contracts/integrations";
+import { catalogEvent, choicesKey, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, settingList, variableSource } from "../lib/contracts/integrations";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { errors } from "./errors";
@@ -94,7 +94,9 @@ export const list = action({
     })));
     return connections.flatMap(({ list, limited, ...row }) => {
       const all = found.get(list) ?? null;
-      const events = limited && all ? all.filter(({ settings }) => resourceSetting(row.provider, settings)) : all;
+      // One that is limited doesn't list what else the account has.
+      const own = ({ list: _list, ...setting }: CatalogEvent["settings"][number]) => setting;
+      const events = limited && all ? all.filter(({ settings }) => resourceSetting(row.provider, settings)).map((event) => ({ ...event, settings: event.settings.map(own) })) : all;
       return events?.length === 0 ? [] : [{ ...row, events }];
     });
   },
@@ -135,29 +137,40 @@ function grantedOptions({ access, provider, options = [], resources }: Doc<"conn
 }
 
 export const opened = internalQuery({
-  args: { ...asker, setting: v.string() },
-  returns: v.object({ provider: v.string(), limited: v.boolean(), granted: v.union(options, v.null()), key: gatewayKey, binding }),
-  handler: async (ctx, { setting, ...args }) => {
+  args: { ...asker, setting: v.string(), event: v.optional(v.string()) },
+  returns: v.object({ provider: v.string(), limited: v.boolean(), granted: v.union(options, v.null()), list: v.union(settingList, v.null()), key: gatewayKey, binding }),
+  handler: async (ctx, { setting, event, ...args }) => {
     const { project, row, route } = await requireAsker(ctx, args);
     const { account } = await resolveRoute(ctx, route, project);
-    return { provider: row.provider, limited: !row.access, granted: grantedOptions(row, setting), key: toGatewayKey(account!), binding: { accountId: route.accountId, userId: route.userId } };
+    const found = event === undefined ? undefined : (await storedEvent(ctx, row, event)).settings.find(({ name }) => name === setting);
+    return {
+      provider: row.provider, limited: !row.access, granted: grantedOptions(row, setting), list: (row.access && found?.list) || null,
+      key: toGatewayKey(account!), binding: { accountId: route.accountId, userId: route.userId },
+    };
   },
 });
 
-/** The values that a `listed` setting can have. For a connection limited to one resource that is what it was granted, without a call. */
+const values = v.record(v.string(), v.union(v.string(), v.number(), v.boolean()));
+
+/**
+ * The values that a `listed` setting can have, or one with a `list`: that one needs its `event`, and the `settings` that its tool takes.
+ * For a connection limited to one resource that is what it was granted, without a call.
+ */
 export const choices = action({
-  args: { ...asker, setting: v.string() },
+  args: { ...asker, setting: v.string(), event: v.optional(v.string()), settings: v.optional(values) },
   returns: options,
-  handler: async (ctx, args): Promise<Infer<typeof options>> => {
-    const { provider, granted, key, binding } = await ctx.runQuery(internal.integrations.events.opened, args);
-    const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await client.choices(provider, args.setting, binding)).notNull(errors.event)));
-    return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, options: found });
+  handler: async (ctx, { settings = {}, event, ...args }): Promise<Infer<typeof options>> => {
+    // As long as a setting's own text can be.
+    ensure(Object.values(settings).every((value) => String(value).length <= 500)).isTrue(errors.event);
+    const { provider, granted, list, key, binding } = await ctx.runQuery(internal.integrations.events.opened, { ...args, event });
+    const found = granted ?? (await withComposio(ctx, key, async (client) => ensure(await (list ? client.listed(provider, list, binding, settings) : client.choices(provider, args.setting, binding))).notNull(errors.event)));
+    return ctx.runMutation(internal.integrations.events.saveChoices, { ...args, ...(list && { key: choicesKey({ name: args.setting, list }, settings) }), options: found });
   },
 });
 
 /** The names that a `listed` field of an event can have, such as Linear's labels. For the whole account only: they can be of another team. Nothing stores them. */
 export const fieldNames = action({
-  args: { ...asker, field: v.string(), settings: v.record(v.string(), v.union(v.string(), v.number(), v.boolean())) },
+  args: { ...asker, field: v.string(), settings: values },
   returns: v.array(v.string()),
   handler: async (ctx, { field, settings, ...asked }): Promise<string[]> => {
     const args = { ...asked, setting: field };
@@ -173,12 +186,13 @@ export const fieldNames = action({
 
 /** Returns what the connection has now. Fails for someone who lost access while the service answered, so they don't get the answer. */
 export const saveChoices = internalMutation({
-  args: { ...asker, setting: v.string(), options },
+  args: { ...asker, setting: v.string(), key: v.optional(v.string()), options },
   returns: options,
-  handler: async (ctx, { setting, options: found, ...args }) => {
+  handler: async (ctx, { setting, key, options: found, ...args }) => {
     const { row } = await requireAsker(ctx, args);
+    ensure(key === undefined || !!row.access).isTrue(errors.event);
     const options = grantedOptions(row, setting) ?? found;
-    await saveEventChoices(ctx, { connectionId: row._id, setting, options });
+    await saveEventChoices(ctx, { connectionId: row._id, setting: key ?? setting, options });
     return options;
   },
 });
@@ -200,8 +214,8 @@ export const resolve = internalQuery({
 /** What the catalog says that an event has. Empty when it says nothing, or the connection is gone. */
 async function storedEvent(ctx: QueryCtx, connection: Doc<"connectorConnections"> | null, event: string) {
   const saved = connection?.route && (await getGatewayEvents(ctx, connection.route.gatewayAccountId, connection.provider));
-  const { fields = [], shared } = saved?.events.find(({ slug }) => slug === event) ?? {};
-  return { fields, shared };
+  const { fields = [], settings = [], shared } = saved?.events.find(({ slug }) => slug === event) ?? {};
+  return { fields, settings, shared };
 }
 
 /** The fields of an event of one of the project's connections, for the variables of an automation. The caller checked access. */
@@ -210,7 +224,8 @@ export const fieldsOfEvent = internalQuery({
   returns: v.union(variableSource, v.null()),
   handler: async (ctx, { projectId, connectionId, event }) => {
     const connection = await getConnection(ctx, connectionId);
-    return connection?.projectId === projectId ? { provider: connection.provider, event, ...(await storedEvent(ctx, connection, event)) } : null;
+    const { fields, shared } = await storedEvent(ctx, connection, event);
+    return connection?.projectId === projectId ? { provider: connection.provider, event, fields, shared } : null;
   },
 });
 

@@ -3,7 +3,7 @@ import type { Id } from "../../convex/_generated/dataModel.js";
 import type { ConvoyClient } from "../../lib/config/index.js";
 import { findConnection, isIssueTrigger, parseTrigger, parseWheres, readWhere, type AutomationFlags, type Condition, type ConditionOptions, type EventSource, type Trigger } from "./parsers.js";
 
-type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean };
+type Setting = { name: string; label: string; description: string; required: boolean; kind: string; options: string[]; default: string | null; listed: boolean; list?: { inputs: { setting?: string }[] } };
 type Field = { path: string; label: string; kind: string; options: string[] };
 type CatalogEvent = { slug: string; name: string; description: string; version: string; timer: boolean; settings: Setting[]; fields: Field[]; shared?: string[] };
 type ConnectionEvents = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string; outsiders: boolean; events: CatalogEvent[] | null };
@@ -13,8 +13,15 @@ export const flagName = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+
 /** How `--where` names a field of an event. One that has no name of its own has its path as its label. */
 export const fieldName = (path: string, label: string) => (label === path ? path : flagName(label));
 const same = (wanted: string, ...names: string[]) => names.some((name) => flagName(name) === flagName(wanted));
-const choicesOf = (client: ConvoyClient, projectId: Id<"projects">, connectionId: Id<"connectorConnections">, setting: string): Promise<{ id: string; name: string }[]> =>
-  client.action(api.integrations.events.choices, { projectId, connectionId, setting });
+type Target = { projectId: Id<"projects">; connectionId: Id<"connectorConnections"> };
+/** The settings that say which list this one is picked from, such as the board of a list. */
+const parentsOf = ({ list }: Setting) => (list?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
+/** An older Convoy has no `list`, and refuses what only that needs. */
+const choicesOf = (client: ConvoyClient, target: Target, event: string, setting: Setting, values: Map<string, { value: unknown }>): Promise<{ id: string; name: string }[]> =>
+  client.action(api.integrations.events.choices, {
+    ...target, setting: setting.name,
+    ...(setting.list && { event, settings: Object.fromEntries(parentsOf(setting).flatMap((name) => (values.has(name) ? [[name, String(values.get(name)!.value)]] : []))) }),
+  });
 
 /** The signs that `--where` takes for each kind of field. An ID, a link or a time is no condition. */
 const WHERE_SIGNS: Partial<Record<string, string>> = { text: "~ ^= $=", name: "= ^= ~", list: "= +", number: "= >= <=", boolean: "=", choice: "=" };
@@ -35,24 +42,72 @@ export function findEvent({ name, events }: { name: string; events: CatalogEvent
   return event;
 }
 
-/** One event with its settings, and the values of those that the service lists. */
-export async function describeEvent(client: ConvoyClient, projectId: Id<"projects">, connectionId: Id<"connectorConnections">, { slug: _slug, version: _version, timer, name, settings, ...rest }: CatalogEvent) {
+/** One event with its settings, and the values of those that the service lists, or how to ask for them. */
+export async function describeEvent(client: ConvoyClient, target: Target, { slug, version: _version, timer, name, settings, ...rest }: CatalogEvent) {
   const { fields: _fields, shared: _shared, ...event } = rest;
   return {
     event: flagName(name),
     name,
     ...event,
     checkedOnTimer: timer,
-    settings: await Promise.all(settings.map(async ({ listed, options, ...setting }) => ({
-      ...setting,
-      ...(options.length > 0 ? { options } : {}),
-      ...(listed ? { values: await choicesOf(client, projectId, connectionId, setting.name).catch(() => null) } : {}),
-    }))),
+    settings: await Promise.all(settings.map(async (setting) => {
+      const { listed, list, options, ...shown } = setting;
+      const ask = [`--values ${setting.name}`, ...parentsOf(setting).map((parent) => `--set ${parent}=<value>`)].join(" ");
+      return {
+        ...shown,
+        ...(options.length > 0 ? { options } : {}),
+        ...(listed ? { values: await choicesOf(client, target, slug, setting, new Map()).catch(() => null) } : list ? { values: ask } : {}),
+      };
+    })),
     fields: filterable(rest).map(({ label, path, kind, options }) => ({ field: fieldName(path, label), label, where: WHERE_SIGNS[kind], ...(options.length > 0 ? { options } : {}) })),
   };
 }
 
-/** `--on connection:event` with its `--set setting=value`, or `--set` over what is stored. A value can be the ID or the name of what the service lists. */
+const findSetting = (event: CatalogEvent, wanted: string): Setting => {
+  const setting = event.settings.find(({ name, label }) => same(wanted, name, label));
+  if (!setting) throw new Error(`"${event.name}" has no setting "${wanted}". It has: ${event.settings.map(({ name }) => name).join(", ") || "none"}.`);
+  return setting;
+};
+
+/** What one setting can be, for the board or the team that `sets` names. */
+export async function listValues(client: ConvoyClient, target: Target, event: CatalogEvent, wanted: string, sets: string[]) {
+  const setting = findSetting(event, wanted);
+  if (!setting.listed && !setting.list) throw new Error(`Nothing lists what ${setting.label} can be.`);
+  const values = new Map<string, EventSource["settings"][number]>();
+  await applySets(client, target, event, values, sets);
+  const missing = event.settings.find(({ name }) => parentsOf(setting).includes(name) && !values.has(name));
+  if (missing) throw new Error(`${setting.label} depends on ${missing.label}. Pass --set ${missing.name}=<value>.`);
+  return choicesOf(client, target, event.slug, setting, values);
+}
+
+/** Puts each `--set setting=value` in `settings`. A value can be the ID or the name of what the service lists. */
+async function applySets(client: ConvoyClient, target: Target, event: CatalogEvent, settings: Map<string, EventSource["settings"][number]>, sets: string[]) {
+  const given = sets.map((item) => {
+    const [wanted, value] = [item.slice(0, Math.max(item.indexOf("="), 0)).trim(), item.slice(item.indexOf("=") + 1).trim()];
+    if (!wanted) throw new Error(`Invalid --set "${item}". Use setting=value.`);
+    return { setting: findSetting(event, wanted), value };
+  });
+  // A list is looked up on its board, so the board goes first.
+  for (const { setting, value } of given.sort((a, b) => parentsOf(a.setting).length - parentsOf(b.setting).length)) {
+    const { name, label, listed, list } = setting;
+    const before = settings.get(name)?.value;
+    if (!value) settings.delete(name);
+    else {
+      const found = listed || list ? await choicesOf(client, target, event.slug, setting, settings).catch(() => {
+        if (listed) throw new Error(`Couldn't read the values of ${label}. Try again.`);
+        console.error(`Couldn't read what ${label} can be, so "${value}" counts as its ID.`);
+        return [];
+      }) : [];
+      const matches = found.some(({ id }) => id === value) ? [] : found.filter((choice) => choice.name.toLowerCase() === value.toLowerCase());
+      if (matches.length > 1) throw new Error(`Several values are named "${value}": ${matches.map(({ id }) => id).join(", ")}. Pass an ID.`);
+      settings.set(name, { name, label, value: matches[0]?.id ?? value });
+    }
+    // What was chosen on another board isn't on this one.
+    if (String(settings.get(name)?.value) !== String(before)) for (const other of event.settings) if (parentsOf(other).includes(name)) settings.delete(other.name);
+  }
+}
+
+/** `--on connection:event` with its `--set setting=value`, or `--set` over what is stored. */
 async function resolveSource(client: ConvoyClient, projectId: Id<"projects">, on: string | undefined, sets: string[], stored?: EventSource): Promise<{ source: EventSource; event: CatalogEvent }> {
   const connections = await readEvents(client, projectId);
   // An event's name has no colon. A connection's can.
@@ -68,24 +123,7 @@ async function resolveSource(client: ConvoyClient, projectId: Id<"projects">, on
   // What the catalog doesn't have anymore can't be saved again.
   const kept = isStored ? stored.settings.filter((item) => event.settings.some(({ name }) => name === item.name)) : [];
   const settings = new Map(kept.map((item) => [item.name, item]));
-  for (const item of sets) {
-    const [wanted, value] = [item.slice(0, Math.max(item.indexOf("="), 0)).trim(), item.slice(item.indexOf("=") + 1).trim()];
-    const setting = event.settings.find(({ name, label }) => same(wanted, name, label));
-    if (!wanted) throw new Error(`Invalid --set "${item}". Use setting=value.`);
-    if (!setting) throw new Error(`"${event.name}" has no setting "${wanted}". It has: ${event.settings.map(({ name }) => name).join(", ") || "none"}.`);
-    const { name, label, listed } = setting;
-    if (!value) {
-      settings.delete(name);
-      continue;
-    }
-    const failed = (): never => {
-      throw new Error(`Couldn't read the values of ${label}. Try again.`);
-    };
-    const found = listed ? await choicesOf(client, projectId, connectionId, name).catch(failed) : [];
-    const matches = found.some(({ id }) => id === value) ? [] : found.filter((choice) => choice.name.toLowerCase() === value.toLowerCase());
-    if (matches.length > 1) throw new Error(`Several values are named "${value}": ${matches.map(({ id }) => id).join(", ")}. Pass an ID.`);
-    settings.set(name, { name, label, value: matches[0]?.id ?? value });
-  }
+  await applySets(client, { projectId, connectionId }, event, settings, sets);
   // Conditions alone leave the event as it is stored.
   if (on === undefined && sets.length === 0) return { source: stored!, event };
   return { source: { connectionId, provider, service, event: event.slug, name: event.name, version: event.version, settings: [...settings.values()] }, event };
