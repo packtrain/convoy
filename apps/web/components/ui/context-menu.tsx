@@ -1,9 +1,10 @@
 "use client"
 
 import * as React from "react"
-import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
+import { ContextMenu as ContextMenuPrimitive, Slot } from "radix-ui"
 
 import { useMobileNavCollisionPadding } from "@/lib/mobile/use-mobile-nav-collision-padding"
+import { isEventInsideCurrentTarget } from "@/lib/tasks/table-interaction"
 import { cn } from "@/lib/utils"
 import { ChevronRightIcon, CheckIcon } from "lucide-react"
 
@@ -13,16 +14,42 @@ function ContextMenu({
   return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />
 }
 
+/** Drops right-clicks and long-presses that bubble in from a popover or dialog rendered inside the trigger. */
+function ContextMenuTriggerElement({
+  asChild,
+  onContextMenu,
+  onPointerDown,
+  ...props
+}: React.ComponentProps<"span"> & { asChild?: boolean }) {
+  const Comp = asChild ? Slot.Root : "span"
+  return (
+    <Comp
+      {...props}
+      onContextMenu={(event) => {
+        if (isEventInsideCurrentTarget(event)) onContextMenu?.(event)
+      }}
+      onPointerDown={(event) => {
+        if (isEventInsideCurrentTarget(event)) onPointerDown?.(event)
+      }}
+    />
+  )
+}
+
 function ContextMenuTrigger({
+  asChild,
   className,
+  children,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
   return (
     <ContextMenuPrimitive.Trigger
+      asChild
       data-slot="context-menu-trigger"
       className={cn("select-none", className)}
       {...props}
-    />
+    >
+      <ContextMenuTriggerElement asChild={asChild}>{children}</ContextMenuTriggerElement>
+    </ContextMenuPrimitive.Trigger>
   )
 }
 
