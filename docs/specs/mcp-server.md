@@ -1865,10 +1865,16 @@ Authorization differs by call shape, both carrying the API key's scope:
 
 `list_thread_messages` (OS-1628) takes `{ threadId, limit? }` and returns an array
 of message summaries — `messageId`, `role`, `status`, `createdAt`, `text`,
-`truncated?`, `sentBy?`, `errorMessage?` — under the summary-tier rules above. The
+`truncated?`, `sentBy?`, `errorMessage?`, `files?` — under the summary-tier rules above. The
 handler is argument parsing over `api.cli.messages.listRecentSummaries` (OS-1627),
 which composes the text and owns every cap below; `convoy threads messages`
 reads the same query (OS-1633).
+
+`files` (OS-3466) lists an agent reply's attachments as `{ fileName, ref }`, with
+no URL. `ref` is what `convoy threads attach --reuse` takes
+([Reusing a reply file](cli-message-attachments.md#reusing-a-reply-file-os-3466)).
+No MCP tool attaches files to a reply, since only a running agent has one, and it
+has a shell with `convoy`.
 
 `limit` is validated 1–20 at the boundary even though the query clamps the same
 range, unlike every other numeric argument here: a caller asking for 50 gets an
@@ -1923,8 +1929,9 @@ Deliberately conservative: the one over-fetched row proves older rows exist but
 says nothing about the rows behind it, so a narrower flag would report `false` on
 a message with many unread text rows under a single tool result.
 
-**Attachments are out of scope for v1**, alongside tool output and reasoning. An
-attachments-only user message has no `text` chunk (`send` writes one only for
+**User attachments are out of scope for v1**, alongside tool output and reasoning.
+An agent reply's are in `files`, so a reply with only attachments has `text: ""`
+and its files listed. An attachments-only user message has no `text` chunk (`send` writes one only for
 non-empty content), so it reads as `text: ""` with no sign a file was sent.
 Surfacing them (an `attachmentCount`, say) is a contract addition to decide
 alongside the tool that consumes it.

@@ -632,7 +632,7 @@ describe("threads write commands", () => {
       mutation
         .mockResolvedValueOnce("https://upload.example")
         .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce({ messageId: "msg_reply", storageIds: ["storage_1"] })
+        .mockResolvedValueOnce({ messageId: "msg_reply", storageIds: ["storage_1"], files: [{ fileName: "shot.png", ref: "msg_reply:storage_1" }] })
         .mockResolvedValueOnce(null);
       attachToResponseCommand.setOptionValue("messageId", "msg_reply");
       attachToResponseCommand.setOptionValue("sessionId", "ses_1");
@@ -650,7 +650,64 @@ describe("threads write commands", () => {
         projectId: "proj_web_1",
         storageId: "storage_1",
       });
-      expect(vi.mocked(console.log).mock.calls.flat().join("\n")).toContain("Attached 1 file");
+      const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+      expect(output).toContain("Attached 1 file");
+      expect(output).toContain("--reuse msg_reply:storage_1");
+    });
+
+    it("reuses files by reference with one mutation and no upload (OS-3466)", async () => {
+      query.mockResolvedValueOnce(threadRow);
+      mutation.mockResolvedValueOnce({ messageId: "msg_reply", storageIds: ["storage_1", "storage_2"], files: [] });
+      attachToResponseCommand.setOptionValue("messageId", "msg_reply");
+      attachToResponseCommand.setOptionValue("sessionId", "ses_1");
+      attachToResponseCommand.setOptionValue("reuse", ["msg_a:storage_1", "msg_b:storage_2"]);
+      attachToResponseCommand.setOptionValue("caption", ["", " Totals "]);
+
+      await invoke(attachToResponseCommand, ["thr_1", []]);
+
+      expect(mutation.mock.calls).toEqual([
+        [
+          api.cli.messages.attachToResponse,
+          {
+            threadId: "thr_1",
+            messageId: "msg_reply",
+            sessionId: "ses_1",
+            attachments: [],
+            reuse: [{ ref: "msg_a:storage_1" }, { ref: "msg_b:storage_2", caption: "Totals" }],
+          },
+        ],
+      ]);
+    });
+
+    it("captions reused files after the uploaded ones (OS-3466)", async () => {
+      query.mockResolvedValueOnce(threadRow);
+      mutation.mockImplementation(async (reference: unknown) => {
+        if (isFunction(reference, api.cli.messages.generateMessageAttachmentUploadUrl)) return "https://upload.example";
+        // As an older backend answers, with no `files`.
+        if (isFunction(reference, api.cli.messages.attachToResponse)) return { messageId: "msg_reply", storageIds: [] };
+        return null;
+      });
+      attachToResponseCommand.setOptionValue("messageId", "msg_reply");
+      attachToResponseCommand.setOptionValue("sessionId", "ses_1");
+      attachToResponseCommand.setOptionValue("reuse", ["msg_a:storage_9"]);
+      attachToResponseCommand.setOptionValue("caption", ["Mine", "Theirs"]);
+
+      await invoke(attachToResponseCommand, ["thr_1", ["a.png"]]);
+
+      const call = mutation.mock.calls.find(([reference]) => isFunction(reference, api.cli.messages.attachToResponse));
+      expect(call?.[1]).toMatchObject({
+        attachments: [{ fileName: "a.png", caption: "Mine" }],
+        reuse: [{ ref: "msg_a:storage_9", caption: "Theirs" }],
+      });
+    });
+
+    it("counts reused files toward the ten-file limit before uploading anything (OS-3466)", async () => {
+      attachToResponseCommand.setOptionValue("messageId", "msg_reply");
+      attachToResponseCommand.setOptionValue("sessionId", "ses_1");
+      attachToResponseCommand.setOptionValue("reuse", Array.from({ length: 10 }, (_, index) => `msg_a:storage_${index}`));
+
+      await expect(invoke(attachToResponseCommand, ["thr_1", ["a.png"]])).rejects.toThrow("at most 10 attachments");
+      expect(mutation).not.toHaveBeenCalled();
     });
 
     it("marks every file inline with --inline (OS-2220)", async () => {
@@ -800,7 +857,7 @@ describe("threads write commands", () => {
       [{ check: "ui", failed: true }, ["shot.png"], "--failed needs --note with the reason."],
       [{ check: "ui", warning: true, note: "  " }, [], "--warning needs --note with the reason."],
       [{ passed: true }, ["shot.png"], "need --check <key>"],
-      [{}, [], "Pass at least one file, or --check <key> to report a check."],
+      [{}, [], "Pass at least one file or --reuse <ref>, or --check <key> to report a check."],
     ])("rejects %o before uploading anything", async (flags, files, message) => {
       setRun();
       for (const [name, value] of Object.entries(flags)) attachToResponseCommand.setOptionValue(name, value);

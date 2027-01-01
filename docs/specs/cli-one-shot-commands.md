@@ -73,7 +73,7 @@ Commands covered:
 - `convoy threads send <threadId> [content] [--at <time> | --in <duration>] [--cli-model <model>] [--cli-effort <effort>] [--cli-mode <mode>] [--source-thread <threadId>]`
 - `convoy threads scheduled <threadId>`
 - `convoy threads unschedule <scheduledMessageId>`
-- `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--inline] [--caption <text> ...] [--check <key> ...]`
+- `convoy threads attach <threadId> [file...] --message-id <id> --session-id <id> [--reuse <ref> ...] [--inline] [--caption <text> ...] [--check <key> ...]`
 - `convoy threads rename <threadId> <title>`
 - `convoy threads attach-task <threadId> <task>`
 - `convoy threads attach-pr <threadId> <pullRequest>`
@@ -899,7 +899,8 @@ does not repeat". `--limit` takes a whole number from 1.
   range, so a caller asking for 50 hears the ceiling instead of reading 20 rows as
   the whole thread. Omitted, the query's default of 10 applies.
 - Text output prints role, timestamp, status, a `truncated` marker when a cap cut
-  rows, and a "from thread" marker for agent-sent messages.
+  rows, and a "from thread" marker for agent-sent messages. A reply's files print
+  one per line with their `--reuse` reference (OS-3466).
 - A thread group is an error from the query — a group has no transcript.
 
 ### `threads create`
@@ -991,7 +992,8 @@ does not repeat". `--limit` takes a whole number from 1.
 
 - Usage: `convoy threads attach <threadId> <file...> --message-id <messageId>
   --session-id <sessionId>`. Attaches files to the running agent's own reply
-  (OS-2091). Returns `{ threadId, messageId, storageIds }` in JSON mode.
+  (OS-2091). Returns `{ threadId, messageId, storageIds, files }` in JSON mode;
+  `files` has each file's `fileName` and `ref`, which the text output prints too.
 - The agent does not look the IDs up: each run's prompt names the exact command
   (see [cli-thread-agents.md](cli-thread-agents.md#reply-attachment-delivery-os-2091)).
 - Same thread-project lookup and upload steps as `threads send`, then one
@@ -1000,6 +1002,12 @@ does not repeat". `--limit` takes a whole number from 1.
   [cli-message-attachments.md](cli-message-attachments.md#agent-reply-attachments-os-2091).
 - Do not rerun the whole command after an ambiguous failure: repeating the
   mutation with the same storage IDs is a no-op, but rerunning uploads new blobs.
+- `--reuse <ref>` (OS-3466) attaches a file an agent reply already holds, with no
+  upload. Repeat it per file, with or without local files. Reused files come after
+  the local ones, also for `--caption`. More than 10 files in total fails before
+  anything uploads. `--inline` checks only local files up front; the server
+  rejects a reused file that isn't html. Rules:
+  [Reusing a reply file](cli-message-attachments.md#reusing-a-reply-file-os-3466).
 - `--inline` (OS-2220) marks every file in the call `display: "inline"`, so the
   reply shows it expanded. Any file whose inferred type isn't `text/html` fails
   the command before anything uploads (`--inline works only on .html files: …`).
@@ -1011,8 +1019,8 @@ does not repeat". `--limit` takes a whole number from 1.
   `--failed`, `--not-performed` also reports a Check result; `--note` and
   `--label` go with it. Files become optional. These fail before anything
   uploads: a status, `--note` or `--label` without `--check`; `--check` with
-  zero or several statuses; any status but `--passed` without `--note`; no files
-  and no `--check`. Rules: [task-checks.md](task-checks.md#reporting-agent-side).
+  zero or several statuses; any status but `--passed` without `--note`; no files,
+  no `--reuse` and no `--check`. Rules: [task-checks.md](task-checks.md#reporting-agent-side).
 
 ### `threads checks`
 

@@ -5,6 +5,7 @@ import type { Id } from "../_generated/dataModel";
 import { errors } from "./errors";
 import { createTestContext, readThreadStreamMetadata, type TestContext } from "../../convex-testing";
 import { resolveResumeHandle, STRANDED_ASSISTANT_SCAN_LIMIT } from "./lib/cliMessagesRepo";
+import { deleteMessageAttachmentRefs } from "./lib/messages/attachments";
 import { CHUNK_DELETE_BATCH_SIZE } from "./lib/chunks/lifecycle";
 import { ENVELOPE_WINDOW_LIMIT, PENDING_UPLOAD_RETENTION_MS } from "./lib/constants";
 import { MAX_ATTACHMENT_CAPTION_LENGTH } from "../lib/constants";
@@ -7570,6 +7571,24 @@ describe("cliMessages", () => {
       expect(result[0]?.sentBy).toEqual({ kind: "thread", threadId: sender._id });
     });
 
+    test("lists an agent reply's files with their references, even with no text, and not a user's (OS-3466)", async () => {
+      const ctx = createTestContext();
+      const { user, project, asUser, t } = await ctx.setupProject();
+      const profile = await ctx.cliProfile(user._id, project._id);
+      const thread = await ctx.cliThread(user._id, project._id, profile._id);
+      const storageId = await t.run((runCtx) => runCtx.storage.store(new Blob(["report"])));
+      const attachments = [{ storageId, fileName: "report.pdf", fileSize: 6, contentType: "application/pdf", uploadedAt: 1 }];
+      await ctx.cliMessage(thread._id, profile._id, { role: "user", attachments, createdAt: 1_000 });
+      const reply = await ctx.cliMessage(thread._id, profile._id, { role: "assistant", status: "completed", attachments, createdAt: 2_000 });
+
+      const result = await asUser.query(api.cli.messages.listRecentSummaries, { threadId: thread._id });
+
+      expect(result.map((row) => [row.role, row.text, row.files])).toEqual([
+        ["user", "", undefined],
+        ["assistant", "", [{ fileName: "report.pdf", ref: `${reply._id}:${storageId}` }]],
+      ]);
+    });
+
     test("carries a failed run's error message", async () => {
       const ctx = createTestContext();
       const { user, project, asUser } = await ctx.setupProject();
@@ -8014,7 +8033,14 @@ describe("cliMessages", () => {
         attachments: [first, second],
         apiKey,
       });
-      expect(result).toEqual({ messageId: started.assistantMessageId, storageIds: [first.storageId, second.storageId] });
+      expect(result).toEqual({
+        messageId: started.assistantMessageId,
+        storageIds: [first.storageId, second.storageId],
+        files: [
+          { fileName: "one.png", ref: `${started.assistantMessageId}:${first.storageId}` },
+          { fileName: "notes.txt", ref: `${started.assistantMessageId}:${second.storageId}` },
+        ],
+      });
 
       const third = await upload("three");
       await t.mutation(api.cli.messages.attachToResponse, {
@@ -8318,6 +8344,150 @@ describe("cliMessages", () => {
 
       expect(await refsFor(t, started.assistantMessageId)).toHaveLength(0);
       expect(await t.run((runCtx) => runCtx.storage.getUrl(file.storageId))).toBeNull();
+    });
+
+    describe("with a reused reply file (OS-3466)", () => {
+      /** A coordinator's live run, and a worker's finished reply on another machine that holds `report.html`. */
+      async function setupReuse() {
+        const { ctx, t, user, project, apiKey, session, chat, started, upload } = await setupLiveRun();
+        const assistantMessageId = started.assistantMessageId;
+        /** A message holding `body` as a file, with its ref row, in a new thread on another machine. */
+        const holder = async (body: string, role: "user" | "assistant" = "assistant") => {
+          const otherMachine = await ctx.cliProfile(user._id, project._id);
+          const { _id: threadId } = await ctx.cliThread(user._id, project._id, otherMachine._id, { status: "completed" });
+          const storageId = await t.run((runCtx) => runCtx.storage.store(new Blob([body])));
+          const file = { storageId, fileName: "report.html", fileSize: body.length, contentType: "text/html", uploadedAt: 1, display: "inline" as const, caption: "Worker's note" };
+          const message = await ctx.cliMessage(threadId, otherMachine._id, { role, status: "completed", attachments: [file] });
+          await t.run((runCtx) => runCtx.db.insert("cliMessageAttachmentRefs", { threadId, messageId: message._id, storageId, role, createdAt: 1 }));
+          return { threadId, messageId: message._id, storageId, ref: `${message._id}:${storageId}` };
+        };
+        const attach = (args: { reuse: { ref: string; caption?: string; display?: "inline" }[]; attachments?: { storageId: Id<"_storage">; fileName: string; fileSize: number; contentType: string }[]; check?: { key: string; status: "passed"; label: string; value?: string } }) =>
+          t.mutation(api.cli.messages.attachToResponse, { threadId: chat._id, messageId: assistantMessageId, sessionId: session._id, attachments: [], apiKey, ...args });
+        const filesOf = (messageId: Id<"cliMessages">) => t.run(async (runCtx) => (await runCtx.db.get("cliMessages", messageId))?.attachments ?? []);
+        const refCount = (storageId: Id<"_storage">) =>
+          t.run(async (runCtx) => (await runCtx.db.query("cliMessageAttachmentRefs").withIndex("by_storageId", (q) => q.eq("storageId", storageId)).collect()).length);
+        const blobExists = (storageId: Id<"_storage">) => t.run(async (runCtx) => (await runCtx.storage.getUrl(storageId)) !== null);
+        return { ctx, t, user, project, apiKey, session, assistantMessageId, holder, attach, filesOf, refCount, blobExists, upload };
+      }
+
+      test("copies the worker's stored metadata with its own caption and ref, reports a check, and repeats as a no-op", async () => {
+        const { t, assistantMessageId, holder, attach, filesOf, refCount } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        const reuse = [{ ref: worker.ref, caption: "Totals at the top" }];
+
+        const check = { key: "ui", status: "passed" as const, label: "UI" };
+        const result = await attach({ reuse, check });
+        expect(result.files).toEqual([{ fileName: "report.html", ref: `${assistantMessageId}:${worker.storageId}` }]);
+        expect(await attach({ reuse, check })).toEqual(result);
+        // The new reference names the same stored file, so it is the same repeat.
+        await attach({ reuse: [{ ref: result.files[0]!.ref, caption: "Totals at the top" }] });
+
+        expect(await filesOf(assistantMessageId)).toEqual([
+          { storageId: worker.storageId, fileName: "report.html", fileSize: 13, contentType: "text/html", display: "inline", caption: "Totals at the top", uploadedAt: expect.any(Number) },
+        ]);
+        expect((await filesOf(worker.messageId))[0]?.caption).toBe("Worker's note");
+        expect(await refCount(worker.storageId)).toBe(2);
+        const checkRows = () => t.run(async (runCtx) => ({
+          results: await runCtx.db.query("checkResults").collect(),
+          evidence: await runCtx.db.query("checkResultFiles").collect(),
+        }));
+        const { results, evidence } = await checkRows();
+        expect(results.map((row) => row.files.map((file) => [file.storageId, file.caption]))).toEqual([[[worker.storageId, "Totals at the top"]]]);
+        expect(evidence).toHaveLength(1);
+        // Another answer is a new report, and going back to the first one is too.
+        await attach({ reuse, check: { ...check, value: "3 of 3" } });
+        await attach({ reuse, check });
+        expect((await checkRows()).results.map((row) => row.value)).toEqual([undefined, "3 of 3", undefined]);
+      });
+
+      test.each(["source", "destination"] as const)("deleting the %s reply first keeps the other's file until the last ref goes", async (first) => {
+        const { t, assistantMessageId, holder, attach, refCount, blobExists } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        await attach({ reuse: [{ ref: worker.ref }] });
+        const order = first === "source" ? [worker.messageId, assistantMessageId] : [assistantMessageId, worker.messageId];
+
+        await t.run((runCtx) => deleteMessageAttachmentRefs(runCtx, order[0]!));
+        expect([await refCount(worker.storageId), await blobExists(worker.storageId)]).toEqual([1, true]);
+        await t.run((runCtx) => deleteMessageAttachmentRefs(runCtx, order[1]!));
+        expect([await refCount(worker.storageId), await blobExists(worker.storageId)]).toEqual([0, false]);
+      });
+
+      test("rejects a reference that doesn't name a file on an agent reply in the caller's own live thread of this project", async () => {
+        const { ctx, t, user, project, assistantMessageId, holder, attach, filesOf } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        const other = await holder("<p>other</p>");
+        const pasted = await holder("<p>pasted</p>", "user");
+        const deleted = await holder("<p>deleted</p>");
+        await t.run((runCtx) => runCtx.db.patch("cliThreads", deleted.threadId, { isDeleted: true }));
+        const teammate = await ctx.user();
+        const teammates = await holder("<p>teammate</p>");
+        // Shared, so the caller can read it, and still not theirs.
+        await t.run((runCtx) => runCtx.db.patch("cliThreads", teammates.threadId, { userId: teammate._id, sharedAt: 1 }));
+        const elsewhere = await holder("<p>elsewhere</p>");
+        const otherProject = await ctx.project(project.organizationId, user._id);
+        await t.run((runCtx) => runCtx.db.patch("cliThreads", elsewhere.threadId, { projectId: otherProject._id }));
+
+        const gone = await holder("<p>gone</p>");
+        await t.run((runCtx) => runCtx.storage.delete(gone.storageId));
+
+        const refs = [gone.ref, "", "nonsense", worker.storageId, `:${worker.storageId}`, `${worker.messageId}:${other.storageId}`, `${worker.threadId}:${worker.storageId}`, `${worker.ref}:x`, pasted.ref, deleted.ref, teammates.ref, elsewhere.ref];
+        for (const ref of refs) {
+          await expect(attach({ reuse: [{ ref: worker.ref }, { ref }] }), ref).rejects.toThrow(errors.attachmentRefNotFound(ref));
+        }
+        expect(await filesOf(assistantMessageId)).toEqual([]);
+      });
+
+      test("counts reused and fresh files toward one cap, and refuses a second caption for one file", async () => {
+        const { assistantMessageId, holder, attach, filesOf, upload } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        const second = await holder("<p>second</p>");
+        const fresh = await Promise.all(Array.from({ length: 9 }, (_, index) => upload(`file-${index}`)));
+
+        await expect(attach({ attachments: fresh, reuse: [{ ref: worker.ref }, { ref: second.ref }] })).rejects.toThrow(/at most 10 attachments/);
+        await attach({ attachments: fresh, reuse: [{ ref: worker.ref, caption: "One" }] });
+        await expect(attach({ reuse: [{ ref: worker.ref, caption: "Two" }] })).rejects.toThrow(errors.ATTACHMENT_ALREADY_ON_REPLY);
+        await expect(attach({ reuse: [{ ref: second.ref }] })).rejects.toThrow(/at most 10 attachments/);
+        expect((await filesOf(assistantMessageId)).map((file) => file.fileName)).toEqual([...fresh.map((file) => file.fileName), "report.html"]);
+      });
+
+      test("repeating a catalog Check's report after its label changed returns the same result", async () => {
+        const { t, user, project, holder, attach } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        const definitionId = await t.run((runCtx) =>
+          runCtx.db.insert("checkDefinitions", { projectId: project._id, key: "ui", label: "UI", instruction: "", createdBy: user._id, updatedBy: user._id, createdAt: 1, updatedAt: 1 })
+        );
+        const request = { reuse: [{ ref: worker.ref }], check: { key: "ui", status: "passed" as const, label: "UI" } };
+
+        const first = await attach(request);
+        await t.run((runCtx) => runCtx.db.patch("checkDefinitions", definitionId, { label: "UI verified" }));
+
+        expect(await attach(request)).toEqual(first);
+        expect(await t.run((runCtx) => runCtx.db.query("checkResults").collect())).toHaveLength(1);
+      });
+
+      test("returns files and evidence in command order when a reused file was already on the reply", async () => {
+        const { t, assistantMessageId, holder, attach, filesOf, upload } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        await attach({ reuse: [{ ref: worker.ref }] });
+        const notes = await upload("notes", "notes.txt", "text/plain");
+
+        const result = await attach({ attachments: [notes], reuse: [{ ref: worker.ref }], check: { key: "ui", status: "passed", label: "UI" } });
+
+        expect(result.storageIds).toEqual([notes.storageId, worker.storageId]);
+        expect(result.files.map((file) => file.fileName)).toEqual(["notes.txt", "report.html"]);
+        const [check] = await t.run((runCtx) => runCtx.db.query("checkResults").collect());
+        expect(check?.files.map((file) => file.fileName)).toEqual(["notes.txt", "report.html"]);
+        expect((await filesOf(assistantMessageId)).map((file) => file.fileName)).toEqual(["report.html", "notes.txt"]);
+      });
+
+      test("fails once the destination's run has ended", async () => {
+        const { t, apiKey, session, assistantMessageId, holder, attach, filesOf } = await setupReuse();
+        const worker = await holder("<p>report</p>");
+        await t.mutation(api.cli.messages.complete, { messageId: assistantMessageId, sessionId: session._id, apiKey });
+
+        await expect(attach({ reuse: [{ ref: worker.ref }] })).rejects.toThrow();
+        expect(await filesOf(assistantMessageId)).toEqual([]);
+      });
     });
   });
 

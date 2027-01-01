@@ -13,7 +13,7 @@ import { threadSubscriptionEventValidator, type ThreadSubscriber, type ThreadSub
 import { errors } from "../errors";
 import { getInteractionRequestById, isInteractionRequestReceivable, listLivePendingInteractionRequests, updateInteractionRequest } from "../lib/cliInteractionRequestsRepo";
 import { requireThreadOwnership, resolveCallerThread } from "../lib/permissions";
-import type { AgentQuestion } from "../lib/validators";
+import { toReplyFiles, type AgentQuestion } from "../lib/validators";
 import { isBlockingInteraction, parseAgentQuestions } from "../lib/waitingInput";
 import { getMessageById } from "../lib/cliMessagesRepo";
 import { AGENT_TEXT_CHARS, AGENT_TEXT_CHUNK_SCAN, composeAgentMessageText } from "../lib/messages/agentText";
@@ -246,6 +246,10 @@ async function describeEvent(
     const reply = run ? await composeAgentMessageText(ctx, run, AGENT_TEXT_CHUNK_SCAN) : null;
     if (reply?.text) parts.push(`Its last reply:\n\n${reply.text}`);
     if (reply?.truncated) parts.push("Its last reply was cut. Open the thread in Convoy to read the whole run.");
+    const files = run ? toReplyFiles(run) : [];
+    if (files.length > 0) {
+      parts.push(`Its reply has files. To show one in your own reply, add \`--reuse <reference>\` to your \`convoy threads attach\` command:\n\n${files.map((file) => `- ${file.fileName}: ${file.ref}`).join("\n")}`);
+    }
   }
 
   parts.push(

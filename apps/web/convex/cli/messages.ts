@@ -18,10 +18,11 @@ import {
   assertValidMessageAttachments,
   createAttachmentRefs,
   deleteMessageAttachmentRefs,
+  resolveReusedAttachments,
 } from "./lib/messages/attachments";
 import { createUserMessage, normalizeMessageSelection } from "./lib/messages/normalize";
 import { enrichMessageSummaries } from "./lib/messageSummaries";
-import { serviceRunValidator, toServiceRun, cliExecutionWorkspaceValidator, cliMessageEnvelopeValidator, cliMessageSummaryValidator, cliResumeHandleValidator, cliWorkspaceNoticeValidator, toExecutionWorkspace, toMessageEnvelope, type CliExecutionWorkspace } from "./lib/validators";
+import { serviceRunValidator, toServiceRun, cliExecutionWorkspaceValidator, cliMessageEnvelopeValidator, cliMessageSummaryValidator, cliReplyFileValidator, cliResumeHandleValidator, cliWorkspaceNoticeValidator, toExecutionWorkspace, toMessageEnvelope, toReplyFiles, type CliExecutionWorkspace } from "./lib/validators";
 import { resolveTaskSummaries, taskSummaryValidator, type TaskSummary } from "../lib/contracts/taskSummaries";
 import { hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import {
@@ -57,6 +58,7 @@ import {
   cliMessageStatusValidator,
   cliMessageContextValidator,
   cliMessageAttachmentInputValidator,
+  cliMessageAttachmentReuseValidator,
   decidedChangeValidator,
   checkReportInputValidator,
   cliMessageAttachmentMetadataValidator,
@@ -171,6 +173,7 @@ import {
 import { deleteStorageIfOversized, deleteStorageIfUnreferenced, isStorageClaimed } from "../lib/storageRepo";
 import {
   deleteAttachmentRef,
+  insertAttachmentRef,
   listAttachmentRefsByMessage,
   listRecentAttachmentRefsByThreadAndRole,
 } from "./lib/cliMessageAttachmentRefsRepo";
@@ -941,12 +944,16 @@ export const attachToResponse = mutation({
     messageId: v.id("cliMessages"),
     sessionId: v.id("cliSessions"),
     attachments: v.array(cliMessageAttachmentInputValidator),
+    /** Files other agent replies already hold; they follow `attachments` in order (OS-3466). */
+    reuse: v.optional(v.array(cliMessageAttachmentReuseValidator)),
     check: v.optional(checkReportInputValidator),
     apiKey: v.optional(v.string()),
   },
   returns: v.object({
     messageId: v.id("cliMessages"),
     storageIds: v.array(v.id("_storage")),
+    /** This call's files, with the references another reply can reuse them by. */
+    files: v.array(cliReplyFileValidator),
     checkResultId: v.optional(v.id("checkResults")),
   }),
   handler: async (ctx, args) => {
@@ -968,13 +975,15 @@ export const attachToResponse = mutation({
       a.contentType === b.contentType &&
       a.display === b.display &&
       a.caption === b.caption;
-    const incoming = args.attachments.filter((attachment, index) => args.attachments.findIndex((other) => sameFile(attachment, other)) === index);
+    const reused = await resolveReusedAttachments(ctx, principal, thread, args.reuse ?? []);
+    const requested = [...args.attachments, ...reused];
+    const incoming = requested.filter((attachment, index) => requested.findIndex((other) => sameFile(attachment, other)) === index);
     const added = incoming.filter((attachment) => !existing.some((previous) => sameFile(previous, attachment)));
-    // Whatever survives exact dedupe must be a fresh blob: a second name for an attached
-    // or in-batch id has no pending claim left to spend.
+    // Whatever survives exact dedupe must be new to the reply: a reply holds a blob once, so its
+    // reference names one file, and a fresh upload has no pending claim left for a second name.
     const claimedIds = new Set(existing.map((attachment) => attachment.storageId));
     for (const attachment of added) {
-      ensure(claimedIds.has(attachment.storageId)).isFalse(errors.ATTACHMENT_UPLOAD_NOT_OWNED);
+      ensure(claimedIds.has(attachment.storageId)).isFalse(reused.includes(attachment) ? errors.ATTACHMENT_ALREADY_ON_REPLY : errors.ATTACHMENT_UPLOAD_NOT_OWNED);
       claimedIds.add(attachment.storageId);
     }
     assertValidMessageAttachments([...existing, ...added]);
@@ -985,17 +994,24 @@ export const attachToResponse = mutation({
       threadId: thread._id,
       role: "assistant",
       owner: { userId: user._id, projectId: thread.projectId },
-      attachments: added,
+      attachments: added.filter((attachment) => !reused.includes(attachment)),
       now,
     });
+    // As for a fork's copy: the blob is already attached, so there is no upload to claim.
+    for (const { storageId } of added.filter((attachment) => reused.includes(attachment))) {
+      await insertAttachmentRef(ctx, { messageId: message._id, threadId: thread._id, storageId, role: "assistant" }, now);
+    }
     const attachments = [...existing, ...added.map((attachment) => ({ ...attachment, uploadedAt: now }))];
     if (added.length > 0) {
       await updateCliMessage(ctx, message._id, { attachments }, now);
     }
 
     const storageIds = incoming.map((attachment) => attachment.storageId);
+    const stored = new Map(attachments.map((attachment) => [attachment.storageId, attachment]));
+    const batch = storageIds.flatMap((storageId) => stored.get(storageId) ?? []);
+    const files = toReplyFiles({ ...message, attachments: batch });
     if (!args.check) {
-      return { messageId: message._id, storageIds };
+      return { messageId: message._id, storageIds, files };
     }
     // A Pull request checks run reports on its PR's head, whatever task it gains later (OS-2400).
     const pullRequest =
@@ -1016,9 +1032,10 @@ export const attachToResponse = mutation({
       threadTitle: thread.title,
       threadOwnerId: thread.userId,
       check: args.check,
-      files: attachments.filter((attachment) => storageIds.includes(attachment.storageId)),
+      files: batch,
+      ...(reused.length > 0 && added.length === 0 ? { addedNothing: true as const } : {}),
     });
-    return { messageId: message._id, storageIds, checkResultId };
+    return { messageId: message._id, storageIds, files, checkResultId };
   },
 });
 

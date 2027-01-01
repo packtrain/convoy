@@ -231,7 +231,9 @@ attach`. No task is involved. Command surface:
 ### `cliMessages.attachToResponse`
 
 - Args: `threadId`, `messageId`, `sessionId`, `attachments` (the input shape
-  above), optional `check`, optional `apiKey`. Returns `{ messageId, storageIds }`.
+  above), optional `reuse` ([below](#reusing-a-reply-file-os-3466)), optional
+  `check`, optional `apiKey`. Returns `{ messageId, storageIds, files }`, where
+  `files` has each file's `fileName` and `ref`.
 - Authorizes like the other run mutations: thread owner, API-key project scope,
   live session claim on the thread, and the message claimed by that session.
 - The message must be this thread's assistant reply, still `streaming`, and the
@@ -246,13 +248,57 @@ attach`. No task is involved. Command surface:
   `uploadedAt`, patching the reply once. Thread activity and chunk order are not
   touched.
 - So a repeated call with the same batch is a no-op. Rerunning the CLI command is
-  not: it uploads new blobs.
+  not: it uploads new blobs. A command with only `--reuse` files uploads nothing,
+  so rerunning it is safe.
 - Completion and failure keep the files. A batch arriving after completion fails.
 - Optional `check` (`{ key, status, note?, label?, value?, artifactId? }`, OS-2291,
   OS-2385) also records a
   Check result on the thread's task in the same transaction, pointing at this
   call's files; the batch may then be empty. Returns `checkResultId`. Rules and
   errors: [task-checks.md](task-checks.md#reporting-agent-side).
+
+### Reusing a reply file (OS-3466)
+
+A worker uploads `report.pdf` once. A coordinator then shows the same file in its
+own reply with `convoy threads attach <threadId> --reuse <ref>`, from any
+machine. The CLI neither downloads nor uploads anything, and registers no pending
+upload.
+
+- **The reference** is `<replyId>:<storageId>`: a file on one agent reply. Agents
+  treat it as opaque. They get it from the `attach` output, `convoy threads
+  messages`, MCP `list_thread_messages`, and a subscription's finished or failed
+  message ([thread-subscriptions.md](thread-subscriptions.md#what-convoy-sends)),
+  also when the reply has no text. User messages list no files there, because
+  only agent replies can be reused.
+- **Access.** The reference grants nothing by itself. `attachToResponse` checks
+  the destination as for any upload, then `resolveReusedAttachments` requires that
+  the message is an agent reply that holds the file, and that its thread is live,
+  in the destination's project, and the caller's own (`getAccessibleThread`, so a
+  team worker key stays inside its environment). A thread shared with the caller
+  isn't enough. The stored file must still exist. Every failure gives the same error, which names the reference.
+  The source reply may still be streaming.
+- **Copied metadata.** Name, size, type, dimensions and `display` come from the
+  source reply's stored attachment, never from the caller. A page the source
+  reply shows expanded stays expanded, and `--inline` expands an html file it
+  shows as a card. The caption is this command's: the
+  source reply keeps its own, and without `--caption` the new copy has none. An
+  image annotation isn't copied.
+- **Storage.** The destination gets its own `cliMessageAttachmentRefs` row, as a
+  fork's copy does, so deleting either reply leaves the other's file until the
+  last ref goes. The upload-claim check still applies to every file in
+  `attachments`.
+- **Order, limit, repeats.** Reused files follow the uploaded ones, and
+  `--caption` counts them in that order. Both count toward the ten-file limit. The
+  same file with the same options is a no-op, also through another reply's
+  reference to it. A reply holds a stored file once, so another caption or
+  display for it fails (`This reply already has that file with another caption or
+  display`). A repeat with the same `--check` report returns the existing result
+  ([task-checks.md](task-checks.md#reporting-agent-side)).
+- **Cost.** Per reference: reads of the source reply, its thread and the file's
+  storage metadata (plus the profile and environment for a team worker key), and
+  one ref insert. Listing
+  references costs no extra reads, since they come from the message already
+  loaded.
 
 ### Lifecycle
 
@@ -318,7 +364,8 @@ re-read their URLs:
 - Markdown export lists the reply's attachment names and sizes, as for users.
 - An attachment with `display: "inline"` also renders as an expanded page above
   the attachments (see below).
-- `threads messages` and MCP message summaries do not list reply attachments.
+- `threads messages` and MCP message summaries list a reply's files as `files`:
+  name and [reference](#reusing-a-reply-file-os-3466).
 
 ### Captions (OS-2587)
 

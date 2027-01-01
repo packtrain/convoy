@@ -1,12 +1,16 @@
 import { ConvexError } from "convex/values";
-import type { Id } from "../../../_generated/dataModel";
+import type { Doc, Id } from "../../../_generated/dataModel";
 import type { MutationCtx } from "../../../_generated/server";
-import type { CliMessageAttachmentInput, CliMessageRole } from "../../../lib/contracts/validators";
+import type { CliMessageAttachmentInput, CliMessageAttachmentReuse, CliMessageRole } from "../../../lib/contracts/validators";
 import { MAX_ANNOTATION_MARKS, MAX_ANNOTATION_PEN_POINTS, MAX_ATTACHMENT_CAPTION_LENGTH, MAX_MESSAGE_ATTACHMENTS } from "../../../lib/constants";
+import type { ProjectAccessPrincipal } from "../../../lib/access/permissions";
 import { ensure } from "../../../lib/shared/ensure";
 import { isSafeFileName } from "../../../lib/shared/strings";
 import { deleteStorageIfUnreferenced, getStorageSize } from "../../../lib/storageRepo";
 import { errors } from "../../errors";
+import { getMessageById, normalizeMessageId } from "../cliMessagesRepo";
+import { getAccessibleThread } from "../permissions";
+import { replyFileRef } from "../validators";
 import { deletePendingUpload, listPendingUploadsByStorageId } from "../cliMessagePendingUploadsRepo";
 import { deleteAttachmentRef, insertAttachmentRef, isStorageReferencedInThread, listAttachmentRefsByMessage } from "../cliMessageAttachmentRefsRepo";
 
@@ -98,6 +102,40 @@ async function claimPendingAttachmentUpload(
   ensure(owned.length > 0).isTrue(errors.ATTACHMENT_UPLOAD_NOT_OWNED);
   await assertStoredAttachmentSize(ctx, { storageId, fileSize });
   await Promise.all(owned.map((row) => deletePendingUpload(ctx, row._id)));
+}
+
+/**
+ * Files other agent replies hold, as attachments for a reply of `target`: the source's stored metadata, this call's
+ * caption. A reference grants nothing by itself: the reply must hold the file, in the caller's own thread of the
+ * same project. Spec: docs/specs/cli-message-attachments.md#reusing-a-reply-file-os-3466
+ */
+export async function resolveReusedAttachments(
+  ctx: MutationCtx,
+  principal: ProjectAccessPrincipal,
+  target: Pick<Doc<"cliThreads">, "projectId">,
+  reuse: CliMessageAttachmentReuse[]
+): Promise<CliMessageAttachmentInput[]> {
+  // Before the reads below, which cost three documents per reference.
+  ensure(reuse.length <= MAX_MESSAGE_ATTACHMENTS).isTrue(`A message can include at most ${MAX_MESSAGE_ATTACHMENTS} attachments`);
+  return Promise.all(
+    reuse.map(async ({ ref, display, caption }) => {
+      const messageId = normalizeMessageId(ctx, ref.split(":")[0] ?? "");
+      const message = messageId ? await getMessageById(ctx, messageId) : null;
+      const file = message?.role === "assistant" ? message.attachments?.find((attachment) => replyFileRef(message._id, attachment.storageId) === ref) : undefined;
+      const thread = message && file ? await getAccessibleThread(ctx, principal, message.threadId) : null;
+      if (!file || thread?.projectId !== target.projectId) throw new ConvexError(errors.attachmentRefNotFound(ref));
+      ensure(await getStorageSize(ctx, file.storageId)).notNull(errors.attachmentRefNotFound(ref));
+      return {
+        storageId: file.storageId,
+        fileName: file.fileName,
+        fileSize: file.fileSize,
+        contentType: file.contentType,
+        dimensions: file.dimensions,
+        display: display ?? file.display,
+        caption,
+      };
+    })
+  );
 }
 
 export async function createAttachmentRefs(
