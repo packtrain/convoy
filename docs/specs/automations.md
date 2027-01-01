@@ -1739,9 +1739,11 @@ The list:
 - On a phone both levels are in the bottom drawer, which scrolls as a whole. The row that goes back stays in sight.
 - Connections show with the **Connections preview** on, and also on an Automation that starts on an event already.
 
-**Under the picker** are the event's settings, required ones first. The optional ones are behind "More settings". A setting whose values the service lists is a
-dropdown with a search. Then comes the [outside-text warning](connectors.md#event-extras) if it applies, which follows the Action.
+**Under the picker**, the [outside-text warning](connectors.md#event-extras) appears when it applies. Its wording follows the Action.
 The number of [events this month](connectors.md#what-events-cost) shows once the event was asked for.
+Required settings come next. "More settings" reveals the optional ones. It sits 16 px below
+the preceding field or warning, with the usual 32 px gap before Conditions.
+A setting whose values the service lists is a dropdown with a search.
 
 ### An Automation's page
 

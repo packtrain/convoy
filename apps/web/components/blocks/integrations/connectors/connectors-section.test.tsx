@@ -698,9 +698,13 @@ test("the picker finds any catalog service by name or category, and its panel wa
   const connect = () => screen.getByRole<HTMLButtonElement>("button", { name: /Connect Notion/ });
   expect(connect().disabled).toBe(true);
   await act(async () => plan.resolve({ name: "Notion", signIn: true, readOnly: false, tools: 12, allTools: 12, writes: 1, limited: false, scopes: null }));
-  expect(screen.getByRole("alert").textContent).toMatch(/read everything this account can.*separate Notion account/);
-  expect(screen.getByText("This sign-in can also change data")).toBeTruthy();
-  expect(screen.getByText(/12 tools that only read and 1 tool that changes data to choose from/)).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toMatch(/read and change data.*read everything this account can.*separate account/);
+  expect(screen.getByText("Composio stores your sign-in and may log tool calls.")).toBeTruthy();
+  expect(screen.getByText("Connecting leaves all tools off")).toBeTruthy();
+  expect(screen.getByText("12 read-only tools").closest("div")?.textContent).toContain("No approval needed");
+  expect(screen.getByText("1 tool that changes data").closest("div")?.textContent).toContain("Ask each time by default");
+  fireEvent.click(screen.getByRole("button", { name: "Why does this sign-in allow changes?" }));
+  expect(await screen.findByText(/Notion has no read-only sign-in/)).toBeTruthy();
   // It has one sign-in, so there is nothing to choose.
   expect(screen.queryByRole("radio")).toBeNull();
   expect(connect().disabled).toBe(false);
@@ -725,6 +729,9 @@ test("a whole account is saved with every tool off, with or without a sign-in", 
   save.mockReset().mockResolvedValueOnce({ url: null, setupId: "setup_9" }).mockResolvedValueOnce("new-id");
   render(panel);
   await screen.findByText("No sign-in needed");
+  expect(screen.getByText("Composio may log tool calls.")).toBeTruthy();
+  expect(screen.queryByText(/stores your sign-in/)).toBeNull();
+  expect(screen.getByText("3 read-only tools")).toBeTruthy();
   // It holds nothing of the team's, so there is nothing to warn about.
   expect(screen.queryByRole("alert")).toBeNull();
   await act(async () => fireEvent.click(screen.getByRole("button", { name: /Connect Hacker News/ })));
@@ -1103,7 +1110,8 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   expect(location.search).toBe("?connection=notes&service=notion&access=write");
   const panel = within(await screen.findByRole("dialog", { name: "Connect Notion" }));
   expect((await panel.findByRole<HTMLInputElement>("radio", { name: /Read and change/ })).checked).toBe(true);
-  expect(panel.getByText("This sign-in can also change data")).toBeTruthy();
+  expect(panel.getByRole("alert").textContent).toContain("read and change data");
+  expect(panel.queryByRole("button", { name: "Why does this sign-in allow changes?" })).toBeNull();
   expect(remote.describe).toHaveBeenCalledWith(expect.objectContaining({ service: "notion", includeTools: true }));
   expect(panel.queryByRole("searchbox")).toBeNull();
   const connection = () => panel.getByRole("tab", { name: "Connection" });
@@ -1126,11 +1134,13 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   expect(panel.queryByText("create")).toBeNull();
   expect(panel.getByText("get")).toBeTruthy();
   fireEvent.mouseDown(connection(), { button: 0 });
-  expect(panel.getByText("Read-only sign-in")).toBeTruthy();
-  expect(panel.getByText(/^1 tool that only reads to choose from/)).toBeTruthy();
+  expect(panel.getByRole("alert").textContent).toContain("Read-only sign-in");
+  expect(panel.getByText("1 read-only tool")).toBeTruthy();
+  expect(panel.queryByText("Ask each time by default")).toBeNull();
   fireEvent.click(panel.getByRole("radio", { name: /Read and change/ }));
   // The wider sign-in also reads more.
-  expect(panel.getByText(/^3 tools that only read and 4 tools that change data to choose from/)).toBeTruthy();
+  expect(panel.getByText("3 read-only tools")).toBeTruthy();
+  expect(panel.getByText("4 tools that change data")).toBeTruthy();
   await act(async () => fireEvent.click(panel.getByRole("button", { name: /Connect Notion/ })));
   expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "wider", gatewayAccountId: "prod", service: "notion", write: true });
   cleanup();
@@ -1141,9 +1151,8 @@ test("the control above the tools says what is on, and a read-only sign-in offer
   window.history.replaceState(null, "", "?service=notion");
   render(<ConnectorsSection projectId={"wider" as never} organizationSlug="acme" projectAlias="OS" />);
   const extra = within(await screen.findByRole("dialog", { name: "Connect Notion" }));
-  expect(await extra.findByText("This sign-in can hold more than read access")).toBeTruthy();
-  expect(extra.getByText(/This connection still only reads/)).toBeTruthy();
-  expect(extra.queryByText(/asks the person the agent works for/)).toBeNull();
+  expect((await extra.findByRole("alert")).textContent).toMatch(/Notion may grant more than read access.*This connection still only reads/);
+  expect(extra.queryByText("Ask each time by default")).toBeNull();
   remote.describe.mockClear();
   await act(async () => fireEvent.click(extra.getByRole("button", { name: /Connect Notion/ })));
   expect(save).toHaveBeenCalledExactlyOnceWith({ projectId: "wider", gatewayAccountId: "prod", service: "notion", shown: { readOnly: false, scopes: ["read"] } });

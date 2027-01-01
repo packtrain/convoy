@@ -106,7 +106,7 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
       {event.settings.filter(({ required }) => required).map(field)}
       {saved}
       {more.length > 0 ? (
-        <Collapsible defaultOpen={more.some(({ name }) => settings.some((item) => item.name === name))} className="sm:col-span-4">
+        <Collapsible defaultOpen={more.some(({ name }) => settings.some((item) => item.name === name))} className="-mt-4 sm:col-span-4">
           <CollapsibleTrigger className="group flex items-center gap-1 rounded text-sm text-muted-foreground hover:text-foreground">
             <ChevronRight className="size-4 shrink-0 group-data-[state=open]:rotate-90" />
             More settings
