@@ -99,10 +99,11 @@ async function toAutomations(ctx: QueryCtx, viewerId: Id<"users">, rows: Doc<"au
     )
   );
   const onEvents = rows.filter((row) => row.trigger.source).map(({ _id }) => _id);
-  const blocks = new Map(onEvents.length > 0 ? (await ctx.runQuery(internal.integrations.events.blocked, { automationIds: onEvents })).map(({ automationId, block }) => [automationId, block]) : []);
+  const blocks = new Map(onEvents.length > 0 ? (await ctx.runQuery(internal.integrations.events.blocked, { automationIds: onEvents })).map(({ automationId, ...why }) => [automationId, why]) : []);
   return Promise.all(rows.map(async (row) =>
     toAutomation(row, {
-      startBlock: blocks.get(row._id),
+      startBlock: blocks.get(row._id)?.block,
+      eventError: blocks.get(row._id)?.error,
       // Whatever was on the list may be gone by now, and then there is nothing to confirm.
       toolsPaused: row.tools?.paused !== undefined && (await listAutomationTools(ctx, row._id)).length > 0,
       actingUser: people.get(row.actingUserId) ?? { name: "Unknown" },

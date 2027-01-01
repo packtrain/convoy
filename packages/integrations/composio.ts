@@ -37,6 +37,7 @@ import { sentry, type SentryIssue } from "./sentry.ts";
 const API = "https://backend.composio.dev/api/v3.1";
 const TIMEOUT_MS = 30_000;
 /** For one page of a list. */
+const longestReason = 300;
 const MAX_ANSWER = 16_000_000;
 /** For what a tool answers. Agents get far less of it. */
 const MAX_RESULT = 2_000_000;
@@ -86,13 +87,24 @@ async function readText(response: Response, max: number): Promise<string> {
   }
 }
 
-/** For something Composio may not have. */
+/** Why Composio refused, in one short line. Null when its answer doesn't say. */
+async function whyRefused(response: Response): Promise<string | null> {
+  try {
+    const { message } = fields(fields(JSON.parse(await readText(response, 100_000))).error);
+    const line = text(message).replace(/\s+/g, " ").trim();
+    return (line.length > longestReason ? `${line.slice(0, longestReason - 1)}…` : line) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Composio passes a service's own HTTP status on in some answers. */
 function brokeOff(data: unknown): boolean {
   const status = typeof data === "object" && data !== null && "status_code" in data ? Number(data.status_code) : 0;
   return status === 408 || status >= 500;
 }
 
+/** For something Composio may not have. */
 function orNull(error: unknown) {
   if (error instanceof GatewayError && error.reason === "gone") return null;
   throw error;
@@ -124,11 +136,11 @@ export function composio(key: string, request: typeof fetch = fetch) {
       if (typeof answer !== "object" || answer === null || Array.isArray(answer)) throw new GatewayError(odd, "Unexpected gateway response");
       return fields(answer);
     }
-    if (response.status === 404) throw new GatewayError(missing, "The gateway doesn't have this");
+    if (response.status === 404) throw new GatewayError(missing, "The gateway doesn't have this", { said: await whyRefused(response) });
     if (response.status === 401) throw new GatewayError("credential", "The gateway rejected the API key");
     if (response.status === 408 || response.status >= 500)
       throw new GatewayError("uncertain", "The gateway failed while handling the request");
-    throw new GatewayError("rejected", `The gateway refused the request (${response.status})`);
+    throw new GatewayError("rejected", `The gateway refused the request (${response.status})`, { said: await whyRefused(response), isBusy: response.status === 429 });
   }
 
   async function authConfig({ toolkit, scopes }: SignIn): Promise<string> {
@@ -377,19 +389,22 @@ export function composio(key: string, request: typeof fetch = fetch) {
       return text((existing ?? (await call("POST", "/webhook_subscriptions", { webhook_url: url, version: "V3", enabled_events: [delivered] }))).secret);
     },
 
-    /** Asks for an event's deliveries. The same event with the same settings stays one, whatever its state was. An answer without its ID leaves open whether it is on. Null when Composio doesn't have the connection or the event, so nothing is. */
-    async turnOn({ slug, version, service }: Pick<CatalogEvent, "slug" | "version"> & { service: string }, { accountId, userId }: GatewayBinding, settings: EventSettings, url: string): Promise<string | null> {
+    /** Asks for an event's deliveries. The same event with the same settings stays one, whatever its state was. An answer without its ID leaves open whether it is on. Without `triggerId` Composio doesn't have the connection or the event, so nothing is, and `said` is its reason. */
+    async turnOn({ slug, version, service }: Pick<CatalogEvent, "slug" | "version"> & { service: string }, { accountId, userId }: GatewayBinding, settings: EventSettings, url: string): Promise<{ triggerId: string } | { said: string | null }> {
       const answer = await call("POST", `/trigger_instances/${encodeURIComponent(slug)}/upsert`, {
         connected_account_id: accountId,
         user_id: userId,
         trigger_config: settings,
         egress_url: url,
         toolkit_versions: { [service]: version },
-      }, { odd: "uncertain", missing: "gone" }).catch(orNull);
-      if (!answer) return null;
+      }, { odd: "uncertain", missing: "gone" }).catch((error: unknown) => {
+        if (error instanceof GatewayError && error.reason === "gone") return error;
+        throw error;
+      });
+      if (answer instanceof GatewayError) return { said: answer.said };
       const triggerId = optional(answer.trigger_id);
       if (!triggerId) throw new GatewayError("uncertain", "The gateway didn't say which event is on");
-      return triggerId;
+      return { triggerId };
     },
 
     /** False when Composio didn't have it anymore. */

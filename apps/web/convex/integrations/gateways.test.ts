@@ -3274,7 +3274,10 @@ async function eventFixture() {
     return threads.map(({ _id, title }) => ({ title, content: chunks.flatMap(({ threadId, data }) => (threadId === _id ? [data] : [])).join("") }));
   };
   const month = () => new Date().toISOString().slice(0, 7);
-  const usage = (automationId: Id<"automations">) => asUser.query(events.usage, { automationId, month: month() });
+  const usage = async (automationId: Id<"automations">) => {
+    const found = await asUser.query(events.usage, { automationId, month: month() });
+    return found && { ...found, error: (await asUser.query(automations.get, { automationId }))?.eventError ?? null };
+  };
   return { ...base, request, settle, zorb, offered, on, create, upserts, deletes, sources, deliver, started, usage, month };
 }
 
@@ -3335,7 +3338,7 @@ test("an event of any connected service starts one thread, through the same code
   }
   const runs = await t.run((ctx) => ctx.db.query("automationRuns").collect());
   expect(runs.map(({ outcome, about }) => [outcome, about])).toEqual(expect.arrayContaining([["ran", { kind: "connection_event", provider: "linear", url: "https://linear.app/acme/issue/ENG-7" }], ["ran", { kind: "connection_event", provider: "zorb" }]]));
-  expect(await asUser.query(events.usage, { connectionId: linear.connectionId, month: month() })).toEqual({ events: 2, error: null });
+  expect(await asUser.query(events.usage, { connectionId: linear.connectionId, month: month() })).toEqual({ events: 2 });
   expect(await t.query(events.usage, { connectionId: linear.connectionId, month: month() })).toBeNull();
 
   // An admin can tell two teams of one name apart, and one value from two.
@@ -4027,7 +4030,7 @@ test("a call to Composio that didn't end, or couldn't be made, is made up for", 
   await pause(true);
   await settle();
   vi.stubEnv("COMPOSIO_MODE", mode);
-  const refused = answers(429, "/upsert");
+  const refused = answers(400, "/upsert");
   await save();
   await settle();
   expect(asked(refused)).toEqual(["on"]);
@@ -4204,7 +4207,7 @@ test("nothing that Composio has on is forgotten, and what arrives finds its auto
   expect(await deliver(live, { text: "x".repeat(263_000) })).toBe(413);
   expect(await deliver(live, `{"list":[${Array(50_000).fill("1e20").join()}]}`)).toBe(413);
   expect(await started(automationId)).toHaveLength(1);
-  expect(await asUser.query(events.usage, { connectionId, month: month() })).toEqual({ events: 1, error: null });
+  expect(await asUser.query(events.usage, { connectionId, month: month() })).toEqual({ events: 1 });
 
   // A new encryption key takes over at the next delivery, also when the old one is lost and an admin has to replace Composio's.
   const keyId = () => t.run(async (ctx) => (await ctx.db.get("gatewayAccounts", gatewayAccountId))!.webhook!.keyId);
@@ -4260,7 +4263,7 @@ function openCalls() {
       }
       const { during, answer } = next.shift() ?? {};
       const id = on.get(String(init!.body)) ?? `ti_${++seen.count}`;
-      if (answer?.status !== 429) on.set(String(init!.body), id);
+      if (answer?.status !== 400) on.set(String(init!.body), id);
       await during?.();
       return answer ?? Response.json({ trigger_id: id });
     } finally {
@@ -4291,13 +4294,13 @@ test.each(["a late refusal", "a late ID", "an answer without an ID", "calls that
     for (const args of await due("events:sync")) await t.mutation(internal.integrations.events.sync, args);
     for (const args of await due("events:apply")) await t.action(internal.integrations.events.apply, args);
   };
-  if (what === "a late refusal") next.push({ during: () => meanwhile(() => asUser.mutation(automations.update, { automationId, name: "Reply" })), answer: new Response("{}", { status: 429 }) }, { answer: new Response("{}", { status: 503 }) });
+  if (what === "a late refusal") next.push({ during: () => meanwhile(() => asUser.mutation(automations.update, { automationId, name: "Reply" })), answer: new Response("{}", { status: 400 }) }, { answer: new Response("{}", { status: 503 }) });
   if (what === "a late ID") next.push({ during: async () => { for (const paused of [true, undefined, false, true]) await meanwhile(paused === undefined ? undefined : () => pause(paused)); } });
   if (what === "an answer without an ID") next.push({ answer: Response.json({}) });
   // Its sign-in ended with it, so Composio doesn't know it anymore. A refusal for another reason says nothing.
   const refusals = (status: number) => Array.from({ length: 9 }, () => ({ during: async () => void (status === 404 && composio.on.clear()), answer: new Response("{}", { status }) }));
   if (what === "a connection that is gone") next.push({ answer: new Response("{}", { status: 503 }) }, ...refusals(404));
-  if (what === "a sign-in that didn't end") next.push({ answer: new Response("{}", { status: 503 }) }, ...refusals(429));
+  if (what === "a sign-in that didn't end") next.push({ answer: new Response("{}", { status: 503 }) }, ...refusals(400));
   const neverEnds = what.endsWith("call that never ended");
   if (neverEnds) {
     await t.mutation(internal.integrations.events.sync, { projectId });
@@ -4417,13 +4420,28 @@ test("what Composio has on ends up as the automations need it, whatever fails on
   const typeform = await whole("typeform");
   const trigger = await on(typeform.connectionId, { form_id: "f_1" });
   const reviewOf = async (automationId: Id<"automations">) => (await asUser.query(automationTools.get, { automationId }))!.review;
-  const failing = (status: number) => altered((path) => path.endsWith("/upsert") && new Response("{}", { status }));
+  const failing = (status: number, body = {}) => altered((path) => path.endsWith("/upsert") && Response.json(body, { status }));
   // Refused: the page says why, and saving tries again.
   failing(400);
   const automationId = await create(trigger);
   await settle();
   expect((await usage(automationId))?.error).toBe(errors.eventRefused);
-  // No clear answer: Convoy asks again by itself.
+  failing(400, { error: { message: "Form not found." } });
+  await asUser.mutation(automations.update, { automationId, name: "Reply" });
+  await settle();
+  const why = "This event couldn’t be turned on. Composio says: “Form not found.”";
+  expect((await asUser.query(automations.list, { projectId })).map(({ eventError }) => eventError)).toContain(why);
+  // A paused one doesn't start anyway.
+  await asUser.mutation(automations.setPaused, { automationId, paused: true });
+  expect((await usage(automationId))?.error).toBeNull();
+  await asUser.mutation(automations.setPaused, { automationId, paused: false });
+  // Too busy is no refusal: Convoy asks again by itself, and says so when that doesn't help either.
+  const busy = failing(429, { error: { message: "Slow down" } });
+  await settle();
+  expect([busy.mock.calls.filter(([url]) => String(url).endsWith("/upsert")).length, (await usage(automationId))?.error, (await sources())[0].asked]).toEqual([1, null, undefined]);
+  await settle(45 * 60_000);
+  expect((await usage(automationId))?.error).toBe(errors.eventBusy);
+  // No clear answer: the same.
   const calls = failing(503);
   await asUser.mutation(automations.update, { automationId, trigger, review: await reviewOf(automationId) });
   await settle();

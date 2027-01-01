@@ -37,12 +37,14 @@ export const automationReturnValidator = v.object({
   toolsPaused: v.optional(v.literal(true)),
   /** Why it doesn't start on its connection's event (docs/specs/connectors.md#who-may-use-an-event). */
   startBlock: v.optional(eventBlock),
+  /** Why Composio doesn't deliver its event, in words (docs/specs/connectors.md#turning-an-event-on-and-off). */
+  eventError: v.optional(v.string()),
 });
 export type AutomationReturn = Infer<typeof automationReturnValidator>;
 
 export function toAutomation(
   row: Doc<"automations">,
-  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"]; toolsPaused: boolean; startBlock?: AutomationReturn["startBlock"] }
+  extra: { actingUser: { name: string; avatarUrl?: string }; canManage: boolean; goneList?: AutomationReturn["goneList"]; toolsPaused: boolean; startBlock?: AutomationReturn["startBlock"]; eventError?: string }
 ): AutomationReturn {
   return {
     _id: row._id,
@@ -60,6 +62,7 @@ export function toAutomation(
     ...(row.runWindow ? { runWindow: row.runWindow } : {}),
     ...(extra.goneList ? { goneList: extra.goneList } : {}),
     ...(extra.startBlock ? { startBlock: extra.startBlock } : {}),
+    ...(extra.eventError ? { eventError: extra.eventError } : {}),
     ...(extra.toolsPaused ? { toolsPaused: true as const } : {}),
   };
 }

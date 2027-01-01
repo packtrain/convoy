@@ -74,6 +74,8 @@ export const errors = {
   automationToolLimit: "An automation can have up to 200 tools",
   event: "This connection doesn't have this event, or not anymore. See its events with `convoy connectors events`.",
   eventResource: (label: string) => `This connection is limited, so ${label} has to be the one it was granted`,
+  eventRefusedWhy: (why: string) => `This event couldn’t be turned on. Composio says: “${why}”`,
+  eventBusy: "This event isn’t on yet, because Composio got too many requests. Save the automation again later.",
   eventRefused: "Composio or the service refused to turn this event on. Check its settings and the connection's access, then save the automation again.",
   eventWebhook: "The gateway account's Composio project has a webhook in another format, so events can't arrive. An organization admin must set it to version V3 with trigger messages in Composio.",
   person: "Only a person can allow this, in Convoy's web app. The CLI, MCP and API keys can't.",

@@ -524,7 +524,7 @@ function AutomationForm({
   };
   // The live row, not the form's snapshot: a resume elsewhere clears the warning.
   // The Integrations section has its own warning, with the button for it.
-  const problem = automation ? automationProblem({ ...automation, toolsPaused: undefined, startBlock: undefined }) : null;
+  const problem = automation ? automationProblem({ ...automation, toolsPaused: undefined, startBlock: undefined, eventError: undefined }) : null;
   const nextStep = automation ? problemNextStep(automation) : null;
   // An automation on a connection's event doesn't start at all until an admin allows it (docs/specs/connectors.md#who-may-use-an-event).
   const service = visibleName(automation?.trigger.source?.service ?? "");
@@ -983,6 +983,8 @@ function AutomationForm({
 
       {automation?.trigger.source && notStarting ? (
         <WarningBox action={block === "gone" || block === "resource" ? null : approve(block ? "Allow" : "Approve")}>{notStarting}</WarningBox>
+      ) : automation?.eventError ? (
+        <WarningBox>{automation.eventError}</WarningBox>
       ) : null}
 
       {automation ? (
@@ -1029,7 +1031,7 @@ function AutomationForm({
   );
 }
 
-function WarningBox({ children, action }: { children: ReactNode; action: ReactNode }) {
+function WarningBox({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
     <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
       <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />

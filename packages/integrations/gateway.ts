@@ -11,9 +11,15 @@ export type GatewayFailure = "credential" | "rejected" | "uncertain" | "unmarked
 
 export class GatewayError extends Error {
   readonly reason: GatewayFailure;
-  constructor(reason: GatewayFailure, message: string) {
+  /** The gateway's own words for why it refused, for a person. */
+  readonly said: string | null;
+  /** It gets too many requests, so asking again later helps. */
+  readonly isBusy: boolean;
+  constructor(reason: GatewayFailure, message: string, { said = null, isBusy = false }: { said?: string | null; isBusy?: boolean } = {}) {
     super(message);
     this.reason = reason;
+    this.said = said;
+    this.isBusy = isBusy;
   }
 }
 

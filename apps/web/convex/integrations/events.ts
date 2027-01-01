@@ -9,7 +9,7 @@ import { getOptionalAuthenticatedAccess } from "../lib/access/auth";
 import { authorizeProjectAccess } from "../lib/access/permissions";
 import { ProjectPermission } from "../../lib/authz/permissions";
 import { automationEventSourceValidator } from "../lib/contracts/automations";
-import { catalogEvent, choicesKey, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, settingList, variableSource } from "../lib/contracts/integrations";
+import { catalogEvent, choicesKey, eventBlock, eventField, eventOperation, namedResource, readEventOperation, sealedCredential, settingList, variableSource, type EventBlock } from "../lib/contracts/integrations";
 import { ensure } from "../lib/shared/ensure";
 import { getActiveProjectById } from "../projects/lib/projectsRepo";
 import { errors } from "./errors";
@@ -230,16 +230,19 @@ export const fieldsOfEvent = internalQuery({
   },
 });
 
-/** Those of these automations that can't start on their event, and why. */
+/** Those of these automations that can't start on their event, and why: what an admin or an edit has to change (`block`), or why Composio doesn't deliver (`error`). */
 export const blocked = internalQuery({
   args: { automationIds },
-  returns: v.array(v.object({ automationId: v.id("automations"), block: eventBlock })),
-  handler: async (ctx, args) => {
+  returns: v.array(v.object({ automationId: v.id("automations"), block: v.optional(eventBlock), error: v.optional(v.string()) })),
+  handler: async (ctx, args): Promise<{ automationId: Id<"automations">; block?: EventBlock; error?: string }[]> => {
     const read = connectionReader(ctx);
     const found = await Promise.all(args.automationIds.map(async (automationId) => {
       const automation = await getAutomationById(ctx, automationId);
-      const block = automation && (await allowedEvent(ctx, automation, read));
-      return typeof block === "string" ? [{ automationId, block }] : [];
+      const allowed = automation && (await allowedEvent(ctx, automation, read));
+      if (!allowed) return [];
+      if (typeof allowed === "string") return [{ automationId, block: allowed }];
+      const source = await findEventSource(ctx, allowed._id, eventOperation(automation.trigger.source!));
+      return source?.wanted && source.error && !automation.paused ? [{ automationId, error: source.error }] : [];
     }));
     return found.flat();
   },
@@ -262,19 +265,19 @@ export const starting = internalQuery({
   },
 });
 
-/** How many events arrived in a month, for a connection or for one automation, and why Composio doesn't deliver. Null when none was ever asked for. */
+/** How many events arrived in a month, for a connection or for one automation. Null when none was ever asked for. */
 export const usage = query({
   args: { automationId: v.optional(v.id("automations")), connectionId: v.optional(v.id("connectorConnections")), month: v.string(), apiKey: v.optional(v.string()) },
-  returns: v.union(v.object({ events: v.number(), error: v.union(v.string(), v.null()) }), v.null()),
+  returns: v.union(v.object({ events: v.number() }), v.null()),
   handler: async (ctx, { automationId, month, apiKey, ...args }) => {
     const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
     const source = automationId && (await getAutomationById(ctx, automationId))?.trigger.source;
     const connectionId = automationId ? source?.connectionId : args.connectionId;
     const row = auth && connectionId ? await getConnection(ctx, connectionId) : null;
     if (!auth || !row || !(await authorizeProjectAccess(ctx, auth.principal, row.projectId, ProjectPermission.PROJECT_VIEW))) return null;
-    if (!source) return (await firstEventSource(ctx, row._id)) && { events: await countOfConnection(ctx, row._id, month), error: null };
+    if (!source) return (await firstEventSource(ctx, row._id)) && { events: await countOfConnection(ctx, row._id, month) };
     const found = await findEventSource(ctx, row._id, eventOperation(source));
-    return found && { events: await countOf(ctx, found._id, month), error: (found.wanted && found.error) || null };
+    return found && { events: await countOf(ctx, found._id, month) };
   },
 });
 
@@ -398,8 +401,8 @@ export const apply = internalAction({
       const version = await ctx.runMutation(internal.integrations.events.asking, { sourceId });
       if (version === null) return null;
       const { event: slug, settings } = readEventOperation(operation);
-      const id = await client.turnOn({ slug, version, service }, binding, settings, url);
-      await settle(id === null ? { error: errors.eventRefused, missing: true } : { triggerId: id });
+      const answer = await client.turnOn({ slug, version, service }, binding, settings, url);
+      await settle("triggerId" in answer ? answer : { error: refusedText(answer.said), missing: true });
     } catch (error) {
       // The stored key can't be opened. Its message is for the admin.
       if (error instanceof ConvexError) {
@@ -407,18 +410,20 @@ export const apply = internalAction({
         return null;
       }
       if (!(error instanceof GatewayError)) throw error;
-      const { reason } = error;
-      if (reason === "credential") await ctx.runMutation(internal.integrations.setups.rejectKey, { gatewayAccountId, keyVersion });
-      if (reason === "uncertain" && attempt < retries.length) await settle({ attempt });
+      const { reason, said, isBusy } = error;
       // A refusal says nothing about an earlier question without an answer.
-      else await settle({ error: turnErrors[reason] ?? gatewayFailures[reason].error, refused: reason === "rejected" && !job.asked });
+      const refused = reason === "rejected" && !job.asked;
+      if (reason === "credential") await ctx.runMutation(internal.integrations.setups.rejectKey, { gatewayAccountId, keyVersion });
+      if ((reason === "uncertain" || isBusy) && attempt < retries.length) await settle({ attempt, refused });
+      else await settle({ error: isBusy ? errors.eventBusy : reason === "rejected" ? refusedText(said) : (turnErrors[reason] ?? gatewayFailures[reason].error), refused });
     }
     return null;
   },
 });
 
+const refusedText = (said: string | null) => (said ? errors.eventRefusedWhy(said) : errors.eventRefused);
+
 const turnErrors: Partial<Record<GatewayFailure, string>> = {
-  rejected: errors.eventRefused,
   gone: errors.eventWebhook,
   uncertain: errors.gatewayUnreachable,
 };
@@ -478,7 +483,7 @@ export const settle = internalMutation({
   handler: async (ctx, { sourceId, triggerId, off, known, error, refused, missing, attempt }) => {
     const source = await getEventSource(ctx, sourceId);
     if (!source) return null;
-    if (attempt !== undefined) await endCall(ctx, source, {}, { delay: retries[attempt], attempt: attempt + 1 });
+    if (attempt !== undefined) await endCall(ctx, source, refused ? { asked: undefined } : {}, { delay: retries[attempt], attempt: attempt + 1 });
     else if (error !== undefined) await endCall(ctx, source, { error, ...((refused || missing) && { asked: undefined }), ...(missing && { triggerId: undefined, renew: undefined }) });
     // One that was still there is also the one that an unanswered question was about.
     else if (off) await endCall(ctx, source, { triggerId: undefined, renew: undefined, error: undefined, ...(known && { asked: undefined }) });

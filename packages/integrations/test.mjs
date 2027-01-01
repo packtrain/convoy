@@ -298,6 +298,15 @@ test("composio tells a refused request from an uncertain one and never repeats i
     else assert.equal(await answered, null);
     assert.equal(calls, 1);
   }
+  // Why an event can't be turned on is for a person, so it's one short line. A page of a proxy isn't a reason.
+  const turnOn = (status, body) => composio("secret-key", async () => new Response(body, { status })).turnOn({ slug: "ORB", version: "1", service: "zorb" }, binding, {}, "https://app.test");
+  const refusal = (status, body) => turnOn(status, body).then(() => assert.fail(), ({ reason, said, isBusy }) => [reason, said, isBusy]);
+  const why = (message) => JSON.stringify({ error: { message, slug: "Trigger_Invalid", status: 400 } });
+  assert.deepEqual(await refusal(400, why(" Board not\n  found. ")), ["rejected", "Board not found.", false]);
+  assert.deepEqual(await refusal(400, why("x".repeat(400))), ["rejected", `${"x".repeat(299)}…`, false]);
+  assert.deepEqual(await refusal(422, "<html>Bad gateway</html>"), ["rejected", null, false]);
+  assert.deepEqual(await refusal(429, why("Slow down")), ["rejected", "Slow down", true]);
+  assert.deepEqual(await turnOn(404, why("No such account")), { said: "No such account" });
 });
 
 // New: the closest test covers the reference account, which has no gateway account around it.

@@ -1755,7 +1755,7 @@ connection's event are all counted.
 
 An existing Automation's page has two tabs under the header, **Edit** and
 **Runs**. Edit has the form with Delete, Cancel and Save, and opens by
-default. What is about the whole Automation, such as a warning, stays above
+default. What is about the whole Automation, such as a warning or [why its event isn't on](connectors.md#turning-an-event-on-and-off), stays above
 the tabs. `?tab=runs` in the address opens Runs, as a connection's page keeps
 its tab, and so does the old `#automation-runs`. The page opens at the top,
 also from far down the list, and changing tabs doesn't scroll it. Changing tabs keeps unsaved

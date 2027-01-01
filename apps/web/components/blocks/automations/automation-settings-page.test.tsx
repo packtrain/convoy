@@ -7,6 +7,7 @@ import { useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
+import { automationProblem } from "./automation-catalog";
 import { AutomationSettingsPage } from "./automation-settings-page";
 
 // New file: no test renders the Automation page. Which fields Save sends decides who the Acting user becomes.
@@ -1126,7 +1127,7 @@ describe("AutomationSettingsPage", () => {
     test("an automation that no admin allowed to start on its event says so, and an admin allows it there", { timeout: 15_000 }, async () => {
       events.list.mockResolvedValue(connections);
       events.choices.mockReset().mockRejectedValue(new Error("down"));
-      events.usage = { events: 1280, error: "Composio or the service refused to turn this event on." };
+      events.usage = { events: 1280 };
       const source = { connectionId: "conn_l", provider: "linear", service: "Linear", event: "ISSUE", name: "Issue created", version: "7", settings: [{ name: "team_id", label: "Team", value: "t2", shown: "Design" }] };
       const open = (over: object = {}, list: object = { review: "3.a", paused: null, tools: [] }) => {
         cleanup();
@@ -1139,13 +1140,20 @@ describe("AutomationSettingsPage", () => {
       fireEvent.click(row("Allow"));
       await waitFor(() => expect(confirmMock).toHaveBeenLastCalledWith({ automationId: "auto_1", review: "3.a" }));
       expect(screen.getByText("1,280 events this month")).toBeTruthy();
-      expect(screen.getByText(/refused to turn this event on/)).toBeTruthy();
       // Without the list its ID can still be typed. Looking at it changes nothing.
       await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));
       fireEvent.click(screen.getByLabelText("Team"));
       expect(await screen.findByText("Couldn’t load the list.")).toBeTruthy();
       expect(screen.getByLabelText<HTMLInputElement>("Team").value).toBe("t2");
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
+      // Composio's own reason is about the whole automation, so it stays in sight over the runs.
+      const eventError = "This event couldn’t be turned on. Composio says: “Team not found.”";
+      open({ startBlock: undefined, eventError });
+      expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual([eventError]);
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Runs" }));
+      expect(screen.getByRole("alert").textContent).toBe(eventError);
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "Edit" }));
+      expect(automationProblem({ actingUser: { name: "Sam" }, eventError, lastRun: { at: 1, outcome: "skipped", reason: "failed" } } as never)).toBe("Its event couldn't be turned on");
       open({ startBlock: undefined, toolsPaused: true }, { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] });
       expect(screen.getAllByRole("alert").map((alert) => alert.textContent)).toEqual(["Sam edited the agent Triage. This automation doesn't start until you approve the edit.Approve"]);
       open({ startBlock: "gone" });

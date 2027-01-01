@@ -64,6 +64,8 @@ export type Automation = {
   runWindow?: { startedAt: number; count: number };
   /** Why it can't start on its connection's event. */
   startBlock?: "waiting" | "gone" | "resource";
+  /** Why Composio doesn't deliver that event. */
+  eventError?: string;
   toolsPaused?: true;
 };
 export type AutomationRun = {

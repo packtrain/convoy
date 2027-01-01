@@ -16,7 +16,7 @@ import { resetCommandOptions } from "../test-helpers.js";
 import { createAutomationCommand } from "./create.js";
 import { limitAutomationsCommand } from "./limit.js";
 import { runsAutomationCommand } from "./runs.js";
-import { formatCondition, formatProblem, formatRule } from "./formatters.js";
+import { formatCondition, formatProblem, formatRule, printAutomation } from "./formatters.js";
 import { parseWhere } from "./parsers.js";
 import { automationFieldsCommand } from "./fields.js";
 import { deleteAutomationCommand } from "./delete.js";
@@ -247,6 +247,13 @@ describe("automations commands", () => {
       // A trigger of a newer Convoy than this CLI.
       expect(formatRule({ ...now, trigger: { kind: "moon.rose", conditions: [] } } as never)).toBe("When moon.rose, start a thread");
       expect(formatProblem({ ...now, startBlock: "resource" } as never)).toBe("Its connection lost access to what it starts on");
+      // The row is short, and `get` has the reason.
+      const eventError = "This event couldn’t be turned on. Composio says: “Team not found.”";
+      expect(formatProblem({ ...now, eventError } as never)).toBe("Its event couldn't be turned on");
+      const print = vi.spyOn(console, "log").mockImplementation(() => undefined);
+      printAutomation({ ...now, eventError } as never);
+      expect(print.mock.calls.flat().join("\n")).toContain(`Warning: ${eventError}`);
+      print.mockRestore();
       await invoke(updateAutomationCommand, { name: "New" }, ["auto_1"]);
       expect(mutation.mock.lastCall?.[1]).toEqual({ automationId: "auto_1", name: "New", attributionToken: "signed.context" });
       expect(action).not.toHaveBeenCalled();
