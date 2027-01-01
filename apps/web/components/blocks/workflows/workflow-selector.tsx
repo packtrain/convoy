@@ -7,6 +7,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import {
   ModelSelectorDropdown,
+  ModelSelectorDropdownAction,
   ModelSelectorDropdownContent,
   ModelSelectorDropdownEmpty,
   ModelSelectorDropdownGroup,
@@ -73,10 +74,8 @@ export function WorkflowSelector({
             className={cn("size-3.5 shrink-0", value ? !value.color && "text-info" : "opacity-70")}
             style={value?.color ? { color: value.color } : undefined}
           />
-          {/* Icon-only in a narrow composer bar, later for a picked workflow; the title/aria-label carry the value. */}
-          <span className={cn("hidden min-w-0 max-w-32 truncate", value ? "@md/composer-bar:inline" : "text-muted-foreground @2xl/composer-bar:inline")}>
-            {value?.name ?? "Workflow"}
-          </span>
+          {/* Icon-only without a workflow and in a narrow composer bar; the title/aria-label carry the value. */}
+          {value && <span className="hidden min-w-0 max-w-32 truncate @md/composer-bar:inline">{value.name}</span>}
           <ChevronDown className="hidden size-3 opacity-50 @2xl/composer-bar:block" />
         </Button>
       </ModelSelectorDropdownTrigger>
@@ -119,20 +118,14 @@ export function WorkflowSelector({
             ))}
           </ModelSelectorDropdownGroup>
         </ModelSelectorDropdownList>
-        {/* -mx-1 cancels the Command padding so the divider spans edge to edge. */}
-        <div className="-mx-1 mt-1 border-t border-border px-2 pb-1 pt-2">
-          <button
-            type="button"
-            className="flex w-full cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm hover:bg-muted"
-            onClick={() => {
-              setOpen(false);
-              navigation.push(appRoute.projectWorkflowNew(organizationSlug, projectAlias));
-            }}
-          >
-            <Plus className="size-4 text-muted-foreground" />
-            New workflow…
-          </button>
-        </div>
+        <ModelSelectorDropdownAction
+          onClick={() => {
+            setOpen(false);
+            navigation.push(appRoute.projectWorkflowNew(organizationSlug, projectAlias));
+          }}
+        >
+          <Plus aria-hidden /> New workflow…
+        </ModelSelectorDropdownAction>
       </ModelSelectorDropdownContent>
     </ModelSelectorDropdown>
   );

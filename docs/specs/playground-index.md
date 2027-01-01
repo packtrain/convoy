@@ -9,6 +9,16 @@ Hide Recent during search so each match appears once. Clearing the field or
 pressing Escape in it restores the directory. This is local navigation only,
 so it needs no CLI command.
 
+## Edit approvals
+
+OS-3485, `/playground/edit-approvals`. Compare today’s Claude and Codex cards
+with inline diffs for short, long, multi-file and partial changes, including
+file creation and deletion. Try opening one file at a time or all at once.
+Decisions stay local to the mockup, so it needs no CLI command. "One open" is
+the layout that shipped, see
+[Edit previews](cli-interactive-approvals.md#edit-previews). "Today" shows the
+cards before it.
+
 ## Task thread setup
 
 OS-3404. The composer at `/playground/task-thread-setup` accepts a message before
@@ -73,3 +83,32 @@ filters by assignee or completion. All projects restores expanded groups.
 On phones a menu opens
 the rail and navigation together. Replies and task changes reset on reload.
 This visual prototype has no CLI or live connections.
+
+## Mobile navigation
+
+At `/playground/mobile-navigation`, a phone opens to Tasks. A wide screen
+shows Tasks, Threads and an open conversation sharing the same sample data.
+A floating, monochrome toolbar groups Tasks, Threads, Create, Search and
+More. Icons have accessible names. A pill marks the current view. Create
+offers both a task and a thread. Switch projects by tapping the project name. More
+includes Notifications with the project's unread count. Inbox is a separate
+planned feature.
+
+Switch lists directly above the task cards. Filters holds Active, Mine and
+Done. Task details show Status, Priority, Assignee and List under the title.
+More in the divider above the description reveals Type, Label, Due date,
+Repeat, Tags and Created. Less hides those rows and keeps any edits.
+Due dates appear only in task details to leave room for progress on cards.
+
+Threads has Active, Pinned and Done views. The conversation menu controls
+pinning and completion independently of the agent's run status. The composer
+names the agent.
+
+On a task, Start a thread stays at the bottom and opens the composer for
+that task. The comment button opens a text field in its place. Closing the
+field keeps the draft. Sending a comment restores the thread button.
+
+Back returns to the previous screen. Comments and replies keep their drafts
+when switching between a task and its thread. Reload resets the demo. This
+Playground proposal needs no CLI command and leaves the
+[mobile bar](mobile-bottom-nav.md) unchanged.

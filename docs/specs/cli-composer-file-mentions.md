@@ -410,7 +410,7 @@ workflow or automation. A single `@` still only mentions.
 
 | Filter | Prefixes | Picking a row |
 | --- | --- | --- |
-| Agents | `@@agent:` `@@a:` | sets the new thread's agent, or Default |
+| Agents | `@@agent:` `@@a:` | sets the new thread's agent, or No agent |
 | Workflows | `@@workflow:` `@@w:` | sets the workflow Send will start, or No workflow while one is set |
 | Models | `@@model:` `@@m:` | sets the model, and its runtime where that can change |
 | Modes | `@@mode:` | sets the mode |

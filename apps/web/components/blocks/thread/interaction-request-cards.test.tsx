@@ -919,6 +919,82 @@ describe("ToolApprovalCard input preview", () => {
     expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === long.slice(1))).toBeTruthy();
   });
 
+  // Copilot's test above sends one git patch; Claude sends two strings, which the card turns into a diff itself.
+  test("Claude's edit shows the replaced lines, the file and its line counts", () => {
+    const input = { file_path: "/w/m.js", old_string: "a\n-- old\nz", new_string: "a\nnew\nmore\nz", replace_all: false };
+    const show = (over: Record<string, unknown> = {}) => {
+      cleanup();
+      pendingRequests = [toolRequest({ toolName: "Edit", inputJson: JSON.stringify({ ...input, ...over }) })];
+      render(<InteractionRequestCards threadId={threadId} />);
+    };
+    show();
+    expect(screen.getByTestId("diff").textContent).toBe("diff --git a//w/m.js b//w/m.js\n--- a//w/m.js\n+++ b//w/m.js\n@@ -1,3 +1,4 @@\n a\n--- old\n+new\n+more\n z\n");
+    expect(screen.getByText("/w/m.js")).toBeTruthy();
+    expect(screen.getByLabelText("2 additions, 1 deletions")).toBeTruthy();
+    expect(screen.queryByText(/every match/)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    show({ replace_all: true });
+    expect(screen.getByText("Replaces every match in this file.")).toBeTruthy();
+  });
+
+  // Same card as above with Codex's list of files: one open at a time, and each says what it can't show.
+  test("Codex's changes open one file at a time and say when a change is not all there", () => {
+    const hunk = "@@ -1,1 +1,1 @@\n-x\n+y\n";
+    const codex = (changes: unknown[], over: Record<string, unknown> = {}) => {
+      cleanup();
+      pendingRequests = [toolRequest({ toolName: "Apply changes", title: "Codex wants to edit files", availableDecisions: ["accept", "decline"], inputJson: JSON.stringify({ changes, ...over }) })];
+      render(<InteractionRequestCards threadId={threadId} />);
+    };
+    const update = { type: "update", move_path: null };
+    const openFiles = () => screen.getAllByRole("group").filter((group) => group.tagName === "DETAILS" && (group as HTMLDetailsElement).open).map((group) => group.querySelector("summary")?.textContent);
+    codex([
+      { path: "/w/a.ts", kind: update, diff: hunk },
+      { path: "/w/b.md", kind: { type: "add" }, diff: "---\nname: b\n---\n" },
+      { path: "/w/c.ts", kind: { type: "update", move_path: "/w/d.ts" }, diff: `${hunk}\n\nMoved to: /w/d.ts` },
+      { path: "/w/e.ts", kind: { type: "delete" }, diff: "gone\n" },
+    ]);
+    expect(openFiles()).toEqual(["/w/a.ts+1-1"]);
+    expect(screen.getByTestId("diff").textContent).toContain("-x\n+y");
+    fireEvent.click(screen.getByText("/w/b.md"));
+    expect(openFiles()).toEqual(["/w/b.mdNew+3-0"]);
+    expect(screen.getByTestId("diff").textContent).toContain("+---\n+name: b\n+---\n");
+    expect(screen.getByText("/w/c.ts → /w/d.ts")).toBeTruthy();
+    expect(screen.getByText("Deleted")).toBeTruthy();
+    fireEvent.click(screen.getByText("/w/b.md"));
+    expect(openFiles()).toEqual([]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    // The buttons are outside the box that scrolls.
+    expect(screen.getByRole("button", { name: "Allow" }).closest(".overflow-auto")).toBeNull();
+
+    // A cut diff shows as the text that arrived, and the card warns before the buttons.
+    codex([{ path: "/w/a.ts", kind: update, diff: hunk.replace("+y\n", "") }], { grantRoot: "/srv" });
+    expect(screen.getByRole("alert").textContent).toContain("doesn't include the whole change");
+    expect(screen.queryByTestId("diff")).toBeNull();
+    expect(screen.getByText((_, element) => element?.tagName === "PRE" && element.textContent === "@@ -1,1 +1,1 @@\n-x\n")).toBeTruthy();
+    expect(screen.queryByLabelText(/additions/)).toBeNull();
+    expect(screen.getByText(/write anywhere under \/srv/)).toBeTruthy();
+    for (const none of [[], [{ path: "/w/a.ts", kind: update }]]) {
+      codex(none);
+      expect(screen.getByRole("alert")).toBeTruthy();
+    }
+    codex([{ path: "/w/new.ts", kind: { type: "add" }, diff: "" }]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("Empty file.")).toBeTruthy();
+  });
+
+  // The test above has no layout; this one needs a file that opens above the box's top edge.
+  test("a file opened after scrolling through a long one starts at its top", () => {
+    const diff = "@@ -1,1 +1,1 @@\n-x\n+y\n";
+    pendingRequests = [toolRequest({ toolName: "Apply changes", inputJson: JSON.stringify({ changes: [{ path: "/w/a.ts", kind: "update", diff }, { path: "/w/b.ts", kind: "update", diff }] }) })];
+    render(<InteractionRequestCards threadId={threadId} />);
+    const file = screen.getByText("/w/b.ts").closest("details")!;
+    const box = file.parentElement!;
+    box.scrollTop = 756;
+    vi.spyOn(file, "getBoundingClientRect").mockReturnValue(new DOMRect(0, -700));
+    fireEvent.click(screen.getByText("/w/b.ts"));
+    expect(box.scrollTop).toBe(56);
+  });
+
   test("shows the input preview on the shared tool surface", () => {
     pendingRequests = [
       toolRequest({
@@ -936,13 +1012,15 @@ describe("ToolApprovalCard input preview", () => {
     pendingRequests = [
       toolRequest({
         toolName: "Weird",
-        inputJson: JSON.stringify({ foo: 1 }),
+        inputJson: JSON.stringify({ foo: 1, source: `${"n".repeat(700)} end` }),
       }),
     ];
 
     render(<InteractionRequestCards threadId={threadId} />);
 
     expect(screen.getByText(/"foo": 1/)).toBeTruthy();
+    // Never cut without a word: the box scrolls.
+    expect(screen.getByText(/n end"/)).toBeTruthy();
   });
 
   test("renders without a preview when the payload has no input", () => {

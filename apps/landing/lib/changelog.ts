@@ -19,21 +19,76 @@ export type ChangelogEntry = {
 // Carried over: items from days too small for their own entry. The next entry takes them and clears this list.
 export const changelog: ChangelogEntry[] = [
   {
+    date: "2026-12-31",
+    title: "Mention anything with @",
+    summary:
+      "Type @ in a message to name people, agents, skills, workflows and automations, as well as files. The agent knows which one you mean.",
+    image: {
+      src: "/images/changelog/2026-12-31-mentions.png",
+      alt: "A message mentioning the Code Reviewer agent and a file, with the @ menu open on artifacts, agents and people under a row of filters",
+    },
+    features: [
+      {
+        text: "Type `@@` to set up the thread from the keyboard. Pick an agent, workflow, model, mode or effort, and the composer switches to it.",
+        image: {
+          src: "/images/changelog/2026-12-31-configure-thread.png",
+          alt: "The composer with @@review typed and the Configure thread menu offering to set the Review and release workflow or the Code Reviewer agent",
+        },
+      },
+    ],
+    sections: [
+      {
+        heading: "New",
+        items: [
+          "Narrow the @ menu with its filters, or type a prefix such as `@p:` for people or `@s:` for skills.",
+          "Mentioning someone doesn't notify them, and mentioning a workflow or automation doesn't start it.",
+          "Paste Markdown into an artifact and Convoy offers to format it. For text already there, select it, right-click and choose Format as Markdown.",
+          "Send `/usage` in an Antigravity thread to see how much of your quota is left. It needs `agy` 1.5.22 or newer.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: ["Settings, issues and tasks have the same breadcrumb at the top, with a link to the page above."],
+      },
+      {
+        heading: "Fixes",
+        items: [
+          "Fixed messages losing their mentions, files or attached task when you edited them.",
+          "Fixed the pull request above a message taking you out of the thread. It now opens in the sidebar.",
+          "Fixed artifact links in messages showing the external link warning.",
+          "Fixed the Tasks tab beside a thread ignoring the list's grouping.",
+          "Fixed the last reply moving while a side chat above it was still being written.",
+          "Fixed runs that ended without a reply looking blank. The thread now says so.",
+          "Fixed clicks beside a line in an artifact putting the cursor at the end of the document.",
+          "Fixed `[blocked]` appearing after links to local files in a reply.",
+        ],
+      },
+    ],
+  },
+  {
     date: "2026-12-30",
     title: "Separate default lists",
     summary:
-      "A project can now open on one list and send new tasks to another. Open on the current sprint while unsorted tasks go to Inbox.",
+      "A workspace can now open on one list and send new tasks to another. Open on the current sprint while unsorted tasks go to Inbox.",
     image: {
       src: "/images/changelog/2026-12-30-default-lists.png",
-      alt: "General project settings, with Default task list set to Inbox and Default view list set to Sprint 14",
+      alt: "General workspace settings, with Default task list set to Inbox and Default view list set to Sprint 14",
     },
     sections: [
       {
         heading: "New",
         items: [
-          "Set Default task list and Default view list in Project settings → General, or from a list's menu.",
+          "Set Default task list and Default view list in Workspace settings → General, or from a list's menu.",
           "Backlog can be either one.",
           "Agents and scripts can change them with `convoy lists set-default`.",
+        ],
+      },
+      {
+        heading: "Improvements",
+        items: [
+          "The app now calls a project a workspace. Your links still work.",
+          "`convoy` commands take `--workspace` as another name for `--project`.",
+          "To choose where a thread runs, use `--run-in local` or `--run-in worktree`. Scripts that pass `--workspace local` or `--workspace worktree` need this change.",
         ],
       },
     ],

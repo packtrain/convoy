@@ -9,6 +9,7 @@ import {
   Copy,
   MessageCircleQuestion,
   ShieldQuestion,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { api } from "@/convex/_generated/api";
@@ -23,13 +24,14 @@ import {
   QuestionOptionRow,
   type QuestionOptionItem,
 } from "@/components/blocks/thread/question-option-list";
-import { parseSingleFilePatch, type ApplyChangesFileChange } from "@/lib/ai-tools/apply-changes-tool";
+import { parseRequestedChanges, parseSingleFilePatch, type RequestedChange } from "@/lib/ai-tools/apply-changes-tool";
+import { buildReplacementHunk } from "@/lib/ai-tools/file-change-tool";
 import { isRecord } from "@/lib/type-guards";
 import { McpElicitationCard } from "./mcp-elicitation-card";
-import { ChangeDiff } from "./message-parts/apply-changes-tool-part";
 import { ToolSurface } from "./message-parts/components/tool-surface";
 import { useAutomationRequests, useThreadApprovals } from "@/components/blocks/integrations";
 import { InteractionRequestStack } from "./interaction-request-stack";
+import { RequestedChanges } from "./requested-changes";
 import { cn } from "@/lib/utils";
 
 type InteractionRequest = FunctionReturnType<
@@ -73,8 +75,8 @@ function parseQuestions(payload: Record<string, unknown>): Question[] {
   }));
 }
 
-/** Text, or a file's path with the content or diff the user approves; `note` says what happens to the file. */
-type InputPreview = { path?: string; text?: string; change?: ApplyChangesFileChange; note?: string };
+/** Text, a file's path with its content, or the files an edit changes; `note` says what the preview alone doesn't. */
+type InputPreview = { path?: string; text?: string; changes?: RequestedChange[]; note?: string };
 
 const OPERATION_NOTES = { create: "Creates this file.", delete: "Deletes this file." };
 
@@ -85,7 +87,7 @@ function diffPreview(paths: string[], diff: string): InputPreview {
   const path = paths[0];
   const parsed = path === undefined ? null : parseSingleFilePatch(path, diff);
   if (!parsed) return { text, path: /^(diff --git |--- |\+\+\+ )/.test(text) ? undefined : path };
-  return { path, change: parsed.change, note: parsed.operation && OPERATION_NOTES[parsed.operation] };
+  return { changes: [parsed.change], note: parsed.operation && OPERATION_NOTES[parsed.operation] };
 }
 
 /**
@@ -99,7 +101,21 @@ function toolInputPreview(payload: Record<string, unknown>): InputPreview {
   }
   const input = safeJsonParse(payload.inputJson);
   if (!isRecord(input)) {
-    return { text: payload.inputJson.slice(0, 600) };
+    return { text: payload.inputJson };
+  }
+  // Codex
+  if (Array.isArray(input.changes)) {
+    return {
+      changes: parseRequestedChanges(input.changes),
+      note: typeof input.grantRoot === "string" && input.grantRoot ? `Also asks to write anywhere under ${input.grantRoot} for the rest of the session.` : undefined,
+    };
+  }
+  // Claude
+  if (typeof input.file_path === "string" && typeof input.old_string === "string" && typeof input.new_string === "string") {
+    return {
+      changes: [{ path: input.file_path, diff: buildReplacementHunk(input.old_string, input.new_string) }],
+      note: input.replace_all === true ? "Replaces every match in this file." : undefined,
+    };
   }
   const editPaths = Array.isArray(payload.editPaths) ? payload.editPaths : undefined;
   const candidates = [...(editPaths ?? []), input.file_path, input.fileName, input.path];
@@ -115,7 +131,7 @@ function toolInputPreview(payload: Record<string, unknown>): InputPreview {
     if (typeof input.content === "string") return { path: value, text: input.content || "(empty file)" };
     return { text: value };
   }
-  return { text: JSON.stringify(input, null, 2).slice(0, 600) };
+  return { text: JSON.stringify(input, null, 2) };
 }
 
 function questionsToMarkdown(questions: Question[]): string {
@@ -245,10 +261,14 @@ function ToolApprovalCard({
   return (
     <CardShell icon={<ShieldQuestion className="size-4 shrink-0" />} title={title}>
       {preview.path ? <p className="mb-1 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-xs text-muted-foreground">{preview.path}</p> : null}
-      {preview.change ? (
-        <div className="mb-2 max-h-72 overflow-auto rounded-md border border-border *:rounded-none *:border-0">
-          <ChangeDiff change={preview.change} showPath={false} />
-        </div>
+      {preview.changes && (preview.changes.length === 0 || preview.changes.some((change) => change.partial)) ? (
+        <p role="alert" className="mb-2 flex gap-2 text-xs text-warning">
+          <TriangleAlert aria-hidden="true" className="size-4 shrink-0" />
+          This request doesn&apos;t include the whole change. Allowing it applies all of it.
+        </p>
+      ) : null}
+      {preview.changes?.length ? (
+        <RequestedChanges changes={preview.changes} />
       ) : preview.text ? (
         <ToolSurface className="mb-2 max-h-48 overflow-auto p-2">
           <pre className="whitespace-pre-wrap break-all font-mono text-xs text-foreground">

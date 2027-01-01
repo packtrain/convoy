@@ -355,7 +355,7 @@ on `/playground/agent-threads`.
    alignment suits it, since it opens upward from its "Work locally" chip.
    Then the task's Activity composer with NS-142 attached, whose height sets
    the stage line. At 1440 the composer toolbar keeps Local Dev, From main
-   and Workflow; at 1024 From main and Workflow show their icons only.
+   and the Workflow icon; at 1024 From main shows its icon only.
    Install and sign-in steps are the start link's.
 4. **Steering** (stage plus two cells): the next run streaming with one
    queued message and its Steer button. The input is empty while the run
@@ -607,7 +607,7 @@ saved `/` command. Where the copy means the model in a thread, it says
 "instructions".
 
 The hero crop is a new-thread composer with the Agent menu open under its
-pill: Default, then the four agents, Reviewer checked. Radix aligns the menu's
+pill: No agent, then the four agents, Reviewer checked. Radix aligns the menu's
 start to the pill, so it overhangs the composer's right edge on a desktop and
 shifts left on a phone.
 

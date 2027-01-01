@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseFileChangeToolPart } from "./file-change-tool";
+import { buildReplacementHunk, countReplacementLines, parseFileChangeToolPart } from "./file-change-tool";
 
 describe("file-change-tool parser", () => {
   test("strips tab-delimited line-number prefixes from Read string output", () => {
@@ -89,5 +89,19 @@ describe("file-change-tool parser", () => {
     expect(payload?.content).toBe("const a = 1;\n");
     expect(payload?.startLine).toBe(10);
     expect(payload?.totalLines).toBe(120);
+  });
+});
+
+// The parser tests above never build a diff.
+describe("replacement diff", () => {
+  test.each([
+    ["a\nold\nz", "a\nnew\nz", "@@ -1,3 +1,3 @@\n a\n-old\n+new\n z", 1, 1],
+    // A removed or inserted line brings its own line break, which is not one more line.
+    ["gone\n", "", "@@ -1,1 +1,0 @@\n-gone", 0, 1],
+    ["", "one\ntwo\n", "@@ -1,0 +1,2 @@\n+one\n+two", 2, 0],
+    ["", "\n", "@@ -1,0 +1,1 @@\n+", 1, 0],
+  ])("%j to %j", (oldString, newString, hunk, additions, deletions) => {
+    expect(buildReplacementHunk(oldString, newString)).toBe(hunk);
+    expect(countReplacementLines(oldString, newString)).toEqual({ additions, deletions });
   });
 });

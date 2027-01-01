@@ -112,7 +112,7 @@ export const SETTING_CATEGORIES: readonly (MentionCategory & { key: ThreadSettin
     icon: Bot,
     unavailable: "This thread's agent can't be changed",
     options: ({ agents, value }) => [
-      { id: "", name: "Default", icon: icon(Bot), current: value === undefined, set: ({ onChange }) => onChange(undefined) },
+      { id: "", name: "No agent", icon: icon(Bot), current: value === undefined, set: ({ onChange }) => onChange(undefined) },
       ...toResourceItems("agent", agents).map((item) => ({
         id: item.id,
         name: item.label,

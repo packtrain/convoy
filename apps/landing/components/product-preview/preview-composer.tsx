@@ -34,8 +34,8 @@ export function PreviewComposer({ task, agent, projectAgent, text, tools, model 
           {projectAgent?.locked && <span className={styles.agentChip} title={projectAgent.name}><AgentMark agent={projectAgent} /><span>{projectAgent.name}</span></span>}
           {task || (projectAgent && !projectAgent.locked) ? <>
             {projectAgent ? <button type="button" className={`${styles.control} ${styles.agent}`} aria-disabled="true" aria-label={`Agent: ${projectAgent.name}`} data-agent-pill><AgentMark agent={projectAgent} /><span>{projectAgent.name}</span><ChevronDown className={styles.chevron} /></button>
-              : <button type="button" className={`${styles.control} ${agent ? styles.locked : styles.agent}`} aria-disabled="true"><Bot /><span>{agent ?? "Default"}</span>{!agent && <ChevronDown className={styles.chevron} />}</button>}
-            {!agent && <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true"><Workflow style={workflow && { color: workflow.color, opacity: 1 }} /><span>{workflow?.name ?? "Workflow"}</span><ChevronDown className={styles.chevron} /></button>}
+              : <button type="button" className={`${styles.control} ${agent ? styles.locked : styles.agent}`} aria-disabled="true" aria-label={`Agent: ${agent ?? "No agent"}`}><Bot />{agent && <span>{agent}</span>}{!agent && <ChevronDown className={styles.chevron} />}</button>}
+            {!agent && <button type="button" className={`${styles.control} ${styles.workflow}`} aria-disabled="true" aria-label={`Workflow: ${workflow?.name ?? "none"}`}><Workflow style={workflow && { color: workflow.color, opacity: 1 }} />{workflow && <span>{workflow.name}</span>}<ChevronDown className={styles.chevron} /></button>}
           </> : worktree === true || files ? null : <div className={styles.meters}>
             <span className={styles.cost}>{cost}</span>
             <button type="button" className={styles.meter} aria-label="Context window 28% used" title="Context window: 28% used (72% left)">

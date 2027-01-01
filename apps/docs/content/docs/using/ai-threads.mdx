@@ -79,6 +79,10 @@ When the runtime and mode support interaction, approval cards let the owner
 answer questions, approve tools, or review a plan. Available controls follow
 the capabilities advertised by the connected CLI.
 
+When Claude Code, Codex, or GitHub Copilot asks to edit files, the card shows the
+diff of each file with its added and removed line counts. If the request does not
+include the whole change, the card says so.
+
 ## Queued messages and steering
 
 Messages sent while an agent works normally queue for the next run. Responses

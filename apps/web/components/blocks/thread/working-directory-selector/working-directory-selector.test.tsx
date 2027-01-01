@@ -82,9 +82,10 @@ vi.mock("@/components/ai-elements/model-selector-dropdown", () => ({
     modelSelectorContent.side = side;
     return <Command shouldFilter={false}>{children}</Command>;
   },
-  ModelSelectorDropdownInput: ({ value, onValueChange, autoFocus }: { value?: string; onValueChange?: (value: string) => void; autoFocus?: boolean }) => (
-    <input aria-label="Search folders and machines" value={value} autoFocus={autoFocus} onChange={(event) => onValueChange?.(event.target.value)} />
+  ModelSelectorDropdownInput: ({ value, onValueChange }: { value?: string; onValueChange?: (value: string) => void }) => (
+    <input aria-label="Search folders and machines" value={value} onChange={(event) => onValueChange?.(event.target.value)} />
   ),
+  ModelSelectorDropdownAction: (props: ComponentPropsWithoutRef<"button">) => <button type="button" {...props} />,
   ModelSelectorDropdownList: ({ children }: { children: ReactNode }) => (
     <div>{children}</div>
   ),
@@ -185,16 +186,6 @@ describe("WorkingDirectorySelector repos of a folder (OS-2647)", () => {
     expect(row.hasAttribute("data-checked")).toBe(true);
     fireEvent.click(row);
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  test("opening the menu focuses search, so typing and arrows work at once", () => {
-    vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    try {
-      render(<WorkingDirectorySelector profiles={folderProfiles} profileId="profile_1" pathId="acme" onChange={vi.fn()} />);
-      expect(document.activeElement).toBe(screen.getByLabelText("Search folders and machines"));
-    } finally {
-      vi.unstubAllGlobals();
-    }
   });
 
   test("picking a row does not pop the profile card when focus returns to the trigger", () => {

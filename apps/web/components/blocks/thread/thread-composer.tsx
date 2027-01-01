@@ -1674,6 +1674,7 @@ function ThreadComposerContent({
       <ThreadPlanProgress plan={planProgress ?? null} />
       {showTopBarAgentSelector && selectorsProps.onProjectAgentChange ? (
         <ThreadAgentSelector
+          projectId={projectId}
           agents={selectorsProps.projectAgents ?? []}
           value={selectorsProps.projectAgentId}
           onChange={selectorsProps.onProjectAgentChange}

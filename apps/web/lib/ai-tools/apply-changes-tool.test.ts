@@ -5,6 +5,7 @@ import {
   countApplyChangesLines,
   getApplyChangesTitle,
   parseApplyChangesToolPart,
+  parseRequestedChanges,
   parseSingleFilePatch,
 } from "./apply-changes-tool";
 
@@ -108,6 +109,16 @@ describe("apply-changes-tool parser", () => {
     );
   });
 
+  // Raw content is never a patch, even when it reads like one: front matter, or a stored diff.
+  test.each(["---\nname: x\n---\n", "@@ -1 +1 @@\n-x\n", "diff --git a/x b/x\n"])("an added or deleted file keeps every line of %j", (content) => {
+    const lines = content.trimEnd().split("\n");
+    for (const [kind, sign] of [["add", "+"], ["delete", "-"]] as const) {
+      const change = { path: "a.md", kind, diff: content };
+      expect(buildApplyChangePatch(change)).toContain(`\n${lines.map((line) => sign + line).join("\n")}\n`);
+      expect(countApplyChangesLines([change])).toEqual({ additions: kind === "add" ? lines.length : 0, deletions: kind === "add" ? 0 : lines.length });
+    }
+  });
+
   test("buildApplyChangePatch synthesizes a hunk for add-kind raw content", () => {
     const patch = buildApplyChangePatch({
       path: "new.js",
@@ -157,6 +168,35 @@ describe("apply-changes-tool parser", () => {
       })
     ).toBe("Apply changes to 2 files");
     expect(getApplyChangesTitle({ ...base, changes: [] })).toBe("Apply changes");
+  });
+
+  // parseApplyChangesToolPart drops an entry it can't read; an approval has to keep it and say so.
+  test("parseRequestedChanges keeps every file and marks the ones whose change is not all there", () => {
+    const hunk = "@@ -1,1 +1,1 @@\n-x\n+y\n";
+    const update = { type: "update", move_path: null };
+    const moved = { type: "update", move_path: "/w/b.ts" };
+    expect(
+      parseRequestedChanges([
+        { path: "a.ts", kind: update, diff: hunk },
+        // Codex's app-server ends a renamed file's diff with the new path.
+        { path: "a.ts", kind: moved, diff: `${hunk}\n\nMoved to: /w/b.ts` },
+        { path: "a.ts", kind: moved, diff: "\n\nMoved to: /w/b.ts" },
+        { path: "a.ts", kind: { type: "add" }, diff: "" },
+        { path: "a.ts", kind: update, diff: hunk.replace("+y\n", "") },
+        { path: "a.ts", kind: update, diff: "" },
+        { path: "a.ts", kind: update },
+        "?",
+      ])
+    ).toEqual([
+      { path: "a.ts", kind: "update", diff: hunk, partial: false },
+      { path: "a.ts", kind: "update", movePath: "/w/b.ts", diff: hunk, partial: false },
+      { path: "a.ts", kind: "update", movePath: "/w/b.ts", diff: "", partial: false },
+      { path: "a.ts", kind: "add", diff: "", partial: false },
+      { path: "a.ts", kind: "update", diff: "@@ -1,1 +1,1 @@\n-x\n", partial: true },
+      { path: "a.ts", kind: "update", diff: "", partial: true },
+      { path: "a.ts", kind: "update", diff: "", partial: true },
+      { path: "Unknown file", diff: "", partial: true },
+    ]);
   });
 
   // The approval card's test covers which patches show as text; this one what the drawn ones say they do.
