@@ -439,7 +439,7 @@ function Presets({ current, noChanges, locked, pick }: PresetsProps) {
                 disabled={locked(preset === "none") || (isAll(preset) && !!noChanges)}
                 className="rounded-lg py-1.5 pl-2 data-[disabled]:text-muted-foreground data-[disabled]:opacity-100"
               >
-                <span className="flex size-9 shrink-0 items-center justify-center rounded-lg border bg-background text-violet-600 dark:text-violet-400">
+                <span className="flex size-9 shrink-0 self-start items-center justify-center rounded-lg border bg-background text-violet-600 dark:text-violet-400">
                   <Icon className="size-5" />
                 </span>
                 <span>

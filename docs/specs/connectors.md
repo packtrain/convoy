@@ -792,7 +792,8 @@ exceptions stay visible on the closed row. A tool that only reads has a switch. 
 [a confirmation](#ask-run-or-refuse) first. While one saves, it can't open but keeps the keyboard focus. All the dropdowns have one width. Only Off is muted, and Always allow has the lightning of the preset dropdown.
 
 The preset dropdown lists **None**, **Read-only**, **All tools, ask first** and **All tools, always allow** with icons, descriptions
-and a check beside the current preset. A custom mix has no matching option. Picking a new
+and a check beside the current preset. Each icon stays aligned with the top of its label
+when the description wraps. A custom mix has no matching option. Picking a new
 preset opens a confirmation dialog that explains the change for the entire connection,
 including tools hidden by filters and pagination. When it turns on reads, it says that agents
 run them without approval, and names the exception if a tool keeps its approval. Until confirmation, the dropdown and
