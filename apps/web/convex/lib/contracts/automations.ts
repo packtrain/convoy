@@ -295,12 +295,17 @@ export const startThreadActionValidator = v.object({
 });
 export type StartThreadAction = Infer<typeof startThreadActionValidator>;
 
-/** The task's List by list key (`list:<id>` or `system:backlog`); without a type or label, the issue import's or the default. */
+/**
+ * The task's List by list key (`list:<id>` or `system:backlog`); without a type or label, the issue import's or the default.
+ * Without a title or description, what Convoy writes for the event; both can name its fields (docs/specs/automations.md#the-tasks-title-and-description).
+ */
 export const createTaskActionValidator = v.object({
   kind: v.literal("create_task"),
   listKey: v.string(),
   taskTypeKey: v.optional(v.string()),
   labelId: v.optional(v.id("projectLabels")),
+  title: v.optional(v.string()),
+  description: v.optional(v.string()),
 });
 export type CreateTaskAction = Infer<typeof createTaskActionValidator>;
 

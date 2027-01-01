@@ -76,6 +76,44 @@ export function normalizeTaskDescription(value: string | null | undefined): stri
   return normalizeTaskDescriptionString(value);
 }
 
+/** A piece of a description: Markdown, or someone's text that stays as it is. `isLink`: the text is an address to click. */
+export type TaskDescriptionPart = { markdown: string } | { text: string; isLink?: boolean };
+
+/**
+ * Pieces as one stored description. A text goes in after the Markdown is parsed, in place of a word that stood for it,
+ * so nothing in it can become a link, a mention, or a heading.
+ */
+export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): string {
+  let word = "value";
+  while (parts.some((part) => "markdown" in part && part.markdown.includes(word))) word += "x";
+  const markdown = parts.map((part, index) => ("markdown" in part ? part.markdown : part.text && `${word}${index}z`)).join("");
+  const token = new RegExp(`(${word}\\d+z)`);
+  const partOf = (piece: string) => {
+    const part = token.test(piece) ? parts[Number(piece.slice(word.length, -1))] : undefined;
+    return part && "text" in part ? part : null;
+  };
+  // In a link's address a text is one value of it, unless it is the whole address.
+  const fillAttribute = (value: unknown) =>
+    typeof value === "string"
+      ? value.split(token).map((piece, _index, all) => {
+          const text = partOf(piece)?.text;
+          return text === undefined ? piece : all.join("") === piece && /^https?:\/\//i.test(text) ? text : encodeURIComponent(text);
+        }).join("")
+      : value;
+  const fillAttributes = <T extends { attrs?: Record<string, unknown> }>(item: T): T =>
+    item.attrs ? { ...item, attrs: Object.fromEntries(Object.entries(item.attrs).map(([name, value]) => [name, fillAttribute(value)])) } : item;
+  const fill = (node: JSONContent, parent?: string): JSONContent[] => {
+    const marks = node.marks?.map(fillAttributes);
+    if (node.type !== "text") return [{ ...fillAttributes(node), ...(node.content ? { content: node.content.flatMap((child) => fill(child, node.type)) } : {}) }];
+    return (node.text ?? "").split(token).filter(Boolean).map((piece) => {
+      const part = partOf(piece);
+      const links = part?.isLink && parent !== "codeBlock" && !marks?.some(({ type }) => type === "link" || type === "code");
+      return { ...node, text: part?.text ?? piece, ...(marks || links ? { marks: [...(marks ?? []), ...(links ? [{ type: "link", attrs: { href: part.text } }] : [])] } : {}) };
+    });
+  };
+  return JSON.stringify(fill(parseTaskDescriptionMarkdownOrText(markdown))[0]);
+}
+
 /** A stored description as the Markdown agents read. Legacy plain text passes through. */
 export function taskDescriptionToMarkdown(value: string): string {
   const doc = parseStoredDoc(value);

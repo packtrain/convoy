@@ -49,6 +49,7 @@ import {
   needsIssueRead,
   nextAutomationRounds,
   readEventValues,
+  readTaskTexts,
   startAutomationThread,
   type AutomationSubject,
   type CreatedTask,
@@ -417,7 +418,7 @@ async function runActions(
       // Each is a subtransaction: a refused one writes nothing.
       if (action.kind === "create_task") {
         if (!subject.createTask) return { result: { outcome: "skipped", reason: "failed", error: "This event has nothing to create a task from" } };
-        created = await subject.createTask(action, run.rounds);
+        created = await subject.createTask(action, run.rounds, await readTaskTexts(ctx, subject, action, run.eventId));
       } else {
         if (action.kind === "generate_pr_guide" && !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide" } };
         const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.(action.guidePrompt) : undefined;

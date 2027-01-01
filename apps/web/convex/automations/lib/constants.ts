@@ -5,6 +5,10 @@ export const MAX_AUTOMATION_NAME_LENGTH = 100;
 export const MAX_AUTOMATION_RUNS = 100;
 /** The prompt's characters; the row's bytes are bounded by MAX_AUTOMATION_BYTES. */
 export const MAX_AUTOMATION_PROMPT_LENGTH = 8_000;
+/** A created task's title as the rule stores it, and as the run writes it. */
+export const MAX_TASK_TITLE_LENGTH = 500;
+/** One field of an event in a created task's description. */
+export const MAX_TASK_VALUE_LENGTH = 8_000;
 /** A stored row's bytes: 200 rows are 6.25 MiB, read twice by archive (list, then patch) inside one transaction's 16 MiB. */
 export const MAX_AUTOMATION_BYTES = 32 * 1024;
 /** Room a save leaves for what runs add later: the run count, the last run, the hour, and the pause reason. */

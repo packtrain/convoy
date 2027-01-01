@@ -1002,6 +1002,7 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
 
 convoy automations create --name "Triage bugs" --on issue-labeled --do task \
   --where "added-label=bug" --list Bugs [--task-type bug] [--label <label>] \
+  [--title <text>] [--description <text>] \
   [--start-thread --profile-id <profileId> --path-id <pathId> ...] [--outside-authors]
 
 convoy automations create --name "Look at new issues" --on linear:issue-created --do thread \
@@ -1068,6 +1069,10 @@ convoy automations workspace [--retry]
   `--start-thread` also starts a thread on the new task and takes the thread
   flags. On `update`, `--no-start-thread`, `--no-task-type`, and `--no-label`
   drop them.
+- `--title` and `--description` replace what the new task is called and says, and
+  take the event's fields: `--title '{{event.number}}: {{event.title}}'`. Convoy
+  writes the real values into the task. `--description ''` leaves it empty. On
+  `update`, `--no-title` and `--no-description` go back to what Convoy writes.
 - `issue-labeled` runs for a label added to an issue Convoy already has. A
   label the issue opens with sets nothing off; an `issue-opened` Automation
   with `--where labels=<label>` catches those. Convoy's own `convoy` label,

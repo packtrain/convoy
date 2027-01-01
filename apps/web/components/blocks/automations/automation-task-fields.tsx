@@ -1,5 +1,12 @@
 "use client";
 
+import { useRef, type ClipboardEvent } from "react";
+import { PromptInputProvider } from "@/components/ai-elements/prompt-input";
+import { EventVariablesProvider, InsertVariableButton, type EventVariablesValue } from "@/components/blocks/thread/event-variables";
+import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "@/components/blocks/thread/prompt-input-tiptap-textarea";
+import { InputGroup } from "@/components/ui/input-group";
+import { TASK_TEXTS, withValues } from "@/convex/lib/contracts/eventVariables";
+import { cn } from "@/lib/utils";
 import { SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { TaskTypeGlyph } from "@/components/blocks/tasks/task-ref-with-type";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -14,14 +21,49 @@ import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 
 const DEFAULT_PICK = "default";
 
-/** Create a task's settings as the form holds them. */
-export type CreateTaskDraft = { listKey: string; taskTypeKey?: string; labelId?: string };
+/** Create a task's settings as the form holds them. Without a title or description, the task has the one Convoy writes. */
+export type CreateTaskDraft = { listKey: string; taskTypeKey?: string; labelId?: string; title?: string; description?: string };
 
-/** Create a task's List, type, and label, and the checkbox that adds Start a thread after it. */
+/** One of the task's texts, with the event's fields behind `{{`. The editor owns the text and takes `initial` once. */
+function TaskTextField({ label, initial, placeholder, isLine, disabled, onChange }: { label: string; initial: string; placeholder?: string; isLine: boolean; disabled: boolean; onChange: (text: string) => void }) {
+  const editor = useRef<PromptInputMentionApi | null>(null);
+  // A task's text holds no files.
+  const refuseFiles = (event: ClipboardEvent) => {
+    if (event.clipboardData.files.length === 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  return (
+    <div className="space-y-2 sm:col-span-4 sm:col-start-1" onPasteCapture={refuseFiles}>
+      <Label>{label}</Label>
+      <PromptInputProvider initialInput={initial}>
+        <InputGroup className="h-auto items-start">
+          <PromptInputTiptapTextarea
+            label={label}
+            placeholder={placeholder}
+            enterKey={isLine ? "none" : "line"}
+            acceptsFiles={false}
+            disabled={disabled}
+            mentionApiRef={editor}
+            onChange={onChange}
+            className={cn("px-2.5 py-[3px] [mask-image:none]", isLine ? "min-h-0" : "min-h-24")}
+          />
+          <div className="shrink-0 p-[3px]" inert={disabled}>
+            <InsertVariableButton size="icon-xs" onInsert={() => editor.current?.insertVariable()} />
+          </div>
+        </InputGroup>
+      </PromptInputProvider>
+    </div>
+  );
+}
+
+/** Create a task's title, description, List, type, and label, and the checkbox that adds Start a thread after it. */
 export function AutomationTaskFields({
   about,
   value,
   onChange,
+  variables,
+  warning,
   options,
   startThread,
   onStartThreadChange,
@@ -31,6 +73,9 @@ export function AutomationTaskFields({
   about: AutomationAbout;
   value: CreateTaskDraft;
   onChange: (value: CreateTaskDraft) => void;
+  variables: EventVariablesValue;
+  /** Names fields that the event doesn't have. */
+  warning: string | null;
   /** Undefined while loading, null after a failed read. */
   options: TaskConditionOptions | null | undefined;
   startThread: boolean;
@@ -66,8 +111,34 @@ export function AutomationTaskFields({
       ),
     })),
   ];
+  const texts = TASK_TEXTS[about];
   return (
     <>
+      <EventVariablesProvider value={variables}>
+        {/* A new Trigger brings its own texts in place of the ones nobody changed. */}
+        <TaskTextField
+          key={`title:${about}`}
+          label="Title"
+          isLine
+          initial={value.title ?? texts.title}
+          placeholder={withValues(texts.title)}
+          disabled={disabled}
+          onChange={(text) => {
+            const title = text.replace(/\s*\n\s*/g, " ").trim();
+            onChange({ ...value, title: title && title !== texts.title ? title : undefined });
+          }}
+        />
+        <TaskTextField
+          key={`description:${about}`}
+          label="Description"
+          isLine={false}
+          initial={value.description ?? texts.description}
+          placeholder=""
+          disabled={disabled}
+          onChange={(text) => onChange({ ...value, description: text === texts.description ? undefined : text })}
+        />
+      </EventVariablesProvider>
+      {warning ? <p className="col-span-full -mt-4 text-xs text-warning sm:col-span-4">{warning}</p> : null}
       <div className="space-y-2 sm:col-span-4 sm:col-start-1">
         <Label htmlFor="automation-task-list">List</Label>
         {options === null && !value.listKey ? (
@@ -124,14 +195,6 @@ export function AutomationTaskFields({
       {options === null && value.listKey ? (
         <p className="col-span-full -mt-4 text-xs text-muted-foreground">Could not load the Lists and labels. Reload the page to try again.</p>
       ) : null}
-      {/* As wide as the fields above it. */}
-      <p className="col-span-full -mt-4 text-xs text-muted-foreground sm:col-span-4">
-        {about === "issue"
-          ? "The issue becomes the task, as when it is imported from the Issues page. An issue the workspace already tracks gets no second task."
-          : about === "commit"
-            ? "The task is named after the branch and the commit, \"Checks failed on main @ a5fc3ef\", and links to the commit."
-            : `The task is named after the ${about === "pull_request" ? "pull request" : about} and links to it.`}
-      </p>
       <label className="col-span-full flex cursor-pointer items-start gap-3">
         <Checkbox aria-label="Start a thread on the new task" checked={startThread} disabled={disabled} onCheckedChange={(checked) => onStartThreadChange(checked === true)} />
         <span className="grid gap-1">

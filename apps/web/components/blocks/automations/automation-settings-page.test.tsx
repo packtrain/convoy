@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import type { Editor } from "@tiptap/core";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
 import { AutomationSettingsPage } from "./automation-settings-page";
@@ -396,6 +397,38 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByRole("combobox", { name: "Action" }).textContent).toContain("Start a thread");
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
     expect(screen.queryByRole("option", { name: "Create a task" })).toBeNull();
+  });
+
+  // Closest: the test above, which never changes the texts; here they are typed, with fields of the event in them.
+  test("a created task's title and description start as what Convoy writes, save only when changed, and name a field the event lacks", async () => {
+    live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:now" }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const field = (name: string) => screen.getByRole("textbox", { name });
+    const type = (name: string, text: string) => {
+      const { editor } = field(name) as HTMLElement & { editor: Editor };
+      act(() => { editor.commands.setContent({ type: "doc", content: [{ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) }] }, { emitUpdate: true }); });
+    };
+    await waitFor(() => expect(field("Title").textContent).toBe("{Title}"));
+    expect(field("Description").textContent).toBe("{Link}{Description}");
+    const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+    expect(save().disabled).toBe(true);
+
+    type("Title", "{{event.number}}: {{event.title}}");
+    await waitFor(() => expect(field("Title").textContent).toBe("{Number}: {Title}"));
+    type("Description", "");
+    fireEvent.click(save());
+    const sent = () => updateMock.mock.lastCall?.[0].actions;
+    await waitFor(() => expect(sent()).toEqual([{ kind: "create_task", listKey: "list:now", title: "{{event.number}}: {{event.title}}", description: "" }]));
+
+    // An emptied title is no choice: the task keeps the one Convoy writes.
+    type("Title", "");
+    type("Description", "On {{event.branch}}");
+    expect(screen.getByText("“Issue opened” has no Branch, so it stays empty in the task.")).toBeTruthy();
+    await waitFor(() => expect(save().disabled).toBe(false));
+    fireEvent.click(save());
+    await waitFor(() => expect(sent()).toEqual([{ kind: "create_task", listKey: "list:now", description: "On {{event.branch}}" }]));
+    type("Description", "{{event.link}}\n\n{{event.description}}");
+    await waitFor(() => expect(save().disabled).toBe(true));
   });
 
   // Closest: the test above, which starts from a thread; a stored task-only rule has none to seed from.

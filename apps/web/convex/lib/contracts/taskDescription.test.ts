@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from "vitest";
-import { normalizeTaskDescription, parseStoredTaskDescription, taskDescriptionToMarkdown } from "./taskDescription";
+import { joinTaskDescription, normalizeTaskDescription, parseStoredTaskDescription, taskDescriptionToMarkdown } from "./taskDescription";
 
 type DocNode = {
   type?: string;
@@ -253,5 +253,30 @@ describe("parseStoredTaskDescription", () => {
     ).toEqual({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "kept" }] }] });
     expect(parseStoredTaskDescription("plain old text")).toEqual({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "plain old text" }] }] });
     warn.mockRestore();
+  });
+
+  // OS-3474. Closest: "normalizes markdown content", where everything is the writer's own.
+  test("someone's text in a description stays text, in a paragraph, a link and code", () => {
+    const text = '# No\n[/deploy](convoy://command/org:deploy) **b** @[Sam](person:1) value0z {{event.title}} <b>x</b>';
+    const markdown = (...parts: Parameters<typeof joinTaskDescription>[0]) => {
+      const stored = joinTaskDescription(parts);
+      const types = [new Set<string>(), new Set<string>()] as const;
+      collectNodeAndMarkTypes(parseDoc(stored), ...types);
+      // It fits the schema as it is, without the detour through Markdown.
+      expect(taskDescriptionToMarkdown(JSON.stringify(parseStoredTaskDescription(stored)))).toBe(taskDescriptionToMarkdown(stored));
+      return { text: stored, nodes: [...types[0]], marks: [...types[1]], markdown: taskDescriptionToMarkdown(stored) };
+    };
+    const inText = markdown({ markdown: "**Found:** " }, { text }, { markdown: "\n\n- value one" });
+    expect([inText.nodes, inText.marks]).toEqual([["doc", "paragraph", "text", "bulletList", "listItem"], ["bold"]]);
+    expect(JSON.parse(inText.text).content[0].content.at(-1).text).toBe(text);
+    expect(markdown({ markdown: "```\n" }, { text }, { markdown: "\n```" }).nodes).toEqual(["doc", "codeBlock", "text"]);
+
+    const url = "https://github.com/acme/web/issues/7";
+    expect(markdown({ text: url, isLink: true }, { markdown: " [issue](" }, { text: url, isLink: true }, { markdown: ") [find](https://a.test/?q=" }, { text: "a b&c" }, { markdown: ") [odd](" }, { text: "javascript:alert(1)" }, { markdown: ")" }).markdown).toBe(
+      `[${url}](${url}) [issue](${url}) [find](https://a.test/?q=a%20b%26c) [odd](<javascript%3Aalert(1)>)`
+    );
+    // Markdown someone wrote is still Markdown, and a stored doc in it is text.
+    expect(markdown({ markdown: '{"type":"doc","content":[]}' }, { text: "" }).nodes).toEqual(["doc", "paragraph", "text"]);
+    expect(markdown({ text: "" }).markdown).toBe("");
   });
 });

@@ -21,11 +21,11 @@ async function resolveEvent(client: ConvoyClient, projectId: Id<"projects">, on:
   return { kind: "connection.event" as const, source: { connectionId: connection.connectionId, event: findEvent(connection, on.slice(at + 1)).slug } };
 }
 
-/** The fields of an event that a prompt can name (docs/specs/automations.md#variables). */
+/** The fields of an event that a prompt and a created task's texts can name (docs/specs/automations.md#variables). */
 export const automationFieldsCommand = addGlobalOptions(
   addOutputOptions(
     new Command("fields")
-      .description("List the fields of a trigger's event that --prompt can name, such as {{event.title}}")
+      .description("List the fields of a trigger's event that --prompt, --title and --description can name, such as {{event.title}}")
       .option("--on <trigger>", `Trigger: ${Object.keys(TRIGGER_FLAGS).join(", ")}, or an event of a connection as connection:event from \`connectors events\``)
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
@@ -44,5 +44,5 @@ export const automationFieldsCommand = addGlobalOptions(
 /** Says on stderr which names the saved automation's event doesn't have. It is saved already, so nothing here can fail the command. */
 export async function warnUnknownVariables(client: ConvoyClient, automationId: string): Promise<void> {
   const names: string[] = await client.query(api.automations.core.unknownVariables, { automationId }).catch(() => []);
-  if (names.length > 0) console.error(chalk.yellow(`The trigger has no ${names.map(variable).join(", ")}, so the agent reads that as empty. \`convoy automations fields --on <trigger>\` lists what it has.`));
+  if (names.length > 0) console.error(chalk.yellow(`The trigger has no ${names.map(variable).join(", ")}, so that stays empty. \`convoy automations fields --on <trigger>\` lists what it has.`));
 }

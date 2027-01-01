@@ -47,11 +47,11 @@ export function EventVariableRows({
 }
 
 /** Types `{{` for people who don't know it. Shown only where variables work. */
-export function InsertVariableButton({ onInsert }: { onInsert: () => void }) {
+export function InsertVariableButton({ onInsert, size }: { onInsert: () => void; size?: "icon-xs" }) {
   if (useEventVariables() === null) return null;
   return (
     // The editor keeps its focus and its cursor.
-    <PromptInputButton aria-label="Insert event field" title="Insert event field" className="text-muted-foreground" onMouseDown={(event) => event.preventDefault()} onClick={onInsert}>
+    <PromptInputButton size={size} aria-label="Insert event field" title="Insert event field" className="text-muted-foreground" onMouseDown={(event) => event.preventDefault()} onClick={onInsert}>
       <Braces className="size-4" />
     </PromptInputButton>
   );

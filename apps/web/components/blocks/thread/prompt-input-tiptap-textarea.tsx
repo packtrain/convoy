@@ -92,6 +92,10 @@ export interface PromptInputMentionApi {
 export interface PromptInputTiptapTextareaProps {
   pendingAttachments?: readonly { filePartId?: string; status: "uploading" | "uploaded" | "error"; error?: string }[];
   placeholder?: string;
+  /** What a screen reader calls the field. */
+  label?: string;
+  /** Enter submits the form, as Shift+Enter does not. A field of a form takes lines instead, or nothing. */
+  enterKey?: "submit" | "line" | "none";
   disabled?: boolean;
   /** Take focus on mount and each time the editor becomes enabled. */
   autoFocus?: boolean;
@@ -384,6 +388,8 @@ function hasOnlySuggestionText(editor: NonNullable<ReturnType<typeof useEditor>>
 export function PromptInputTiptapTextarea({
   pendingAttachments = [],
   placeholder = "What would you like to know?",
+  label = "Message",
+  enterKey = "submit",
   disabled = false,
   autoFocus = false,
   className,
@@ -611,7 +617,7 @@ export function PromptInputTiptapTextarea({
       handleDOMEvents: { drop: (_view, event) => (event.dataTransfer?.files.length ?? 0) > 0 },
       attributes: {
         class: editorClassName,
-        "aria-label": "Message",
+        "aria-label": label,
         "aria-placeholder": placeholder,
         "aria-disabled": disabled ? "true" : "false",
         "data-thread-composer-editor": "true",
@@ -679,8 +685,12 @@ export function PromptInputTiptapTextarea({
           if (isComposing || event.isComposing) {
             return false;
           }
+          if (enterKey === "none") {
+            event.preventDefault();
+            return true;
+          }
           // Touch keyboards have no Shift+Enter, so Enter adds a line and the send button submits (OS-2152).
-          if (event.shiftKey || window.matchMedia?.("(pointer: coarse)").matches) {
+          if (enterKey === "line" || event.shiftKey || window.matchMedia?.("(pointer: coarse)").matches) {
             event.preventDefault();
             return editorRef.current?.chain().setHardBreak().scrollIntoView().run() ?? false;
           }

@@ -12,6 +12,7 @@ import { findSetupRequest } from "../../cli/lib/setupRequestsRepo";
 import { setProjectServiceEnvironment } from "../../projects/lib/projectsRepo";
 import { ensureProjectServiceAccount, getProjectServiceAccount } from "../../users/lib/usersRepo";
 import { ensure } from "../../lib/shared/ensure";
+import { clampChars } from "../../lib/shared/strings";
 import {
   ACTION_CATALOG,
   TEXT_OPERATORS,
@@ -46,7 +47,7 @@ import { GUIDE_PROMPT_MAX, attachedIssueUrl, attachedPullRequestUrl, toAttachedP
 import type { EventField } from "../../lib/contracts/integrations";
 import type { Status } from "@/lib/tasks/status";
 import { createPersistedTaskListKey, parsePersistedTaskListKey } from "../../lib/contracts/taskListKeys";
-import { taskDescriptionToMarkdown } from "../../lib/contracts/taskDescription";
+import { joinTaskDescription, taskDescriptionToMarkdown, type TaskDescriptionPart } from "../../lib/contracts/taskDescription";
 import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "@/lib/navigation/routes";
 import { href } from "@/lib/navigation/target";
@@ -75,11 +76,11 @@ import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
 import { getUserById } from "../../users/lib/usersRepo";
 import { getEventTime } from "../../events/lib/eventsRepo";
-import { OWN_FIELD, variableNames } from "../../lib/contracts/eventVariables";
+import { OWN_FIELD, splitVariables, variableNames } from "../../lib/contracts/eventVariables";
 import { getSlashCommandById } from "../../slashCommands/lib/slashCommandsRepo";
 import { errors } from "../errors";
 import { automationBranchName, automationThreadTitle } from "./naming";
-import { ACTIVE_LISTS_READ, AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATIONS, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./constants";
+import { ACTIVE_LISTS_READ, AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_ROUNDS, MAX_ROUND_AUTOMATIONS, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES, MAX_TASK_TITLE_LENGTH, MAX_TASK_VALUE_LENGTH } from "./constants";
 
 const ABOUT_LABEL = { pull_request: "a pull request", issue: "an issue", task: "a task", commit: "a commit", connection_event: "a connection's event" } as const;
 
@@ -110,6 +111,7 @@ export function requireValidRule(trigger: AutomationTrigger, actions: Automation
     ensure(actionFits(action.kind, trigger.kind, earlier)).isTrue(errors.automationActionDoesNotFit(label, needed, triggerEntry.label));
     if (action.kind === "create_task") {
       ensure(action.taskTypeKey === undefined || getBuiltInTaskTypeKeys().includes(action.taskTypeKey)).isTrue(errors.automationTaskTypeUnknown(action.taskTypeKey ?? ""));
+      for (const [text, max] of [["title", MAX_TASK_TITLE_LENGTH], ["description", MAX_AUTOMATION_PROMPT_LENGTH]] as const) ensure((action[text]?.length ?? 0) <= max).isTrue(errors.automationTaskTextTooLong(text, max));
       return;
     }
     // Its prompt is the Guide run's, built when it runs; a custom Guide prompt replaces only the project's part.
@@ -170,9 +172,11 @@ export async function textsOf(ctx: QueryCtx, action: AutomationAction, loaded: M
   return [prompt.displayContent, ...texts.filter((text) => text !== undefined)];
 }
 
-/** The event's fields that the Actions name: in a prompt and in the saved prompts it uses, never in the agent's own instructions. */
+const taskTexts = ({ title = "", description = "" }: CreateTaskAction) => [title, description];
+
+/** The event's fields that the Actions name: in a task's texts, in a prompt and in the saved prompts it uses, never in the agent's own instructions. */
 export async function namedVariables(ctx: QueryCtx, actions: readonly AutomationAction[]): Promise<string[]> {
-  const texts = await Promise.all(actions.map((action) => textsOf(ctx, action.kind === "start_thread" ? { ...action, projectAgentId: undefined } : action, new Map())));
+  const texts = await Promise.all(actions.map((action) => action.kind === "create_task" ? taskTexts(action) : textsOf(ctx, action.kind === "start_thread" ? { ...action, projectAgentId: undefined } : action, new Map())));
   return variableNames(texts.flat());
 }
 
@@ -352,6 +356,26 @@ function eventText({ name, trigger }: Pick<Doc<"automations">, "name" | "trigger
   ].join("\n");
 }
 
+/** What the rule's texts make of a created task. Without one, the task has what Convoy writes for the event. */
+export type TaskTexts = { name?: string; description?: string };
+
+/** Markdown joins lines, and a person who typed two in the form means two. Not before a list, a quote, a heading, a table or a fence. */
+const TYPED_LINE = /(?<!\n)\n(?!\n|\s*(?:[-*+]\s|\d+[.)]\s|#{1,6}\s|[>|]|```|~~~))/g;
+
+/** A created task's own title and description, with the values written in as plain text. Only the event's description keeps its Markdown. */
+export async function readTaskTexts(ctx: QueryCtx, subject: AutomationSubject, action: CreateTaskAction, eventId: Id<"events">): Promise<TaskTexts> {
+  const values = await readEventValues(ctx, subject, variableNames(taskTexts(action)), eventId);
+  const name = oneLine(splitVariables(action.title ?? "").map((part) => (typeof part === "string" ? part : values[part.name])).join(""), MAX_TASK_TITLE_LENGTH);
+  if (action.description === undefined) return name ? { name } : {};
+  const parts = splitVariables(action.description).map((part): TaskDescriptionPart => {
+    if (typeof part === "string") return { markdown: part.replace(TYPED_LINE, "  \n") };
+    const value = values[part.name];
+    const text = value.length > MAX_TASK_VALUE_LENGTH ? `${clampChars(value, MAX_TASK_VALUE_LENGTH - 1)}…` : value;
+    return part.name === "description" ? { markdown: text } : { text, isLink: part.name === "link" };
+  });
+  return { ...(name ? { name } : {}), description: joinTaskDescription(parts) };
+}
+
 /** A value that people see in place has one line of at most this many characters. */
 const SHORT_VALUE = 100;
 const SHORT_VALUES = 50;
@@ -415,7 +439,7 @@ export type AutomationSubject = {
   /** After Create a task, the thread is the new task's too. `named`: the values that stand above the details already. */
   describeThread: (created: CreatedTask | null, named: readonly string[]) => Promise<AutomationThreadSpec>;
   /** Create a task, as a subtransaction; absent where the fit rule allows none. */
-  createTask?: (action: CreateTaskAction, rounds: AutomationRounds) => Promise<CreatedTask>;
+  createTask?: (action: CreateTaskAction, rounds: AutomationRounds, texts: TaskTexts) => Promise<CreatedTask>;
   /** Generate a PR Guide's run: its prompt and revision; `custom` is the Action's Guide prompt, in place of the project's. */
   describeGuide?: (custom?: string) => Promise<AutomationGuideSpec>;
 };
@@ -532,12 +556,13 @@ export async function loadPullRequestSubject(
       worktreeBase: { baseRef: fromHead ? pullRequest.headRef : pullRequest.baseRef, startFromOrigin: true },
     }),
     // Named after the pull request, which it links (docs/specs/automations.md#create-a-task).
-    createTask: async (action, rounds) => {
+    createTask: async (action, rounds, texts) => {
       const labelId = await liveLabelId(ctx, action, automation.projectId);
       const created = await ctx.runMutation(internal.tasks.core.createForAutomation, {
         userId: automation.actingUserId,
         projectId: automation.projectId,
         name: pullRequest.title,
+        ...texts,
         listKey: action.listKey,
         ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
         ...(labelId ? { labelId } : {}),
@@ -628,13 +653,14 @@ export async function loadIssueSubject(
       branchParts: [String(issue.number)],
     }),
     // The issue becomes the task through the Tracked issue import, unless the project tracks it already.
-    createTask: async (action, rounds) => {
+    createTask: async (action, rounds, texts) => {
       const labelId = await liveLabelId(ctx, action, automation.projectId);
       return ctx.runMutation(internal.integrations.github.trackedIssues.trackForAutomation, {
         userId: automation.actingUserId,
         projectId: automation.projectId,
         issueId: issue._id,
         body: body ?? "",
+        ...texts,
         listKey: action.listKey,
         ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
         ...(labelId ? { labelId } : {}),
@@ -705,12 +731,13 @@ export async function loadCommitSubject(
       worktreeBase: { baseRef: subject.branch, startFromOrigin: true },
     }),
     // "Checks failed on main @ a5fc3ef", with the commit as a link (docs/specs/automations.md#create-a-task).
-    createTask: async (action, rounds) => {
+    createTask: async (action, rounds, texts) => {
       const labelId = await liveLabelId(ctx, action, automation.projectId);
       const created = await ctx.runMutation(internal.tasks.core.createForAutomation, {
         userId: automation.actingUserId,
         projectId: automation.projectId,
         name: `Checks failed on ${at}`,
+        ...texts,
         listKey: action.listKey,
         ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
         ...(labelId ? { labelId } : {}),

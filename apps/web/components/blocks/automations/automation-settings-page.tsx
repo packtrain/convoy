@@ -207,7 +207,7 @@ function AutomationForm({
       checkTimeoutSeconds: thread?.checkTimeoutSeconds,
       // Null runs the Guide on the project's Guide prompt.
       guidePrompt: guide?.guidePrompt ?? null,
-      task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId } as CreateTaskDraft,
+      task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId, title: task?.title, description: task?.description } as CreateTaskDraft,
       // Create a task starts no thread until the checkbox asks for one.
       startThread: task ? thread !== undefined : false,
       // Only a saved thread has a worktree preference the rescan guard protects.
@@ -311,7 +311,14 @@ function AutomationForm({
   // Until its catalog is read, the event has every shared name and none of its own, so nothing warns too early.
   const variableSource = source && { provider: source.provider, event: source.event, service: source.service, fields: event?.fields ?? [] };
   const variables = eventVariables(triggerKind, variableSource);
-  const unknownNames = startsThread ? unknownVariables(variableNames([draft.text]), variables, variableSource) : [];
+  /** “Issue opened” has no Branch, so … */
+  const unknownWarning = (texts: string[], so: (many: boolean) => string) => {
+    const names = unknownVariables(variableNames(texts), variables, variableSource);
+    if (names.length === 0) return null;
+    const event = `“${visibleName(source?.name ?? TRIGGER_CATALOG[triggerKind].label)}”${source ? ` in ${visibleName(source.service)}` : ""}`;
+    return `${event} has no ${new Intl.ListFormat("en", { type: "disjunction" }).format(names.map((name) => visibleName(variableLabel(name))))}, so ${so(names.length > 1)}.`;
+  };
+  const promptWarning = startsThread ? unknownWarning([draft.text], (many) => `the agent reads ${many ? "them" : "it"} as empty`) : null;
   // What is saved for this event stays valid when the catalog changes. Another one is checked again, with each condition.
   const eventChanged = eventSourceKey(source) !== eventSourceKey(initial.source);
   const missing = isNew || eventChanged ? missingSetting(event, source) : null;
@@ -417,6 +424,8 @@ function AutomationForm({
       listKey: task.listKey,
       ...(task.taskTypeKey ? { taskTypeKey: task.taskTypeKey } : {}),
       ...(task.labelId ? { labelId: task.labelId as Id<"projectLabels"> } : {}),
+      ...(task.title !== undefined ? { title: task.title } : {}),
+      ...(task.description !== undefined ? { description: task.description } : {}),
     };
     return startThread ? [created, threadAction()] : [created];
   };
@@ -723,6 +732,8 @@ function AutomationForm({
               about={about}
               value={task}
               onChange={setTask}
+              variables={{ variables, source: variableSource }}
+              warning={unknownWarning([task.title ?? "", task.description ?? ""], (many) => `${many ? "they stay" : "it stays"} empty in the task`)}
               options={taskOptions}
               startThread={startThread}
               onStartThreadChange={setStartThread}
@@ -811,12 +822,7 @@ function AutomationForm({
                   }
                 />
               </div>
-              {unknownNames.length > 0 ? (
-                <p className="text-xs text-warning">
-                  “{visibleName(source?.name ?? TRIGGER_CATALOG[triggerKind].label)}”{source ? ` in ${visibleName(source.service)}` : ""} has no{" "}
-                  {new Intl.ListFormat("en", { type: "disjunction" }).format(unknownNames.map((name) => visibleName(variableLabel(name))))}, so the agent reads {unknownNames.length > 1 ? "them" : "it"} as empty.
-                </p>
-              ) : null}
+              {promptWarning ? <p className="text-xs text-warning">{promptWarning}</p> : null}
               {composerProblems.map((problem) => (
                 <FieldError key={problem} problem={shown(problem)} />
               ))}

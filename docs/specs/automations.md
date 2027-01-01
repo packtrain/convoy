@@ -136,7 +136,7 @@ so nothing needs a migration.
 | `actingUserId` | The member who last saved it |
 | `runAs` | `member` or `project` |
 | `trigger` | `kind`, named as the bus event is (`pull_request.opened`), `conditions`: a list of `field`, `operator` (`any_of`, `all_of`, `contains`, `starts_with`, `ends_with`, `at_least`, `at_most`), `values`, and `label` for a field of a connection's event, for an issue Trigger `outsideAuthors`, and for a connection's event `source`: the connection, service, event, version and settings, with their names |
-| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type and label. `generate_pr_guide` holds the stored composer with an empty prompt, and an optional custom `guidePrompt` |
+| `actions` | A list. `start_thread` holds the stored composer, an optional Project agent, and the Background thread toggle. `create_task` holds the List, and an optional task type, label, title and description. `generate_pr_guide` holds the stored composer with an empty prompt, and an optional custom `guidePrompt` |
 | `runWindow` | When the current hour started and how many runs it has had |
 | `runCount` | How many run rows are kept, so the oldest is deleted past 100 |
 | `lastRun` | When, the outcome, and the skip reason, for the row in the list |
@@ -1314,7 +1314,7 @@ in its slice.
   refuses a List that is not one of the project's active Lists or Backlog, a
   label of another project, and a task type that is not built in. It needs
   the saver's `TASK_CREATE` as well as `CLI_THREAD`.
-- The fields are filled from the event:
+- The task is filled from the event, and [its title and description can be changed](#the-tasks-title-and-description):
 
 | Event about | The task |
 |---|---|
@@ -1408,8 +1408,25 @@ task Trigger's List condition. When that List is archived or deleted:
 - A thread added later to a task-only Automation starts as a new one does:
   the Trigger's default prompt for a blank one, and a worktree per run from
   the CLI.
-- Templates for the name and description come later. They will read the
-  same field list.
+
+### The task's title and description
+
+Create a task takes a title and a description of its own, with the same [variables](#variables) as a prompt (OS-3474).
+
+- **The task has the real values.** No model reads a task's title on its way in, so Convoy writes the values when the run
+  creates the task, and the task never contains `{{event.title}}`. A value is plain text there: the description's Markdown is
+  parsed first and the values go in after that, so a title such as `# Urgent [click](https://example.com)` stays those
+  characters. Only `event.description` keeps its own Markdown, as an issue's text does today.
+- **Left alone,** nothing is stored and the task is what the table above says. The form shows that as variables: `{Title}`, and for an issue
+  `{Link}` and `{Description}` as the description.
+- **The title** is one line of at most 500 characters. One that is empty, or comes out empty, is the one Convoy writes.
+- **The description** has at most 8,000 characters in the rule. A value in it ends with "…" after 8,000. An emptied one is stored as `""`, and the task has none. A line that someone typed stays a line of its own.
+- **An empty or unknown field** writes nothing. The form and the CLI warn about a name that the Trigger doesn't have, and saving still works.
+- The task's link, and the tracking of an issue, stay whatever the texts say. An issue that the project tracks already keeps its task as it is.
+- On a new Trigger, the form changes the texts that nobody changed to that Trigger's, and keeps the others.
+
+`readTaskTexts` in `automations/lib/lifecycle.ts` makes the texts and `joinTaskDescription` puts them together. `TASK_TEXTS` in
+`convex/lib/contracts/eventVariables.ts` holds what the form starts with.
 
 ## Generate a PR Guide
 
@@ -1520,6 +1537,7 @@ convoy automations create --name <name> --on <trigger>|<connection>:<event> --do
                           [--prompt <text> | --prompt-file <path>] [--run-in worktree|local]
                           [--agent <id|name>] [--foreground]
                           [--list <list>] [--task-type <type>] [--label <label>] [--start-thread]
+                          [--title <text>] [--description <text>]
                           [--run-as member|project] [--allow <connection>:<tool>]...
 convoy automations update <automationId> [the flags of create]
 convoy automations workspace [--retry] [--json]
@@ -1567,7 +1585,7 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   request itself is refused, the automation stays, and the command prints the reason and how to ask again on stderr. `update` with
   only `--allow` changes nothing else, so it doesn't make you the Acting user. `get`, `create` and
   `update` print what runs without asking and what waits for an admin.
-- `--list`, `--task-type`, `--label`, and `--start-thread` are for `--do
+- `--title`, `--description`, `--list`, `--task-type`, `--label`, and `--start-thread` are for `--do
   task`. With `--start-thread` the thread flags are required. `--list` takes
   a ref or name and `--label` a name; the CLI sends the list key and label id,
   read with `automations.core.taskConditionOptions` only when either is
@@ -1575,6 +1593,8 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   refused until `--start-thread` adds one. On `update`, `--no-start-thread`,
   `--no-task-type`, and `--no-label` drop them, and `--no-outside-authors` turns the setting off. A new issue
   Trigger from `--on` keeps the stored setting; any other drops it.
+- `--title` and `--description` set [the task's texts](#the-tasks-title-and-description). `--description ""` gives the task none.
+  On `update`, `--no-title` and `--no-description` go back to what Convoy writes.
 - The issue fields of `--where` are `repository`, `labels`, `author`,
   `title`, and `description`. `issue-labeled` takes `added-label` in place
   of `labels` and `author`.
@@ -1593,7 +1613,7 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   ([Default prompts](#default-prompts)). `--no-agent` drops the Project
   agent, and `--no-foreground` turns the Background thread toggle back on.
 - `limit` prints the project's Runs per hour, or sets it.
-- `fields` prints the [variables](#variables) that `--prompt` and `--prompt-file` can use. After `create` and `update`, a name that the Trigger
+- `fields` prints the [variables](#variables) that `--prompt`, `--prompt-file`, `--title` and `--description` can use. After `create` and `update`, a name that the Trigger
   doesn't have is a warning on stderr. Both ask `automations.core.variables`, so an older CLI knows the newest names.
 - `--run-as project` takes `--do guide` only, refuses `--profile-id`,
   `--path-id`, `--run-in`, `--agent` and `--foreground`, and stores the
@@ -1729,11 +1749,11 @@ connection's event are all counted.
   no task either. On someone else's
   Automation, a line under the composer says whose CLI profile it runs on and
   that picking yours makes you the Acting user;
-  for Create a task, a searchable List picker that reads "Pick a List" until
+  for Create a task, its Title and Description with the event's fields behind `{{` and a `{ }` button
+  ([The task's title and description](#the-tasks-title-and-description)), a searchable List picker that reads "Pick a List" until
   one is picked (no default: a List picked for you could send tasks to the
   wrong place; Enter takes the only match), a Task type select ("From
-  labels" or Default when none is picked), a Label select ("No label"), a line
-  that says where the task comes from, and the "Start a thread on the new
+  labels" or Default when none is picked), a Label select ("No label"), and the "Start a thread on the new
   task" checkbox, which shows the composer and Background thread under it;
   and for Generate a PR Guide, a Guide prompt select (the project's Guide
   prompt or Custom) and the composer's selectors without a prompt. The
@@ -1852,7 +1872,6 @@ Not designed in detail. Each gets its own section here when it is planned.
   a list.
 - **A condition builder** with "or". Conditions are already stored one by
   one.
-- **Templates** for a created task's name and description.
 - **A repeat setting** per Automation, in place of the constant 3.
 - **Run as Project** for other Actions, once their grants exist (OS-2923).
 - **Other integrations.** HubSpot and Slack emit their events on the bus and

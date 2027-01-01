@@ -41,7 +41,7 @@ export type StartThreadAction = {
   checkTimeoutSeconds?: number;
   skipReason?: string;
 };
-export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels"> };
+export type CreateTaskAction = { kind: "create_task"; listKey: string; taskTypeKey?: string; labelId?: Id<"projectLabels">; title?: string; description?: string };
 /** Its prompt is the Guide run's, built when it runs, so the stored one is empty; `guidePrompt` replaces the project's Guide prompt. */
 export type GeneratePrGuideAction = { kind: "generate_pr_guide"; composer: StartThreadAction["composer"] | ProjectRunComposer; guidePrompt?: string };
 /** A project run's runtime: the project's Space is its profile and path (docs/specs/automations.md#run-as-project). */
@@ -280,10 +280,12 @@ export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   where?: string[] | false;
   // true for --outside-authors, false for --no-outside-authors.
   outsideAuthors?: boolean;
-  // Create a task; false clears the type or label, or drops the thread.
+  // Create a task; false clears the type, label, title or description, or drops the thread.
   list?: string;
   taskType?: string | false;
   label?: string | false;
+  title?: string | false;
+  description?: string | false;
   startThread?: boolean;
   runAs?: string;
 }
@@ -306,7 +308,7 @@ export async function resolveTaskTargets(
 
 /** The flags that change a thread: on a Create a task automation they need `--start-thread` or a stored thread. */
 const THREAD_FLAGS = ["prompt", "promptFile", "profileId", "pathId", "cliType", "cliModel", "cliEffort", "cliMode", "runIn", "agent", "foreground", "checkScript", "checkTimeout", "skipReason"] as const;
-const TASK_FLAGS = ["list", "taskType", "label", "startThread"] as const;
+const TASK_FLAGS = ["title", "description", "list", "taskType", "label", "startThread"] as const;
 const anySet = (flags: AutomationFlags, names: readonly (keyof AutomationFlags)[]) => names.some((name) => flags[name] !== undefined);
 
 /** JSON with object keys sorted, since Convex returns fields in its own order. */
@@ -344,7 +346,7 @@ export function buildActions(
   }
   if (kind === "generate_pr_guide") {
     if (flags.checkScript !== undefined || flags.checkTimeout !== undefined || flags.skipReason !== undefined) throw new Error("Prechecks need a Start a thread action.");
-    if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
+    if (anySet(flags, TASK_FLAGS)) throw new Error("--title, --description, --list, --task-type, --label, and --start-thread are for --do task.");
     // --no-agent and --no-foreground ask for what a Guide already is.
     if (typeof flags.agent === "string" || flags.foreground === true) {
       throw new Error("--agent and --foreground are not for --do guide: a Guide runs in the background, without an agent.");
@@ -375,7 +377,7 @@ export function buildActions(
       ? (buildStartThreadAction(flags, seed, resolved.agentId) ?? seed)
       : requireThread(buildStartThreadAction({ ...flags, runIn: flags.runIn ?? "worktree" }, undefined, resolved.agentId));
   if (kind === "start_thread") {
-    if (anySet(flags, TASK_FLAGS)) throw new Error("--list, --task-type, --label, and --start-thread are for --do task.");
+    if (anySet(flags, TASK_FLAGS)) throw new Error("--title, --description, --list, --task-type, --label, and --start-thread are for --do task.");
     if (stored && !flags.do && !anySet(flags, THREAD_FLAGS)) return undefined;
     return unlessUnchanged([thread()], stored);
   }
@@ -384,7 +386,10 @@ export function buildActions(
   if (!listKey) throw new Error("--list is required for --do task.");
   const taskTypeKey = flags.taskType === false ? undefined : (flags.taskType?.toLowerCase() ?? storedTask?.taskTypeKey);
   const labelId = resolved.labelId === null ? undefined : (resolved.labelId ?? storedTask?.labelId);
-  const task: CreateTaskAction = { kind: "create_task", listKey, ...(taskTypeKey ? { taskTypeKey } : {}), ...(labelId ? { labelId } : {}) };
+  // A flag over the stored text; `--no-title` and a blank title go back to the one Convoy writes, and an empty description is none.
+  const title = flags.title === false ? undefined : (flags.title?.trim() ?? storedTask?.title);
+  const description = flags.description === false ? undefined : (flags.description ?? storedTask?.description);
+  const task: CreateTaskAction = { kind: "create_task", listKey, ...(taskTypeKey ? { taskTypeKey } : {}), ...(labelId ? { labelId } : {}), ...(title ? { title } : {}), ...(description !== undefined ? { description } : {}) };
   const withThread = flags.startThread ?? (storedTask !== undefined && storedThread !== undefined);
   if (!withThread && anySet(flags, THREAD_FLAGS)) throw new Error("The thread flags need --start-thread on a Create a task automation.");
   return unlessUnchanged(withThread ? [task, thread()] : [task], stored);

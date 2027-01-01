@@ -23,6 +23,8 @@ export const updateAutomationCommand = addGlobalOptions(
       .option("--no-where", "Drop every condition")
       .option("--no-check-script", "Remove the precheck")
       .option("--no-outside-authors", "Issue triggers: run only for issues from the repository's people")
+      .option("--no-title", "--do task: name new tasks as Convoy does")
+      .option("--no-description", "--do task: describe new tasks as Convoy does")
       .option("--no-task-type", "--do task: drop the new task's type")
       .option("--no-label", "--do task: drop the new task's label")
       .option("--no-start-thread", "--do task: start no thread on the new task")

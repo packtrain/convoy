@@ -42,6 +42,8 @@ export function addAutomationOptions(command: Command): Command {
       (value: string, previous: string[] | false | undefined) => [...(Array.isArray(previous) ? previous : []), value]
     )
     .option("--outside-authors", "Issue triggers: also run for issues from people outside the repository")
+    .option("--title <text>", "--do task: the new task's title. {{event.title}} puts in a field of the event, and `automations fields --on <trigger>` lists them")
+    .option("--description <text>", "--do task: the new task's description, as Markdown, with the event's fields as in --title. Pass an empty text for none")
     .option("--list <list>", "--do task: the List for the new task, by ref or name")
     .option("--task-type <type>", "--do task: the new task's type, e.g. bug")
     .option("--label <label>", "--do task: the new task's label, by name")

@@ -378,6 +378,9 @@ export const trackForAutomation = internalMutation({
     projectId: v.id("projects"),
     issueId: v.id("integrationIssues"),
     body: v.string(),
+    // The rule's own texts, in place of the issue's.
+    name: v.optional(v.string()),
+    description: v.optional(v.string()),
     listKey: v.string(),
     taskTypeKey: v.optional(v.string()),
     labelId: v.optional(v.id("projectLabels")),
@@ -386,7 +389,7 @@ export const trackForAutomation = internalMutation({
   },
   // `created` false: the issue's tracked task, which the run reuses.
   returns: v.object({ taskId: v.id("tasks"), refId: v.string(), created: v.boolean() }),
-  handler: async (ctx, { issueId, body, taskTypeKey, ...task }): Promise<{ taskId: Id<"tasks">; refId: string; created: boolean }> => {
+  handler: async (ctx, { issueId, body, name: title, description, taskTypeKey, ...task }): Promise<{ taskId: Id<"tasks">; refId: string; created: boolean }> => {
     const issue = await getIssueById(ctx, issueId);
     const project = await getProjectById(ctx, task.projectId);
     if (!issue || !project) throw new ConvexError(errors.ISSUE_NOT_FOUND);
@@ -399,8 +402,8 @@ export const trackForAutomation = internalMutation({
     const result = await importIssueTask(ctx, { project, repositoryId: repository._id, number: issue.number, title: issue.title, url, backLinkAfterMs: 0 }, (): Promise<Infer<typeof createTaskResultValidator>> =>
       ctx.runMutation(internal.tasks.core.createForAutomation, {
         ...task,
-        name: issue.title,
-        description: issueTaskDescription(name, issue.number, url, body),
+        name: title ?? issue.title,
+        description: description ?? issueTaskDescription(name, issue.number, url, body),
         tags: fields.tags,
         ...(type ? { taskTypeKey: type } : {}),
       })

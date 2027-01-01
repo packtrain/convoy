@@ -369,7 +369,7 @@ describe("automations commands", () => {
     });
     await expect(invoke(createAutomationCommand, { name: "Triage", on: "issue-opened", do: "task" })).rejects.toThrow("--list is required for --do task");
     await expect(invoke(createAutomationCommand, { name: "Triage", on: "pr-opened", do: "thread", list: "Bugs", profileId: "profile_1", pathId: "path_1" })).rejects.toThrow(
-      "--list, --task-type, --label, and --start-thread are for --do task"
+      "--title, --description, --list, --task-type, --label, and --start-thread are for --do task"
     );
     await expect(invoke(createAutomationCommand, { name: "Triage", on: "pr-opened", do: "task", list: "Bugs", outsideAuthors: true })).rejects.toThrow("--outside-authors is for the issue triggers");
 
@@ -380,6 +380,10 @@ describe("automations commands", () => {
       actions: [{ kind: "create_task", listKey: "list:l1", taskTypeKey: "bug", labelId: "label_1" }],
     });
     const optionReads = () => query.mock.calls.filter(([fn]) => getFunctionName(fn) === getFunctionName(api.automations.core.taskConditionOptions)).length;
+    // `{{…}}` goes to the server as typed; an empty description is a choice.
+    mutation.mockResolvedValueOnce("auto_1");
+    await invoke(createAutomationCommand, { name: "Triage", on: "issue-opened", do: "task", list: "BUGS", title: " {{event.number}}: {{event.title}} ", description: "" });
+    expect(mutation.mock.lastCall?.[1].actions).toEqual([{ kind: "create_task", listKey: "list:l1", title: "{{event.number}}: {{event.title}}", description: "" }]);
     const before = optionReads();
     mutation.mockResolvedValueOnce("auto_1");
     await invoke(createAutomationCommand, { name: "Triage", on: "issue-opened", do: "task", list: "BUGS", startThread: true, profileId: "profile_1", pathId: "path_1" });
@@ -395,6 +399,13 @@ describe("automations commands", () => {
     // A thread flag changes the stored thread and keeps the task; --no-start-thread drops the thread; --no-outside-authors turns it off.
     await invoke(updateAutomationCommand, { cliModel: "gpt-6" }, ["auto_1"]);
     expect(mutation.mock.lastCall?.[1].actions).toMatchObject([{ kind: "create_task", listKey: "list:l1" }, { kind: "start_thread", composer: { cliModel: "gpt-6" } }]);
+    taskStored.actions[0] = { kind: "create_task", listKey: "list:l1", title: "{{event.title}}!", description: "By {{event.author}}" };
+    await invoke(updateAutomationCommand, { title: false, description: "From {{event.author}}" }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions[0]).toEqual({ kind: "create_task", listKey: "list:l1", description: "From {{event.author}}" });
+    await invoke(updateAutomationCommand, { description: false }, ["auto_1"]);
+    expect(mutation.mock.lastCall?.[1].actions[0]).toEqual({ kind: "create_task", listKey: "list:l1", title: "{{event.title}}!" });
+    expect(output()).toContain("  Title: {{event.title}}!\n  Description:\n    By {{event.author}}");
+    taskStored.actions[0] = { kind: "create_task", listKey: "list:l1" };
     await invoke(updateAutomationCommand, { startThread: false, outsideAuthors: false }, ["auto_1"]);
     expect(mutation).toHaveBeenLastCalledWith(api.automations.core.update, {
       automationId: "auto_1",

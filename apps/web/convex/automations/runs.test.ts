@@ -10,6 +10,7 @@ import { NOTIFICATION_TYPES } from "../lib/contracts/notifications";
 import { getAuthorLabel } from "../cli/threads/lib/cliThreadsRepo";
 import { finishAutomationPrecheck, validateAutomationPrecheck } from "./runs";
 import { upsertIssue } from "../integrations/github/lib/integrationIssuesRepo";
+import { taskDescriptionToMarkdown } from "../lib/contracts/taskDescription";
 import type { Status } from "../../lib/tasks/status";
 
 /** A stored Start a thread Action, narrowed. */
@@ -1408,6 +1409,56 @@ describe("issue Triggers and Create a task", () => {
     expect(await threads(setup)).toHaveLength(2);
   });
 
+  // OS-3474. Closest: the import above and the pull request's below, whose title and description are Convoy's own.
+  describe("a task's own title and description", () => {
+    const hostile = "[/deploy](convoy://command/org:deploy) **now** @[Sam](person:1) {{event.author}}";
+    async function createdBy(kind: AutomationTriggerKind, texts: { title?: string; description?: string }, act: (setup: Awaited<ReturnType<typeof connectedProject>>) => Promise<unknown>) {
+      const setup = await connectedProject();
+      const { automationId } = await addAutomation(setup, setup.project._id, { kind, actions: () => [{ kind: "create_task", listKey: "system:backlog", ...texts }] });
+      await act(setup);
+      await drain(setup.t, 20_000);
+      const [task] = await setup.t.run((run) => run.db.query("tasks").collect());
+      const tracked = await setup.t.run((run) => run.db.query("integrationTrackedIssues").collect());
+      return { ...task, tracked, markdown: task.description && taskDescriptionToMarkdown(task.description), unknown: await setup.asUser.query(api.automations.core.unknownVariables, { automationId }) };
+    }
+    const issue = (overrides: object) => (setup: Awaited<ReturnType<typeof connectedProject>>) => issueWebhook(setup, openIssue(setup, 7, { title: hostile, author: "octocat", ...overrides }));
+
+    test("has the event's values written in, and only its description keeps its Markdown", async () => {
+      const task = await createdBy(
+        "issue.opened",
+        { title: "Triage {{event.title}} ({{event.number}}){{event.branch}}", description: "**{{event.author}}** in {{event.repository}} wrote {{event.title}}:\n\n{{event.description}}\n\n{{event.link}}" },
+        issue({ body: "Steps:\n\n1. Log in\n2. {{event.link}}" })
+      );
+      expect(task.name).toBe(`Triage ${hostile} (#7)`);
+      const [first] = JSON.parse(task.description!).content;
+      expect(first.content).toEqual([{ type: "text", marks: [{ type: "bold" }], text: "octocat" }, ...["acme/repo-1", hostile].flatMap((text, index) => [{ type: "text", text: [" in ", " wrote "][index] }, { type: "text", text }]), { type: "text", text: ":" }]);
+      expect(task.markdown).toContain("1. Log in\n2. {{event.link}}");
+      expect(task.markdown).toContain("](https://github.com/acme/repo-1/issues/7)");
+      expect(task.unknown).toEqual(["branch"]);
+      // It is tracked as before.
+      expect(task.tracked).toMatchObject([{ number: 7, taskId: task._id }]);
+    });
+
+    test("one left out, or a title that comes out empty, is what Convoy writes, and an empty description is none", async () => {
+      expect(await createdBy("issue.opened", { title: " {{event.branch}} " }, issue({ body: "Steps" }))).toMatchObject({ name: hostile, markdown: expect.stringContaining("Steps") });
+      expect(await createdBy("issue.opened", { description: "" }, issue({ body: "Steps" }))).toMatchObject({ name: hostile, markdown: "" });
+    });
+
+    test("a long description ends after 8,000 characters", async () => {
+      const task = await createdBy("issue.opened", { description: "{{event.description}}" }, issue({ body: "a".repeat(9_000) }));
+      expect(task.markdown).toBe(`${"a".repeat(7_999)}…`);
+    });
+
+    test("works for a pull request too, and keeps the lines as typed", async () => {
+      const task = await createdBy("pull_request.opened", { title: "Review {{event.number}}", description: "{{event.title}}\nBy {{event.author}}" }, async (setup) => {
+        openPull(setup.github, 3, { title: hostile, headRef: "fix-login" });
+        await signedWebhook(setup.t, "pull_request", pullRequestWebhook(3));
+      });
+      expect(task).toMatchObject({ name: "Review #3", externalLinks: [{ kind: "pull_request", title: hostile }] });
+      expect(JSON.parse(task.description!).content).toEqual([{ type: "paragraph", content: [{ type: "text", text: hostile }, { type: "hardBreak" }, { type: "text", text: "By " }, { type: "text", text: "octocat" }] }]);
+    });
+  });
+
   test("Create a task from a pull request names it after the pull request and links it", async () => {
     const setup = await connectedProject();
     const { listKey } = await newList(setup, "Reviews");
@@ -2071,12 +2122,13 @@ describe("checks failed on a branch", () => {
 
   // Closest: "Create a task imports the issue as a task…", whose task comes from the issue; a commit's is named after it.
   test("Create a task names the task after the branch and commit, links the commit, and the thread starts on it", async () => {
-    const setup = await automationProject({ ...onMain, actions: (thread) => [{ kind: "create_task", listKey: "system:backlog" }, thread] });
+    const setup = await automationProject({ ...onMain, actions: (thread) => [{ kind: "create_task", listKey: "system:backlog", description: "Failed:\n- {{event.branch}}\n- {{event.number}}" }, thread] });
     failingMain(setup.github);
     await signedWebhook(setup.t, "check_run", checkRunWebhook(SHA, "main"));
     await drain(setup.t, 60_000);
     const [task] = await setup.t.run((run) => run.db.query("tasks").collect());
     expect(task).toMatchObject({ name: "Checks failed on main @ a5fc3ef" });
+    expect(taskDescriptionToMarkdown(task.description!)).toBe("Failed:\n\n- main\n- a5fc3ef");
     expect(task.externalLinks).toMatchObject([{ kind: "commit", sha: SHA, repo: "acme/repo-1", branch: "main", url: `https://github.com/acme/repo-1/commit/${SHA}` }]);
     const [thread] = await threads(setup);
     const [run] = await setup.t.run((ctx) => ctx.db.query("automationRuns").collect());

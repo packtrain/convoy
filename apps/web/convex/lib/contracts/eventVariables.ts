@@ -1,5 +1,5 @@
 import { eventParts, type EventField } from "@convoy/integrations";
-import { TRIGGER_CATALOG, TRIGGER_FIELDS, type AutomationTriggerKind } from "./automations";
+import { TRIGGER_CATALOG, TRIGGER_FIELDS, type AutomationAbout, type AutomationTriggerKind } from "./automations";
 
 // An event's fields as variables, `{{event.title}}`, in an automation's texts (docs/specs/automations.md#variables).
 
@@ -23,6 +23,15 @@ export type VariableSource = { provider: string; event: string; fields: readonly
 const variable = /(?<!\$)\{\{event\.([^\s{}](?:[^{}\r\n\u2028\u2029]{0,198}[^\s{}])?)\}\}/g;
 
 export const variableText = (name: string) => `{{event.${name}}}`;
+
+/** The title and description of a created task in the form, until someone writes others. They aren't stored: the run makes the task as it always did. */
+export const TASK_TEXTS: Record<AutomationAbout, { title: string; description: string }> = {
+  pull_request: { title: variableText("title"), description: "" },
+  issue: { title: variableText("title"), description: `${variableText("link")}\n\n${variableText("description")}` },
+  commit: { title: variableText("title"), description: "" },
+  task: { title: variableText("title"), description: "" },
+  connection_event: { title: variableText("title"), description: variableText("description") },
+};
 
 /** The text in order, with each variable as its name. */
 export function splitVariables(text: string): (string | { name: string })[] {
