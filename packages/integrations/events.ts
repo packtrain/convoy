@@ -136,6 +136,41 @@ export const idWords = new Set(["id", "gid", "uri"]);
 export const nounOf = (name: string) => keyWords(name).filter((word) => !idWords.has(word));
 /** Whether a setting takes an ID, by its name. */
 export const isIdName = (name: string) => keyWords(name).some((word) => idWords.has(word)) && nounOf(name).length > 0;
+/** What an ID looks like next to the words in a link. */
+const looksLikeId = (part: string) => /^(\d{4,}|[\w:@.-]{20,}|(?=.*\d)(?=.*[A-Z])\w{6,})$/.test(part);
+/** Some services put the thing's name before its ID: "work-6Jf8VQXxpwv56VQ7". */
+const withoutName = (part: string) => part.replace(/^(?:[a-z][a-z0-9]*-)+(?=[A-Za-z0-9]{10,}$)(?=.*\d)(?=.*[A-Z])/, "");
+
+/** The path of a link in parts, and what follows its "?". Null when the text is no link. */
+function toLink(text: string) {
+  if (!/^https?:\/\//i.test(text.trim())) return null;
+  try {
+    const { pathname, searchParams } = new URL(text.trim());
+    return { parts: pathname.split("/").filter(Boolean).map((part) => withoutName(decodeURIComponent(part))), query: [...searchParams] };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The ID that a link has for a setting (docs/specs/connectors.md#the-values-of-a-setting). Null when several could be it, or none.
+ * Undefined when the text is no link, or when the setting doesn't take an ID or takes a link itself.
+ */
+export function idInLink(name: string, text: string): string | null | undefined {
+  const link = isIdName(name) && !keyWords(name).includes("uri") ? toLink(text) : null;
+  if (!link) return undefined;
+  const { parts, query } = link;
+  const noun = nounOf(name).at(-1)!;
+  const isNoun = (part: string) => [noun, `${noun}s`, nounOf(name).join("")].includes(part.toLowerCase());
+  // In "channels/123456/987654" the word doesn't say which one is the channel.
+  const named = parts.filter((part, index) => index > 0 && isNoun(parts[index - 1]) && /\d/.test(part) && !looksLikeId(parts[index + 1] ?? ""));
+  const asked = query.filter(([key]) => [noun, `${noun}_id`, "id"].includes(joined(key)) || (key.length > 3 && noun.endsWith(key))).map(([, value]) => value);
+  // After another word it's the ID of something else: a file's for a folder.
+  const other = parts.filter((part, index) => looksLikeId(part) && (isNoun(parts[index - 1] ?? noun) || !/^[a-z]{3,}$/i.test(parts[index - 1])));
+  const found = [named, asked, other].find((ids) => ids.length > 0) ?? [];
+  return found.length === 1 ? found[0] : null;
+}
+
 /** What services call the name of something, the best one first. */
 const nameKeys = ["name", "title", "display_name", "full_name", "subject", "summary"];
 /** The key of an item's name: the first that is a plain value, in its schema or in its data. */
@@ -290,7 +325,10 @@ export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Reco
   const unknown = Object.keys(given).find((name) => !event.settings.some((setting) => setting.name === name));
   if (unknown !== undefined) return { problem: `This event has no setting "${unknown}"` };
   for (const { name, label, kind, options, required } of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
-    const value = typeof given[name] === "string" ? given[name].trim() : given[name];
+    const typed = typeof given[name] === "string" ? given[name].trim() : given[name];
+    const linked = typeof typed === "string" ? idInLink(name, typed) : undefined;
+    if (linked === null) return { problem: `${label} needs its ID. This link doesn’t show clearly which one that is.` };
+    const value = linked ?? typed;
     if (value === undefined || value === "") {
       if (required) return { problem: `${label} is required` };
       continue;

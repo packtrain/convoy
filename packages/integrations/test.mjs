@@ -17,6 +17,7 @@ import {
   readDelivery,
   readsOutsiders,
   execute,
+  idInLink,
   gatewayOperation,
   gatewayService,
   gatewayServices,
@@ -582,6 +583,12 @@ test("a service's events come from the catalog alone, also for a service that Co
   for (const [given, problem] of [[{}, "Orb is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
     assert.ok(checkSettings(events[0], given).problem.includes(problem), problem);
 
+  // A link counts as the ID in it. Without a clear one the person has to give it.
+  const link = "https://zorb.test/orbs/1234/find";
+  assert.deepEqual(checkSettings(events[0], { orb_id: link }), { settings: { orb_id: "1234" } });
+  assert.equal(checkSettings(events[0], { orb_id: "https://zorb.test/home" }).problem, "Orb needs its ID. This link doesn’t show clearly which one that is.");
+  assert.deepEqual(checkSettings({ settings: [{ ...events[0].settings[0], name: "group_uri" }] }, { group_uri: link }), { settings: { group_uri: link } });
+
   // The extras only add to what the catalog says. "Team" is what a person calls it.
   const linear = await composio("demo_acme_1", composioFixture).events({ slug: "linear", name: "Linear" });
   assert.deepEqual(linear.map(({ slug, name, settings }) => [slug, name, settings[0].label, settings[0].listed]), [["LINEAR_PRIVATE_TEAM_ISSUE_CREATED", "Issue created", "Team", true]]);
@@ -890,4 +897,37 @@ test("Convoy uses the account's webhook as it is, and refuses one in another for
   assert.deepEqual(seen, ["GET", "POST", "GET"]);
   for (const changed of [{ version: "V2" }, { enabled_events: ["composio.trigger.disabled"] }]) await assert.rejects(answer([{ ...theirs, ...changed }]).webhookSecret("https://convoy.test/a"), { reason: "gone" });
   assert.ok(calls.every(([method]) => method === "GET"));
+});
+
+// Closest: the settings in "a service's events…", which has one link. These are the shapes of real ones.
+test("the ID in a service's link is the one of what the setting takes, or none when several could be it", () => {
+  for (const [setting, link, id] of [
+    ["board_id", "https://trello.com/b/TH6F0pTM/my-board", "TH6F0pTM"],
+    ["board_id", "https://trello.com/b/TH6F0pTM/2026-q4-plan", "TH6F0pTM"],
+    ["project_gid", "https://app.asana.com/0/1213430481840948/1213430481840999", null],
+    ["project_gid", "https://app.asana.com/1/1200000000000001/project/1213430481840948/list/1213430481840950", "1213430481840948"],
+    ["spreadsheet_id", "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit?gid=0#gid=0", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"],
+    ["presentation_id", "https://docs.google.com/presentation/d/1EAYk18WDjIG-zp_0vLm3CsfQh_i8eXc67Jo2O9C6Vuc/edit", "1EAYk18WDjIG-zp_0vLm3CsfQh_i8eXc67Jo2O9C6Vuc"],
+    ["folder_id", "https://drive.google.com/drive/folders/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74"],
+    ["folder_id", "https://drive.google.com/drive/u/0/folders/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74?usp=sharing", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74"],
+    ["file_id", "https://drive.google.com/file/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74/view", "1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74"],
+    ["file_id", "https://app.box.com/file/209048910230", "209048910230"],
+    ["folder_id", "https://app.box.com/folder/163551234567", "163551234567"],
+    ["folder_id", "https://app.box.com/file/209048910230", null],
+    ["baseId", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd", null],
+    ["tableId", "https://airtable.com/appZueQaLuTv7fSXjJx/tblCQdEDrzVc5QEQKf/viw123456789abcd", null],
+    ["list_id", "https://app.clickup.com/9012345678/v/li/901234567890", null],
+    ["workspace_id", "https://app.clickup.com/9012345678/home", "9012345678"],
+    ["page_id", "https://acme.atlassian.net/wiki/spaces/ENG/pages/123456789/Runbook+2026", "123456789"],
+    ["board_id", "https://acme.monday.com/boards/5031079519", "5031079519"],
+    ["form_id", "https://form.typeform.com/to/x2DfMTz9", "x2DfMTz9"],
+    ["channel_id", "https://www.youtube.com/channel/UC_x5XG1OV2P6uZZ5FSM9Ttw", "UC_x5XG1OV2P6uZZ5FSM9Ttw"],
+    ["channel_id", "https://www.youtube.com/@GoogleDevelopers", null],
+    ["playlist_id", "https://www.youtube.com/playlist?list=PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc", "PLOU2XLYxmsIJ5Bl3HmuxKY5WE555cu9Uc"],
+    ["channel_id", "https://discord.com/channels/123456789012345678/987654321098765432", null],
+    ["meeting_id", "https://us02web.zoom.us/j/81234567890?pwd=abc", "81234567890"],
+    ["project_id", "https://app.todoist.com/app/project/work-6Jf8VQXxpwv56VQ7", "6Jf8VQXxpwv56VQ7"],
+    ["board_id", "https://acme.atlassian.net/jira/software/projects/ENG/boards/711", "711"],
+    ["channel_id", "https://teams.microsoft.com/l/channel/19%3A18447588c5144340862622317c9d8187%40thread.tacv2/General?groupId=e4642355-7ad2-4e70-bf86-c6a68891b6bb", "19:18447588c5144340862622317c9d8187@thread.tacv2"],
+  ]) assert.equal(idInLink(setting, link), id, `${setting} in ${link}`);
 });

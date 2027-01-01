@@ -965,6 +965,41 @@ describe("AutomationSettingsPage", () => {
       expect(updateMock.mock.calls[0][0].trigger.source.settings.map(({ name, value }: { name: string; value: string }) => [name, value])).toEqual([["note", "hi"], ["board_id", "b2"], ["list_id", "l2"]]);
     });
 
+    // Closest: the test above, which picks what the list has.
+    test("a pasted link fills in the ID, in the search of a list and in a text field", async () => {
+      const list = { tool: "FORMS", inputs: [] };
+      const sent = happens("SENT", "Form sent", [setting("form_id", { label: "Form", list }), setting("folder_id", { label: "Folder" }), setting("note", { label: "Note" })]);
+      events.list.mockResolvedValue([{ connectionId: "conn_t", name: "Acme Forms", provider: "typeform", service: "Typeform", outsiders: false, events: [sent] }]);
+      events.choices.mockReset().mockResolvedValue([{ id: "x2DfMTz9", name: "Feedback" }, { id: "b2", name: "Website" }]);
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source: { connectionId: "conn_t", provider: "typeform", service: "Typeform", event: "SENT", name: "Form sent", version: "7", settings: [] } } };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      const search = async (text: string) => {
+        if (!screen.queryByPlaceholderText("Search or paste a link...")) fireEvent.click(await screen.findByLabelText("Form"));
+        fireEvent.change(await screen.findByPlaceholderText("Search or paste a link..."), { target: { value: text } });
+      };
+      // One that is listed has its name. Another one has its ID.
+      await search("https://form.typeform.com/to/x2DfMTz9");
+      expect(await screen.findByRole("button", { name: "Feedback" })).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Website" })).toBeNull();
+      await search("https://form.typeform.com/help");
+      expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
+      await search("Feedbak");
+      expect(screen.getByText("Nothing found.")).toBeTruthy();
+      await search("https://form.typeform.com/to/Qr7sTUv8");
+      fireEvent.click(await screen.findByRole("button", { name: "Use ID “Qr7sTUv8”" }));
+      await waitFor(() => expect(screen.getByLabelText("Form").textContent).toBe("Qr7sTUv8"));
+
+      const folder = screen.getByLabelText<HTMLInputElement>("Folder");
+      expect([folder.placeholder, screen.getByLabelText<HTMLInputElement>("Note").placeholder]).toEqual(["Paste a link or an ID", ""]);
+      fireEvent.change(folder, { target: { value: "https://app.box.com/home" } });
+      expect(screen.getByText("This link doesn’t show clearly which ID it is. Enter the ID.")).toBeTruthy();
+      fireEvent.paste(folder, { clipboardData: { getData: () => "https://app.box.com/folder/163551234567" } });
+      expect(folder.value).toBe("163551234567");
+      // A text that takes no ID keeps its link.
+      fireEvent.paste(screen.getByLabelText("Note"), { clipboardData: { getData: () => "https://app.box.com/folder/163551234567" } });
+      expect(screen.getByLabelText<HTMLInputElement>("Note").value).toBe("");
+    });
+
     // Closest: "conditions picked from the options, or typed…", whose fields are the same for every pull request. An event brings its own.
     test("an event's conditions are the fields that its service describes, each with what fits its kind", { timeout: 15_000 }, async () => {
       const fields = [
@@ -1108,7 +1143,7 @@ describe("AutomationSettingsPage", () => {
       // Without the list its ID can still be typed. Looking at it changes nothing.
       await waitFor(() => expect(screen.getByLabelText("Team").textContent).toBe("Design"));
       fireEvent.click(screen.getByLabelText("Team"));
-      expect(await screen.findByText("Couldn’t load the list. Enter its ID.")).toBeTruthy();
+      expect(await screen.findByText("Couldn’t load the list.")).toBeTruthy();
       expect(screen.getByLabelText<HTMLInputElement>("Team").value).toBe("t2");
       expect(screen.getByRole<HTMLButtonElement>("button", { name: "Save" }).disabled).toBe(true);
       open({ startBlock: undefined, toolsPaused: true }, { review: "4.a", paused: [{ by: "Sam", kind: "agent", name: "Triage" }], tools: [create] });

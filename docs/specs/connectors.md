@@ -1310,7 +1310,10 @@ On 1 January 2027 this found a list for every required ID of 173 events, with on
 - **Read** when someone opens the field, in one call with that connection, for the first page of at most 250. Composio counts it as a tool call, like a thread's. There is no call for a field that nobody opens.
 - **The names** are in `connectorEventChoices`, for the lists of a board under a key with the board's ID (`choicesKey`). So each board's lists stay apart, and the automation's page shows names without a call.
 - **Rows** come from the first list in the answer whose things have IDs (`readRows`). What the service marks as closed, archived or deleted is left out. Without a name the ID shows.
-- **When it fails,** for example because the sign-in lacks the permission, the field takes a typed ID and says so. The save never depends on the list.
+- **When it fails,** for example because the sign-in lacks the permission, the field takes a link or an ID and says so. The save never depends on the list.
+- **A pasted link** counts as the ID in it (`idInLink`), in the search of a list, in a text field and in the CLI. The form shows the ID at once, and `checkSettings` does the same for every save. So a thing that isn't on the first page can still be chosen.
+  The ID is the part after the setting's own word ("folder/163551234567"), or else the only part that looks like an ID and doesn't follow another word. When several could be it, nothing is guessed: the form and the save ask for the ID.
+  Of 26 typical links of 18 services 21 give their ID and 5 ask for it, among them Asana's old links and Airtable's. A setting that takes a link itself, such as Calendly's `group_uri`, keeps it.
 - **A connection limited to one team or project** never lists more than that.
 
 ### Event extras

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useAction } from "convex/react";
+import { idInLink } from "@convoy/integrations";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { InfoPopover } from "@/components/custom/info-popover";
@@ -47,6 +48,9 @@ export function useConnectionEvents(projectId: Id<"projects">, enabled: boolean)
   return enabled ? { connections: read.connections, failed: read.failed, retry } : { connections: [], failed: false, retry };
 }
 
+/** Whether a link to the thing says its ID. */
+const takesId = (name: string) => idInLink(name, "https://a.test") !== undefined;
+
 /** What a changed form compares: the event and its values, in one order. */
 export const eventSourceKey = (source: AutomationEventSource | undefined) =>
   source ? JSON.stringify([source.connectionId, source.event, source.settings.map(({ name, value }) => [name, String(value)]).sort(([a], [b]) => (a < b ? -1 : 1))]) : "";
@@ -54,6 +58,8 @@ export const eventSourceKey = (source: AutomationEventSource | undefined) =>
 /** The first required setting without a value. */
 export const missingSetting = (event: CatalogEvent | undefined, source: AutomationEventSource | undefined) =>
   event?.settings.find(({ name, required }) => required && !source?.settings.some((item) => item.name === name && String(item.value).trim())) ?? null;
+
+const UNCLEAR_LINK = "This link doesn’t show clearly which ID it is. Enter the ID.";
 
 /** The settings that say which list this one is picked from, such as the board of a list. */
 const parentsOf = ({ list }: Setting) => (list?.inputs ?? []).flatMap(({ setting }) => setting ?? []);
@@ -92,7 +98,7 @@ export function EventSettings({ projectId, source, event, onChange, missing, dis
       const others = settings.filter((item) => item.name !== name && isKnown(item) && !isOfThis(item));
       onChange(next === "" ? others : [...others, { name, label, value: next, ...(shown !== undefined && { shown }) }]);
     };
-    const problem = missing === name ? `${label} is required` : null;
+    const problem = missing === name ? `${label} is required` : value && idInLink(name, String(value.value)) === null ? UNCLEAR_LINK : null;
     const errorId = problem ? `${fieldId(name)}-error` : undefined;
     const props = { setting, value, set, disabled, errorId };
     const given = Object.fromEntries(parentsOf(setting).map((parent) => [parent, settings.find((item) => item.name === parent)?.value ?? ""]));
@@ -134,13 +140,19 @@ function Text({ setting: { name, kind, default: preset }, value, set, disabled, 
       autoFocus={autoFocus}
       id={fieldId(name)}
       value={value ? String(value.value) : ""}
-      placeholder={preset ?? undefined}
+      placeholder={preset ?? (takesId(name) ? "Paste a link or an ID" : undefined)}
       maxLength={500}
       inputMode={kind === "integer" ? "numeric" : kind === "number" ? "decimal" : undefined}
       disabled={disabled}
       aria-invalid={errorId ? true : undefined}
       aria-describedby={errorId}
       onChange={(event) => set(event.target.value)}
+      onPaste={(event) => {
+        const id = idInLink(name, event.clipboardData.getData("text"));
+        if (!id) return;
+        event.preventDefault();
+        set(id);
+      }}
     />
   );
 }
@@ -192,12 +204,16 @@ function Listed({ target, first, setting, value, set, disabled, errorId }: Input
     return (
       <>
         <Text setting={setting} value={value} set={set} disabled={disabled} errorId={errorId} autoFocus={open} />
-        <p className="text-xs text-muted-foreground">Couldn’t load the list. Enter its ID.</p>
+        <p className="text-xs text-muted-foreground">Couldn’t load the list.</p>
       </>
     );
   }
   const chosen = value && (choiceName(options ?? [], value.value) ?? value.shown ?? String(value.value));
-  const matches = (options ?? []).map(({ id }) => ({ id, name: choiceName(options!, id)! })).filter((option) => option.name.toLowerCase().includes(query.trim().toLowerCase()));
+  const typed = query.trim();
+  const linked = idInLink(name, typed);
+  const matches = (options ?? []).map(({ id }) => ({ id, name: choiceName(options!, id)! })).filter((option) => option.id === (linked ?? typed) || (linked === undefined && option.name.toLowerCase().includes(typed.toLowerCase())));
+  // A list can be too long to have everything. An ID has a number in it, or is an address.
+  const other = options !== null && matches.length === 0 ? (linked ?? (linked === undefined && takesId(name) && /^\S*[\d@]\S*$/.test(typed) ? typed : null)) : null;
   const pick = (id: string, shown?: string) => {
     set(id, shown);
     show(false);
@@ -216,14 +232,15 @@ function Listed({ target, first, setting, value, set, disabled, errorId }: Input
         </Button>
       }
     >
-      <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search..." listClassName="max-h-80">
+      <SearchablePicker query={query} onQueryChange={setQuery} placeholder={takesId(name) ? "Search or paste a link..." : "Search..."} listClassName="max-h-80">
         {!required && value ? <SearchablePickerItem onClick={() => pick("")}>Not set</SearchablePickerItem> : null}
         {matches.map((option) => (
           <SearchablePickerItem key={option.id} checked={!!value && option.id === String(value.value)} onClick={() => pick(option.id, option.name)}>
             <span className="truncate">{visibleName(option.name)}</span>
           </SearchablePickerItem>
         ))}
-        {matches.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">{options === null ? "Loading…" : "Nothing found."}</div>}
+        {other ? <SearchablePickerItem onClick={() => pick(other)}><span className="truncate">Use ID “{other}”</span></SearchablePickerItem> : null}
+        {matches.length > 0 || other ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">{options === null ? "Loading…" : linked === null ? UNCLEAR_LINK : "Nothing found."}</div>}
       </SearchablePicker>
     </SheetPopover>
   );

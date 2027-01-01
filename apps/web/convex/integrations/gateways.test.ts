@@ -3389,6 +3389,11 @@ test("what a setting takes is listed with the service's own tool, for the board 
   // A tunnel of another cave has no name here. An ID that isn't listed can still be the right one.
   expect(await named({ cave_id: "2", tunnel_id: "t" })).toBe("Orb found · Cave: 2 · Tunnel: t");
 
+  // A pasted link counts as the ID in it, for the cave and for what is listed in it.
+  await choices("tunnel_id", { cave_id: "https://zorb.test/caves/1234/map" });
+  expect(asked().at(-1)).toEqual(["ZORB_LIST_TUNNELS", { idCave: 1234 }]);
+  expect(await named({ cave_id: "https://zorb.test/caves/1234/map" })).toBe("Orb found · Cave: 1234");
+
   // Without the cave, or the event whose setting it is, nothing says what to ask for.
   const before = request.mock.calls.length;
   for (const ask of [() => choices("tunnel_id"), () => choices("tunnel_id", { cave_id: " " }), () => choices("cave_id", {}, "ZORB_NOPE"), () => asUser.action(events.choices, { projectId, connectionId, setting: "cave_id" })]) await expect(ask()).rejects.toThrow();

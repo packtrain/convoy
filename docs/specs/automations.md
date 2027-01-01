@@ -1590,7 +1590,7 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   `checks-failed`. Each arrives in its Trigger's slice.
 - For a connection's event `--on` takes `linear:issue-created`: the connection by ID, name or service, and the
   event's name with hyphens, or its ID. `--set team=Engineering` fills in a setting, by its name or label. The value is
-  an ID or a name that the service lists. When [the list](connectors.md#the-values-of-a-setting) can't be read, the value counts as the ID and a line says so. Another board drops what was picked on the old one. On `update`, `--set` alone changes that setting, `--set team=` clears it, and either drops settings the event doesn't have anymore.
+  an ID, a link that has it, or a name that the service lists. When [the list](connectors.md#the-values-of-a-setting) can't be read, the value counts as the ID and a line says so. Another board drops what was picked on the old one. On `update`, `--set` alone changes that setting, `--set team=` clears it, and either drops settings the event doesn't have anymore.
   Without `--on` the stored connection and event have to be there still, by their IDs.
   `convoy connectors events` lists the events by connection. With `--connection` and `--event` it prints one event's
   settings and their values, and `--values list --set board=Roadmap` prints what one setting can be. `--do task` makes a task from the event, and takes no path or profile. The command never allows the event. It prints [who has to](connectors.md#who-may-use-an-event) and where.
@@ -1741,7 +1741,7 @@ The list:
 
 **Under the picker** are the event's settings, required ones first. The optional ones are behind "More settings". A setting whose values the service lists is a
 dropdown with a search, which reads them when it opens. One that depends on another says "Choose a board first", and is empty again when the board changes.
-When [the list](connectors.md#the-values-of-a-setting) can't be read, the field takes an ID. Then comes the [outside-text warning](connectors.md#event-extras) if it applies, which follows the Action.
+The search also takes a link or an ID of something that isn't listed. When [the list](connectors.md#the-values-of-a-setting) can't be read, the field takes those too. Then comes the [outside-text warning](connectors.md#event-extras) if it applies, which follows the Action.
 The number of [events this month](connectors.md#what-events-cost) shows once the event was asked for.
 
 ### An Automation's page
