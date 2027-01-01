@@ -73,3 +73,32 @@ filters by assignee or completion. All projects restores expanded groups.
 On phones a menu opens
 the rail and navigation together. Replies and task changes reset on reload.
 This visual prototype has no CLI or live connections.
+
+## Mobile navigation
+
+At `/playground/mobile-navigation`, a phone opens to Tasks. A wide screen
+shows Tasks, Threads and an open conversation sharing the same sample data.
+A floating, monochrome toolbar groups Tasks, Threads, Create, Search and
+More. Icons have accessible names. A pill marks the current view. Create
+offers both a task and a thread. Switch projects by tapping the project name. More
+includes Notifications with the project's unread count. Inbox is a separate
+planned feature.
+
+Switch lists directly above the task cards. Filters holds Active, Mine and
+Done. Task details show Status, Priority, Assignee and List under the title.
+More in the divider above the description reveals Type, Label, Due date,
+Repeat, Tags and Created. Less hides those rows and keeps any edits.
+Due dates appear only in task details to leave room for progress on cards.
+
+Threads has Active, Pinned and Done views. The conversation menu controls
+pinning and completion independently of the agent's run status. The composer
+names the agent.
+
+On a task, Start a thread stays at the bottom and opens the composer for
+that task. The comment button opens a text field in its place. Closing the
+field keeps the draft. Sending a comment restores the thread button.
+
+Back returns to the previous screen. Comments and replies keep their drafts
+when switching between a task and its thread. Reload resets the demo. This
+Playground proposal needs no CLI command and leaves the
+[mobile bar](mobile-bottom-nav.md) unchanged.
