@@ -64,6 +64,8 @@ import type { WorkingDirectorySelectorProfile } from "@/components/blocks/thread
 import { ThreadCliOfflineBanner } from "./thread-cli-offline-banner";
 import { ThreadDestructiveConfirmDialog } from "./thread-destructive-confirm-dialog";
 import { InlineForksProvider } from "../inline-forks";
+import { cn } from "@/lib/utils";
+import { ThreadTranscriptSkeleton } from "../workspace/thread-detail-skeleton";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ThreadForkDivider, ThreadForkHistory } from "./thread-fork-history";
 import { LoadingMessagesPlaceholder, ThreadMessageList } from "./thread-message-list";
@@ -138,10 +140,13 @@ export interface ThreadViewProps {
   /** Focus the composer once it is editable (a just-created thread, docs/specs/cli-thread-drafts.md). */
   autoFocusComposer?: boolean;
   /**
-   * Renders an Inline fork inside its parent's transcript: the fork's own messages without the copied
-   * run, and its composer, with no scroller of its own. Spec: docs/specs/cli-thread-fork.md#inline-forks.
+   * Renders an Inline fork: its own messages without the copied run, and its composer. "card" sits in the
+   * parent's transcript with no scroller of its own; "panel" fills a sidebar. Spec: docs/specs/cli-thread-fork.md#inline-forks.
    */
-  inline?: boolean;
+  inline?: "card" | "panel";
+  /** The side chat open in the host's sidebar, and how to close it there (docs/specs/cli-thread-fork.md#the-side-chats-panel). */
+  panelSideChatReplyId?: string | null;
+  onLeaveSideChatPanel?: () => void;
 }
 
 /** Messages an Inline fork opens on: the latest question and its answer. */
@@ -181,8 +186,11 @@ export function ThreadView({
   composerContainerClassName,
   composerContentClassName,
   autoFocusComposer = false,
-  inline = false,
+  inline,
+  panelSideChatReplyId,
+  onLeaveSideChatPanel,
 }: ThreadViewProps) {
+  const isCard = inline === "card";
   const threadId = chat._id;
   const {
     envelopes,
@@ -518,7 +526,7 @@ export function ThreadView({
     olderHistoryPaused,
     olderHistoryStalled,
     loadOlderChunks,
-    fixedStartRows: inline ? INLINE_START_ROWS : undefined,
+    fixedStartRows: isCard ? INLINE_START_ROWS : undefined,
     measure: measureTranscript,
     isFollowing: transcriptFollowing,
     scrollElement: transcriptScroller,
@@ -526,7 +534,7 @@ export function ThreadView({
     onSlideToLive: releaseHistory,
   });
   // A long answer can fill the first page on its own: read on until the question above it is there.
-  const needsMoreRows = inline && !isLoadingMessages && splitQueueStrip(messages, queueInStrip).rows.length < INLINE_START_ROWS && hasOlderToShow && !olderHistoryPaused;
+  const needsMoreRows = inline !== undefined && !isLoadingMessages && splitQueueStrip(messages, queueInStrip).rows.length < INLINE_START_ROWS && hasOlderToShow && !olderHistoryPaused;
   useEffect(() => {
     if (needsMoreRows && !isLoadingOlderChunks) loadOlderChunks();
   }, [isLoadingOlderChunks, loadOlderChunks, needsMoreRows]);
@@ -1037,6 +1045,7 @@ export function ThreadView({
     (forkId: Id<"cliThreads">, wrapForkSubmit: NonNullable<ThreadViewProps["wrapSubmit"]>, isForkSending: boolean) => (
       <InlineForkThread
         key={forkId}
+        inline="card"
         forkId={forkId}
         hostPathId={chatPathId}
         wrapSubmit={wrapForkSubmit}
@@ -1059,11 +1068,11 @@ export function ThreadView({
     [chatPathId, onBranchedIntoTab, onOpenArtifact, onOpenDiffFile, onOpenPullRequest, onOpenTask, onOpenTaskRef, onRevertFile, onRevertRun, organizationId, organizationSlug, projectAlias, readOnly, taskLinkHref]
   );
   // Beside the composer in a page, inside the card in a fork.
-  const stripClassName = inline ? "w-full min-w-0" : "mx-auto w-full max-w-3xl min-w-0 px-4 pb-2";
+  const stripClassName = isCard ? "w-full min-w-0" : "mx-auto w-full max-w-3xl min-w-0 px-4 pb-2";
 
   const transcript = (
       <ThreadMessageList
-        embedded={inline}
+        embedded={isCard}
         backgroundTasks={backgroundTasks}
         stopConfirmation={chat.metadata?.stopConfirmation}
         threadId={chat._id}
@@ -1130,7 +1139,13 @@ export function ThreadView({
     <ImageAnnotationsProvider value={readOnly ? null : imageAnnotations}>
       <TranscriptReadCacheProvider>
         {inline ? transcript : (
-          <InlineForksProvider threadId={threadId} canCreate={canBranch && !chat.inlineForkOf} renderFork={renderInlineFork}>
+          <InlineForksProvider
+            threadId={threadId}
+            canCreate={canBranch && !chat.inlineForkOf}
+            renderFork={renderInlineFork}
+            panelReplyId={panelSideChatReplyId}
+            onLeavePanel={onLeaveSideChatPanel}
+          >
             {transcript}
           </InlineForksProvider>
         )}
@@ -1163,7 +1178,7 @@ export function ThreadView({
               className={stripClassName}
             />
           ) : null}
-          {conversationComposerProps && !inline ? <ThreadCliOfflineBanner isOnline={activeProfile?.isOnline} className={stripClassName} /> : null}
+          {conversationComposerProps && !isCard ? <ThreadCliOfflineBanner isOnline={activeProfile?.isOnline} className={stripClassName} /> : null}
           {/* `min-w-0`: these rows sit outside the conversation scroller, so
               without it their min-content width clips the trailing edge inside
               a fixed-width mini-preview host (OS-1602). */}
@@ -1175,7 +1190,7 @@ export function ThreadView({
           />
         </>
       )}
-      {conversationComposerProps && inline ? (
+      {conversationComposerProps && isCard ? (
         <div className="min-w-0 rounded-xl bg-background print:hidden">
           <ThreadViewComposer {...conversationComposerProps} />
         </div>
@@ -1218,9 +1233,10 @@ function InlineComposerSkeleton() {
   );
 }
 
-/** An expanded Inline fork: loads the thread and shows it in its parent's transcript. */
-function InlineForkThread({
+/** An open Inline fork: loads the thread and shows it in its parent's transcript or the Side chats panel. */
+export function InlineForkThread({
   forkId,
+  inline,
   hostPathId,
   readOnly,
   wrapSubmit,
@@ -1229,7 +1245,7 @@ function InlineForkThread({
   onRevertRun,
   onRevertFile,
   ...host
-}: Omit<ThreadViewProps, "chat" | "cliMessages" | "inline"> & { forkId: Id<"cliThreads">; hostPathId: string }) {
+}: Omit<ThreadViewProps, "chat" | "cliMessages" | "inline"> & { forkId: Id<"cliThreads">; inline: "card" | "panel"; hostPathId: string }) {
   const { thread, isLoading } = useCliThread(forkId);
   const cliMessages = useCliMessages(forkId, { canWrite: threadCanWrite(thread), queueInStrip: isQueueInStrip(thread) });
   // The first send swaps the draft's composer for this one and takes its focus along. Read once it can take it: a marker
@@ -1247,13 +1263,14 @@ function InlineForkThread({
     [wrapSubmit]
   );
   if (!thread) {
+    if (inline === "panel" && isLoading) return <ThreadTranscriptSkeleton />;
     return isLoading ? (
       <>
         <LoadingMessagesPlaceholder />
         {readOnly ? null : <InlineComposerSkeleton />}
       </>
     ) : (
-      <p className="px-1.5 text-sm text-muted-foreground">This fork is no longer available.</p>
+      <p className={cn("text-sm text-muted-foreground", inline === "card" ? "px-1.5" : "p-4")}>This fork is no longer available.</p>
     );
   }
   // The host's Changes pane and Revert act on its own checkout.
@@ -1263,7 +1280,7 @@ function InlineForkThread({
       // Its editor and attachments read the draft on mount, so they mount again once the send has settled it.
       key={isSendPending ? "locked" : "ready"}
       {...host}
-      inline
+      inline={inline}
       isSendPending={isSendPending}
       chat={thread}
       cliMessages={cliMessages}
@@ -1272,7 +1289,7 @@ function InlineForkThread({
       onOpenDiffFile={sharesCheckout ? onOpenDiffFile : undefined}
       onRevertRun={sharesCheckout ? onRevertRun : undefined}
       onRevertFile={sharesCheckout ? onRevertFile : undefined}
-      composerContainerClassName="p-0"
+      composerContainerClassName={inline === "card" ? "p-0" : undefined}
       composerContentClassName="max-w-none"
       autoFocusComposer={takesFocus}
     />

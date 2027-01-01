@@ -12,6 +12,7 @@ import {
 } from "react";
 import { useMutation, useQuery } from "convex/react";
 import {
+  CornerDownRight,
   Eye,
   FileDiff,
   FileText,
@@ -125,7 +126,9 @@ import {
   type ThreadDisplayStatusInput,
 } from "@/lib/threads/display-status";
 import { THREAD_TOGGLE_DONE_HOTKEY, THREAD_TOGGLE_READ_HOTKEY, isEditableHotkeyTarget } from "@/lib/browser/hotkeys";
+import { SideChatsPanel } from "@/components/blocks/thread/inline-forks";
 import {
+  InlineForkThread,
   ThreadView,
   type ThreadViewSubmitHandler,
 } from "@/components/blocks/thread/thread-view/thread-view";
@@ -698,6 +701,12 @@ function ThreadWorkspaceBody({
     chosenPanelBeforeUrlTab === null || isUrlTab(chosenPanelBeforeUrlTab)
       ? defaultPanel
       : chosenPanelBeforeUrlTab;
+  // The markers' own subscription (Convex dedupes it).
+  const sideChats = useQuery(api.cli.threads.lists.listInlineForks, { threadId });
+  // The side chat the panel shows. Another thread's never matches, so a tab switch lands on the list.
+  const [sideChatReplyId, setSideChatReplyId] = useState<string | null>(null);
+  const leaveSideChat = useCallback(() => setSideChatReplyId(null), []);
+  const hasSideChatsTab = sideChats ? sideChats.length > 0 : activePanel === "sideChats";
   const [changesView, setChangesView] = useState<ThreadChangesView>({ kind: "latest" });
   const [changesAllCollapsed, setChangesAllCollapsed] = useState(false);
   const [changesDiffStyle, setChangesDiffStyle] = useState<ChangesDiffStyle>(readChangesDiffStyle);
@@ -1786,6 +1795,15 @@ function ThreadWorkspaceBody({
       label: "Tasks",
       icon: <ListTodo className="size-4" />,
     },
+    ...(hasSideChatsTab
+      ? [
+          {
+            id: "sideChats" as const,
+            label: sideChats ? `Side chats (${sideChats.length})` : "Side chats",
+            icon: <CornerDownRight className="size-4" />,
+          },
+        ]
+      : []),
     // Run-bound threads carry their run's live progress and controls
     // (docs/specs/workflows.md → Run view) — cancel must stay reachable once
     // lane threads exist and the container stops rendering its own view.
@@ -1969,6 +1987,7 @@ function ThreadWorkspaceBody({
   const panelTabId: ThreadWorkspaceTab =
     (isUrlTab(activePanel) && !urlTabIds[activePanel]) ||
     (activePanel === "workflow" && !workflowRunId) ||
+    (activePanel === "sideChats" && !hasSideChatsTab) ||
     (activePanel === "pullRequest" && !attachedPullRequest)
       ? defaultPanel
       : activePanel;
@@ -2025,6 +2044,38 @@ function ThreadWorkspaceBody({
       <ThreadTranscriptSkeleton />
     ) : resolvedPanel === "tasks" ? (
       renderTaskPane("tasks")
+    ) : resolvedPanel === "sideChats" ? (
+      <SideChatsPanel
+        forks={chat ? sideChats : undefined}
+        openReplyId={sideChatReplyId}
+        onOpenReplyIdChange={setSideChatReplyId}
+        readOnly={readOnly}
+        renderFork={(forkId, wrapSubmit, isSending) =>
+          chat ? (
+            <InlineForkThread
+              key={forkId}
+              forkId={forkId}
+              inline="panel"
+              hostPathId={chat.pathId}
+              wrapSubmit={wrapSubmit}
+              isSendPending={isSending}
+              readOnly={readOnly}
+              organizationSlug={params.organizationSlug}
+              projectAlias={params.projectAlias}
+              organizationId={project?.organizationId}
+              taskLinkHref={threadViewTaskLinkHref}
+              onOpenTask={handleOpenTaskInSidebar}
+              onOpenArtifact={handleOpenArtifact}
+              onOpenTaskRef={handleOpenTaskRef}
+              onOpenPullRequest={handleOpenPullRequest}
+              onOpenDiffFile={runFileOpContext ? handleOpenDiffFile : undefined}
+              onRevertRun={runFileOpContext ? handleRevertRun : undefined}
+              onRevertFile={runFileOpContext ? handleRevertFile : undefined}
+              onBranchedIntoTab={groupAtCap ? undefined : handleBranchedIntoTab}
+            />
+          ) : null
+        }
+      />
     ) : resolvedPanel === "workflow" && workflowRunId ? (
       <WorkflowRunPanel runId={workflowRunId} params={params} />
     ) : resolvedPanel === "pullRequest" || resolvedPanel === "openedPullRequest" ? null : resolvedPanel === "evidence" ? (
@@ -2354,6 +2405,8 @@ function ThreadWorkspaceBody({
                     onHandoffToNewThread={handoffToNewThread}
                     onHandoffToNewTab={handoffToNewTab}
                     autoFocusComposer={autoFocusComposer}
+                    panelSideChatReplyId={sideChatReplyId}
+                    onLeaveSideChatPanel={leaveSideChat}
                   />
                 ) : (
                   <ThreadTranscriptSkeleton />
