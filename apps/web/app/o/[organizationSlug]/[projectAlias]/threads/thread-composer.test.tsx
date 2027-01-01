@@ -46,6 +46,7 @@ Object.defineProperty(URL, "revokeObjectURL", {
 
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
+  useQueries: () => ({}),
   // The top-bar working-directory selector mounts without a provider (OS-1218).
   useMutation: () => vi.fn(),
   useAction: () => vi.fn(),
@@ -877,7 +878,7 @@ describe("ThreadComposer", () => {
       },
     });
 
-    fireEvent.click(await screen.findByRole("button", { name: /button\.tsx/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /button\.tsx/ }));
 
     await vi.waitFor(() => {
       expect(onInputChange).toHaveBeenCalledWith(expect.stringContaining("@src/components/button.tsx"));

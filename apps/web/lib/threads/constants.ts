@@ -1,7 +1,10 @@
 export const THREAD_TITLE_MAX_LENGTH = 120;
 
-/** `@[label](model:runtime/model)`, a composer model mention (docs/specs/cli-composer-file-mentions.md#model-mentions-os-2739). */
-export const MODEL_MENTION_PATTERN = /@\[([^[\]\n]+)\]\(model:([a-z-]+)\/([^\s()]+)\)/g;
+/** What a composer mention can name by ID, besides a model (docs/specs/cli-composer-file-mentions.md#wire-format). */
+export const RESOURCE_MENTION_KINDS = ["agent", "person", "workflow", "automation"] as const;
+
+/** `@[label](kind:slug)`, a composer mention with an identity. Groups: label, kind, slug. */
+export const MENTION_LINK_PATTERN = new RegExp(`@\\[([^[\\]\\n]+)\\]\\((model|${RESOURCE_MENTION_KINDS.join("|")}):([^\\s()]+)\\)`, "g");
 
 /**
  * Query param on the project threads index that opens the new-thread composer

@@ -21,7 +21,7 @@ const editorMocks = vi.hoisted(() => {
   const run = vi.fn();
   const focus = vi.fn(() => ({ run }));
   const chain = vi.fn(() => ({ focus }));
-  const doc = { type: { name: "doc" } };
+  const doc = { type: { name: "doc" }, textBetween: vi.fn() };
 
   return {
     run,
@@ -47,7 +47,7 @@ const editorMocks = vi.hoisted(() => {
       off: vi.fn(),
       on: vi.fn(),
       setEditable: vi.fn(),
-      view: { dispatch: vi.fn() },
+      view: { dispatch: vi.fn(), dom: document.createElement("div"), posAtCoords: vi.fn(), coordsAtPos: vi.fn() },
       state: {
         doc,
         tr: {},
@@ -255,6 +255,31 @@ describe("TaskDescriptionEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy as markdown" }));
 
     expect(toastMocks.error).toHaveBeenCalledWith("Clipboard is unavailable");
+  });
+
+  // The Show more test uses a collapsed description. Artifact margins surround an expanded editor.
+  test("clicks in either margin focus the line at the pointer height without scrolling", () => {
+    render(<TaskDescriptionEditor value={null} onSave={vi.fn()} borderless />);
+    const { view } = editorMocks.editor;
+    vi.spyOn(view.dom, "getBoundingClientRect").mockReturnValue(new DOMRect(200, 50, 600, 900));
+    view.posAtCoords.mockReturnValueOnce({ pos: 12 }).mockReturnValueOnce({ pos: 83 });
+
+    fireEvent.mouseDown(screen.getByTestId("prosemirror"), { clientX: 350, clientY: 100 });
+    expect(editorMocks.focus).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByTestId("description-content"), { clientX: 30, clientY: 110 });
+    expect(editorMocks.focus).toHaveBeenLastCalledWith(12, { scrollIntoView: false });
+    expect(view.posAtCoords).toHaveBeenLastCalledWith({ left: 201, top: 110 });
+
+    // A soft wrap shares a position with the start of the next line.
+    editorMocks.doc.textBetween.mockReturnValueOnce(" ");
+    view.coordsAtPos.mockReturnValueOnce({ top: 290 }).mockReturnValueOnce({ top: 260, bottom: 280 });
+    fireEvent.mouseDown(screen.getByTestId("editor-content"), { clientX: 830, clientY: 270 });
+    expect(editorMocks.focus).toHaveBeenLastCalledWith(82, { scrollIntoView: false });
+    expect(view.posAtCoords).toHaveBeenLastCalledWith({ left: 799, top: 270 });
+
+    fireEvent.mouseDown(screen.getByTestId("description-content"), { clientX: 30, clientY: 970 });
+    expect(editorMocks.focus).toHaveBeenLastCalledWith("end");
   });
 
   describe("collapsible", () => {

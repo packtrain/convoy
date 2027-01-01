@@ -271,6 +271,8 @@ All conditions that are set must pass. A field left empty means any.
 - The task pickers offer `automations.core.taskConditionOptions`: the
   project's active Lists, Backlog, and its labels. Statuses and task types are
   the built-in ones, so they need no read. These pickers take no typed value.
+  A List has the icon it has in the Lists menu: a circle in the List's color,
+  or a dashed circle for Backlog.
 - The form and the list read both once when they open, not as
   subscriptions, because every sync rewrites the rows they come from. A
   failed read shows a toast, and typed values still work.

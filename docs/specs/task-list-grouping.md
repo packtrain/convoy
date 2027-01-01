@@ -9,6 +9,12 @@ Layout switching remains in the page header. The board
 also offers Owner. Both views share group membership, order, empty groups,
 creation defaults and drop updates with the existing board rules.
 
+The thread sidebar's Tasks tab uses the active List's saved list grouping,
+including the project default when the List inherits it. If the grouping is
+None and the List has sections, it groups by section. This applies to rows
+and cards. Cross-list search and archived tasks stay flat. This reuses existing
+List settings and needs no CLI command.
+
 Assignee uses the delegated agent when present, otherwise the human owner.
 Owner always uses the human owner. Moving to an Owner group changes only the
 owner and preserves delegation. No owner explicitly clears the owner.

@@ -19,7 +19,10 @@ import { useMappedTasks } from "@/lib/tasks/hooks/tasks/use-task-view-state";
 import { useDebounce } from "@/hooks/react/use-debounce";
 import type { Status as TaskStatus } from "@/lib/tasks/status";
 import type { TaskTableColumnId } from "@/lib/tasks/task-table-columns";
-import type { DefaultListId } from "@/lib/task-lists/system-lists";
+import { useTaskGrouping } from "@/components/blocks/task-grouping";
+import { useTaskSections } from "@/lib/tasks/hooks/use-task-sections";
+import { resolveDefaultView, type DefaultViewSettings } from "@/lib/navigation/project-state";
+import { isSystemListRef, type DefaultListId } from "@/lib/task-lists/system-lists";
 import type {
   ArchiveFilter,
   AssigneeFilter,
@@ -63,6 +66,7 @@ interface ThreadTasksPanelProps {
   onFiltersChange?: (patch: Partial<ThreadTasksPanelFilters>) => void;
   defaultViewListId?: DefaultListId | null;
   defaultViewListRef?: string;
+  projectView?: DefaultViewSettings | null;
   hiddenTaskTableColumns?: readonly TaskTableColumnId[];
   allowedStatuses?: TaskStatus[];
   currentUserId?: string;
@@ -75,6 +79,7 @@ export function ThreadTasksPanel({
   onFiltersChange,
   defaultViewListId = null,
   defaultViewListRef,
+  projectView,
   hiddenTaskTableColumns,
   allowedStatuses,
   currentUserId,
@@ -118,16 +123,14 @@ export function ThreadTasksPanel({
   const isMobile = useIsMobile();
   const useCards = panelWidth === null ? isMobile : panelWidth < 768;
 
+  const shownListRef = selectedListRef ?? defaultViewListRef ?? null;
   const selectedList = useSelectedTaskList({
     projectId,
-    selectedListRef,
-    onInvalidListRef: useCallback(
-      () => patchFilters({ selectedListRef: null }),
-      [patchFilters]
-    ),
+    selectedListRef: shownListRef,
+    onInvalidListRef: useCallback(() => {
+      if (selectedListRef) patchFilters({ selectedListRef: null });
+    }, [patchFilters, selectedListRef]),
   });
-  // Always named, since a query or create without a List means the default task list.
-  const shownListRef = selectedListRef ?? defaultViewListRef ?? null;
   const taskResult = useTasks(projectId, archiveFilter, statusFilter, shownListRef);
   const moveToList =
     archiveFilter === "active" ? taskResult.moveToList : undefined;
@@ -177,7 +180,37 @@ export function ThreadTasksPanel({
   );
 
   const { canCreateTask, canUpdateTask } = useProjectPermissions(projectId);
+  const showList = !isSearching && archiveFilter !== "archived";
+  const { listGroupBy } = resolveDefaultView(projectView, selectedList);
+  const deriveSections = showList && listGroupBy === "none";
+  const sections = useTaskSections(deriveSections ? projectId : undefined, shownListRef);
+  const groupBy = deriveSections && sections.sections.length ? "section" : listGroupBy;
+  const grouping = useTaskGrouping({
+    projectId,
+    userId: currentUserId,
+    listRef: shownListRef,
+    groupBy: showList ? groupBy : "none",
+    tasks,
+    allowedStatuses,
+    statusFilter,
+    assigneeFilter,
+    archived: archiveFilter === "archived",
+    addTask: taskResult.addTask,
+    updateTask: taskResult.updateTask,
+    setParent: taskResult.setParent,
+    moveTask: taskResult.moveTask,
+    reorderMultiple: taskResult.reorderMultiple,
+  });
+  const listLoading = shownListRef !== null && !isSystemListRef(shownListRef) && selectedList === undefined;
+  const groupingLoading = showList && (listLoading || (deriveSections && sections.isLoading) || grouping.isLoading);
+  const activeGrouping = grouping.enabled ? grouping : undefined;
   const table = useTaskTableController({
+    transformRows: activeGrouping?.transformRows,
+    resolveDraft: activeGrouping?.resolveDraft,
+    navigateGroups: activeGrouping?.navigate,
+    groupAddRowAfter: activeGrouping?.addRowAfter,
+    revealGroupRow: activeGrouping?.reveal,
+    allowRootAddTask: grouping.allowRootCreation,
     allTasks: tasks,
     updateTask: taskResult.updateTask,
     deleteTask: taskResult.deleteTask,
@@ -204,7 +237,7 @@ export function ThreadTasksPanel({
     containerRef: tableContainerRef,
     onOpenDetails: handleOpenDetails,
     openDetailsOnNameClick: true,
-    enabled: !isLoading && !useCards,
+    enabled: !isLoading && !groupingLoading && !useCards,
     canUpdateTask,
     projectId,
     currentUserId,
@@ -259,6 +292,8 @@ export function ThreadTasksPanel({
       <TaskTableSurface
         projectId={projectId}
         controller={table}
+        grouping={activeGrouping}
+        isGroupingLoading={groupingLoading}
         tasks={tasks}
         isLoading={isLoading}
         ops={ops}

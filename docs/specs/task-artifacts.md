@@ -123,6 +123,7 @@ copy: the artifact leaves the source task.
 - The artifact panel must not clip behind the app sidebar while selected.
 - Markdown artifacts open editor-first in the live Tiptap editor (`apps/web/components/blocks/artifacts/artifact-editor/`, [Live editing](#live-editing)) on every surface: the side panel, the compact panel, the mobile drawer and the full page.
 - Markdown artifact content defaults to a narrow, centered readable measure (capped at 60rem). The header's `...` menu has a Full width / Narrow width item; it applies to rich text only (source mode stays full width), persists in `localStorage` across artifacts and sessions, and is hidden for html artifacts, in source mode, and while the text column (the editor less a pinned outline) is too narrow for the cap to apply.
+- Clicking either margin beside editable rich text places the caret at the nearest edge of the line at the click height without scrolling. Clicking below the document still puts the caret at the end.
 - Html artifacts are render-only in-app: the panel renders the content in a sandboxed iframe (`sandbox="allow-scripts"`, no `allow-same-origin`, via `srcDoc`) instead of the editor. Content edits happen via MCP/CLI; the name remains renamable in the panel header.
 - All artifacts show an "Open full page" button in the panel header that opens `/o/<orgSlug>/<projectAlias>/artifacts/<artifactId>` in a new tab. That page reuses the artifact panel in a full-page mode: html renders in a full-height sandboxed iframe; markdown is editable with the same rename + autosave behavior as the panel (shared `useArtifactNameAutosave` hook), including the comments rail toggle and the `...` menu. Invalid/inaccessible IDs show a not-found state. If the owning task is archived (or its state is still loading), the full page stays read-only, matching the panel's archived-task behavior.
 - In full-page mode the header's "Open full page" and close buttons are replaced by a "Back to task" button (in the same header position) that navigates to the artifact opened over the task details sidebar on the project view — `/o/<orgSlug>/<projectAlias>?task=<taskRef>&artifact=<artifactId>` (plus `archived=true` for archived tasks). The button is hidden until the owning task has loaded. Once it has, the owning task's ref follows the artifact name (`Release plan ‹ ABC-42`) and links to the task page (`appRoute.task`). The full page never wraps in the mobile drawer; it is its own viewport.
@@ -323,6 +324,24 @@ can be in several rows):
 
 The largest artifact (92,403 characters) is 155,759 bytes of ProseMirror JSON,
 15% of the sync component's 1 MB doc cap.
+
+### Paste as Markdown
+
+In editable rich text, the clipboard dropdown at the end of the formatting toolbar offers
+Paste as plain text, Paste as Markdown and Format selection as Markdown.
+The last action also appears on right-clicking selected text. This menu closes
+on Escape or a click outside. Only the post-paste suggestion has a dismiss
+button. Shift-right-click keeps the browser menu. Leave ordinary paste unchanged. After a paste with
+a heading, bold text, link, code fence or consecutive bullets, show a Markdown
+detected bar with Format and Dismiss. Match the task multi-select toolbar
+and center it 24px above the bottom of the editor column. It stays in
+view during scrolling. Escape, a selection change or an edit dismisses it. Undoing conversion restores the original paste.
+
+Paste as Markdown also works through Mod+Alt+V and the slash menu (search
+for paste or markdown). Use the source editor codec even for short fragments.
+Keep the selection while the dropdown is open. If the document or selection
+changes during clipboard access, cancel the insertion. These actions operate
+on the browser clipboard and selection. The CLI already accepts Markdown.
 
 ### Slash menu
 

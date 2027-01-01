@@ -201,6 +201,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   /** Schema-affecting extensions, shared with the server's codec. */
   schemaExtensions?: AnyExtension[];
   ariaLabel?: string;
+  toolbarPaste?: ReactNode;
   /** Rendered at the toolbar's end. */
   toolbarEnd?: ReactNode;
   /** Rendered between the toolbar and the content, outside its click-to-focus area. */
@@ -225,6 +226,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
     collapsible = false,
     schemaExtensions = TASK_DESCRIPTION_SCHEMA_EXTENSIONS,
     ariaLabel = "Task description editor",
+    toolbarPaste,
     toolbarEnd,
     beforeContent,
     onEditor,
@@ -244,7 +246,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
   // The end content (a facepile, say) takes room from the actions.
   const toolbarEndRef = useRef<HTMLDivElement>(null);
   const toolbarEndWidth = useElementWidth(toolbarEndRef) ?? 0;
-  const compactToolbar = toolbarWidth !== null && toolbarWidth - toolbarEndWidth < TOOLBAR_OVERFLOW_WIDTH_PX;
+  const compactToolbar = toolbarWidth !== null && toolbarWidth - toolbarEndWidth < TOOLBAR_OVERFLOW_WIDTH_PX + (toolbarPaste ? 40 : 0);
 
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // undefined = no pending save; null = pending "clear description"; string = pending JSON string
@@ -692,6 +694,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
               ) : (
                 renderCopyMarkdownButton()
               )}
+              {toolbarPaste}
             </ToolbarGroup>
 
             <Spacer />
@@ -714,15 +717,30 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
           )}
           style={isCollapsed ? { maxHeight: `${COLLAPSED_DESCRIPTION_HEIGHT_PX}px` } : undefined}
           onMouseDown={(e) => {
-            // ProseMirror only handles clicks that land inside its own DOM. The
-            // surrounding padding / min-height area is part of the wrapper, so clicks
-            // there never place a cursor. Forward those clicks to the editor.
             if (disabled) return;
             const target = e.target as HTMLElement | null;
             if (target?.closest(".ProseMirror")) return;
             // React bubbles events from portals (a node view's menu) that sit outside this DOM.
             if (!e.currentTarget.contains(target)) return;
             e.preventDefault();
+            const { left, right, top, bottom } = editor.view.dom.getBoundingClientRect();
+            if (e.clientY >= top && e.clientY < bottom && (e.clientX < left || e.clientX >= right)) {
+              // Hit-test just inside the column so wrapped lines keep the click height.
+              const hit = editor.view.posAtCoords({
+                left: e.clientX < left ? left + 1 : right - 1,
+                top: e.clientY,
+              });
+              if (!hit) return;
+              let { pos } = hit;
+              // After a wrapping space the browser draws the caret on the next line.
+              if (e.clientX >= right && pos > 0 && editor.state.doc.textBetween(pos - 1, pos) === " ") {
+                const next = editor.view.coordsAtPos(pos);
+                const previous = editor.view.coordsAtPos(pos, -1);
+                if (previous.bottom <= next.top && e.clientY < next.top) pos--;
+              }
+              editor.chain().focus(pos, { scrollIntoView: false }).run();
+              return;
+            }
             editor.chain().focus("end").run();
           }}
         >
@@ -736,7 +754,7 @@ export function TaskDescriptionEditor(props: TaskDescriptionEditorMode & {
               <button
                 type="button"
                 className="pointer-events-auto cursor-pointer rounded-full border border-border bg-background/90 px-3 py-1 text-xs text-foreground shadow-xs hover:bg-accent"
-                // Expand without the wrapper's focus-at-end, so mobile keyboards stay closed.
+                // Expand without the wrapper's focus handler, so mobile keyboards stay closed.
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={() => setIsExpanded(true)}
               >

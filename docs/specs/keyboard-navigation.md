@@ -1245,6 +1245,11 @@ For completeness, here are the click behaviors that interact with keyboard navig
 - **Windows/Linux:** Use Ctrl key for move operations
 - The implementation uses `e.metaKey || e.ctrlKey` to support both platforms
 
+### Artifact paste
+
+Mod+Alt+V pastes the clipboard text as Markdown in the editable rich-text body.
+See [Paste as Markdown](task-artifacts.md#paste-as-markdown).
+
 ### Artifact block menu
 
 In a Markdown artifact, type `/` at a block boundary or after whitespace to

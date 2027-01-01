@@ -422,6 +422,14 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
         .trim()
     : "";
 
+  const completedWithoutReply =
+    status === "completed" &&
+    !renderState.hasEarlierChunks &&
+    !hasAttachments &&
+    !diffSummary?.fileCount &&
+    !responseText &&
+    renderMessage.parts.every((part) => part.type === "text");
+
   const handleCopyResponse = async () => {
     if (!navigator.clipboard?.writeText) {
       toast.error("Clipboard is not available");
@@ -451,8 +459,11 @@ export const AssistantCliMessage = memo(function AssistantCliMessage({
 
   return (
     <div className="flex w-full flex-col gap-3">
+      {completedWithoutReply && (
+        <div className="text-sm text-muted-foreground">Completed without a reply.</div>
+      )}
       <OffscreenRows
-        count={groupedItems.length}
+        count={completedWithoutReply ? 0 : groupedItems.length}
         rowClassName="min-w-0"
         rowKey={(index) => rowKeys[index]}
         keepRow={(index) => isSteeredMessage(groupedItems[index].item)}

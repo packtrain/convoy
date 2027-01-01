@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { MessageResponse } from "@/components/ai-elements/message";
 import { getAppUrlBase } from "@/convex/lib/shared/appUrl";
+import { appRoute, href } from "@/lib/navigation";
 import { TaskLinkHandlersContext } from ".";
 
 const push = vi.fn();
@@ -95,7 +96,10 @@ Chip: [\`convoy tasks\` fails](${app}?task=OS-2267 "type=bug; status=To Do") and
   });
 
   test("opens tasks and artifacts of the current project in place", async () => {
-    const { onOpenTask, onOpenArtifact } = renderMessage();
+    const path = href(appRoute.projectArtifact("acme", "OS", "kd73guide"));
+    const { onOpenTask, onOpenArtifact } = renderMessage(`${MARKDOWN}
+
+[Project guide](${getAppUrlBase()}${path})`);
     const [taskTable, artifactTable] = await screen.findAllByTestId("task-link-table");
 
     const row = within(taskTable).getAllByTestId("task-link-block")[0];
@@ -105,6 +109,11 @@ Chip: [\`convoy tasks\` fails](${app}?task=OS-2267 "type=bug; status=To Do") and
 
     expect(onOpenTask).toHaveBeenCalledWith("OS-2138");
     expect(onOpenArtifact).toHaveBeenCalledWith("kd72mock");
+    const guide = screen.getByText("Project guide");
+    fireEvent.click(guide);
+    expect(onOpenArtifact).toHaveBeenLastCalledWith("kd73guide");
+    expect(guide.closest("a")?.getAttribute("href")).toBe(path);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(push).not.toHaveBeenCalled();
   });
 
@@ -147,18 +156,30 @@ No snapshot: [Bare title](${pr(12)}).`);
     expect(onOpenPullRequest).toHaveBeenCalledTimes(2);
   });
 
-  test("malformed escapes in a link's path do not break rendering", async () => {
-    renderMessage(`See [bad task](/o/%E0%A4/OS?task=OS-1) and [odd PR](/o/%E0%A4/OS/pull-requests?repo=a/b&pr=8) here.`);
+  test("handles malformed escapes and keeps the warning for external artifact URLs", async () => {
+    const path = href(appRoute.projectArtifact("acme", "OS", "kd73"));
+    renderMessage(`See [bad task](/o/%E0%A4/OS?task=OS-1), [odd PR](/o/%E0%A4/OS/pull-requests?repo=a/b&pr=8) and [external](https://example.org${path}).`);
 
     expect((await screen.findByRole("button", { name: "bad task" })).textContent).toBe("bad task");
     expect(screen.getByTestId("pull-request-link-chip").textContent).toBe("#8odd PR");
+    fireEvent.click(screen.getByRole("button", { name: "external" }));
+    expect(screen.getByRole("dialog", { name: "Open external link?" })).toBeTruthy();
   });
 
-  test("navigates in the app to a task in another project", async () => {
-    const { onOpenTask } = renderMessage();
+  test("navigates in the app to another project or a specific artifact comment", async () => {
+    const other = href(appRoute.projectArtifact("acme", "WEB", "kd74"));
+    const comment = href(appRoute.projectArtifact("acme", "OS", "kd73", "comment1"));
+    const { onOpenTask, onOpenArtifact } = renderMessage(`${MARKDOWN}
+
+See [Guide](${other}) and [Feedback](${comment}).`);
     fireEvent.click(await screen.findByText("Elsewhere"));
 
     expect(onOpenTask).not.toHaveBeenCalled();
     expect(push).toHaveBeenCalledWith("/o/acme/WEB?task=WEB-1", expect.anything());
+    fireEvent.click(screen.getByText("Guide"));
+    expect(push).toHaveBeenLastCalledWith(other, expect.anything());
+    fireEvent.click(screen.getByText("Feedback"));
+    expect(push).toHaveBeenLastCalledWith(comment, expect.anything());
+    expect(onOpenArtifact).not.toHaveBeenCalled();
   });
 });

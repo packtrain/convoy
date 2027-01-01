@@ -3,8 +3,6 @@ import type { AvailableCliInfo } from "@/lib/cli-runtime-ui/registry";
 import {
   getModelMentions,
   matchModelMentions,
-  serializeModelMention,
-  splitModelMentions,
 } from "./model-mentions";
 
 const antigravity: AvailableCliInfo[] = [
@@ -32,14 +30,4 @@ test("matches the label and the runtime name", () => {
   expect(matchModelMentions(mentions, "opus 5.5").map((m) => m.runtime)).toEqual(["claude-code", "antigravity"]);
   expect(matchModelMentions(mentions, "ANTIGRAV").length).toBe(2);
   expect(matchModelMentions(mentions, "CLAUDE").every((m) => m.runtime !== "codex")).toBe(true);
-});
-
-test("round-trips the markdown-link wire format and leaves unknown runtimes as text", () => {
-  const opus = { runtime: "claude-code", model: "opus-5-5", label: "Claude Opus 5.5" } as const;
-  expect(serializeModelMention(opus)).toBe("@[Claude Opus 5.5](model:claude-code/opus-5-5)");
-  expect(splitModelMentions("ask @[Claude Opus 5.5](model:claude-code/opus-5-5) and @[X](model:cursor/x).")).toEqual([
-    { type: "text", value: "ask " },
-    { type: "model", mention: opus },
-    { type: "text", value: " and @[X](model:cursor/x)." },
-  ]);
 });

@@ -58,7 +58,7 @@ export function useSetupComposer({ projectId, organizationId, onCreated, onInput
   );
   const seedCount = draft?.seedCount ?? 0;
   /** Replace the composer's text, as the goal does. */
-  const seed = useCallback((text: string) => setDraft({ text, seedCount: seedCount + 1 }), [seedCount, setDraft]);
+  const seed = useCallback((text: string) => setDraft({ text, composerContent: undefined, seedCount: seedCount + 1 }), [seedCount, setDraft]);
 
   const state = composer.resolvedDraftState;
   const disabled = isSubmitting || isLoading || !state.profileId;
@@ -68,7 +68,8 @@ export function useSetupComposer({ projectId, organizationId, onCreated, onInput
     onSubmit: async (message) => {
       await handleSubmit(message);
     },
-    draftScopeKey: `${SETUP_DRAFT_KEY}-${composer.composerSeedKey}`,
+    draftScopeKey: SETUP_DRAFT_KEY,
+    seedKey: composer.composerSeedKey,
     initialInput: state.text,
     initialAttachments: draftFileParts,
     initialComposerContent: draft?.composerContent,

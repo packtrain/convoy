@@ -234,10 +234,9 @@ reconciling by whole-row timestamp lose one side's edit either way.
 
 Because the composer does not remount for the same thread either, the seed is
 also pushed into the live editor: `seedDraft` bumps the draft's `seedCount`, and
-the composer applies the text once per change (`ThreadComposerSeedSync`), so
-typing after a seed is never reverted and re-sending identical text still
-re-seeds. The new-thread composer folds `seedCount` into its `draftScopeKey`
-instead, remounting the editor it seeds on mount only.
+the editor takes the text once per change (`seedKey`), so typing after a seed is
+never reverted and re-sending identical text still re-seeds. The new-thread
+composer does the same.
 
 **Sending keeps the open artifact open.** Which sidebar holds it is URL state —
 `?artifact=` when the task detail sidebar hosts it (the task tab), or

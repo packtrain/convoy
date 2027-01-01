@@ -7,6 +7,18 @@ This document defines the footer actions rendered under assistant messages in th
 - `apps/web/components/blocks/thread/assistant-cli-thread-message.tsx`
 - Assistant messages in `/threads/[threadId]`
 
+## Completed runs without a reply
+
+When a completed run has only metadata or blank text, show
+"Completed without a reply." in muted text above the usual footer. Keep the
+run details and actions. The notice belongs to the web view, so it adds no
+CLI command or stored reply text and cannot be copied as a response.
+
+Skip the notice for files, check results, a changes card or any non-text part
+such as a tool call. Wait until the beginning of the reply has loaded before
+deciding it is empty. [Message pagination](cli-thread-message-pagination.md)
+still determines which messages appear.
+
 ## Copy Response
 
 - A finished reply with prose shows a `Copy response` icon button in the footer,

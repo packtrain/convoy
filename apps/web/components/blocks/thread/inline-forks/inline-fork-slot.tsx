@@ -135,7 +135,7 @@ function InlineForkBody({ threadId, replyId, composerProps, isReady }: InlineFor
  */
 function useKeepEndInView(isOpen: boolean) {
   const endRef = useRef<HTMLDivElement>(null);
-  const { stopScroll } = useStickToBottomContext();
+  const { stopScroll, state } = useStickToBottomContext();
   useEffect(() => {
     const end = endRef.current;
     const card = end?.parentElement;
@@ -145,8 +145,20 @@ function useKeepEndInView(isOpen: boolean) {
     const seen = new IntersectionObserver(([entry]) => {
       isInView = entry?.isIntersecting ?? isInView;
     });
-    const grown = new ResizeObserver(() => {
-      if (isInView) end.scrollIntoView({ block: "nearest" });
+    let previousHeight: number | undefined;
+    const grown = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { height } = entry.contentRect;
+      const growth = height - (previousHeight ?? height);
+      previousHeight = height;
+      if (state.isAtBottom) {
+        // Offset the card before paint. Only the main reply's growth should animate.
+        if (growth > 0 && state.scrollTop < state.calculatedTargetScrollTop) {
+          state.scrollTop = Math.min(state.scrollTop + growth, state.calculatedTargetScrollTop);
+        }
+      } else if (isInView) {
+        end.scrollIntoView({ block: "nearest" });
+      }
     });
     end.scrollIntoView({ block: "nearest" });
     seen.observe(end);
@@ -155,6 +167,6 @@ function useKeepEndInView(isOpen: boolean) {
       seen.disconnect();
       grown.disconnect();
     };
-  }, [isOpen, stopScroll]);
+  }, [isOpen, state, stopScroll]);
   return endRef;
 }

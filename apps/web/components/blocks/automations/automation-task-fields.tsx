@@ -1,12 +1,11 @@
 "use client";
 
-import { ListTodo } from "lucide-react";
 import { SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { TaskTypeGlyph } from "@/components/blocks/tasks/task-ref-with-type";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { ValuePicker } from "./automation-conditions";
+import { listOptions, ValuePicker } from "./automation-conditions";
 import type { AutomationAbout } from "@/convex/lib/contracts/automations";
 import type { TaskConditionOptions } from "@/convex/automations/lib/validators";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
@@ -39,11 +38,9 @@ export function AutomationTaskFields({
   problem: string | null;
   disabled: boolean;
 }) {
-  const lists = options?.lists ?? [];
   const labels = options?.labels ?? [];
   // A stored List or label the read does not list is gone only after a read that worked; it still shows, so the select never reads blank.
   const missing = (gone: string, unknown: string) => (options === undefined ? "Loading…" : options === null ? unknown : gone);
-  const listOptions = lists.map((list) => ({ value: list.key, label: list.name, icon: <ListTodo className="size-3.5 text-muted-foreground" /> }));
   const labelItems = [
     { value: DEFAULT_PICK, label: "No label" },
     ...labels.map((label) => ({
@@ -84,7 +81,7 @@ export function AutomationTaskFields({
             triggerId="automation-task-list"
             placeholder="Pick a List"
             searchPlaceholder="Search Lists..."
-            options={listOptions}
+            options={listOptions(options?.lists ?? [])}
             allowTyped={false}
             values={value.listKey ? [value.listKey] : []}
             unknownLabel={missing("Archived or deleted List", "Unknown List")}

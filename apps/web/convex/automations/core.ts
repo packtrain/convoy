@@ -122,6 +122,22 @@ export const list = query({
   },
 });
 
+/**
+ * What the composer's `@` menu shows of each Automation. Kept subscribed in every open tab, so it leaves out what a run
+ * writes: unlike `list`, its answer changes only when an Automation does (docs/specs/cli-composer-file-mentions.md#reads).
+ */
+export const listNames = query({
+  args: { projectId: v.id("projects") },
+  returns: v.array(v.object({ _id: v.id("automations"), name: v.string(), paused: v.boolean(), triggerKind: automationTriggerValidator.fields.kind, createdAt: v.number() })),
+  handler: async (ctx, args) => {
+    const auth = await getOptionalAuthenticatedAccess(ctx);
+    const access = auth && (await authorizeProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.PROJECT_VIEW));
+    if (!access) return [];
+    const rows = await listAutomationsByProject(ctx, args.projectId);
+    return rows.map((row) => ({ _id: row._id, name: row.name, paused: row.paused, triggerKind: row.trigger.kind, createdAt: row._creationTime }));
+  },
+});
+
 const usedByValidator = v.object({ id: v.id("automations"), name: v.string() });
 
 /** The Automations that use a List, by how, for the archive and delete dialogs to name and link. Null without `PROJECT_VIEW`. */
@@ -327,7 +343,7 @@ export const taskConditionOptions = query({
     const labels = await listLabelsByProject(ctx, args.projectId);
     return {
       lists: [
-        ...lists.map((list) => ({ key: createPersistedTaskListKey(list._id), ref: list.ref, name: list.name })),
+        ...lists.map((list) => ({ key: createPersistedTaskListKey(list._id), ref: list.ref, name: list.name, color: list.color })),
         { key: BACKLOG_SYSTEM_LIST.listKey, ref: BACKLOG_SYSTEM_LIST.ref, name: BACKLOG_SYSTEM_LIST.name },
       ],
       labels: labels.map((label) => ({ id: label._id, name: label.name, color: label.color })),

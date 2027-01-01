@@ -14,7 +14,6 @@ import { useRememberedNewThreadCliModels } from "@/lib/threads/hooks/use-remembe
 import { useThreadMessageAttachmentUpload } from "@/lib/threads/hooks/use-thread-message-attachment-upload";
 import { buildHandleThreadComposerAttachmentsChange } from "@/lib/threads/message-attachments";
 import { useWorkflowRunComposer } from "@/lib/threads/hooks/use-workflow-run-composer";
-import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import { ThreadComposer, type ThreadComposerAttachedTask, type ThreadComposerSubmitMessage } from "./thread-composer";
 import { useThreadDraft } from "./thread-draft-provider";
 import type { ThreadViewChat } from "./thread-view/thread-view";
@@ -145,7 +144,8 @@ export function AddThreadToGroupDraftView({
         projectId={chat.projectId}
         organizationId={organizationId}
         onSubmit={handleComposerSubmit}
-        draftScopeKey={`${draftKey}-${composerSeedKey}`}
+        draftScopeKey={draftKey}
+        seedKey={composerSeedKey}
         initialInput={resolvedDraftState.text}
         initialAttachments={draftFileParts}
         initialComposerContent={draft?.composerContent}
@@ -159,16 +159,14 @@ export function AddThreadToGroupDraftView({
         textareaDisabled={isSubmitting || isStarting}
         submitDisabled={isSubmitting || isStarting || isWorkflowLoading}
         isSubmitting={isSubmitting || isStarting}
-        workflowSelector={canStartWorkflow || isStarting ? (
-          <WorkflowSelector
-            projectId={chat.projectId}
-            organizationSlug={params.organizationSlug}
-            projectAlias={params.projectAlias}
-            value={selectedWorkflow}
-            onChange={selectWorkflow}
-            disabled={isSubmitting || isStarting}
-          />
-        ) : undefined}
+        workflowSelector={canStartWorkflow || isStarting ? {
+          projectId: chat.projectId,
+          organizationSlug: params.organizationSlug,
+          projectAlias: params.projectAlias,
+          value: selectedWorkflow,
+          onChange: selectWorkflow,
+          disabled: isSubmitting || isStarting,
+        } : undefined}
         selectorsProps={{
           profiles,
           profileId: resolvedDraftState.profileId,

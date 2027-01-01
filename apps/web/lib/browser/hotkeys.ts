@@ -12,6 +12,7 @@ export const PLAN_MODE_TOGGLE_SHORTCUT = "Shift+Tab";
 export const THREAD_ATTACH_FILES_SHORTCUT = "Mod+U";
 // Quote the transcript selection into the composer (docs/specs/thread-selection-quote.md).
 export const THREAD_QUOTE_SELECTION_SHORTCUT = "Mod+L";
+export const ARTIFACT_PASTE_MARKDOWN_SHORTCUT = "Mod+Alt+V";
 // Comment on the artifact editor's selection, Google Docs' shortcut (docs/specs/artifact-comments.md#ui).
 export const ARTIFACT_COMMENT_SELECTION_SHORTCUT = "Mod+Alt+M";
 // Opens the table menu from a cell, the ARIA context-menu key (docs/specs/task-description-editor.md#tables).

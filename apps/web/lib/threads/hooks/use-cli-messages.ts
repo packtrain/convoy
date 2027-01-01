@@ -1072,15 +1072,15 @@ export function useCliMessages(
   const headlessSource = headlessMessageId ? stream.composer.messages.get(headlessMessageId) : undefined;
   // Filtered once per source state, so another reply's chunk keeps the cut reply's identity (OS-3175).
   const anchoredHeadless = useMemo(
-    () => headlessSource && withoutUnanchoredTaskGroups(headlessSource),
+    () => headlessSource && { ...withoutUnanchoredTaskGroups(headlessSource), hasEarlierChunks: true },
     [headlessSource]
   );
   const renderStateByMessageId = useMemo(
     () =>
-      headlessMessageId && anchoredHeadless && anchoredHeadless !== headlessSource
+      headlessMessageId && anchoredHeadless
         ? new Map(stream.composer.messages).set(headlessMessageId, anchoredHeadless)
         : stream.composer.messages,
-    [anchoredHeadless, headlessMessageId, headlessSource, stream.composer.messages]
+    [anchoredHeadless, headlessMessageId, stream.composer.messages]
   );
   const loadedChunkCount = stream.eventStore.rows.length;
 

@@ -41,6 +41,15 @@ describe("UserMessageText", () => {
     expect(screen.getByText("/plan").classList.contains("text-info")).toBe(true);
   });
 
+  // OS-3439. Closest: the model test above and the attachment one below, one per renderer; both assert model attributes.
+  test.each([undefined, [{ storageId: "f", fileName: "a.txt", contentType: "text/plain", fileSize: 1, uploadedAt: 1 }]])("shows agent, workflow and automation mentions by name, with the ID on hover", (attachments) => {
+    const { container } = render(
+      <UserMessageText messageId="m1" attachments={attachments} text="Ask @[Reviewer](agent:ag1), @[Release](workflow:wf1) and @[Nightly](automation:au1), not @[X](task:1)." />
+    );
+    expect(container.textContent).toBe("Ask Reviewer, Release and Nightly, not @[X](task:1).");
+    expect([...container.querySelectorAll("[data-resource-mention]")].map((pill) => pill.getAttribute("title"))).toEqual(["Agent Reviewer (ag1)", "Workflow Release (wf1)", "Automation Nightly (au1)"]);
+  });
+
   test("leaves non-command slash text and urls unwrapped", () => {
     const { container } = render(<UserMessageText text="Open /client-summary, /shrug, https://example.com/path and src/app/page.tsx" />);
 

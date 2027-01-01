@@ -14,7 +14,6 @@ import {
 } from "@/components/blocks/thread/thread-composer";
 import { NoProfilesDialog } from "@/components/blocks/thread/no-profiles-state";
 import { ThreadDraftProvider, useThreadDraft } from "@/components/blocks/thread/thread-draft-provider";
-import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import { buildProjectDraftStorageKey } from "@/lib/threads/draft-storage";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { useCreateThreadSubmit } from "@/lib/threads/hooks/use-create-thread-submit";
@@ -178,8 +177,7 @@ function TaskThreadComposerContent({
     attachedTask: initialAttachedTask,
     pullRequestChecks,
     pullRequestGuide,
-    // Re-key the composer so the locked initial task pill is restored after
-    // ThreadComposer clears its internal attached-task state on submit.
+    // A created thread starts the composer over.
     onCreated: (threadId) => {
       setComposerInstanceKey((currentKey) => currentKey + 1);
       onThreadCreated?.(threadId);
@@ -252,7 +250,8 @@ function TaskThreadComposerContent({
         organizationId={organizationId}
         projectId={projectId}
         onSubmit={handleComposerSubmit}
-        draftScopeKey={`${threadKey}-${composerInstanceKey}-${composerSeedKey}`}
+        draftScopeKey={`${threadKey}-${composerInstanceKey}`}
+        seedKey={`${composerSeedKey}:${seedCount}`}
         initialInput={resolvedDraftState.text}
         initialAttachments={draftFileParts}
         initialComposerContent={draft?.composerContent}
@@ -269,7 +268,6 @@ function TaskThreadComposerContent({
         isAttachedTaskRemovable={!task}
         isAttachedPullRequestRemovable={!pullRequest}
         isAttachedIssueRemovable={!issue}
-        seedKey={seedCount ? `seed:${seedCount}` : undefined}
         focusRequestKey={(focusRequestKey ?? 0) + autoFocusBump + seedCount + setupCloseCount}
         textareaDisabled={composerDisabled}
         submitDisabled={composerDisabled || isWorkflowLoading}
@@ -281,14 +279,9 @@ function TaskThreadComposerContent({
         textareaClassName={composerTextareaClassName ?? "min-h-[88px] p-3"}
         // A run would drop the checks, Guide, or artifact, so those composers offer no workflows.
         workflowSelector={
-          pullRequestChecks || pullRequestGuide || issue || artifact ? undefined : <WorkflowSelector
-            projectId={projectId}
-            organizationSlug={organizationSlug}
-            projectAlias={projectAlias}
-            value={selectedWorkflow}
-            onChange={selectWorkflow}
-            disabled={composerDisabled}
-          />
+          pullRequestChecks || pullRequestGuide || issue || artifact
+            ? undefined
+            : { projectId, organizationSlug, projectAlias, value: selectedWorkflow, onChange: selectWorkflow, disabled: composerDisabled }
         }
         selectorsProps={{
           profiles,

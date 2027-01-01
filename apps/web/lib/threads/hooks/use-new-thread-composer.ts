@@ -181,8 +181,8 @@ export function useNewThreadComposer({
   );
 
   // Bumped when an agent selection seeds the automation prompt into the
-  // draft: the tiptap editor only reads draft content on mount, so callers
-  // fold this into the composer's draftScopeKey to remount it with the seed.
+  // draft: callers pass this as the composer's seedKey, so the editor reads
+  // the draft again.
   const [agentSeedKey, setAgentSeedKey] = useState(0);
   // The draft's own seed count rides along: the artifact-comments handoff can
   // seed while this composer is mounted (OS-1716).

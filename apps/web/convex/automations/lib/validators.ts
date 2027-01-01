@@ -117,7 +117,7 @@ export type ConditionOptions = Infer<typeof conditionOptionsValidator>;
 
 /** What a task condition can be picked from: the project's Lists by list key, and its labels. */
 export const taskConditionOptionsValidator = v.object({
-  lists: v.array(v.object({ key: v.string(), ref: v.string(), name: v.string() })),
+  lists: v.array(v.object({ key: v.string(), ref: v.string(), name: v.string(), color: v.optional(v.string()) })),
   labels: v.array(v.object({ id: v.id("projectLabels"), name: v.string(), color: v.string() })),
 });
 export type TaskConditionOptions = Infer<typeof taskConditionOptionsValidator>;

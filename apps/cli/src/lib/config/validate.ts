@@ -46,23 +46,6 @@ export function requireCredentials(
 }
 
 /**
- * Validate that a project is configured
- * Throws ConfigError if validation fails
- */
-export function requireProject(
-  config: ResolvedConfig
-): asserts config is RequiredConfig & { projectId: string } {
-  requireCredentials(config);
-
-  if (!config.projectId) {
-    throw new ConfigError(
-      "No project configured",
-      "Run 'convoy setup' to configure a profile with a project"
-    );
-  }
-}
-
-/**
  * Handle a ConfigError by printing a user-friendly message and exiting
  * Returns the exit code (for testing) or exits the process
  */

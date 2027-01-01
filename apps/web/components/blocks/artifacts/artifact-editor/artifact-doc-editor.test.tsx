@@ -392,7 +392,61 @@ describe("ArtifactDocEditor", () => {
     expect(editor.state.doc.textContent).toBe("More Text");
   });
 
-  // Not the read-copy test: this one needs a joined live doc kept across the permission change.
+  // The slash test keeps a single block. Here a paste spans blocks and conversion has its own undo.
+  test("formats a paste or a later selection and pastes short Markdown at the caret", async () => {
+    mocks.sync = { content: artifactContentCodec().parse("Hello world"), extensions: [] };
+    const onEditor = vi.fn();
+    render(
+      <ArtifactDocEditor
+        artifactId={"artifact_1" as Id<"artifacts">}
+        projectId={"project_1" as Id<"projects">}
+        content="Hello world"
+        title="Plan"
+        readOnly={false}
+        fullWidth={false}
+        scrollContainerRef={{ current: null }}
+        markdownRef={{ current: null }}
+        onEditor={onEditor}
+      />
+    );
+    const box = await screen.findByRole("textbox", { name: "Artifact editor" });
+    const live = onEditor.mock.calls.map(([e]) => e).find(Boolean) as Editor;
+    expect(screen.getByRole("button", { name: "Paste options" })).toBeDefined();
+    act(() => {
+      box.focus();
+      live.commands.selectAll();
+      live.view.pasteText("## Goal\nShip", new Event("paste") as ClipboardEvent);
+    });
+    const bar = await screen.findByRole("group", { name: "Markdown detected" });
+    expect(box.closest(".tiptap-theme")?.contains(bar)).toBe(true);
+    fireEvent.scroll(box);
+    fireEvent.click(within(bar).getByRole("button", { name: "Format as Markdown" }));
+    expect(box.querySelector("h2")?.textContent).toBe("Goal");
+    expect(box.querySelector("p")?.textContent).toBe("Ship");
+    act(() => { live.commands.undo(); });
+    expect(box.textContent).toContain("## Goal");
+    act(() => { live.commands.setTextSelection({ from: 1, to: 8 }); });
+    fireEvent.contextMenu(box);
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Format as Markdown" }));
+    expect(box.querySelector("h2")?.textContent).toBe("Goal");
+    expect(box.textContent).toContain("Ship");
+    vi.stubGlobal("navigator", { platform: navigator.platform, userAgent: navigator.userAgent, clipboard: { readText: async () => "**x**" } });
+    act(() => { live.commands.setTextSelection(2); });
+    fireEvent.keyDown(box, { code: "KeyV", altKey: true, ctrlKey: true });
+    await waitFor(() => expect(box.querySelector("strong")?.textContent).toBe("x"));
+    expect(box.querySelector("h2")?.textContent).toBe("Gxoal");
+    act(() => { live.commands.setTextSelection({ from: 1, to: 6 }); });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Paste options" }), { button: 0 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Paste as Markdown/ }));
+    await waitFor(() => expect(box.querySelector("h2")?.textContent).toBe("x"));
+    act(() => { live.commands.setTextSelection({ from: 1, to: 2 }); });
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Paste options" }), { button: 0 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Paste as plain text" }));
+    await waitFor(() => expect(box.querySelector("h2")?.textContent).toBe("**x**"));
+    expect(box.querySelector("p")?.textContent).toBe("Ship");
+  });
+
   test("slash commands convert in place, leave literal slashes alone and act on the current block", async () => {
     mocks.sync = { content: artifactContentCodec().parse("Hello world"), extensions: [] };
     const onEditor = vi.fn();
@@ -423,6 +477,10 @@ describe("ArtifactDocEditor", () => {
     act(() => { live.view.dispatch(live.state.tr.insertText(" /remote").setMeta("addToHistory", false)); });
     expect(screen.queryByRole("listbox")).toBeNull();
     act(() => { live.commands.deleteRange({ from: 12, to: 20 }); });
+    type(" /markdown");
+    expect(await screen.findByRole("option", { name: "Paste as Markdown" })).toBeDefined();
+    key("Escape");
+    act(() => { live.commands.deleteRange({ from: 12, to: 22 }); });
     type(" /h2");
     expect(await screen.findByRole("option", { name: "Heading 2" })).toBeDefined();
     expect(screen.queryByText("Suggested")).toBeNull();
@@ -487,6 +545,7 @@ describe("ArtifactDocEditor", () => {
     key("Escape");
   });
 
+  // The read-copy test cannot cover permission changes on a joined doc.
   test("a joined live doc follows the edit permission both ways without remounting", async () => {
     mocks.sync = { content: artifactContentCodec().parse("Text\n\n```ts\nconst a = 1;\n```\n\n- [ ] Review"), extensions: [] };
     const onEditor = vi.fn();

@@ -36,12 +36,9 @@ vi.mock("@/lib/threads/hooks/use-thread-message-attachment-upload", () => ({
 }));
 vi.mock("./thread-draft-provider", () => ({ useThreadDraft: () => ({ draft: mocks.draft, setDraft: mocks.setDraft }) }));
 vi.mock("@/components/ai-elements/conversation", () => ({ ConversationEmptyState: () => null }));
-vi.mock("@/components/blocks/workflows/workflow-selector", () => ({
-  WorkflowSelector: ({ onChange, value }: { onChange: (value: unknown) => void; value: unknown }) => <button onClick={() => onChange(value ? null : { _id: "workflow-1", name: "Review" })}>Select workflow</button>,
-}));
 vi.mock("./thread-composer", () => ({
   ThreadComposer: ({ onSubmit, workflowSelector, submitDisabled, initialAttachedTask }: ComponentProps<typeof import("./thread-composer").ThreadComposer>) => <>
-    {workflowSelector}
+    {workflowSelector ? <button onClick={() => workflowSelector.onChange(workflowSelector.value ? null : { _id: "workflow-1" as never, name: "Review" })}>Select workflow</button> : null}
     <button disabled={submitDisabled} onClick={() => { void Promise.resolve(onSubmit({ text: "Kickoff", files: [], attachedTask: initialAttachedTask })).catch(() => {}); }}>Send</button>
   </>,
 }));

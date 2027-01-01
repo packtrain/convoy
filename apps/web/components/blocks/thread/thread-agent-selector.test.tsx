@@ -81,9 +81,12 @@ describe("ThreadAgentSelector", () => {
     expect(screen.getByTitle("Default")).toBeDefined();
   });
 
-  test("collapses to its icon below a 2xl composer bar", () => {
+  test("the default collapses to its icon below a 2xl composer bar; a picked agent keeps its name longer", () => {
     render(<ThreadAgentSelector agents={AGENTS} value={undefined} onChange={vi.fn()} />);
-    expect(screen.getByTitle("Default").querySelector("span")?.className).toContain("hidden min-w-0 max-w-32 truncate @2xl/composer-bar:inline");
+    expect(screen.getByTitle("Default").querySelector("span")?.className).toMatch(/\bhidden\b.*@2xl\/composer-bar:inline/);
+    cleanup();
+    render(<ThreadAgentSelector agents={AGENTS} value="agent-2" onChange={vi.fn()} />);
+    expect(screen.getByTitle("Reviewer").querySelector("span.truncate")?.className).toContain("@md/composer-bar:inline");
   });
 
   test("shows the selected agent's name and initials avatar on the trigger", () => {

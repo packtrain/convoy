@@ -1,7 +1,7 @@
 import type { Id } from "@/convex/_generated/dataModel";
 import type { RuntimeSlashCommand } from "@/convex/cli/lib/runtimes/validators";
 import { fileReferenceNodes, type FileReferenceNode } from "@/lib/threads/message-attachments";
-import { splitModelMentions } from "@/lib/threads/model-mentions";
+import { mentionLinkNode, splitMentionLinks, type MentionLinkNode } from "@/lib/threads/mention-links";
 
 export type SlashCommandScope = "organization" | "project" | "personal";
 
@@ -78,6 +78,17 @@ export interface SkillRef {
 
 export type ThreadComposerCommandRef = SlashCommandRef | SkillRef;
 export type SlashCommandNodeAttrs = ThreadComposerCommandRef;
+
+/** Menu items carry `scope`, stored refs carry `type`; this is where the two meet. */
+export function attrsFromCommand(command: SlashCommandCatalogItem | SkillCatalogItem): SlashCommandNodeAttrs {
+  const { key, canonicalKey, displayLabel } = command;
+
+  if (command.scope === "skill") {
+    return { type: "skill", id: command.id, scope: "skill", key, canonicalKey, displayLabel };
+  }
+
+  return { type: "slash-command", id: command.id, scope: command.scope, key, canonicalKey, displayLabel };
+}
 
 export interface ThreadComposerDocument {
   version: 1;
@@ -161,7 +172,7 @@ export function createEmptyThreadComposerDocument(): ThreadComposerDocument {
 type ComposerJsonNode =
   | FileReferenceNode
   | { type: "slashCommand"; attrs: { [key: string]: string } }
-  | { type: "modelMention"; attrs: { [key: string]: string } }
+  | MentionLinkNode
   | { type: "quoteBlock"; attrs: { text: string } }
   | { type: "paragraph"; content?: ComposerJsonNode[] };
 
@@ -206,8 +217,8 @@ export function buildComposerJsonFromPromptContent(
   const paragraphs = displayContent.split("\n").map((line) => {
     const content: ComposerJsonNode[] = [];
     const pushText = (text: string) =>
-      content.push(...splitModelMentions(text).flatMap((part): ComposerJsonNode[] =>
-        part.type === "model" ? [{ type: "modelMention", attrs: { ...part.mention } }] : fileReferenceNodes(part.value, files)
+      content.push(...splitMentionLinks(text).flatMap((part): ComposerJsonNode[] =>
+        part.type === "text" ? fileReferenceNodes(part.value, files) : [mentionLinkNode(part)]
       ));
     let lastIndex = 0;
 

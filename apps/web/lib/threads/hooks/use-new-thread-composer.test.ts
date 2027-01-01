@@ -27,8 +27,8 @@ function renderComposer(current: ThreadComposerDraft | undefined) {
 
 describe("useNewThreadComposer", () => {
   // OS-1716: the artifact-comments handoff can seed this draft while the
-  // composer is mounted, and the tiptap editor only reads its content on mount
-  // — so the seed count has to move the scope key callers remount on.
+  // composer is mounted, and the tiptap editor reads the draft again only when
+  // its seed key changes — so the seed count has to move it.
   test("the composer seed key tracks the draft's seed count", () => {
     const { result, rerender } = renderComposer(draft({}));
     const initialKey = result.current.composerSeedKey;
@@ -36,7 +36,7 @@ describe("useNewThreadComposer", () => {
     rerender({ draft: draft({ text: "Seeded", seedCount: 1 }) });
     expect(result.current.composerSeedKey).not.toBe(initialKey);
 
-    // Same count, other fields changed: no remount.
+    // Same count, other fields changed: no new seed.
     const seededKey = result.current.composerSeedKey;
     rerender({ draft: draft({ text: "Seeded edited", seedCount: 1 }) });
     expect(result.current.composerSeedKey).toBe(seededKey);

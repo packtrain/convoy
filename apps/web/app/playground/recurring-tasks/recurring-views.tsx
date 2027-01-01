@@ -1448,7 +1448,7 @@ function RepeatEditor({ subject, now, onSave, onAction, onDone }: RepeatProps & 
           hideSubmit
           // The real worktree and workflow pickers need a live CLI and project, so the whole
           // context bar is rendered here: real directory and agent selectors, stand-ins for the other two.
-          workflowSelector={
+          workspaceSelector={
             <>
               <WorkingDirectorySelector
                 profiles={PROFILE_OPTIONS}

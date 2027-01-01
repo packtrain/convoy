@@ -44,7 +44,7 @@ worktree of a different parent path. A base branch that was deleted goes back
 to the default branch, with a notice
 ([A deleted base branch](cli-worktrees.md#a-deleted-base-branch)).
 
-Task attachment state is intentionally not part of the persisted draft model in v1. Composer task attachments are mounted-local state only and clear on remount/reload.
+Task attachment state is intentionally not part of the persisted draft model in v1. Composer task attachments are mounted-local state only and clear on reload or when the composer switches drafts. An agent's or workflow's prompt filling the same draft keeps them (`cli-composer-file-mentions.md` → Thread settings).
 
 ## File attachments (OS-2141)
 
@@ -206,7 +206,7 @@ so they arrive with the same query that gates the view. See
 - Successful send/create clears `attachments.uploaded` together with the
   message text. The sent message now references those blobs.
 - Draft persistence stores uploaded storage references, never file bytes.
-- Mounted task attachments are not persisted and therefore clear on remount/reload even when text draft state remains.
+- Mounted task attachments are not persisted and therefore clear on reload even when text draft state remains.
 - Task-sidebar drafts are isolated per task; switching tasks does not reuse another task's unsent text or selector state.
 
 ## Existing Thread Submit Feedback

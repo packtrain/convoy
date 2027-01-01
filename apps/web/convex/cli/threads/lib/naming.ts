@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values";
 import { errors } from "../../errors";
-import { MODEL_MENTION_PATTERN, THREAD_TITLE_MAX_LENGTH } from "../../../../lib/threads/constants";
+import { THREAD_TITLE_MAX_LENGTH } from "../../../../lib/threads/constants";
+import { mentionDisplayText } from "../../../../lib/threads/mention-links";
 import { slashCommandDisplayText } from "../../../lib/slashCommands/composer";
 import { isInsideRelativePath, type CliThreadRepoBranch } from "../../../lib/contracts/validators";
 import { MAX_PROFILE_REPOS } from "../../lib/constants";
@@ -20,8 +21,7 @@ export function normalizeChatTitle(title: string): string {
 /** Derive a stored thread title from a seed string: first non-empty line, trimmed and truncated. */
 export function deriveTitleFromSeed(seed: string, maxLength = THREAD_TITLE_MAX_LENGTH): string {
   const firstLine =
-    slashCommandDisplayText(seed)
-      .replace(MODEL_MENTION_PATTERN, "$1")
+    mentionDisplayText(slashCommandDisplayText(seed))
       .split("\n")
       .map((l) => l.trim())
       .find((l) => l.length > 0) ?? "";

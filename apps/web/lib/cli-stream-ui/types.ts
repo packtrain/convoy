@@ -105,6 +105,8 @@ export type CliRenderMessage = Omit<UIMessage, "parts"> & {
 
 /** Renderable state for a single assistant message, built from normalized events. */
 export type ComposerMessageState = {
+  /** The history window starts partway through this message. */
+  hasEarlierChunks?: boolean;
   normalizedEvents: CliNormalizedEvent[];
   parts: CliUiPart[];
   metadata: Record<string, unknown>;

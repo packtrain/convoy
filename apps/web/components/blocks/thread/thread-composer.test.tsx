@@ -5,6 +5,9 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { createRef, useImperativeHandle, type ComponentProps, type ReactNode } from "react";
 import type { Id } from "@/convex/_generated/dataModel";
+import type { Editor } from "@tiptap/react";
+import { getFunctionName } from "convex/server";
+import { buildSkillComposerItems } from "@/lib/slash-commands/composer";
 import type { ManagedSend } from "@/components/blocks/cli/environment-setup";
 import { setResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { ThreadComposer, type ThreadComposerControllerApi } from "./thread-composer";
@@ -51,13 +54,15 @@ test.each([
 });
 
 // The catalog path (an organizationId) subscribes to Convex; these tests only read what the `@` artifacts hook gets.
+const queryMock = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 vi.mock("convex/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("convex/react")>()),
-  useQuery: () => undefined,
+  useQuery: (query: Parameters<typeof getFunctionName>[0], args: unknown) => (args === "skip" ? undefined : queryMock.data[getFunctionName(query)]),
+  useQueries: () => ({}),
   useAction: () => vi.fn(),
   useMutation: () => vi.fn(),
 }));
-const artifactMentionsArgs = vi.hoisted(() => [] as Array<{ taskId?: string }>);
+const artifactMentionsArgs = vi.hoisted(() => [] as Array<{ taskIds: readonly (string | undefined)[] }>);
 vi.mock("./artifact-mentions", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./artifact-mentions")>();
   return {
@@ -537,9 +542,14 @@ describe("ThreadComposer", () => {
   // The test above keeps a held message whole; this one changes it (OS-3155 CR round 1 #1).
   test("editing the text or an attachment drops a held send", async () => {
     const controllerRef = createRef<ThreadComposerControllerApi | null>();
-    render(<ThreadComposer projectId={"project_1" as Id<"projects">} controllerRef={controllerRef} onSubmit={vi.fn()} textareaPlaceholder="Ask"
-      selectorsProps={{ ...selectorsWithCli("0.142.0"), hideWorkingDirectory: false }} />);
+    const composer = (seedKey: string) => <ThreadComposer projectId={"project_1" as Id<"projects">} controllerRef={controllerRef} onSubmit={vi.fn()} textareaPlaceholder="Ask" seedKey={seedKey}
+      selectorsProps={{ ...selectorsWithCli("0.142.0"), hideWorkingDirectory: false }} />;
+    const { rerender } = render(composer("0"));
     fireEvent.click(screen.getByRole("button", { name: "Pick PR" }));
+    // The host rewrote the draft: the new text needs its own Send (CR OS-3446 round 2 #1).
+    const beforeSeed = holdSend.scope;
+    rerender(composer("1"));
+    expect(holdSend.scope).not.toBe(beforeSeed);
     const scope = holdSend.scope;
     holdSend.drop.mockClear();
     await act(async () => controllerRef.current?.insertFileMention("src/a.ts"));
@@ -743,6 +753,69 @@ describe("ThreadComposer", () => {
     expect(screen.getByRole("button", { name: "Remove artifact Spec" })).toBeTruthy();
   });
 
+  // OS-3446. Closest: the remount test above, where the task is what changes. Before, an agent's prompt remounted it all.
+  test("a host that rewrites the draft keeps the attached task, the artifacts and the editor's focus", async () => {
+    const task = { _id: "task_1" as Id<"tasks">, refId: "WEB-1", name: "Task", taskType: { key: "task", name: "Task", color: "#000", icon: "SquareCheckBig" as const, isSystem: true } };
+    const controllerRef = createRef<ThreadComposerControllerApi | null>() as { current: ThreadComposerControllerApi | null };
+    const composer = (seedKey: string, extra: { draftScopeKey?: string; textareaDisabled?: boolean } = {}) => (
+      <ThreadComposer projectId={"project_1" as Id<"projects">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)} controllerRef={controllerRef} draftScopeKey="new" seedKey={seedKey} {...extra} />
+    );
+    const { rerender } = render(composer("0"));
+    const before = await screen.findByRole("textbox", { name: "Message" });
+    act(() => controllerRef.current?.addAttached({ task, artifacts: [{ artifactId: "artifact_1" as Id<"artifacts">, name: "Spec" }] }));
+    act(() => before.focus());
+    rerender(composer("1"));
+    // The same editor, so nothing in it or around it starts over.
+    expect(screen.getByRole("textbox", { name: "Message" })).toBe(before);
+    expect(screen.getByRole("button", { name: "Remove WEB-1" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove artifact Spec" })).toBeTruthy();
+    expect(document.activeElement).toBe(before);
+
+    // CR round 1 #2: only the rewrite keeps the focus; a later send that fails leaves it where the user moved it.
+    const elsewhere = document.body.appendChild(document.createElement("input"));
+    rerender(composer("1", { textareaDisabled: true }));
+    elsewhere.focus();
+    rerender(composer("1"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(elsewhere);
+    elsewhere.remove();
+
+    // Another draft starts over.
+    rerender(composer("1", { draftScopeKey: "thread:2" }));
+    expect(screen.queryByRole("button", { name: "Remove WEB-1" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remove artifact Spec" })).toBeNull();
+  });
+
+  // Closest: the `@` skills test below, which mentions and changes nothing.
+  test("@@ in a reply changes the mode, model and effort, and leaves the agent and runtime alone (OS-3446)", async () => {
+    // jsdom has no layout, and a pick scrolls the caret into view.
+    Range.prototype.getClientRects = () => [new DOMRect()] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
+    const selectors = { ...selectorsWithCli(ARTIFACT_MIN_CLI), lockAgentContext: true, onCliTypeChange: vi.fn(), onCliModelChange: vi.fn(), onCliEffortChange: vi.fn() };
+    const onSubmit = vi.fn();
+    render(<ThreadComposer onSubmit={onSubmit} textareaPlaceholder="Ask" selectorsProps={selectors} readOnlyAgent={{ name: "Reviewer", color: "#888888", isDeleted: false }} />);
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as HTMLElement & { editor?: Editor };
+    act(() => void textbox.editor?.commands.insertContent("@@"));
+    const group = await screen.findByRole("group", { name: "Thread setting filters" });
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["All", "Models", "Modes", "Effort"]);
+    expect(screen.getAllByText("Claude Code").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Codex")).toBeNull();
+    act(() => void textbox.editor?.commands.setContent("<p>@@agent:rev</p>"));
+    expect(await screen.findByText("This thread's agent can't be changed")).toBeDefined();
+    act(() => void textbox.editor?.commands.setContent("<p>@@mode:plan</p>"));
+    fireEvent.click(await screen.findByRole("option", { name: /Plan/ }));
+    expect(selectors.onModeChange).toHaveBeenCalledExactlyOnceWith("plan");
+    act(() => void textbox.editor?.commands.setContent("<p>@@m:haiku</p>"));
+    fireEvent.click(await screen.findByRole("option", { name: /Haiku/ }));
+    expect(selectors.onCliModelChange).toHaveBeenCalledExactlyOnceWith("haiku-5-5");
+    act(() => void textbox.editor?.commands.setContent("<p>@@effort:low</p>"));
+    fireEvent.click(await screen.findByRole("option", { name: /Low/ }));
+    expect(selectors.onCliEffortChange).toHaveBeenCalledExactlyOnceWith("low");
+    expect(textbox.editor?.getText()).toBe("");
+    expect(selectors.onCliTypeChange).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   // Closest: the drop test above, which goes through the drop zone, not the controller.
   test("the controller restores a message's task, PR, issue and artifacts, each artifact once, beside dropped ones (OS-3036)", () => {
     const controllerRef = createRef<ThreadComposerControllerApi | null>();
@@ -796,9 +869,53 @@ describe("ThreadComposer", () => {
     expect(activate).toHaveBeenCalled();
   });
 
+  // OS-3441. Closest: the command link test above, which only checks that the catalog is asked for.
+  test("the `@` menu lists the shared catalog's skills, and says they load until then", async () => {
+    const catalog = { organizationId: "org_1", projectId: "project_1", catalog: [], activate: vi.fn() };
+    onTestFinished(() => void (sharedCatalogMock.value = null));
+    const composer = (skills?: ReturnType<typeof buildSkillComposerItems>) => {
+      sharedCatalogMock.value = { ...catalog, skills };
+      return <ThreadComposer projectId={"project_1" as Id<"projects">} organizationId={"org_1" as Id<"organizations">} onSubmit={vi.fn()} textareaPlaceholder="Ask" selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)} />;
+    };
+    const { rerender } = render(composer());
+    const textbox = (await screen.findByRole("textbox", { name: "Message" })) as HTMLElement & { editor?: Editor };
+    act(() => void textbox.editor?.commands.insertContent("@s:"));
+    expect(await screen.findByText("Loading skills…")).toBeDefined();
+    rerender(composer(buildSkillComposerItems([{ _id: "skill_pdf" as Id<"skills">, name: "pdf-tools" }])));
+    expect(await screen.findByRole("option", { name: "/pdf-tools" })).toBeDefined();
+
+    // CR round 1: a composer outside the threads pages has no shared catalog and reads its own.
+    cleanup();
+    queryMock.data["skills/core:listByProject"] = [{ _id: "skill_sql", name: "sql-review" }];
+    onTestFinished(() => void (queryMock.data = {}));
+    const own = composer();
+    sharedCatalogMock.value = null;
+    render(own);
+    const alone = (await screen.findByRole("textbox", { name: "Message" })) as typeof textbox;
+    fireEvent.focus(alone);
+    act(() => void alone.editor?.commands.insertContent("@s:"));
+    expect(await screen.findByRole("option", { name: "/sql-review" })).toBeDefined();
+  });
+
+  // OS-3439 CR round 3. Closest: the command link test above, whose draft is text.
+  test("a stored draft with a broken node opens with the draft's text", async () => {
+    render(
+      <ThreadComposer
+        projectId={"project_1" as Id<"projects">}
+        organizationId={"org_1" as Id<"organizations">}
+        onSubmit={vi.fn()}
+        textareaPlaceholder="Ask"
+        selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)}
+        initialInput="Recover me"
+        initialComposerContent={{ type: "doc", content: [{ type: "paragraph", content: [null] }] }}
+      />
+    );
+    expect((await screen.findByRole("textbox", { name: "Message" })).textContent).toBe("Recover me");
+  });
+
   // Closest: the locked PR test below, which has no drop or Send state to check.
   // OS-2865. Closest: the drop tests above, which never reach the `@` hook: it needs an organization.
-  test("the `@` artifacts lead with the draft's task, else the thread's task", () => {
+  test("the `@` artifacts lead with the draft's task, then the thread's task", () => {
     const props = {
       projectId: "project_1" as Id<"projects">,
       organizationId: "org_1" as Id<"organizations">,
@@ -808,7 +925,7 @@ describe("ThreadComposer", () => {
       selectorsProps: selectorsWithCli(ARTIFACT_MIN_CLI),
     };
     const { rerender } = render(<ThreadComposer {...props} />);
-    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_thread");
+    expect(artifactMentionsArgs.at(-1)?.taskIds).toEqual([undefined, "task_thread"]);
     rerender(
       <ThreadComposer
         {...props}
@@ -816,7 +933,7 @@ describe("ThreadComposer", () => {
         initialAttachedTask={{ _id: "task_draft" as Id<"tasks">, refId: "OS-2", name: "Draft", taskType: { key: "task", name: "Task", color: "#888" } } as never}
       />
     );
-    expect(artifactMentionsArgs.at(-1)?.taskId).toBe("task_draft");
+    expect(artifactMentionsArgs.at(-1)?.taskIds).toEqual(["task_draft", "task_thread"]);
   });
 
   test("locked artifacts have no remove action, refuse drops, and alone enable Send (OS-3036)", () => {
@@ -835,6 +952,20 @@ describe("ThreadComposer", () => {
     expect(screen.queryByText("Notes")).toBeNull();
     expect(screen.getByText("Spec")).toBeTruthy();
     expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  // OS-3446. Closest: the locked tests around this one, which never send.
+  test("a send keeps a locked task and clears one the user attached", async () => {
+    const task = { _id: "task_1" as Id<"tasks">, refId: "WEB-1", name: "Task", taskType: { key: "task", name: "Task", color: "#000", icon: "SquareCheckBig" as const, isSystem: true } };
+    const send = async (isAttachedTaskRemovable: boolean) => {
+      render(<ThreadComposer onSubmit={vi.fn()} textareaPlaceholder="Ask" initialAttachedTask={task} isAttachedTaskRemovable={isAttachedTaskRemovable} selectorsProps={selectorsWithCli(ARTIFACT_MIN_CLI)} />);
+      expect(screen.getByText("WEB-1")).toBeTruthy();
+      await act(async () => fireEvent.click(screen.getByRole("button", { name: "Submit" })));
+      const kept = screen.queryByText("WEB-1") !== null;
+      cleanup();
+      return kept;
+    };
+    expect([await send(true), await send(false)]).toEqual([false, true]);
   });
 
   test("a locked pull request has no remove action (OS-2193)", () => {

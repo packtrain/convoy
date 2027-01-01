@@ -1,5 +1,5 @@
 import { renderCliIcon } from "@/lib/cli-runtime-ui/registry";
-import type { ModelMention, ModelMentionRuntime } from "@/lib/threads/model-mentions";
+import type { ModelMention, ModelMentionRuntime } from "@/lib/threads/mention-links";
 import { cn } from "@/lib/utils";
 
 const RUNTIME_CLASS: Record<ModelMentionRuntime, string> = {

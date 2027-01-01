@@ -6,18 +6,21 @@ open in the app, with no "Open external link?" prompt.
 
 ## Link format
 
-The href is a real task URL, so the link still works when copied anywhere
-else. The markdown link title carries a snapshot of the task:
+The href points to the page in Convoy, so the link still works when copied
+elsewhere. The markdown link title carries a snapshot.
 
 ```md
 [Add board rows](https://app.convoy.build/o/acme/WEB/tasks/WEB-12 "type=feature; status=In Review")
 [Implementation plan](https://app.convoy.build/o/acme/WEB/tasks/WEB-12?artifact=<artifactId> "type=md")
+[Project guide](https://app.convoy.build/o/acme/WEB/artifacts/<artifactId> "type=md")
 ```
 
 - A task link is the task page, `/o/:org/:alias/tasks/<REF>`
   ([task-page.md](task-page.md)). The older panel link,
   `/o/:org/:alias?task=<REF>` (optionally with `/kanban` and other query
   params), still qualifies. An `artifact` param makes either an artifact link.
+- A direct artifact link uses `/o/:org/:alias/artifacts/<artifactId>`.
+  It needs no task ref. See [Project artifacts](project-artifacts.md).
 - The title is `key=value` pairs split by `;`. Tasks use `type` (a task type
   key) and `status` (a task status). Artifacts use `type`, either `md` or
   `html`. Unknown keys and values are ignored.
@@ -49,10 +52,14 @@ rendering free of per-link reads. To see the current state, open the task.
   `/o/...` path. Links to other origins keep the confirm dialog.
 - A link that qualifies but has no title still renders as a preview, using
   only what the URL and link text give: the ref (`#8` for a PR), plus the
-  name when the text is not the bare URL or ref.
+  name when the text is not the bare URL or ref. A bare artifact URL shows
+  "Artifact".
 - A bare `https://github.com/<owner>/<repo>/pull/<n>` link is not a preview.
   Recognizing it would need the organization's connected repositories on
   every message view; agents are taught the Convoy URL instead.
+- When Streamdown rejects a destination such as `file:` or `sandbox:`, show
+  the label as ordinary text. Omit the `[blocked]` suffix and discard the
+  destination so readers cannot open it or quote it as a link.
 - While a reply streams, Streamdown marks an unfinished link with the
   `streamdown:incomplete-link` href. It renders as a plain link until the URL
   is complete.
@@ -62,8 +69,8 @@ rendering free of per-link reads. To see the current state, open the task.
 - A link that is a whole paragraph renders as a block.
   A task block shows the type glyph, ref, title, and status icon with its
   label. An artifact block shows the file icon, name, `md`/`html` badge, and
-  the task ref. A PR block shows the state icon (a plain PR icon without a
-  state), `#number`, title, and state label.
+  the task ref when the URL includes one. A PR block shows the state icon
+  (a plain PR icon without a state), `#number`, title, and state label.
 - A list where every item is a lone task, artifact, or PR link renders as one
   bordered table with a divider between rows. Separate paragraphs are not
   merged. In a list where any item has other text, every item keeps its
@@ -78,7 +85,8 @@ rendering free of per-link reads. To see the current state, open the task.
 
 - A plain left click on a task link to the current project opens the task in
   the host's sidebar (`onOpenTaskRef`, OS-1686). An artifact link opens the
-  artifact the same way (`onOpenArtifact`).
+  artifact the same way (`onOpenArtifact`). Direct artifact links with
+  `?comment=<commentId>` open the full page so it can focus the comment.
 - Without a host handler, or for a link to another project, the click navigates
   in the app to the URL.
 - A plain left click on a PR link in the agent's output, or on the PR pill above

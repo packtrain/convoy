@@ -24,7 +24,6 @@ import { cn } from "@/lib/utils";
 import { Centered } from "@/components/custom/centered";
 import { Button } from "@/components/ui/button";
 import { ThreadComposer, type ThreadComposerSubmitMessage } from "@/components/blocks/thread/thread-composer";
-import { WorkflowSelector } from "@/components/blocks/workflows/workflow-selector";
 import { ThreadHeader } from "@/components/blocks/thread/thread-header";
 import { ThreadMobileBackButton } from "@/components/blocks/thread/thread-mobile-back-button";
 import { getNewThreadDraftKey, useThreadDraft } from "@/components/blocks/thread/thread-draft-provider";
@@ -370,7 +369,8 @@ export function NewThreadComposerView({
           projectId={projectId}
           organizationId={organizationId}
           onSubmit={handleComposerSubmit}
-          draftScopeKey={`${threadKey}-${composerSeedKey}`}
+          draftScopeKey={threadKey}
+          seedKey={composerSeedKey}
           initialInput={resolvedDraftState.text}
           initialAttachments={draftFileParts}
           initialComposerContent={draft?.composerContent}
@@ -389,16 +389,14 @@ export function NewThreadComposerView({
           textareaDisabled={isSubmitting || isStarting}
           submitDisabled={isSubmitting || isStarting || isWorkflowLoading}
           isSubmitting={isSubmitting || isStarting}
-          workflowSelector={
-            <WorkflowSelector
-              projectId={projectId}
-              organizationSlug={params.organizationSlug}
-              projectAlias={params.projectAlias}
-              value={selectedWorkflow}
-              onChange={selectWorkflow}
-              disabled={isSubmitting || isStarting}
-            />
-          }
+          workflowSelector={{
+            projectId,
+            organizationSlug: params.organizationSlug,
+            projectAlias: params.projectAlias,
+            value: selectedWorkflow,
+            onChange: selectWorkflow,
+            disabled: isSubmitting || isStarting,
+          }}
           selectorsProps={{
             profiles,
             profileId: resolvedDraftState.profileId,

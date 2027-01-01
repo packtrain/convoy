@@ -3,20 +3,22 @@ import { TASK_REF_PATTERN } from "@/lib/ai-tools/convoy-task-writer-tool";
 import { Status } from "@/lib/tasks/status";
 import { isThreadPullRequestState } from "@/lib/threads/pull-request";
 
-export type ConvoyLink = {
-  refId: string;
-  artifactId?: string;
+export type ProjectLink = {
   organizationSlug: string;
   projectAlias: string;
   /** Path plus query, for in-app navigation. */
   path: string;
 };
 
+export type TaskLinkTarget = ProjectLink & { refId: string };
+export type ArtifactLinkTarget = ProjectLink & { artifactId: string; refId?: string; commentId?: string };
+
 /** `repo` is `owner/name` or a repository ID. */
-export type PullRequestLinkTarget = Pick<ConvoyLink, "organizationSlug" | "projectAlias" | "path"> & { repo: string; number: number };
+export type PullRequestLinkTarget = ProjectLink & { repo: string; number: number };
 
 const PROJECT_PATH = /^\/o\/([^/]+)\/([^/]+)(?:\/kanban)?\/?$/;
 const TASK_PAGE_PATH = /^\/o\/([^/]+)\/([^/]+)\/tasks\/([^/]+)\/?$/;
+const ARTIFACT_PAGE_PATH = /^\/o\/([^/]+)\/([^/]+)\/artifacts\/([^/]+)\/?$/;
 const PULL_REQUESTS_PATH = /^\/o\/([^/]+)\/([^/]+)\/pull-requests\/?$/;
 const STATUSES = new Set<string>(Object.values(Status));
 
@@ -32,23 +34,31 @@ function parseAppUrl(href: string | undefined): URL | null {
   }
 }
 
-/** A task page link or a `?task=REF` panel link, each with an optional `artifact=ID` (docs/specs/cli-thread-message-links.md). */
-export function parseConvoyLink(href: string | undefined): ConvoyLink | null {
+/** Task pages, task panels and direct artifact links (docs/specs/cli-thread-message-links.md). */
+export function parseConvoyLink(href: string | undefined): TaskLinkTarget | ArtifactLinkTarget | null {
   const url = parseAppUrl(href);
-  const page = url && TASK_PAGE_PATH.exec(url.pathname);
-  const match = page ?? (url && PROJECT_PATH.exec(url.pathname));
-  const refId = page ? page[3] : url?.searchParams.get("task");
-  if (!url || !match || !refId || !TASK_REF_PATTERN.test(refId)) {
-    return null;
-  }
+  if (!url) return null;
+  const artifact = ARTIFACT_PAGE_PATH.exec(url.pathname);
+  const page = TASK_PAGE_PATH.exec(url.pathname);
+  const match = artifact ?? page ?? PROJECT_PATH.exec(url.pathname);
+  if (!match) return null;
   try {
-    return {
-      refId,
-      artifactId: url.searchParams.get("artifact") || undefined,
+    const project = {
       organizationSlug: decodeURIComponent(match[1]),
       projectAlias: decodeURIComponent(match[2]),
       path: url.pathname + url.search,
     };
+    if (artifact) {
+      return {
+        ...project,
+        artifactId: decodeURIComponent(artifact[3]),
+        commentId: url.searchParams.get("comment") || undefined,
+      };
+    }
+    const refId = page ? page[3] : url.searchParams.get("task");
+    if (!refId || !TASK_REF_PATTERN.test(refId)) return null;
+    const artifactId = url.searchParams.get("artifact");
+    return artifactId ? { ...project, refId, artifactId } : { ...project, refId };
   } catch {
     // Malformed escapes (`%E0%A4`) throw URIError; render the link as external.
     return null;

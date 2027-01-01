@@ -829,9 +829,11 @@ describe("task Triggers and the round limit", () => {
     expect(await automationThreads(setup, automationId)).toHaveLength(1);
     expect(await runsOf(setup, automationId)).toMatchObject([{ outcome: "ran" }]);
     expect(await runsOf(setup, onJson)).toHaveLength(0);
-    // The pickers offer the project's Lists, Backlog, and labels, by the values conditions store.
+    // The pickers offer the project's Lists with their colors, Backlog, and labels, by the values conditions store.
+    await setup.t.run((run) => run.db.patch("taskLists", run.db.normalizeId("taskLists", task.listKey!.slice("list:".length))!, { color: "#4f46e5" }));
     const options = await setup.asUser.query(api.automations.core.taskConditionOptions, { projectId: setup.project._id });
     expect(options?.lists.map((list) => list.key)).toEqual(expect.arrayContaining([task.listKey, "system:backlog"]));
+    expect(options?.lists).toContainEqual(expect.objectContaining({ key: task.listKey, color: "#4f46e5" }));
     expect(options?.labels).toEqual([{ id: labelId, name: "UI", color: "blue" }]);
     expect(await setup.ctx.asUser(await setup.ctx.user()).query(api.automations.core.taskConditionOptions, { projectId: setup.project._id })).toBeNull();
   });

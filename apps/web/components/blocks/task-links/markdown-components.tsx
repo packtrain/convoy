@@ -113,7 +113,7 @@ export const taskLinkComponents = {
   a: ({ href, title, className, node, children }: WithNode<"a">) => {
     const link = parseConvoyLink(href);
     const text = node ? plainText(node) : children;
-    if (link?.artifactId) return <ArtifactLink link={{ ...link, artifactId: link.artifactId }} title={title}>{text}</ArtifactLink>;
+    if (link && "artifactId" in link) return <ArtifactLink link={link} title={title}>{text}</ArtifactLink>;
     if (link) return <TaskLink link={link} title={title}>{text}</TaskLink>;
     const pullRequest = parsePullRequestLink(href);
     if (pullRequest) return <PullRequestLink link={pullRequest} title={title}>{text}</PullRequestLink>;

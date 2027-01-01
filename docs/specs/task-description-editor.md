@@ -30,6 +30,7 @@ The description of an existing task is a live collaborative document
 - In the task details sidebar, a description taller than 240px of content
   is clipped to that height with a fade at the bottom and a `Show more`
   pill (OS-2583). Short descriptions render in full with no pill.
+- Clicks in the side padding follow the same line as the pointer, as in [artifacts](task-artifacts.md).
 - Clicking `Show more` expands the description without focusing the
   editor, so a mobile keyboard stays closed. Clicking into the text or
   focusing the editor any other way also expands it.
