@@ -6,7 +6,6 @@ import type {
 import {
   CLI_TYPE_MAP,
   CLI_TYPE_SELECTOR_ORDER,
-  DEFAULT_CLAUDE_CODE_MODEL,
   DEFAULT_FALLBACK_CLI_TYPE,
   getCliEffortOptions,
   getCliModes,
@@ -29,7 +28,6 @@ export type { AvailableCliInfo, CliModel };
 export {
   CLI_TYPE_MAP,
   CLI_TYPE_SELECTOR_ORDER,
-  DEFAULT_CLAUDE_CODE_MODEL,
   DEFAULT_FALLBACK_CLI_TYPE,
 };
 

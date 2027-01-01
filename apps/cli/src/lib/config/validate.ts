@@ -64,16 +64,3 @@ export function handleConfigError(error: unknown, exit = true): number {
   // Re-throw non-ConfigError errors
   throw error;
 }
-
-/**
- * Run a validation function and handle ConfigError with user-friendly output
- * Usage: withConfigError(() => requireCredentials(config))
- */
-export function withConfigError<T>(fn: () => T): T {
-  try {
-    return fn();
-  } catch (error) {
-    handleConfigError(error);
-    throw error; // unreachable but satisfies TS
-  }
-}
