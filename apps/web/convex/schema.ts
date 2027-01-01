@@ -1409,6 +1409,8 @@ export default defineSchema({
     keyUsageLimits: v.optional(v.array(cliKeyUsageLimitValidator)),
     // Set when the profile registered on an environment key (cli-user-environments.md).
     environmentId: v.optional(v.id("environments")),
+    // Its worker follows the workspace's one folder, so another path is that folder moved (cli-user-environments.md#a-moved-folder).
+    oneFolder: v.optional(v.boolean()),
     // The Desktop service instance that starts this profile's worker when work arrives, and its CLI version
     // (docs/specs/cli-user-environments.md#on-demand-projects).
     onDemand: v.optional(v.object({ instanceId: v.string(), appVersion: v.string() })),

@@ -179,6 +179,7 @@ export const register = internalMutation({
     steeringCliTypes: v.optional(v.array(v.string())), // Per-runtime steering capability (CLI >= 0.8.0)
     force: v.optional(v.boolean()), // Force disconnect existing sessions
     serviceInstanceId: v.optional(v.string()), // The background service that runs this worker
+    oneFolder: v.optional(v.boolean()), // The workspace has one folder, which may have moved
   },
   returns: registerResultValidator,
   handler: async (ctx, args) => {
@@ -222,6 +223,7 @@ export const register = internalMutation({
       incomingPaths: args.paths,
       advertised: args.availableClis ?? [],
       environmentId,
+      oneFolder: args.oneFolder,
       setupRequest,
     });
 

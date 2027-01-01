@@ -57,11 +57,13 @@ async function main() {
   if (shared) {
     let concurrency: number | undefined;
     let paused: ReturnType<typeof pausedDesktop> = null;
+    let disconnected = new Set<string>();
     const read = () => {
       const config = readRegistrationConfig();
       concurrency = threadsAtOnce(config);
       const next = sharedServiceSnapshot(config, new CredentialStore().read(), monitor.keys());
       registered = sharedRegistrations(config);
+      disconnected = new Set(Object.keys(config.profiles).filter(key => config.profiles[key].disconnected));
       paused = pausedDesktop(homedir());
       return next.filter(entry => !isPaused(entry, paused));
     };
@@ -72,6 +74,7 @@ async function main() {
       workerFailed: () => void setups.reportFailed(),
       revoked: (entry) => monitor.revoked(entry.config.convexUrl),
       paused: (entry) => isPaused(entry, paused),
+      disconnected: ({ key }) => disconnected.has(key),
       credentials: async (request, accounted) => mutateCredentials(request, "shared", undefined, accounted),
       register: (registration) => saveProjectRegistration(registration, "shared"), removal: projectRemoval, remove: unregisterProject, configure: configureProject };
   } else {

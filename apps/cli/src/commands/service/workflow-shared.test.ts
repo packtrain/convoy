@@ -409,18 +409,18 @@ async function limitedService(keys: string[], limit: number, concurrency?: Recor
     return self.child;
   });
   const url = "https://example.convex.cloud";
-  const registered = new Set(keys), paused = new Set<string>();
-  const snapshot = () => { if (control.invalid) throw new Error("not TOML"); return sharedServiceSnapshot({ profiles: Object.fromEntries([...registered].filter(key => !paused.has(key)).map(key => [key, { ...profile(resolve("/code", key)), project_id: key, concurrency: concurrency?.[key] }])) }).map(entry => ({ ...entry, config: { ...entry.config, ...(control.permits && { runPermits: true }) } })); };
+  const registered = new Set(keys), paused = new Set<string>(), disconnected = new Set<string>();
+  const snapshot = () => { if (control.invalid) throw new Error("not TOML"); return sharedServiceSnapshot({ profiles: Object.fromEntries([...registered].filter(key => !paused.has(key) && !disconnected.has(key)).map(key => [key, { ...profile(resolve("/code", key)), project_id: key, concurrency: concurrency?.[key] }])) }).map(entry => ({ ...entry, config: { ...entry.config, ...(control.permits && { runPermits: true }) } })); };
   /** Projects whose folder can't be used, and why. */
   const folders = new Map<string, string>();
-  const open = () => runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, concurrency: () => control.permits ? control.limit : undefined, folders: () => key => folders.get(key), paused: entry => paused.has(entry.key), register: () => {}, instanceId: "svc", enrollments: () => [{ url, environmentId: "e", state: "online" }] });
+  const open = () => runService(p, snapshot(), undefined, 20, 35000, { snapshot, mode: "shared", onDemand, concurrency: () => control.permits ? control.limit : undefined, folders: () => key => folders.get(key), paused: entry => paused.has(entry.key), disconnected: entry => disconnected.has(entry.key), register: () => {}, instanceId: "svc", enrollments: () => [{ url, environmentId: "e", state: "online" }] });
   let service = await open();
   cleanup.push(async () => { await service.close(); expect(overlaps).toEqual([]); });
   const read = () => serviceRequest(p.socket, { op: "status" });
   const running = () => [...live.values()].flatMap(({ runs }) => [...runs.keys()]).sort();
   const reconcile = async () => { const seen = serviceRequest(p.socket, { op: "reconcile" }); await (control.invalid ? expect(seen).rejects.toThrow(/Invalid configuration/) : seen); };
   return {
-    answered, interrupted, started, live, always, registered, paused, folders, control, onDemand, running, reconcile,
+    answered, interrupted, started, live, always, registered, paused, disconnected, folders, control, onDemand, running, reconcile,
     /** Moves the clock and lets the service see it, twice: a worker that leaves needs a moment to close. */
     async later(ms: number) { ahead += ms; for (let n = 0; n < 2; n++) { await reconcile(); await new Promise(resolve => setTimeout(resolve, 30)); } },
     log: async (key: string) => (await serviceRequest(p.socket, { op: "logs", profile: key })).entries!.map(line => line.message),
@@ -611,19 +611,20 @@ it("a project removed before Desktop was set up starts no more threads either (C
 });
 
 // Closest is the one above, which leaves only because the service limits its runs since (OS-3412).
-it("a paused project's busy worker finishes its run and takes no other, on a computer without a Desktop project too, and goes on once resumed", async () => {
+it.each(["paused", "disconnected"] as const)("a %s project's busy worker finishes its run and takes no other, on a computer without a Desktop project too, and goes on afterwards", async (held) => {
   const s = await limitedService(["a"], 1);
   s.control.permits = false; s.always.add("a"); await s.restart();
   await until(async () => (await s.status("a")).status === "online");
   s.send("a", "a1"); await s.runs("a1");
-  s.paused.add("a"); await s.reconcile();
+  s[held].add("a"); await s.reconcile();
   s.send("a", "a2");
   await s.runs("a1");
   s.finish("a1");
   await until(async () => !s.live.has("a"));
   await s.reconcile();
   expect(s.running()).toEqual([]);
-  s.paused.delete("a"); await s.reconcile();
+  expect((await s.log("a")).filter(line => line.includes("disconnecting"))).toEqual([`${held}; disconnecting`]);
+  s[held].delete("a"); await s.reconcile();
   await s.runs("a2");
   expect(s.interrupted).toEqual([]);
 });

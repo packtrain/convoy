@@ -44,20 +44,19 @@ fn load_config() -> config::ConfigInfo {
     info
 }
 
+/// Answers once it is saved, so the next `load_config` has one profile less.
 #[tauri::command]
-fn set_work_folder(
-    connections: State<'_, Connections>,
-    processes: State<'_, supervisor::AgentProcesses>,
-    profile_key: String,
-    folder: String,
-    confirmed: bool,
-) -> Result<bool, String> {
-    if !confirmed && supervisor::has_active_runs(&processes, &profile_key) {
-        return Ok(false);
-    }
-    config::set_work_folder(&profile_key, &folder)?;
-    send(&connections, Command::Reconnect(profile_key));
-    Ok(true)
+async fn forget_connection(connections: State<'_, Connections>, profile_key: String) -> Result<(), String> {
+    let answer = drop_profile(&connections, profile_key);
+    tauri::async_runtime::spawn_blocking(move || answer.recv().map_err(|error| error.to_string())?)
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+pub(crate) fn drop_profile(connections: &Connections, profile_key: String) -> std::sync::mpsc::Receiver<Result<(), String>> {
+    let (reply, answer) = channel();
+    send(connections, Command::Drop(profile_key, reply));
+    answer
 }
 
 /// Stops the connections before their keys go, so none keeps running signed in.
@@ -247,7 +246,7 @@ pub fn run() {
             enrollment::desktop_request,
             agents::detect_agents,
             agents::install_agent,
-            set_work_folder,
+            forget_connection,
             sign_out,
         ])
         .setup(|app| {

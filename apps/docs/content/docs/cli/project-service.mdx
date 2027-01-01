@@ -375,9 +375,9 @@ When all places are taken, new threads wait, and projects take turns as threads
 end. A project with its own `--concurrency` never runs more than that number;
 without one, only the computer's number applies.
 
-### Repair or disconnect a project set up by Convoy Desktop
+### Repair, move or disconnect a project on a computer with Convoy Desktop
 
-If you move or delete the folder of such a project, only that project stops. Its
+If you move or delete the folder of a project that Convoy Desktop lists, only that project stops. Its
 messages wait in Convoy until you repair it:
 
 ```bash
@@ -391,6 +391,15 @@ would run on the files in it. `recreate` makes a new empty folder and changes no
 existing file. Without a terminal, confirm with `--yes`, or with
 `--different-folder` for a folder Convoy doesn't recognize.
 
+To run a project in another folder:
+
+```bash
+convoy project change-folder <profile> ~/Clients/Sales-2027
+```
+
+A running turn finishes in the old folder, and new work waits for the new one. No
+files move.
+
 To stop running one project on this computer:
 
 ```bash
@@ -400,7 +409,8 @@ convoy project reconnect <profile>
 
 A running turn finishes, new work waits, and your files stay. Only `reconnect`, or
 setting the project up again in Convoy, starts it again. Convoy Desktop has the
-same actions in Settings. Both need CLI 0.282.0.
+same actions in Settings. They need CLI 0.282.0. `change-folder`, and all of them
+for a project you added with the CLI, need 0.295.0.
 
 The service checks configuration every two seconds. Invalid configuration leaves
 existing workers running. Changed or externally removed live connections show

@@ -133,7 +133,7 @@ signing out on such a Mac. Only one takeover runs at a time, also when the windo
 was closed and opened again meanwhile.
 
 The texts name no CLI, profile or server unless the user has to choose between
-servers. Projects that came from the CLI are labeled Set up in Terminal.
+servers. Settings lists projects that came from the CLI like any other.
 
 - **Only this user's shared connections** are offered. Team and isolated
   environments aren't.
@@ -143,8 +143,8 @@ servers. Projects that came from the CLI are labeled Set up in Terminal.
   key and registers no project. It doesn't turn on Launch at login, which is in
   Preferences.
 - **Projects** the CLI added keep their profile, folder and key, and `convoy`
-  commands keep working on them. [Settings](desktop-app.md#settings) lists them
-  as Set up in Terminal. After a new browser approval, choosing one of them in
+  commands keep working on them. [Settings](desktop-app.md#project-list) lists and
+  manages them like Desktop's own. After a new browser approval, choosing one of them in
   setup skips the Folder step, registers nothing and shows its folder on Ready.
 - **Deleted on the web.** Desktop says "This connection was removed in Convoy.
   Connect this Mac again." and opens the URL form with that server filled in. The

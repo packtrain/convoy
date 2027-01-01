@@ -16,7 +16,7 @@ vi.mock("../../lib/config/index.js", async (actual) => ({ ...await actual<object
 vi.mock("../../lib/config/toml.js", async original => ({
   ...await original<typeof import("../../lib/config/toml.js")>(),
   getConfigPath: () => join(mocks.directory, "config.toml"),
-  readConfig: () => ({ keys: {} }),
+  readConfig: () => ({ profiles: {}, keys: {} }),
 }));
 import { runConnect } from "./workflow.js";
 import { CredentialStore } from "../../lib/config/credentials/store.js";

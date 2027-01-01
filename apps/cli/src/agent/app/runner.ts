@@ -30,6 +30,8 @@ export interface AgentRunnerOptions {
   onDrained?: () => void;
   /** Asked before each turn: why the project can't run in its folder now. Spec: docs/specs/cli-user-environments.md#a-moved-folder */
   folderProblem?: () => string | undefined;
+  /** The workspace has one folder, which may have moved: Convoy moves its threads along, and its work waits for the first report. */
+  oneFolder?: boolean;
   convexUrl: string;
   apiKey: string;
   projectId: string;
@@ -302,6 +304,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
           : ["claude-code", "antigravity"],
         force: takeOver,
         serviceInstanceId: options.serviceInstanceId,
+        oneFolder: options.oneFolder,
       },
       5000
     ).catch(() => {
@@ -501,10 +504,10 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
     // Without its folder this worker finishes what runs and exits, and the queue waits for the next one.
     const canRun = () => {
       const problem = options.folderProblem?.();
-      if (problem) { console.error(chalk.yellow(`[Folder] ${problem}`)); drain(); }
+      if (problem) { console.error(chalk.yellow(`[Workspace] ${problem}`)); drain(); }
       return !problem;
     };
-    const awaitsReport = options.folderProblem !== undefined;
+    const awaitsReport = options.oneFolder === true;
     if (!awaitsReport) void worktreeOps.scanAndSync(paths).catch((error) => {
       console.error(chalk.red(`[Worktree] Initial scan failed: ${error instanceof Error ? error.message : String(error)}`));
     });
@@ -514,7 +517,7 @@ export async function createAgentRunner(options: AgentRunnerOptions): Promise<Ag
       (paths.includes(folder) && !options.folderProblem?.() ? worktreeOps.syncRepos(folder, syncOptions) : Promise.resolve([]));
 
     /**
-     * A Desktop project's folder may have moved, and until this report Convoy only assumes where its repositories and
+     * A workspace's one folder may have moved, and until this report Convoy only assumes where its repositories and
      * their worktrees are now. So its work waits for it. Spec: docs/specs/cli-user-environments.md#a-moved-folder
      */
     let ended = false;

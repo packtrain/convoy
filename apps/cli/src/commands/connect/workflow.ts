@@ -30,10 +30,9 @@ import { authDescriptor, connectAuth, launchAuth, assertCredentialNames } from "
 import type { ClaudeAuth, CodexAuth, CursorAuth, AntigravityAuth, OpencodeAuth } from "../../lib/config/credentials/validators.js";
 import { claudeSubscriptionSignedIn, launchProject, sharedRuntimeStates, watchSharedLogins } from "../project/launcher.js";
 import { environmentMode, refuseSavedOnWindows } from "../environment/resolution.js";
-import { acquireLock, leasePath, LockHeldError } from "../service/paths.js";
+import { acquireLock, holdFolders, leasePath, LockHeldError, type FolderUse } from "../service/paths.js";
 import { guidance } from "../project/formatters.js";
-import { isDesktopProfileKey } from "../environment/paths.js";
-import { folderWatch } from "../project/workflow.js";
+import { folderWatch, hasOneFolder, isDisconnected, markDisconnected } from "../project/workflow.js";
 import { executionIdentityOf, isUnsourcedTeamRegistration, loginRuntimeSchema, projectIdentity, type LoginRuntime } from "../project/validators.js";
 import { promptUnmatchedFolder } from "../setup/prompts.js";
 import { ConnectDiagnosticError, createAgentRunner, detectRegisteredClis, SessionConflictError } from "../../agent/app/runner.js";
@@ -50,7 +49,7 @@ import { ENV_PROFILE, ENV_SELF_COMMAND } from "../../lib/constants.js";
 import { shellQuote } from "../../lib/pagination.js";
 import { canPromptForUpdate, offerUpdate } from "../update/prompts.js";
 import {
-  EXIT_FATAL,
+  EXIT_FATAL, EXIT_WORKSPACE_CHANGED,
   emitConnectEvent,
   enableConnectEvents,
   exitAfterFlush,
@@ -117,6 +116,9 @@ interface RunConnectConfig {
 }
 
 export const DEFAULT_CONNECT_CONCURRENCY = DEFAULT_MAX_CONCURRENT_CHATS;
+
+/** How often a connection without a service looks whether its workspace was disconnected or moved. */
+const WORKSPACE_CHECK_MS = 5000;
 
 /**
  * Partial streaming and the Codex app-server transport are on by default
@@ -493,6 +495,12 @@ export async function reportSharedRuntimes(config: RuntimeAuth): Promise<void> {
   emitConnectEvent({ event: "runtimes", availableClis: await detectRegisteredClis({ ...config, ...offeredKeys(config, claudeSignedIn) }, loggedOut), loggedOut, logins });
 }
 
+/** Best effort: an unsafe ~/.convoy must not keep a terminal from connecting. */
+function useFolders(use: FolderUse): () => void {
+  try { return holdFolders(use); }
+  catch (error) { console.error(chalk.yellow(`Convoy Desktop can't see that this connection uses its folder: ${error instanceof Error ? error.message : String(error)}`)); return () => {}; }
+}
+
 async function connectAgents(config: RunConnectConfig, shared?: { runtimes: string[]; loggedOut: LoginRuntime[]; logins: Record<string, "signed-in" | "signed-out" | "unknown"> },
   claudeSubscription?: boolean): Promise<void> {
   const paths = config.paths ?? [canonicalPath(process.cwd())];
@@ -545,6 +553,8 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     }
   }
 
+  let leaveWatch: NodeJS.Timeout | undefined;
+  let releaseFolders = () => {};
   const connectSpinner = ora(
     `Connecting to ${chalk.cyan(config.convexUrl)}...`
   ).start();
@@ -552,13 +562,30 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
   try {
     const watch = folderWatch();
     const { profileKey } = config;
-    const folderProblem = profileKey && isDesktopProfileKey(profileKey) ? () => watch()(profileKey, paths[0]) : undefined;
+    // Before config.toml is read below: who gives the folder away looks here after writing there is locked.
+    if (!config.isolated) releaseFolders = useFolders({ profile: profileKey, url: config.convexUrl, project_id: config.projectId, folders: paths });
+    const disconnected = () => profileKey && isDisconnected(profileKey)
+      ? `This workspace is disconnected on this computer. Reconnect it with convoy project reconnect ${profileKey}.` : undefined;
+    const folderProblem = profileKey ? () => disconnected() ?? watch()(profileKey, paths[0]) : undefined;
     const problem = folderProblem?.();
+    if (problem && config.jsonEvents && !config.serviceInstanceId && disconnected()) {
+      // Nothing to retry until the user reconnects it. Desktop looks under this name. Spec: docs/specs/cli-sidecar-contract.md#exit-codes
+      emitConnectEvent({ event: "status", status: "failed", message: problem });
+      let code = EXIT_WORKSPACE_CHANGED;
+      try { markDisconnected(profileKey!); } catch { code = EXIT_FATAL; }
+      exitAfterFlush(code);
+      return;
+    }
     if (problem) throw new ConnectDiagnosticError(problem);
+    const left = new AbortController();
+    if (folderProblem && !config.drainSignal) {
+      leaveWatch = setInterval(() => { if (folderProblem()) left.abort(); }, WORKSPACE_CHECK_MS);
+      leaveWatch.unref();
+    }
     const runner = await createAgentRunner({
-      drainSignal: config.drainSignal, folderProblem,
-      // Without a service to start the next worker, one that takes no more work leaves.
-      onDrained: config.onDrained ?? (() => { void shutdown(); }),
+      drainSignal: config.drainSignal ?? left.signal, folderProblem, oneFolder: profileKey !== undefined && hasOneFolder(profileKey),
+      // Without a service to start the next worker, one that takes no more work leaves. Desktop starts it again when it should run.
+      onDrained: config.onDrained ?? (() => { void shutdown(config.jsonEvents ? EXIT_WORKSPACE_CHANGED : 0); }),
       convexUrl: config.convexUrl,
       apiKey: config.apiKey,
       projectId: config.projectId,
@@ -599,13 +626,13 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     // Handle graceful shutdown
     let shuttingDown = false;
 
-    const shutdown = async () => {
+    const shutdown = async (code = 0) => {
       if (shuttingDown) return;
       shuttingDown = true;
 
       console.log(chalk.dim("\n\nShutting down..."));
       const forceExitTimer = setTimeout(() => {
-        process.exit(0);
+        process.exit(code);
       }, 30_000);
       forceExitTimer.unref?.();
 
@@ -615,13 +642,14 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
         // Ignore cleanup errors
       } finally {
         clearTimeout(forceExitTimer);
-        if (!config.shutdownSignal) process.exit(0);
+        if (!config.shutdownSignal) process.exit(code);
       }
     };
 
-    process.once("SIGINT", shutdown);
-    process.once("SIGTERM", shutdown);
-    process.once("SIGHUP", shutdown);
+    const onSignal = () => { void shutdown(); };
+    process.once("SIGINT", onSignal);
+    process.once("SIGTERM", onSignal);
+    process.once("SIGHUP", onSignal);
 
     // Clears or raises the web's login warning without a restart. Spec: docs/specs/cli-shared-environments.md#runtimes-and-logins
     const stopLoginWatch = sharedLoggedOut
@@ -637,9 +665,9 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     } finally {
       stopLoginWatch?.();
       config.shutdownSignal?.removeEventListener("abort", onAbort);
-      process.removeListener("SIGINT", shutdown);
-      process.removeListener("SIGTERM", shutdown);
-      process.removeListener("SIGHUP", shutdown);
+      process.removeListener("SIGINT", onSignal);
+      process.removeListener("SIGTERM", onSignal);
+      process.removeListener("SIGHUP", onSignal);
     }
   } catch (error) {
     if (config.nonInteractive) {
@@ -698,6 +726,9 @@ async function connectAgents(config: RunConnectConfig, shared?: { runtimes: stri
     emitConnectEvent({ event: "status", status: "failed", message: errorMessage });
     console.error(chalk.red(`\nError: ${errorMessage}`));
     exitAfterFlush(EXIT_FATAL);
+  } finally {
+    releaseFolders();
+    clearInterval(leaveWatch);
   }
 }
 

@@ -907,13 +907,6 @@ pub struct ManagedStatus {
     pub runs: usize,
 }
 
-pub fn has_active_runs(state: &AgentProcesses, key: &str) -> bool {
-    let mut guard = state.0.lock().unwrap();
-    let Some(process) = guard.processes.get_mut(key) else { return false };
-    process.feed.poll();
-    !process.feed.threads.is_empty()
-}
-
 /// Reads new runner events and reaps children that exited. Forks nothing.
 pub fn poll(state: &AgentProcesses) -> (Vec<ManagedStatus>, Vec<Exit>) {
     let mut guard = state.0.lock().unwrap();

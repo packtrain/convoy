@@ -36,7 +36,7 @@ async function setup({ managed = true, mode = "shared" as "shared" | "isolated" 
   };
   const repair = (profileId: Id<"cliProfiles">) => t.mutation(api.cli.onDemand.repairWorkByKey, { apiKey, instanceId: "svc-1", profileId });
   /** What the project's worker sends. */
-  const register = async (instanceId: string, overrides: { serviceInstanceId?: string; paths?: { path: string; gitRemoteUrl?: string }[]; availableClis?: Doc<"cliProfiles">["lastKnownClis"] } = {}) => {
+  const register = async (instanceId: string, overrides: { profileKey?: string; oneFolder?: boolean; serviceInstanceId?: string; paths?: { path: string; gitRemoteUrl?: string }[]; availableClis?: Doc<"cliProfiles">["lastKnownClis"] } = {}) => {
     const apiKeyId = (await t.run(({ db }) => db.get("environments", environmentId)))!.apiKeyId!;
     return (await t.mutation(internal.cli.sessions.register, { instanceId, userId: user._id, apiKeyId, projectId: project._id, profileKey: KEY, paths: [{ path: "/home/me/os" }], ...overrides })).sessionId;
   };
@@ -740,5 +740,23 @@ describe("cli/onDemand disconnecting one project (OS-3358)", () => {
     await s.t.run(({ db }) => db.patch("cliThreads", onWorktree, { git: { worktree: { parentPathId: "gone", branch: "x", status: "created", parentPath: "/home/me/os/api" } } }));
     await s.t.run(({ db }) => db.patch("cliProfiles", profileId, { paths: [{ ...root, path: "/data/moved" }] }));
     expect([await target(onRepo), await target(onWorktree)]).toEqual([{ path: "/data/moved", parent: undefined }, { path: "/data/moved", parent: undefined }]);
+  });
+
+  // Closest is the one above, whose key already says it has one folder (OS-3415).
+  test("a workspace registered with the CLI moves the same way once its worker says it has one folder, and not before", async () => {
+    const s = await setup();
+    const at = (path: string, oneFolder?: boolean) => s.register("w1", { profileKey: "api", paths: [{ path }], oneFolder });
+    await at("/home/me/os");
+    const profileId = (await s.profile())._id;
+    const threadId = await s.send(profileId);
+    const runsIn = async () => (await s.t.query(api.cli.threads.lists.listPendingThreads, { profileId, apiKey: s.apiKey })).find((item) => item._id === threadId)?.workingDirectory;
+    // Another folder under the same key may be another checkout, so the thread keeps its own.
+    await at("/data/other");
+    expect(await runsIn()).toBe("/home/me/os");
+    await at("/home/me/os");
+    const [root] = (await s.profile()).paths;
+    await s.t.run(({ db }) => db.patch("cliThreads", threadId, { pathId: root.id }));
+    await at("/data/moved", true);
+    expect([(await s.profile()).paths.map(({ id, path }) => [id, path]), await runsIn()]).toEqual([[[root.id, "/data/moved"]], "/data/moved"]);
   });
 });

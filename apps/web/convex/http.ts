@@ -267,6 +267,7 @@ http.route({
         steeringCliTypes: scalars.steeringCliTypes,
         force: scalars.force,
         serviceInstanceId: scalars.serviceInstanceId,
+        oneFolder: scalars.oneFolder,
       });
 
       if (isLastUsedAtStale(auth, API_KEY_USAGE_MIN_INTERVAL_MS)) {

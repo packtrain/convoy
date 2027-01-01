@@ -23,6 +23,7 @@ export type RegisterBody = {
   steeringCliTypes?: string[];
   force?: boolean;
   serviceInstanceId?: string;
+  oneFolder?: boolean;
 };
 
 export type ValidatedRegisterScalars = {
@@ -39,6 +40,8 @@ export type ValidatedRegisterScalars = {
   force?: boolean;
   /** The background service that runs this worker. */
   serviceInstanceId?: string;
+  /** The workspace has one folder, which may have moved since its last registration. */
+  oneFolder?: boolean;
 };
 
 export function validateRegisterScalars(
@@ -64,6 +67,12 @@ export function validateRegisterScalars(
   }
   if (body.serviceInstanceId !== undefined && typeof body.serviceInstanceId !== "string") {
     return { success: false, response: jsonError("serviceInstanceId must be a string", 400) };
+  }
+  if (body.oneFolder !== undefined && typeof body.oneFolder !== "boolean") {
+    return { success: false, response: jsonError("oneFolder must be a boolean", 400) };
+  }
+  if (body.oneFolder && !(Array.isArray(body.paths) && body.paths.length === 1)) {
+    return { success: false, response: jsonError("oneFolder needs exactly one path", 400) };
   }
   if (body.force !== undefined && typeof body.force !== "boolean") {
     return { success: false, response: jsonError("force must be a boolean", 400) };
@@ -118,6 +127,7 @@ export function validateRegisterScalars(
       steeringCliTypes: body.steeringCliTypes,
       force: body.force,
       serviceInstanceId: body.serviceInstanceId,
+      oneFolder: body.oneFolder,
     },
   };
 }

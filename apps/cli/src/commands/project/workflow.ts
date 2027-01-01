@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import * as path from "node:path";
 import { confirm } from "@inquirer/prompts";
 import { serviceEndpoint, serviceRequest } from "../service/client.js";
-import { leasePath, lockHolder, servicePaths, verifyPrivateRecord } from "../service/paths.js";
+import { leasePath, lockHolder, servicePaths, verifyPrivateRecord, foldersInUse } from "../service/paths.js";
 import { REGISTRATION_CHANGED, ServiceUnavailableError } from "../service/errors.js";
 import { hasDesktopProject, serviceSnapshot, sharedServiceSnapshot, threadsAtOnce } from "../service/resolution.js";
 import { chooseEnvironmentMode, environmentMode, managedMounts, refuseSavedOnWindows } from "../environment/resolution.js";
@@ -12,14 +12,14 @@ import { createManagedFolder, desktopProfileKey, folderIdentity, folderProblem, 
 import type { Id } from "../../convex/_generated/dataModel.js";
 import { homedir } from "node:os";
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, statSync } from "node:fs";
 import { DEFAULT_MAX_CONCURRENT_CHATS } from "../../agent/app/runtime-config.js";
 import { canonicalPath } from "../../lib/paths.js";
 import { isAvailable, statusLabel, type ProjectRegistration, type ServiceResponse } from "../service/validators.js";
 import { api } from "../../convex/_generated/api.js";
 import { createConvexClient, createConvexHttpClient } from "../../lib/config/convex-client.js";
 import { ConvexError } from "convex/values";
-import type { ConfigFile } from "../../lib/config/types.js";
+import type { ConfigFile, Profile } from "../../lib/config/types.js";
 import { getConfigPath, mutateConfig, readConfig, readRegistrationConfig, requireHonoredOnWindows } from "../../lib/config/toml.js";
 import { normalizeConvexUrl } from "../../lib/url.js";
 import { resolveSetupProject, validateProjectSelection, type ProjectSelectionOptions } from "../setup/resolution.js";
@@ -335,19 +335,64 @@ const PROBLEMS: Record<ProjectProblem["reason"], (repair: string) => string> = {
 };
 
 /**
- * Why a Desktop project can't run in its saved folder now; `folder` is where the caller would run it. The service asks
- * before each start and the worker before each turn. Spec: docs/specs/cli-user-environments.md#a-moved-folder
+ * Why a workspace can't run in its saved folder now; `folder` is where the caller would run it. The service asks before
+ * each start and the worker before each turn. A registration from the CLI has none until Desktop checked its folder once.
+ * Spec: docs/specs/cli-user-environments.md#a-moved-folder
  */
 export function desktopProjectProblem(key: string, folder?: string, home = homedir(), config: Pick<ConfigFile, "profiles"> = readConfig()): ProjectProblem | undefined {
-  if (!isDesktopProfileKey(key)) return undefined;
   const profile = config.profiles[key];
-  if (!profile?.project_mode) return undefined;
+  if (!profile || !(isDesktopProfileKey(key) ? profile.project_mode : folderIdOf(config.profiles, key))) return undefined;
   const saved = profile.paths[0];
-  let reason: ProjectProblem["reason"] | undefined = folder !== undefined && folder !== saved ? "relocated" : folderProblem(saved, home, profile.folder_id);
-  if (!reason) {
-    try { validateWorkspaceOverlap(config, saved, registrationIdentity(profile)); } catch { reason = "overlap"; }
-  }
+  const reason = folder !== undefined && folder !== saved ? "relocated" : problemReason(config, key, home);
   return reason && problemOf(reason, key, saved);
+}
+
+function problemReason(config: Pick<ConfigFile, "profiles">, key: string, home: string): ProjectProblem["reason"] | undefined {
+  const profile = config.profiles[key], folder = profile.paths[0], problem = folderProblem(folder, home, folderIdOf(config.profiles, key));
+  if (problem) return problem;
+  try { validateWorkspaceOverlap(config, folder, { key, profile }); } catch { return "overlap"; }
+}
+
+/**
+ * What a person should repair: also what is wrong before the folder was ever checked, which the service leaves alone. The
+ * CLI allows folders that Desktop doesn't, such as the home folder, so only a link or a file is unusable then.
+ */
+function registeredProblem(key: string, home: string, config: Pick<ConfigFile, "profiles"> = readConfig()): ProjectProblem | undefined {
+  const folder = config.profiles[key].paths[0], known = desktopProjectProblem(key, undefined, home, config);
+  if (known || isDesktopProfileKey(key) || folderIdOf(config.profiles, key)) return known;
+  const reason = problemReason(config, key, home);
+  return reason && !(reason === "unusable" && isRealFolder(folder)) ? problemOf(reason, key, folder) : undefined;
+}
+
+function isRealFolder(folder: string) {
+  try { return canonicalPath(folder) === path.resolve(folder) && lstatSync(folder).isDirectory(); } catch { return false; }
+}
+
+/** Whether this profile's one folder decides where it runs, so Convoy moves its threads along. */
+export function hasOneFolder(key: string): boolean {
+  try { const { profiles } = readConfig(); return profiles[key]?.paths.length === 1 && (isDesktopProfileKey(key) || folderIdOf(profiles, key) !== undefined); }
+  catch { return isDesktopProfileKey(key); }
+}
+
+/** Saved by `convoy setup` before there were registrations; only `convoy connect` runs it. */
+const isOlderProfile = (profile: Profile) => !profile.project_mode && !profile.project_isolation;
+
+/** Whether an older profile runs this same workspace: its server, its project, and its folder alone. */
+const isOlderName = (older: Profile, { url, project_id, paths: [folder] }: Profile) => isOlderProfile(older) && older.project_id === project_id &&
+  normalizeConvexUrl(older.url) === normalizeConvexUrl(url) && older.paths.length === 1 && canonicalPath(older.paths[0]) === canonicalPath(folder);
+
+/** Every profile of the workspace behind `key`, itself included, from any of them: they share its folder and are disconnected together. */
+function namesOf(profiles: ConfigFile["profiles"], key: string): [string, Profile][] {
+  const profile = profiles[key], all = Object.entries(profiles);
+  const owner = profile && (registrationIdentity(profile) ? profile : all.find(([, other]) => registrationIdentity(other) && isOlderName(profile, other))?.[1]);
+  const identity = owner && registrationIdentity(owner);
+  return all.filter(([name, other]) => name === key || identity && (registrationIdentity(other) === identity || isOlderName(other, owner)));
+}
+
+/** The one folder identity all names of the workspace are checked against: Desktop's, else its own, else another name's. */
+function folderIdOf(profiles: ConfigFile["profiles"], key: string): string | undefined {
+  const names = namesOf(profiles, key);
+  return (names.find(([name, { folder_id }]) => folder_id && isDesktopProfileKey(name))?.[1] ?? profiles[key])?.folder_id ?? names.find(([, { folder_id }]) => folder_id)?.[1].folder_id;
 }
 
 const problemOf = (reason: ProjectProblem["reason"], key: string, folder: string): ProjectProblem =>
@@ -386,38 +431,80 @@ export function saveFolderIdentities(home: string, seen: Map<string, string>): b
   } catch { return false; /* config.toml is busy or broken */ }
 }
 
-/** The project of a Desktop registration and the enrollment whose key it uses. */
-export function requireDesktopProject(key: string, home = homedir()) {
-  const profile = runnableProfile(key);
-  const enrollment = profile?.project_mode && readLocalEnvironment(home)?.enrollments?.find(item =>
-    item.scope !== "team" && key === desktopProfileKey(item.url, item.environmentId, profile.project_id));
-  if (!profile || !enrollment) throw new Error("Convoy Desktop has no such project on this computer. It may have been removed.");
-  return { profile, enrollment, folder: profile.paths[0] };
+/** No folder has it, so only one that the user confirms passes. */
+const UNCONFIRMED_FOLDER = "0:0:0";
+
+/** Folder identities for what the CLI registered, once Desktop shows it: from then on a folder that was replaced is noticed. */
+function watchFolders(keys: string[], home: string, config: ConfigFile) {
+  const found = keys.filter(key => !folderIdOf(config.profiles, key)).flatMap(key => {
+    const reason = registeredProblem(key, home, config)?.reason, folder = config.profiles[key].paths[0];
+    if (reason === "missing" || !reason && folderProblem(folder, home)) return [];
+    try { return [[key, folder, folderProblem(folder, home) ? UNCONFIRMED_FOLDER : folderIdentity(folder)] as const]; } catch { return []; }
+  });
+  if (!found.length) return;
+  try { mutateConfig(({ profiles }) => { for (const [key, folder, identity] of found) if (profiles[key]?.paths[0] === folder) profiles[key].folder_id ??= identity; }); }
+  catch { /* config.toml is busy: the next list tries again */ }
+}
+
+/** A workspace on this computer under any of its profile keys: Desktop's registration decides, when it has one, and brings the enrollment whose key it uses. */
+export function requireWorkspace(name: string, home = homedir()) {
+  const enrollments = (readLocalEnvironment(home)?.enrollments ?? []).filter(item => item.scope !== "team");
+  const found = runnableProfile(name);
+  const enrolled = found && !found.project_isolation && namesOf(readConfig().profiles, name).flatMap(([key, profile]) => {
+    const enrollment = enrollments.find(item => key === desktopProfileKey(item.url, item.environmentId, profile.project_id));
+    return enrollment ? [{ key, profile, enrollment }] : [];
+  })[0];
+  if (!found || found.project_isolation || !enrolled && isDesktopProfileKey(name)) throw new Error("This computer has no such workspace. It may have been removed.");
+  // An older profile stands for the registration it belongs to.
+  const registered = isOlderProfile(found) ? namesOf(readConfig().profiles, name).filter(([, profile]) => profile.project_mode).sort(([a], [b]) => a.localeCompare(b))[0] : undefined;
+  const workspace = enrolled || { key: registered?.[0] ?? name, profile: registered?.[1] ?? found, enrollment: undefined };
+  return { ...workspace, folder: workspace.profile.paths[0] };
 }
 
 /** A running service applies a changed registration within seconds by itself; this only makes it sooner. False when it refused. */
 const applyRegistrations = () => serviceRequest(servicePaths(undefined, false).socket, { op: "reconcile" }).then(() => true, (error: unknown) => error instanceof ServiceUnavailableError);
 
-/** Points the project at `folder`, unless its registration changed since `from` was read. */
-async function mapFolder(key: string, from: string, folder: string, home: string, identity = folderIdentity(folder)) {
+/**
+ * What the CLI registered is stopped and moved here alone, and a service from before 0.295.0 lets its busy worker go on.
+ * Convoy itself refuses new starts for a disconnected Desktop project. Spec: docs/specs/cli-user-environments.md#projects-the-cli-registered
+ */
+async function requireCurrentService(key: string, profile: Profile) {
+  if (isDesktopProfileKey(key) || !profile.project_mode) return;
+  const live = await liveStatus();
+  if (live === null) throw new Error("The Convoy service on this computer doesn't answer. Try again.");
+  if (live && !live.capabilities?.includes("workspace-v1")) throw new Error("Restart this computer first, so that the updated Convoy service runs.");
+}
+
+const isSameProject = (a: Pick<Profile, "url" | "project_id">, b: Pick<Profile, "url" | "project_id">) => a.project_id === b.project_id && normalizeConvexUrl(a.url) === normalizeConvexUrl(b.url);
+
+/** A folder is another workspace's until its last connection there ended, whatever is registered by now. Asked under the config lock. */
+function requireUnusedFolder(folder: string, workspace: Pick<Profile, "url" | "project_id">, home: string) {
+  if (foldersInUse(home).some(use => !isSameProject(use, workspace) && use.folders.some(root => [root, `${root}-worktrees`].some(held => overlaps(held, folder)) || overlaps(root, `${folder}-worktrees`))))
+    throw new Error("Another workspace's connection still uses this folder. Try again once its running turn has finished.");
+}
+
+/** Points the workspace at `folder`, unless its registration changed since `seen` was read. */
+async function mapFolder(key: string, seen: Profile, folder: string, home: string, identity = folderIdentity(folder)) {
   mutateConfig(config => {
     const profile = config.profiles[key];
-    const project = profile && registrationIdentity(profile);
-    if (!project || profile.paths[0] !== from) throw new Error(REGISTRATION_CHANGED);
+    if (!profile || profile.paths[0] !== seen.paths[0] || !isSameProject(profile, seen)) throw new Error(REGISTRATION_CHANGED);
     if (folderProblem(folder, home, identity)) throw new Error("That folder changed meanwhile. Choose it again.");
-    validateWorkspaceOverlap(config, folder, project);
-    // Other names of the same project share its folder.
-    for (const item of Object.values(config.profiles)) if (registrationIdentity(item) === project) item.paths = [folder];
-    profile.folder_id = identity;
+    validateWorkspaceOverlap(config, folder, { key, profile });
+    requireUnusedFolder(folder, profile, home);
+    // Only an older profile has more folders than its workspace's.
+    for (const [, item] of namesOf(config.profiles, key)) {
+      item.paths = [folder, ...item.paths.slice(1).filter(other => other !== folder)];
+      item.folder_id = identity;
+    }
     sharedServiceSnapshot(config);
   });
   await applyRegistrations();
 }
 
 /** Refuses while the saved folder works: a repair never moves a healthy project. */
-export function requireBrokenProject(key: string, home = homedir()) {
-  const project = requireDesktopProject(key, home);
-  const problem = desktopProjectProblem(key, undefined, home);
+export function requireBrokenProject(name: string, home = homedir()) {
+  const project = requireWorkspace(name, home);
+  const problem = registeredProblem(project.key, home);
   if (!problem) throw new Error(`This project's folder is in place: ${project.folder}`);
   return { ...project, problem };
 }
@@ -426,17 +513,17 @@ export function requireBrokenProject(key: string, home = homedir()) {
  * The project's folder is now `picked`. Saves only a folder whose `identity` the user confirmed; otherwise it reports
  * that identity, and whether it is the folder the project used (`same`).
  */
-export async function locateProject(key: string, picked: string, confirmed?: string, home = homedir(), previous?: string): Promise<{ folder: string; same: boolean; identity: string; saved: boolean }> {
-  const { profile, folder: from } = previous === undefined ? requireBrokenProject(key, home) : requireDesktopProject(key, home);
+export async function locateProject(name: string, picked: string, confirmed?: string, home = homedir(), previous?: string): Promise<{ folder: string; same: boolean; identity: string; saved: boolean }> {
+  const { key, profile, folder: from } = previous === undefined ? requireBrokenProject(name, home) : requireWorkspace(name, home);
   if (previous !== undefined && previous !== from) throw new Error(REGISTRATION_CHANGED);
   const folder = path.resolve(picked);
   if (folderProblem(folder, home)) throw new Error("Choose an existing folder that is no link and doesn't hold other projects.");
-  const config = readConfig();
-  validateWorkspaceOverlap(config, folder, registrationIdentity(profile));
-  const identity = folderIdentity(folder), same = profile.folder_id !== undefined && isSameFolder(identity, profile.folder_id);
+  validateWorkspaceOverlap(readConfig(), folder, { key, profile });
+  const identity = folderIdentity(folder), known = folderIdOf(readConfig().profiles, key), same = known !== undefined && isSameFolder(identity, known);
   if (confirmed !== identity) return { folder, same, identity, saved: false };
+  await requireCurrentService(key, profile);
   await repairWorktrees(folder);
-  await mapFolder(key, from, folder, home, identity);
+  await mapFolder(key, profile, folder, home, identity);
   return { folder, same, identity, saved: true };
 }
 
@@ -450,8 +537,9 @@ async function repairWorktrees(folder: string) {
 }
 
 /** A new empty folder for a project whose own is gone: at the saved path when nothing is there, else in Documents/Convoy. */
-export async function recreateProject(key: string, home = homedir()): Promise<{ folder: string }> {
-  const { profile, folder: from, problem } = requireBrokenProject(key, home);
+export async function recreateProject(name: string, home = homedir()): Promise<{ folder: string }> {
+  const { key, profile, folder: from, problem } = requireBrokenProject(name, home);
+  await requireCurrentService(key, profile);
   let folder = from;
   try {
     if (problem.reason !== "missing") throw new Error(problem.message);
@@ -459,7 +547,7 @@ export async function recreateProject(key: string, home = homedir()): Promise<{ 
     if (realpathSync(path.dirname(from)) !== path.dirname(from)) throw new Error(problem.message);
     mkdirSync(from, { mode: 0o700 });
   } catch { folder = newManagedFolder(profile.name, readConfig().profiles, home); }
-  await mapFolder(key, from, folder, home);
+  await mapFolder(key, profile, folder, home);
   return { folder };
 }
 
@@ -469,27 +557,37 @@ export function newManagedFolder(name: string, profiles: ConfigFile["profiles"],
   return createManagedFolder(name, folder => used.has(canonicalPath(folder)) || used.has(canonicalPath(`${folder}-worktrees`)), home);
 }
 
-/** Convoy first: it refuses new starts from then on, whatever happens to this process. */
-export async function disconnectProject(key: string, home = homedir()): Promise<void> {
-  const { profile, enrollment } = requireDesktopProject(key, home);
-  await createConvexHttpClient({ url: enrollment.url, apiKey: enrollment.apiKey })
+/** Desktop's registration tells Convoy first, which refuses new starts from then on. Any other is only stopped here, so its queue waits as for an offline computer. */
+export async function disconnectProject(name: string, home = homedir()): Promise<void> {
+  const { key, profile, enrollment } = requireWorkspace(name, home);
+  await requireCurrentService(key, profile);
+  if (enrollment) await createConvexHttpClient({ url: enrollment.url, apiKey: enrollment.apiKey })
     .mutation(api.cli.onDemand.disconnectByKey, { apiKey: enrollment.apiKey, projectId: profile.project_id as Id<"projects">, profileKey: key });
   markDisconnected(key);
   await applyRegistrations();
 }
 
+/** Under every name, so no other profile of the workspace goes on taking its work. */
 export function markDisconnected(key: string) {
-  mutateConfig(({ profiles }) => { if (profiles[key]) profiles[key].disconnected = true; });
+  mutateConfig(({ profiles }) => { for (const [, profile] of namesOf(profiles, key)) profile.disconnected = true; });
 }
 
-/** Asks Convoy to take the project back, then lets the service register it again in its saved folder. */
-export async function reconnectProject(key: string, home = homedir()): Promise<void> {
-  const { profile, enrollment } = requireDesktopProject(key, home);
-  const problem = desktopProjectProblem(key, undefined, home);
+/** Lets the service register the workspace again in its saved folder; for Desktop's, Convoy takes it back first. */
+export async function reconnectProject(name: string, home = homedir()): Promise<void> {
+  const { key, profile, enrollment, folder } = requireWorkspace(name, home);
+  // Another workspace may have its folder by now.
+  validateWorkspaceOverlap(readConfig(), folder, { key, profile });
+  const problem = registeredProblem(key, home);
   if (problem) throw new Error(problem.message);
-  await requestReconnect(enrollment, profile.project_id, key);
-  mutateConfig(({ profiles }) => { delete profiles[key]?.disconnected; });
+  requireUnusedFolder(folder, profile, home);
+  if (enrollment) await requestReconnect(enrollment, profile.project_id, key);
+  mutateConfig(({ profiles }) => { for (const [, item] of namesOf(profiles, key)) delete item.disconnected; });
   await applyRegistrations();
+}
+
+/** Whether the user disconnected this profile here, itself or as another name of its workspace; an unreadable config.toml says nothing. */
+export function isDisconnected(key: string): boolean {
+  try { const { profiles } = readConfig(); return profiles[key]?.disconnected === true || namesOf(profiles, key).some(([, profile]) => profile.project_mode && profile.disconnected); } catch { return false; }
 }
 
 export async function requestReconnect({ url, apiKey }: Pick<Enrollment, "url" | "apiKey">, projectId: string, profileKey: string) {
@@ -503,11 +601,13 @@ export function cliProjects({ url, environmentId }: Pick<Enrollment, "url" | "en
     key !== desktopProfileKey(url, environmentId, profile.project_id)).sort(([a], [b]) => a.localeCompare(b));
 }
 
-export type DesktopProject = { profileKey: string; projectId: string; /** Added with the CLI; Desktop shows it and changes nothing. */ source?: "cli"; /** The CLI registered it too, under another name that stays when Desktop's goes. */ hasCliProfile?: true; name: string; folder: string; status: string; activeRuns: number;
+export type DesktopProject = { profileKey: string; projectId: string; /** Only the CLI registered it, so it stays when Desktop signs out. */ source?: "cli"; /** The CLI registered it too, under another name that stays when Desktop's goes. */ hasCliProfile?: true;
+  /** Older `convoy connect` profiles of this same workspace. Desktop runs those itself and shows one row. */
+  older?: string[]; name: string; folder: string; status: string; activeRuns: number;
   /** The folder's, or `access`; the user repairs the first here and asks an admin for the second. */
   problem?: ProjectProblem["reason"] | "access" };
 
-/** The projects Desktop or a one-click setup registered here, for Desktop's Settings; with `enrolled`, only that enrollment's and the CLI's on its server. */
+/** This computer's workspaces, for Desktop's Settings; with `enrolled`, only that enrollment's and the CLI's on its server. */
 export async function listDesktopProjects(home = homedir(), enrolled?: Pick<Enrollment, "url" | "environmentId">): Promise<{ projects: DesktopProject[]; concurrency?: number; applied: boolean }> {
   const live = await liveStatus();
   const enrollments = (readLocalEnvironment(home)?.enrollments ?? []).filter(item => item.scope !== "team" && (!enrolled || item.url === enrolled.url && item.environmentId === enrolled.environmentId));
@@ -518,12 +618,14 @@ export async function listDesktopProjects(home = homedir(), enrolled?: Pick<Enro
   const byCli = !enrolled || !enrollments.length ? [] : cliProjects(enrolled, config.profiles);
   const aliased = new Set(byCli.filter(([, profile]) => !profile.disconnected).map(([, profile]) => profile.project_id));
   const added = byCli.filter(([, { project_id }]) => !listed.has(project_id) && listed.add(project_id));
+  watchFolders(added.map(([key]) => key), home, config);
   // The service gives a project its worker once the enrollment's first heartbeat is accepted.
   const starting = enrolled && pausedDesktop(home)?.url !== enrolled.url && live?.enrollments?.some(item => item.url === enrolled.url && item.environmentId === enrolled.environmentId && ["connecting", "online"].includes(item.state));
   const projects = [...own, ...added].map(([profileKey, profile], index): DesktopProject => {
     const worker = live?.profiles?.find(item => item.profile === profileKey);
-    const problem = desktopProjectProblem(profileKey, undefined, home, config);
-    return { profileKey, projectId: profile.project_id, ...(index >= own.length ? { source: "cli" } : aliased.has(profile.project_id) && { hasCliProfile: true }), name: profile.name, folder: profile.paths[0], activeRuns: worker?.activeRuns ?? 0,
+    const problem = registeredProblem(profileKey, home, config);
+    const older = Object.keys(config.profiles).filter(key => isOlderName(config.profiles[key], profile));
+    return { profileKey, projectId: profile.project_id, ...(older.length && { older }), ...(index >= own.length ? { source: "cli" } : aliased.has(profile.project_id) && { hasCliProfile: true }), name: profile.name, folder: profile.paths[0], activeRuns: worker?.activeRuns ?? 0,
       status: profile.disconnected ? "disconnected" : worker?.paused ? "paused" : worker ? statusLabel(worker) : starting && !problem ? "connecting" : "stopped",
       ...(problem ? { problem: problem.reason } : worker?.problem === "access" && { problem: "access" as const }) };
   });
@@ -537,9 +639,13 @@ const liveStatus = () => serviceRequest(servicePaths(undefined, false).socket, {
 /** Whether the running service, if any, uses the saved number. One that gave no answer, can't read config.toml or is older than the setting doesn't. */
 const isLimitApplied = (config: ConfigFile, live: ServiceResponse | null | undefined) => live === undefined || !hasDesktopProject(config) || live?.concurrency === threadsAtOnce(config);
 
-function validateWorkspaceOverlap(config: Pick<ConfigFile, "profiles">, target: string, identity?: string) {
+/** `own`: the workspace that would use `target`, whose other names share its folder. */
+function validateWorkspaceOverlap(config: Pick<ConfigFile, "profiles">, target: string, own?: { key: string; profile: Profile }) {
+  const names = new Set(own && namesOf({ ...config.profiles, [own.key]: own.profile }, own.key).map(([name]) => name));
   for (const [key, entry] of Object.entries(config.profiles)) {
-    if (identity && registrationIdentity(entry) === identity) continue;
+    if (names.has(key)) continue;
+    // Nothing runs an older profile once it was disconnected, and reconnecting it asks here again.
+    if (entry.disconnected && isOlderProfile(entry)) continue;
     for (const root of entry.paths) {
       // Name the profile and folder so the user can fix it (OS-2298).
       const clash = overlaps(root, target) || overlaps(root, `${target}-worktrees`) ? `${root}, the folder of profile "${key}"`
@@ -563,7 +669,7 @@ export function validateRegistration(config: ConfigFile, registration: ProjectRe
   if (alias && (alias[1].paths.length !== 1 || alias[1].paths[0] !== target)) {
     throw new ProjectAddError("workspace-overlap", `This project is already registered at ${alias[1].paths[0]} as ${alias[0]}. Use that folder for another profile key.`);
   }
-  validateWorkspaceOverlap(config, target, identity);
+  validateWorkspaceOverlap(config, target, registration);
   return existing;
 }
 
@@ -580,14 +686,18 @@ export function saveProjectRegistration(registration: ProjectRegistration, envir
     }
     mutateConfig((config) => {
       const existing = validateRegistration(config, registration);
+      requireUnusedFolder(profile.paths[0], profile, homedir());
       config.profiles[key] = { ...existing, ...profile };
       // The user chose this project just now. Another folder at a path saved before needs Locate's confirmation.
       if (isDesktopProfileKey(key)) {
         const folder_id = existing?.folder_id ?? profile.folder_id ?? folderIdentity(profile.paths[0]);
         if (!existing?.folder_id && !isSameFolder(folderIdentity(profile.paths[0]), folder_id)) throw new ProjectAddError("path", "That folder changed meanwhile. Set the project up again.");
         config.profiles[key].folder_id = folder_id;
-        delete config.profiles[key].disconnected;
       }
+      // Adding it again reconnects it, but only Desktop undoes Desktop's disconnect, which Convoy knows about too.
+      const names = namesOf(config.profiles, key);
+      if (!isDesktopProfileKey(key) && names.some(([name, item]) => isDesktopProfileKey(name) && item.disconnected)) config.profiles[key].disconnected = true;
+      else for (const [, item] of names) delete item.disconnected;
       sharedServiceSnapshot(config);
     });
     return;
@@ -624,6 +734,8 @@ export function unregisterProject(key: string, expectedIdentity?: string): void 
       otherKey !== key && registrationIdentity(other) === identity);
     // Without the launcher registry there is no entry to disable, so removal stays possible for recovery.
     if (!hasOtherProfile && profile.project_isolation && isProjectEnvironment()) projectRequest({ action: "remove", identity });
+    const folderId = folderIdOf(config.profiles, key);
+    if (folderId) for (const [, other] of namesOf(config.profiles, key)) other.folder_id ??= folderId;
     delete config.profiles[key];
     if (config.settings?.default_profile === key) delete config.settings.default_profile;
   });

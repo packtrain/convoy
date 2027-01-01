@@ -28,7 +28,6 @@ export interface ConfigInfo {
   computer?: { url: string; environmentId: string; destination: string; name: string; folder?: string; agent: string } | null;
   /** Setup asks about the CLI's connection first, though this Mac has profiles. */
   offer?: boolean;
-  /** Whose first folder is the work folder. */
   primaryProfile?: string | null;
 }
 
@@ -36,9 +35,9 @@ export function loadConfig(): Promise<ConfigInfo> {
   return invoke<ConfigInfo>("load_config");
 }
 
-/** Returns false without writing when active runs need confirmation. */
-export function setWorkFolder(profileKey: string, folder: string, confirmed = false): Promise<boolean> {
-  return invoke<boolean>("set_work_folder", { profileKey, folder, confirmed });
+/** Desktop no longer runs this connection. A running turn finishes, and config.toml stays as it is. */
+export function forgetConnection(profileKey: string): Promise<void> {
+  return invoke<void>("forget_connection", { profileKey });
 }
 
 /** Stops these connections, then removes them and their Convoy keys from config.toml. */
@@ -235,10 +234,12 @@ export interface DesktopProject {
   profileKey: string;
   /** Missing from a CLI before 0.286.0. */
   projectId?: string;
-  /** Set up in Terminal with the CLI, which also moves and removes it. */
+  /** Only the CLI registered it, so it stays on this Mac after sign-out. */
   source?: "cli";
   /** Registered with the CLI too, which stays on this Mac after sign-out. */
   hasCliProfile?: true;
+  /** Profiles in `ConfigInfo` that run this same workspace. */
+  older?: string[];
   name: string;
   folder: string;
   /** A service status, or "disconnected". */

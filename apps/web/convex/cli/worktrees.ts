@@ -21,7 +21,7 @@ import { getCliProfileById, mergeWorktreeEntries, setOversizedWorktrees, setProf
 import { getThreadById, listThreadsByProfilePath, listThreadsClaimedBySession, repointThreadPath } from "./threads/lib/cliThreadsRepo";
 import { requireRunSession, requireSessionOwnership, requireThreadClaimedBySession } from "./lib/permissions";
 import { failMovedWorktreeOps } from "./lib/cliWorktreeOpsRepo";
-import { cliExecutionWorkspaceValidator, isDesktopProfile, toExecutionWorkspace } from "./lib/validators";
+import { cliExecutionWorkspaceValidator, hasOneFolder, toExecutionWorkspace } from "./lib/validators";
 import { isContainerThread, isThreadDone } from "./lib/watchStatus";
 import { assertThreadClaimedBySession, isPathInUse } from "./lib/claims";
 import { getEnvironmentById, listActiveProfilesByEnvironment } from "./lib/environmentsRepo";
@@ -200,7 +200,7 @@ export const sync = mutation({
       worktrees: args.worktrees,
     });
     const changed = await setProfilePathsIfChanged(ctx, profile, merged);
-    if (changed && isDesktopProfile(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
+    if (changed && hasOneFolder(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
 
     return null;
   },

@@ -10,6 +10,11 @@ import { mutateConfig } from "../../lib/config/toml.js";
 import { ConvexError } from "convex/values";
 
 const docker = vi.hoisted(() => vi.fn(async (..._: unknown[]) => "[]"));
+// Waits between two looks at the service's status are short, so a setup's several looks fit in one test.
+vi.mock("node:timers/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:timers/promises")>();
+  return { ...actual, setTimeout: (ms?: number, ...rest: [unknown?, object?]) => actual.setTimeout(Math.min(ms ?? 0, 10), ...rest) };
+});
 vi.mock("./docker.js", () => ({ docker }));
 const login = vi.hoisted(() => vi.fn());
 const exchangeToken = vi.hoisted(() => vi.fn());
@@ -375,8 +380,63 @@ it.skipIf(process.platform === "win32")("uses one service for the desktop heartb
     expect(await desktopRequest({ ...again, projectId: "other" }, home)).toEqual({});
     await expect(desktopRequest({ ...request, project: { ...request.project, id: "api" } }, home)).resolves.toEqual({ profileKey: "api", folder: "/code/api" });
     expect(add).not.toHaveBeenCalled();
+    // Disconnected, it is the same connection that comes back, not a second one (OS-3415).
+    mutateConfig(({ profiles }) => { profiles.api.disconnected = true; });
+    const back = vi.spyOn(workflow, "reconnectProject").mockImplementation(async key => { mutateConfig(({ profiles }) => { delete profiles[key].disconnected; }); });
+    expect(await desktopRequest({ ...again, projectId: "api" }, home)).toEqual({ folder: "/code/api" });
+    await expect(desktopRequest({ ...request, project: { ...request.project, id: "api" } }, home)).resolves.toEqual({ profileKey: "api", folder: "/code/api" });
+    expect([back.mock.calls, add.mock.calls]).toEqual([[["api", home]], []]);
+    back.mockRestore();
+    // An older profile's folder goes to the workspace the user picked, and its own settings stay (OS-3415).
+    mutateConfig(({ profiles }) => { profiles.older = { name: "OpenSana Local", url: enrollment.url, api_key: "own", project_id: "old", paths: [folder], provider_key: "bedrock" }; });
+    const older = async () => (await import("../../lib/config/toml.js")).readConfig().profiles.older;
+    serviceRequest.mockImplementation(running);
+    const restart = (project_id = "old") => mutateConfig(({ profiles }) => { profiles.older.project_id = project_id; delete profiles.older.disconnected; });
+    const saved = { ...mac, op: "reconnectSaved", profileKey: "older", folder, identity };
+    // Its own connection may still write there. It is stopped first, and comes back when it doesn't leave (CR OS-3415 round 2 #5, #9).
+    const { holdFolders } = await import("../service/paths.js");
+    const busy = holdFolders({ profile: "older", url: enrollment.url, project_id: "old", folders: [folder] }, home);
+    let waited = false;
+    const waiting = desktopRequest({ ...saved, projectId: "sales" }, home).finally(() => { waited = true; });
+    waiting.catch(() => {});
+    await vi.waitFor(async () => expect((await older()).disconnected).toBe(true));
+    expect([waited, add.mock.calls]).toEqual([false, []]);
+    await expect(waiting).rejects.toThrow(/still running/);
+    expect((await older()).disconnected).toBeUndefined();
+    busy();
+    // Only what the user saw in the question (CR OS-3415 round 1 #2).
+    add.mockClear();
+    for (const other of [{ identity: "1:1:1" }, { folder: join(home, "Elsewhere") }, { previous: "/code/sales" }]) await expect(desktopRequest({ ...saved, ...other, projectId: "sales" }, home)).rejects.toThrow(/changed meanwhile/);
+    expect(add).not.toHaveBeenCalled();
+    add.mockRejectedValueOnce(new Error("already belongs"));
+    await expect(desktopRequest({ ...saved, projectId: "sales" }, home)).rejects.toThrow(/already belongs/);
+    expect((await older()).disconnected).toBeUndefined();
+    expect(await desktopRequest({ ...saved, projectId: "sales" }, home)).toEqual({ ...result, kept: false });
+    expect(add).toHaveBeenLastCalledWith(folder, expect.objectContaining({ ...result, project: "sales", folderId: identity }), expect.anything());
+    expect(await older()).toEqual({ name: "OpenSana Local", url: enrollment.url, api_key: "own", project_id: "old", paths: [folder], provider_key: "bedrock", disconnected: true });
+    // Its own project: it keeps running as another name of the workspace.
+    restart();
+    expect(await desktopRequest({ ...saved, projectId: "old" }, home)).toMatchObject({ kept: true });
+    expect((await older()).disconnected).toBeUndefined();
+    // One that is connected with another folder switches to this one, its own (#5) or another.
+    const { readConfig } = await import("../../lib/config/toml.js");
+    const online = async () => ({ ...status, capabilities: [...status.capabilities, "workspace-v1"], profiles: [availability("api")] });
+    const api = { ...saved, projectId: "api", previous: "/code/api" };
+    for (const [project, kept] of [["api", true], ["old", false]] as const) {
+      restart(project); mutateConfig(({ profiles }) => { profiles.api.paths = ["/code/api"]; });
+      serviceRequest.mockImplementation(online);
+      expect(await desktopRequest(api, home)).toMatchObject({ profileKey: "api", kept });
+      expect([readConfig().profiles.api, (await older()).disconnected]).toEqual([expect.objectContaining({ paths: [folder], folder_id: identity }), kept ? undefined : true]);
+    }
+    // When the service fails after the switch, the folder still has one owner (#4).
+    restart(); mutateConfig(({ profiles }) => { profiles.api.paths = ["/code/api"]; });
+    serviceRequest.mockImplementation(async () => { if (readConfig().profiles.api.paths[0] === folder) throw new Error("The service stopped"); return online(); });
+    await expect(desktopRequest(api, home)).rejects.toThrow(/service stopped/);
+    await expect(desktopRequest({ op: "reconnect", profileKey: "older" }, home)).rejects.toThrow(/Another workspace uses this folder/);
+    expect([readConfig().profiles.api.paths, (await older()).disconnected]).toEqual([[folder], true]);
+    await expect(desktopRequest({ ...saved, profileKey: "api", projectId: "sales" }, home)).rejects.toThrow(/saved folder/);
   } finally {
-    mutateConfig(({ profiles }) => { delete profiles.api; });
+    mutateConfig(({ profiles }) => { delete profiles.api; delete profiles.older; });
     add.mockRestore();
     serviceRequest.mockReset();
   }

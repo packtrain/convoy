@@ -47,6 +47,8 @@ Then lay it out:
 
 - **Show the goal's elements; move the rest one step away.** Explanation goes in a `(?)` popover next to the label. Rarely changed fields go under a collapsed "Advanced", which opens by itself when one of its fields has an error or a saved value. Extra actions go in a menu or the popup the row opens.
 - **Don't squeeze controls into tight spaces.** A dropdown or list row stays on one line: name, one badge, and one action chip at most. Its state is an icon, with the text in `title` and an `sr-only` span. Retry, Dismiss and the full error go in a popup the row opens, not in the row.
+- **Don't grow a list row to ask something.** A confirmation or a form opens in a dialog. Show the old and the new value as labeled lines there, not inside a paragraph.
+- **Keep one place per kind of information.** A status stays in the same column in every state, errors too. Leave out a count the state already implies, like "0 threads" on something that can't run.
 - **Hide what matches the default.** Don't show a hostname equal to the name, or a mode sentence the badge already says. A row that is never checked turns off the item's check-icon slot (`showCheckIcon={false}`), or that slot leaves a gap before the action.
 - **Use short labels.** "Project folder (?)", not a sentence about home folders. The popover gets one sentence.
 - **Put problems first.** Sort failed, then pending, then ready, and skip rows with nothing to report. A header counts the problems, with failures in `text-destructive`.
