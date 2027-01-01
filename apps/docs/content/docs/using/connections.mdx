@@ -158,8 +158,8 @@ changes.
 
 ## Start an automation from a service
 
-An automation can start a thread when something happens in a connected service,
-for example when someone creates an issue in Linear:
+An automation can start a thread or create a task when something happens in a
+connected service, for example when someone creates an issue in Linear:
 
 1. Open **Project settings → Automations** and create an automation.
 2. Under **Trigger**, pick the connection and then the event. The search finds the
@@ -170,11 +170,25 @@ for example when someone creates an issue in Linear:
 5. Write what the thread should do, then click **Save**. Type `{{` to name a field of
    the event, for example "Find the cause of `{Title}`".
 
+To get a task instead, pick **Create a task** as the action and choose a list. The
+automation then starts no agent. The task has the item's title and description, which
+you can change under **Title** and **Description**. It links back to the item when the
+event has a link that Convoy can trust. Where people outside your team can write, the
+link could be theirs, so the task gets none.
+**Start a thread on the new task** adds an agent.
+
+Each item gets one task from an automation. When the same issue is updated again, the
+automation creates nothing, and its runs say "Skipped: this item already has its
+task". Some events don't say which item they are about, for example which row of a
+spreadsheet changed. Then every event makes a task. So does each change to the one
+page or file that you picked in the trigger. Changing the trigger or its settings
+starts over.
+
 The conditions come from what the service says about its event, so each event has its
 own. A few services say nothing about it. Then the form tells you that there are no
 fields to filter on.
 
-The thread gets everything the service says about the item. It can take a minute
+A thread gets everything the service says about the item. It can take a minute
 or two, because for some events Composio checks the service on a timer.
 
 A project admin allows the event by saving the automation. When someone else sets
@@ -184,7 +198,8 @@ in **Project settings → Automations**. If someone who isn't an admin changes t
 automation later, it stops until an admin approves the edit.
 
 Some services let people outside your team write, for example the answers to a
-form. The automation then has a warning, because such a text can steer the agent.
+form. The automation then has a warning, because such a text can steer the agent or
+end up in your tasks.
 
 Not every service has events, and Convoy leaves out those that need a webhook you'd
 have to set up yourself. That's why Gmail isn't in the list. Each event counts

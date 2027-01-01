@@ -24,6 +24,7 @@ import {
   automationChange,
   automationRunAsValidator,
   automationTriggerValidator,
+  canBeAllowed,
   usesIntegrations,
   type AutomationAction,
   type SentAction,
@@ -586,7 +587,7 @@ export const update = mutation({
         const isAdmin = hasAuthorizedProjectPermission(access, ProjectPermission.PROJECT_UPDATE);
         Object.assign(patch, isAdmin ? { ruleNumber: (row.ruleNumber ?? 0) + 1 } : changedBy(row, { by: principal.userId, kind: "automation" }));
       }
-      if (!usesIntegrations(next)) patch.tools = undefined;
+      if (!canBeAllowed(next)) patch.tools = undefined;
     } else {
       await requireManaged(ctx, principal, row._id);
     }
@@ -602,7 +603,7 @@ export const update = mutation({
     // Any save tries again what failed at Composio.
     else if (row.trigger.source) await ctx.scheduler.runAfter(0, internal.integrations.events.sync, { projectId: row.projectId });
     // Only now, so a page that didn't show what is on the list can't end it.
-    if (!usesIntegrations({ ...row, ...patch })) {
+    if (!canBeAllowed({ ...row, ...patch })) {
       await clearAutomationTools(ctx, row._id);
       await clearAutomationRequests(ctx, row._id);
     }

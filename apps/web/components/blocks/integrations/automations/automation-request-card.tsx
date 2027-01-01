@@ -17,7 +17,7 @@ import { AppLink, appRoute } from "@/lib/navigation";
 import { CardBody, Row, useMoreBelow } from "../approvals/approval-card";
 import { SplitButton } from "../approvals/split-button";
 import { useSettled } from "../approvals/use-settled";
-import { EventName, steers, ToolNames, ToolsWarning } from "./tool-names";
+import { EventName, outsideWarning, ToolNames, ToolsWarning } from "./tool-names";
 
 const titleOf = ({ name, event }: AutomationRequest) => (event?.asked ? `Turn on “${visibleName(name)}”?` : `Let “${visibleName(name)}” make changes without asking?`);
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
@@ -144,15 +144,18 @@ function AllAsked({ requests }: { requests: AutomationRequest[] }) {
 }
 
 /** What an admin has to see before they allow it. `among` is every request that shows at the same time. */
-function Asked({ request: { event, tools, paused, outsideAuthors, runsAs }, among, all = false }: { request: AutomationRequest; among: AutomationRequest[]; all?: boolean }) {
+function Asked({ request: { event, actions, tools, paused, outsideAuthors, runsAs }, among, all = false }: { request: AutomationRequest; among: AutomationRequest[]; all?: boolean }) {
+  const startsThread = actions.includes("start_thread");
+  const makesTask = actions.includes("create_task");
   const names = <ToolNames tools={tools} among={among.flatMap((request) => request.tools)} />;
   return (
     <div className="space-y-1">
       {/* Above the tools: the risk is what starts the automation, not what it uses. */}
-      {outsideAuthors && <ToolsWarning>Reads {steers(outsideAuthors)}</ToolsWarning>}
-      {event?.asked ? (
+      {outsideAuthors && <ToolsWarning>{outsideWarning(outsideAuthors, startsThread).replace(/^./, (letter) => letter.toUpperCase())}</ToolsWarning>}
+      {event?.asked || makesTask ? (
         <dl className="space-y-1.5">
-          <Row label="Starts on"><EventName event={event} /></Row>
+          {event?.asked && <Row label="Starts on"><EventName event={event} /></Row>}
+          {makesTask && <Row label="Does">{startsThread ? "Creates a task and starts a thread on it" : "Creates a task"}</Row>}
           {tools.length > 0 && <Row label="Without asking">{names}</Row>}
         </dl>
       ) : (

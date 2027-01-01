@@ -45,7 +45,7 @@ describe("ProjectAutomationsSection", () => {
 
   test("what agents asked for waits above the list in one deck, and says whose agent it was", async () => {
     vi.useFakeTimers();
-    const request = { card: "thread_1", created: true, runsAs: null, review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: false, event: null, outsideAuthors: null, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
+    const request = { card: "thread_1", created: true, runsAs: null, review: "r", paused: null, askedBy: "Sam", trigger: "issue.opened", actions: ["start_thread"], hasConditions: false, event: null, outsideAuthors: null, prompt: "", project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, tools: [{ connectionId: "c", operation: "LINEAR_CREATE_ISSUE", name: "Create issue", destructive: false, connection: "Acme", provider: "linear", service: "Linear" }] };
     live.automations = [{ ...base, _id: "a1", name: "One" }, { ...base, _id: "a2", name: "Two" }];
     const other = { ...request, card: "user_2", askedBy: "Kim", created: false, automationId: "a2", name: "Two", review: "r3" };
     live.requests = [{ ...request, automationId: "a1", name: "One" }, { ...request, automationId: "a2", name: "Two", review: "r2" }, other];

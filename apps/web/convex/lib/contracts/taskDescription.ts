@@ -77,14 +77,23 @@ export function normalizeTaskDescription(value: string | null | undefined): stri
   return normalizeTaskDescriptionString(value);
 }
 
-/** A piece of a description: Markdown, or someone's text that stays as it is. `isLink`: the text is an address to click. `isMarkdown`: it is someone's Markdown, read on its own. */
-export type TaskDescriptionPart = { markdown: string } | { text: string; isLink?: boolean; isMarkdown?: boolean };
+/** A piece of a description: Markdown, or someone's text that stays as it is. `isLink`: the text is an address to click. `isMarkdown`: it is someone's Markdown, read on its own, and with `noImages` a picture in it is a link. */
+export type TaskDescriptionPart = { markdown: string } | { text: string; isLink?: boolean; isMarkdown?: boolean; noImages?: boolean };
 
 const isWebAddress = (text: string) => /^https?:\/\//i.test(text);
 
+/** A picture loads from its address as soon as someone opens the task. A link waits for a click. */
+function imagesAsLinks(node: JSONContent): JSONContent {
+  if (node.type !== "image") return node.content ? { ...node, content: node.content.map(imagesAsLinks) } : node;
+  const src = String(node.attrs?.src ?? "");
+  const text = String(node.attrs?.alt || src);
+  return { type: "paragraph", ...(text ? { content: [{ type: "text", text, ...(isWebAddress(src) ? { marks: [{ type: "link", attrs: { href: src } }] } : {}) }] } : {}) };
+}
+
 /** Someone's Markdown in a line of ours: as a part of the line when it is one paragraph, else as the blocks it has, which part the line. */
-function markdownInLine(text: string, marks: JSONContent["marks"]): JSONContent[] | null {
-  const blocks = parseTaskDescriptionMarkdownOrText(text, true).content ?? [];
+function markdownInLine({ text, noImages }: { text: string; noImages?: boolean }, marks: JSONContent["marks"]): JSONContent[] | null {
+  const doc = parseTaskDescriptionMarkdownOrText(text, true);
+  const blocks = (noImages ? imagesAsLinks(doc) : doc).content ?? [];
   if (blocks.length !== 1 || blocks[0].type !== "paragraph") return marks?.length ? null : [{ type: "doc", content: blocks }];
   const schema = getTaskDescriptionSchema();
   // Where two marks can't be together, the schema says which one stays.
@@ -151,7 +160,7 @@ export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): stri
     }
     return (node.text ?? "").split(token).filter(Boolean).flatMap((piece) => {
       const part = partOf(piece);
-      const read = part?.isMarkdown && parent !== "codeBlock" && !marks?.some(({ type }) => type === "code") ? markdownInLine(part.text, marks) : null;
+      const read = part?.isMarkdown && parent !== "codeBlock" && !marks?.some(({ type }) => type === "code") ? markdownInLine(part, marks) : null;
       if (read) return read;
       const links = part?.isLink && isWebAddress(part.text) && parent !== "codeBlock" && !marks?.some(({ type }) => type === "link" || type === "code");
       return { ...node, text: part?.text ?? piece, ...(marks || links ? { marks: [...(marks ?? []), ...(links ? [{ type: "link", attrs: { href: part.text } }] : [])] } : {}) };

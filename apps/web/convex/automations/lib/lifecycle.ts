@@ -1,4 +1,4 @@
-import { eventLines, eventParts, eventTitle, exactNumber, fieldValues, rawData, readData } from "@convoy/integrations";
+import { eventItemKey, eventLines, eventParts, eventTitle, exactNumber, fieldValues, rawData, readData, readsOutsiders } from "@convoy/integrations";
 import { ConvexError, getDocumentSize } from "convex/values";
 import { internal } from "../../_generated/api";
 import type { Doc, Id } from "../../_generated/dataModel";
@@ -52,7 +52,7 @@ import { getAppUrlBase } from "../../lib/shared/appUrl";
 import { appRoute } from "@/lib/navigation/routes";
 import { href } from "@/lib/navigation/target";
 import { BACKLOG_SYSTEM_LIST } from "@/lib/task-lists/system-lists";
-import { MAX_EXTERNAL_LINK_TEXT_LENGTH } from "@/lib/tasks/external-links";
+import { MAX_EXTERNAL_LINK_TEXT_LENGTH, type TaskExternalLinkInput } from "@/lib/tasks/external-links";
 import { THREAD_TITLE_MAX_LENGTH } from "@/lib/threads/constants";
 import { DEFAULT_TASK_TYPE_KEY, getBuiltInTaskTypeKeys, resolveTaskTypeSummary } from "@/lib/tasks/task-types";
 import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
@@ -67,16 +67,17 @@ import { getIssueById } from "../../integrations/github/lib/integrationIssuesRep
 import { getRepositoryById } from "../../integrations/github/lib/integrationRepositoriesRepo";
 import { getRepositoryLinkById } from "../../integrations/github/lib/integrationRepositoryLinksRepo";
 import { getOrganizationById } from "../../organizations/lib/organizationsRepo";
-import { getActiveTaskById } from "../../tasks/lib/tasksRepo";
+import { findTaskMadeFrom, getActiveTaskById } from "../../tasks/lib/tasksRepo";
 import { getTaskListById, listActiveTaskLists } from "../../tasks/lib/taskListsRepo";
 import { getLabelById } from "../../tasks/lib/taskLabelsRepo";
+import { eventOperation } from "../../lib/contracts/integrations";
 import type { AutomationPatch } from "./automationsRepo";
 import type { AutomationEventSubject } from "./validators";
 import { DEFAULT_FALLBACK_CLI_TYPE } from "../../lib/contracts/validators";
 import { getProjectAgentById } from "../../agents/lib/projectAgentsRepo";
 import { getUserById } from "../../users/lib/usersRepo";
 import { getEventTime } from "../../events/lib/eventsRepo";
-import { OWN_FIELD, eventVariables, splitVariables, variableNames } from "../../lib/contracts/eventVariables";
+import { OWN_FIELD, TASK_TEXTS, eventVariables, splitVariables, variableNames } from "../../lib/contracts/eventVariables";
 import { getSlashCommandById } from "../../slashCommands/lib/slashCommandsRepo";
 import { canUseSlashCommand } from "../../lib/slashCommands/composer";
 import { errors } from "../errors";
@@ -177,7 +178,7 @@ export async function textsOf(ctx: QueryCtx, projectId: Id<"projects">, action: 
   return [prompt.displayContent, ...texts.filter((text) => text !== undefined)];
 }
 
-const taskTexts = ({ title = "", description = "" }: CreateTaskAction) => [title, description];
+const taskTexts = ({ title = "", description = "" }: Pick<CreateTaskAction, "title" | "description">) => [title, description];
 
 /** The event's fields that the Actions name: in a task's texts, in a prompt and in the saved prompts it uses, never in the agent's own instructions. */
 export async function namedVariables(ctx: QueryCtx, projectId: Id<"projects">, actions: readonly AutomationAction[]): Promise<string[]> {
@@ -371,11 +372,13 @@ function eventText({ name, trigger }: Pick<Doc<"automations">, "name" | "trigger
   ].join("\n");
 }
 
-/** What the rule's texts make of a created task. Without one, the task has what Convoy writes for the event. */
+/** What the rule's texts make of a created task. Without one, the task has what Convoy writes for the event, or for a connection's event its title and description. */
 export type TaskTexts = { name?: string; description?: string };
 
 /** A created task's own title and description, with the values written in as plain text. Only the event's description keeps its Markdown. */
-export async function readTaskTexts(ctx: QueryCtx, trigger: AutomationTrigger, subject: AutomationSubject, action: CreateTaskAction, eventId: Id<"events">): Promise<TaskTexts> {
+export async function readTaskTexts(ctx: QueryCtx, trigger: AutomationTrigger, subject: AutomationSubject, { title, description }: Pick<CreateTaskAction, "title" | "description">, eventId: Id<"events">): Promise<TaskTexts> {
+  const defaults = trigger.source ? TASK_TEXTS.connection_event : undefined;
+  const action = { title: title ?? defaults?.title, description: description ?? defaults?.description };
   const values = await readEventValues(ctx, trigger, subject, variableNames(taskTexts(action)), eventId);
   const name = oneLine(splitVariables(action.title ?? "").map((part) => (typeof part === "string" ? part : values[part.name])).join(""), MAX_TASK_TITLE_LENGTH);
   if (action.description === undefined) return name ? { name } : {};
@@ -383,7 +386,7 @@ export async function readTaskTexts(ctx: QueryCtx, trigger: AutomationTrigger, s
     if (typeof part === "string") return { markdown: part };
     const value = values[part.name];
     const text = value.length > MAX_TASK_VALUE_LENGTH ? `${clampChars(value, MAX_TASK_VALUE_LENGTH - 1)}…` : value;
-    return { text, isLink: part.name === "link", isMarkdown: part.name === "description" };
+    return { text, isLink: part.name === "link", isMarkdown: part.name === "description", noImages: !!trigger.source && readsOutsiders(trigger.source.provider) };
   });
   return { ...(name ? { name } : {}), description: joinTaskDescription(parts) };
 }
@@ -451,6 +454,8 @@ export type AutomationSubject = {
   readValues: (names: readonly string[]) => Promise<Record<string, string | undefined>>;
   /** After Create a task, the thread is the new task's too. `named`: the values that stand above the details already. */
   describeThread: (created: CreatedTask | null, named: readonly string[]) => Promise<AutomationThreadSpec>;
+  /** The task that Create a task made for this item before. Such an event is skipped (docs/specs/automations.md#one-task-for-each-item). */
+  findTask?: () => Promise<Pick<CreatedTask, "taskId" | "refId"> | null>;
   /** Create a task, as a subtransaction; absent where the fit rule allows none. */
   createTask?: (action: CreateTaskAction, rounds: AutomationRounds, texts: TaskTexts) => Promise<CreatedTask>;
   /** Generate a PR Guide's run: its prompt and revision; `custom` is the Action's Guide prompt, in place of the project's. */
@@ -500,6 +505,29 @@ async function pullRequestRounds(
 async function taskLink(ctx: MutationCtx, project: Doc<"projects">, ref: string): Promise<string> {
   const organization = await getOrganizationById(ctx, project.organizationId);
   return organization ? ` ${getAppUrlBase()}${href(appRoute.task(organization.slug, ref))}` : "";
+}
+
+/** Create a task for an event whose item isn't a task yet: as the Acting user, with the rule's texts over `task`'s own name. */
+async function createSubjectTask(
+  ctx: MutationCtx,
+  automation: Doc<"automations">,
+  [action, rounds, texts]: Parameters<NonNullable<AutomationSubject["createTask"]>>,
+  task: { name: string; externalLink?: { id: string; link: TaskExternalLinkInput }; madeFrom?: Doc<"tasks">["madeFrom"] }
+): Promise<CreatedTask> {
+  const labelId = await liveLabelId(ctx, action, automation.projectId);
+  const { taskId, refId } = await ctx.runMutation(internal.tasks.core.createForAutomation, {
+    userId: automation.actingUserId,
+    projectId: automation.projectId,
+    ...task,
+    ...texts,
+    listKey: action.listKey,
+    ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
+    ...(labelId ? { labelId } : {}),
+    tags: [],
+    attribution: automationAttribution(automation),
+    automationRounds: rounds,
+  });
+  return { taskId, refId, created: true };
 }
 
 /** The details block's line for the task Create a task made. */
@@ -569,26 +597,14 @@ export async function loadPullRequestSubject(
       worktreeBase: { baseRef: fromHead ? pullRequest.headRef : pullRequest.baseRef, startFromOrigin: true },
     }),
     // Named after the pull request, which it links (docs/specs/automations.md#create-a-task).
-    createTask: async (action, rounds, texts) => {
-      const labelId = await liveLabelId(ctx, action, automation.projectId);
-      const created = await ctx.runMutation(internal.tasks.core.createForAutomation, {
-        userId: automation.actingUserId,
-        projectId: automation.projectId,
+    createTask: (...args) =>
+      createSubjectTask(ctx, automation, args, {
         name: pullRequest.title,
-        ...texts,
-        listKey: action.listKey,
-        ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
-        ...(labelId ? { labelId } : {}),
-        tags: [],
         externalLink: {
           id: `pr:github:${pullRequest.number}`,
           link: { kind: "pull_request", url, title: pullRequest.title.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH), identifier: `${name} #${pullRequest.number}`.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH), branch: pullRequest.headRef },
         },
-        attribution: automationAttribution(automation),
-        automationRounds: rounds,
-      });
-      return { taskId: created.taskId, refId: created.refId, created: true };
-    },
+      }),
     // The prompt the Generate guide button seeds, with the Action's or the project's Guide prompt and the review threads the run read.
     describeGuide: async (custom) => {
       const instructions = custom ?? (await getGuidePrompt(ctx, automation.projectId));
@@ -746,26 +762,14 @@ export async function loadCommitSubject(
       worktreeBase: { baseRef: subject.branch, startFromOrigin: true },
     }),
     // "Checks failed on main @ a5fc3ef", with the commit as a link (docs/specs/automations.md#create-a-task).
-    createTask: async (action, rounds, texts) => {
-      const labelId = await liveLabelId(ctx, action, automation.projectId);
-      const created = await ctx.runMutation(internal.tasks.core.createForAutomation, {
-        userId: automation.actingUserId,
-        projectId: automation.projectId,
+    createTask: (...args) =>
+      createSubjectTask(ctx, automation, args, {
         name: `Checks failed on ${at}`,
-        ...texts,
-        listKey: action.listKey,
-        ...(action.taskTypeKey ? { taskTypeKey: action.taskTypeKey } : {}),
-        ...(labelId ? { labelId } : {}),
-        tags: [],
         externalLink: {
           id: `commit:github:${subject.sha}`,
           link: { kind: "commit", sha: subject.sha, repo: name, branch: subject.branch.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH), url, title: `Checks failed on ${at}`.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH) },
         },
-        attribution: automationAttribution(automation),
-        automationRounds: rounds,
-      });
-      return { taskId: created.taskId, refId: created.refId, created: true };
-    },
+      }),
   };
 }
 
@@ -905,7 +909,7 @@ function without(data: Record<string, unknown>, paths: readonly string[]): Recor
 }
 
 /** Null drops the event silently: it is gone, or it isn't, or not anymore, one that an admin allowed the automation to start on. */
-export async function loadConnectionEventSubject(ctx: MutationCtx, automation: Doc<"automations">, subject: Extract<AutomationEventSubject, { kind: "connection_event" }>): Promise<AutomationSubject | null> {
+export async function loadConnectionEventSubject(ctx: MutationCtx, automation: Doc<"automations">, subject: Extract<AutomationEventSubject, { kind: "connection_event" }>, project: Doc<"projects">): Promise<AutomationSubject | null> {
   const { source } = automation.trigger;
   const event = await getConnectorEvent(ctx, subject.id);
   if (!source || !event) return null;
@@ -922,6 +926,9 @@ export async function loadConnectionEventSubject(ctx: MutationCtx, automation: D
     return values && { path, text: values.join(", ") };
   };
   const label = oneLine(title ?? source.name);
+  const key = eventItemKey(source.provider, source.event, data, Object.fromEntries(source.settings.map(({ name, value }) => [name, value])));
+  // Another connection, event or setting starts afresh: item 42 of another list is another item.
+  const madeFrom = key === null ? undefined : { automationId: automation._id, item: JSON.stringify([source.connectionId, eventOperation(source), key]) };
   return {
     about: { kind: "connection_event", provider: source.provider, ...(url ? { url } : {}) },
     env: {},
@@ -933,13 +940,23 @@ export async function loadConnectionEventSubject(ctx: MutationCtx, automation: D
     findCheckout: findStoredCheckout,
     missingCheckout: "path",
     readValues: async (names) => Object.fromEntries(names.map((name) => [name, find(name)?.text])),
-    describeThread: async (_, named) => ({
+    describeThread: async (created, named) => ({
       // The title has a hard limit. A run's list shows the whole label.
-      title: automationThreadTitle(automation.name, oneLine(label, THREAD_TITLE_MAX_LENGTH - automationThreadTitle(automation.name, "").length)),
-      details: serviceDetails(source.service, named.includes("link") ? null : url, data, named.flatMap((name) => find(name)?.path ?? [])),
-      attach: {},
-      branchParts: [],
+      title: automationThreadTitle(automation.name, created?.refId ?? oneLine(label, THREAD_TITLE_MAX_LENGTH - automationThreadTitle(automation.name, "").length)),
+      details: [...(await createdTaskLines(ctx, project, created)), serviceDetails(source.service, named.includes("link") ? null : url, data, named.flatMap((name) => find(name)?.path ?? []))].join("\n"),
+      attach: created ? { taskId: created.taskId } : {},
+      branchParts: created ? [created.refId.toLowerCase()] : [],
     }),
+    findTask: async () => {
+      const task = madeFrom && (await findTaskMadeFrom(ctx, madeFrom));
+      return task ? { taskId: task._id, refId: `${project.alias}-${task.refNumber}` } : null;
+    },
+    createTask: (...args) =>
+      createSubjectTask(ctx, automation, args, {
+        name: oneLine(parts.title?.text ?? `${source.name} in ${source.service}`, MAX_TASK_TITLE_LENGTH),
+        ...(url ? { externalLink: { id: `event:${source.provider}`, link: { kind: "url", url, title: label.slice(0, MAX_EXTERNAL_LINK_TEXT_LENGTH) } } } : {}),
+        madeFrom,
+      }),
   };
 }
 

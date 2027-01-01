@@ -22,6 +22,7 @@ const OUTCOME_LOOK: Record<"ran" | "pending" | "queued" | NonNullable<Automation
   unavailable: { icon: AlertTriangle, className: "text-warning" },
   run_limit: { icon: CircleSlash, className: "text-muted-foreground" },
   round_limit: { icon: CircleSlash, className: "text-muted-foreground" },
+  has_task: { icon: CircleSlash, className: "text-muted-foreground" },
 };
 
 /** What a run did, or why it was skipped (docs/specs/automations.md#automation-runs). It names who the run ran as. */
@@ -34,6 +35,7 @@ function outcomeText(run: AutomationRunReturn): string {
   if (run.reason === "unavailable") return run.missing ? `Skipped: ${missingText(run.missing, run.actingUserName)}` : "Skipped";
   if (run.reason === "run_limit") return "Skipped: Runs per hour reached, so the automation paused";
   if (run.reason === "round_limit") return "Skipped: round limit reached";
+  if (run.reason === "has_task") return "Skipped: this item already has its task";
   return `Failed: ${run.error ?? "the run did not finish"}`;
 }
 

@@ -22,7 +22,7 @@ export type EventSource = {
 };
 export type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS] | "connection.event"; conditions: Condition[]; outsideAuthors?: boolean; source?: EventSource };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list" | "workspace" | "grant";
-type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed" | "precheck" | "precheck_failed";
+type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed" | "precheck" | "precheck_failed" | "has_task";
 export type StartThreadAction = {
   kind: "start_thread";
   composer: {

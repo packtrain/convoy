@@ -636,7 +636,7 @@ function AutomationForm({
               disabled={!canEditRule}
             />
             {/* What it reads is there to see before anyone allows it. */}
-            {source && readsOutsiders(source.provider) ? <OutsideTextWarning where={source.service} /> : null}
+            {source && readsOutsiders(source.provider) ? <OutsideTextWarning where={source.service} startsThread={startsThread} /> : null}
             {automation && source && !triggerChanged ? <EventUsage automationId={automation._id} /> : null}
             {triggerKind === "issue.labeled" ? (
               <p className="text-xs text-muted-foreground">

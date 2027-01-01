@@ -123,7 +123,7 @@ describe("automations CRUD", () => {
     const task = { kind: "create_task" as const, listKey: "system:backlog" };
     const on = (kind: "task.created" | "issue.opened" | "pull_request.opened", actions: AutomationAction[], extra: { outsideAuthors?: boolean } = {}) =>
       asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Triage", trigger: { kind, conditions: [], ...extra }, actions });
-    await expect(on("task.created", [task])).rejects.toThrow(errors.automationActionDoesNotFit("Create a task", "a pull request or an issue or a commit", "Task created"));
+    await expect(on("task.created", [task])).rejects.toThrow(errors.automationActionDoesNotFit("Create a task", "a pull request or an issue or a commit or a connection's event", "Task created"));
     await expect(on("issue.opened", [action, task])).rejects.toThrow(errors.AUTOMATION_ACTIONS);
     const automationId = await on("issue.opened", [task, action], { outsideAuthors: true });
     expect(await asUser.query(api.automations.core.get, { automationId })).toMatchObject({ trigger: { outsideAuthors: true }, actions: [task, { kind: "start_thread" }] });

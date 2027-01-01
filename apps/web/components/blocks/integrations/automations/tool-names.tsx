@@ -78,14 +78,15 @@ export function ToolsWarning({ children }: { children: ReactNode }) {
   );
 }
 
-/** `where`: as in `outsideText`. */
-export const steers = (where: string) => `what people outside your team write in ${visibleName(where)}, which can steer it.`;
+/** What an automation does with outside text, after "Reads" or "Creates tasks from". `where`: as in `outsideText`. Only an agent can be steered, which a task can lead to. */
+export const outsideWarning = (where: string, startsThread: boolean) =>
+  `${startsThread ? "reads" : "creates tasks from"} what people outside your team write in ${visibleName(where)}${startsThread ? ", which can steer it." : ". A task can set off other automations."}`;
 
-export function OutsideTextWarning({ where }: { where: string }) {
+export function OutsideTextWarning({ where, startsThread = true }: { where: string; startsThread?: boolean }) {
   return (
     <p className="flex gap-2 text-sm text-warning-foreground">
       <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-      <span className="min-w-0 [overflow-wrap:anywhere]">This automation reads {steers(where)}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">This automation {outsideWarning(where, startsThread)}</span>
     </p>
   );
 }

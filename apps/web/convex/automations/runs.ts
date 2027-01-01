@@ -135,6 +135,11 @@ export const run = internalMutation({
       await record(WORKSPACE_SKIP);
       return null;
     }
+    const made = await findMadeTask(automation, loaded);
+    if (made) {
+      await record(made);
+      return null;
+    }
     // Rule 6, the round limit: at most 3 times in a row on its own work, and 20 Automations behind one thread.
     const rounds = nextAutomationRounds(await loaded.readRounds(), automation._id);
     if (!rounds) {
@@ -288,11 +293,17 @@ function loadSubject(
     case "commit":
       return loadCommitSubject(ctx, automation, subject, project);
     case "connection_event":
-      return loadConnectionEventSubject(ctx, automation, subject);
+      return loadConnectionEventSubject(ctx, automation, subject, project);
   }
 }
 
 type RunResult = Pick<AutomationRunInsert, "outcome" | "reason" | "missing" | "error" | "threadId" | "taskId" | "taskRef" | "actingUserId" | "exitCode">;
+
+/** The skip of an event whose item has its task from this automation already (docs/specs/automations.md#one-task-for-each-item). */
+async function findMadeTask({ actions }: Doc<"automations">, subject: AutomationSubject): Promise<RunResult | null> {
+  const task = actions.some(({ kind }) => kind === "create_task") ? await subject.findTask?.() : null;
+  return task ? { outcome: "skipped", reason: "has_task", taskId: task.taskId, taskRef: task.refId } : null;
+}
 
 async function resolveTarget(ctx: MutationCtx, automation: Doc<"automations">, subject: AutomationSubject): Promise<{
   missing?: AutomationMissing;
@@ -374,6 +385,9 @@ export async function finishAutomationPrecheck(ctx: MutationCtx, op: Doc<"cliPre
     });
     return "reading";
   }
+  // Another delivery about the item can have passed while the script ran.
+  const made = await findMadeTask(automation, eligible.loaded);
+  if (made) return finish(made);
   const window = await availableWindow(ctx, automation, eligible.project);
   if (!window) return finish({ outcome: "skipped", reason: "run_limit" });
   const launch = await runActions(ctx, automation, eligible.loaded, { rounds: precheck.rounds, eventId }, op.pathId);

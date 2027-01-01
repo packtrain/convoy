@@ -13,6 +13,8 @@ type ServiceExtras = {
   choices?: Record<string, EventChoice>;
   /** By event: where its data has the ID of the item that the event happens to only once, so a service that repeats itself starts one thread. */
   item?: Record<string, string>;
+  /** Events whose ID would be taken for an item's, but is the store's or repeats. Each one makes its own task (docs/specs/connectors.md#the-item-of-an-event). */
+  noItem?: string[];
   /** By event: a name for one whose own name misleads. */
   names?: Record<string, string>;
   /** By event: why Convoy doesn't offer it. */
@@ -42,17 +44,23 @@ export const eventExtras: Record<string, ServiceExtras> = {
     },
     leftOut: { LINEAR_ISSUE_CREATED_TRIGGER: addsWebhook, LINEAR_ISSUE_UPDATED_TRIGGER: addsWebhook, LINEAR_COMMENT_EVENT_TRIGGER: addsWebhook },
   },
-  one_drive: { inTeam: true, leftOut: { ONE_DRIVE_BASE_TRIGGER: "An internal leftover of Composio's, without a meaning of its own." } },
-  airtable: { inTeam: true },
+  one_drive: { inTeam: true, noItem: ["ONE_DRIVE_SHARING_PERMISSION_CHANGED_TRIGGER"], leftOut: { ONE_DRIVE_BASE_TRIGGER: "An internal leftover of Composio's, without a meaning of its own." } },
+  airtable: { inTeam: true, noItem: ["AIRTABLE_USER_PROFILE_CHANGED_TRIGGER"] },
   asana: { inTeam: true },
   clickup: { inTeam: true },
   confluence: { inTeam: true },
+  // Every envelope counts its recipients from 1.
+  docusign: { noItem: ["DOCUSIGN_RECIPIENT_AUTORESPONDED", "DOCUSIGN_RECIPIENT_COMPLETED", "DOCUSIGN_RECIPIENT_DECLINED", "DOCUSIGN_RECIPIENT_DELIVERED", "DOCUSIGN_RECIPIENT_SENT"] },
   jira: { inTeam: true },
+  mailerlite: { noItem: ["MAILERLITE_CAMPAIGN_OPENED"] },
   microsoft_teams: { inTeam: true },
   monday: { inTeam: true },
   notion: { inTeam: true },
+  shopify: { noItem: ["SHOPIFY_SHOP_SETTINGS_UPDATED"] },
   slack: { inTeam: true },
   slackbot: { inTeam: true },
   todoist: { inTeam: true },
   trello: { inTeam: true },
+  // A meeting that repeats keeps its ID, and its people keep theirs.
+  zoom: { noItem: ["ZOOM_MEETING_RECORDING_CHANGED_TRIGGER", "ZOOM_NEW_MEETING_PARTICIPANT_TRIGGER", "ZOOM_NEW_WEBINAR_PARTICIPANT_TRIGGER"] },
 };

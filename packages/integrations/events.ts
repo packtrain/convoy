@@ -336,20 +336,102 @@ export function eventItem(service: string, slug: string, data: Fields): string |
   return typeof id === "string" || typeof id === "number" ? String(id) : null;
 }
 
+/** The end of an event's name doesn't say what it is about: "created", "created or updated", "moved to board". */
+const place = /_(to|from|in|out|on|at|for|between|matching|via)_.*/;
+const verb = /_(update|change|sent|read|paid|found|won|lost|split|[a-z]+ed(_or_[a-z]+ed)?)$/;
+const change = /_(update|updated|change|changed|modified|edited|moved|renamed)$/;
+/** What an item only has, so "task status updated" is about the task. */
+const trait = /_(status|state|stage|priority|assignee|due_date|time_estimate|name|title|description|details|properties|metadata|content|information|profile|tag|label)$/;
+const idKeys = ["id", "gid", "sid", "uuid", "guid"];
+const idEnd = /_(id|gid|sid|uuid|guid|key)$/;
+const readId = (value: unknown) => (isPlainData(value) ? String(value) : null);
+const idAt = (item: Fields, names: string[]) => names.flatMap((name) => Object.keys(item).filter((key) => joined(key) === name)).map((key) => readId(item[key])).find((id) => id !== null) ?? null;
+/** The ID of the card that `item` is about: `card_id`, `card.id` or `card.card_id`. */
+function namedId(item: Fields, name: string): string | null {
+  const names = [...idKeys, "key"].map((key) => `${name}_${key}`);
+  const nested = inner(item[Object.keys(item).find((key) => joined(key) === name) ?? ""]);
+  return idAt(item, names) ?? idAt(nested, [...idKeys, "key", ...names]);
+}
+
+/** The name of an event up to its verb, and what it can be about, the best first: "private_team_issue", "team_issue", "issue". */
+function aboutOf(slug: string) {
+  const name = slug.toLowerCase().replace(/_trigger$/, "").replace(/(?<=ed)_event$/, "");
+  const start = name.replace(place, "");
+  const subject = start.replace(verb, "");
+  // "Label added to card" is as much about the card. "Card moved to board" isn't about the board.
+  return { name, isPair: start !== name && !change.test(start), subjects: [subject, ...(change.test(start) ? [subject.replace(trait, "")] : [])].flatMap((text) => text.split("_").map((_, index, words) => words.slice(index).join("_"))) };
+}
+
+/**
+ * The item that an event is about, so an automation makes one task for it. Null when the data doesn't clearly say: a wrong ID, such as the
+ * board's, would allow one task ever. What `settings` name is always the same, so it doesn't count (docs/specs/connectors.md#the-item-of-an-event).
+ */
+export function eventItemKey(service: string, slug: string, data: Fields, settings: EventSettings): string | null {
+  if (extrasOf(service).noItem?.includes(slug)) return null;
+  const { name, subjects } = aboutOf(slug);
+  const plain = (name: string) => name.replaceAll("_", "");
+  const chosen = Object.keys(settings).map(joined);
+  // By the setting's name, as its value can be a short link or "me" for the ID, and issue 7 isn't project 7.
+  const isWatched = (text: string | null) =>
+    chosen.some((setting) => {
+      const noun = plain(setting.replace(idEnd, ""));
+      return text === null ? idEnd.test(setting) && subjects.some((subject) => plain(subject) === noun) : plain(text) === noun || plain(text.replace(trait, "")) === noun;
+    });
+  // Some services put `data` or `object` around what they say.
+  for (let item = data, depth = 0; depth < 3; depth++) {
+    const about = subjects.find((text) => namedId(item, text) !== null) ?? null;
+    // "Label added to card" happens to the two together.
+    const others = Object.keys(item).map((key) => joined(key).replace(idEnd, "")).filter((text) => `_${name}_`.includes(`_${text}_`) && !`_${about}`.endsWith(`_${text}`));
+    const found = about ? [about, ...[...new Set(others)].sort()].map((text) => ({ text, id: namedId(item, text) })) : [{ text: null, id: idAt(item, idKeys) }];
+    if (found[0].id !== null) {
+      const ids = found.flatMap(({ text, id }) => (id === null || isWatched(text) ? [] : [id]));
+      const key = JSON.stringify(ids);
+      return ids.length === 0 || key.length > 500 ? null : key;
+    }
+    item = inner(item.data ?? item.object);
+  }
+  return null;
+}
+
 /** A value that the data has, as text, and its path. */
 type EventPart = { path: string; text: string };
 
-/** The first of `names` that an object near the top of the data has. The closest one wins, then one that the event is named after: `card` for a card. */
-function near(data: Fields, slug: string, names: string[], read: (value: unknown) => string | null): EventPart | null {
-  const isNamed = (name: string) => `_${slug}_`.includes(`_${name.toUpperCase()}_`);
+/** What was there before, and who did it: neither is what the event is about. Only of what is deleted is there nothing else. */
+const before = /^(previous|old)(_|$)/;
+/** These never have a title. What they are on has one. */
+const untitled = /_(comment|note|reply|message|update)$/;
+/** What a service puts around the fields of an item. */
+const wrapper = /^(data|object|fields|attributes|properties)\.$/;
+const person = /^(user|creator|author|sender|owner|assignee|assigned_to|reporter|actor|member|committer|[a-z]+_by)$/;
+
+/** The first of `names` that an object near the top of the data has. The closest one wins, then the one that the event is about, then one in its name. `isOwn`: when the event's item can have one and doesn't, its board's doesn't count. */
+function near(data: Fields, slug: string, names: string[], read: (value: unknown) => string | null, isOwn = false): EventPart | null {
+  const { name, subjects, isPair } = aboutOf(slug);
+  const isGone = /_(deleted|removed)$/.test(name);
+  const isNamed = (key: string) => `_${name}_`.includes(`_${joined(key)}_`);
+  // "check_item" is a checklist item too, after one with exactly the event's word.
+  const rank = (key: string) => {
+    const text = joined(key);
+    const [exact, like] = isPair ? [-1, -1] : [subjects.indexOf(text), subjects.findIndex((subject) => text.endsWith(`_${subject}`))];
+    return exact >= 0 ? exact : like >= 0 ? like + 0.5 : subjects.length + (isNamed(key) ? 0 : 1);
+  };
+  const isOnlyOwn = isOwn && !untitled.test(`_${subjects[0]}`);
+  // With its ID at the top, the data is the item itself, and what is in it is its team or its project.
+  const isItem = idAt(data, [...idKeys, ...subjects.map((subject) => `${subject}_id`)]) !== null;
   let level: { path: string; item: Fields }[] = [{ path: "", item: data }];
   for (let depth = 0; depth < 3; depth++) {
-    for (const name of names) for (const { path, item } of level) {
-      const text = read(item[name]);
-      if (text !== null) return { path: path + name, text };
+    for (const field of names) for (const { path, item } of level) {
+      const text = read(item[field]);
+      if (text !== null) return { path: path + field, text };
     }
-    const inner = level.flatMap(({ path, item }) => Object.entries(item).map(([key, value]) => ({ key, path: `${path}${key}.`, value }))).sort((a, b) => Number(isNamed(b.key)) - Number(isNamed(a.key)));
-    level = inner.flatMap(({ path, value }) => (typeof value === "object" && value !== null && !Array.isArray(value) ? [{ path, item: value as Fields }] : []));
+    const inner = level.flatMap(({ path, item }) => Object.entries(item).flatMap(([key, value]) => {
+      const text = joined(key);
+      const isLeftOut = (!isGone && before.test(text)) || (person.test(text) && !isNamed(key));
+      return isLeftOut || typeof value !== "object" || value === null || Array.isArray(value) ? [] : [{ path: `${path}${key}.`, item: value as Fields, rank: rank(key) }];
+    })).sort((a, b) => a.rank - b.rank);
+    const best = inner[0]?.rank;
+    const isFound = best < subjects.length;
+    level = !isOnlyOwn || (!isFound && (depth > 0 || !isItem)) ? inner : inner.filter((next) => (isFound ? next.rank === best : wrapper.test(next.path)));
   }
   return null;
 }
@@ -369,7 +451,7 @@ const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0,
 export function eventParts(service: string, slug: string, data: Fields): Record<"title" | "description" | "link" | "author" | "number", EventPart | null> {
   const link = readsOutsiders(service) ? null : near(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "link", "short_url"], readLink);
   return {
-    title: oneLine(near(data, slug, ["title", "name", "subject", "summary", "file_name"], readLine)),
+    title: oneLine(near(data, slug, ["title", "name", "subject", "summary", "file_name"], readLine, true)),
     description: near(data, slug, ["description", "desc", "body", "text", "content", "message", "message_text", "comment", "note", "snippet", "preview"], readLine),
     link: link && link.text.length <= 2000 ? link : null,
     author: oneLine(near(data, slug, ["creator", "author", "sender", "created_by", "reporter", "from"], readName)),

@@ -216,11 +216,12 @@ export function isDefaultPrompt(prompt: { displayContent: string; composerDocume
 
 export const AUTOMATION_ACTION_KINDS = ["start_thread", "create_task", "generate_pr_guide"] as const;
 export type AutomationActionKind = (typeof AUTOMATION_ACTION_KINDS)[number];
+export const automationActionKindValidator = v.union(...AUTOMATION_ACTION_KINDS.map((kind) => v.literal(kind)));
 
 /** `needs: null` takes any event; the Action attaches whatever the event is about. `adds` is what it hands the Action after it. */
 export const ACTION_CATALOG: Record<AutomationActionKind, { label: string; needs: readonly AutomationAbout[] | null; adds: AutomationAbout | null }> = {
   start_thread: { label: "Start a thread", needs: null, adds: null },
-  create_task: { label: "Create a task", needs: ["pull_request", "issue", "commit"], adds: "task" },
+  create_task: { label: "Create a task", needs: ["pull_request", "issue", "commit", "connection_event"], adds: "task" },
   generate_pr_guide: { label: "Generate a PR Guide", needs: ["pull_request"], adds: null },
 };
 
@@ -346,6 +347,12 @@ export type AutomationRunAs = Infer<typeof automationRunAsValidator>;
 /** Whether its threads can use integrations without asking: it starts one, as a member (docs/specs/connectors.md#allow-for-an-automation). */
 export const usesIntegrations = ({ runAs, actions }: { runAs: AutomationRunAs; actions: { kind: string }[] }) => runAs === "member" && actions.some(({ kind }) => kind === "start_thread");
 
+/** Whether an admin can allow it anything: its threads' tools, or the event it starts on (docs/specs/connectors.md#who-may-use-an-event). */
+export const canBeAllowed = (automation: Parameters<typeof usesIntegrations>[0] & { trigger: Pick<AutomationTrigger, "source"> }) => usesIntegrations(automation) || automation.trigger.source !== undefined;
+
+/** What an automation made a task for. `item` names the connection, its event and the item's ID (docs/specs/automations.md#one-task-for-each-item). */
+export const madeFromValidator = v.object({ automationId: v.id("automations"), item: v.string() });
+
 /** A change to what an automation does, or to what its threads read. `name` is the agent's, the saved prompt's or the skill's. */
 export const automationChange = v.object({
   kind: v.union(v.literal("automation"), v.literal("agent"), v.literal("prompt"), v.literal("skill")),
@@ -382,7 +389,7 @@ export type AutomationMissing = (typeof AUTOMATION_MISSING)[number];
 
 // `queued`: a project run waiting for the project's Space to finish setting up (docs/specs/automations.md#run-as-project).
 export const automationRunOutcomeValidator = v.union(v.literal("ran"), v.literal("skipped"), v.literal("queued"), v.literal("pending"));
-export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"), v.literal("precheck"), v.literal("precheck_failed"));
+export const automationSkipReasonValidator = v.union(v.literal("round_limit"), v.literal("unavailable"), v.literal("run_limit"), v.literal("failed"), v.literal("precheck"), v.literal("precheck_failed"), v.literal("has_task"));
 export const automationMissingValidator = v.union(...AUTOMATION_MISSING.map((missing) => v.literal(missing)));
 
 /** The last run, on the Automation's row for the settings list. */

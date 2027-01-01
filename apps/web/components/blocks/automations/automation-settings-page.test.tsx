@@ -1078,6 +1078,12 @@ describe("AutomationSettingsPage", () => {
       open(orb([]), { review: "3.a", paused: null, tools: [], connection: "Caves" });
       expect(screen.getByLabelText("Trigger").textContent).toBe("Orb foundCaves");
       expect(screen.getByText(/which can steer it/)).toBeTruthy();
+      // One that only makes a task waits for an admin too, and no agent reads what outsiders write.
+      open({ ...orb([]), actions: [{ kind: "create_task", listKey: "list:now" }] });
+      expect(screen.getByRole("alert").textContent).toBe("This automation doesn’t start on Zorb events until you allow it.Allow");
+      expect(screen.getByText("This automation creates tasks from what people outside your team write in Zorb. A task can set off other automations.")).toBeTruthy();
+      expect(screen.getByText("When Zorb reports “Orb found”, create a task.")).toBeTruthy();
+      expect(["Title", "Description"].map((name) => screen.getByRole("textbox", { name }).textContent)).toEqual(["{{event.title}}", "{{event.description}}"]);
       // The catalog has a new required setting, and lost one. Neither stops an edit of the prompt, and what is allowed stays in sight.
       events.list.mockResolvedValue(connections);
       open(orb([{ name: "spell", label: "Spell", value: "xyzzy" }]));

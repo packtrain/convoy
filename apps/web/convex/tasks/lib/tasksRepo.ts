@@ -314,6 +314,11 @@ export async function deleteTask(ctx: MutationCtx, taskId: Id<"tasks">): Promise
   await ctx.db.delete("tasks", taskId);
 }
 
+/** The task an automation made for an item, also an archived one or one in the trash. */
+export function findTaskMadeFrom(ctx: QueryCtx, { automationId, item }: NonNullable<Doc<"tasks">["madeFrom"]>) {
+  return ctx.db.query("tasks").withIndex("by_madeFrom_automationId_and_madeFrom_item", (q) => q.eq("madeFrom.automationId", automationId).eq("madeFrom.item", item)).first();
+}
+
 /**
  * Canonical write chokepoint for the `tasks` table (enforced via eslint
  * `no-restricted-syntax`) so managed fields can't be forgotten: these own
