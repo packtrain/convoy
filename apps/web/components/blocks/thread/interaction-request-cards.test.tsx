@@ -845,17 +845,27 @@ describe("ToolApprovalCard input preview", () => {
     pendingRequests = [];
   });
 
-  test("shows the bash command being approved", () => {
-    pendingRequests = [
-      toolRequest({
-        toolName: "Bash",
-        inputJson: JSON.stringify({ command: "rm -rf node_modules" }),
-      }),
-    ];
+  test("shows the bash command being approved, and why the runtime asks when it says so", () => {
+    const show = (decisionReason?: string) => {
+      cleanup();
+      pendingRequests = [
+        toolRequest({
+          toolName: "Bash",
+          inputJson: JSON.stringify({ command: "rm -rf node_modules" }),
+          description: "Clean the install",
+          decisionReason,
+        }),
+      ];
+      render(<InteractionRequestCards threadId={threadId} />);
+      expect(screen.getByText("rm -rf node_modules")).toBeTruthy();
+      expect(screen.getByText("Clean the install")).toBeTruthy();
+    };
 
-    render(<InteractionRequestCards threadId={threadId} />);
-
-    expect(screen.getByText("rm -rf node_modules")).toBeTruthy();
+    show();
+    expect(screen.queryByText("Why it’s asking:")).toBeNull();
+    // Its own line, so the agent's description can't read as the runtime's reason.
+    show("Dangerous rm operation");
+    expect(screen.getByText("Why it’s asking:").parentElement?.textContent).toBe("Why it’s asking: Dangerous rm operation");
   });
 
   test("shows a write's content under its path, with the card's description", () => {

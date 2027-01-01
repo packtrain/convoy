@@ -279,6 +279,11 @@ function ToolApprovalCard({
       {description ? (
         <p className="mb-2 text-xs text-muted-foreground">{description}</p>
       ) : null}
+      {typeof payload.decisionReason === "string" && payload.decisionReason ? (
+        <p className="mb-2 text-xs break-words text-muted-foreground">
+          <span className="font-medium text-foreground">Why it’s asking:</span> {payload.decisionReason}
+        </p>
+      ) : null}
       {Object.keys(context).length > 0 ? (
         <details className="mb-2 text-xs">
           <summary className="cursor-pointer">Permission details</summary>
