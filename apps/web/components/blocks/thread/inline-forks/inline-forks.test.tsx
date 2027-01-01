@@ -1,14 +1,14 @@
 /**
  * @vitest-environment jsdom
  */
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ConvexError } from "convex/values";
-import type { ComponentProps } from "react";
+import { useState, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ThreadComposer } from "../thread-composer";
 import { buildThreadDraftKey, ThreadDraftProvider, useThreadDraft } from "../thread-draft-provider";
-import { InlineForkButton, InlineForkSlot, InlineForksProvider } from ".";
+import { InlineForkButton, InlineForkSlot, InlineForksProvider, SideChatsPanel } from ".";
 import type { InlineFork } from "./inline-forks-provider";
 
 const { scroll, forkInline, sendFollowUp, toastError, state } = vi.hoisted(() => ({
@@ -50,7 +50,7 @@ const threadId = "thread_1" as Id<"cliThreads">;
 const composerProps = { projectId: "project_1" as Id<"projects">, selectorsProps: { mode: "act", cliModel: "sonnet" } } as ComponentProps<typeof InlineForkSlot>["composerProps"];
 
 function fork(replyId: string, overrides: Partial<InlineFork> = {}): InlineFork {
-  return { threadId: `fork_${replyId}` as Id<"cliThreads">, replyId: replyId as Id<"cliMessages">, title: `Question on ${replyId}`, isWorking: false, hasUnread: false, ...overrides };
+  return { threadId: `fork_${replyId}` as Id<"cliThreads">, replyId: replyId as Id<"cliMessages">, title: `Question on ${replyId}`, createdAt: Date.now() - 3 * 3600_000, isWorking: false, hasUnread: false, ...overrides };
 }
 
 /** An open fork: like `ThreadView`, a send clears its draft. */
@@ -84,6 +84,24 @@ function Transcript({ canCreate = true, isShown = true }: { canCreate?: boolean;
         {/* A reply the fork itself renders, or one of an ancestor. */}
         <InlineForkButton threadId={"thread_2" as Id<"cliThreads">} replyId="foreign" />
       </InlineForksProvider> : null}
+    </ThreadDraftProvider>
+  );
+}
+
+/** The transcript with the sidebar's panel beside it. Only reply_1 is loaded; reply_2's row is further up. */
+function Workspace({ readOnly = false }: { readOnly?: boolean }) {
+  const [panelReplyId, setPanelReplyId] = useState<string | null>(null);
+  const renderFork: ComponentProps<typeof SideChatsPanel>["renderFork"] = (forkId, wrapSubmit, isSending) => <Fork forkId={forkId} isSending={isSending} wrapSubmit={wrapSubmit as never} />;
+  return (
+    <ThreadDraftProvider storageKey="inline-forks-test">
+      <main>
+        <InlineForksProvider threadId={threadId} canCreate={!readOnly} renderFork={renderFork} panelReplyId={panelReplyId} onLeavePanel={() => setPanelReplyId(null)}>
+          <InlineForkSlot threadId={threadId} replyId={"reply_1" as Id<"cliMessages">} composerProps={composerProps} />
+        </InlineForksProvider>
+      </main>
+      <aside>
+        <SideChatsPanel forks={state.forks as InlineFork[] | undefined} openReplyId={panelReplyId} onOpenReplyIdChange={setPanelReplyId} readOnly={readOnly} renderFork={renderFork} />
+      </aside>
     </ThreadDraftProvider>
   );
 }
@@ -281,5 +299,88 @@ describe("Inline forks (docs/specs/cli-thread-fork.md#inline-forks)", () => {
     expect(screen.queryByRole("button", { name: "Side chat" })).toBeNull();
     fireEvent.click(marker("reply_1"));
     expect(screen.getByText("Messages of fork_reply_1")).toBeTruthy();
+  });
+});
+
+// The tests above have no panel; these put one beside the transcript.
+describe("Side chats panel (docs/specs/cli-thread-fork.md#the-side-chats-panel)", () => {
+  const panel = () => within(screen.getByRole("complementary"));
+  const transcript = () => within(screen.getByRole("main"));
+  const row = (replyId: string) => panel().getByRole("button", { name: new RegExp(`Question on ${replyId}`) });
+  const back = () => panel().getByRole("button", { name: "Back to side chats" });
+
+  beforeEach(() => {
+    localStorage.clear();
+    state.forks = [fork("reply_1", { hasUnread: true }), fork("reply_2", { isWorking: true })];
+  });
+  afterEach(cleanup);
+
+  test("lists side chats whose replies aren't loaded, with their status, and loads messages only for the open one", async () => {
+    render(<Workspace />);
+    expect(panel().getAllByRole("listitem")).toHaveLength(2);
+    expect(row("reply_1").textContent).toContain("Unread");
+    expect(row("reply_1").textContent).toContain("3h ago");
+    expect(row("reply_2").textContent).toContain("Working");
+    expect(screen.queryByText(/^Messages of/)).toBeNull();
+
+    fireEvent.click(row("reply_2"));
+    expect(panel().getByText("Messages of fork_reply_2")).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(back()));
+    fireEvent.change(screen.getByLabelText("Fork composer"), { target: { value: "Unsent" } });
+
+    fireEvent.click(back());
+    expect(screen.queryByText(/^Messages of/)).toBeNull();
+    expect(row("reply_2").textContent).toContain("Draft");
+    await waitFor(() => expect(document.activeElement).toBe(row("reply_2")));
+  });
+
+  test("a side chat is open in one place at a time", () => {
+    render(<Workspace />);
+    fireEvent.click(transcript().getByRole("button", { name: /Question on reply_1/ }));
+    expect(transcript().getByText("Messages of fork_reply_1")).toBeTruthy();
+
+    fireEvent.click(row("reply_1"));
+    expect(transcript().queryByText(/^Messages of/)).toBeNull();
+    expect(panel().getByText("Messages of fork_reply_1")).toBeTruthy();
+    // Closed for good: going back doesn't reopen the card, which would scroll the transcript to it.
+    fireEvent.click(back());
+    expect(screen.queryByText(/^Messages of/)).toBeNull();
+
+    fireEvent.click(row("reply_1"));
+    fireEvent.click(transcript().getByRole("button", { name: /Question on reply_1/ }));
+    expect(transcript().getByText("Messages of fork_reply_1")).toBeTruthy();
+    expect(panel().getAllByRole("listitem")).toHaveLength(2);
+
+    // Another one leaves the card open.
+    fireEvent.click(row("reply_2"));
+    expect(screen.getAllByText(/^Messages of/)).toHaveLength(2);
+  });
+
+  test("a side chat opened while its send from the transcript is pending has its composer locked", async () => {
+    render(<Workspace />);
+    fireEvent.click(transcript().getByRole("button", { name: /Question on reply_1/ }));
+    fireEvent.change(screen.getByLabelText("Fork composer"), { target: { value: "Follow-up" } });
+    const send = Promise.withResolvers<void>();
+    sendFollowUp.mockReturnValue(send.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Send follow-up" }));
+
+    fireEvent.click(row("reply_1"));
+    expect(screen.getByLabelText<HTMLInputElement>("Fork composer")).toMatchObject({ disabled: true, value: "Follow-up" });
+    await act(async () => send.resolve());
+    expect(screen.getByLabelText<HTMLInputElement>("Fork composer")).toMatchObject({ disabled: false, value: "" });
+  });
+
+  test("a deleted side chat returns the panel to the list, and a viewer sees no Draft", () => {
+    localStorage.clear();
+    const { rerender } = render(<Workspace />);
+    fireEvent.click(row("reply_2"));
+    fireEvent.change(screen.getByLabelText("Fork composer"), { target: { value: "Unsent" } });
+    state.forks = [fork("reply_1")];
+    rerender(<Workspace />);
+    expect(panel().getAllByRole("listitem")).toHaveLength(1);
+    state.forks = [fork("reply_2")];
+    rerender(<Workspace readOnly />);
+    fireEvent.click(back());
+    expect(row("reply_2").textContent).not.toContain("Draft");
   });
 });

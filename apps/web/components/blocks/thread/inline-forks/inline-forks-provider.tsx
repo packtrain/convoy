@@ -1,18 +1,20 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ThreadComposerDraft } from "@/lib/threads/draft-storage";
 import type { ThreadComposerSubmitMessage } from "../thread-composer";
-import { buildThreadDraftKey } from "../thread-draft-provider";
+import { buildThreadDraftKey, useThreadDraft } from "../thread-draft-provider";
 
 export type InlineFork = FunctionReturnType<typeof api.cli.threads.lists.listInlineForks>[number];
 
 type Submit = (message: ThreadComposerSubmitMessage) => Promise<void>;
 export type WrapSubmit = (submit: Submit) => Submit;
+/** `isSending`: an earlier composer of this fork still has a send in flight. */
+export type RenderFork = (forkId: Id<"cliThreads">, wrapSubmit: WrapSubmit, isSending: boolean) => ReactNode;
 
 interface InlineForks {
   threadId: Id<"cliThreads">;
@@ -22,8 +24,7 @@ interface InlineForks {
   open: (replyId: string) => void;
   close: () => void;
   canCreate: boolean;
-  /** `isSending`: an earlier composer of this fork still has a send in flight. */
-  renderFork: (forkId: Id<"cliThreads">, wrapSubmit: WrapSubmit, isSending: boolean) => ReactNode;
+  renderFork: RenderFork;
 }
 
 const InlineForksContext = createContext<InlineForks | null>(null);
@@ -67,15 +68,50 @@ export function hasDraftContent(draft: ThreadComposerDraft | undefined): boolean
   return Boolean(draft?.text.trim() || draft?.attachments?.uploaded?.length || draft?.attachments?.annotated?.length);
 }
 
+/** A reply's two drafts: of a fork not created yet, and of the fork. A composer of the fork mounts unlocked once `isReady`. */
+export function useForkDrafts(replyId: string, fork: InlineFork | undefined): { hasForkDraft: boolean; isReady: boolean } {
+  const newDraft = useThreadDraft(inlineForkDraftKey(replyId));
+  const forkDraft = useThreadDraft(fork ? buildThreadDraftKey(fork.threadId) : inlineForkDraftKey(replyId));
+
+  // The fork was created elsewhere while this draft was unsent: its text moves to the fork's composer.
+  const isSending = useIsSending(replyId);
+  const movesDraft = fork !== undefined && !isSending && hasDraftContent(newDraft.draft) && !hasDraftContent(forkDraft.draft);
+  useEffect(() => {
+    if (!movesDraft || !newDraft.draft) return;
+    const { text, composerContent, attachments } = newDraft.draft;
+    forkDraft.setDraft({ text, composerContent, attachments });
+    newDraft.clearDraft();
+  }, [forkDraft, movesDraft, newDraft]);
+
+  return { hasForkDraft: hasDraftContent(forkDraft.draft), isReady: !isSending && !movesDraft };
+}
+
+interface InlineForksProviderProps extends Pick<InlineForks, "threadId" | "canCreate" | "renderFork"> {
+  /** The reply whose fork the Side chats panel shows: its card stays collapsed, and opening it leaves the panel. */
+  panelReplyId?: string | null;
+  onLeavePanel?: () => void;
+  children: ReactNode;
+}
+
 /** Holds a thread's Inline forks and which one is open. Spec: docs/specs/cli-thread-fork.md#inline-forks. */
 export function InlineForksProvider({
   threadId,
   canCreate,
   renderFork,
+  panelReplyId = null,
+  onLeavePanel,
   children,
-}: Pick<InlineForks, "threadId" | "canCreate" | "renderFork"> & { children: ReactNode }) {
+}: InlineForksProviderProps) {
   const forks = useQuery(api.cli.threads.lists.listInlineForks, { threadId });
   const [openReplyId, setOpenReplyId] = useState<string | null>(null);
+  if (openReplyId !== null && openReplyId === panelReplyId) setOpenReplyId(null);
+  const open = useCallback(
+    (replyId: string) => {
+      setOpenReplyId(replyId);
+      if (replyId === panelReplyId) onLeavePanel?.();
+    },
+    [onLeavePanel, panelReplyId]
+  );
   const close = useCallback(() => {
     setOpenReplyId(null);
     // The trigger may mount with this update.
@@ -86,8 +122,8 @@ export function InlineForksProvider({
   const byReply = useMemo(() => new Map((forks ?? []).map((fork) => [String(fork.replyId), fork])), [forks]);
   const value = useMemo<InlineForks>(
     // Until the forks load, no reply is known to be free.
-    () => ({ threadId, byReply, openReplyId, open: setOpenReplyId, close, canCreate: canCreate && forks !== undefined, renderFork }),
-    [threadId, byReply, openReplyId, close, canCreate, forks, renderFork]
+    () => ({ threadId, byReply, openReplyId, open, close, canCreate: canCreate && forks !== undefined, renderFork }),
+    [threadId, byReply, openReplyId, open, close, canCreate, forks, renderFork]
   );
   return <InlineForksContext.Provider value={value}>{children}</InlineForksContext.Provider>;
 }

@@ -3267,7 +3267,7 @@ describe("fork", () => {
       expect(messages.map((message) => [message.role, message.runId])).toEqual([["user", "run-2"], ["assistant", "run-2"], ["user", undefined]]);
       expect(messages[2]!.cliModel).toBe("sonnet");
       expect(messages[2]!.createdAt).toBeGreaterThan(messages[1]!.createdAt);
-      expect(await listInline()).toEqual([{ threadId: forkId, replyId: reply2._id, title: "Why this way?", isWorking: true, hasUnread: false }]);
+      expect(await listInline()).toEqual([{ threadId: forkId, replyId: reply2._id, title: "Why this way?", createdAt: thread!._creationTime, isWorking: true, hasUnread: false }]);
 
       // The marker's tooltip shows the whole first line, past the length of a thread title.
       const long = `Forked from: Why that way ${"and not the other ".repeat(12)}at all?`;
@@ -3293,14 +3293,19 @@ describe("fork", () => {
     });
 
     test("allows one inline fork per reply and none inside an inline fork; ordinary forks still work", async () => {
-      const { asUser, t, parent, reply1, reply2, forkId } = await seedInlineFork();
+      const { asUser, t, parent, reply1, reply2, forkId, listInline, addForks } = await seedInlineFork();
       const inline = (messageId: Id<"cliMessages">) => asUser.mutation(api.cli.threads.core.forkInline, { messageId, content: "again" });
 
       await expect(inline(reply2._id)).rejects.toThrow(errors.FORK_INLINE_EXISTS);
       const copiedReply = (await readFork(t, forkId)).messages.find((message) => message.role === "assistant")!;
       await expect(inline(copiedReply._id)).rejects.toThrow(errors.FORK_INLINE_NESTED);
 
+      vi.advanceTimersByTime(10);
       await inline(reply1._id);
+      vi.advanceTimersByTime(10);
+      await addForks(1, () => ({ title: "newest" }));
+      // The sidebar lists them in this order, whichever reply each sits under.
+      expect((await listInline()).map((fork) => fork.title)).toEqual(["newest", "again", "Why this way?"]);
       await asUser.mutation(api.cli.threads.core.fork, { messageId: reply2._id });
       // A tab forked from inside opens beside the thread the inline fork shows in.
       const tab = await asUser.mutation(api.cli.threads.core.fork, { messageId: copiedReply._id, groupWithThreadId: forkId });

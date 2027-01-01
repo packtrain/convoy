@@ -1673,6 +1673,35 @@ describe("ThreadWorkspace", () => {
     expect(screen.getByText("Plan it")).toBeDefined();
   });
 
+  // Closest is the Workflow tab above: another conditional tab, but its data comes from the thread, not a list that can empty.
+  test("Side chats (n) is listed while the thread has side chats and falls back when they are gone (OS-3470)", () => {
+    const chat = (n: number) => ({ threadId: `fork_${n}`, replyId: `reply_${n}`, title: `Question ${n}`, createdAt: 1, isWorking: false, hasUnread: false });
+    let sideChats: unknown[] | undefined = [];
+    const priorQueryImpl = useQueryMock.getMockImplementation()!;
+    useQueryMock.mockImplementation((query: Parameters<typeof getFunctionName>[0], args: unknown) =>
+      args !== "skip" && getFunctionName(query) === "cli/threads/lists:listInlineForks" ? sideChats : priorQueryImpl(query, args)
+    );
+    const view = renderWorkspace();
+    fireEvent.click(screen.getByRole("button", { name: "Open thread sidebar" }));
+    expect(screen.queryByRole("tab", { name: /Side chats/ })).toBeNull();
+
+    sideChats = [chat(1), chat(2)];
+    view.rerender(workspaceElement());
+    const tabs = within(screen.getByTestId("thread-detail-sidebar")).getAllByRole("tab").map((tab) => tab.textContent);
+    expect(tabs).toEqual(["Changes", "Tasks", "Side chats (2)", "Checks"]);
+    fireEvent.click(screen.getByRole("tab", { name: "Side chats (2)" }));
+    expect(within(screen.getByRole("list", { name: "Side chats" })).getAllByRole("button").map((row) => row.title)).toEqual(["Question 1", "Question 2"]);
+
+    // Another thread's list is loading: the tab holds rather than flashing Changes.
+    sideChats = undefined;
+    view.rerender(workspaceElement());
+    expect(screen.getByRole("tab", { name: "Side chats" }).getAttribute("aria-selected")).toBe("true");
+    sideChats = [];
+    view.rerender(workspaceElement());
+    expect(screen.queryByRole("tab", { name: /Side chats/ })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Changes" }).getAttribute("aria-selected")).toBe("true");
+  });
+
   test("the Checks tab is listed before its files load, so the tabs don't shift (OS-2293)", () => {
     let evidence: unknown[] | undefined = undefined;
     const priorQueryImpl = useQueryMock.getMockImplementation()!;

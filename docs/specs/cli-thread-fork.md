@@ -342,10 +342,10 @@ count. Collapsed, it also shows:
 open thread. A fork's messages load only when its card opens. Opening it marks
 the answer read, the way opening a thread does.
 
-One card is open at a time, and clicking its heading collapses it. Nothing
+One card is open at a time in the transcript, and clicking its heading collapses it. Nothing
 remembers which one was open, so a refresh shows markers only.
 
-The card is `ThreadView` in its `inline` mode. It uses the normal message
+The card is `ThreadView` with `inline="card"`. It uses the normal message
 components and its own composer ("Reply in this fork…"), without a scroller of
 its own. It differs from a thread page in these ways:
 
@@ -373,6 +373,40 @@ scrolls into view smoothly.
 Each composer has its own draft: the main one keys on the thread, the card on
 the fork, and an unsent fork on its reply. Text selected inside the card is
 quoted into the card's composer.
+
+### The Side chats panel
+
+OS-3470. **Side chats (4)** in the thread's right sidebar lists every Inline
+fork of the thread, so one under a reply hidden behind **Show earlier messages**
+can be found and continued. The number is the thread's Inline forks, and the tab
+is gone while there are none. It adds nothing to the thread header. Where the
+tab sits and what it falls back to:
+[cli-thread-detail-sidebar.md](cli-thread-detail-sidebar.md#fixed-tabs-os-1169-tabbed-model-reworked-thread-detail-route).
+
+A row is the opening question, newest side chat first, cut after two lines with
+the whole title in its tooltip. Under it is when the side chat was started,
+"3h ago", with the full date in a tooltip. It has the marker's spinner, unread dot and
+**Draft**. The list reads `listInlineForks`, the markers' own subscription, so
+it loads no messages.
+
+Clicking a row shows that side chat in the panel, under a row with its question
+and a back button. It is the fork's `ThreadView` with `inline="panel"`. It hides
+the copied run like the card does, and like a thread page it has its own
+scroller, pages its history, keeps the composer at the bottom and shows the
+offline banner. Back returns to the list and puts the focus on the row. Nothing
+here scrolls or loads the main transcript.
+
+The workspace remembers the open side chat until the page reloads, so switching
+to Changes and back returns to it.
+
+A side chat is open in one place at a time, because two composers on one draft
+would overwrite each other. Opening it in the panel collapses its card, and
+opening its card sends the panel back to the list. Two different side chats can
+be open at once, one in each place. A send still in flight locks the composer in
+either place, as [above](#creating-one).
+
+A read-only viewer gets the same list and no composer. Jumping from the panel to
+the original reply is not built.
 
 ### Forking from inside
 
@@ -434,7 +468,8 @@ reply would rewrite a message row that every open transcript subscribes to.
 
 An Inline fork is a way to show a fork in the web transcript. An agent or a
 terminal has no transcript to put it in, so there is no `convoy` command or MCP
-tool.
+tool. The Side chats panel only changes what the browser shows, so it has none
+either.
 
 ## Non-goals
 

@@ -22,13 +22,13 @@ import { ThreadPrBadges } from "./thread-pr-badge";
 import { ChangesViewToggles } from "@/components/custom/diff/changes-view-toggles";
 
 /**
- * Panels the sidebar can render; `task` only while a task is selected,
+ * Panels the sidebar can render; `sideChats` only while the thread has one, `task` only while a task is selected,
  * `artifact` only while `threadArtifact` is in the URL, and `evidence` only
  * while the agent has attached files, `pullRequest` only with an Attached pull request,
  * `openedPullRequest` only while `threadPr` is in the URL. The thread is
  * deliberately absent — in split mode it owns its own column.
  */
-export type ThreadSidebarPanelKind = "changes" | "tasks" | "task" | "artifact" | "workflow" | "evidence" | "pullRequest" | "openedPullRequest";
+export type ThreadSidebarPanelKind = "changes" | "tasks" | "sideChats" | "task" | "artifact" | "workflow" | "evidence" | "pullRequest" | "openedPullRequest";
 
 /**
  * Tabs of the full-width layout, where the thread is one of them (OS-1396).

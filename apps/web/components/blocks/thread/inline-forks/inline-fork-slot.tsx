@@ -6,10 +6,9 @@ import { useStickToBottomContext } from "use-stick-to-bottom";
 import { Spinner } from "@/components/custom/spinner";
 import type { Id } from "@/convex/_generated/dataModel";
 import { cn } from "@/lib/utils";
-import { buildThreadDraftKey, useThreadDraft } from "../thread-draft-provider";
 import { ThreadUnreadIndicator } from "../thread-status-indicator";
 import { InlineForkDraft } from "./inline-fork-draft";
-import { hasDraftContent, inlineForkDraftKey, inlineForkTriggerId, trackSend, useInlineForks, useIsSending, type WrapSubmit } from "./inline-forks-provider";
+import { inlineForkTriggerId, trackSend, useForkDrafts, useInlineForks, type InlineFork, type RenderFork, type WrapSubmit } from "./inline-forks-provider";
 
 interface InlineForkSlotProps {
   threadId: Id<"cliThreads"> | undefined;
@@ -31,19 +30,7 @@ function InlineForkCard({ threadId, replyId, composerProps }: InlineForkSlotProp
   const forks = useInlineForks(threadId);
   const fork = forks?.byReply.get(replyId);
   const isOpen = forks?.openReplyId === replyId;
-  const newDraft = useThreadDraft(inlineForkDraftKey(replyId));
-  const forkDraft = useThreadDraft(fork ? buildThreadDraftKey(fork.threadId) : inlineForkDraftKey(replyId));
-
-  // The fork was created elsewhere while this draft was unsent: its text moves to the fork's composer.
-  const isSending = useIsSending(replyId);
-  const movesDraft = fork !== undefined && !isSending && hasDraftContent(newDraft.draft) && !hasDraftContent(forkDraft.draft);
-  useEffect(() => {
-    if (!movesDraft || !newDraft.draft) return;
-    const { text, composerContent, attachments } = newDraft.draft;
-    forkDraft.setDraft({ text, composerContent, attachments });
-    newDraft.clearDraft();
-  }, [forkDraft, movesDraft, newDraft]);
-
+  const { hasForkDraft, isReady } = useForkDrafts(replyId, fork);
   const endRef = useKeepEndInView(isOpen);
   if (!forks) return null;
   const title = fork?.title ?? "New fork";
@@ -78,29 +65,11 @@ function InlineForkCard({ threadId, replyId, composerProps }: InlineForkSlotProp
           >
             <ChevronRight className={cn("size-3.5 shrink-0 text-muted-foreground", isOpen && "rotate-90")} />
             <span className="min-w-0 truncate font-medium">{title}</span>
-            {!isOpen && fork ? (
-              <>
-                {fork.isWorking ? (
-                  <span title="Working" className="flex shrink-0 text-muted-foreground">
-                    <Spinner />
-                    <span className="sr-only">Working</span>
-                  </span>
-                ) : null}
-                {fork.hasUnread ? (
-                  <>
-                    <ThreadUnreadIndicator isUnread className="shrink-0" />
-                    <span className="sr-only">Unread</span>
-                  </>
-                ) : null}
-                {forks.canCreate && hasDraftContent(forkDraft.draft) ? (
-                  <span className="shrink-0 text-muted-foreground">Draft</span>
-                ) : null}
-              </>
-            ) : null}
+            {!isOpen && fork ? <InlineForkStatus fork={fork} hasDraft={forks.canCreate && hasForkDraft} /> : null}
           </button>
           {isOpen ? (
             <div className="mt-2 flex min-w-0 flex-col gap-5">
-              <InlineForkBody threadId={threadId} replyId={replyId} composerProps={composerProps} isReady={!isSending && !movesDraft} />
+              <InlineForkBody replyId={replyId} fork={fork} renderFork={forks.renderFork} composerProps={composerProps} isReady={isReady} />
             </div>
           ) : null}
         </div>
@@ -110,13 +79,42 @@ function InlineForkCard({ threadId, replyId, composerProps }: InlineForkSlotProp
   );
 }
 
+/** What a fork that isn't open says about itself: it works, has an unread answer, holds an unsent draft. */
+export function InlineForkStatus({ fork, hasDraft }: { fork: InlineFork; hasDraft: boolean }) {
+  return (
+    <>
+      {fork.isWorking ? (
+        <span title="Working" className="flex shrink-0 text-muted-foreground">
+          <Spinner />
+          <span className="sr-only">Working</span>
+        </span>
+      ) : null}
+      {fork.hasUnread ? (
+        <>
+          <ThreadUnreadIndicator isUnread className="shrink-0" />
+          <span className="sr-only">Unread</span>
+        </>
+      ) : null}
+      {hasDraft ? <span className="shrink-0 text-muted-foreground">Draft</span> : null}
+    </>
+  );
+}
+
+interface InlineForkBodyProps {
+  replyId: Id<"cliMessages">;
+  fork: InlineFork | undefined;
+  renderFork: RenderFork;
+  /** Absent where no fork can be created. */
+  composerProps?: InlineForkSlotProps["composerProps"];
+  isReady: boolean;
+}
+
 /**
- * The open card's content. A composer reads its draft once, on mount. One mounted while an earlier send may still
- * clear that draft, or while the draft is moving, is locked, and mounts again once the draft is settled.
+ * An open fork's content, in its card or the Side chats panel. A composer reads its draft once, on mount. One
+ * mounted while an earlier send may still clear that draft, or while the draft is moving, is locked, and mounts
+ * again once the draft is settled.
  */
-function InlineForkBody({ threadId, replyId, composerProps, isReady }: InlineForkSlotProps & { isReady: boolean }) {
-  const forks = useInlineForks(threadId);
-  const fork = forks?.byReply.get(replyId);
+export function InlineForkBody({ replyId, fork, renderFork, composerProps, isReady }: InlineForkBodyProps) {
   const settled = fork ? "fork" : "draft";
   // The composer that is sending stays until its send settles; null is a card opened before that.
   const [shown, setShown] = useState<"fork" | "draft" | null>(isReady ? settled : null);
@@ -124,7 +122,7 @@ function InlineForkBody({ threadId, replyId, composerProps, isReady }: InlineFor
   const isLocked = shown === null;
 
   const wrapSubmit = useCallback<WrapSubmit>((submit) => (message) => trackSend(replyId, () => submit(message)), [replyId]);
-  if ((shown ?? settled) === "fork") return fork ? forks?.renderFork(fork.threadId, wrapSubmit, isLocked) : null;
+  if ((shown ?? settled) === "fork") return fork ? renderFork(fork.threadId, wrapSubmit, isLocked) : null;
   if (!composerProps) return null;
   return <InlineForkDraft key={isLocked ? "locked" : "ready"} replyId={replyId} isSending={!isReady} wrapSubmit={wrapSubmit} context={composerProps} />;
 }
