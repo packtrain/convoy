@@ -182,6 +182,25 @@ describe("delivery (OS-3031)", () => {
     expect((await getThread(s, threadId))?.subscribers).toHaveLength(1);
   });
 
+  test.each(["finished", "failed"] as const)("a %s run's message lists its reply's files with their references, even with no text (OS-3466)", async (event) => {
+    const s = await setup();
+    const { threadId } = await s.spawn(["finished", "failed"]);
+    const message = await startRun(s, threadId);
+    const storageId = await s.t.run((c) => c.storage.store(new Blob(["report"])));
+    await s.t.run((c) => c.db.patch("cliMessages", message._id, {
+      attachments: [{ storageId, fileName: "report.pdf", fileSize: 6, contentType: "application/pdf", uploadedAt: 1 }],
+    }));
+    const run = { messageId: message._id, sessionId: s.session._id, apiKey: s.apiKey };
+    if (event === "finished") await s.t.mutation(api.cli.messages.complete, run);
+    else await s.t.mutation(api.cli.messages.fail, { ...run, errorMessage: "boom" });
+    await drain(s.t);
+
+    const [sent] = await subscriptionMessages(s, s.spawner._id);
+    expect(sent?.text).toContain(`- report.pdf: ${message._id}:${storageId}`);
+    expect(sent?.text).toContain("--reuse <reference>");
+    expect(sent?.text).not.toContain("Its last reply:");
+  });
+
   test("only the subscribed events are sent", async () => {
     const s = await setup();
     const { threadId } = await s.spawn(["failed"]);

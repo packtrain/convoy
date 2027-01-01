@@ -350,6 +350,14 @@ describe("threads commands", () => {
       expect(output).toContain("truncated");
     });
 
+    it("prints a reply's files with their references, even with no text (OS-3466)", async () => {
+      query.mockResolvedValueOnce([{ ...messages[1], text: "", files: [{ fileName: "report.pdf", ref: "msg_2:storage_1" }] }]);
+      await invoke(listThreadMessagesCommand, ["thr_1"]);
+      const output = vi.mocked(console.log).mock.calls.flat().join("\n");
+      expect(output).toContain("(no text)");
+      expect(output).toContain("File: report.pdf (--reuse msg_2:storage_1)");
+    });
+
     it("labels who sent a user message (OS-2662, OS-2798)", async () => {
       query.mockResolvedValueOnce([
         { ...messages[0], sentBy: { kind: "usageLimit" } },

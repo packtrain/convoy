@@ -17,6 +17,11 @@ type Ctx = QueryCtx | MutationCtx;
 // Reads
 // ---------------------------------------------------------------------------
 
+/** `raw` as a message ID, or null when it isn't one. */
+export function normalizeMessageId(ctx: Ctx, raw: string): Id<"cliMessages"> | null {
+  return ctx.db.normalizeId("cliMessages", raw);
+}
+
 /** A single message by id, or null when it no longer exists. */
 export async function getMessageById(ctx: Ctx, messageId: Id<"cliMessages">): Promise<Doc<"cliMessages"> | null> {
   return ctx.db.get("cliMessages", messageId);

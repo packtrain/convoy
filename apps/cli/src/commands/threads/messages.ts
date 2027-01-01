@@ -52,7 +52,8 @@ function formatMessage(message: MessageSummary): string {
   const header = `${chalk.cyan(who)} ${chalk.dim(`${new Date(message.createdAt).toISOString()} [${flags}]`)}`;
   const body = message.text.length > 0 ? message.text : chalk.dim("(no text)");
   const error = message.errorMessage ? `\n  ${chalk.red(message.errorMessage)}` : "";
-  return `${header}\n  ${body}${error}`;
+  const files = (message.files ?? []).map((file: NonNullable<MessageSummary["files"]>[number]) => `\n  File: ${file.fileName} ${chalk.dim(`(--reuse ${file.ref})`)}`).join("");
+  return `${header}\n  ${body}${files}${error}`;
 }
 
 export const listThreadMessagesCommand = addGlobalOptions(

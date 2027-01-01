@@ -13,7 +13,7 @@ import { getVisibleArtifactById, normalizeArtifactId } from "../artifacts/lib/ar
 import { errors } from "./errors";
 import { MAX_CHECK_NOTE_LENGTH, MAX_CHECK_VALUE_LENGTH, MAX_PULL_REQUEST_LIST_CHECKS, MAX_PULL_REQUEST_LIST_REFS } from "./lib/constants";
 import { findCheckDefinitionByKey, listCheckDefinitionsByProject } from "./lib/checkDefinitionsRepo";
-import { findLatestPullRequestResult, getCheckResultById, insertCheckResult, patchCheckResult } from "./lib/checkResultsRepo";
+import { findLatestPullRequestResult, findLatestReplyResult, getCheckResultById, insertCheckResult, patchCheckResult, type CheckResultProps } from "./lib/checkResultsRepo";
 import { listChecklistsByProject } from "./lib/checklistsRepo";
 import { validateCheckKey, validateCheckLabel } from "./lib/naming";
 import { parseAttachedPullRequest } from "../lib/contracts/github";
@@ -35,9 +35,11 @@ export const report = internalMutation({
     threadOwnerId: v.id("users"),
     check: checkReportInputValidator,
     files: v.array(cliMessageAttachmentValidator),
+    /** The call added no file: when its report also matches the reply's newest one, it is a retry (OS-3466). */
+    addedNothing: v.optional(v.literal(true)),
   },
   returns: v.id("checkResults"),
-  handler: async (ctx, { check, ...args }) => {
+  handler: async (ctx, { check, addedNothing, ...args }) => {
     const checkKey = validateCheckKey(check.key);
     const note = check.note?.trim() || undefined;
     if (check.status !== "passed") {
@@ -54,7 +56,7 @@ export const report = internalMutation({
     }
     const label = definition?.label ?? validateCheckLabel(check.label ?? "");
 
-    const resultId = await insertCheckResult(ctx, {
+    const props: CheckResultProps = {
       ...args,
       checkKey,
       label,
@@ -63,7 +65,12 @@ export const report = internalMutation({
       value,
       artifactId: artifact?._id,
       artifactName: artifact?.name,
-    });
+    };
+    const previous = addedNothing ? await findLatestReplyResult(ctx, props) : null;
+    // A catalog label is an admin's to edit, so it says nothing about the report.
+    if (previous && isSameAnswer(previous, props) && (definition || previous.label === label)) return previous._id;
+
+    const resultId = await insertCheckResult(ctx, props);
     // An action, so `report` stays a mutation and a GitHub failure never rolls the result back (OS-2401).
     // Catalog Checks only: an off-catalog label is the agent's, and must not name a check run on GitHub.
     if (args.pullRequest && definition) {
@@ -72,6 +79,12 @@ export const report = internalMutation({
     return resultId;
   },
 });
+
+function isSameAnswer(a: CheckResultProps, b: CheckResultProps): boolean {
+  const identity = ({ status, note, value, artifactId, files }: CheckResultProps) =>
+    JSON.stringify([status, note, value, artifactId, files.map((file) => file.storageId)]);
+  return identity(a) === identity(b);
+}
 
 /** Why a PR result is not on GitHub, for the card. */
 export const recordGithubPublishError = internalMutation({

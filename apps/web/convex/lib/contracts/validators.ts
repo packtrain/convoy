@@ -546,6 +546,15 @@ export const cliMessageAttachmentInputValidator = v.object({
 });
 export type CliMessageAttachmentInput = Infer<typeof cliMessageAttachmentInputValidator>;
 
+/** A file an agent reply already holds, by its reply file reference (docs/specs/cli-message-attachments.md#reusing-a-reply-file-os-3466). */
+export const cliMessageAttachmentReuseValidator = v.object({
+  /** Raw, so a malformed one gets the "no reusable file" error rather than a validator error. */
+  ref: v.string(),
+  display: v.optional(attachmentDisplayValidator),
+  caption: v.optional(v.string()),
+});
+export type CliMessageAttachmentReuse = Infer<typeof cliMessageAttachmentReuseValidator>;
+
 export const cliMessageAttachmentValidator = v.object({
   storageId: v.id("_storage"),
   fileName: v.string(),

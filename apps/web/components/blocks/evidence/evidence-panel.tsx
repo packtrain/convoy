@@ -24,10 +24,12 @@ export function useThreadEvidence(threadId: Id<"cliThreads">, thread: { taskId: 
   // Wait for the thread too: Run checks switches the Checklist of whichever side owns the Checks.
   if (!files || !thread || taskChecks === undefined) return null;
   const checks = taskChecks?.checks ?? [];
-  const evidenceIds = new Set<string>(checks.flatMap((check) => check.results.flatMap((result) => result.files.map((file) => file.storageId))));
+  // Per reply: another reply can hold the same stored file (docs/specs/cli-message-attachments.md#reusing-a-reply-file-os-3466).
+  const evidenceKey = (messageId: string, storageId: string) => `${messageId}:${storageId}`;
+  const evidence = new Set(checks.flatMap((check) => check.results.flatMap((result) => result.files.map((file) => evidenceKey(result.messageId, file.storageId)))));
   // Files that answer a Check show in its row instead.
   const groups = files.flatMap((group) => {
-    const attachments = group.attachments.filter((attachment) => !evidenceIds.has(attachment.storageId));
+    const attachments = group.attachments.filter((attachment) => !evidence.has(evidenceKey(group.messageId, attachment.storageId)));
     return attachments.length > 0 ? [{ ...group, attachments }] : [];
   });
   return { taskId: thread.taskId, hasChecks: checks.length > 0, hasChecklists: (taskChecks?.checklists.length ?? 0) > 0, groups };

@@ -10,8 +10,7 @@ import { toUserFacingError } from "./convex-error.js";
 import { MAX_UPLOAD_BYTES, MAX_UPLOAD_MB, uploadToStorage } from "./storage-upload.js";
 
 /** Matches `MAX_MESSAGE_ATTACHMENTS` in `apps/web/convex/cli/lib/messages/attachments.ts`. */
-const MAX_ATTACHMENTS = 10;
-
+export const MAX_ATTACHMENTS = 10;
 
 /** What `cli.messages.send` / `cli.threads.create` take inline. */
 export interface ThreadAttachmentInput {

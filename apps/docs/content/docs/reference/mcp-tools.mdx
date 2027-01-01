@@ -1324,12 +1324,15 @@ enough.
 Per message, returns `messageId`, `role` (`user` or `assistant`),
 `status`, `createdAt`, `text`, `truncated` (only when something was cut),
 `sentBy` (present when another thread's agent queued the message rather
-than a person), and `errorMessage` (the CLI's reason, on the message the
-failing run was working on). A `status` of `streaming` means the `text`
+than a person), `errorMessage` (the CLI's reason, on the message the
+failing run was working on), and `files` (what the agent attached to its
+reply: each `fileName`, and the `ref` that
+[`convoy threads attach --reuse`](/docs/reference/cli-commands#convoy-threads-attach-threadid-file)
+takes to show the file in another reply). A `status` of `streaming` means the `text`
 is whatever had arrived when you read it.
 
 **`text` is the agent's text output only.** Tool calls, tool output,
-reasoning, and attachments are not included, so a message that only ran
+and reasoning are not included, so a message that only ran
 tools comes back with empty text — an empty entry, not an error, and not a
 sign the thread is quiet. Each message is capped at about 4000
 characters. `truncated: true` marks a message you did not receive in
