@@ -518,6 +518,12 @@ export function createCodexAppServerRunner(factoryOptions?: {
       const onNotification = (method: string, params: Record<string, unknown>) => {
         usage.onNotification(method, params);
         if (method === "account/updated" || method === "account/rateLimits/updated") return;
+        if (
+          (method === "item/started" || method === "item/completed") &&
+          isRecord(params.item) && params.item.type === "imageGeneration"
+        ) {
+          params = { ...params, item: { ...params.item, result: undefined } };
+        }
         params = redactAuthParams(params, secret);
         if (method === "error" && isRecord(params.error) && typeof params.error.message === "string") {
           params = { ...params, error: { ...params.error, message: sanitizeCodexDiagnostic(params.error.message, secret) } };

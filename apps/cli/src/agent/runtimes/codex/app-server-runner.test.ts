@@ -522,6 +522,13 @@ rl.on("line", (line) => {
       if (behavior === "child-malformed-root") notify("turn/completed", { threadId: msg.params.threadId, turn: { status: "completed" } });
       if (behavior === "child-stale-root") notify("turn/completed", { threadId: msg.params.threadId, turn: { id: "old-turn", status: "failed", error: { message: "old failure" } } });
     }
+    if (behavior === "imageGeneration") {
+      notify("item/completed", { turnId: "turn-1", item: {
+        type: "imageGeneration", id: "img", result: "iVBORw0", savedPath: "/tmp/out.png"
+      } });
+      notify("turn/completed", { turn: { id: "turn-1", status: "completed" } });
+      return;
+    }
     if (behavior === "echo-instructions" || behavior.startsWith("no-model")) {
       const collaboration = msg.params.collaborationMode ?? null;
       notify("item/completed", {
@@ -1389,6 +1396,18 @@ c.on("exit", (code) => process.exit(code ?? 1));`);
     } finally {
       await runner.shutdown();
     }
+  });
+
+  // The reroute test has no image payload to strip.
+  it("forwards imageGeneration metadata without image bytes", async () => {
+    process.env.FAKE_BEHAVIOR = "imageGeneration";
+    const { chunks } = await collectChunks(createCodexAppServerRunner().execute(tmpDir, "hi", {
+      threadId: "thread_test", cliType: "codex", interactionBridge: createBridge("allow").bridge,
+    }));
+    const completed = chunks.find((chunk) => chunk.type === "item/completed");
+    expect(JSON.parse(completed!.data).item).toEqual({
+      type: "imageGeneration", id: "img", savedPath: "/tmp/out.png",
+    });
   });
 
   it("forwards confirmed model reroutes in stream order", async () => {

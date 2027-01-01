@@ -201,6 +201,30 @@ describe("normalizeCodexAppServerChunk", () => {
     });
   });
 
+  // Unlike imageView, imageGeneration receives its path and result at completion.
+  test("imageGeneration pairs the tool events and omits inline bytes", () => {
+    const item = { type: "imageGeneration", id: "img", failure: null };
+    const start = normalizeCodexAppServerChunk(chunk("item/started", {
+      item: { ...item, status: "in_progress", result: "", revisedPrompt: null },
+    }));
+    const end = normalizeCodexAppServerChunk(chunk("item/completed", {
+      item: { ...item, status: "completed", result: "iVBORw0", savedPath: "/tmp/out.png", revisedPrompt: "Sky" },
+    }));
+    expect.soft(start).toEqual({
+      kind: "tool-input", toolCallId: "img", toolName: "Generate image", inputJson: "{}",
+    });
+    expect(end).toEqual({
+      kind: "tool-output", toolCallId: "img",
+      outputJson: JSON.stringify({ status: "completed", savedPath: "/tmp/out.png", revisedPrompt: "Sky" }),
+    });
+  });
+
+  test("imageGeneration surfaces a failed completion", () => {
+    expect(normalizeCodexAppServerChunk(chunk("item/completed", {
+      item: { type: "imageGeneration", id: "img", status: "failed", failure: { message: "Timed out" } },
+    }))).toEqual({ kind: "tool-error", toolCallId: "img", errorText: "Timed out" });
+  });
+
   test("imageView maps to a lightweight View image tool lifecycle", () => {
     expect(
       normalizeCodexAppServerChunk(

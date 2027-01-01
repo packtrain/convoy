@@ -197,6 +197,41 @@ function normalizeWebSearchItem(
   };
 }
 
+function normalizeImageGenerationItem(
+  phase: string,
+  item: Record<string, unknown>
+): CliNormalizedEvent {
+  const toolCallId = getString(item.id);
+  if (phase === "item/started") {
+    return {
+      kind: "tool-input",
+      toolCallId,
+      toolName: "Generate image",
+      inputJson: "{}",
+    };
+  }
+
+  const { failure } = item;
+  if (item.status === "failed" || failure) {
+    const message = isRecord(failure) ? failure.message : failure;
+    return {
+      kind: "tool-error",
+      toolCallId,
+      errorText: getString(message) || "Image generation failed.",
+    };
+  }
+
+  return {
+    kind: "tool-output",
+    toolCallId,
+    outputJson: JSON.stringify({
+      status: getString(item.status),
+      savedPath: getString(item.savedPath),
+      revisedPrompt: getString(item.revisedPrompt),
+    }),
+  };
+}
+
 function normalizeImageViewItem(
   phase: string,
   item: Record<string, unknown>
@@ -396,6 +431,8 @@ function normalizeItemEvent(
       return normalizeMcpToolCallItem(phase, item);
     case "webSearch":
       return normalizeWebSearchItem(phase, item);
+    case "imageGeneration":
+      return normalizeImageGenerationItem(phase, item);
     case "imageView":
       return normalizeImageViewItem(phase, item);
     case "userMessage":
