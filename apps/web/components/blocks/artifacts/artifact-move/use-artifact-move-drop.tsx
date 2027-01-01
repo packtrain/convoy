@@ -8,7 +8,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { showConvexErrorToast } from "@/lib/errors";
-import { dragHasArtifactForProject, dragHasFolderItemForProject, readResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
+import { dragFitsFolderKind, dragHasArtifactForProject, dragHasFolderItemForProject, readResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
 import { useMoveToFolder, type FolderDestination } from "./use-move-to-folder";
 
 /** A folder also takes the project's own files and folders. */
@@ -32,7 +32,9 @@ function describeMove(artifact: ResourceDragPayload, to: MoveTo) {
     return {
       place,
       title: `Move "${artifact.name}" to ${place}?`,
-      text: `It leaves ${artifact.taskRef ?? "its task"} and joins the workspace's artifacts as Team, so everyone in the workspace sees it.`,
+      text: folder?.isPrivate
+        ? `It leaves ${artifact.taskRef ?? "its task"} and becomes Private, so only you and your agents see it.`
+        : `It leaves ${artifact.taskRef ?? "its task"} and joins the workspace's artifacts as Team, so everyone in the workspace sees it.`,
       confirm: folder?.folderId ? "Move to folder" : "Move to workspace",
     };
   }
@@ -74,14 +76,22 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
   const dropTarget = (to: MoveTo, { tasksOnly = false } = {}): DropTarget => {
     const key = targetKey(to);
     const folder = folderOf(to);
+    const into = folder?.folderId ? { id: folder.folderId, kind: folder.isPrivate ? ("private" as const) : ("team" as const) } : null;
+    const isMovable = (dataTransfer: DataTransfer) => projectId !== undefined && dragHasArtifactForProject(dataTransfer, projectId, taskOf(to) ? "project" : "task");
+    // The page around a folder would take it and offer another place.
+    const refuses = (dataTransfer: DataTransfer) => into !== null && isMovable(dataTransfer) && !dragFitsFolderKind(dataTransfer, into.kind);
     const accepts = (dataTransfer: DataTransfer) =>
       projectId !== undefined &&
-      (dragHasArtifactForProject(dataTransfer, projectId, taskOf(to) ? "project" : "task") ||
-        (folder !== null && !tasksOnly && dragHasFolderItemForProject(dataTransfer, projectId, folder.folderId)));
+      ((isMovable(dataTransfer) && !refuses(dataTransfer)) || (folder !== null && !tasksOnly && dragHasFolderItemForProject(dataTransfer, projectId, into)));
     return {
       isOver: over === key,
       dropProps: {
         onDragOver: (event: DragEvent<HTMLElement>) => {
+          if (refuses(event.dataTransfer)) {
+            event.stopPropagation();
+            setOver(null);
+            return;
+          }
           if (!accepts(event.dataTransfer)) return;
           event.preventDefault();
           // Outer drop zones (file uploads, the page) must not take it too.
@@ -101,7 +111,8 @@ export function useArtifactMoveDrops({ projectId, scope }: { projectId: string |
           const payload = readResourceDragPayload(event.dataTransfer);
           if (!payload || payload.kind === "attachment" || payload.projectId !== projectId || fullScope === null) return;
           if (folder && payload.taskId === undefined) {
-            void moveToFolder({ kind: payload.kind, id: payload.resourceId, name: payload.name, folderId: payload.folderId }, folder);
+            const { kind, resourceId: id, name, folderId, isPrivate, isPinned } = payload;
+            void moveToFolder({ kind, id, name, folderId, isPrivate, isPinned }, folder);
           } else if (payload.kind === "artifact") {
             setPending({ artifact: payload, to, scope: fullScope });
             setIsOpen(true);

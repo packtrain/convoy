@@ -4,6 +4,9 @@ import { errors } from "../../../artifacts/errors";
 import { should, throwInvalidParams } from "../../lib/should";
 import type { ToolHandler, ToolHandlerContext } from "../context";
 
+/** An artifact's or a folder's `visibility` argument. */
+export const VISIBILITIES = ["private", "team"] as const;
+
 /** The list queries answer a missing folder with nothing, which an agent would read as an empty one. */
 export async function requireListedFolder({ ctx, apiKey }: Pick<ToolHandlerContext, "ctx" | "apiKey">, projectId: Id<"projects">, folderId: Id<"artifactFolders">) {
   const path = await ctx.runQuery(api.artifacts.artifactFolders.getPath, { projectId, folderId, apiKey });
@@ -15,16 +18,18 @@ export const handleListArtifactFolders: ToolHandler = async ({ ctx, apiKey, args
   const projectId = await getProjectId();
   if (parentId !== undefined) await requireListedFolder({ ctx, apiKey }, projectId, parentId);
   const folders = await ctx.runQuery(api.artifacts.artifactFolders.list, { projectId, ...(parentId !== undefined && { parentId }), apiKey });
-  return folders.map((folder) => ({ _id: folder._id, name: folder.name, parentId: folder.parentId }));
+  return folders.map((folder) => ({ _id: folder._id, name: folder.name, parentId: folder.parentId, visibility: folder.visibility }));
 };
 
 export const handleCreateArtifactFolder: ToolHandler = async ({ ctx, apiKey, args, getProjectId }) => {
   const name = should.beTrimmedString(args, "name");
   const parentId = should.beOptionalId<"artifactFolders">(args, "parentId");
+  const visibility = should.beOptionalEnum(args, "visibility", VISIBILITIES);
   const folderId = await ctx.runMutation(api.artifacts.artifactFolders.create, {
     projectId: await getProjectId(),
     name,
     ...(parentId !== undefined && { parentId }),
+    ...(visibility !== undefined && { visibility }),
     apiKey,
   });
   return { folderId };

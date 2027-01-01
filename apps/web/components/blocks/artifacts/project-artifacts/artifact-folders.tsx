@@ -2,12 +2,13 @@
 
 import { useState, type FormEvent, type HTMLAttributes } from "react";
 import { useMutation } from "convex/react";
-import { Copy, Folder, FolderInput, Link2, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, Folder, FolderInput, Link2, Lock, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import type { FunctionReturnType } from "convex/server";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { DropTarget } from "@/components/blocks/artifacts/artifact-move";
 import { PageBreadcrumb, type PageBreadcrumbParent } from "@/components/custom/page-breadcrumb";
+import { TooltipExt } from "@/components/custom/tooltip-ext";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -19,7 +20,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,6 +53,16 @@ export async function copyId(id: string, label: "Artifact" | "Folder") {
   }
 }
 
+/** The mark of a private folder or file. */
+export function PrivateLock({ visibility }: { visibility: ArtifactFolder["visibility"] | undefined }) {
+  if (visibility !== "private") return null;
+  return (
+    <TooltipExt content="Private: only you and your agents">
+      <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />
+    </TooltipExt>
+  );
+}
+
 /** `Artifacts > … > parent > folder`; phones show only the parent and the folder. Undefined while the path loads. Each link takes drops. */
 export function FolderBreadcrumb({
   path,
@@ -62,17 +73,18 @@ export function FolderBreadcrumb({
   path: FolderPath | undefined;
   organizationSlug: string;
   projectAlias: string;
-  dropTarget: (folderId: Id<"artifactFolders"> | null, folderName: string) => DropTarget;
+  /** For a folder above, or the root (null). */
+  dropTarget: (folder: FolderPath[number] | null) => DropTarget;
 }) {
-  const dropItemProps = (folderId: Id<"artifactFolders"> | null, folderName: string) => {
-    const { isOver, dropProps } = dropTarget(folderId, folderName);
+  const dropItemProps = (folder: FolderPath[number] | null) => {
+    const { isOver, dropProps } = dropTarget(folder);
     // The padding makes a line of text easier to hit.
     return { ...dropProps, className: cn("-mx-1 -my-2 rounded-md px-1 py-2", isOver && "ring-2 ring-ring") };
   };
   const root: PageBreadcrumbParent = {
     label: "Artifacts",
     href: appRoute.projectArtifacts(organizationSlug, projectAlias),
-    itemProps: dropItemProps(null, "Artifacts"),
+    itemProps: dropItemProps(null),
   };
   if (!path) return <PageBreadcrumb className="flex-1" parents={[root]} page={<Skeleton className="h-4 w-28" />} />;
   const link = (folderId: string) => appRoute.projectArtifacts(organizationSlug, projectAlias, folderId);
@@ -91,20 +103,23 @@ export function FolderBreadcrumb({
             title: hidden.map((folder) => folder.name).join(" / "),
             ariaLabel: `${nearestHidden.name}, folder above`,
             href: link(nearestHidden._id),
-            itemProps: dropItemProps(nearestHidden._id, nearestHidden.name),
+            itemProps: dropItemProps(nearestHidden),
           },
         ]
       : []),
-    ...shown.map(({ _id, name }) => ({ label: name, title: name, href: link(_id), className: "max-w-48 shrink", itemProps: dropItemProps(_id, name) })),
+    ...shown.map((folder) => ({ label: folder.name, title: folder.name, href: link(folder._id), className: "max-w-48 shrink", itemProps: dropItemProps(folder) })),
   ];
   return (
     <PageBreadcrumb
       className="flex-1"
       parents={parents.map((parent, index) => (index === parents.length - 1 ? parent : { ...parent, className: cn(parent.className, "max-md:hidden") }))}
       page={
-        <h1 title={current.name} aria-current="page" className="min-w-0 truncate text-sm font-medium text-foreground">
-          {current.name}
-        </h1>
+        <>
+          <h1 title={current.name} aria-current="page" className="min-w-0 truncate text-sm font-medium text-foreground">
+            {current.name}
+          </h1>
+          <PrivateLock visibility={current.visibility} />
+        </>
       }
     />
   );
@@ -144,7 +159,7 @@ export function FolderItem({
     >
       <AppLink
         href={link}
-        aria-label={`${folder.name}, folder`}
+        aria-label={`${folder.name}, ${folder.visibility === "private" ? "private folder" : "folder"}`}
         {...dragProps}
         className={cn(
           "flex items-center py-3",
@@ -157,6 +172,7 @@ export function FolderItem({
         <span title={folder.name} className="min-w-0 truncate text-sm font-medium">
           {folder.name}
         </span>
+        <PrivateLock visibility={folder.visibility} />
       </AppLink>
       <DropdownMenu open={isMenuOpen} onOpenChange={setIsMenuOpen}>
         <DropdownMenuTrigger asChild>
@@ -200,9 +216,9 @@ export function FolderItem({
   );
 }
 
-/** What the page's folder dialog does: names a new folder in `parentId` (the root without one), renames one, or deletes one. */
+/** What the page's folder dialog does: names a new folder in `parentId` (the root without one), which then has the same visibility, renames one, or deletes one. */
 export type FolderDialogTarget =
-  | { kind: "create"; projectId: Id<"projects">; parentId?: Id<"artifactFolders"> }
+  | { kind: "create"; projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactFolder["visibility"] }
   | { kind: "rename"; folder: ArtifactFolder }
   | { kind: "delete"; folder: ArtifactFolder };
 
@@ -219,9 +235,10 @@ function FolderNameDialog({ target, onClose }: { target: Exclude<FolderDialogTar
   const [isSaving, setIsSaving] = useState(false);
   const trimmed = name.trim();
   const isInvalid = trimmed === "" || trimmed === currentName;
+  const isNewPrivate = target.kind === "create" && target.visibility === "private";
   const copy =
     target.kind === "create"
-      ? { title: "New folder", action: "Create", done: "Folder created", failure: "Could not create the folder" }
+      ? { title: isNewPrivate ? "New private folder" : "New folder", action: "Create", done: "Folder created", failure: "Could not create the folder" }
       : { title: "Rename folder", action: "Rename", done: "Folder renamed", failure: "Could not rename the folder" };
 
   const save = async (event: FormEvent) => {
@@ -229,7 +246,7 @@ function FolderNameDialog({ target, onClose }: { target: Exclude<FolderDialogTar
     if (isInvalid || isSaving) return;
     setIsSaving(true);
     try {
-      if (target.kind === "create") await createFolder({ projectId: target.projectId, parentId: target.parentId, name: trimmed });
+      if (target.kind === "create") await createFolder({ projectId: target.projectId, parentId: target.parentId, visibility: target.visibility, name: trimmed });
       else await renameFolder({ folderId: target.folder._id, name: trimmed });
       toast.success(copy.done);
       onClose();
@@ -241,11 +258,12 @@ function FolderNameDialog({ target, onClose }: { target: Exclude<FolderDialogTar
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      {/* No description: the name field speaks for itself. */}
-      <DialogContent aria-describedby={undefined}>
+      {/* Otherwise no description: the name field speaks for itself. */}
+      <DialogContent {...(!isNewPrivate && { "aria-describedby": undefined })}>
         <form onSubmit={(event) => void save(event)}>
           <DialogHeader>
             <DialogTitle>{copy.title}</DialogTitle>
+            {isNewPrivate ? <DialogDescription>Only you and your agents can see it and what is in it.</DialogDescription> : null}
           </DialogHeader>
           <div className="py-4">
             <Input
@@ -285,8 +303,9 @@ function DeleteFolderDialog({ folder, onClose }: { folder: ArtifactFolder; onClo
         <AlertDialogHeader>
           <AlertDialogTitle>Delete folder?</AlertDialogTitle>
           <AlertDialogDescription>
-            &quot;{folder.name}&quot; will be deleted for everyone in the workspace. Only an empty folder can be deleted. Private files
-            left by former members move out of it and stay private.
+            {folder.visibility === "private"
+              ? `"${folder.name}" will be deleted. Only an empty folder can be deleted.`
+              : `"${folder.name}" will be deleted for everyone in the workspace. Only an empty folder can be deleted. Private files left by former members move out of it and stay private.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

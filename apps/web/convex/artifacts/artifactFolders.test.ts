@@ -44,8 +44,8 @@ describe("artifact folders", () => {
     expect(await asUser.query(artifactFolders.list, { projectId, parentId: design2 })).toEqual([]);
 
     expect(await asViewer.query(artifactFolders.getPath, { projectId, folderId: nested })).toEqual([
-      { _id: design, name: "Design" },
-      { _id: nested, name: "Design" },
+      { _id: design, name: "Design", visibility: "team" },
+      { _id: nested, name: "Design", visibility: "team" },
     ]);
     await asUser.mutation(artifactFolders.rename, { folderId: design, name: " zebra " });
     expect((await asUser.query(artifactFolders.list, { projectId })).map((item) => item.name)).toEqual(["archive", "Design", "zebra"]);
@@ -307,5 +307,177 @@ describe("artifact folders", () => {
     });
     await expect(move(q3, archive)).rejects.toThrow("At most 200 folders fit in one place");
     await move(namesake, archive);
+  });
+});
+
+// docs/specs/project-artifacts.md#private-folders. The tests above have private files in team folders only, and every folder there is everyone's.
+describe("private artifact folders", () => {
+  async function setupPrivate() {
+    const base = await setup();
+    const { asMember, projectId, user, ctx } = base;
+    // The member owns them; `asUser` is the project's admin, who gets no more than anyone else.
+    const mine = await asMember.mutation(artifactFolders.create, { projectId, name: "Mine", visibility: "private" });
+    const nested = await asMember.mutation(artifactFolders.create, { projectId, name: "Nested", parentId: mine });
+    const task = await ctx.task(projectId, user._id);
+    const read = (artifactId: Id<"artifacts">) => base.t.run((run) => run.db.get("artifacts", artifactId));
+    return { ...base, mine, nested, task, read };
+  }
+
+  test("only the owner and their agents find one, its subfolders, and its files", async () => {
+    const { asUser, asMember, asViewer, member, projectId, folder, mine, nested, t } = await setupPrivate();
+    await folder("Archive");
+    await folder("Notes");
+    const secret = await asMember.mutation(artifacts.createTaskArtifact, { folderId: nested, name: "Secret plan" });
+    const expiresAt = Date.now() + 24 * 60 * 60 * 1000;
+    const { key: ownerKey } = await asMember.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt });
+    const { key: adminKey } = await asUser.mutation(api.apiKeys.core.create, { name: "CLI", expiresAt });
+
+    for (const [as, apiKey] of [[asMember, undefined], [t, ownerKey]] as const) {
+      const root = await as.query(artifactFolders.list, { projectId, apiKey });
+      expect(root.map((item) => [item.name, item.visibility])).toEqual([["Archive", "team"], ["Mine", "private"], ["Notes", "team"]]);
+      // The subfolder took its parent's privacy and owner.
+      expect(await as.query(artifactFolders.list, { projectId, parentId: mine, apiKey })).toMatchObject([{ _id: nested, visibility: "private", createdBy: member._id }]);
+      expect(await as.query(artifactFolders.getPath, { projectId, folderId: nested, apiKey })).toEqual([
+        { _id: mine, name: "Mine", visibility: "private" },
+        { _id: nested, name: "Nested", visibility: "private" },
+      ]);
+      const listed = await as.query(artifacts.listProjectArtifacts, { projectId, folderId: nested, paginationOpts: firstPage, apiKey });
+      expect(listed.page).toMatchObject([{ _id: secret, visibility: "private" }]);
+      expect((await as.query(artifacts.listProjectArtifacts, { projectId, search: "secret", paginationOpts: firstPage, apiKey })).page).toHaveLength(1);
+      expect(await as.query(artifacts.getTaskArtifactSafe, { artifactId: secret, apiKey })).toMatchObject({ folder: { _id: nested, visibility: "private" } });
+    }
+
+    for (const [as, apiKey] of [[asUser, undefined], [asViewer, undefined], [t, adminKey]] as const) {
+      expect((await as.query(artifactFolders.list, { projectId, apiKey })).map((item) => item.name)).toEqual(["Archive", "Notes"]);
+      expect(await as.query(artifactFolders.list, { projectId, parentId: mine, apiKey })).toEqual([]);
+      for (const folderId of [mine, nested]) {
+        expect(await as.query(artifactFolders.getPath, { projectId, folderId, apiKey })).toBeNull();
+        expect((await as.query(artifacts.listProjectArtifacts, { projectId, folderId, paginationOpts: firstPage, apiKey })).page).toEqual([]);
+      }
+      for (const args of [{}, { search: "secret" }]) {
+        expect((await as.query(artifacts.listProjectArtifacts, { projectId, paginationOpts: firstPage, apiKey, ...args })).page).toEqual([]);
+      }
+      expect(await as.query(artifacts.getTaskArtifactSafe, { artifactId: secret, apiKey })).toBeNull();
+    }
+
+    // Writes answer as for a folder that isn't there, so none confirms it exists.
+    for (const [as, apiKey] of [[asUser, undefined], [t, adminKey]] as const) {
+      const design = await asUser.mutation(artifactFolders.create, { projectId, name: "Design" });
+      const theirs = await asUser.mutation(artifacts.createTaskArtifact, { projectId, name: "Theirs" });
+      for (const attempt of [
+        () => as.mutation(artifacts.moveTaskArtifact, { artifactId: theirs, taskId: null, folderId: mine, apiKey }),
+        () => as.mutation(artifactFolders.create, { projectId, parentId: mine, name: "Mine too", apiKey }),
+        () => as.mutation(artifactFolders.rename, { folderId: mine, name: "Yours", apiKey }),
+        () => as.mutation(artifactFolders.move, { folderId: nested, parentId: null, apiKey }),
+        () => as.mutation(artifactFolders.move, { folderId: design, parentId: mine, apiKey }),
+        () => as.mutation(artifactFolders.remove, { folderId: mine, apiKey }),
+        () => as.mutation(artifacts.createTaskArtifact, { folderId: mine, name: "Planted", apiKey }),
+      ]) {
+        await expect(attempt()).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_FOUND);
+      }
+    }
+  });
+
+  test("a folder's visibility comes from where it is, and hidden folders take no one else's room", async () => {
+    const { asUser, asMember, projectId, folder, mine, nested, t } = await setupPrivate();
+    const design = await folder("Design");
+    const create = (parentId: Id<"artifactFolders">, visibility: "private" | "team") => asMember.mutation(artifactFolders.create, { projectId, parentId, name: "Mixed", visibility });
+    await expect(create(design, "private")).rejects.toThrow(errors.ARTIFACT_FOLDER_VISIBILITY);
+    await expect(create(mine, "team")).rejects.toThrow(errors.ARTIFACT_FOLDER_VISIBILITY);
+    await create(mine, "private");
+
+    // Moves keep it: across is refused, the root and the same kind are fine.
+    const move = (folderId: Id<"artifactFolders">, parentId: Id<"artifactFolders"> | null) => asMember.mutation(artifactFolders.move, { folderId, parentId });
+    for (const folderId of [mine, nested]) await expect(move(folderId, design)).rejects.toThrow(errors.ARTIFACT_FOLDER_VISIBILITY);
+    await expect(move(design, mine)).rejects.toThrow(errors.ARTIFACT_FOLDER_VISIBILITY);
+    await move(nested, null);
+    expect(await t.run((run) => run.db.get("artifactFolders", nested))).toMatchObject({ visibility: "private" });
+    expect(await asUser.query(artifactFolders.list, { projectId })).toMatchObject([{ _id: design }]);
+    await move(nested, mine);
+
+    await t.run(async (run) => {
+      const { _id, _creationTime, ...row } = (await run.db.get("artifactFolders", mine))!;
+      void _id;
+      void _creationTime;
+      for (let index = 0; index < 199; index++) await run.db.insert("artifactFolders", row);
+    });
+    await expect(move(nested, null)).rejects.toThrow("At most 200 folders fit in one place");
+    await expect(asMember.mutation(artifactFolders.create, { projectId, name: "One more", visibility: "private" })).rejects.toThrow("At most 200 folders fit in one place");
+    await folder("Team still fits");
+    await asUser.mutation(artifactFolders.create, { projectId, name: "So does the admin's", visibility: "private" });
+  });
+
+  test("files in one are private and can't be shared there; moved out, they stay private until the owner shares them", async () => {
+    const { asMember, asUser, folder, mine, nested, read } = await setupPrivate();
+    const design = await folder("Design");
+    const create = (visibility?: "private" | "team") => asMember.mutation(artifacts.createTaskArtifact, { folderId: nested, name: "Draft", visibility });
+    await expect(create("team")).rejects.toThrow(errors.ARTIFACT_FOLDER_PRIVATE);
+    const first = await create("private");
+    const artifactId = await create();
+    expect(await read(artifactId)).toMatchObject({ folderId: nested, visibility: "private" });
+
+    const share = () => asMember.mutation(artifacts.updateTaskArtifact, { artifactId, visibility: "team" });
+    await expect(asMember.mutation(artifacts.updateTaskArtifact, { artifactId, visibility: "team", name: "Renamed" })).rejects.toThrow(errors.ARTIFACT_FOLDER_PRIVATE);
+    await expect(asMember.mutation(artifacts.pinArtifact, { artifactId })).rejects.toThrow(errors.ARTIFACT_PIN_PRIVATE);
+    expect(await read(artifactId)).toMatchObject({ name: "Draft", visibility: "private" });
+
+    for (const folderId of [design, null]) {
+      await asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId: mine });
+      await asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId });
+      expect((await read(artifactId))?.visibility).toBe("private");
+      expect(await asUser.query(artifacts.getTaskArtifactSafe, { artifactId })).toBeNull();
+      await share();
+      expect(await asUser.query(artifacts.getTaskArtifactSafe, { artifactId })).not.toBeNull();
+    }
+
+    // Its owner deletes one only when it's empty, as any folder.
+    const remove = (folderId: Id<"artifactFolders">) => asMember.mutation(artifactFolders.remove, { folderId });
+    for (const folderId of [mine, nested]) await expect(remove(folderId)).rejects.toThrow(errors.ARTIFACT_FOLDER_NOT_EMPTY);
+    await asMember.mutation(artifacts.deleteTaskArtifact, { artifactId: first });
+    await remove(nested);
+    await remove(mine);
+  });
+
+  test("a file moved in turns private and loses its pin, for its owner only", async () => {
+    const { asMember, asUser, projectId, mine, read, t } = await setupPrivate();
+    const artifactId = await asMember.mutation(artifacts.createTaskArtifact, { projectId, name: "Roadmap" });
+    await asUser.mutation(artifacts.pinArtifact, { artifactId });
+    const before = await read(artifactId);
+    await asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId: mine, expectedFolderId: null });
+    // Not an edit: the time and the editor stay.
+    expect(await read(artifactId)).toEqual({ ...before, folderId: mine, visibility: "private" });
+    expect(await t.run((run) => run.db.query("artifactPins").collect())).toEqual([]);
+    expect(await asUser.query(artifacts.getTaskArtifactSafe, { artifactId })).toBeNull();
+
+    // Else anyone could take a team document away from the team.
+    const teamDoc = await asUser.mutation(artifacts.createTaskArtifact, { projectId, name: "Runbook" });
+    await asUser.mutation(artifacts.pinArtifact, { artifactId: teamDoc });
+    await expect(asMember.mutation(artifacts.moveTaskArtifact, { artifactId: teamDoc, taskId: null, folderId: mine })).rejects.toThrow(errors.ARTIFACT_FOLDER_OWNER_ONLY);
+    expect(await read(teamDoc)).toMatchObject({ visibility: "team" });
+    expect(await t.run((run) => run.db.query("artifactPins").collect())).toHaveLength(1);
+  });
+
+  test("a task is no way around it: its artifact turns private on the way in, for its owner only, and Team in a task", async () => {
+    const { asMember, asUser, mine, nested, task, read, t } = await setupPrivate();
+    const artifactId = await asMember.mutation(artifacts.createTaskArtifact, { taskId: task._id, name: "Findings" });
+    await asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: null, folderId: nested });
+    expect(await read(artifactId)).toMatchObject({ folderId: nested, visibility: "private" });
+    expect(await asUser.query(artifacts.getTaskArtifactSafe, { artifactId })).toBeNull();
+
+    // Nobody else can send it to a task, and a task named with a folder shares nothing.
+    await expect(asUser.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: task._id })).rejects.toThrow(errors.ARTIFACT_NOT_FOUND);
+    await expect(asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: task._id, folderId: mine })).rejects.toThrow(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
+    expect((await read(artifactId))?.visibility).toBe("private");
+
+    // Its owner can: it leaves the folder and is Team, as any private artifact is.
+    await asMember.mutation(artifacts.moveTaskArtifact, { artifactId, taskId: task._id });
+    expect(await read(artifactId)).toMatchObject({ taskId: task._id });
+    expect(await read(artifactId)).not.toHaveProperty("folderId");
+    expect(await asUser.query(artifacts.getTaskArtifactSafe, { artifactId })).not.toBeNull();
+
+    const theirs = await asUser.mutation(artifacts.createTaskArtifact, { taskId: task._id, name: "Theirs" });
+    await expect(asMember.mutation(artifacts.moveTaskArtifact, { artifactId: theirs, taskId: null, folderId: mine })).rejects.toThrow(errors.ARTIFACT_FOLDER_OWNER_ONLY);
+    expect(await read(theirs)).toMatchObject({ taskId: task._id });
+    expect((await t.run((run) => run.db.get("tasks", task._id)))?.artifactCount).toBe(2);
   });
 });

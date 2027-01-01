@@ -72,13 +72,20 @@ describe("resource drag payload", () => {
     const folder = createDataTransfer();
     setResourceDragPayload(folder, { kind: "folder", projectId: "project_1", resourceId: "folder_1", name: "Design", folderId: null });
     expect(readResourceDragPayload(folder)).toEqual({ kind: "folder", projectId: "project_1", resourceId: "folder_1", name: "Design", folderId: null });
-    for (const own of [fromProject, folder]) expect(dragHasFolderItemForProject(own, "project_1", "folder_2")).toBe(true);
+    for (const own of [fromProject, folder]) expect(dragHasFolderItemForProject(own, "project_1", { id: "folder_2", kind: "team" })).toBe(true);
     expect(dragHasFolderItemForProject(folder, "project_1", null)).toBe(true);
-    expect(dragHasFolderItemForProject(folder, "project_1", "folder_1")).toBe(false);
+    expect(dragHasFolderItemForProject(folder, "project_1", { id: "folder_1", kind: "team" })).toBe(false);
     // Type names are readable by any page while the drag hovers, so only a folder puts its ID in one.
     expect(fromProject.types.some((type) => type.includes("resource_1"))).toBe(false);
-    expect(dragHasFolderItemForProject(folder, "project_2", "folder_2")).toBe(false);
-    expect(dragHasFolderItemForProject(fromTask, "project_1", "folder_2")).toBe(false);
+    expect(dragHasFolderItemForProject(folder, "project_2", { id: "folder_2", kind: "team" })).toBe(false);
+    expect(dragHasFolderItemForProject(fromTask, "project_1", { id: "folder_2", kind: "team" })).toBe(false);
+    // A folder goes only among its own kind, and the root takes both. An item without a limit goes anywhere (the loop above).
+    const secret = createDataTransfer();
+    setResourceDragPayload(secret, { kind: "folder", projectId: "project_1", resourceId: "folder_3", name: "Secret", folderId: null, onlyInto: "private" });
+    expect(readResourceDragPayload(secret)?.onlyInto).toBe("private");
+    expect(dragHasFolderItemForProject(secret, "project_1", { id: "folder_2", kind: "team" })).toBe(false);
+    expect(dragHasFolderItemForProject(secret, "project_1", { id: "folder_2", kind: "private" })).toBe(true);
+    expect(dragHasFolderItemForProject(secret, "project_1", null)).toBe(true);
     // Tasks and the composer take no folders.
     expect(dragHasArtifactForProject(folder, "project_1")).toBe(false);
     expect(dragHasTaskResourceForProject(folder, "project_1")).toBe(false);

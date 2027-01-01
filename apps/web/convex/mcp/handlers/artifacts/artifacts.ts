@@ -4,10 +4,9 @@ import { should, throwInvalidParams } from "../../lib/should";
 import { resolveTaskIdOrRef } from "../../lib/tasks/resolution";
 import type { ToolHandler, ToolResult } from "../context";
 import { fetchArtifactCommentThreads } from "./artifactComments";
-import { requireListedFolder } from "./artifactFolders";
+import { requireListedFolder, VISIBILITIES } from "./artifactFolders";
 
 const MAX_LISTED_PROJECT_ARTIFACTS = 100;
-const VISIBILITIES = ["private", "team"] as const;
 
 export const handleListTaskArtifacts: ToolHandler = async ({
   ctx,

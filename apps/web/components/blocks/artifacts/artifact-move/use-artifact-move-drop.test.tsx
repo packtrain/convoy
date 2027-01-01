@@ -158,7 +158,7 @@ describe("useArtifactMoveDrop", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     // Where it was dragged from, so a move since then is rejected.
     expect(moveMock).toHaveBeenCalledWith({ artifactId: "artifact_private", taskId: null, folderId: "folder_1", expectedTaskId: null, expectedFolderId: null });
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Notes" moved to "Design"'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('"Notes" moved to "Design" and stays private'));
 
     // A sidebar pin doesn't know its folder, so it claims none.
     moveMock.mockClear();
@@ -179,5 +179,37 @@ describe("useArtifactMoveDrop", () => {
     expect(screen.getByRole("dialog").textContent).toContain("It leaves OS-1");
     fireEvent.click(screen.getByRole("button", { name: "Move to folder" }));
     await waitFor(() => expect(moveMock).toHaveBeenCalledWith({ artifactId: "artifact_task", taskId: null, folderId: "folder_1", expectedTaskId: "task_1" }));
+  });
+
+  // The team folder above changes nobody's access; this one takes the file from the team, so each way in says so.
+  test("a private folder says the file turns private, and refuses what only a team folder takes", async () => {
+    moveMock.mockResolvedValue(null);
+    const onPageDragOver = vi.fn();
+    render(
+      <div onDragOver={onPageDragOver}>
+        <Target to={{ folderId: "folder_9" as Id<"artifactFolders">, folderName: "Mine", isPrivate: true }} />
+      </div>
+    );
+
+    // Someone else's artifact on a task. The page behind would offer to move it somewhere else, so it mustn't see the drag.
+    drop({ ...taskArtifact, onlyInto: "team" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(onPageDragOver).not.toHaveBeenCalled();
+
+    drop({ ...teamArtifact, folderId: null, onlyInto: "team" });
+    drop({ kind: "folder", projectId: "project_1", resourceId: "folder_2", name: "Q3", folderId: null, onlyInto: "team" });
+    expect(moveMock).not.toHaveBeenCalled();
+    expect(moveFolderMock).not.toHaveBeenCalled();
+
+    drop({ ...teamArtifact, folderId: null });
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Runbook" moved to "Mine". Now Private: only you and your agents can see it'));
+    drop({ ...teamArtifact, isPinned: true });
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Runbook" moved to "Mine". Now Private and unpinned: only you and your agents can see it'));
+    drop({ ...privateArtifact, folderId: null });
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"Notes" moved to "Mine"'));
+
+    drop(taskArtifact);
+    expect(screen.getByRole("dialog").textContent).toContain("becomes Private, so only you and your agents see it");
+    expect(screen.getByRole("dialog").textContent).not.toContain("as Team");
   });
 });

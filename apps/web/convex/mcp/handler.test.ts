@@ -4945,7 +4945,7 @@ describe("handleMcpRequest artifact tools", () => {
 
     const listed = await call("list_artifact_folders", {});
     // Only what an agent acts on, for up to 200 folders.
-    expect(JSON.parse((listed?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "folder_1", name: "Reports" }]);
+    expect(JSON.parse((listed?.result as { content: { text: string }[] }).content[0].text)).toEqual([{ _id: "folder_1", name: "Reports", visibility: "team" }]);
     await call("list_artifact_folders", { parentId: "folder_1" });
     expect(runQuery.mock.calls).toEqual([
       [api.artifacts.artifactFolders.list, { projectId: "url_project_456", apiKey: "sk_user_test" }],
@@ -4957,11 +4957,13 @@ describe("handleMcpRequest artifact tools", () => {
 
     const created = await call("create_artifact_folder", { name: "Weekly", parentId: "folder_1" });
     expect(JSON.parse((created?.result as { content: { text: string }[] }).content[0].text)).toEqual({ folderId: "folder_2" });
+    await call("create_artifact_folder", { name: "Drafts", visibility: "private" });
     await call("update_artifact_folder", { folderId: "folder_2", name: "Daily" });
     await call("move_artifact_folder", { folderId: "folder_2", parentId: null });
     await call("delete_artifact_folder", { folderId: "folder_2" });
     expect(runMutation.mock.calls).toEqual([
       [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Weekly", parentId: "folder_1", apiKey: "sk_user_test" }],
+      [api.artifacts.artifactFolders.create, { projectId: "url_project_456", name: "Drafts", visibility: "private", apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily", apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.move, { folderId: "folder_2", parentId: null, apiKey: "sk_user_test" }],
       [api.artifacts.artifactFolders.remove, { folderId: "folder_2", apiKey: "sk_user_test" }],
@@ -4969,6 +4971,7 @@ describe("handleMcpRequest artifact tools", () => {
 
     runMutation.mockClear();
     expect((await call("create_artifact_folder", { name: " " }))?.error?.code).toBe(-32602);
+    expect((await call("create_artifact_folder", { name: "Drafts", visibility: "secret" }))?.error?.code).toBe(-32602);
     expect((await call("delete_artifact_folder", {}))?.error?.code).toBe(-32602);
     // A forgotten parent is a mistake, not the root.
     expect((await call("move_artifact_folder", { folderId: "folder_2" }))?.error?.code).toBe(-32602);

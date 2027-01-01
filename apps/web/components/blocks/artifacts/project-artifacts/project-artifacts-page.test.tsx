@@ -18,8 +18,10 @@ let pageStatus = "Exhausted";
 let role: "member" | "viewer" = "member";
 let pinnedIds: string[] | null = [];
 let locationSearch = "";
-let folders: { _id: string; name: string; parentId?: string }[] | undefined = [];
-let folderPath: { _id: string; name: string }[] | null | undefined;
+let viewerId: string | undefined;
+let authUserId = "auth_1";
+let folders: { _id: string; name: string; parentId?: string; visibility?: "private" | "team" }[] | undefined = [];
+let folderPath: { _id: string; name: string; visibility?: "private" | "team" }[] | null | undefined;
 const folderArgs = vi.fn();
 const paginatedArgs = vi.fn();
 const loadMore = vi.fn();
@@ -43,7 +45,9 @@ vi.mock("convex/react", () => ({
             ? (folderArgs(args), folders)
             : getFunctionName(fn) === getFunctionName(api.artifacts.artifactFolders.getPath)
               ? folderPath
-              : withProjectRole(role)(fn, args),
+              : getFunctionName(fn) === getFunctionName(api.users.core.current)
+                ? viewerId && { _id: viewerId }
+                : withProjectRole(role)(fn, args),
   useMutation: (fn: Parameters<typeof getFunctionName>[0]) =>
     getFunctionName(fn) === getFunctionName(api.artifacts.artifacts.createTaskArtifact)
       ? createArtifact
@@ -56,7 +60,7 @@ vi.mock("convex-helpers/react", () => ({
     return { results, status: pageStatus, loadMore };
   },
 }));
-vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
+vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }), useAppAuth: () => ({ userId: authUserId }) }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({
   useCurrentOrgProject: () => ({ organizationId: "org_1" }),
   useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }),
@@ -82,6 +86,8 @@ afterEach(() => {
   locationSearch = "";
   folders = [];
   folderPath = undefined;
+  viewerId = undefined;
+  authUserId = "auth_1";
   isMobile = false;
   vi.clearAllMocks();
   localStorage.clear();
@@ -530,6 +536,93 @@ describe("ProjectArtifactsPage", () => {
     await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.move), { folderId: "f2", parentId: null, expectedParentId: "f1" }));
   });
 
+  // docs/specs/project-artifacts.md#private-folders. Every folder above is a team one.
+  test("private folders carry a lock, start at the root, and take only what can turn private", async () => {
+    viewerId = "user_me";
+    folders = [
+      { _id: "f1", name: "Mine", visibility: "private" },
+      { _id: "f2", name: "Reports", visibility: "team" },
+    ];
+    results = [artifact("a1", "My doc", { createdBy: "user_me", visibility: "team" }), artifact("a2", "Their doc", { createdBy: "user_other", visibility: "team" })];
+    const { unmount } = render(<ProjectArtifactsPage />);
+    const mine = screen.getByRole("link", { name: "Mine, private folder" });
+    expect(within(mine).getByLabelText("Private")).toBeTruthy();
+    expect(within(screen.getByRole("link", { name: "Reports, folder" })).queryByLabelText("Private")).toBeNull();
+
+    const takes = (element: HTMLElement, store: Map<string, string>) => !fireEvent.dragOver(element, { dataTransfer: { types: [...store.keys()], dropEffect: "none" } });
+    expect(takes(mine, dragStart(screen.getByRole("link", { name: /My doc/ })))).toBe(true);
+    expect(takes(mine, dragStart(screen.getByRole("link", { name: /Their doc/ })))).toBe(false);
+    expect(takes(mine, dragStart(screen.getByRole("link", { name: "Reports, folder" })))).toBe(false);
+    expect(takes(screen.getByRole("link", { name: "Reports, folder" }), dragStart(mine))).toBe(false);
+
+    // The picker offers the same places, and says what a private one does before the move.
+    const pick = async (name: string) => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: `Actions for ${name}` }), { button: 0, ctrlKey: false });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "Move to…" }));
+      return within(await screen.findByRole("dialog", { name: `Move "${name}"` }));
+    };
+    const theirs = await pick("Their doc");
+    expect(theirs.queryByRole("button", { name: /Mine/ })).toBeNull();
+    expect(theirs.getByRole("button", { name: /Reports/ })).toBeTruthy();
+    fireEvent.click(theirs.getByRole("button", { name: "Cancel" }));
+    const own = await pick("My doc");
+    fireEvent.click(own.getByRole("button", { name: /Mine/ }));
+    expect(own.getByText("Becomes private here")).toBeTruthy();
+    fireEvent.click(own.getByRole("button", { name: "Move here" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenLastCalledWith('"My doc" moved to "Mine". Now Private: only you and your agents can see it'));
+
+    const menu = async () => {
+      fireEvent.pointerDown(screen.getByRole("button", { name: "More ways to create an artifact" }), { button: 0, ctrlKey: false });
+      return (await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim());
+    };
+    expect(await menu()).toEqual(["New folder", "Private folder", "Private document", "Upload .md or .html"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "Private folder" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "New private folder" }));
+    fireEvent.change(dialog.getByRole("textbox", { name: "Folder name" }), { target: { value: "Drafts" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Create" }));
+    await waitFor(() => expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", visibility: "private", name: "Drafts" }));
+    unmount();
+
+    // Inside one, everything new is private without a choice. A team folder holds no private folder.
+    [folders, results, locationSearch] = [[], [], "?folder=f1"];
+    folderPath = [{ _id: "f1", name: "Mine", visibility: "private" }];
+    const inside = render(<ProjectArtifactsPage />);
+    expect(screen.getByText("Only you and your agents can see what you create here.")).toBeTruthy();
+    expect(await menu()).toEqual(["New folder", "Upload .md or .html"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "New folder" }));
+    expect(await screen.findByRole("dialog", { name: "New private folder" })).toBeTruthy();
+    inside.unmount();
+    folderPath = [{ _id: "f1", name: "Reports", visibility: "team" }];
+    render(<ProjectArtifactsPage />);
+    expect(await menu()).toEqual(["New folder", "Private document", "Upload .md or .html"]);
+  });
+
+  // The cache outlives a sign-out that doesn't reload the page. The tests around keep one viewer throughout.
+  test("the next person to sign in sees nothing of the last one's private folders while theirs load", () => {
+    const visit = (path: typeof folderPath, search: string) => {
+      locationSearch = search;
+      folderPath = path;
+      return render(<ProjectArtifactsPage />);
+    };
+    folders = [{ _id: "f1", name: "Mine", visibility: "private" }];
+    results = [artifact("a1", "Secret plan", { visibility: "private" })];
+    visit(undefined, "").unmount();
+    visit([{ _id: "f1", name: "Mine", visibility: "private" }], "?folder=f1").unmount();
+
+    [folders, results, pageStatus] = [undefined, [], "LoadingFirstPage"];
+    // The same viewer still gets the cached page.
+    const same = visit(undefined, "");
+    expect(screen.getByRole("link", { name: "Mine, private folder" })).toBeTruthy();
+    same.unmount();
+    authUserId = "auth_2";
+    for (const search of ["", "?folder=f1"]) {
+      const next = visit(undefined, search);
+      expect(screen.queryByText("Mine")).toBeNull();
+      expect(screen.queryByText("Secret plan")).toBeNull();
+      next.unmount();
+    }
+  });
+
   test("a save that finishes after Cancel leaves the next dialog open", async () => {
     folders = [{ _id: "f2", name: "Weekly" }];
     let finish!: () => void;
@@ -590,7 +683,7 @@ describe("ProjectArtifactsPage", () => {
     openMenu("More ways to create an artifact");
     fireEvent.click(await screen.findByRole("menuitem", { name: "New folder" }));
     await nameFolder("New folder", "Monthly", "Create");
-    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", parentId: "f1", name: "Monthly" });
+    expect(mutate).toHaveBeenLastCalledWith(getFunctionName(api.artifacts.artifactFolders.create), { projectId: "project_1", parentId: "f1", visibility: "team", name: "Monthly" });
 
     openMenu("Actions for Weekly");
     fireEvent.click(await screen.findByRole("menuitem", { name: "Rename…" }));

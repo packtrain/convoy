@@ -28,6 +28,9 @@ export const errors = {
   ARTIFACT_FOLDER_MOVED: "This folder moved in the meantime. Check where it is now and try again.",
   ARTIFACT_FOLDER_INTO_ITSELF: "A folder can't move into itself or a folder inside it",
   ARTIFACT_FOLDER_PROJECT_ONLY: "Only workspace artifacts go in folders; leave out the task",
+  ARTIFACT_FOLDER_PRIVATE: "Artifacts in a private folder are private. To share one, move it out of the folder first",
+  ARTIFACT_FOLDER_OWNER_ONLY: "Only the artifact's owner can move it into a private folder",
+  ARTIFACT_FOLDER_VISIBILITY: "A folder can't change between Team and Private. Private folders go at the root or in another private folder, Team folders at the root or in another Team folder",
   ARTIFACT_FOLDER_NAME_REQUIRED: "Folder name is required",
   // One message whatever it holds: a private artifact in it is hidden from everyone but its owner.
   ARTIFACT_FOLDER_NOT_EMPTY: "This folder isn't empty, so it can't be deleted. It can also hold private artifacts that only their owner sees",

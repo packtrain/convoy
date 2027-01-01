@@ -21,6 +21,9 @@ Terms to add to `CONTEXT.md`:
   below).
 - **Artifact folder**: a named place for project artifacts and other folders
   ([Folders](#folders)). Task artifacts are never in one.
+- **Private folder**: an artifact folder only its owner and the owner's agents
+  can see, with everything in it ([Private folders](#private-folders)). The
+  other visibility is **Team**.
 
 OS-2860 added Project artifact, Private artifact, and Artifact preview,
 OS-2863 Artifact pin, and OS-2864 Artifact version.
@@ -65,7 +68,8 @@ Fields that change from `taskArtifacts`:
 - `taskId?: Id<"tasks">`. Now optional; absent means a project artifact.
 - `visibility?: "private" | "team"`. Only project artifacts carry it, and
   they always store it; task artifacts leave it absent, which means `team`.
-  Move to project sets `team`, move to task clears it. List indexes rely on
+  Move to project sets `team`, or `private` in a private folder; move to task
+  clears it. List indexes rely on
   this, so they need no `taskId`.
 - `content` moves to `artifactContents` (below), so list reads stay small.
 - `preview?: string`. Plain text, at most 500 characters, so cards and lists
@@ -128,12 +132,15 @@ The Type filter is a stream filter, not an index field.
 ### `artifactFolders` (new, OS-3495)
 
 `{ projectId, parentId?, visibility, name, nameSortKey, createdBy, updatedBy,
-createdAt, updatedAt }`, indexed `[projectId, parentId, visibility,
-nameSortKey]`. An absent `parentId` means the root.
+createdAt, updatedAt }`. An absent `parentId` means the root.
 
-- `createdBy` is the owner and `visibility` is stored from the start, so
-  private folders (OS-3497) need no migration. Until then every folder is
-  `team`; a subfolder copies its parent's visibility.
+- Indexes: `[projectId, parentId, visibility, nameSortKey]` lists the team's
+  folders. `[projectId, parentId, createdBy, visibility, nameSortKey]`
+  (OS-3497) lists one member's private ones. Without it each page load would
+  read every member's private root folders, and rerun when one of them changes.
+- `createdBy` is the owner. A subfolder copies its parent's visibility, and
+  only the owner can create in a private folder, so a private folder and all
+  its subfolders have one owner.
 - The path isn't stored. Breadcrumbs walk up the parents, one read a level.
 - No attribution: a folder keeps no history.
 
@@ -236,6 +243,9 @@ artifact's visibility check. Comment rows keep everything else.
   owner have the owner's access. Every other caller gets "not found", never
   "forbidden", so its existence doesn't leak.
 - Only the owner changes visibility.
+- **A private folder** follows the same rule: its owner needs `TASK_VIEW` to
+  see it and `TASK_UPDATE` to change it, and everyone else, admins included,
+  gets "Folder not found" ([Private folders](#private-folders)).
 - **No file name hint:** file names aren't unique
   ([task-artifacts.md](task-artifacts.md#naming-rules)). A member who creates
   "Plan" while someone has a private "Plan" gets `plan.md` too, so nothing
@@ -250,11 +260,13 @@ artifact's visibility check. Comment rows keep everything else.
 ## Visibility
 
 - New documents from the UI are Team unless the creator picks **Private
-  document** from the New button's menu.
+  document** from the New button's menu or creates it in a
+  [private folder](#private-folders).
 - **Task artifacts are always Team**, since the task is shared:
-  - moving a task artifact to the project keeps it Team;
+  - moving a task artifact to the project keeps it Team, except into a private
+    folder;
   - moving a private artifact into a task makes it Team, and the Move option in
-    the dialog says so.
+    the dialog says so. That includes one from a private folder.
 - A switch isn't an edit: it changes who sees the artifact, not what it says,
   so `updatedAt` and `updatedBy` stay and the card keeps its place under "Last
   updated". Sending the current visibility changes nothing.
@@ -272,8 +284,9 @@ artifact's visibility check. Comment rows keep everything else.
 ## Folders
 
 OS-3112. Folders organize project artifacts. OS-3495 shipped creating,
-renaming, deleting, and browsing team folders, and OS-3496
-[moving](#moving-within-the-project). Private folders are OS-3497.
+renaming, deleting, and browsing team folders, OS-3496
+[moving](#moving-within-the-project), and OS-3497
+[private folders](#private-folders).
 
 - **Any depth, any name.** Folders nest without a limit, and two folders in
   one place can share a name: IDs identify them, in links and commands too. A
@@ -292,7 +305,9 @@ renaming, deleting, and browsing team folders, and OS-3496
   that's left in it (up to 200), the delete moves them to the root, still
   private, where their owner finds them after coming back.
 - **At most 200 folders in one folder** (or at the root). The list shows them
-  all, without pages, and the 201st is refused.
+  all, without pages, and the 201st is refused. At the root, team folders and
+  each member's private ones count separately, so a full root never hints at
+  someone's private folders.
 - **One level at a time.** `listArtifactFolders` returns the direct
   subfolders, and `listProjectArtifacts` with a `folderId` (null for the
   root) the direct files. Without a `folderId` it still lists the whole
@@ -302,6 +317,36 @@ renaming, deleting, and browsing team folders, and OS-3496
 - **Leaving the project clears the folder.** An artifact moved into a task
   loses its `folderId`. A task artifact moved to the project lands in the
   folder the move names, or at the root.
+
+### Private folders
+
+OS-3497. A private folder is for work its owner hasn't shared yet.
+
+- **Where:** at the root. Everything in it is private: a folder created in one
+  is private with the same owner, and a file created in one is private. Asking
+  for Team there is refused, and so is a private folder in a team folder.
+- **Who sees it:** its owner and the owner's agents, as for
+  [private artifacts](#permissions). To anyone else the folder, its subfolders,
+  and its files don't exist: not in lists, the breadcrumb, search, `@`
+  mentions, direct links, the CLI, or MCP. A write that names one fails with
+  "Folder not found".
+- **No sharing inside:** the server refuses to make a file in it Team, and a
+  private file can't be pinned. The header's Private/Team menu shows Team
+  disabled, with "Move it out of its private folder first".
+- **Moving a file in** makes it private and clears its pin, so only its owner
+  can do it. Otherwise any member could take a team document from the team. This
+  holds for a task's artifact too. Within the project it isn't an edit, so
+  `updatedAt` and `updatedBy` stay, as for a visibility switch.
+- **Moving a file out**, to the root or a team folder, keeps it private until
+  the owner shares it.
+- **Moving a file into a task** makes it Team, as for any private artifact,
+  with the same confirm. The file leaves the folder, and only its owner can do
+  it. The CLI and MCP have no confirm, so their help says it.
+- **A folder never changes visibility.** A private folder moves to the root or
+  into another of its owner's private folders, a team folder to the root or
+  into a team folder. Anything else is refused. Converting one would share, or
+  hide, everything in it at once.
+- **Deleting** needs an empty folder, as for team folders.
 
 ## Moving
 
@@ -344,7 +389,8 @@ Rules:
   Task rows in a table keep taking task artifacts only, with no dialog
   (task-to-task).
 - The dialog names the artifact and the task it leaves or joins. Moving a
-  private artifact into a task says it becomes Team.
+  private artifact into a task says it becomes Team, and moving a task's
+  artifact into a private folder that it becomes Private.
 - The thread composer takes task and project artifacts of its own project
   ([Threads](#threads)).
 - OS-2862 shipped moving, the CLI `move --to-project`, and MCP `taskId: null`.
@@ -364,36 +410,47 @@ or with a picker.
   so older callers keep their meaning. `artifactFolders.move` takes `parentId`,
   null for the root. Both need `TASK_UPDATE`.
 - **Only the place changes.** A file keeps its ID, link, versions, comments,
-  pin, visibility, `updatedAt`, and `updatedBy`. Filing a document isn't an
-  edit, and tidying up would otherwise push every moved file to the top of
-  "Last updated". A private file in a team folder stays private.
+  pin, visibility, `updatedAt`, and `updatedBy`. A [private
+  folder](#private-folders) is the exception for visibility and the pin.
+  Filing a document isn't an edit, and tidying up would otherwise push every
+  moved file to the top of "Last updated". A private file in a team folder
+  stays private.
 - **A folder takes everything along.** What is in it points at the folder, so
   one row changes, whatever it holds. That includes private files the mover
   can't see, which stay private. The moved folder's own `updatedAt` and
   `updatedBy` are stamped, as on a rename; nothing sorts by them.
 - **Rejected:** a folder into itself or a folder inside it, a destination in
-  another project or not there ("Folder not found"), and a destination that
-  already holds 200 folders. The server walks up from the destination to find
-  a cycle, one read a level. Names can repeat, so a namesake at the
-  destination is fine.
+  another project or not there ("Folder not found"), a destination that
+  already holds 200 folders, a folder into one of the other visibility, and
+  someone else's file into a private folder. The server walks up from the
+  destination to find a cycle, one read a level. Names can repeat, so a
+  namesake at the destination is fine.
 - **Stale moves:** the app sends the folder it showed the item in
   (`expectedFolderId`, `expectedParentId`, null for the root), and the server
   rejects the move if it is somewhere else by now. The CLI and MCP name the
   item by ID and send none.
 - **Drag and drop:** drag a card or row onto a folder, or onto a name in the
   breadcrumb, where "…" stands for the folder it opens. It moves at once, with
-  a toast that says where: who sees it doesn't change, so there is no confirm.
-  A folder doesn't take itself. The page's background takes only a task's
-  artifact, which still gets the confirm. A sidebar pin can be dropped on a
-  folder too; it doesn't know its folder, so that move sends no expected one.
+  a toast that says where. There is no confirm: a move into a private folder
+  changes who sees a file, but so does the header's switch, which has none
+  either. The toast says it: "Now Private: …", or "Now Private and unpinned:
+  …". For a private file that goes anywhere else it ends in "and stays
+  private". A folder doesn't take itself, a folder of the other visibility,
+  or, for a private folder, someone else's file or task artifact. The page's
+  background takes only a task's artifact, which still gets the confirm. A
+  sidebar pin can be dropped on a folder too. It doesn't know its folder, so
+  that move sends no expected one. It doesn't know its file's owner either, so
+  a private folder takes the drop and the server refuses someone else's file.
 - **Picker:** **Move to…** in a card's, row's, or folder's `...` menu and in
   the artifact page's, for members. It opens where the item is and shows one
   level: open a folder to go in, the arrow to go back up, **Move here** to
-  move. Move here is disabled at the current location, and a folder can't
-  open itself. A refused destination keeps the picker open, to choose another.
-  If the item itself moved meanwhile, the picker closes, since it started from
-  a place the item has left. The picker subscribes to
-  the level it shows, only while it is open.
+  move. Move here is disabled at the current location, and a folder can't open
+  itself. Folders that could never take the item aren't listed, private ones
+  carry a lock, and in one the header says "Becomes private here" for a Team
+  file. A refused destination keeps the picker open, to choose another. If the
+  item itself moved meanwhile, the picker closes, since it started from a
+  place the item has left. The picker subscribes to the level it shows, only
+  while it is open.
 
 ## Lifecycle
 
@@ -679,12 +736,17 @@ sidebar's **Artifacts** row sits under Threads.
     folder and its parent always show. Folders between them and the root
     collapse into a "…" that opens the nearest hidden one.
   - New document, Private document, and Upload create in the open folder.
-    **New folder** is in the same menu.
+    **New folder** is in the same menu, and at the root **Private folder**. In a
+    private folder everything new is private, so Private document is left out.
+  - A private folder carries the lock of a private file, in the list and beside
+    its name in the breadcrumb, and its accessible name says "private folder".
+    It sorts by name among the team's.
   - A folder's `...` menu: Rename…, Move to…, Copy link, Copy ID, Delete… .
     Rename, Move, and Delete are for members.
   - Files and folders [move](#moving-within-the-project) by drag and drop or
     from their `...` menu.
-  - An empty folder says "This folder is empty" and offers New document.
+  - An empty folder says "This folder is empty" and offers New document. In a
+    private one it adds who sees what you create.
   - A folder that is gone, in another project, or not yours to see shows
     "Folder not found" with a "Back to artifacts" link.
 - **Pagination:** the grid and the list load pages as you scroll
@@ -980,12 +1042,15 @@ alias for existing scripts.
 - `delete <id>`
 - `threads <id>`: the threads about the artifact ([artifact sidebar](#artifact-sidebar)).
 - `folders list [--parent <folderId>]`, `folders create --name <name>
-  [--parent <folderId>]`, `folders rename <folderId> --name <name>`,
-  `folders delete <folderId>` (OS-3495), and `folders move <folderId>
-  (--to-folder <folderId> | --to-root)` (OS-3496). `list` shows one level; without
-  `--parent`, the root's folders.
+  [--parent <folderId>] [--private]`, `folders rename <folderId> --name
+  <name>`, `folders delete <folderId>` (OS-3495), and `folders move <folderId>
+  (--to-folder <folderId> | --to-root)` (OS-3496). `list` shows one level;
+  without `--parent`, the root's folders. It marks a private folder with
+  `private`. `--private` (OS-3497) is for a folder at the root; with
+  `--parent` a folder has its parent's visibility anyway, and `--private` in a
+  team folder fails.
 - `create --folder` means a project artifact in that folder, Team unless
-  `--private`, and takes the folder's project when no `--project` names one.
+  `--private` or the folder is private, and takes the folder's project when no `--project` names one.
   `list --folder` lists the files directly in it. Neither combines with a
   task. Without `--folder`, `list` still covers the whole project, and a
   nested artifact's line ends in `folder=<id>`.
@@ -1018,10 +1083,11 @@ new name and, for existing configs, its old `*_task_artifact*` name
 - New tool: `list_artifact_versions { artifactId }`, the first 100
   versions without content (OS-2864, with `versionId` on `get_artifact`).
 - Folders (OS-3495): `list_artifact_folders { parentId? }`,
-  `create_artifact_folder { name, parentId? }`, `update_artifact_folder
+  `create_artifact_folder { name, parentId?, visibility? }`, `update_artifact_folder
   { folderId, name }`, `delete_artifact_folder { folderId }`. `create_artifact`
   and `list_artifacts` take `folderId`, and summaries carry it. Listing a
-  missing folder fails, as on the CLI. OS-3496 added `move_artifact_folder
+  missing folder fails, as on the CLI. OS-3497 added `visibility` to
+  `create_artifact_folder` and to each listed folder. OS-3496 added `move_artifact_folder
   { folderId, parentId }`, with null for the root. It is its own tool, like
   `move_artifact`, so a rename and a move can't half succeed. `create_artifact` with a `folderId` and
   no `projectId` uses the folder's project. A team

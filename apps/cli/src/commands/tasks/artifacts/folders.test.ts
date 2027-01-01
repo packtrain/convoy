@@ -34,6 +34,9 @@ describe("artifacts folders", () => {
     await run("create", "--name", "Weekly", "--parent", "folder_1", "--json");
     expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.create, { projectId: "proj_1", name: "Weekly", parentId: "folder_1" });
     expect(printed()).toEqual({ folderId: "folder_2" });
+    artifactFoldersCommand.commands.find((command) => command.name() === "create")?.setOptionValue("parent", undefined);
+    await run("create", "--name", "Drafts", "--private", "--json");
+    expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.create, { projectId: "proj_1", name: "Drafts", visibility: "private" });
 
     await run("rename", "folder_2", "--name", "Daily", "--json");
     expect(mutation).toHaveBeenLastCalledWith(api.artifacts.artifactFolders.rename, { folderId: "folder_2", name: "Daily" });
@@ -53,11 +56,11 @@ describe("artifacts folders", () => {
   });
 
   it("prints one safe row per folder, and fails for a parent that is gone", async () => {
-    query.mockResolvedValueOnce([{ _id: "folder_1", name: "Re\nports\u001b[2J" }]);
+    query.mockResolvedValueOnce([{ _id: "folder_1", name: "Re\nports\u001b[2J", visibility: "team" }, { _id: "folder_2", name: "Mine", visibility: "private" }]);
     // Commander keeps the last parse's options.
     artifactFoldersCommand.commands.find((command) => command.name() === "list")?.setOptionValue("json", undefined);
     await run("list");
-    expect(vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("folder_1"))).toEqual(["  - Re ports (folder_1)"]);
+    expect(vi.mocked(console.log).mock.calls.flat().filter((line) => String(line).includes("folder_"))).toEqual(["  - Re ports (folder_1)", "  - Mine (folder_2) private"]);
 
     query.mockReset().mockResolvedValueOnce(null);
     await expect(run("list", "--parent", "folder_gone")).rejects.toThrow("Folder not found");

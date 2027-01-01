@@ -10,7 +10,7 @@ import { downloadFile } from "@/lib/tasks/files";
 import { RESOURCE_DRAG_MIME, setResourceDragPayload } from "@/lib/tasks/resource-drag";
 
 const { moveMock } = vi.hoisted(() => ({ moveMock: vi.fn() }));
-vi.mock("convex/react", () => ({ useMutation: () => moveMock }));
+vi.mock("convex/react", () => ({ useMutation: () => moveMock, useQuery: () => ({ _id: "user_me" }) }));
 
 const navigationMocks = vi.hoisted(() => ({
   params: { organizationSlug: "acme", projectAlias: "OS" } as Record<
@@ -67,6 +67,8 @@ vi.mock("@/lib/tasks/files", async () => {
     downloadFile: vi.fn().mockResolvedValue(true),
   };
 });
+
+const userMe = "user_me" as Id<"users">;
 
 function artifactId(value: string): Id<"artifacts"> {
   return value as Id<"artifacts">;
@@ -141,8 +143,8 @@ describe("TaskArtifactsSection", () => {
   test("highlights selected artifact and handles click", () => {
     const onSelectArtifact = vi.fn();
     const artifacts = [
-      { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 },
-      { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000 },
+      { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe },
+      { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000, createdBy: userMe },
     ];
 
     render(
@@ -181,7 +183,7 @@ describe("TaskArtifactsSection", () => {
         uploading={[]}
         onDeleteAttachment={vi.fn()}
         onAttachFilesClick={vi.fn()}
-        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 }]}
+        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe }]}
         selectedArtifactId={null}
         onSelectArtifact={onSelectArtifact}
         onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
@@ -208,7 +210,7 @@ describe("TaskArtifactsSection", () => {
         uploading={[]}
         onDeleteAttachment={vi.fn()}
         onAttachFilesClick={vi.fn()}
-        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 }]}
+        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe }]}
         selectedArtifactId={null}
         onSelectArtifact={vi.fn()}
         onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
@@ -239,7 +241,7 @@ describe("TaskArtifactsSection", () => {
         uploading={[]}
         onDeleteAttachment={vi.fn()}
         onAttachFilesClick={vi.fn()}
-        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 }]}
+        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe }]}
         selectedArtifactId={null}
         onSelectArtifact={onSelectArtifact}
         onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
@@ -264,7 +266,7 @@ describe("TaskArtifactsSection", () => {
         uploading={[]}
         onDeleteAttachment={vi.fn()}
         onAttachFilesClick={vi.fn()}
-        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 }]}
+        artifacts={[{ _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe }]}
         selectedArtifactId={null}
         onSelectArtifact={onSelectArtifact}
         onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
@@ -304,8 +306,8 @@ describe("TaskArtifactsSection", () => {
     const onSelectArtifact = vi.fn();
     const onDeleteArtifact = vi.fn().mockResolvedValue(undefined);
     const artifacts = [
-      { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 },
-      { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000 },
+      { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe },
+      { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000, createdBy: userMe },
     ];
 
     render(
@@ -342,7 +344,7 @@ describe("TaskArtifactsSection", () => {
         uploading={[]}
         onDeleteAttachment={vi.fn()}
         onAttachFilesClick={vi.fn()}
-        artifacts={[{ _id: artifactId("artifact_1"), name, createdAt: 1000 }]}
+        artifacts={[{ _id: artifactId("artifact_1"), name, createdAt: 1000, createdBy: userMe }]}
         selectedArtifactId={null}
         onSelectArtifact={vi.fn()}
         onDeleteArtifact={vi.fn().mockResolvedValue(undefined)}
@@ -355,9 +357,9 @@ describe("TaskArtifactsSection", () => {
 
   test("renders artifacts in creation order (oldest to newest)", () => {
     const artifacts = [
-      { _id: artifactId("artifact_new"), name: "Newest", createdAt: 3000 },
-      { _id: artifactId("artifact_old"), name: "Oldest", createdAt: 1000 },
-      { _id: artifactId("artifact_mid"), name: "Middle", createdAt: 2000 },
+      { _id: artifactId("artifact_new"), name: "Newest", createdAt: 3000, createdBy: userMe },
+      { _id: artifactId("artifact_old"), name: "Oldest", createdAt: 1000, createdBy: userMe },
+      { _id: artifactId("artifact_mid"), name: "Middle", createdAt: 2000, createdBy: userMe },
     ];
 
     render(
@@ -396,8 +398,8 @@ describe("TaskArtifactsSection", () => {
         onDeleteAttachment={vi.fn()}
         onAttachFilesClick={vi.fn()}
         artifacts={[
-          { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 },
-          { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000 },
+          { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe },
+          { _id: artifactId("artifact_2"), name: "Review", createdAt: 2000, createdBy: userMe },
         ]}
         selectedArtifactId={null}
         onSelectArtifact={vi.fn()}
@@ -655,7 +657,8 @@ describe("TaskArtifactsSection", () => {
 
   describe("resource drag source (OS-1711)", () => {
     const artifacts = [
-      { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000 },
+      { _id: artifactId("artifact_1"), name: "Plan", createdAt: 1000, createdBy: userMe },
+      { _id: artifactId("artifact_2"), name: "Their notes", createdAt: 2000, createdBy: "user_other" as Id<"users"> },
     ];
 
     function renderWithDragContext(overrides: { disabled?: boolean } = {}) {
@@ -706,6 +709,8 @@ describe("TaskArtifactsSection", () => {
         name: "Plan",
       });
       expect(store.has("application/x-convoy-resource-project-project_1")).toBe(true);
+      // Someone else's can't go into a private folder (docs/specs/project-artifacts.md#private-folders).
+      expect(JSON.parse(dragPill(/^Their notes/).get(RESOURCE_DRAG_MIME) ?? "")).toMatchObject({ resourceId: "artifact_2", onlyInto: "team" });
     });
 
     test("writes an attachment payload carrying the file name", () => {

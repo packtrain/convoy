@@ -1,5 +1,7 @@
+import { mergedStream, stream } from "convex-helpers/server/stream";
 import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Doc, Id } from "../../_generated/dataModel";
+import schema from "../../schema";
 import { isArtifactVisibleTo, toArtifactNameSortKey } from "./artifactsRepo";
 import type { ArtifactVisibility } from "./validators";
 
@@ -27,6 +29,42 @@ export async function listTeamArtifactFolders(
     .query("artifactFolders")
     .withIndex("by_project_parent_visibility_nameSortKey", (q) => q.eq("projectId", projectId).eq("parentId", parentId).eq("visibility", "team"))
     .take(limit);
+}
+
+/** The user's own private folders directly in `parentId` (the root without one), by name. */
+export async function listPrivateArtifactFolders(
+  ctx: Ctx,
+  projectId: Id<"projects">,
+  parentId: Id<"artifactFolders"> | undefined,
+  userId: Id<"users">,
+  limit: number
+): Promise<Doc<"artifactFolders">[]> {
+  return ctx.db
+    .query("artifactFolders")
+    .withIndex("by_project_parent_createdBy_visibility_nameSortKey", (q) =>
+      q.eq("projectId", projectId).eq("parentId", parentId).eq("createdBy", userId).eq("visibility", "private")
+    )
+    .take(limit);
+}
+
+/** What both lists above hold, as one list by name. */
+export async function listVisibleArtifactFolders(
+  ctx: Ctx,
+  projectId: Id<"projects">,
+  parentId: Id<"artifactFolders"> | undefined,
+  userId: Id<"users">,
+  limit: number
+): Promise<Doc<"artifactFolders">[]> {
+  const folders = () => stream(ctx.db, schema).query("artifactFolders");
+  return mergedStream(
+    [
+      folders().withIndex("by_project_parent_visibility_nameSortKey", (q) => q.eq("projectId", projectId).eq("parentId", parentId).eq("visibility", "team")),
+      folders().withIndex("by_project_parent_createdBy_visibility_nameSortKey", (q) =>
+        q.eq("projectId", projectId).eq("parentId", parentId).eq("createdBy", userId).eq("visibility", "private")
+      ),
+    ],
+    ["nameSortKey", "_creationTime", "_id"]
+  ).take(limit);
 }
 
 /** The folder and the ones above it, from the root down: one read per level. */

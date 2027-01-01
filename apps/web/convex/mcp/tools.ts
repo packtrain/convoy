@@ -1906,7 +1906,7 @@ export function getToolDefinitions(
           visibility: {
             type: "string",
             enum: ["private", "team"],
-            description: "Project artifacts only, and implies project: private (only you and your agents) or team (every project member).",
+            description: `Project artifacts only, and implies project: private (only you and your agents) or team (every project member).${forPerson ? " In a private folder it is private, and team fails." : ""}`,
           },
           ...(forPerson && {
             folderId: {
@@ -2021,7 +2021,7 @@ export function getToolDefinitions(
     {
       name: "move_artifact",
       description:
-        `Move an artifact to another task in the same project, or to the project with taskId null${forPerson ? ", or into a project folder with folderId" : ""}. It keeps its ID and comments. A task artifact moved to the project is Team, and one moved into a task becomes Team too. A project artifact sent to the project stays as it is, private included.`,
+        `Move an artifact to another task in the same project, or to the project with taskId null${forPerson ? ", or into a project folder with folderId" : ""}. It keeps its ID and comments. Who sees it then depends on where it goes. Into a task: everyone in the project, a private one included.${forPerson ? " Into a private folder: only the user and their agents; it takes only the user's own artifacts and unpins them." : ""} To the project${forPerson ? "'s root or a team folder" : ""}: a task's artifact becomes Team, and a project artifact keeps its visibility.`,
       inputSchema: {
         type: "object",
         properties: {
@@ -2061,7 +2061,8 @@ export function getToolDefinitions(
     },
     {
       name: "list_artifact_folders",
-      description: "List the folders of the project's artifacts directly in parentId, or at the root without it, by name. Folder names can repeat, so use IDs.",
+      description:
+        "List the folders of the project's artifacts directly in parentId, or at the root without it, by name: the team's and the user's own private ones, each with its visibility. Folder names can repeat, so use IDs.",
       inputSchema: {
         type: "object",
         properties: {
@@ -2072,13 +2073,19 @@ export function getToolDefinitions(
     },
     {
       name: "create_artifact_folder",
-      description: "Create a folder for project artifacts, visible to every project member. Names can repeat, so check list_artifact_folders first.",
+      description:
+        "Create a folder for project artifacts. At the root it is Team (every project member sees it) unless visibility says private; in another folder it has that folder's visibility. Names can repeat, so check list_artifact_folders first.",
       inputSchema: {
         type: "object",
         properties: {
           projectId: projectIdProperty,
           name: { type: "string", description: "Folder name (max 120 chars)" },
           parentId: { type: "string", description: "Folder ID to create it in. Omit for the root." },
+          visibility: {
+            type: "string",
+            enum: ["private", "team"],
+            description: "For a folder at the root: private (only the user and their agents see it and everything in it) or team (default). With parentId, omit it: another one than the parent's fails.",
+          },
         },
         required: ["name"],
       },
@@ -2097,7 +2104,7 @@ export function getToolDefinitions(
     },
     {
       name: "move_artifact_folder",
-      description: "Move an artifact folder, with everything in it, into another folder or to the project's root. Fails for the folder itself and the folders inside it.",
+      description: "Move an artifact folder, with everything in it, into another folder or to the project's root. Fails for the folder itself and the folders inside it, and for a team folder into a private one or the reverse: a folder keeps its visibility.",
       inputSchema: {
         type: "object",
         properties: {

@@ -328,7 +328,7 @@ async function resolveDefaultTarget(ctx: MutationCtx, attribution: Attribution |
 
 /**
  * Creates a task artifact, or a project artifact when `projectId` is given instead of `taskId` (Team unless
- * `visibility` says otherwise). A `folderId` alone means its project. With none, an agent in a thread gets the agent default.
+ * `visibility` or a private folder says otherwise). A `folderId` alone means its project. With none, an agent in a thread gets the agent default.
  */
 export const createTaskArtifact = mutation({
   args: {
@@ -368,6 +368,8 @@ export const createTaskArtifact = mutation({
 
     await requireAuthorizedProject(ctx, principal, projectId, ProjectPermission.TASK_UPDATE);
     if (folder) ensure(folder.projectId).eq(projectId, errors.ARTIFACT_FOLDER_NOT_FOUND);
+    const isInPrivateFolder = folder?.visibility === "private";
+    ensure(isInPrivateFolder && args.visibility === "team").isFalse(errors.ARTIFACT_FOLDER_PRIVATE);
 
     const name = normalizeArtifactName(args.name);
     // No length cap: Convex's 1 MB document limit bounds the row, and the sync component's bounds a live doc.
@@ -384,7 +386,7 @@ export const createTaskArtifact = mutation({
       {
         ...owner,
         // Project artifacts always store visibility; the list indexes rely on it.
-        ...(!task && { visibility: target.visibility ?? "team" }),
+        ...(!task && { visibility: isInPrivateFolder ? ("private" as const) : (target.visibility ?? "team") }),
         name,
         fileName,
         content,
@@ -470,6 +472,8 @@ export const updateTaskArtifact = mutation({
     if (visibility !== undefined) {
       ensure(artifact.taskId === undefined).isTrue(errors.ARTIFACT_PRIVATE_PROJECT_ONLY);
       ensure(artifact.createdBy === user._id).isTrue(errors.ARTIFACT_VISIBILITY_OWNER_ONLY);
+      const folder = visibility === "team" && artifact.folderId ? await getVisibleArtifactFolderById(ctx, artifact.folderId, user._id) : null;
+      ensure(folder?.visibility === "private").isFalse(errors.ARTIFACT_FOLDER_PRIVATE);
     }
     // A visibility switch isn't an edit (docs/specs/project-artifacts.md#visibility). Comments stay put either way.
     if (visibility !== undefined) await setArtifactVisibility(ctx, artifact._id, visibility);
@@ -576,11 +580,13 @@ export const moveTaskArtifact = mutation({
     }
     ensure(args.taskId !== null && args.folderId !== undefined).isFalse(errors.ARTIFACT_FOLDER_PROJECT_ONLY);
     const folder = args.folderId ? await requireArtifactFolderIn(ctx, artifact.projectId, args.folderId, user._id) : null;
+    // It becomes private there, which only its owner decides (docs/specs/project-artifacts.md#private-folders).
+    if (folder?.visibility === "private") ensure(artifact.createdBy).eq(user._id, errors.ARTIFACT_FOLDER_OWNER_ONLY);
     // A folder move records no attribution, but refuses the same contexts.
     const attribution = await verifyThreadContext(args.attributionToken, principal);
     if ((artifact.taskId ?? null) === args.taskId) {
       if (args.taskId === null && args.folderId !== undefined && artifact.folderId !== folder?._id) {
-        await setArtifactFolder(ctx, artifact._id, folder?._id);
+        await setArtifactFolder(ctx, artifact._id, folder);
       }
       return null;
     }
@@ -590,7 +596,7 @@ export const moveTaskArtifact = mutation({
     // above covers the target, and comments keep their project scope.
     if (target) ensure(target.projectId).eq(artifact.projectId, taskErrors.TASKS_SAME_PROJECT);
 
-    await moveArtifact(ctx, artifact, { taskId: target?._id, folderId: folder?._id }, user._id, attribution);
+    await moveArtifact(ctx, artifact, { taskId: target?._id, folder }, user._id, attribution);
 
     await transferTaskResourceCount(ctx, { from: task, to: target, field: "artifactCount" });
 

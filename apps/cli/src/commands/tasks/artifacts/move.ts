@@ -28,7 +28,7 @@ export const moveTaskArtifactCommand = addGlobalOptions(
       .argument("<artifactId>", "Artifact ID")
       .option("--to-task <taskId>", "Target task ID or ref. A private project artifact moved into a task becomes Team")
       .option("--to-project", "Move it out of its task into the project, as a Team artifact. One already in the project stays in its folder")
-      .option("--to-folder <folderId>", "Move it into this project folder, from `convoy artifacts folders list`. A private artifact stays private")
+      .option("--to-folder <folderId>", "Move it into this project folder, from `convoy artifacts folders list`. A private artifact stays private. A private folder takes only your own artifacts, makes them private and unpins them")
       .option("--to-root", "Move it out of its folder (or task) to the project's root")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )

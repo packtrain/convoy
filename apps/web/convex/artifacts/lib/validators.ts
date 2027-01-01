@@ -134,10 +134,10 @@ export function toArtifactFolder({ nameSortKey: _sortKey, ...folder }: Doc<"arti
 }
 
 /** A folder as breadcrumbs show it. */
-export const artifactFolderRefValidator = v.object({ _id: v.id("artifactFolders"), name: v.string() });
+export const artifactFolderRefValidator = v.object({ _id: v.id("artifactFolders"), name: v.string(), visibility: artifactVisibilityValidator });
 
-export function toArtifactFolderRef({ _id, name }: Doc<"artifactFolders">): Infer<typeof artifactFolderRefValidator> {
-  return { _id, name };
+export function toArtifactFolderRef({ _id, name, visibility }: Doc<"artifactFolders">): Infer<typeof artifactFolderRefValidator> {
+  return { _id, name, visibility };
 }
 
 /** A project's pinned artifacts, for the sidebar (docs/specs/project-artifacts.md#pins). */

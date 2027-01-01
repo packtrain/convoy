@@ -6,6 +6,7 @@ import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { errors } from "@/convex/artifacts/errors";
 import { showConvexErrorToast } from "@/lib/errors";
+import type { ResourceDragPayload } from "@/lib/tasks/resource-drag";
 
 /** A project artifact or a folder, and the folder it was seen in: null is the root, absent when unknown. */
 export interface FolderMoveItem {
@@ -13,12 +14,25 @@ export interface FolderMoveItem {
   id: string;
   name: string;
   folderId?: string | null;
+  /** The one kind of folder that takes it; absent when both do. */
+  onlyInto?: ResourceDragPayload["onlyInto"];
+  /** For the toast: what a file is before the move. */
+  isPrivate?: boolean;
+  isPinned?: boolean;
 }
 
 /** A folder, or the root (null), which the app calls Artifacts. */
 export interface FolderDestination {
   folderId: Id<"artifactFolders"> | null;
   folderName: string;
+  isPrivate?: boolean;
+}
+
+/** Who sees a file changes only on the way into a private folder; a private one coming out might look shared. */
+function visibilityNote(item: FolderMoveItem, to: FolderDestination): string {
+  if (item.kind === "folder") return "";
+  if (to.isPrivate) return item.isPrivate ? "" : `. Now Private${item.isPinned ? " and unpinned" : ""}: only you and your agents can see it`;
+  return item.isPrivate ? " and stays private" : "";
 }
 
 // The item left the place it was seen in, so the same request fails for every destination.
@@ -47,7 +61,7 @@ export function useMoveToFolder() {
           ...(seenIn !== undefined && { expectedFolderId: seenIn }),
         });
       }
-      toast.success(`"${item.name}" moved to ${to.folderId ? `"${to.folderName}"` : to.folderName}`);
+      toast.success(`"${item.name}" moved to ${to.folderId ? `"${to.folderName}"` : to.folderName}${visibilityNote(item, to)}`);
       return true;
     } catch (error) {
       return STALE.includes(showConvexErrorToast(error, `Could not move the ${item.kind}`));

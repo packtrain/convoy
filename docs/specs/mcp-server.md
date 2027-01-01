@@ -484,7 +484,7 @@ names and arguments keep "project".
 | `move_artifact` | Move an artifact to another task in the same project, to the project with `taskId: null`, or to a folder with `folderId` | Sometimes** |
 | `delete_artifact` | Delete an artifact | No |
 | `list_artifact_folders` | List the project's artifact folders in `parentId`, or at the root | Yes* |
-| `create_artifact_folder` | Create a Team folder for project artifacts, in `parentId` or at the root | Yes* |
+| `create_artifact_folder` | Create a folder for project artifacts, in `parentId` or at the root, where `visibility` can make it private | Yes* |
 | `update_artifact_folder` | Rename an artifact folder | No |
 | `move_artifact_folder` | Move an artifact folder into another one, or to the root | No |
 | `delete_artifact_folder` | Delete an empty artifact folder | No |
@@ -1429,7 +1429,7 @@ Returns up to 100 versions, newest first, without content: `_id`, `name`, `reaso
 | `taskId` | string | No | — | Task ID or ref (e.g. `ABC-5`) |
 | `project` | boolean | No | `false` | Create a project artifact; not with `taskId` |
 | `visibility` | string | No | `team` | `private` or `team`; implies `project` |
-| `folderId` | string | No | — | Project folder to create it in; implies `project`, not with `taskId`. Omit for the root |
+| `folderId` | string | No | — | Project folder to create it in; implies `project`, not with `taskId`. Omit for the root. In a private folder the artifact is private, and `visibility: "team"` fails |
 | `preview` | string | No | — | Card summary, html only |
 | `projectId` | string | No | — | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 | `name` | string | Yes | — | Artifact title |
@@ -1477,7 +1477,7 @@ Semantics mirror targeted editor replacement:
 |-------|------|----------|-------------|
 | `artifactId` | string | Yes | Artifact document ID |
 | `taskId` | string \| null | Unless `folderId` is given | Target task ID or ref (e.g. `ABC-5`), or `null` for the project |
-| `folderId` | string \| null | No | Target project folder, or `null` for the root. Implies `taskId: null`; fails with a task. A team Space's agent has no `folderId`, so its `taskId` is required |
+| `folderId` | string \| null | No | Target project folder, or `null` for the root. Implies `taskId: null`; fails with a task. A private folder takes only the caller's own artifacts and makes them private. A team Space's agent has no `folderId`, so its `taskId` is required |
 | `projectId` | string | No | Required when resolving refs. Optional if configured via `?project=` URL parameter |
 
 Moves the artifact — it leaves the source task, taking its comments. The target
@@ -1498,10 +1498,10 @@ project artifact sent to the project stays private. See
 
 | Tool | Params | Returns |
 |------|--------|---------|
-| `list_artifact_folders` | `parentId?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId` |
-| `create_artifact_folder` | `name`, `parentId?`, `projectId?` | `{ folderId }` |
+| `list_artifact_folders` | `parentId?`, `projectId?` | The folders directly in `parentId` (absent: the root), by name, each with `_id`, `name`, `parentId`, `visibility`. Other members' private folders are left out |
+| `create_artifact_folder` | `name`, `parentId?`, `visibility?`, `projectId?` | `{ folderId }`; an error for a `visibility` other than the parent's |
 | `update_artifact_folder` | `folderId`, `name` | `null` |
-| `move_artifact_folder` | `folderId`, `parentId` (null: the root) | `null`; an error for the folder itself or one inside it. A missing `parentId` is invalid, not the root |
+| `move_artifact_folder` | `folderId`, `parentId` (null: the root) | `null`; an error for the folder itself or one inside it, and between a Team and a private folder. A missing `parentId` is invalid, not the root |
 | `delete_artifact_folder` | `folderId` | `null`; an error while the folder holds a folder or an artifact. Former members' private files move to the root instead |
 
 Names can repeat, so every call takes IDs. A `parentId` or `folderId` that

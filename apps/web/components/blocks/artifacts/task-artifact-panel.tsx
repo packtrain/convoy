@@ -740,7 +740,7 @@ function TaskArtifactPanelContent({
         rootCommentCount={rootCommentCount}
         onClose={onClose}
         taskBreadcrumb={taskBreadcrumb}
-        folderName={artifact.folder?.name}
+        folder={artifact.folder ?? undefined}
         taskRefId={taskRefId}
         isDetailsOpen={isDetailsOpen}
         onToggleDetails={details ? toggleDetails : undefined}

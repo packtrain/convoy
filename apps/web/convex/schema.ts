@@ -1060,7 +1060,7 @@ export default defineSchema({
   artifactFolders: defineTable({
     projectId: v.id("projects"),
     parentId: v.optional(v.id("artifactFolders")), // absent = the root
-    // Always "team" until private folders (OS-3497); the owner is `createdBy`.
+    // The owner is `createdBy`. A subfolder has its parent's visibility, and a private one its owner too.
     visibility: v.union(v.literal("private"), v.literal("team")),
     name: v.string(),
     nameSortKey: v.string(),
@@ -1068,7 +1068,10 @@ export default defineSchema({
     updatedBy: v.id("users"),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_project_parent_visibility_nameSortKey", ["projectId", "parentId", "visibility", "nameSortKey"]),
+  })
+    .index("by_project_parent_visibility_nameSortKey", ["projectId", "parentId", "visibility", "nameSortKey"])
+    // A member's own private folders.
+    .index("by_project_parent_createdBy_visibility_nameSortKey", ["projectId", "parentId", "createdBy", "visibility", "nameSortKey"]),
 
   // A team-wide sidebar pin of a project Team artifact (docs/specs/project-artifacts.md#pins).
   // Its own table, with the name copied, so edits to a pinned artifact don't rerun the sidebar.

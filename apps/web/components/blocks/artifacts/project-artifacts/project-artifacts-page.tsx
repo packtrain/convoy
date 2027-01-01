@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 // Pins each loaded page's end, so a rerun can't skip or repeat rows across pages (merged streams don't record it).
 import { usePaginatedQuery } from "convex-helpers/react";
 import type { FunctionReturnType } from "convex/server";
-import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, FolderInput, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
+import { ArrowDownAZ, CalendarPlus, ChevronDown, Clock, Copy, FileCode, FileLock, FileText, Files, FolderInput, FolderLock, FolderPlus, Inbox, LayoutGrid, Link2, List, ListFilter, Lock, MoreHorizontal, Pin, PinOff, Plus, Send, Trash2, User, Users, type LucideIcon } from "lucide-react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NoAccess } from "@/components/blocks/no-access";
@@ -33,9 +33,10 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDebounce } from "@/hooks/react/use-debounce";
 import { useLastResolvedValue } from "@/hooks/react/use-last-resolved-value";
-import { useAppConvexAuth } from "@/lib/auth/hooks";
+import { useAppAuth, useAppConvexAuth } from "@/lib/auth/hooks";
 import { useProjectPermissions } from "@/lib/authz/use-project-permissions";
 import { artifactNameFromFile, getArtifactFileContentType } from "@/lib/artifacts/hooks/use-task-artifacts";
+import { useArtifactOnlyInto } from "@/lib/artifacts/hooks/use-artifact-only-into";
 import { useProjectArtifactPins, type ArtifactPin } from "@/lib/artifacts/hooks/use-artifact-pin";
 import { readLocalString, writeLocalString } from "@/lib/browser/local-storage";
 import { setResourceDragPayload, type ResourceDragPayload } from "@/lib/tasks/resource-drag";
@@ -46,7 +47,7 @@ import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { cn } from "@/lib/utils";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
-import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
+import { copyId, FolderBreadcrumb, FolderDialog, FolderItem, HOVER_ONLY, PrivateLock, type ArtifactFolder, type DragProps, type FolderDialogTarget } from "./artifact-folders";
 
 const PAGE_SIZE = 40;
 const CARD_GRID = "grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-3";
@@ -80,11 +81,14 @@ const readLayout = (): Layout => (readLocalString(LAYOUT_STORAGE_KEY) === "list"
 
 type ArtifactSummary = FunctionReturnType<typeof api.artifacts.artifacts.listProjectArtifacts>["page"][number];
 
+const toDestination = ({ _id, name, visibility }: Pick<ArtifactFolder, "_id" | "name" | "visibility">) => ({ folderId: _id, folderName: name, isPrivate: visibility === "private" });
+
 /** One folder of the project's own artifacts (docs/specs/project-artifacts.md#artifacts-page): its folders, then a paginated grid or list. */
 export function ProjectArtifactsPage() {
   const { organizationSlug, projectAlias } = useRouteParams<{ organizationSlug: string; projectAlias: string }>();
   const { organizationId } = useCurrentOrgProject();
   const { isAuthenticated } = useAppConvexAuth();
+  const { userId } = useAppAuth();
   const project = useQuery(api.projects.core.getByAlias, isAuthenticated ? { organizationId, alias: projectAlias } : "skip");
   const projectId = project?._id;
   const { myRole, readOnlyReason } = useProjectPermissions(projectId ?? null);
@@ -115,13 +119,18 @@ export function ProjectArtifactsPage() {
     setDeleteTarget(null);
     setMoveTarget(null);
   }
-  const folderCacheKey = projectId ? `${projectId}:${folderParam ?? "root"}` : null;
+  // By viewer: the cache can outlive a sign-out, and it holds private folders and files.
+  const projectCacheKey = projectId && userId ? `${userId}:${projectId}` : null;
+  const folderCacheKey = projectCacheKey && `${projectCacheKey}:${folderParam ?? "root"}`;
   const folderPath = useLastResolvedValue({
     cacheKey: folderCacheKey && `project-artifact-path:${folderCacheKey}`,
     enabled: true,
     value: useQuery(api.artifacts.artifactFolders.getPath, projectId && folderParam !== null ? { projectId, folderId: folderParam } : "skip"),
   });
-  const folderId = folderPath?.at(-1)?._id;
+  const openFolder = folderPath?.at(-1);
+  const folderId = openFolder?._id;
+  // What is created in a private folder is private too (docs/specs/project-artifacts.md#private-folders).
+  const isPrivateFolder = openFolder?.visibility === "private";
   const folders = useLastResolvedValue({
     cacheKey: folderCacheKey && `project-artifact-folders:${folderCacheKey}`,
     enabled: true,
@@ -144,7 +153,7 @@ export function ProjectArtifactsPage() {
     value: isPending || search ? undefined : results,
   });
   const found = useLastResolvedValue({
-    cacheKey: projectId && search ? `project-artifacts-search:${projectId}` : null,
+    cacheKey: projectCacheKey && search ? `project-artifacts-search:${projectCacheKey}` : null,
     enabled: true,
     value: isPending || !search ? undefined : results,
   });
@@ -200,8 +209,9 @@ export function ProjectArtifactsPage() {
   const moveDrops = useArtifactMoveDrops({ projectId: canMove ? projectId : undefined, scope: folderParam ?? "" });
   // The page itself takes a task's artifacts, into the open folder; its own files and folders go onto a folder or a breadcrumb.
   const pageDrop =
-    folderParam === null ? moveDrops.dropTarget("project") : folderId ? moveDrops.dropTarget({ folderId, folderName: folderPath?.at(-1)?.name ?? "" }, { tasksOnly: true }) : null;
+    folderParam === null ? moveDrops.dropTarget("project") : openFolder ? moveDrops.dropTarget(toDestination(openFolder), { tasksOnly: true }) : null;
   const pinFor = useProjectArtifactPins(projectId, { canEdit: canMove });
+  const onlyInto = useArtifactOnlyInto();
   const dragProps = (payload: Omit<ResourceDragPayload, "projectId">): DragProps =>
     canMove
       ? {
@@ -253,9 +263,9 @@ export function ProjectArtifactsPage() {
       folder={folder}
       layout={layout}
       link={appRoute.projectArtifacts(organizationSlug, projectAlias, folder._id)}
-      drop={moveDrops.dropTarget({ folderId: folder._id, folderName: folder.name })}
-      dragProps={dragProps({ kind: "folder", resourceId: folder._id, name: folder.name, folderId: folder.parentId ?? null })}
-      onMove={canMove ? () => setMoveTarget({ kind: "folder", id: folder._id, name: folder.name, folderId: folder.parentId ?? null }) : null}
+      drop={moveDrops.dropTarget(toDestination(folder))}
+      dragProps={dragProps({ kind: "folder", resourceId: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility })}
+      onMove={canMove ? () => setMoveTarget({ kind: "folder", id: folder._id, name: folder.name, folderId: folder.parentId ?? null, onlyInto: folder.visibility }) : null}
       onRename={canMove ? () => setFolderDialog({ kind: "rename", folder }) : null}
       onDelete={canMove ? () => setFolderDialog({ kind: "delete", folder }) : null}
     />
@@ -263,27 +273,32 @@ export function ProjectArtifactsPage() {
   const isLoadingFiles = shownFolders === undefined || shown === undefined || (isPending && shown.length === 0);
   const folderItems = (shownFolders ?? []).map(folderItem);
   const FileItem = layout === "grid" ? ArtifactCard : ArtifactRow;
-  const fileItems = (isLoadingFiles ? [] : shown).map((artifact) => (
-    <FileItem
-      key={artifact._id}
-      artifact={artifact}
-      pin={pinFor?.(artifact) ?? null}
-      onMove={canMove ? () => setMoveTarget({ kind: "artifact", id: artifact._id, name: artifact.name, folderId: artifact.folderId ?? null }) : null}
-      onDelete={canMove ? () => setDeleteTarget(artifact) : null}
-      href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
-      dragProps={dragProps({
-        kind: "artifact",
-        resourceId: artifact._id,
-        name: artifact.name,
-        folderId: artifact.folderId ?? null,
-        isPrivate: artifact.visibility === "private",
-      })}
-    />
-  ));
+  const fileItems = (isLoadingFiles ? [] : shown).map((artifact) => {
+    const pin = pinFor?.(artifact) ?? null;
+    const moving = {
+      kind: "artifact" as const,
+      name: artifact.name,
+      folderId: artifact.folderId ?? null,
+      isPrivate: artifact.visibility === "private",
+      ...(pin?.isPinned && { isPinned: true }),
+      ...onlyInto(artifact),
+    };
+    return (
+      <FileItem
+        key={artifact._id}
+        artifact={artifact}
+        pin={pin}
+        onMove={canMove ? () => setMoveTarget({ ...moving, id: artifact._id }) : null}
+        onDelete={canMove ? () => setDeleteTarget(artifact) : null}
+        href={appRoute.projectArtifact(organizationSlug, projectAlias, artifact._id)}
+        dragProps={dragProps({ ...moving, resourceId: artifact._id })}
+      />
+    );
+  });
   const emptyCopy = isFiltered
     ? { title: "No artifacts match", description: "Try another name, type, or owner." }
     : folderParam
-      ? { title: "This folder is empty", description: "New documents and folders you create here show up here." }
+      ? { title: "This folder is empty", description: isPrivateFolder ? "Only you and your agents can see what you create here." : "New documents and folders you create here show up here." }
       : { title: "No artifacts yet", description: "Documents the team and its agents write for the whole workspace show up here." };
   return (
     <main
@@ -297,7 +312,7 @@ export function ProjectArtifactsPage() {
             path={folderPath ?? undefined}
             organizationSlug={organizationSlug}
             projectAlias={projectAlias}
-            dropTarget={(folderId, folderName) => moveDrops.dropTarget({ folderId, folderName })}
+            dropTarget={(folder) => moveDrops.dropTarget(folder ? toDestination(folder) : { folderId: null, folderName: "Artifacts" })}
           />
         ) : (
           <h1 className="min-w-0 truncate text-sm font-medium">Artifacts</h1>
@@ -342,14 +357,22 @@ export function ProjectArtifactsPage() {
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-52">
-                      <DropdownMenuItem onSelect={() => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId })}>
+                      <DropdownMenuItem onSelect={() => projectId && setFolderDialog({ kind: "create", projectId, parentId: folderId, visibility: isPrivateFolder ? "private" : "team" })}>
                         <FolderPlus /> New folder
                       </DropdownMenuItem>
-                      <DropdownMenuItem
-                        onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
-                      >
-                        <FileLock /> Private document
-                      </DropdownMenuItem>
+                      {/* A team folder holds no private ones, and in a private folder everything new is private. */}
+                      {folderParam === null ? (
+                        <DropdownMenuItem onSelect={() => projectId && setFolderDialog({ kind: "create", projectId, visibility: "private" })}>
+                          <FolderLock /> Private folder
+                        </DropdownMenuItem>
+                      ) : null}
+                      {isPrivateFolder ? null : (
+                        <DropdownMenuItem
+                          onSelect={() => void create(async () => ({ name: "Untitled", visibility: "private" }), "Could not create the document")}
+                        >
+                          <FileLock /> Private document
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem onSelect={() => fileInputRef.current?.click()}>
                         <FileCode /> Upload .md or .html
                       </DropdownMenuItem>
@@ -510,15 +533,6 @@ function TypeBadge({ contentType }: { contentType: ArtifactSummary["contentType"
   );
 }
 
-function PrivateLock({ artifact }: { artifact: ArtifactSummary }) {
-  if (artifact.visibility !== "private") return null;
-  return (
-    <TooltipExt content="Private: only you and your agents">
-      <Lock className="size-3 shrink-0 text-muted-foreground" aria-label="Private" />
-    </TooltipExt>
-  );
-}
-
 function updatedLabel(updatedAt: number) {
   const ago = formatCompactRelativeTime(updatedAt);
   return ago === "now" ? "Updated just now" : `Updated ${ago} ago`;
@@ -640,7 +654,7 @@ function ArtifactCard({ artifact, pin, onMove, onDelete, dragProps, href }: Item
         <span className="flex items-center gap-1.5">
           <ArtifactIcon contentType={artifact.contentType} />
           <TypeBadge contentType={artifact.contentType} />
-          <PrivateLock artifact={artifact} />
+          <PrivateLock visibility={artifact.visibility} />
         </span>
         <span title={artifact.name} className="mt-2.5 line-clamp-2 text-sm font-medium wrap-anywhere">
           {artifact.name}
@@ -668,7 +682,7 @@ function ArtifactRow({ artifact, pin, onMove, onDelete, dragProps, href }: ItemP
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <span className="min-w-0 truncate text-sm font-medium">{artifact.name}</span>
           <TypeBadge contentType={artifact.contentType} />
-          <PrivateLock artifact={artifact} />
+          <PrivateLock visibility={artifact.visibility} />
         </span>
       </AppLink>
       <ArtifactActions artifact={artifact} link={href} pin={pin} onMove={onMove} onDelete={onDelete} time={artifact.updatedAt} className="absolute top-1/2 right-3 -translate-y-1/2" />

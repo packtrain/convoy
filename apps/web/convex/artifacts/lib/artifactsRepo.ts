@@ -359,26 +359,30 @@ export async function deleteArtifact(ctx: MutationCtx, artifact: Doc<"artifacts"
   await ctx.db.delete("artifacts", artifact._id);
 }
 
-/** Files a project artifact in a folder, or at the root. Not an edit, so its time and editor stay (docs/specs/project-artifacts.md#moving-within-the-project). */
-export async function setArtifactFolder(ctx: MutationCtx, artifactId: Id<"artifacts">, folderId: Id<"artifactFolders"> | undefined): Promise<void> {
-  await ctx.db.patch("artifacts", artifactId, { folderId });
+/**
+ * Files a project artifact in a folder, or at the root. Not an edit, so its time and editor stay
+ * (docs/specs/project-artifacts.md#moving-within-the-project). A private folder makes it private; no other place changes that.
+ */
+export async function setArtifactFolder(ctx: MutationCtx, artifactId: Id<"artifacts">, folder: Doc<"artifactFolders"> | null): Promise<void> {
+  await ctx.db.patch("artifacts", artifactId, { folderId: folder?._id });
+  if (folder?.visibility === "private") await setArtifactVisibility(ctx, artifactId, "private");
 }
 
 /**
- * Moves an artifact to a task, or to its project (in `folderId`, or at the root) with no task: project artifacts store `visibility` and a name
- * sort key. Comments' denormalized `taskId` follows (docs/specs/project-artifacts.md#artifactcomments-changed).
+ * Moves an artifact to a task, or to its project (in `folder`, or at the root) with no task: project artifacts store `visibility`, the
+ * folder's or Team, and a name sort key. Comments' denormalized `taskId` follows (docs/specs/project-artifacts.md#artifactcomments-changed).
  */
 export async function moveArtifact(
   ctx: MutationCtx,
   artifact: Doc<"artifacts">,
-  { taskId, folderId }: { taskId?: Id<"tasks">; folderId?: Id<"artifactFolders"> },
+  { taskId, folder }: { taskId?: Id<"tasks">; folder: Doc<"artifactFolders"> | null },
   userId: Id<"users">,
   attribution?: Attribution
 ): Promise<void> {
   await ctx.db.patch("artifacts", artifact._id, {
     taskId,
-    folderId,
-    visibility: taskId ? undefined : "team",
+    folderId: folder?._id,
+    visibility: taskId ? undefined : (folder?.visibility ?? "team"),
     // Task artifacts from before OS-2860 have none, and the project's Name sort reads it.
     nameSortKey: toArtifactNameSortKey(artifact.name),
     updatedBy: userId,

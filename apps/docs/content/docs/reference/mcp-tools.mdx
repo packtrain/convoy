@@ -1066,7 +1066,7 @@ project artifact only you and your agents see. Outside a thread, pass one.
 | `taskId` | `string` | No | Task ID or ref. |
 | `project` | `boolean` | No | `true` creates a project artifact, Team by default. Don't pass `taskId` with it. |
 | `visibility` | `string` | No | `private` (only you and your agents) or `team`. Implies `project`. |
-| `folderId` | `string` | No | Project folder to create it in, from `list_artifact_folders`. Implies `project`. Omit for the root. |
+| `folderId` | `string` | No | Project folder to create it in, from `list_artifact_folders`. Implies `project`. Omit for the root. In a private folder the artifact is private, and `visibility: team` fails. |
 | `preview` | `string` | No | Plain-text card summary, up to 500 characters. Pass it for `html`; Markdown derives its own and rejects one. |
 | `name` | `string` | Yes | Artifact title. |
 | `content` | `string` | No | Artifact body. Default empty string. Markdown shows an image as `![alt](/files/<id>)`, from `convoy tasks artifacts upload-image`. A `data:` image URL in Markdown is rejected, here and in every artifact write. |
@@ -1113,12 +1113,16 @@ inside a successful JSON-RPC response.
 ### `move_artifact`
 
 Move an artifact to another task in the same project, to the project, or into
-one of the project's folders. An artifact that leaves a task takes its comments
-with it. A task artifact
-moved to the project is Team, and a private project artifact moved into a task
-becomes Team. Sending an artifact where it already is changes nothing: a private
-project artifact sent to the project stays private. A move between folders keeps
-everything on the artifact, including who can see it and its "last updated" time.
+one of the project's folders. Its comments go with it. Who can see it afterwards
+depends on where it goes:
+
+- **Into a task:** everyone in the project, even if it was private.
+- **Into a private folder:** only you and your agents. It takes only artifacts
+  you own, and removes their sidebar pin.
+- **To the project's root or a team folder:** an artifact from a task becomes
+  Team. A project artifact keeps its visibility, so a private one stays private.
+
+A move within the project doesn't change the artifact's "last updated" time.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -1138,7 +1142,8 @@ Delete an artifact.
 ### `list_artifact_folders`
 
 List the folders of the project's artifacts directly in `parentId`, or at the
-root without it, by name. Folder names can repeat, so the other tools take IDs.
+root without it, by name: the team's and your private ones, each with its
+`visibility`. Folder names can repeat, so the other tools take IDs.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
@@ -1147,13 +1152,16 @@ root without it, by name. Folder names can repeat, so the other tools take IDs.
 
 ### `create_artifact_folder`
 
-Create a folder every project member can see. Returns `{ folderId }`.
+Create a folder for project artifacts. Every project member sees it, unless it
+is private: then only you and your agents see it and what is in it. A folder in
+another folder has that folder's visibility. Returns `{ folderId }`.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `projectId` | `string` | No | Defaults to the connection's project. |
 | `name` | `string` | Yes | Up to 120 characters. |
 | `parentId` | `string` | No | Folder to create it in. Omit for the root. |
+| `visibility` | `"private" \| "team"` | No | For a folder at the root; `team` by default. With `parentId`, the call fails unless it matches the parent's. |
 
 ### `update_artifact_folder`
 
@@ -1167,7 +1175,8 @@ Rename a folder.
 ### `move_artifact_folder`
 
 Move a folder, with everything in it, into another folder or to the root. The
-call fails when the target is the folder itself or a folder inside it.
+call fails when the target is the folder itself or a folder inside it, and
+between a team folder and a private one.
 
 | Argument | Type | Required | Notes |
 |---|---|---|---|

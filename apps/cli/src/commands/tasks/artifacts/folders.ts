@@ -30,7 +30,7 @@ const parentArgs = (parent: string | undefined): { parentId?: Id<"artifactFolder
 const listCommand = addGlobalOptions(
   addOutputOptions(
     new Command("list")
-      .description("List the folders directly in a folder, or at the project's root, by name")
+      .description("List the team's folders and your private ones directly in a folder, or at the project's root, by name")
       .option("--parent <folderId>", "Folder to look in (default: the root)")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
@@ -43,7 +43,7 @@ const listCommand = addGlobalOptions(
     printOutput(resolveOutputMode(options), folders, (value) => {
       console.log(chalk.bold(options.parent ? `\nFolders in ${options.parent}` : "\nFolders"));
       if (value.length === 0) console.log("  (none)");
-      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})`);
+      for (const folder of value) console.log(`  - ${plain(folder.name)} (${folder._id})${folder.visibility === "private" ? " private" : ""}`);
       console.log();
     });
   });
@@ -52,16 +52,22 @@ const listCommand = addGlobalOptions(
 const createCommand = addGlobalOptions(
   addOutputOptions(
     new Command("create")
-      .description("Create a folder for project artifacts, visible to every project member")
+      .description("Create a folder for project artifacts: Team, which every project member sees, or private. In another folder it has that folder's visibility")
       .requiredOption("--name <name>", "Folder name")
       .option("--parent <folderId>", "Folder to create it in (default: the root)")
+      .option("--private", "A folder only you and your agents see, and everything in it. At the root or in another private folder")
       .option("--org <org>", "Organization ID or slug (used with --project alias)")
   )
-).action(async (options: ParentOptions & { name: string }, cmd: Command) => {
+).action(async (options: ParentOptions & { name: string; private?: boolean }, cmd: Command) => {
   await runOneShotCommand(cmd, async ({ client, config }) => {
     const parent = parentArgs(options.parent);
     const { projectId } = await resolveProjectFromCommand(client, config, cmd, options.org);
-    const folderId: string = await client.mutation(api.artifacts.artifactFolders.create, { projectId, name: options.name, ...parent });
+    const folderId: string = await client.mutation(api.artifacts.artifactFolders.create, {
+      projectId,
+      name: options.name,
+      ...parent,
+      ...(options.private && { visibility: "private" as const }),
+    });
     printOutput(resolveOutputMode(options), { folderId }, () => {
       console.log(chalk.green("✓") + " Folder created");
       console.log(`  ID: ${folderId}`);
@@ -87,7 +93,7 @@ const renameCommand = addGlobalOptions(
 const moveCommand = addGlobalOptions(
   addOutputOptions(
     new Command("move")
-      .description("Move a folder, with everything in it, into another folder or to the project's root")
+      .description("Move a folder, with everything in it, into another folder or to the project's root. It stays Team or private, so a folder of the other kind refuses it")
       .argument("<folderId>", "Folder ID")
       .option("--to-folder <folderId>", "Folder to move it into; not itself or one inside it")
       .option("--to-root", "Move it to the project's root")

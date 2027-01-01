@@ -10,10 +10,15 @@ const RESOURCE_DRAG_KIND_MIME_PREFIX = "application/x-convoy-resource-kind-";
 const RESOURCE_DRAG_FROM_PROJECT_MIME = "application/x-convoy-resource-from-project";
 // The dragged folder, so it can refuse itself while the drag hovers.
 const RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX = "application/x-convoy-resource-folder-id-";
+// The item's `onlyInto`, so a folder of the other kind can refuse it while the drag hovers.
+const RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX = "application/x-convoy-resource-only-into-";
 
 const RESOURCE_KINDS = ["artifact", "attachment", "folder"] as const;
 
 export type ResourceDragKind = (typeof RESOURCE_KINDS)[number];
+
+const FOLDER_KINDS = ["private", "team"] as const;
+export type FolderKind = (typeof FOLDER_KINDS)[number];
 
 export interface ResourceDragPayload {
   kind: ResourceDragKind;
@@ -31,6 +36,8 @@ export interface ResourceDragPayload {
   isPrivate?: boolean;
   // Dragged from its sidebar pin, so a move into a task can say it leaves the sidebar.
   isPinned?: boolean;
+  // The one kind of folder that takes it; absent when both do (docs/specs/project-artifacts.md#private-folders).
+  onlyInto?: FolderKind;
 }
 
 // DataTransfer values are unreadable during dragover, so the project scope is
@@ -49,6 +56,7 @@ export function setResourceDragPayload(
   dataTransfer.setData(resourceDragProjectMime(payload.projectId), "");
   dataTransfer.setData(`${RESOURCE_DRAG_KIND_MIME_PREFIX}${payload.kind}`, "");
   if (payload.kind === "folder") dataTransfer.setData(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${payload.resourceId.toLowerCase()}`, "");
+  if (payload.onlyInto) dataTransfer.setData(`${RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX}${payload.onlyInto}`, "");
   if (payload.taskId === undefined) dataTransfer.setData(RESOURCE_DRAG_FROM_PROJECT_MIME, "");
 }
 
@@ -72,12 +80,17 @@ export function dragHasArtifactForProject(
   );
 }
 
-/** One of the project's own artifacts or folders, which a folder can take; not the folder `intoId` itself. */
-export function dragHasFolderItemForProject(dataTransfer: DataTransfer, projectId: string, intoId: string | null): boolean {
+/** False for an item that only a folder of the other kind takes. */
+export function dragFitsFolderKind(dataTransfer: DataTransfer, kind: FolderKind): boolean {
+  return !FOLDER_KINDS.some((other) => other !== kind && dataTransfer.types.includes(`${RESOURCE_DRAG_ONLY_INTO_MIME_PREFIX}${other}`));
+}
+
+/** One of the project's own artifacts or folders that the folder `into` can take, or the root (null): not itself, nor one only the other kind takes. */
+export function dragHasFolderItemForProject(dataTransfer: DataTransfer, projectId: string, into: { id: string; kind: FolderKind } | null): boolean {
+  if (!dragHasResourceForProject(dataTransfer, projectId) || !dataTransfer.types.includes(RESOURCE_DRAG_FROM_PROJECT_MIME)) return false;
   return (
-    dragHasResourceForProject(dataTransfer, projectId) &&
-    dataTransfer.types.includes(RESOURCE_DRAG_FROM_PROJECT_MIME) &&
-    (intoId === null || !dataTransfer.types.includes(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${intoId.toLowerCase()}`))
+    into === null ||
+    (!dataTransfer.types.includes(`${RESOURCE_DRAG_FOLDER_ID_MIME_PREFIX}${into.id.toLowerCase()}`) && dragFitsFolderKind(dataTransfer, into.kind))
   );
 }
 
@@ -117,7 +130,7 @@ export function readResourceDragPayload(
     return null;
   }
 
-  const { kind, projectId, resourceId, taskId, taskRef, name, folderId, isPrivate, isPinned } = parsed as Record<
+  const { kind, projectId, resourceId, taskId, taskRef, name, folderId, isPrivate, isPinned, onlyInto } = parsed as Record<
     string,
     unknown
   >;
@@ -153,5 +166,7 @@ export function readResourceDragPayload(
     ...(folderId !== undefined && { folderId }),
     ...(isPrivate === true && { isPrivate }),
     ...(isPinned === true && { isPinned }),
+    // The server checks it again, so a malformed one may pass as absent.
+    ...(FOLDER_KINDS.includes(onlyInto as FolderKind) && { onlyInto: onlyInto as FolderKind }),
   };
 }

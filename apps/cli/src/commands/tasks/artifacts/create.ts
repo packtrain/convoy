@@ -58,8 +58,8 @@ export const createTaskArtifactCommand = addGlobalOptions(
       )
       .option("--preview <text>", "Plain-text card summary, up to 500 characters; html only (Markdown derives its own)")
       .option("--private", "A project artifact only you and your agents see")
-      .option("--team", "A project artifact every project member sees (the default with --project)")
-      .option("--folder <folderId>", "Create it in this project folder, from `convoy artifacts folders list` (default: the root)")
+      .option("--team", "A project artifact every project member sees (the default with --project, except in a private folder)")
+      .option("--folder <folderId>", "Create it in this project folder, from `convoy artifacts folders list` (default: the root). In a private folder it is private")
       .option("--run-id <id>", "Optional run identifier")
       .addHelpText(
         "after",

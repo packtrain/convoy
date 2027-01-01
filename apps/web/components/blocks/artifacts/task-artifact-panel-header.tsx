@@ -46,6 +46,7 @@ import {
 import { TooltipExt } from "@/components/custom/tooltip-ext";
 import { AppLink, useNavigation, type RouteTarget } from "@/lib/navigation";
 import { MoveToFolderDialog } from "@/components/blocks/artifacts/artifact-move";
+import { useArtifactOnlyInto } from "@/lib/artifacts/hooks/use-artifact-only-into";
 import { DeleteArtifactDialog } from "@/components/blocks/artifacts/delete-artifact-dialog";
 import { copyArtifactLink } from "@/lib/artifacts/share-link";
 import { UNTITLED_ARTIFACT_NAME, type useArtifactNameAutosave } from "@/lib/artifacts/hooks/use-artifact-name-autosave";
@@ -80,7 +81,7 @@ export function TaskArtifactPanelHeader({
   rootCommentCount,
   onClose,
   taskBreadcrumb,
-  folderName,
+  folder,
   taskRefId,
   isDetailsOpen = false,
   onToggleDetails,
@@ -114,7 +115,7 @@ export function TaskArtifactPanelHeader({
   onClose: () => void;
   taskBreadcrumb: RouteTarget | null;
   /** A project artifact's folder, which the breadcrumb then opens. */
-  folderName?: string;
+  folder?: Pick<Doc<"artifactFolders">, "name" | "visibility">;
   taskRefId?: string;
   isDetailsOpen?: boolean;
   /** Shows the Details button, for a host with a details sidebar. */
@@ -131,6 +132,7 @@ export function TaskArtifactPanelHeader({
   if (moveTarget && !canManage) setMoveTarget(null);
   const pinFor = useProjectArtifactPins(artifact.projectId, { canEdit: !disabled });
   const pin = pinFor?.(artifact) ?? null;
+  const onlyInto = useArtifactOnlyInto();
   // A private project artifact keeps the pin's slot, disabled, so the header doesn't shift on a switch.
   const showDisabledPin = pinFor !== null && !artifact.taskId && artifact.visibility === "private";
 
@@ -163,10 +165,10 @@ export function TaskArtifactPanelHeader({
             <ChevronLeft aria-hidden className={cn("size-3.5 shrink-0 self-center text-muted-foreground", !taskRefId && "max-md:hidden")} />
             <AppLink
               href={taskBreadcrumb}
-              title={folderName}
+              title={folder?.name}
               className={cn("max-w-48 shrink-0 truncate text-sm font-medium text-muted-foreground hover:text-foreground", !taskRefId && "max-md:hidden")}
             >
-              {taskRefId ?? folderName ?? "Artifacts"}
+              {taskRefId ?? folder?.name ?? "Artifacts"}
             </AppLink>
           </>
         ) : null}
@@ -198,6 +200,7 @@ export function TaskArtifactPanelHeader({
             visibility={artifact.visibility}
             ownerId={artifact.createdBy}
             isPinned={pin?.isPinned ?? false}
+            isInPrivateFolder={folder?.visibility === "private"}
           />
         ) : null}
         {!fullPage && fullPageHref ? (
@@ -328,7 +331,19 @@ export function TaskArtifactPanelHeader({
               </DropdownMenuSubContent>
             </DropdownMenuSub>
             {canManage ? (
-              <DropdownMenuItem onSelect={() => setMoveTarget({ kind: "artifact", id: artifact._id, name: artifact.name, folderId: artifact.folderId ?? null })}>
+              <DropdownMenuItem
+                onSelect={() =>
+                  setMoveTarget({
+                    kind: "artifact",
+                    id: artifact._id,
+                    name: artifact.name,
+                    folderId: artifact.folderId ?? null,
+                    isPrivate: artifact.visibility === "private",
+                    isPinned: pin?.isPinned,
+                    ...onlyInto(artifact),
+                  })
+                }
+              >
                 <FolderInput />
                 Move to…
               </DropdownMenuItem>
@@ -395,11 +410,14 @@ function ArtifactVisibilityMenu({
   visibility,
   ownerId,
   isPinned,
+  isInPrivateFolder,
 }: {
   artifactId: Id<"artifacts">;
   visibility: ArtifactVisibility;
   ownerId: Id<"users">;
   isPinned: boolean;
+  /** Its files stay private (docs/specs/project-artifacts.md#private-folders). */
+  isInPrivateFolder: boolean;
 }) {
   const viewer = useQuery(api.users.core.current);
   const updateArtifact = useMutation(api.artifacts.artifacts.updateTaskArtifact);
@@ -431,12 +449,13 @@ function ArtifactVisibilityMenu({
         <DropdownMenuRadioGroup value={visibility} onValueChange={(next) => choose(next as ArtifactVisibility)}>
           {(Object.keys(VISIBILITY) as ArtifactVisibility[]).map((key) => {
             const option = VISIBILITY[key];
+            const isBlocked = key === "team" && isInPrivateFolder;
             return (
-              <DropdownMenuRadioItem key={key} value={key} className="items-start">
+              <DropdownMenuRadioItem key={key} value={key} disabled={isBlocked} className="items-start">
                 <option.icon className="mt-0.5" />
                 <span className="flex flex-col">
                   <span>{option.label}</span>
-                  <span className="text-xs text-muted-foreground">{option.description}</span>
+                  <span className="text-xs text-muted-foreground">{isBlocked ? "Move it out of its private folder first" : option.description}</span>
                 </span>
               </DropdownMenuRadioItem>
             );

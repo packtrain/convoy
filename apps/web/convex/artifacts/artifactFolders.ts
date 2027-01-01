@@ -11,23 +11,33 @@ import {
   getVisibleArtifactFolderById,
   insertArtifactFolder,
   listArtifactFolderPath,
+  listPrivateArtifactFolders,
   listPrivateArtifactsOnlyIn,
   listTeamArtifactFolders,
+  listVisibleArtifactFolders,
   moveArtifactFolder,
   normalizeArtifactFolderId,
   renameArtifactFolder,
 } from "./lib/artifactFoldersRepo";
 import { normalizeArtifactFolderName } from "./lib/normalize";
 import { requireArtifactFolderIn, requireWritableArtifactFolder } from "./lib/permissions";
-import { artifactFolderRefValidator, artifactFolderValidator, toArtifactFolder, toArtifactFolderRef } from "./lib/validators";
+import {
+  artifactFolderRefValidator,
+  artifactFolderValidator,
+  artifactVisibilityValidator,
+  toArtifactFolder,
+  toArtifactFolderRef,
+  type ArtifactVisibility,
+} from "./lib/validators";
 
 // Folders of project artifacts (docs/specs/project-artifacts.md#folders).
 
+// Per visibility and owner, so a teammate's hidden private folders never count against anyone else.
 const MAX_FOLDERS_PER_PARENT = 200;
 // ponytail: a folder with more files of departed members stays undeletable; batch the move if that happens.
 const MAX_ABANDONED_ARTIFACTS = 200;
 
-/** The folders directly in `parentId`, or at the root without one, by name. Empty without access or for a bad ID. */
+/** The team's folders and the caller's private ones directly in `parentId` (the root without one), by name. Empty without access or for a bad ID. */
 export const list = query({
   args: { projectId: v.id("projects"), parentId: v.optional(v.string()), apiKey: v.optional(v.string()) },
   returns: v.array(artifactFolderValidator),
@@ -36,7 +46,8 @@ export const list = query({
     if (!auth || !(await hasProjectAccess(ctx, auth.principal, args.projectId, ProjectPermission.TASK_VIEW))) return [];
     const parentId = args.parentId === undefined ? undefined : normalizeArtifactFolderId(ctx, args.parentId);
     if (parentId === null) return [];
-    return (await listTeamArtifactFolders(ctx, args.projectId, parentId, MAX_FOLDERS_PER_PARENT)).map(toArtifactFolder);
+    // The limit is per visibility, so a full place holds twice that.
+    return (await listVisibleArtifactFolders(ctx, args.projectId, parentId, auth.user._id, 2 * MAX_FOLDERS_PER_PARENT)).map(toArtifactFolder);
   },
 });
 
@@ -54,22 +65,38 @@ export const getPath = query({
   },
 });
 
-async function requireRoomForFolder(ctx: MutationCtx, projectId: Id<"projects">, parentId: Id<"artifactFolders"> | undefined): Promise<void> {
-  const siblings = await listTeamArtifactFolders(ctx, projectId, parentId, MAX_FOLDERS_PER_PARENT);
+async function requireRoomForFolder(
+  ctx: MutationCtx,
+  { projectId, parentId, visibility, userId }: { projectId: Id<"projects">; parentId?: Id<"artifactFolders">; visibility: ArtifactVisibility; userId: Id<"users"> }
+): Promise<void> {
+  const siblings =
+    visibility === "team"
+      ? await listTeamArtifactFolders(ctx, projectId, parentId, MAX_FOLDERS_PER_PARENT)
+      : await listPrivateArtifactFolders(ctx, projectId, parentId, userId, MAX_FOLDERS_PER_PARENT);
   ensure(siblings.length < MAX_FOLDERS_PER_PARENT).isTrue(errors.artifactFolderLimit(MAX_FOLDERS_PER_PARENT));
 }
 
-/** Creates a team folder in `parentId`, or at the root. Names can repeat. */
+/** Creates a folder in `parentId`, or at the root. Names can repeat. */
 export const create = mutation({
-  args: { projectId: v.id("projects"), parentId: v.optional(v.id("artifactFolders")), name: v.string(), apiKey: v.optional(v.string()) },
+  args: {
+    projectId: v.id("projects"),
+    parentId: v.optional(v.id("artifactFolders")),
+    name: v.string(),
+    /** Default: the parent's, or `team` at the root. Another one than the parent's is rejected. */
+    visibility: v.optional(artifactVisibilityValidator),
+    apiKey: v.optional(v.string()),
+  },
   returns: v.id("artifactFolders"),
   handler: async (ctx, args) => {
     const { user, principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     await requireAuthorizedProject(ctx, principal, args.projectId, ProjectPermission.TASK_UPDATE);
     const parent = args.parentId ? await requireArtifactFolderIn(ctx, args.projectId, args.parentId, user._id) : null;
     const name = normalizeArtifactFolderName(args.name);
-    await requireRoomForFolder(ctx, args.projectId, args.parentId);
-    return insertArtifactFolder(ctx, { projectId: args.projectId, parentId: args.parentId, visibility: parent?.visibility ?? "team", name }, user._id);
+    const visibility = args.visibility ?? parent?.visibility ?? "team";
+    if (parent) ensure(visibility).eq(parent.visibility, errors.ARTIFACT_FOLDER_VISIBILITY);
+    const place = { projectId: args.projectId, parentId: args.parentId, visibility };
+    await requireRoomForFolder(ctx, { ...place, userId: user._id });
+    return insertArtifactFolder(ctx, { ...place, name }, user._id);
   },
 });
 
@@ -83,7 +110,7 @@ export const rename = mutation({
   },
 });
 
-/** Moves a folder, with everything in it, into `parentId` or to the root (null) (docs/specs/project-artifacts.md#moving-within-the-project). */
+/** Moves a folder, with everything in it, into `parentId` of the same visibility or to the root (null) (docs/specs/project-artifacts.md#moving-within-the-project). */
 export const move = mutation({
   args: {
     folderId: v.id("artifactFolders"),
@@ -99,9 +126,10 @@ export const move = mutation({
     if (args.expectedParentId !== undefined) ensure(from).eq(args.expectedParentId, errors.ARTIFACT_FOLDER_MOVED);
     if (from === args.parentId) return null;
     const parent = args.parentId ? await requireArtifactFolderIn(ctx, folder.projectId, args.parentId, user._id) : null;
+    if (parent) ensure(parent.visibility).eq(folder.visibility, errors.ARTIFACT_FOLDER_VISIBILITY);
     const path = parent ? await listArtifactFolderPath(ctx, parent) : [];
     ensure(path.some((above) => above._id === folder._id)).isFalse(errors.ARTIFACT_FOLDER_INTO_ITSELF);
-    await requireRoomForFolder(ctx, folder.projectId, parent?._id);
+    await requireRoomForFolder(ctx, { projectId: folder.projectId, parentId: parent?._id, visibility: folder.visibility, userId: user._id });
     await moveArtifactFolder(ctx, folder._id, parent?._id, user._id);
     return null;
   },

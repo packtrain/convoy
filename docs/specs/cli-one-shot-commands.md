@@ -52,7 +52,7 @@ Commands covered:
 - `convoy artifacts versions <artifactId>`, `convoy artifacts restore <artifactId> --version <versionId>`
 - `convoy artifacts delete <artifactId>`
 - `convoy artifacts folders list [--parent <folderId>]`
-- `convoy artifacts folders create --name <name> [--parent <folderId>]`
+- `convoy artifacts folders create --name <name> [--parent <folderId>] [--private]`
 - `convoy artifacts folders rename <folderId> --name <name>`
 - `convoy artifacts folders move <folderId> (--to-folder <folderId> | --to-root)`
 - `convoy artifacts folders delete <folderId>`
@@ -676,7 +676,7 @@ does not repeat". `--limit` takes a whole number from 1.
 - The task (`<taskId>` or `--task`) accepts an ID or ref, resolved like `tasks get` (`--project`, `--org`).
 - Without a task, `--project` (bare or with an ID or alias) creates a project artifact, Team unless
   `--private`. `--private` or `--team` without a task means `--project`; they conflict with each other.
-- `--folder <folderId>` creates it in that folder, in the folder's own project unless `--project` names one.
+- `--folder <folderId>` creates it in that folder, in the folder's own project unless `--project` names one. In a private folder it is private, and `--team` fails.
   It fails with a task.
 - Neither a task nor `--project` sends no target, and the server applies the agent default
   (docs/specs/project-artifacts.md#agent-defaults): it fails outside a Convoy thread. An empty task value fails.
@@ -706,7 +706,9 @@ does not repeat". `--limit` takes a whole number from 1.
   already in the project stays in its folder.
 - `--to-folder` and `--to-root` send `folderId` (null for the root) and change
   only where a project artifact is
-  ([project-artifacts.md](project-artifacts.md#moving-within-the-project)).
+  ([project-artifacts.md](project-artifacts.md#moving-within-the-project)),
+  except that a private folder also makes it private
+  ([rules](project-artifacts.md#private-folders)).
 - JSON output returns `{ artifactId, taskId }`, with `taskId: null` after a
   move to the project, plus `folderId` for `--to-folder` and `--to-root`.
 - Text output names the place: `Task: <id>`, `Folder: <id>`,
@@ -751,6 +753,8 @@ does not repeat". `--limit` takes a whole number from 1.
 - `list` and `create` use the project (`--project`, else the configured one);
   `--parent <folderId>` is the folder to look or create in, else the root.
   A missing folder fails with "Folder not found", here and in `artifacts list --folder`.
+- `create --private` makes a private folder. `list` text output ends a private
+  folder's line with `private`; `--json` has each folder's `visibility`.
 - `move` needs exactly one of `--to-folder` and `--to-root`, so a forgotten
   target never means the root.
 - JSON output: `list` the folders, `create` and `rename` `{ folderId }`,
