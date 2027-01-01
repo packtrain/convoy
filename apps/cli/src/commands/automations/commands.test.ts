@@ -148,7 +148,7 @@ describe("automations commands", () => {
     mutation.mockReset().mockResolvedValue("auto_1");
     const source = { connectionId: "conn_2", provider: "zorb", service: "Zorb", event: "FOUND", name: "Orb found", version: "1", settings: [{ name: "cave", label: "Cave ID", value: "c_1" }] };
     let now: object = { ...stored, trigger: { kind: "connection.event", conditions: [], source }, startBlock: "waiting" };
-    query.mockImplementation(async (fn: FunctionReference<"query">) => (is(fn, api.automations.core.get) ? now : is(fn, api.integrations.automationTools.get) ? null : projects));
+    query.mockImplementation(async (fn: FunctionReference<"query">) => (is(fn, api.automations.core.get) ? now : is(fn, api.automations.core.taskConditionOptions) ? { lists: [{ key: "list:l1", ref: "BUGS", name: "Bugs" }], labels: [] } : is(fn, api.integrations.automationTools.get) ? null : projects));
     const flags = { name: "Orbs", do: "thread", profileId: "profile_1", pathId: "path_1" };
     // The help names no service, as a project can have none of it, and says which directory such an event takes.
     const help = (flag: string) => createAutomationCommand.options.find(({ long }) => long === flag)!.description;
@@ -163,6 +163,10 @@ describe("automations commands", () => {
       expect(output()).toContain("Set: cave=c_1");
       expect(output()).toContain("Warning: Doesn't start until a project admin allows it");
       expect(output()).toContain("The user has to allow it.");
+      // A task instead, with its texts as typed.
+      await invoke(createAutomationCommand, { name: "Orbs", do: "task", list: "Bugs", title: "Orb: {{event.title}}", on: "caves:orb-found", set: ["Cave ID=c_1"] });
+      expect(mutation.mock.lastCall?.[1]).toMatchObject({ trigger: { source }, actions: [{ kind: "create_task", listKey: "list:l1", title: "Orb: {{event.title}}" }] });
+      expect(action).toHaveBeenLastCalledWith(api.integrations.automationTools.request, expect.objectContaining({ automationId: "auto_1", tools: [] }));
       // The connection's own name has a colon, and a listed value goes by its name or its ID.
       for (const team of ["design", "t2"]) {
         await invoke(createAutomationCommand, { ...flags, on: "Acme: Linear:Issue created", set: [`team=${team}`] });
@@ -657,6 +661,7 @@ describe("automations commands", () => {
             { _id: "run_3", at: 0, aboutLabel: "acme/web#6 PR 6", outcome: "queued" },
             { _id: "run_4", at: 0, aboutLabel: "acme/web#7 PR 7", outcome: "skipped", reason: "unavailable", missing: "workspace" },
             { _id: "run_5", at: 0, aboutLabel: "acme/web#8 PR 8", outcome: "skipped", reason: "unavailable", missing: "grant" },
+            { _id: "run_6", at: 0, aboutLabel: "ENG-7 Login fails", outcome: "skipped", reason: "precheck", error: "this item already has its task", taskId: "task_1", taskRef: "WEB-12" },
           ],
           isDone: true,
           continueCursor: "",
@@ -673,6 +678,7 @@ describe("automations commands", () => {
     expect(output()).toContain("acme/web#6 PR 6\n    queued: waiting for the project's workspace");
     expect(output()).toContain("acme/web#7 PR 7\n    skipped: The project's workspace is not ready");
     expect(output()).toContain("acme/web#8 PR 8\n    skipped: The project's grant for this automation is gone");
+    expect(output()).toContain("ENG-7 Login fails\n    skipped: this item already has its task · task WEB-12");
     await expect(invoke(runsAutomationCommand, { limit: "500" }, ["auto_1"])).rejects.toThrow("--limit must be a whole number from 1 to 100");
 
     await invoke(limitAutomationsCommand, {});

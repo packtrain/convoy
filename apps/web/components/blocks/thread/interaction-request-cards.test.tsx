@@ -103,7 +103,7 @@ describe("tools an agent asked for its automations", () => {
   });
   const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear", ambiguous: false };
   const asked = (over: object = {}) => ({
-    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", event: null, hasConditions: true, outsideAuthors: null, prompt: "Read the issue\u200B.",
+    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", actions: ["start_thread"], event: null, hasConditions: true, outsideAuthors: null, prompt: "Read the issue\u200B.",
     tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
     project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, ...over,
   });
@@ -180,6 +180,13 @@ describe("tools an agent asked for its automations", () => {
     expect(lines(both)).toEqual([["Starts on", "Orb found · Cave ID: c_1"], ["Without asking", "Delete issueCreate issue"]]);
     expect(both.getByRole("button", { name: "Orb found · Cave ID: c_1 in Caves on Zorb" })).toBeTruthy();
     expect(lines(show(asked({ event, tools: [] })))).toEqual([["Starts on", "Orb found · Cave ID: c_1"]]);
+    // One that makes a task says so. Without a thread no agent reads what outsiders write, and there is no prompt.
+    const task = show(asked({ event, tools: [], actions: ["create_task"], outsideAuthors: "Zorb", prompt: "" }));
+    expect(lines(task)).toEqual([["Starts on", "Orb found · Cave ID: c_1"], ["Does", "Creates a task"]]);
+    expect(task.getByText("Creates tasks from what people outside your team write in Zorb. A task can set off other automations.")).toBeTruthy();
+    fireEvent.click(task.getByRole("button", { name: "Details" }));
+    expect(task.queryByText("Prompt")).toBeNull();
+    expect(lines(show(asked({ event, actions: ["create_task", "start_thread"] })))[1]).toEqual(["Does", "Creates a task and starts a thread on it"]);
     // Two connections of the service, so the card says which.
     expect(lines(show(asked({ event: { ...event, ambiguous: true }, tools: [] })))).toEqual([["Starts on", "Orb found · Cave ID: c_1 · Caves"]]);
     // Allowed before: only the tools are asked for, and the event is a detail.
@@ -188,6 +195,7 @@ describe("tools an agent asked for its automations", () => {
     expect(later.queryByText("Starts on")).toBeNull();
     fireEvent.click(later.getByRole("button", { name: "Details" }));
     expect(lines(later)).toContainEqual(["Trigger", "Orb found · Cave ID: c_1 in Caves"]);
+    expect(lines(show(asked({ event: { ...event, asked: false }, actions: ["create_task", "start_thread"] })))).toEqual([["Does", "Creates a task and starts a thread on it"], ["Without asking", "Delete issueCreate issue"]]);
   });
 
   // Closest: the test above, where each click answers one card.

@@ -11,7 +11,7 @@ import { getThreadById } from "../cli/threads/lib/cliThreadsRepo";
 import { getOptionalAuthenticatedAccess, getOptionalAuthenticatedUser } from "../lib/access/auth";
 import { authorizeProjectAccess, hasProjectAccess, requireAuthorizedProject } from "../lib/access/permissions";
 import { attributionTokenArgs, verifyThreadContext } from "../lib/access/threadContext";
-import { eventSourceName, usesIntegrations } from "../lib/contracts/automations";
+import { canBeAllowed, eventSourceName, usesIntegrations } from "../lib/contracts/automations";
 import { chosenTool, eventOperation, isEventOperation, type ChosenTool } from "../lib/contracts/integrations";
 import { getAppUrlBase } from "../lib/shared/appUrl";
 import { ensure } from "../lib/shared/ensure";
@@ -113,10 +113,10 @@ export const save = internalMutation({
  */
 async function saveList(ctx: MutationCtx, { userId, project }: Admin, automation: Doc<"automations">, { rows, tools }: { rows: Doc<"connectorAutomationTools">[]; tools?: ChosenTool[] }, read: ConnectionReader) {
   const { _id: automationId, projectId, ruleNumber = 0 } = automation;
-  ensure(usesIntegrations(automation)).isTrue(errors.automationThread);
   const current = await listed(rows, read);
   const event = eventTool(automation);
   const isEvent = (tool: ChosenTool) => !!event && sameTool(tool, event);
+  requireThread(automation, (tools ?? []).filter((tool) => !isEvent(tool)));
   const before: ChosenTool[] = current.map(({ tool }) => tool);
   const state = await allowedEvent(ctx, automation, read);
   // Not one that allowing doesn't help, such as another team's.
@@ -175,13 +175,18 @@ const caller = { automationId: v.id("automations"), created: v.optional(v.boolea
 /** `waiting` is false when everything is on the list already. */
 const asked = v.object({ waiting: v.boolean(), next: v.string() });
 
+/** One that starts no thread can only have its event allowed. */
+function requireThread(automation: Doc<"automations">, tools: ChosenTool[]) {
+  ensure(tools.length > 0 ? usesIntegrations(automation) : canBeAllowed(automation)).isTrue(errors.automationThread);
+}
+
 /** What the automation starts on, as one more thing for an admin to allow. Null unless that is a connection's event. */
 function eventTool({ trigger: { source } }: Doc<"automations">): ChosenTool | null {
   return source ? { connectionId: source.connectionId, operation: eventOperation(source), name: eventSourceName(source), destructive: false } : null;
 }
 
 /**
- * After the caller saved an automation: ends what was allowed for an event it doesn't start on anymore. For the one it starts on now, a project admin in
+ * After the caller saved an automation: ends what was allowed for an event it doesn't start on anymore, and its threads' tools once it starts none. For the one it starts on now, a project admin in
  * the app allows it by saving, and anyone else, or an agent, asks for it (docs/specs/connectors.md#who-may-use-an-event).
  */
 export const startOn = internalMutation({
@@ -195,7 +200,7 @@ export const startOn = internalMutation({
     const { userId } = principal;
     const entry = { projectId, userId, automationId };
     const event = eventTool(automation);
-    const isOver = (row: Row) => isEventOperation(row.operation) && !(event && sameTool(row, event));
+    const isOver = (row: Row) => (isEventOperation(row.operation) ? !(event && sameTool(row, event)) : !usesIntegrations(automation));
     const rows = await listAutomationTools(ctx, automationId);
     for (const row of rows.filter(isOver)) {
       await deleteAutomationTool(ctx, row._id);
@@ -228,12 +233,12 @@ export const startOn = internalMutation({
 
 /** The project of an automation that the caller may ask for. */
 export const target = internalQuery({
-  args: { automationId: v.id("automations"), apiKey: v.optional(v.string()) },
+  args: { automationId: v.id("automations"), apiKey: v.optional(v.string()), forTools: v.boolean() },
   returns: v.id("projects"),
-  handler: async (ctx, { automationId, apiKey }) => {
+  handler: async (ctx, { automationId, apiKey, forTools }) => {
     const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
     await authorizeChange(ctx, { projectId: automation.projectId, apiKey });
-    ensure(usesIntegrations(automation)).isTrue(errors.automationThread);
+    ensure(forTools ? usesIntegrations(automation) : canBeAllowed(automation)).isTrue(errors.automationThread);
     return automation.projectId;
   },
 });
@@ -245,7 +250,7 @@ export const request = action({
   handler: async (ctx, { tools, ...args }): Promise<Infer<typeof asked>> => {
     const { automationId, apiKey } = args;
     ensure(tools.length).lte(automationToolLimit, errors.automationToolLimit);
-    const projectId: Id<"projects"> = await ctx.runQuery(internal.integrations.automationTools.target, { automationId, apiKey });
+    const projectId: Id<"projects"> = await ctx.runQuery(internal.integrations.automationTools.target, { automationId, apiKey, forTools: tools.length > 0 });
     const chosen = await Promise.all([...Map.groupBy(tools, (tool) => tool.connectionId)].map(async ([connectionId, own]) => {
       const { access, operations, writes, key } = await ctx.runQuery(internal.integrations.tools.opened, { projectId, connectionId, apiKey, admin: false });
       const names = [...new Set(own.map((tool) => tool.operation))];
@@ -267,12 +272,12 @@ export const add = internalMutation({
     const automation = await ensure(getAutomationById(ctx, automationId)).notNull(errors.automation);
     const { projectId } = automation;
     const { project, ...principal } = await authorizeChange(ctx, { projectId, apiKey });
-    ensure(usesIntegrations(automation)).isTrue(errors.automationThread);
+    const event = eventTool(automation);
+    requireThread(automation, tools.filter((tool) => !(event && sameTool(tool, event))));
     const { userId } = principal;
     const attribution = await verifyThreadContext(attributionToken, principal);
     const threadId = attribution?.kind === "thread" ? attribution.threadId : undefined;
     const read = connectionReader(ctx);
-    const event = eventTool(automation);
     const list = automation.tools?.paused ? [] : await listed(await listAutomationTools(ctx, automationId), read);
     const missing = tools.filter((tool) => !list.some((item) => sameTool(item.tool, tool) && (item.tool.destructive || !tool.destructive)));
     const before = await listAutomationRequests(ctx, automationId);
@@ -330,7 +335,7 @@ async function toRequest(
   const requests = await listed(waiting, read);
   const project = requests.length > 0 ? await getActiveProjectById(ctx, automation.projectId) : null;
   const organization = project && (await getActiveOrganizationById(ctx, project.organizationId));
-  if (!project || !organization || !usesIntegrations(automation)) return null;
+  if (!project || !organization || !canBeAllowed(automation)) return null;
   const { trigger, actions, name, actingUserId } = automation;
   const { by } = requests[0].tool;
   const nameOf = await namesOf(ctx, [by, actingUserId]);
@@ -354,6 +359,7 @@ async function toRequest(
     tools,
     event,
     trigger: trigger.kind,
+    actions: actions.map(({ kind }) => kind),
     hasConditions: trigger.conditions.length > 0,
     outsideAuthors: outsideText(automation),
     askedBy: nameOf(by),

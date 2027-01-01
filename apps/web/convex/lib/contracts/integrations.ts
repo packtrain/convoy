@@ -73,10 +73,12 @@ export const eventField = v.object({
   options: v.array(v.string()), listed: v.boolean(), named: v.optional(v.literal(true)),
 });
 export type EventField = Infer<typeof eventField>;
+/** The shared names that its data can fill. Absent in a catalog stored before OS-3475, which is read again after a day. */
+const eventShared = v.optional(v.array(v.union(v.literal("title"), v.literal("description"), v.literal("link"), v.literal("author"), v.literal("number"))));
 /** The event of a connection, as far as its variables need it. */
-export const variableSource = v.object({ provider: v.string(), event: v.string(), fields: v.array(eventField) });
+export const variableSource = v.object({ provider: v.string(), event: v.string(), fields: v.array(eventField), shared: eventShared });
 export type VariableSource = Infer<typeof variableSource>;
-export const catalogEvent = v.object({ slug: v.string(), name: v.string(), description: v.string(), version: v.string(), timer: v.boolean(), settings: v.array(eventSetting), fields: v.array(eventField) });
+export const catalogEvent = v.object({ slug: v.string(), name: v.string(), description: v.string(), version: v.string(), timer: v.boolean(), settings: v.array(eventSetting), fields: v.array(eventField), shared: eventShared });
 
 /** What such a connection grants, in place of a team or a project. */
 export const wholeAccount = { id: "account", name: "Whole account" };

@@ -12,7 +12,7 @@ request merged and Pull request closed. Slice 4 (OS-3013): Task created, Task
 status changed, and the round limit. Slice 5 (OS-3014): Issue opened, Issue
 closed, Label added to an issue, Create a task, and the outside authors
 switch. OS-3207 adds events of connected services: slice 1 was a live test, slice 2
-starts a thread on them, and OS-3472 adds their conditions. This spec replaces the Triggers design (OS-2643), which was never
+starts a thread on them, OS-3472 adds their conditions, and OS-3475 makes a task from them. This spec replaces the Triggers design (OS-2643), which was never
 built.
 
 Vocabulary is in [CONTEXT.md](../../CONTEXT.md): Automation, Trigger, Action,
@@ -85,7 +85,7 @@ Every Action says what it needs and what it adds for the Action after it.
 | Action | Needs | Adds | Slice |
 |---|---|---|---|
 | Start a thread | nothing. It attaches the pull request, issue, or task the event is about | nothing | 1 |
-| Create a task | a pull request, an issue, or a commit | a task | 5 |
+| Create a task | a pull request, an issue, a commit, or a connection's event | a task | 5 |
 | Generate a PR Guide | a pull request | nothing | 6 |
 
 ### The fit rule
@@ -99,7 +99,7 @@ an earlier Action added.
 | issue | yes | yes | no |
 | task | yes | no | no |
 | commit | yes | yes | no |
-| a connection's event | yes | no | no |
+| a connection's event | yes | yes | no |
 
 - The UI lists only the Actions that fit the chosen Trigger.
 - The server refuses any other pair on save, with a message that names both:
@@ -177,6 +177,7 @@ Fields on existing tables:
 | `cliMessages` | `sentBy` kind `automation`, with an optional `event` | The first message's badge, its closed details block, and the values in its prompt |
 | `events` | `pull_request`, `issue`, and `commit` subjects | GitHub events on the bus. A `commit` subject is the repository's id and the SHA; `commit.checks_failed`'s payload holds the branch and the failed checks |
 | `events` | `key`, with an index | "Opened" runs once. The bus drops an event whose key it still holds ([internal event bus](internal-event-bus.md#event-keys)) |
+| `tasks` | `madeFrom`: the Automation and the item, with the index `by_madeFrom_automationId_and_madeFrom_item` | [One task for each item](#one-task-for-each-item) |
 | `events` | `automationRounds` in `task.created`'s payload | A task that Create a task made has no thread behind it |
 | attribution | kind `automation`, with the Automation's id and its name as of the run | "Alice, by the automation Triage bugs" |
 | `integrationPullRequests`, `integrationIssues` | `authorAssociation`, `authorIsBot` | The author rule |
@@ -1101,7 +1102,7 @@ What Linear says about it:
 ```
 
 - A connection's event has no repository, so its thread starts in the path the Automation stores,
-  as a task's does.
+  as a task's does. After Create a task, the `Task:` line stands before what the service says, so the event's text can't pass for it.
 - The Labels line is left out when the issue has none, and Label added on
   the other issue Triggers.
 - The List and Label lines are left out when the task has none. The block
@@ -1179,7 +1180,8 @@ later can't change an old prompt.
 
 Names come from `convex/lib/contracts/eventVariables.ts`, which builds on `fieldsOf`. In a connection's data, `eventParts`
 (`packages/integrations/events.ts`) finds the title, text, author, number and link by the names that services use for them.
-The form offers each only when the catalog's fields have such a name, and a value that fits: an object can be the author, but not the title or the text, so it keeps its own name under `event.data.`.
+The form offers each only when the event's data schema has such a name, and a value that fits: an object can be the author, but not the title or the text, so it keeps its own name under `event.data.`.
+The catalog keeps these names in `shared`, because its `fields` are only what a condition can test: a Teams message's text is in `body.content`, which isn't one of them.
 
 ### Default prompts
 
@@ -1331,6 +1333,7 @@ in its slice.
 | A pull request | Named after the pull request's title, with the pull request as a link on the task |
 | An issue | The issue becomes the task, through the Tracked issue import that the Issues page uses ([GitHub issues](github-issues.md)). An issue that is already tracked in the project gets no second task, and the run uses the existing one |
 | A commit | Named "Checks failed on main @ a5fc3ef", with the commit as a link |
+| A connection's event | Named after the event's title, with the event's description, and with its link on the task when it has one that Convoy trusts ([Event extras](connectors.md#event-extras)). Without a title it's named after the event, "Orb found in Zorb". An item has [one task](#one-task-for-each-item) |
 
 - The task is created as whoever the Automation runs as, with an
   attribution that names the Automation, in To Do, through
@@ -1346,6 +1349,22 @@ in its slice.
 - The run checks, as rule 8, that the Acting user still has `TASK_CREATE`
   (else `acting_user`) and that the List is still active (else `list`). A
   label deleted since the save is left off the task.
+
+### One task for each item
+
+A service can report the same issue again, and "Issue updated" comes with every change. An Automation makes one task for each item of a connection's event (OS-3475).
+
+- **The item** is [what the event's name is about](connectors.md#the-item-of-an-event), by its ID at the service. The task keeps it in `madeFrom`, with the Automation, the connection, the event and its settings.
+- **A later event** about that item creates nothing and starts no thread, also when the Automation starts threads on its new tasks. The run is skipped with `has_task` and links the task, and it doesn't count toward Runs per hour.
+- **Two at once.** The run reads `madeFrom` by its index and creates the task in the same mutation. Convex runs one of two such mutations again, and that one finds the task.
+  With a precheck Convoy looks before the script and again after it.
+- **An event that has no ID for its item** makes a task each time, except for a delivery that Composio repeats. A second task is easier to put right than one that never comes.
+- **Two Automations** on the same event each make their own task. They are two rules, maybe with two Lists, and both were allowed.
+- **Another connection, event or setting** on the same Automation starts afresh. SharePoint numbers the items of every list from 1, so item 42 of another list is another item.
+- **A task in the trash** still counts, so an item that someone threw away doesn't come back with its next update. Once the task is deleted for good, it can.
+- **A thing that happens again** to one item, such as a product that is out of stock for the second time, makes no second task either. A thread fits such an event better.
+
+`findTaskMadeFrom` (`tasks/lib/tasksRepo.ts`) reads it, and `loadConnectionEventSubject` makes the key.
 
 ### A List an Automation uses is archived or deleted
 
@@ -1427,10 +1446,11 @@ Create a task takes a title and a description of its own, with the same [variabl
   creates the task, and the task never contains `{{event.title}}`. A value is plain text there: the description's Markdown is
   parsed first and the values go in after that, so a title such as `# Urgent [click](https://example.com)` stays those
   characters. Only `event.description` keeps its own Markdown, as an issue's text does today. It is read on its own, so a link
-  definition or an open code block in it can't change what the rule says around it. One paragraph goes into the line it stands in, and more than that parts the line.
+  definition or an open code block in it can't change what the rule says around it. An empty value doesn't change it either: `**Ticket: {{event.title}}**` stays bold. A line that has nothing but empty values is left out, with its bullet or quote mark, and every other line stays as it was typed. Where people outside the team write
+  ([Event extras](connectors.md#event-extras)), a picture in it is a link, because a picture loads as soon as someone opens the task and tells its owner so. One paragraph goes into the line it stands in, and more than that parts the line.
 - **Left alone,** nothing is stored and the task is what the table above says. The form shows that as variables: `{Title}`, and for an issue
-  `{Link}` and `{Description}` as the description.
-- **The title** is one line of at most 500 characters. One that is empty, or comes out empty, is the one Convoy writes.
+  `{Link}` and `{Description}` as the description. A connection's event starts with `{Title}` and `{Description}`.
+- **The title** is one line of at most 500 characters. One that is empty, or comes out empty, is the one Convoy writes. For a connection's event that is the event's title, or the event's name when it has none.
 - **The description** has at most 8,000 characters in the rule. A value in it ends with "…" after 8,000. An emptied one is stored as `""`, and the task has none. Each line stays a line of its own, also in the
   event's description, as GitHub shows a comment. Code stays as
   it was typed. A description too long for Convoy to store fails the run, which says so. An
@@ -1516,6 +1536,7 @@ Guide run ([GitHub integration → Guides](github-integration.md#guides)).
 |---|---|---|
 | `precheck` | Bash exited 1 | Skipped with the saved reason or “Precheck returned exit 1” |
 | `precheck_failed` | Other nonzero exit, missing Bash, signal, timeout, expiry, incompatible CLI or invalidated check | Precheck failed with Convoy's explanation |
+| `has_task` | The event's item [has its task](#one-task-for-each-item) from this Automation | "Skipped: this item already has its task", with the task. `runs` sends it as a `precheck` with that text, because a tab that was open before OS-3475 breaks on a reason it doesn't know, and an older CLI calls it a failure |
 | `round_limit` | The Automation already ran 3 times in a row on its own work, or 20 other Automations ran on the way to this event | "Skipped, round limit reached" |
 | `unavailable` | The Acting user, CLI profile, Project agent, or List is gone (`list`: Create a task's List was archived or deleted), the profile has no [checkout](#which-checkout) of the event's repository, or a task run's stored path is gone or can no longer hold a worktree (`path`) | A warning that names what is gone |
 | `run_limit` | The Automation reached the project's Runs per hour | "Skipped, Runs per hour reached; the automation paused". The row and the page say "Paused after 100 runs in an hour" |
@@ -1572,7 +1593,7 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
   an ID or a name that the service lists. On `update`, `--set` alone changes that setting, `--set team=` clears it, and either drops settings the event doesn't have anymore.
   Without `--on` the stored connection and event have to be there still, by their IDs.
   `convoy connectors events` lists the events by connection. With `--connection` and `--event` it prints one event's
-  settings and their values. The command never allows the event. It prints [who has to](connectors.md#who-may-use-an-event) and where.
+  settings and their values. `--do task` makes a task from the event, and takes no path or profile. The command never allows the event. It prints [who has to](connectors.md#who-may-use-an-event) and where.
 - `--do` takes `thread`, `task`, or `guide`. A pair that does not fit is
   refused with the server's message. `--do guide` refuses `--agent`,
   `--foreground`, and `--run-in local`. Its `--prompt` or `--prompt-file`
@@ -1719,7 +1740,7 @@ The list:
 - Connections show with the **Connections preview** on, and also on an Automation that starts on an event already.
 
 **Under the picker** are the event's settings, required ones first. The optional ones are behind "More settings". A setting whose values the service lists is a
-dropdown with a search. Then comes the [outside-text warning](connectors.md#event-extras) if it applies.
+dropdown with a search. Then comes the [outside-text warning](connectors.md#event-extras) if it applies, which follows the Action.
 The number of [events this month](connectors.md#what-events-cost) shows once the event was asked for.
 
 ### An Automation's page
@@ -1730,6 +1751,17 @@ form as the user changes it. It names the repository and the target branch
 ("into main or release", "into a branch starting with release/") and counts
 the other conditions ("and 2 more conditions pass"). The conditions of a
 connection's event are all counted.
+
+An existing Automation's page has two tabs under the header, **Edit** and
+**Runs**. Edit has the form with Delete, Cancel and Save, and opens by
+default. What is about the whole Automation, such as a warning, stays above
+the tabs. `?tab=runs` in the address opens Runs, as a connection's page keeps
+its tab, and so does the old `#automation-runs`. The page opens at the top,
+also from far down the list, and changing tabs doesn't scroll it. Changing tabs keeps unsaved
+edits and doesn't ask about them, because the form stays mounted. A new
+Automation has no runs, so it has no tabs.
+
+The form:
 
 - **Details:** the name. Its placeholder follows what the Trigger is about
   ("Review pull requests", "Triage new issues").
@@ -1807,22 +1839,27 @@ connection's event are all counted.
 - Label added to an issue says under the Trigger that a label an issue opens
   with sets nothing off, and that an Issue opened Automation with a Labels
   condition catches it. Its picker leaves out the back-link label.
-- **Runs:** the recent runs, newest first, a page at a time with "Load
-  more". Each has what the event was about, the outcome, and a link to its
-  thread or task (the task by its ref). What it was about is a link too: a
-  pull request or issue opens its page in Convoy, a commit opens on GitHub in
-  a new tab, and an item of a connected service opens there. A run from before these fields were stored shows it as text. A skipped run says why. A member sees a thread link only for their own threads, since threads
-  are private to their owner. The list subscribes to
+
+The rest of the page:
+
+- **Runs** uses the full width: the recent runs, newest first, a page at a time
+  with "Load more", or "No runs yet". Each has what the event was about, the
+  outcome, and a link to its thread or task (the task by its ref). What it was
+  about is a link too: a pull request or issue opens its page in Convoy, a
+  commit opens on GitHub in a new tab, and an item of a connected service opens
+  there. A run from before these fields were stored shows it as text. A skipped
+  run says why. A member sees a thread link only for their own threads, since
+  threads are private to their owner. The list subscribes to
   `automations.core.runs`, which pages the Automation's runs newest first.
 - An Automation paused by the run limit shows a warning with Resume at the
   top of the page. Every other warning shows there too, with what to do
   next: pick another List (with a link to Lists), pick your CLI profile, and
-  so on. A `failed` last run's warning has a "See its runs" button that
-  scrolls to Runs and moves focus there.
+  so on. On Edit, a `failed` last run's warning has a "See its runs" button
+  that opens Runs and moves focus to its tab.
 - Runs mark a failure with a red X, an `unavailable` skip with a warning
   icon, and a run limit or round limit skip with a muted slash.
-- Delete is at the bottom left, Cancel and Save at the bottom right, above
-  Runs, so a long history never pushes Save off the form.
+- Delete is at the bottom left of the form, Cancel and Save at the bottom
+  right.
 - Leaving with unsaved edits asks first, as the Workflows and Agents editors
   do: an in-app link, Cancel or the page's own Reload button opens the
   Unsaved changes dialog, and the browser's reload, a tab close, or an

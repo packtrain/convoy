@@ -8,7 +8,7 @@ import {
   automationRunAsValidator,
   automationRunOutcomeValidator,
   automationRunWindowValidator,
-  automationSkipReasonValidator,
+  automationRunReasonValidator,
   automationTriggerValidator,
 } from "../../lib/contracts/automations";
 import { eventBlock } from "../../lib/contracts/integrations";
@@ -71,7 +71,7 @@ export const automationRunReturnValidator = v.object({
   about: automationRunAboutValidator,
   aboutLabel: v.string(),
   outcome: automationRunOutcomeValidator,
-  reason: v.optional(automationSkipReasonValidator),
+  reason: v.optional(automationRunReasonValidator),
   missing: v.optional(automationMissingValidator),
   error: v.optional(v.string()),
   exitCode: v.optional(v.number()),
@@ -92,7 +92,8 @@ export function toAutomationRun(row: Doc<"automationRuns">, viewerId: Id<"users"
     about: row.about,
     aboutLabel: row.aboutLabel,
     outcome: row.outcome,
-    ...(row.reason ? { reason: row.reason } : {}),
+    // An open tab and an older CLI fail on a reason that they don't know. A precheck's they show with its own words.
+    ...(row.reason === "has_task" ? { reason: "precheck" as const, error: "this item already has its task" } : row.reason ? { reason: row.reason } : {}),
     ...(row.missing ? { missing: row.missing } : {}),
     ...(row.error && (readsSetupError || row.missing !== "workspace") ? { error: row.error } : {}),
     ...(row.exitCode !== undefined ? { exitCode: row.exitCode } : {}),

@@ -2,7 +2,7 @@ import type { CatalogTool, GatewayIssue, GatewayIssues, ToolEffect } from "@conv
 import { v, type Infer, type Validator } from "convex/values";
 import type { Doc } from "../../_generated/dataModel";
 
-import { automationChange, automationTriggerValidator } from "../../lib/contracts/automations";
+import { automationActionKindValidator, automationChange, automationTriggerValidator } from "../../lib/contracts/automations";
 import { installationHealthValidator } from "../../lib/contracts/github";
 import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, catalogEvent, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
@@ -247,6 +247,7 @@ export const automationRequest = v.object({
   /** Set for an automation that starts on a connection's event. `asked`: that is part of what the admin allows here. */
   event: v.union(startingEvent.extend({ asked: v.boolean() }), v.null()),
   trigger: automationTriggerValidator.fields.kind,
+  actions: v.array(automationActionKindValidator),
   hasConditions: v.boolean(),
   /** Where people outside the team can write what its threads read, such as "GitHub issues" or a service. */
   outsideAuthors: nullableString,

@@ -6,6 +6,7 @@ import {
   composio,
   composioFixture,
   eventItem,
+  eventItemKey,
   fieldValues,
   eventLines,
   eventParts,
@@ -569,6 +570,8 @@ test("a service's events come from the catalog alone, also for a service that Co
   assert.equal(events[0].settings[0].description, "The orb.");
   assert.equal(readsOutsiders("zorb"), true);
   assert.equal(readsOutsiders("linear"), false);
+  // Customers write issues and comments in Jira, and anyone with the link fills in a form of the others.
+  for (const service of ["jira", "airtable", "asana", "clickup", "monday"]) assert.equal(readsOutsiders(service), true, service);
 
   assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
   for (const [given, problem] of [[{}, "Orb ID is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
@@ -689,6 +692,57 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
   // A comment's own text, not the one of the issue it is on.
   assert.deepEqual(eventParts("linear", "X", { issue: { title: "Login fails", description: "Old" }, body: "Same here", user: "U1" }), { title: { path: "issue.title", text: "Login fails" }, description: { path: "body", text: "Same here" }, link: null, author: null, number: null });
   assert.equal(eventParts("zorb", "X", { url: "https://theirs.test" }).link, null);
+  // What the event's name is about, as it is now, in whichever order the data has it.
+  const sides = (slug, one, other) => [{ ...one, ...other }, { ...other, ...one }].map((data) => eventParts("zorb", slug, data).title.text);
+  assert.deepEqual(sides("TRELLO_BOARD_LABEL_UPDATED", { board: { name: "Engineering" } }, { label: { name: "Urgent" } }), ["Urgent", "Urgent"]);
+  assert.deepEqual(sides("TRELLO_CARD_MOVED_TO_BOARD", { board: { name: "Engineering" } }, { card: { name: "Login" } }), ["Login", "Login"]);
+  // With a second thing in the name, the data's own order says which one matters.
+  assert.equal(eventParts("trello", "TRELLO_LABEL_ADDED_TO_CARD", { card: { name: "Fix login" }, label: { name: "Urgent" } }).title.text, "Fix login");
+  // Trello's own word for the item, and not the name of what an item without one is in.
+  assert.deepEqual(sides("TRELLO_CHECKLIST_ITEM_UPDATED", { checklist: { name: "Release QA" } }, { check_item: { name: "Clean build" } }), ["Clean build", "Clean build"]);
+  for (const [slug, data] of [["TRELLO_BOARD_LABEL_UPDATED", { board: { name: "Engineering" }, label: { name: "", color: "red" } }], ["TRELLO_CARD_DELETED", { card: { id: "c" }, board: { name: "Engineering" } }]]) assert.equal(eventParts("trello", slug, data).title, null);
+  assert.equal(eventParts("jira", "JIRA_ISSUE_UPDATED", { issue: { fields: { summary: "Login" } }, project: { name: "Web" } }).title.text, "Login");
+  assert.equal(eventParts("linear", "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", { id: "i1", title: "", team: { name: "Support" } }).title, null);
+  assert.equal(eventParts("jira", "JIRA_ISSUE_CREATED", { id: "i1", fields: { summary: "Login" }, project: { name: "Web" } }).title.text, "Login");
+  assert.equal(eventParts("linear", "LINEAR_PROJECT_UPDATE_POSTED", { id: "u1", project: { name: "Web" } }).title.text, "Web");
+  // A comment never has a title, so what it's on gives one.
+  assert.equal(eventParts("jira", "JIRA_COMMENT_CREATED", { comment: { body: "Hi" }, issue: { fields: { summary: "Login" } } }).title.text, "Login");
+  // Nor is anything else around the item its name or its link, however deep it is and however the item has none.
+  const around = { id: "x", name: "Support", url: "https://a.test/around" };
+  for (const empty of [{}, { name: null, url: null }, { title: " ", url: "/relative" }]) for (const [slug, data] of [
+    ["LINEAR_PRIVATE_TEAM_ISSUE_PROPERTIES_UPDATED", { id: "i1", ...empty, project: around }],
+    ["LINEAR_PRIVATE_TEAM_COMMENT_CREATED", { id: "c1", body: "Hi", issue: { id: "i1", ...empty, team: around } }],
+    ["BOX_NEW_FILE_ADDED_TRIGGER", { file: { id: "f1", ...empty, parent: around } }],
+    ["TRELLO_COMMENT_ADDED_TO_CARD", { id: "c1", card: { id: "k1", ...empty }, board: around }],
+    ["CRM_DEAL_UPDATED", { data: { id: "d1", ...empty, account: around } }],
+    ["JIRA_ISSUE_UPDATED", { issue: { id: "i1", fields: { ...empty, parent: around } }, project: around }],
+  ]) assert.deepEqual(eventTitle("linear", slug, data), { title: null, url: null }, `${slug} ${JSON.stringify(empty)}`);
+  // With an ID of something at the top, or several things and none in the event's name, nothing says which one is the item.
+  for (const [slug, data] of [
+    ["MONDAY_ITEM_MOVED_TO_GROUP", { pulse_id: 7, dest_group: { id: "g", title: "Ready" } }],
+    ["TRELLO_BOARD_MEMBER_ROLE_CHANGED", { id_member: "m", type: "makeAdminOfBoard", board: { id: "b", name: "Planning" }, member_creator: { id: "u", full_name: "Sam" } }],
+    ["CRM_DEAL_WON", { account: { name: "Acme" }, pipeline: { name: "Sales" } }],
+  ]) assert.equal(eventParts("trello", slug, data).title, null, slug);
+  assert.equal(eventParts("trello", "TRELLO_CARD_VOTE_CHANGED", { voted: true, board: { name: "Planning" }, card: { name: "Login" } }).title.text, "Login");
+  assert.equal(eventParts("trello", "TRELLO_WORKSPACE_UPDATED", { organization: { display_name: "Acme" }, old: { display_name: "Acme Inc" } }).title.text, "Acme");
+  // Someone can nest their data as deep as it fits.
+  for (const key of ["a", "data", "item"]) assert.equal(eventParts("zorb", "X", JSON.parse(`{"${key}":`.repeat(20_000) + "1" + "}".repeat(20_000))).title, null);
+  // A comment without a link of its own has the one of its issue.
+  assert.equal(eventParts("linear", "LINEAR_PRIVATE_TEAM_COMMENT_CREATED", { id: "c1", url: null, issue: { id: "i1", url: "https://a.test/i1" } }).link.text, "https://a.test/i1");
+  assert.equal(eventParts("confluence", "CONFLUENCE_ATTACHMENT_ADDED_TRIGGER", { attachment: { id: "a1", title: "Plan", downloadLink: "/x", webuiLink: "https://a.test/plan" } }).link.text, "https://a.test/plan");
+  // Other words for a title.
+  for (const [slug, data] of [["ZOOM_NEW_MEETING_CREATED_TRIGGER", { meeting: { topic: "Plan" } }], ["MICROSOFT_TEAMS_CHANNEL_CREATED", { display_name: "Plan" }], ["GOOGLEDOCS_KEYWORD_DETECTED_TRIGGER", { document_title: "Plan" }]]) assert.equal(eventParts("zorb", slug, data).title?.text, "Plan", slug);
+  // Also with the item's own word in front.
+  for (const [slug, data] of [["ZOOM_MEETING_SUMMARY_UPDATED_TRIGGER", { summary: { summary_title: "Plan" } }], ["GOOGLESHEETS_NEW_SHEET_ADDED_TRIGGER", { spreadsheet_id: "s", sheet_name: "Plan" }], ["MONDAY_ITEM_DELETED", { item_id: 7, item_name: "Plan", board_name: "Web" }]]) assert.equal(eventParts("zorb", slug, data).title?.text, "Plan", slug);
+  // A person isn't what a task is called, unless the event is about one.
+  for (const task of [{ created_by: { name: "Pat" }, item: { name: "Report.pdf" } }, { item: { name: "Report.pdf" }, created_by: { name: "Pat" } }]) assert.equal(eventParts("box", "BOX_NEW_TASK_CREATED_TRIGGER", { task }).title.text, "Report.pdf");
+  assert.equal(eventParts("box", "BOX_FILE_COMMENT_ADDED_TRIGGER", { comment: { message: "Hi", created_by: { name: "Pat" } } }).title, null);
+  assert.equal(eventParts("zorb", "ZORB_USER_CREATED", { user: { name: "Pat" } }).title.text, "Pat");
+  // What someone took away is gone.
+  assert.equal(eventParts("trello", "TRELLO_CARD_UPDATED", { card: { name: "Login", desc: "" }, old: { desc: "Outdated" } }).description, null);
+  assert.equal(eventParts("close", "CLOSE_NOTE_DELETED", { previous_data: { note: "Call back" } }).description.text, "Call back");
+  assert.equal(eventParts("close", "CLOSE_EMAIL_DELETED", { object_id: "e1", previous_data: { subject: "Offer" } }).title.text, "Offer");
+  assert.deepEqual(sides("MONDAY_ITEM_NAME_UPDATED", { pulse_id: 7, previous_value: { name: "Old" } }, { value: { name: "New" } }), ["New", "New"]);
   // A number can be a plain one. What to call the item stays as it was.
   assert.deepEqual(eventParts("zorb", "X", { ticket_number: 42 }).number, { path: "ticket_number", text: "42" });
   assert.equal(eventTitle("zorb", "X", { ticket_number: 42, title: "Login fails" }).title, "Login fails");
@@ -704,6 +758,52 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
   // No half of an emoji.
   assert.ok(eventLines({ text: `${"a".repeat(7_999)}😀 and more` }).endsWith("a…"));
   assert.ok(eventTitle("linear", "X", { title: `${"a".repeat(198)}😀 and more` }).title.endsWith("a…"));
+});
+
+// Closest: the eventItem lines above, which read one path that is written down. This one reads what any service calls its IDs.
+test("an event's item is what its name is about, and no board, store or other thing that is always the same", () => {
+  const key = (slug, data, settings = {}, service = "zorb") => JSON.parse(eventItemKey(service, slug, data, settings) ?? "null")?.join(" ") ?? null;
+  for (const [slug, data, expected] of [
+    ["LINEAR_PRIVATE_TEAM_ISSUE_PROPERTIES_UPDATED", { id: "i1", team: { id: "t1" } }, "i1"],
+    ["ASANA_TASK_CREATED", { task_gid: "1", project_gid: "2", user_gid: "3" }, "1"],
+    ["JIRA_ISSUE_UPDATED", { issue: { key: "WEB-1" }, user: { id: "u" } }, "WEB-1"],
+    ["ASHBY_JOB_POSTING_UPDATED", { jobPosting: { id: "p", jobId: "j" } }, "p"],
+    ["DISCORD_NEW_MESSAGE_TRIGGER", { message: { message_id: "m", channel_id: "c" } }, "m"],
+    ["CRM_INVOICE_PAID", { data: { object: { id: "in_1" } } }, "in_1"],
+    ["CRM_DEAL_WON", { deal_id: 7, account_id: 1 }, "7"],
+    // What changed about the task is about the task. What was added to it isn't.
+    ["CLICKUP_TASK_STATUS_UPDATED", { task_id: "t", team_id: "w" }, "t"],
+    ["CLICKUP_TASK_COMMENT_POSTED", { task_id: "t", team_id: "w" }, null],
+    ["TRELLO_MEMBER_ADDED_TO_BOARD", { board: { id: "b" } }, null],
+    ["SHEETS_ROW_CHANGED", { spreadsheet_id: "s", board_id: "b" }, null],
+    // The two together: the same label goes on many cards.
+    ["TRELLO_LABEL_ADDED_TO_CARD", { board: { id: "b" }, card: { id: "c" }, label: { id: "l" } }, "l c"],
+    // A reply comes with the ID of what it answers. Each one is an item of its own.
+    ["MONDAY_SUBITEM_UPDATE_POSTED", { update_id: 41, reply_id: null, board_id: 11 }, "41"],
+    ["MONDAY_SUBITEM_UPDATE_POSTED", { update_id: 41, reply_id: 42, board_id: 11 }, "41 42"],
+    ["MONDAY_SUBITEM_UPDATE_POSTED", { update_id: 41, reply_id: 43, board_id: 11 }, "41 43"],
+    ["SHOPIFY_SHOP_SETTINGS_UPDATED", { id: "store" }, null],
+    ["ZORB_ORB_FOUND", { orb: { id: "  ", name: "Red" } }, null],
+    ["ZORB_ORB_FOUND", { orb: { id: { deep: "x" } } }, null],
+    ["ZORB_ORB_FOUND", { orb: { id: "x".repeat(501) } }, null],
+  ]) assert.equal(key(slug, data, {}, slug.startsWith("SHOPIFY") ? "shopify" : "zorb"), expected, slug);
+  // The one page that the automation watches: each change to it is news. The same label on another card too.
+  assert.equal(key("WIKI_PAGE_UPDATED", { page_id: "p1" }, { page_id: "p1" }), null);
+  assert.equal(key("WIKI_PAGE_UPDATED", { page_id: "p1" }, { space_id: "s1" }), "p1");
+  assert.equal(key("TRELLO_LABEL_ADDED_TO_CARD", { card: { id: "c" }, label: { id: "l" } }, { label_id: "l" }), "c");
+  // Some settings take a short link, a name or "me" for the ID. One that isn't an ID can have the same value as one.
+  assert.equal(key("TRELLO_BOARD_UPDATED", { board: { id: "5f0c" } }, { board_id: "aB3x" }), null);
+  assert.equal(key("GOOGLETASKS_TASK_LIST_CHANGED_TRIGGER", { task_list: { id: "L1" } }, { tasklist_id: "@default" }), null);
+  assert.equal(key("LINEAR_PROJECT_PROPERTIES_UPDATED", { id: "p1" }, { project_id: "my-project" }), null);
+  assert.equal(key("ZOOM_MEETING_DETAILS_CHANGED_TRIGGER", { meeting_details: { id: 7 } }, { meeting_id: "7" }), null);
+  assert.equal(key("WIKI_PAGE_UPDATED", { id: "50" }, { limit: 50 }), "50");
+  // The task that the assignment is for, and the file that has the version, can have the same number.
+  assert.equal(key("BOX_NEW_TASK_ASSIGNMENT_TRIGGER", { task_assignment: { id: "42" } }, { task_id: "42" }), "42");
+  assert.equal(key("BOX_FILE_VERSION_UPLOADED_TRIGGER", { file_version: { id: "42" }, file_id: "42" }, { file_id: "42" }), "42");
+  assert.equal(key("JIRA_ISSUE_UPDATED", { issue: { id: "10000" } }, { project_id: 10000 }), "10000");
+  assert.equal(key("JIRA_ISSUE_UPDATED", { id: "10000" }, { project_id: 10000 }), "10000");
+  assert.equal(key("ZOOM_NEW_MEETING_PARTICIPANT_TRIGGER", { id: "sam" }, {}, "zoom"), null);
+  assert.notEqual(eventItemKey("zorb", "LABEL_ADDED_TO_CARD", { label_id: "a b", card_id: "c" }, {}), eventItemKey("zorb", "LABEL_ADDED_TO_CARD", { label_id: "a", card_id: "b c" }, {}));
 });
 
 test("Convoy uses the account's webhook as it is, and refuses one in another format", async () => {

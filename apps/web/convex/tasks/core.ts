@@ -5,7 +5,7 @@ import { internal } from "../_generated/api";
 import { paginationOptsValidator } from "convex/server";
 import { v, ConvexError, getConvexSize, type ObjectType } from "convex/values";
 import { automationAttributionValidator, type Attribution } from "../lib/contracts/attribution";
-import { automationRoundsValidator, type AutomationRounds } from "../lib/contracts/automations";
+import { automationRoundsValidator, madeFromValidator, type AutomationRounds } from "../lib/contracts/automations";
 import { parsePersistedTaskListKey } from "../lib/contracts/taskListKeys";
 import { BACKLOG_SYSTEM_LIST } from "../../lib/task-lists/system-lists";
 import { getUserById } from "../users/lib/usersRepo";
@@ -584,17 +584,18 @@ export const createForAutomation = internalMutation({
     externalLink: v.optional(v.object({ id: v.string(), link: taskExternalLinkInputValidator })),
     attribution: automationAttributionValidator,
     automationRounds: automationRoundsValidator,
+    madeFrom: v.optional(madeFromValidator),
   },
   returns: createTaskResultValidator,
   handler: async (ctx, args) => {
-    const { userId, attribution, automationRounds, externalLink, listKey, ...task } = args;
+    const { userId, attribution, automationRounds, externalLink, madeFrom, listKey, ...task } = args;
     const user = await getUserById(ctx, userId);
     const project = await getProjectById(ctx, args.projectId);
     if (!user || !project) throw new Error(`Acting user ${userId} or project ${args.projectId} not found`);
     const listId = listKey === BACKLOG_SYSTEM_LIST.listKey ? BACKLOG_SYSTEM_LIST.ref : (parsePersistedTaskListKey(listKey) ?? listKey);
     const now = Date.now();
     const externalLinks = externalLink ? [{ ...normalizeExternalLinkInput(externalLink.link), id: externalLink.id, createdAt: now, updatedAt: now }] : undefined;
-    return insertCreatedTask(ctx, { user, project, attribution, automationRounds, externalLinks }, { ...task, listId, clientId: crypto.randomUUID(), priority: "None", status: Status.TODO });
+    return insertCreatedTask(ctx, { user, project, attribution, automationRounds, externalLinks, madeFrom }, { ...task, listId, clientId: crypto.randomUUID(), priority: "None", status: Status.TODO });
   },
 });
 
@@ -610,6 +611,7 @@ async function insertCreatedTask(
     attribution?: Attribution;
     automationRounds?: AutomationRounds;
     externalLinks?: Doc<"tasks">["externalLinks"];
+    madeFrom?: Doc<"tasks">["madeFrom"];
   },
   args: Omit<ObjectType<typeof createTaskArgs>, "apiKey" | "attributionToken">
 ) {
@@ -700,6 +702,7 @@ async function insertCreatedTask(
     createdBy: user._id,
     createdAttribution: attribution,
     ...(writer.externalLinks ? { externalLinks: writer.externalLinks } : {}),
+    ...(writer.madeFrom ? { madeFrom: writer.madeFrom } : {}),
   });
   await logTaskActivity.created(ctx, { taskId, userId: user._id, attribution });
   await emitEvent(ctx, {

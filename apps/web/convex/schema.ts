@@ -111,6 +111,7 @@ import {
   automationRunWindowValidator,
   automationChange,
   automationSkipReasonValidator,
+  madeFromValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
 import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, catalogEvent, chosenTool, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
@@ -929,6 +930,8 @@ export default defineSchema({
     recurrence: v.optional(taskRecurrenceSummaryValidator),
     // On an Occurrence: its Recurring task and slot (docs/specs/recurring-tasks.md#what-an-occurrence-carries).
     occurrenceOf: v.optional(occurrenceOfValidator),
+    // The connection's item an automation made it for, so there is no second one (docs/specs/automations.md#one-task-for-each-item).
+    madeFrom: v.optional(madeFromValidator),
   })
     .index("by_project_and_isDeleted_and_isArchived_and_createdAt", ["projectId", "isDeleted", "isArchived", "createdAt"])
     .index("by_project_and_isDeleted_and_isArchived_and_archivedAt", ["projectId", "isDeleted", "isArchived", "archivedAt"])
@@ -944,6 +947,7 @@ export default defineSchema({
     .index("by_project_and_isDeleted_and_status_and_closedAt", ["projectId", "isDeleted", "status", "closedAt"])
     .index("by_project_deleted_archived_parent_autoArchiveFrom", ["projectId", "isDeleted", "isArchived", "parentId", "autoArchiveFrom"])
     .index("by_sectionId_and_rank", ["sectionId", "rank"])
+    .index("by_madeFrom_automationId_and_madeFrom_item", ["madeFrom.automationId", "madeFrom.item"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["projectId", "isDeleted", "isArchived", "status", "assigneeId", "delegatedToAgentId", "listKey"],

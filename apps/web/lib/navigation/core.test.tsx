@@ -4,6 +4,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useNavigation } from "./core";
+import { appRoute } from "./routes";
 import { routeTarget } from "./target";
 
 const navigationMocks = vi.hoisted(() => ({
@@ -92,6 +93,14 @@ describe("useNavigation", () => {
       { scroll: false }
     );
     expect(pushStateSpy).not.toHaveBeenCalled();
+
+    // An automation opens at its tabs, also from far down a list. Another tab of it stays where it is.
+    act(() => result.current.push(appRoute.projectAutomationDetail("acme", "WEB", "auto_1")));
+    expect(navigationMocks.push).toHaveBeenLastCalledWith("/o/acme/WEB/settings/automations/auto_1", { scroll: true });
+    window.history.replaceState(null, "", "/o/acme/WEB/settings/automations/auto_1");
+    act(() => result.current.replace(appRoute.projectAutomationDetail("acme", "WEB", "auto_1", "runs")));
+    expect(window.location.search).toBe("?tab=runs");
+    expect(navigationMocks.replace).not.toHaveBeenCalled();
   });
 
   test("does nothing for an unchanged target", () => {

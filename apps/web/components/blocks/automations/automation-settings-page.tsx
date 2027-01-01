@@ -2,7 +2,7 @@
 
 import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { eventChoice, readsOutsiders } from "@convoy/integrations";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InputGroupTextarea } from "@/components/ui/input-group";
 import { Textarea } from "@/components/ui/textarea";
@@ -71,6 +72,7 @@ import { AppLink, appRoute, useNavigation, useUnsavedChangesGuard } from "@/lib/
 import { useCurrentOrgProject } from "@/lib/routing/current-org-project-context";
 import { useCliProfiles } from "@/lib/threads/hooks/use-cli-profiles";
 import { createEmptyThreadComposerDocument } from "@/lib/slash-commands/composer";
+import { cn } from "@/lib/utils";
 import { AUTOMATION_TEMPLATES, type AutomationTemplate, ACTION_UI, automationProblem, pausedText, problemNextStep, ruleInWords } from "./automation-catalog";
 import { AutomationConditions, isKnownCondition } from "./automation-conditions";
 import { AutomationRuns, AutomationRunsSkeleton } from "./automation-runs";
@@ -81,11 +83,18 @@ import { useConditionOptions, useRepositoryNames, useTaskConditionOptions } from
 
 type Props = { mode: "create"; template?: string } | { mode: "detail"; automationId: string };
 
+type Tab = "edit" | "runs";
+
+const FORM_CLASS = "flex flex-col gap-6";
+
 const PAGE_CLASS = "flex min-h-0 w-full flex-1 flex-col items-center px-6 pb-24 pt-10 md:pb-6 md:pt-12";
 
 /** An Automation's page, for New and Edit (docs/specs/automations.md#ui). */
 export function AutomationSettingsPage(props: Props) {
   const { organizationId, organizationSlug, projectAlias } = useCurrentOrgProject();
+  const { search, hash } = useNavigation().location;
+  // The hash is from when the runs were below the form.
+  const tab: Tab = props.mode === "detail" && (new URLSearchParams(search).get("tab") === "runs" || hash === "#automation-runs") ? "runs" : "edit";
   const project = useQuery(api.projects.core.getByAlias, projectAlias ? { organizationId, alias: projectAlias } : "skip");
   const automation = useQuery(api.automations.core.get, props.mode === "detail" ? { automationId: props.automationId } : "skip");
   // With the automation, so the form opens on what both were at one moment (docs/specs/connectors.md#allow-for-an-automation).
@@ -95,7 +104,7 @@ export function AutomationSettingsPage(props: Props) {
   if (project === undefined || (props.mode === "detail" && (automation === undefined || toolList === undefined))) {
     return (
       <main className={PAGE_CLASS}>
-        <AutomationPageSkeleton withRuns={props.mode === "detail"} />
+        <AutomationPageSkeleton tab={props.mode === "detail" ? tab : null} />
       </main>
     );
   }
@@ -121,6 +130,7 @@ export function AutomationSettingsPage(props: Props) {
         template={template}
         projectId={project._id}
         automation={automation ?? null}
+        tab={tab}
         toolList={toolList ?? null}
         listHref={listHref}
         organizationSlug={organizationSlug}
@@ -153,6 +163,7 @@ function AutomationForm({
   template,
   projectId,
   automation,
+  tab,
   toolList,
   listHref,
   organizationSlug,
@@ -165,6 +176,7 @@ function AutomationForm({
   projectId: Id<"projects">;
   template?: AutomationTemplate;
   automation: AutomationReturn | null;
+  tab: Tab;
   toolList: AutomationToolList | null;
   listHref: ReturnType<typeof appRoute.projectSettings>;
   organizationSlug: string;
@@ -175,6 +187,10 @@ function AutomationForm({
   backgroundThreadsHref: ReturnType<typeof appRoute.projectThreadsView>;
 }) {
   const navigation = useNavigation();
+  const runsTab = useRef<HTMLButtonElement>(null);
+  const changeTab = (next: string) => {
+    if (automation) navigation.replace(appRoute.projectAutomationDetail(organizationSlug, projectAlias, automation._id, next === "runs" ? "runs" : undefined));
+  };
   const { canUseThreads, canEditProject } = useProjectPermissions(projectId);
   // Changes compare against the row as the form opened, so another tab's save never reads as a local edit.
   const [initial] = useState(() => {
@@ -308,11 +324,10 @@ function AutomationForm({
   const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
   const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
   // Until its catalog is read, the event has every shared name and none of its own, so nothing warns too early.
-  const catalogFields = event?.fields;
   const eventFields = useMemo(() => {
-    const from = source && { provider: source.provider, event: source.event, service: source.service, fields: catalogFields ?? [] };
+    const from = source && { provider: source.provider, event: source.event, service: source.service, fields: event?.fields ?? [], shared: event?.shared };
     return { variables: eventVariables(triggerKind, from), source: from };
-  }, [triggerKind, source, catalogFields]);
+  }, [triggerKind, source, event]);
   /** “Issue opened” has no Branch, so … */
   const unknownWarning = (texts: string[], so: (many: boolean) => string) => {
     const names = unknownVariables(variableNames(texts), eventFields.variables, eventFields.source);
@@ -545,61 +560,8 @@ function AutomationForm({
     .filter((kind) => actionFits(kind, triggerKind))
     .map((kind) => ({ value: kind, label: ACTION_CATALOG[kind].label, icon: ACTION_UI[kind].icon }));
 
-  return (
-    <SettingsPageContainer className="flex flex-col gap-6">
-      <SettingsPageHeader
-        title={automation ? automation.name : "New automation"}
-        description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined, source)}.`}
-        breadcrumb={{ parent: { href: listHref, label: "Automations" }, page: automation ? "Edit" : "New" }}
-      />
-
-      {problem ? (
-        <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
-          <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
-          <span className="flex-1">
-            {automation?.pauseReason === "run_limit" ? (
-              `${problem}. Events that arrived while it was paused are gone.`
-            ) : lastRunFailed ? (
-              <>
-                The last run failed.{" "}
-                <button
-                  type="button"
-                  className="underline underline-offset-4"
-                  onClick={() => {
-                    const runs = document.getElementById("automation-runs");
-                    runs?.scrollIntoView({ block: "start", behavior: "smooth" });
-                    runs?.focus({ preventScroll: true });
-                  }}
-                >
-                  See its runs
-                </button>
-              </>
-            ) : (
-              <>
-                {`${problem}. ${nextStep ?? ""}`.trim()}
-                {automation?.goneList === "create_task" ? (
-                  <>
-                    {" "}
-                    <AppLink href={listsHref} className="underline underline-offset-4">
-                      Open Lists
-                    </AppLink>
-                  </>
-                ) : null}
-              </>
-            )}
-          </span>
-          {automation?.pauseReason === "run_limit" && automation.canManage ? (
-            <Button size="sm" variant="outline" onClick={() => void resume()}>
-              Resume
-            </Button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {automation?.trigger.source && notStarting ? (
-        <WarningBox action={block === "gone" || block === "resource" ? null : approve(block ? "Allow" : "Approve")}>{notStarting}</WarningBox>
-      ) : null}
-
+  const form = (
+    <>
       <SettingsTwoColumnSection title="Details">
         <SettingsFormGrid>
           <div className="space-y-2 sm:col-span-4">
@@ -636,7 +598,7 @@ function AutomationForm({
               disabled={!canEditRule}
             />
             {/* What it reads is there to see before anyone allows it. */}
-            {source && readsOutsiders(source.provider) ? <OutsideTextWarning where={source.service} /> : null}
+            {source && readsOutsiders(source.provider) ? <OutsideTextWarning where={source.service} startsThread={startsThread} /> : null}
             {automation && source && !triggerChanged ? <EventUsage automationId={automation._id} /> : null}
             {triggerKind === "issue.labeled" ? (
               <p className="text-xs text-muted-foreground">
@@ -960,23 +922,88 @@ function AutomationForm({
           {automation ? "Save" : "Create automation"}
         </Button>
       </SettingsActions>
-      {/* Below the footer, so a long history never pushes Save off the form. */}
-      {automation ? (
-        <SettingsTwoColumnSection
-          id="automation-runs"
-          // Focusable, so "See its runs" moves the keyboard there too.
-          tabIndex={-1}
-          title="Runs"
-          description="The recent runs, newest first."
-          className="scroll-mt-6 border-b-0 border-t pt-8 outline-none"
-        >
-          <SettingsFormGrid>
-            <div className="col-span-full">
-              <AutomationRuns automationId={automation._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
-            </div>
-          </SettingsFormGrid>
-        </SettingsTwoColumnSection>
+    </>
+  );
+
+  return (
+    <SettingsPageContainer className={FORM_CLASS}>
+      <SettingsPageHeader
+        title={automation ? automation.name : "New automation"}
+        description={`${ruleInWords(triggerKind, actionKinds, conditions, repositoryNames ?? undefined, source)}.`}
+        breadcrumb={{ parent: { href: listHref, label: "Automations" }, page: !automation ? "New" : tab === "runs" ? "Runs" : "Edit" }}
+      />
+
+      {problem ? (
+        <div role="alert" className="flex items-center gap-3 rounded-md border border-warning/40 bg-warning/10 px-4 py-3 text-sm">
+          <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          <span className="flex-1">
+            {automation?.pauseReason === "run_limit" ? (
+              `${problem}. Events that arrived while it was paused are gone.`
+            ) : lastRunFailed ? (
+              <>
+                The last run failed.
+                {tab === "runs" ? null : (
+                  <>
+                    {" "}
+                    <button
+                      type="button"
+                      className="underline underline-offset-4"
+                      onClick={() => {
+                        changeTab("runs");
+                        // The button goes away, so the keyboard goes where it leads.
+                        runsTab.current?.focus();
+                      }}
+                    >
+                      See its runs
+                    </button>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                {`${problem}. ${nextStep ?? ""}`.trim()}
+                {automation?.goneList === "create_task" ? (
+                  <>
+                    {" "}
+                    <AppLink href={listsHref} className="underline underline-offset-4">
+                      Open Lists
+                    </AppLink>
+                  </>
+                ) : null}
+              </>
+            )}
+          </span>
+          {automation?.pauseReason === "run_limit" && automation.canManage ? (
+            <Button size="sm" variant="outline" onClick={() => void resume()}>
+              Resume
+            </Button>
+          ) : null}
+        </div>
       ) : null}
+
+      {automation?.trigger.source && notStarting ? (
+        <WarningBox action={block === "gone" || block === "resource" ? null : approve(block ? "Allow" : "Approve")}>{notStarting}</WarningBox>
+      ) : null}
+
+      {automation ? (
+        <Tabs value={tab} onValueChange={changeTab}>
+          <TabsList variant="underline">
+            <TabsTrigger value="edit">Edit</TabsTrigger>
+            <TabsTrigger ref={runsTab} value="runs">
+              Runs
+            </TabsTrigger>
+          </TabsList>
+          {/* Stays mounted, so what is typed waits while the runs are open. */}
+          <TabsContent value="edit" forceMount hidden={tab !== "edit"} className={cn(FORM_CLASS, "mt-4")}>
+            {form}
+          </TabsContent>
+          <TabsContent value="runs" className="mt-4">
+            <AutomationRuns automationId={automation._id} organizationSlug={organizationSlug} projectAlias={projectAlias} />
+          </TabsContent>
+        </Tabs>
+      ) : (
+        form
+      )}
       {leaveGuard.blockedHref ? (
         <ConfirmDialog
           open
@@ -1081,8 +1108,8 @@ function CatalogSelect<T extends string>({
   );
 }
 
-/** The page's shape: header, the sections at their heights, the footer, and Runs below it on an existing one (AGENTS.md rule 18). */
-function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
+/** The page's shape: header, the tabs of an existing one, then the open tab: the runs, or the sections at their heights and the footer (AGENTS.md rule 18). */
+function AutomationPageSkeleton({ tab }: { tab: Tab | null }) {
   const field = <Skeleton className="h-[3.75rem] w-full rounded-md sm:col-span-4" />;
   const section = (key: string, content: ReactNode) => (
     <section key={key} className="grid grid-cols-1 gap-x-8 gap-y-10 border-b border-border pb-8 md:grid-cols-3">
@@ -1093,13 +1120,8 @@ function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
       <div className="grid max-w-2xl grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-6 md:col-span-2">{content}</div>
     </section>
   );
-  return (
-    <SettingsPageContainer className="flex flex-col gap-6" aria-label="Loading automation">
-      <div className="space-y-1">
-        <Skeleton className="h-5 w-36 rounded-sm" />
-        <Skeleton className="h-8 w-48 rounded-sm" />
-        <Skeleton className="h-5 w-72 max-w-full rounded-sm" />
-      </div>
+  const form = (
+    <>
       {section("details", field)}
       {section(
         "when",
@@ -1125,17 +1147,26 @@ function AutomationPageSkeleton({ withRuns }: { withRuns: boolean }) {
           <Skeleton className="h-9 w-36 rounded-md" />
         </div>
       </div>
-      {withRuns ? (
-        <section className="grid grid-cols-1 gap-x-8 gap-y-10 border-t border-border pt-8 md:grid-cols-3">
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-20 rounded-sm" />
-            <Skeleton className="h-4 w-44 rounded-sm" />
+    </>
+  );
+  return (
+    <SettingsPageContainer className={FORM_CLASS} aria-label="Loading automation">
+      <div className="space-y-1">
+        <Skeleton className="h-5 w-36 rounded-sm" />
+        <Skeleton className="h-8 w-48 rounded-sm" />
+        <Skeleton className="h-5 w-72 max-w-full rounded-sm" />
+      </div>
+      {tab ? (
+        <div>
+          <div className="flex h-[39px] items-center gap-6 border-b border-border px-3">
+            <Skeleton className="h-4 w-7 rounded-sm" />
+            <Skeleton className="h-4 w-9 rounded-sm" />
           </div>
-          <div className="md:col-span-2">
-            <AutomationRunsSkeleton />
-          </div>
-        </section>
-      ) : null}
+          <div className={cn(FORM_CLASS, "mt-6")}>{tab === "runs" ? <AutomationRunsSkeleton /> : form}</div>
+        </div>
+      ) : (
+        form
+      )}
     </SettingsPageContainer>
   );
 }

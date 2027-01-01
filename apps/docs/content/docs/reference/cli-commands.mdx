@@ -973,7 +973,7 @@ cannot make one run. There is no approve command.
 ## Automations
 
 An Automation starts a thread or creates a task when something happens in
-the project. The Triggers are a pull request in a connected repository
+the project or in a connected service. The Triggers are a pull request in a connected repository
 opening (`pr-opened`), being merged (`pr-merged`), or being closed without
 merging (`pr-closed`), an issue opening (`issue-opened`), being closed
 (`issue-closed`), or getting a label (`issue-labeled`), a task being
@@ -1008,6 +1008,9 @@ convoy automations create --name "Triage bugs" --on issue-labeled --do task \
 convoy automations create --name "Look at new issues" --on linear:issue-created --do thread \
   --set team=Engineering --profile-id <profileId> --path-id <pathId>
 
+convoy automations create --name "Import new issues" --on linear:issue-created --do task \
+  --set team=Engineering --list Bugs
+
 convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
   [--prompt <text> | --prompt-file <path>]
@@ -1037,7 +1040,7 @@ convoy automations workspace [--retry]
   workspace is still setting up wait as `queued` runs. On `update`,
   `--run-as member` switches back and needs `--profile-id` and `--path-id`;
   leaving the flag out keeps the stored choice.
-- `--on linear:issue-created` starts a thread on an event of a connection. Name
+- `--on linear:issue-created` starts a thread or creates a task on an event of a connection. Name
   the connection by its ID, name or service, and the event as
   `convoy connectors events` prints it. `--set <setting>=<value>` fills in what
   the event needs, and repeats. On `update`, `--set` alone changes one setting,
@@ -1065,7 +1068,12 @@ convoy automations workspace [--retry]
 - `--do task` creates a task in the `--list` you name, by ref or name, with
   an optional `--task-type` and `--label`. A pull request's task is named
   after it and links to it. An issue becomes the task as Import as task makes
-  it, and an issue the project already tracks gets no second task.
+  it, and an issue the project already tracks gets no second task. An event of a
+  connection makes a task with its title and description, and its link when Convoy
+  can trust it. When Convoy can tell that a later event is about the same item, it
+  creates nothing, and `runs` shows it as skipped with the task. When the service
+  reports the same event twice, Convoy can drop the second one before it gets to
+  the automation, and then `runs` doesn't show it.
   `--start-thread` also starts a thread on the new task and takes the thread
   flags. On `update`, `--no-start-thread`, `--no-task-type`, and `--no-label`
   drop them.

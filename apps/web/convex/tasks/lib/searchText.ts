@@ -28,11 +28,13 @@ export function stripInternalTaskFields(task: Doc<"tasks">) {
     assigneeId: _assigneeId,
     delegatedToAgentId: _delegatedToAgentId,
     autoArchiveFrom: _autoArchiveFrom,
+    madeFrom: _madeFrom,
     // Readers get the cover with its url (docs/specs/task-covers.md).
     cover: _cover,
     ...taskWithoutInternalFields
   } = task;
   void _searchText;
+  void _madeFrom;
   void _taskTypeKey;
   void _listKey;
   void _assigneeId;

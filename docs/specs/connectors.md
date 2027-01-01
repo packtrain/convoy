@@ -1297,22 +1297,43 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 
 | Field | What it's for | Without it |
 |---|---|---|
-| `inTeam` | Only people of the team write there | The outside-text warning shows |
+| `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments. Neither are Airtable, Asana, ClickUp and monday.com, where anyone with the link can fill in a public form | The outside-text warning shows |
 | `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
+| `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |
 | `names` | A name for an event whose own name misleads | The name from the catalog |
 | `leftOut` | An event that is wrong in a way the catalog doesn't show | It's offered |
 
-Linear has all five, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
-OneDrive has one event left out. The other entries only say `inTeam`. Tests run Typeform and a made-up service, both
+Linear has all of them but `noItem`, because Composio names its events after private teams and has a second kind that adds a webhook inside the workspace.
+OneDrive has one event left out. The other entries only say `inTeam` or `noItem`. Tests run Typeform and a made-up service, both
 without an entry, through the whole path.
 
-The warning says "This automation reads what people outside your team write in Typeform, which can steer it." It shows for every service that nobody
+The warning says "This automation reads what people outside your team write in Typeform, which can steer it." For an automation that only
+creates tasks it says "This automation creates tasks from what people outside your team write in Typeform. A task can set off other automations." It shows for every service that nobody
 sorted yet. Whether it shows or not, the first message marks the event's text as data. Where outsiders write, a run has no link, because a field called "link" could be theirs.
+
+### The item of an event
+
+An automation that creates tasks makes [one for each item](automations.md#one-task-for-each-item). The catalog doesn't say which ID in the data is the item's, so `eventItemKey`
+(`packages/integrations/events.ts`) reads it from the event's name:
+
+1. The item is the noun before the verb. "Card moved to board" is about the card, and "Task status updated" about the task. Its ID is `card_id`, `card.id` or `card.card_id`, or the same with `gid`, `sid`, `uuid`, `guid` or `key`.
+2. When the name has another thing with an ID in the data, both count. "Label added to card" makes a task for each label on each card.
+3. A reply has an ID of its own next to the one of what it answers, and then both count, also when the event's name doesn't mention replies. Monday's `update_id` is the whole conversation, so without `reply_id` every later reply would be skipped.
+4. Without such a field, it's the ID at the top of the data. Services that put `data` or `object` around everything are read inside that.
+5. What a setting names doesn't count, because every delivery has the same one. That goes by the setting's name, because its value can be another word for the ID: `board_id` takes a short link,
+   and a Google task list can be "@default". An equal value alone isn't enough: issue 10000 isn't project 10000.
+
+A wrong ID is worse than none. The board's or the store's would allow one task ever, and without an ID each event makes one. So the rule takes nothing when the name and the data don't match,
+and `noItem` lists the events where they match by accident, such as Shopify's "Shop settings updated" with the store's ID.
+
+On 1 January 2027, 255 of the 383 events that Convoy offers had an item ID by this rule. We compared each one with the description of its field. Of the 141 events for a change, such as "updated" or "moved",
+60 had none, for example Monday's item names and Google Sheets' cells. An automation on one of those makes a task for each change. So does one on another 22, which watch one page, file or list that is set in
+the automation.
 
 ### Who may use an event
 
-An event starts a thread that can act, so a project admin has to allow it. The row is the same as for a tool that an automation uses without asking: one in `connectorAutomationTools`,
+An event starts a thread that can act, or creates tasks, so a project admin has to allow it. The row is the same as for a tool that an automation uses without asking: one in `connectorAutomationTools`,
 with `event:SLUG:[[setting,value],…]` as its operation (`eventOperation`). It covers this event with exactly these settings, on this connection and account.
 
 | Who saves the automation | What happens |
@@ -1326,6 +1347,7 @@ with `event:SLUG:[[setting,value],…]` as its operation (`eventOperation`). It 
 - **When allowing doesn't help.** The connection is gone, or it was limited to another team since. The page says which, and asks for another trigger or setting. Saving something else then allows nothing and asks for nothing,
   and a request that was already there leaves the card. While the project can't use the gateway account, a save allows nothing either, but the request stays. Approving a member's edit is refused until it can.
 - **The card** has the event under "Starts on" and the tools under "Without asking". An automation that only waits for its event has a card too. "Allow all" covers both.
+  One that creates tasks says so under "Does", also when it only asks for tools: "Creates a task", or "Creates a task and starts a thread on it". Without a thread it has no tools, so an edit that takes the thread away also ends the tools it had.
 - **An edit by someone who isn't an admin** [pauses the list](#when-the-automation-changes), and a paused automation doesn't start on its event until an admin approves. If they choose another event or change its settings,
   the old permission is deleted and the new one waits.
 - **What ends it.** The connection is disconnected or gets another account, or the automation starts on something else. Turning a tool off doesn't.
@@ -1382,11 +1404,25 @@ An empty body probably isn't enough: Composio delivered our first live event 4 t
 
 - **Once.** Composio repeats a delivery with the same `webhook-id`, which `messageId` finds. A service can also report the same thing twice with new IDs. For an event with `item`
   in the extras, a second delivery about the same item is counted but starts nothing. For an event that nobody wants anymore Convoy keeps only the `webhook-id`, with `{}` as the data. Otherwise
-  a repeat would start the automation once it's resumed.
+  a repeat would start the automation once it's resumed. What makes sure that an item gets one task is [stored on the task](automations.md#one-task-for-each-item), because deliveries are deleted after 7 days.
 - **How fast.** Composio looks for about half of the events on a timer. The live Linear issue arrived after 44 seconds, and up to 2 minutes is normal.
 - **What a thread gets.** The first message has the event's name, its link and all of its data as indented lines, up to 30,000 characters, and says that they are data, not instructions.
   A longer text ends with "…" or a line that says the rest is left out. `eventTitle` finds a title and a link by the field names that services use for them. `eventParts` also finds the number, the text and the author, for [variables](automations.md#variables). Without one the run has the event's name.
+  What was there before an update and who did it don't count.
 - **Kept** for 7 days, then the daily `events.purge` deletes them. A thread keeps its text.
+
+### The title and the link
+
+Both come from the event's item itself (`ownPart`). If it has none, the task and the run have the event's name, and no link: a task called "Support" after the issue's team, or one that links to the project, is worse.
+
+- **The item** is the object that the event's name is about, so "Board label updated" has the label's name. What a service puts around its fields, such as `data` or `fields`, belongs to it. A field with the item's own word counts too, such as `sheet_name`.
+- **When no object has the item's word,** one that the event's name has is next ("Card vote changed" has the card's name), or else the only one in the data. With an ID at the top there is neither, as it can be the item's: when "Item moved to group" has `pulse_id` and the group, the group isn't what moved.
+- **Another object around it** never counts: its team, project, board or folder. An empty title counts as the item's own, and so does a link that isn't a whole `https` address.
+- **A comment, a reply, a message or a form's response** has no title, so it has the one of what it's on, and the same link if it has none of its own. A task or a share without a title field has the one of its `item` or `page`.
+- **"Label added to card"** is about two things. The first one in the data counts.
+
+On 1 January 2027 we emptied and removed each title and link in the saved catalog's 694 events, one after the other. For the 383 that Convoy offers, nothing around the item took its place, except in two of Calendly's, whose
+schema always has a name.
 
 ### What events cost
 

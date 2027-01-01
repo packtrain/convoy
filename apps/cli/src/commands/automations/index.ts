@@ -11,7 +11,7 @@ import { limitAutomationsCommand } from "./limit.js";
 import { workspaceAutomationsCommand } from "./workspace.js";
 
 export const automationsCommand = new Command("automations")
-  .description("Rules that start a thread when something happens in the project")
+  .description("Rules that start a thread or create a task when something happens in the project or in a connected service")
   .addCommand(listAutomationsCommand)
   .addCommand(getAutomationCommand)
   .addCommand(createAutomationCommand)
