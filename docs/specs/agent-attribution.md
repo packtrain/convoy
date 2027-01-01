@@ -358,7 +358,17 @@ The agent leads the author line.
   `messageId` is there for when it does. The link shows only to the member,
   since a thread is private to its owner unless shared, and only on the route
   of the thread's own project.
-- **Opening the card:** the agent's name is a button. Hovering it with a mouse
+- **Member card:** a member's own name opens a card too, with their avatar,
+  name, and email. In "Alice, by the automation Triage bugs", "Alice" opens
+  the card and the Automation is a link. Nothing loads with the page:
+  `organizations.members.getProfile` is read once, when the card first opens,
+  and the answer is kept while the name stays on the page. The name shows at
+  once and the email's line is kept free, so the card doesn't move. An
+  underline shows only on hover and focus.
+- **Who sees the email:** anyone in an organization with that member, the
+  same people who see it in Settings → Members. For a member who left, the
+  card has the name and no email.
+- **Opening the card:** the name is a button. Hovering it with a mouse
   opens the card after 300 ms, and leaving closes it; such a card never takes
   or returns focus, so typing elsewhere is not interrupted. A click, tap,
   Enter or Space opens it pinned: it stays until Escape, a second click or a
@@ -375,6 +385,7 @@ Where it shows:
 - Task comments and artifact comments: the author line.
 - Activity entries in the task timeline: the actor name, with the card.
 - The task's "Created by …" line.
+- "Last changed by" under an agent's memory and files, in Settings → Agents.
 
 An Automation's name links to its page, except where the workspace's address
 isn't known. The row already holds the Automation's id, so the link reads

@@ -16,7 +16,7 @@ import {
   updateMembershipRole,
 } from "./lib/membersRepo";
 import * as projectMembersRepo from "../projects/lib/membersRepo";
-import { getUsersByIds, listUsersByEmail } from "../users/lib/usersRepo";
+import { getUserById, getUsersByIds, listUsersByEmail } from "../users/lib/usersRepo";
 import { normalizeEmail } from "../lib/shared/strings";
 import { ensure } from "../lib/shared/ensure";
 import { join } from "../lib/shared/join";
@@ -53,6 +53,30 @@ export const list = query({
         avatarUrl: memberUser.avatarUrl,
         role: membership.role,
       }));
+  },
+});
+
+/**
+ * One person's name, avatar and email, for a viewer in an organization with them:
+ * the people whose email `list` shows that viewer. Null for anyone else.
+ */
+export const getProfile = query({
+  args: { userId: v.id("users") },
+  returns: v.union(v.object({ name: v.string(), avatarUrl: v.optional(v.string()), email: v.string() }), v.null()),
+  handler: async (ctx, args) => {
+    const viewer = await getOptionalAuthenticatedUser(ctx);
+    if (!viewer) {
+      return null;
+    }
+
+    const viewerOrganizationIds = new Set((await listMembershipsForUser(ctx, viewer._id)).map((membership) => membership.organizationId));
+    const memberships = await listMembershipsForUser(ctx, args.userId);
+    if (!memberships.some((membership) => viewerOrganizationIds.has(membership.organizationId))) {
+      return null;
+    }
+
+    const person = await getUserById(ctx, args.userId);
+    return person && { name: person.name, avatarUrl: person.avatarUrl, email: person.email };
   },
 });
 

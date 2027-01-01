@@ -69,7 +69,7 @@ function TimelineActivityRow({ activity, projectRoute }: { activity: ActivityLog
       </span>
       <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
         <AuthorName
-          author={{ attribution: activity.attribution, memberName: activity.userName, memberAvatarUrl: activity.userAvatarUrl }}
+          author={{ attribution: activity.attribution, memberId: activity.userId, memberName: activity.userName, memberAvatarUrl: activity.userAvatarUrl }}
           projectRoute={projectRoute}
           className="max-w-full truncate text-foreground"
         />

@@ -95,10 +95,13 @@ describe("TimelineActivityGroup", () => {
 
     expect(container.textContent).toContain("Ada Lovelace, by the automation Triage bugs");
     expect(screen.getByRole("link", { name: "Triage bugs" }).getAttribute("href")).toBe("/o/acme/WEB/settings/automations/auto_1");
+    // The person is a part of their own, which opens their card.
+    expect(screen.getByRole("button", { name: "Ada Lovelace" })).toBeTruthy();
 
     rerender(<TimelineActivityGroup activities={activities} />);
     expect(container.textContent).toContain("Ada Lovelace, by the automation Triage bugs");
     expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("button", { name: "Ada Lovelace" })).toBeTruthy();
   });
 
   test("renders one row per activity", () => {

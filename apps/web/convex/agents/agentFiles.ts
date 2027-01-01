@@ -77,6 +77,7 @@ async function readFile(ctx: Ctx, owner: AgentFileOwner, input: string): Promise
     content: row.content,
     bytes: agentFileByteLength(row.content),
     updatedAt: row.updatedAt,
+    updatedBy: row.updatedBy,
     updatedByName: author?.name ?? author?.email ?? undefined,
     updatedAttribution: row.updatedAttribution,
   };

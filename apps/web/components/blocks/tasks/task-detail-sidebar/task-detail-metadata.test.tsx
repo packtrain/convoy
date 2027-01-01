@@ -92,6 +92,7 @@ vi.mock("next/link", () => ({
 vi.mock("convex/react", () => ({
   useQuery: (...args: unknown[]) => useQueryMock(...args),
   useMutation: () => vi.fn(),
+  useConvex: () => ({ query: vi.fn() }),
 }));
 
 vi.mock("@/components/blocks/tasks/task-ref-with-type", () => ({
@@ -493,6 +494,7 @@ describe("TaskDetailMetadata", () => {
     render(
       <TaskDetailMetadata
         task={createTask({
+          createdBy: "user_1" as Id<"users">,
           createdByName: "Alice",
           createdAttribution: { kind: "automation", automationId: "auto_1" as Id<"automations">, name: "Triage bugs" },
         })}
@@ -504,6 +506,7 @@ describe("TaskDetailMetadata", () => {
     );
 
     expect(screen.getByRole("link", { name: "Triage bugs" }).getAttribute("href")).toBe("/o/contoso/OS/settings/automations/auto_1");
+    expect(screen.getByRole("button", { name: "Alice" })).toBeTruthy();
   });
 
   test("renders metadata rows with List between Parent and Type", () => {

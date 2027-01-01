@@ -45,6 +45,7 @@ describe("agent files (docs/specs/agent-files.md)", () => {
     expect(result).toEqual({ ok: true });
     expect(await readMemory()).toMatchObject({
       content: "- Deploys go through #releases\n- Bo owns billing",
+      updatedBy: user._id,
       updatedByName: user.name,
       updatedAttribution: attribution,
     });

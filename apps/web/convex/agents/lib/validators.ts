@@ -57,12 +57,13 @@ export const agentFileValidator = v.object({
   content: v.string(),
   bytes: v.number(),
   updatedAt: v.optional(v.number()),
+  updatedBy: v.optional(v.id("users")),
   updatedByName: v.optional(v.string()),
   updatedAttribution: v.optional(attributionValidator),
 });
 
 export const agentFileSummaryValidator = agentFileValidator
-  .omit("content", "updatedByName", "updatedAttribution")
+  .omit("content", "updatedBy", "updatedByName", "updatedAttribution")
   .extend({ heading: v.optional(v.string()) });
 
 /** One edit in an ordered batch, applied in one transaction (docs/specs/agent-files.md#editing). */

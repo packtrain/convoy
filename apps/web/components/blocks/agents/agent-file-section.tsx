@@ -512,7 +512,7 @@ export function AgentMemorySection({
                   <>
                     <span aria-hidden>·</span>
                     <AuthorName
-                      author={{ attribution: file.updatedAttribution, memberName: file.updatedByName ?? "Unknown", memberAvatarUrl: null }}
+                      author={{ attribution: file.updatedAttribution, memberId: file.updatedBy, memberName: file.updatedByName ?? "Unknown", memberAvatarUrl: null }}
                       className="text-xs text-muted-foreground"
                     />
                     <span>· {formatRelativeTime(file.updatedAt)}</span>
