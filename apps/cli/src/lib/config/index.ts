@@ -65,7 +65,6 @@ export {
   ConfigError,
   requireCredentials,
   handleConfigError,
-  withConfigError,
 } from "./validate.js";
 
 // Convex client
