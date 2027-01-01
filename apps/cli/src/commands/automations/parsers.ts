@@ -6,11 +6,21 @@ import { buildThreadComposer, type ThreadComposerFlags } from "../tasks/parsers.
 import { parseCliType } from "../threads/parsers.js";
 
 // Spelled out: the generated API's types do not resolve in the CLI build.
-export type Condition = { field: string; operator: "any_of" | "all_of" | "contains" | "starts_with" | "ends_with"; values: string[] };
+export type Condition = { field: string; operator: "any_of" | "all_of" | (typeof TEXT_SIGNS)[keyof typeof TEXT_SIGNS]; values: string[]; label?: string };
 
-/** The sign before a text value, for each text operator. */
-export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with" } as const;
-type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS]; conditions: Condition[]; outsideAuthors?: boolean };
+/** The sign before the one value of each such operator. */
+export const TEXT_SIGNS = { "~": "contains", "^=": "starts_with", "$=": "ends_with", ">=": "at_least", "<=": "at_most" } as const;
+/** The event of a connection. The server checks it and fills in every name (docs/specs/connectors.md#events). */
+export type EventSource = {
+  connectionId: Id<"connectorConnections">;
+  provider: string;
+  service: string;
+  event: string;
+  name: string;
+  version: string;
+  settings: { name: string; label: string; value: string | number | boolean; shown?: string }[];
+};
+export type Trigger = { kind: (typeof TRIGGER_FLAGS)[keyof typeof TRIGGER_FLAGS] | "connection.event"; conditions: Condition[]; outsideAuthors?: boolean; source?: EventSource };
 type Missing = "acting_user" | "cli_profile" | "agent" | "checkout" | "path" | "list" | "workspace" | "grant";
 type SkipReason = "round_limit" | "unavailable" | "run_limit" | "failed" | "precheck" | "precheck_failed";
 export type StartThreadAction = {
@@ -50,6 +60,9 @@ export type Automation = {
   pauseReason?: "run_limit";
   lastRun?: { at: number; outcome: AutomationRun["outcome"]; reason?: SkipReason; missing?: Missing };
   runWindow?: { startedAt: number; count: number };
+  /** Why it can't start on its connection's event. */
+  startBlock?: "waiting" | "gone" | "resource";
+  toolsPaused?: true;
 };
 export type AutomationRun = {
   _id: string;
@@ -133,26 +146,30 @@ function conditionField(name: string): string {
   return name.toLowerCase().replace(/-/g, "_");
 }
 
+/** The name, sign and value of one `--where`. `hasAll`: whether `+` means "all of" for that field, or is a part of a name. */
+export function readWhere(value: string, hasAll: (name: string) => boolean): { name: string; operator: Condition["operator"]; values: string[] } {
+  const match = /^(.+?)\s*(\^=|\$=|>=|<=|[=~])\s*(.*)$/.exec(value.trim());
+  const invalid = () => new Error(`Invalid --where "${value}". Use field=value, field=a,b, labels=a+b, field~text, field^=text, or field$=text. A number of a connection's event also takes field>=3 and field<=3.`);
+  if (!match || !match[3].trim()) throw invalid();
+  const [, name, sign, rest] = match;
+  if (sign !== "=") return { name, operator: TEXT_SIGNS[sign as keyof typeof TEXT_SIGNS], values: [rest.trim()] };
+  const allOf = hasAll(name) && hasSeparator(rest, "+");
+  if (allOf && hasSeparator(rest, ",")) throw new Error(`Invalid --where "${value}". Use either , (one of) or + (all of), not both.`);
+  const values = splitEscaped(rest, allOf ? "+" : ",");
+  if (values.some((item) => !item)) throw invalid();
+  return { name, operator: allOf ? "all_of" : "any_of", values };
+}
+
 /**
  * One `--where`: `field=value`, `field=a,b` for one of them, `labels=a+b` for all of them, and `field~text`, `field^=text`,
  * `field$=text` for contains, starts with, ends with
  * (docs/specs/automations.md#cli). A backslash keeps a literal `,` or `+`. A repository is named `owner/name` and sent as its ID.
  */
 export function parseWhere(value: string, options: ConditionOptions | null): Condition {
-  const match = /^([a-z-]+)\s*(\^=|\$=|[=~])\s*(.*)$/i.exec(value.trim());
-  const invalid = () => new Error(`Invalid --where "${value}". Use field=value, field=a,b, labels=a+b, field~text, field^=text, or field$=text.`);
-  if (!match || !match[3].trim()) throw invalid();
-  const [, name, sign, rest] = match;
+  const { name, operator, values } = readWhere(value, (wanted) => conditionField(wanted) === "labels");
   const field = conditionField(name);
-  if (sign !== "=") return { field, operator: TEXT_SIGNS[sign as keyof typeof TEXT_SIGNS], values: [rest.trim()] };
-  // `+` is "all of" on labels only; every other field reads it as part of a name.
-  const allOf = field === "labels" && hasSeparator(rest, "+");
-  if (allOf && hasSeparator(rest, ",")) throw new Error(`Invalid --where "${value}". Use either , (one of) or + (all of), not both.`);
-  const values = splitEscaped(rest, allOf ? "+" : ",");
-  if (values.some((item) => !item)) throw invalid();
-  const resolve = isIdField(field) ? ID_FIELDS[field] : undefined;
-  if (!resolve) return { field, operator: allOf ? "all_of" : "any_of", values };
-  return { field, operator: "any_of", values: values.map((item) => resolve(item, options)) };
+  const resolve = operator === "any_of" && isIdField(field) ? ID_FIELDS[field] : undefined;
+  return { field, operator, values: resolve ? values.map((item) => resolve(item, options)) : values };
 }
 
 /**
@@ -205,7 +222,7 @@ export async function conditionNamesFor(
 ): Promise<ConditionOptions> {
   // Create a task's List and label print by name too, on the detail only: a list row shows no task target.
   const tasks = taskTargets && automations.some((automation) => automation.actions.some((action) => action.kind === "create_task")) ? ["list"] : [];
-  const fields = [...automations.flatMap((automation) => automation.trigger.conditions.map((condition) => condition.field)).filter(isIdField), ...tasks];
+  const fields = [...automations.flatMap((automation) => automation.trigger.conditions.flatMap(({ field, label }) => (label === undefined && isIdField(field) ? [field] : []))), ...tasks];
   if (mode === "json") return {};
   // Only the groups `known` lacks are read.
   const missing = fields.filter((field) => (field === "repository" ? !known?.repositories : !known?.lists));
@@ -247,6 +264,8 @@ export interface AutomationFlags extends Omit<ThreadComposerFlags, "prompt"> {
   name?: string;
   allow?: string[];
   on?: string;
+  // Repeated --set.
+  set?: string[];
   do?: string;
   promptFile?: string;
   // false for --no-agent.
@@ -406,6 +425,19 @@ export async function resolveProjectAgentId(client: ConvoyClient, projectId: Id<
 type Connection = { connectionId: Id<"connectorConnections">; name: string; provider: string; service: string | null };
 export type AllowedTool = { connectionId: Id<"connectorConnections">; operation: string };
 
+/** By ID, name or service. An ID wins over a name, and a name over a service. */
+export function findConnection<Item extends Connection>(connections: Item[], wanted: string, see = "`connectors list`"): Item {
+  const same = (text: string | null) => text?.toLowerCase() === wanted.toLowerCase();
+  const tests: ((item: Item) => boolean)[] = [(item) => item.connectionId === wanted, (item) => same(item.name), (item) => same(item.provider) || same(item.service)];
+  const matches = tests.map((test) => connections.filter(test)).find((found) => found.length > 0) ?? [];
+  if (matches.length === 1) return matches[0];
+  throw new Error(
+    matches.length > 1
+      ? `Several connections match "${wanted}": ${matches.map((item) => `${item.connectionId} (${item.name})`).join(", ")}. Pass an ID.`
+      : `Connection "${wanted}" not found (see ${see}).`
+  );
+}
+
 /** `--allow connection:TOOL`, with the connection by ID, name or service. */
 export async function resolveAllowedTools(client: ConvoyClient, projectId: Id<"projects">, values: string[] | undefined): Promise<AllowedTool[]> {
   if (!values?.length) return [];
@@ -415,16 +447,7 @@ export async function resolveAllowedTools(client: ConvoyClient, projectId: Id<"p
     const at = value.lastIndexOf(":");
     const [wanted, operation] = [value.slice(0, Math.max(at, 0)), value.slice(at + 1)];
     if (!wanted || !operation) throw new Error(`Invalid --allow "${value}". Use connection:TOOL, e.g. linear:LINEAR_CREATE_LINEAR_ISSUE.`);
-    const same = (text: string | null) => text?.toLowerCase() === wanted.toLowerCase();
-    // An ID wins over a name, and a name over a service.
-    const tests: ((item: Connection) => boolean)[] = [(item) => item.connectionId === wanted, (item) => same(item.name), (item) => same(item.provider) || same(item.service)];
-    const matches = tests.map((test) => connections.filter(test)).find((found) => found.length > 0) ?? [];
-    if (matches.length === 1) return { connectionId: matches[0].connectionId, operation };
-    throw new Error(
-      matches.length > 1
-        ? `Several connections match "${wanted}": ${matches.map((item) => `${item.connectionId} (${item.name})`).join(", ")}. Pass an ID.`
-        : `Connection "${wanted}" not found (see \`connectors list\`).`
-    );
+    return { connectionId: findConnection(connections, wanted).connectionId, operation };
   });
 }
 

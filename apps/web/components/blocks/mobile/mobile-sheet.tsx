@@ -27,6 +27,7 @@ interface MobileSheetProps {
   body?: "scroll" | "fill";
   /** Runs once the sheet is gone and focus is free to move. */
   onCloseAutoFocus?: (event: Event) => void;
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   children: ReactNode;
 }
 
@@ -44,6 +45,7 @@ export function MobileSheet({
   nested,
   body = "scroll",
   onCloseAutoFocus,
+  onEscapeKeyDown,
   children,
 }: MobileSheetProps) {
   return (
@@ -56,7 +58,7 @@ export function MobileSheet({
         }
       }}
     >
-      <DrawerContent onCloseAutoFocus={onCloseAutoFocus} className="max-h-[85dvh] data-[vaul-drawer-direction=bottom]:max-h-[85dvh]">
+      <DrawerContent onCloseAutoFocus={onCloseAutoFocus} onEscapeKeyDown={onEscapeKeyDown} className="max-h-[85dvh] data-[vaul-drawer-direction=bottom]:max-h-[85dvh]">
         <DrawerHeader className="sr-only">
           <DrawerTitle>{title}</DrawerTitle>
           <DrawerDescription>{description}</DrawerDescription>

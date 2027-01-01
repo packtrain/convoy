@@ -10,6 +10,7 @@ export const errors = {
   AUTOMATION_LIST_NOT_FOUND: "Pick one of the workspace's Lists for the new task",
   AUTOMATION_LABEL_NOT_FOUND: "Pick one of the workspace's labels for the new task",
   AUTOMATION_OUTSIDE_AUTHORS_UNSUPPORTED: "Outside authors apply to issue triggers only",
+  AUTOMATION_EVENT_REQUIRED: "Choose the event of a connection that starts the automation",
   AUTOMATION_CONDITION_REPEATED: "Each field takes one condition",
   AUTOMATION_TOO_LARGE: "This automation is too large to save. Shorten its prompt or its conditions",
   RUNS_PER_HOUR_INVALID: "Runs per hour must be a whole number from 1 to 10,000",
@@ -37,6 +38,8 @@ export const errors = {
     text
       ? `${label} needs one text of at most ${MAX_CONDITION_VALUE_LENGTH} characters`
       : `${label} needs 1 to ${MAX_CONDITION_VALUES} values of at most ${MAX_CONDITION_VALUE_LENGTH} characters each`,
+  automationConditionNumber: (label: string) => `${label} needs a number of at most 15 digits`,
+  automationConditionBoolean: (label: string) => `${label} is either true or false`,
   /** The fit rule's refusal names both halves. */
   automationActionDoesNotFit: (action: string, needs: string, trigger: string) => `${action} needs ${needs}, and ${trigger} has none`,
 } as const;

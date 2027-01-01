@@ -16,7 +16,7 @@ import { resetCommandOptions } from "../test-helpers.js";
 import { createAutomationCommand } from "./create.js";
 import { limitAutomationsCommand } from "./limit.js";
 import { runsAutomationCommand } from "./runs.js";
-import { formatCondition } from "./formatters.js";
+import { formatCondition, formatProblem, formatRule } from "./formatters.js";
 import { parseWhere } from "./parsers.js";
 import { deleteAutomationCommand } from "./delete.js";
 import { getAutomationCommand } from "./get.js";
@@ -129,6 +129,120 @@ describe("automations commands", () => {
   });
 
   // Closest: "create needs --name, --on, --do…". These flags change nothing on the automation: they ask an admin, after it's stored.
+  // Closest: "create needs --name…" and --allow below. This Trigger is looked up in the connection, and an admin has to allow it.
+  it("--on connection:event finds the event and its settings by name, and says how an admin allows it", async () => {
+    const setting = (name: string, label: string, over: object = {}) => ({ name, label, description: "", required: true, kind: "text", options: [], default: null, listed: false, ...over });
+    const field = (path: string, label: string, kind: string) => ({ path, label, kind, options: [], listed: false });
+    const fields = [field("list", "List", "name"), field("orb.tags", "Orb tags", "list"), field("orb.depth", "Orb depth", "number"), field("orb.id", "Orb ID", "id"), field("b.c", "b.c", "name"), field("b_c", "B c", "name"), field("orb_mass", "Orb mass", "number")];
+    // Nothing here is about one service.
+    const connections = [
+      { connectionId: "conn_1", name: "Acme: Linear", provider: "linear", service: "Linear", outsiders: false, events: [{ slug: "ISSUE", name: "Issue created", description: "", version: "7", timer: true, fields: [], settings: [setting("team_id", "Team", { listed: true })] }] },
+      { connectionId: "conn_2", name: "Caves", provider: "zorb", service: "Zorb", outsiders: true, events: [{ slug: "FOUND", name: "Orb found", description: "", version: "1", timer: false, fields, settings: [setting("cave", "Cave ID"), setting("depth", "Depth", { required: false })] }] },
+      { connectionId: "conn_3", name: "Broken", provider: "broken", service: "Broken", outsiders: true, events: null },
+    ];
+    const { list, choices } = api.integrations.events;
+    const is = (fn: unknown, other: FunctionReference<"query" | "action">) => getFunctionName(fn as FunctionReference<"query">) === getFunctionName(other);
+    action.mockReset().mockImplementation(async (fn: unknown) => (is(fn, list) ? connections : is(fn, choices) ? [{ id: "t1", name: "Engineering" }, { id: "t2", name: "Design" }] : { waiting: true, next: "The user has to allow it." }));
+    mutation.mockReset().mockResolvedValue("auto_1");
+    const source = { connectionId: "conn_2", provider: "zorb", service: "Zorb", event: "FOUND", name: "Orb found", version: "1", settings: [{ name: "cave", label: "Cave ID", value: "c_1" }] };
+    let now: object = { ...stored, trigger: { kind: "connection.event", conditions: [], source }, startBlock: "waiting" };
+    query.mockImplementation(async (fn: FunctionReference<"query">) => (is(fn, api.automations.core.get) ? now : is(fn, api.integrations.automationTools.get) ? null : projects));
+    const flags = { name: "Orbs", do: "thread", profileId: "profile_1", pathId: "path_1" };
+    // The help names no service, as a project can have none of it, and says which directory such an event takes.
+    const help = (flag: string) => createAutomationCommand.options.find(({ long }) => long === flag)!.description;
+    expect(help("--on")).not.toMatch(/linear/i);
+    expect(help("--check-path")).toContain("/path for task triggers and events of a connection");
+    vi.stubEnv("CONVOY_THREAD_CONTEXT", "signed.context");
+    try {
+      await invoke(createAutomationCommand, { ...flags, on: "caves:orb-found", set: ["Cave ID=c_1"] });
+      expect(mutation.mock.lastCall?.[1]).toMatchObject({ trigger: { kind: "connection.event", conditions: [], source }, attributionToken: "signed.context" });
+      expect(action).toHaveBeenLastCalledWith(api.integrations.automationTools.request, { automationId: "auto_1", created: true, tools: [], attributionToken: "signed.context" });
+      expect(output()).toContain('Rule: When Zorb reports "Orb found", start a thread');
+      expect(output()).toContain("Set: cave=c_1");
+      expect(output()).toContain("Warning: Doesn't start until a project admin allows it");
+      expect(output()).toContain("The user has to allow it.");
+      // The connection's own name has a colon, and a listed value goes by its name or its ID.
+      for (const team of ["design", "t2"]) {
+        await invoke(createAutomationCommand, { ...flags, on: "Acme: Linear:Issue created", set: [`team=${team}`] });
+        expect(mutation.mock.lastCall?.[1].trigger.source).toMatchObject({ connectionId: "conn_1", event: "ISSUE", settings: [{ name: "team_id", value: "t2" }] });
+      }
+      // --set alone changes one setting. An edit that leaves the Trigger alone doesn't send it.
+      await invoke(updateAutomationCommand, { set: ["depth=3"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([source.settings[0], { name: "depth", label: "Depth", value: "3" }]);
+      // A setting that the catalog lost goes with the edit, or Convoy would refuse it.
+      now = { ...now, startBlock: undefined, trigger: { kind: "connection.event", conditions: [], source: { ...source, settings: [...source.settings, { name: "spell", label: "Spell", value: "xyzzy" }] } } };
+      await invoke(updateAutomationCommand, { set: ["cave=c_2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.source.settings).toEqual([{ name: "cave", label: "Cave ID", value: "c_2" }]);
+      // --where takes the event's own fields, by name or by path. Its "list" isn't a List of Convoy, so nothing looks it up.
+      const kept = { ...source, version: "0" };
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source: kept } };
+      const conditions = [
+        { field: "list", operator: "any_of", values: ["Now", "a+b"], label: "List" }, { field: "orb.tags", operator: "all_of", values: ["Glowing", "Old, rare"], label: "Orb tags" },
+        { field: "orb.depth", operator: "at_least", values: ["3"], label: "Orb depth" }, { field: "b.c", operator: "starts_with", values: ["Gu"], label: "b.c" },
+      ];
+      const wheres = ["list=Now,a\\+b", "orb-tags=Glowing+Old\\, rare", "orb-depth>=3", "b.c^=Gu"];
+      await invoke(updateAutomationCommand, { where: wheres }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger).toEqual({ kind: "connection.event", conditions, source: kept });
+      now = { ...now, trigger: { kind: "connection.event", conditions, source: kept } };
+      query.mockClear();
+      await invoke(getAutomationCommand, {}, ["auto_1"]);
+      // By path: a label can be another field's in a later version of the catalog.
+      for (const where of ["list=Now,a\\+b", "orb.tags=Glowing+Old\\, rare", "orb.depth>=3", "b.c^=Gu"]) expect(output()).toContain(`Where: ${where}\n`);
+      expect(query.mock.calls.map(([fn]) => getFunctionName(fn))).not.toContain(getFunctionName(api.automations.core.taskConditionOptions));
+      // A label can read like the path of another field, which has no name of its own.
+      await invoke(updateAutomationCommand, { where: ["b-c=Gus"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.conditions).toEqual([{ field: "b_c", operator: "any_of", values: ["Gus"], label: "B c" }]);
+      expect(formatCondition({ field: "b_c", operator: "any_of", values: ["Gus"], label: "B c" })).toBe("b_c=Gus");
+      // Without --where they stay. Those of another kind of trigger can't.
+      await invoke(updateAutomationCommand, { set: ["cave=c_2"] }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger.conditions).toEqual(conditions);
+      await expect(invoke(updateAutomationCommand, { on: "task-created" }, ["auto_1"])).rejects.toThrow("Its conditions are for another kind of trigger. Pass --where or --no-where.");
+      await invoke(updateAutomationCommand, { on: "task-created", where: false }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1].trigger).toMatchObject({ kind: "task.created", conditions: [] });
+      for (const [where, message] of [
+        ["orb-id=1", '"Orb found" has no field "orb-id" to filter on. It has: list, orb-tags, orb-depth, b.c, b-c, orb-mass'],
+        // A path that the catalog lost doesn't become the field that is called "Orb mass".
+        ["orb.mass=1", '"Orb found" has no field "orb.mass" to filter on.'],
+        ["orb-depth", 'Invalid --where "orb-depth"'],
+        ["orb-tags=a,b+c", "not both"],
+      ] as const) await expect(invoke(updateAutomationCommand, { where: [where] }, ["auto_1"])).rejects.toThrow(message);
+      // What is stored goes by its ID. Something else with that name isn't it.
+      const lost = { ...source, connectionId: "conn_9" };
+      connections.push({ ...connections[1], connectionId: "conn_8", name: "conn_9" });
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source: lost } };
+      await expect(invoke(updateAutomationCommand, { set: ["cave=c_2"] }, ["auto_1"])).rejects.toThrow("The connection it starts on isn't available. Choose an event with --on.");
+      connections.pop();
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source: { ...source, event: "orb-found" } } };
+      await expect(invoke(updateAutomationCommand, { set: ["cave=c_2"] }, ["auto_1"])).rejects.toThrow("The event it starts on isn't available. Choose an event with --on.");
+      now = { ...now, trigger: { kind: "connection.event", conditions: [], source } };
+      action.mockClear();
+      // A trigger of a newer Convoy than this CLI.
+      expect(formatRule({ ...now, trigger: { kind: "moon.rose", conditions: [] } } as never)).toBe("When moon.rose, start a thread");
+      expect(formatProblem({ ...now, startBlock: "resource" } as never)).toBe("Its connection lost access to what it starts on");
+      await invoke(updateAutomationCommand, { name: "New" }, ["auto_1"]);
+      expect(mutation.mock.lastCall?.[1]).toEqual({ automationId: "auto_1", name: "New", attributionToken: "signed.context" });
+      expect(action).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    mutation.mockClear();
+    // A name is stored as the ID only when nothing lists the values.
+    action.mockImplementation(async (fn: unknown) => {
+      if (is(fn, choices)) throw new Error("down");
+      return connections;
+    });
+    await expect(invoke(createAutomationCommand, { ...flags, on: "conn_1:issue-created", set: ["team=Design"] })).rejects.toThrow("Couldn't read the values of Team. Try again.");
+    for (const [on, set, message] of [
+      ["caves:orb-lost", [], '"Caves" has no event "orb-lost"'],
+      ["jira:created", [], 'Connection "jira" not found (see `connectors events`)'],
+      ["broken:any", [], `Couldn't read what can happen in "Broken"`],
+      ["caves:orb-found", ["size=1"], "has no setting \"size\". It has: cave, depth"],
+      ["caves:orb-found", ["cave"], 'Invalid --set "cave"'],
+      ["task-created", ["cave=1"], "--set is for an event of a connection"],
+    ] as const) await expect(invoke(createAutomationCommand, { ...flags, on, set: [...set] })).rejects.toThrow(message);
+    expect(mutation).not.toHaveBeenCalled();
+  });
+
   describe("--allow", () => {
     const connections = [
       { connectionId: "conn_1", name: "Acme: Linear", provider: "linear", service: "Linear" },

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useAction } from "convex/react";
 import { ChevronDown, Circle, CircleDashed, Plus, X } from "lucide-react";
 import { StatusIcon } from "@/components/blocks/tasks/task-table/badges";
 import { TaskTypeGlyph } from "@/components/blocks/tasks/task-ref-with-type";
@@ -8,22 +9,28 @@ import { ALL_TASK_STATUSES } from "@/lib/tasks/status-policy";
 import { BUILT_IN_TASK_TYPES } from "@/lib/tasks/task-types";
 import { SheetMenu, SheetMenuItem, SheetPopover, SheetSelect } from "@/components/blocks/mobile/mobile-sheet-menu";
 import { SearchablePicker, SearchablePickerItem } from "@/components/custom/searchable-picker";
+import { EmptyList } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
 import {
-  CONDITION_FIELDS,
   TEXT_OPERATORS,
   TRIGGER_CATALOG,
+  fieldsOf,
   type AutomationAbout,
   type AutomationCondition,
   type AutomationConditionField,
   type AutomationConditionOperator,
   type AutomationTriggerKind,
+  type TriggerField,
 } from "@/convex/lib/contracts/automations";
 import type { ConditionOptions, TaskConditionOptions } from "@/convex/automations/lib/validators";
 import { BACK_LINK_LABEL_NAME } from "@/convex/lib/contracts/github";
+import type { EventField } from "@/convex/lib/contracts/integrations";
+import { visibleName } from "@/lib/integrations/naming";
 import { BACKLOG_SYSTEM_LIST_KEY } from "@/lib/task-lists/system-lists";
-import { CONDITION_UI, operatorLabel } from "./automation-catalog";
+import { conditionIcon, operatorLabel } from "./automation-catalog";
 
 type Option = { value: string; label: string; icon?: ReactNode };
 
@@ -97,8 +104,18 @@ const EMPTY_TEXT: Record<AutomationAbout, string> = {
   pull_request: "Every pull request sets it off.",
   issue: "Every issue sets it off.",
   task: "Every task sets it off.",
+  connection_event: "Every event sets it off.",
   commit: "A failed check on any branch sets it off, pull request branches included.",
 };
+
+/** How many fields a menu shows before it gets a search. */
+const MENU_MAX = 10;
+
+/** Where a connection's event is read, and with which settings. */
+type EventTarget = { projectId: Id<"projects">; connectionId: Id<"connectorConnections">; settings: Record<string, string | number | boolean> };
+
+/** Whether a condition can be changed. One whose field the service's catalog lost still counts until it is removed. */
+export const isKnownCondition = (fields: readonly TriggerField[], { field, operator }: AutomationCondition) => fields.some(({ path, operators }) => path === field && operators.includes(operator));
 
 /** The Trigger's conditions: all that are set must pass (docs/specs/automations.md#conditions). */
 export function AutomationConditions({
@@ -108,6 +125,7 @@ export function AutomationConditions({
   options,
   taskOptions,
   repositoryNames,
+  event,
   disabled,
 }: {
   triggerKind: AutomationTriggerKind;
@@ -118,21 +136,40 @@ export function AutomationConditions({
   taskOptions: TaskConditionOptions | null | undefined;
   /** Undefined while loading, null after a failed read. */
   repositoryNames: ReadonlyMap<string, string> | null | undefined;
+  /** A connection's event. `fields` is undefined while the catalog loads, or when it can't be read. */
+  event?: { fields: EventField[] | undefined; target: EventTarget };
   disabled: boolean;
 }) {
   const [adding, setAdding] = useState(false);
-  const empty = conditions.length === 0;
-  const unused = TRIGGER_CATALOG[triggerKind].fields.filter((field) => !conditions.some((condition) => condition.field === field));
+  const [query, setQuery] = useState("");
+  const fields = fieldsOf(triggerKind, event?.fields).filter(({ operators }) => operators.length > 0);
+  const unused = fields.filter(({ path }) => !conditions.some((condition) => condition.field === path));
+  const add = ({ path, label, kind, operators }: TriggerField) => {
+    onChange([...conditions, { field: path, operator: operators[0], values: kind === "boolean" ? ["true"] : [], ...(event && { label }) }]);
+    setAdding(false);
+    setQuery("");
+  };
+  const addButton = (
+    <Button type="button" variant="outline" size="sm" disabled={disabled}>
+      <Plus className="size-4" />
+      Add condition
+    </Button>
+  );
+  const found = unused.filter(({ label }) => visibleName(label).toLowerCase().includes(query.trim().toLowerCase()));
   const replace = (index: number, next: AutomationCondition | null) =>
     onChange(next ? conditions.map((condition, at) => (at === index ? next : condition)) : conditions.filter((_, at) => at !== index));
 
   return (
     <div className="space-y-2">
       {conditions.map((condition, index) => {
-        const field = condition.field as AutomationConditionField;
-        const { label, operators } = CONDITION_FIELDS[field];
-        const Icon = CONDITION_UI[field].icon;
-        const operatorName = operatorLabel(field, condition.operator);
+        const known = isKnownCondition(fields, condition) ? fields.find(({ path }) => path === condition.field) : undefined;
+        // Saved before the service made it a yes or no.
+        const isOdd = known?.kind === "boolean" && !(condition.values.length === 1 && ANSWERS.has(condition.values[0]));
+        const label = visibleName(known?.label ?? condition.label ?? condition.field);
+        const operators = known?.operators ?? [];
+        const Icon = conditionIcon(condition.field, event ? (known?.kind ?? "text") : undefined);
+        const operatorName = operatorLabel(known?.kind ?? condition.kind, condition.operator);
+        const setValues = (values: string[]) => replace(index, { ...condition, values });
         return (
           // On a narrow screen the value takes its own line under the field.
           <div key={condition.field} className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
@@ -147,7 +184,7 @@ export function AutomationConditions({
                 title={`${label} operator`}
                 triggerLabel={`${label} operator`}
                 triggerClassName="w-32 shrink-0"
-                items={operators.map((operator) => ({ value: operator, label: operatorLabel(field, operator) }))}
+                items={operators.map((operator) => ({ value: operator, label: operatorLabel(known?.kind, operator) }))}
                 // A text operator takes one value, so switching to one keeps the first pick as the text.
                 onValueChange={(value) => {
                   const operator = value as AutomationConditionOperator;
@@ -158,23 +195,28 @@ export function AutomationConditions({
               <span className="w-32 shrink-0 text-sm text-muted-foreground">{operatorName}</span>
             )}
             <div className="order-last w-full min-w-0 sm:order-none sm:w-auto sm:flex-1">
-              {TEXT_OPERATORS[condition.operator] ? (
+              {!known || isOdd ? (
+                <Input aria-label={label} value={condition.values.map((value) => (isOdd ? ANSWERS.get(value) : undefined) ?? visibleName(value)).join(", ")} disabled readOnly />
+              ) : TEXT_OPERATORS[condition.operator] ? (
                 <Input
                   aria-label={`${label} ${operatorName.toLowerCase()}`}
                   value={condition.values[0] ?? ""}
-                  placeholder="Text"
+                  placeholder={known.kind === "number" ? "Number" : "Text"}
+                  inputMode={known.kind === "number" ? "decimal" : undefined}
                   disabled={disabled}
-                  onChange={(event) => replace(index, { ...condition, values: event.target.value ? [event.target.value] : [] })}
+                  onChange={(change) => setValues(change.target.value ? [change.target.value] : [])}
                 />
+              ) : event ? (
+                <EventValue field={{ ...known, label }} target={event.target} values={condition.values} disabled={disabled} onChange={setValues} />
               ) : (
                 <ValuePicker
                   label={label}
-                  options={optionsFor(field, options, taskOptions, repositoryNames)}
-                  allowTyped={TYPED[field]}
+                  options={optionsFor(condition.field as AutomationConditionField, options, taskOptions, repositoryNames)}
+                  allowTyped={TYPED[condition.field as AutomationConditionField]}
                   values={condition.values}
-                  unknownLabel={unknownLabel(field, field === "repository" ? repositoryNames : taskOptions)}
+                  unknownLabel={unknownLabel(condition.field as AutomationConditionField, condition.field === "repository" ? repositoryNames : taskOptions)}
                   disabled={disabled}
-                  onChange={(values) => replace(index, { ...condition, values })}
+                  onChange={setValues}
                 />
               )}
             </div>
@@ -184,15 +226,36 @@ export function AutomationConditions({
           </div>
         );
       })}
-      {empty ? (
-        <div className="pt-3 text-center text-sm">
-          <p className="font-medium">No conditions</p>
-          <p className="text-muted-foreground">{EMPTY_TEXT[TRIGGER_CATALOG[triggerKind].about]}</p>
-        </div>
-      ) : null}
-      {/* Outside the empty state so the button keeps its place, and its focus, when the first condition lands. */}
-      {unused.length > 0 ? (
-        <div className={empty ? "flex justify-center pb-3 pt-1" : undefined}>
+      <EmptyList
+        empty={conditions.length === 0}
+        title="No conditions"
+        description={`${event?.fields && fields.length === 0 ? "This event has no fields to filter on. " : ""}${EMPTY_TEXT[TRIGGER_CATALOG[triggerKind].about]}`}
+      >
+        {unused.length === 0 ? null : fields.length > MENU_MAX ? (
+          <SheetPopover
+            open={adding}
+            onOpenChange={(next) => {
+              setAdding(next);
+              if (!next) setQuery("");
+            }}
+            title="Add condition"
+            contentClassName="w-72 p-0"
+            trigger={addButton}
+          >
+            <SearchablePicker query={query} onQueryChange={setQuery} placeholder="Search fields..." onInputEnter={() => found.length === 1 && add(found[0])}>
+              {found.map((field) => {
+                const Icon = conditionIcon(field.path, event && field.kind);
+                return (
+                  <SearchablePickerItem key={field.path} onClick={() => add(field)}>
+                    <Icon className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate">{visibleName(field.label)}</span>
+                  </SearchablePickerItem>
+                );
+              })}
+              {found.length ? null : <div className="px-2 py-2.5 text-sm text-muted-foreground">Nothing found.</div>}
+            </SearchablePicker>
+          </SheetPopover>
+        ) : (
           <SheetMenu
             open={adding}
             onOpenChange={setAdding}
@@ -200,34 +263,58 @@ export function AutomationConditions({
             description="The fields this Trigger can check"
             // The menu fits its longest field rather than the button.
             contentClassName="w-auto"
-            trigger={
-              <Button type="button" variant="outline" size="sm" disabled={disabled}>
-                <Plus className="size-4" />
-                Add condition
-              </Button>
-            }
+            trigger={addButton}
           >
             {unused.map((field) => {
-              const Icon = CONDITION_UI[field].icon;
+              const Icon = conditionIcon(field.path, event && field.kind);
               return (
-                <SheetMenuItem
-                  key={field}
-                  role="menuitem"
-                  onClick={() => {
-                    onChange([...conditions, { field, operator: CONDITION_FIELDS[field].operators[0], values: [] }]);
-                    setAdding(false);
-                  }}
-                >
+                <SheetMenuItem key={field.path} role="menuitem" onClick={() => add(field)}>
                   <Icon className="size-4 text-muted-foreground" />
-                  {CONDITION_FIELDS[field].label}
+                  {visibleName(field.label)}
                 </SheetMenuItem>
               );
             })}
           </SheetMenu>
-        </div>
-      ) : null}
+        )}
+      </EmptyList>
     </div>
   );
+}
+
+const ANSWERS = new Map([["true", "Yes"], ["false", "No"]]);
+const typeText = (label: string) => `Type ${label.toLowerCase()}...`;
+
+type EventValueProps = { field: TriggerField; target: EventTarget; values: string[]; disabled: boolean; onChange: (values: string[]) => void };
+
+/** The picks of a field that a connection's service describes. */
+function EventValue({ field, target, ...props }: EventValueProps) {
+  const { label, kind, options, listed } = field;
+  if (kind === "boolean") {
+    const items = [...ANSWERS].map(([value, label]) => ({ value, label }));
+    return <SheetSelect value={props.values[0] ?? ""} onValueChange={(value) => props.onChange([value])} disabled={props.disabled} title={label} triggerLabel={label} triggerClassName="w-full" items={items} />;
+  }
+  // Another connection or other settings have other names.
+  if (listed) return <ListedValue key={JSON.stringify([target.connectionId, field.path, target.settings])} field={field} target={target} {...props} />;
+  return <ValuePicker label={label} options={options.map((value) => ({ value, label: visibleName(value) }))} allowTyped={kind !== "choice"} placeholder={options.length ? undefined : "Type a value"} searchPlaceholder={options.length ? undefined : typeText(label)} {...props} />;
+}
+
+/** A field whose names the service lists, such as its labels. One can be typed at any time, also when the list can't be read. */
+function ListedValue({ field, target: { projectId, connectionId, settings }, ...props }: EventValueProps) {
+  const read = useAction(api.integrations.events.fieldNames);
+  const [names, setNames] = useState<string[] | "failed" | null>(null);
+  const given = JSON.stringify(settings);
+  useEffect(() => {
+    if (props.disabled) return;
+    let current = true;
+    read({ projectId, connectionId, field: field.path, settings: JSON.parse(given) as EventTarget["settings"] })
+      .then((found) => current && setNames(found))
+      .catch(() => current && setNames("failed"));
+    return () => {
+      current = false;
+    };
+  }, [read, projectId, connectionId, field.path, given, props.disabled]);
+  const options = Array.isArray(names) ? names.map((value) => ({ value, label: visibleName(value) })) : [];
+  return <ValuePicker label={field.label} options={options} allowTyped searchPlaceholder={options.length ? undefined : typeText(field.label)} emptyText={names === null ? "Loading…" : names === "failed" ? "Couldn’t load the list. Type a value." : undefined} {...props} />;
 }
 
 /** A searchable multi-pick, or one pick with `single`; `allowTyped` offers the search text as a value of its own. */
@@ -242,6 +329,7 @@ export function ValuePicker({
   single = false,
   placeholder = `Pick ${label.toLowerCase()}`,
   searchPlaceholder = `Search ${label.toLowerCase()}...`,
+  emptyText = "Type a value.",
   triggerId,
   errorId,
 }: {
@@ -251,6 +339,8 @@ export function ValuePicker({
   single?: boolean;
   placeholder?: string;
   searchPlaceholder?: string;
+  /** What a list without options says when a value can be typed. */
+  emptyText?: string;
   triggerId?: string;
   /** The error under the picker, by id, after a Save that found one. */
   errorId?: string;
@@ -268,19 +358,19 @@ export function ValuePicker({
   const picked = (value: string) => values.some((item) => key(item) === key(value));
   const shown = options.map((option): Option => {
     const saved = allowTyped ? values.find((item) => key(item) === key(option.value)) : undefined;
-    return saved ? { value: saved, label: saved } : option;
+    return saved ? { value: saved, label: visibleName(saved) } : option;
   });
   // Picked values a stored pull request no longer offers stay listed, so they can be removed.
-  const all: Option[] = [...shown, ...values.filter((value) => !options.some((option) => key(option.value) === key(value))).map((value) => ({ value, label: unknownLabel ?? value }))];
+  const all: Option[] = [...shown, ...values.filter((value) => !options.some((option) => key(option.value) === key(value))).map((value) => ({ value, label: unknownLabel ?? visibleName(value) }))];
   const matches = all.filter((option) => option.label.toLowerCase().includes(needle.toLowerCase()));
-  const typed = allowTyped && needle && !all.some((option) => option.label.toLowerCase() === needle.toLowerCase()) ? needle : null;
+  const typed = allowTyped && needle && !all.some((option) => [option.label, option.value].some((text) => key(text) === key(needle))) ? needle : null;
   const toggle = (value: string) => {
     if (!single) return onChange(picked(value) ? values.filter((item) => key(item) !== key(value)) : [...values, value]);
     onChange([value]);
     setOpen(false);
     setQuery("");
   };
-  const chosen = values.map((value): Option => all.find((option) => key(option.value) === key(value)) ?? { value, label: value });
+  const chosen = values.map((value) => all.find((option) => key(option.value) === key(value))!);
   const labels = chosen.map((option) => option.label);
   const addTyped = () => {
     if (!typed) return;
@@ -331,7 +421,7 @@ export function ValuePicker({
               <span className="truncate">Use &ldquo;{typed}&rdquo;</span>
             </SearchablePickerItem>
           ) : null}
-          {matches.length === 0 && !typed ? <div className="px-2 py-2.5 text-sm text-muted-foreground">Nothing found.</div> : null}
+          {matches.length === 0 && !typed ? <div className="px-2 py-2.5 text-sm text-muted-foreground">{allowTyped && !needle ? emptyText : "Nothing found."}</div> : null}
         </SearchablePicker>
     </SheetPopover>
   );

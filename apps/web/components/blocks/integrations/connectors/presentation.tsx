@@ -354,6 +354,7 @@ export function DetailHeader({
   choose,
   add,
   actions,
+  usage,
   footer,
 }: {
   compact?: boolean;
@@ -363,6 +364,8 @@ export function DetailHeader({
   choose: (item: Entry) => void;
   add?: () => void;
   actions: ReactNode;
+  /** Shown next to its health. */
+  usage?: ReactNode;
   footer?: ReactNode;
 }) {
   const provider = account.service;
@@ -379,7 +382,7 @@ export function DetailHeader({
         ]}
         page={compact ? account.name : switcher}
       />
-      <Hero brand={provider} title={account.name} subtitle={subtitle} health={account.health} actions={actions} footer={footer} switcher={compact ? switcher : undefined} />
+      <Hero brand={provider} title={account.name} subtitle={subtitle} health={account.health} usage={usage} actions={actions} footer={footer} switcher={compact ? switcher : undefined} />
     </>
   );
 }
@@ -447,6 +450,7 @@ export function Hero({
   title,
   subtitle,
   health,
+  usage,
   actions,
   footer,
 }: {
@@ -455,6 +459,7 @@ export function Hero({
   title: string;
   subtitle: string;
   health?: string;
+  usage?: ReactNode;
   actions?: ReactNode;
   footer?: ReactNode;
 }) {
@@ -476,9 +481,9 @@ export function Hero({
           <h1 className={cn("truncate text-lg font-semibold tracking-tight", compact ? "flex" : "sm:text-2xl")} title={title}>
             {switcher ?? title}
           </h1>
-          <div className={compact ? "flex items-center gap-3 text-xs" : "mt-0.5"}>
+          <div className={compact ? "flex flex-wrap items-center gap-x-3 text-xs" : "mt-0.5"}>
             <p className={cn("text-muted-foreground", compact && "truncate")} title={subtitle}>{subtitle}</p>
-            {health && <div className={cn("flex", !compact && "mt-2")}><Health account={{ health }} /></div>}
+            {health && <div className={cn("flex flex-wrap items-center gap-x-3", !compact && "mt-2")}><Health account={{ health }} />{usage}</div>}
           </div>
         </div>
         {actions}

@@ -12,12 +12,12 @@ import { ServiceLogo, useLogoLook } from "./service-logo";
 
 const brandOf = (provider: string) => (provider === "github" ? github : gatewayBrand(provider));
 
-export function ServiceIcon({ provider, name }: { provider: string; name: string }) {
+export function ServiceIcon({ provider, name, className = "size-3.5" }: { provider: string; name: string; className?: string }) {
   const brand = brandOf(provider);
   const look = useLogoLook(brand ? undefined : provider);
-  if (brand) return <brand.icon className={cn("size-3.5 shrink-0", brand.tint)} />;
+  if (brand) return <brand.icon className={cn("shrink-0", className, brand.tint)} />;
   return (
-    <span className="flex size-3.5 shrink-0 items-center justify-center overflow-hidden rounded-sm">
+    <span className={cn("flex shrink-0 items-center justify-center overflow-hidden rounded-sm", className)}>
       <ServiceLogo slug={provider} name={name} look={look} large={false} compact />
     </span>
   );

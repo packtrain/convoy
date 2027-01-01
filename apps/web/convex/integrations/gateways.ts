@@ -10,15 +10,18 @@ import { ensure } from "../lib/shared/ensure";
 import { errors } from "./errors";
 import { composioClient, composioMode, gatewayBinding } from "./lib/composio";
 import { listGatewayConnections } from "./lib/connectorConnectionsRepo";
+import { listEventProjects } from "./lib/connectorEventsRepo";
 import { hasCurrentKey, seal } from "./lib/credentials";
 import {
   auditGateway,
   deleteGatewayCatalog,
+  deleteGatewayEvents,
   getGatewayAccount,
   insertGatewayAccount,
   listGatewayAccounts,
   updateGatewayAccount,
 } from "./lib/gatewayAccountsRepo";
+import { syncEvents } from "./lib/lifecycle";
 import { requireGatewayName } from "./lib/naming";
 import { authorizeGateways } from "./lib/permissions";
 import { accountHealth, modeProblem, routeErrors } from "./lib/resolution";
@@ -104,10 +107,10 @@ export const impact = query({
     await requireAccount(ctx, args);
     const connections = await listGatewayConnections(ctx, args.gatewayAccountId, args.projectId);
     if (connections.length === 0) return { connections: [], automations: [] };
-    // An Automation depends on a connection when its Action names the ID (docs/agents/connectors.md).
+    // An Automation depends on a connection when its Trigger or Action names the ID (docs/agents/connectors.md).
     const automations = (await listAutomationsByProject(ctx, args.projectId)).filter((automation) => {
-      const actions = JSON.stringify(automation.actions);
-      return connections.some((row) => actions.includes(row._id));
+      const rule = JSON.stringify([automation.trigger, automation.actions]);
+      return connections.some((row) => rule.includes(row._id));
     });
     return {
       connections: connections.map(({ _id, name, provider }) => ({ connectionId: _id, name, provider })),
@@ -229,13 +232,18 @@ export const replaceKey = internalMutation({
   },
 });
 
-function record(
+async function record(
   ctx: MutationCtx,
   account: Doc<"gatewayAccounts">,
   userId: Id<"users">,
   operation: string,
   changes: { added?: Id<"projects">[]; removed?: Id<"projects">[] } = {}
 ) {
+  // Events come only through an account that works, so they start or stop with it. A new name changes nothing for them.
+  // Any other change also counts for projects that lost the account: what couldn't be turned off there is tried again.
+  const { added = [], removed = [] } = changes;
+  const changed = [...added, ...removed, ...(operation === "update" ? [] : [...account.projectIds, ...(await listEventProjects(ctx, account._id))])];
+  for (const projectId of new Set(changed)) await syncEvents(ctx, projectId, operation === "rotate" ? account._id : undefined);
   return auditGateway(ctx, { gatewayAccountId: account._id, organizationId: account.organizationId, userId, operation, ...changes });
 }
 
@@ -277,8 +285,9 @@ export const disconnect = mutation({
   handler: async (ctx, args) => {
     const { account, userId } = await requireAccount(ctx, args);
     requireSeen(await listGatewayConnections(ctx, account._id), args.reviewed);
-    await updateGatewayAccount(ctx, account._id, { sealed: undefined, projectIds: [] });
+    await updateGatewayAccount(ctx, account._id, { sealed: undefined, webhook: undefined, projectIds: [] });
     await deleteGatewayCatalog(ctx, account._id);
+    await deleteGatewayEvents(ctx, account._id);
     await record(ctx, account, userId, "disconnect", { removed: account.projectIds });
     return null;
   },

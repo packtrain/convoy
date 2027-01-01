@@ -32,9 +32,48 @@ export const coversTool = (allowed: Infer<typeof alwaysAllowed>, operation: stri
 /** One changing tool that an admin picks for an automation, as it was shown. */
 export const chosenTool = v.object({ connectionId: v.id("connectorConnections"), operation: v.string(), name: v.string(), destructive: v.boolean() });
 export type ChosenTool = Infer<typeof chosenTool>;
+const eventPrefix = "event:";
+/**
+ * An event with its exact settings, as an operation: what an admin allows for an automation, next to its tools, and what Composio is asked for once
+ * (docs/specs/connectors.md#who-may-use-an-event). A tool's own name never starts like this.
+ */
+export const eventOperation = ({ event, settings }: { event: string; settings: { name: string; value: string | number | boolean }[] }) =>
+  `${eventPrefix}${event}:${JSON.stringify(settings.map(({ name, value }) => [name, value]))}`;
+/** What a value of an event's setting is called: its name, with the ID when two have the same one. */
+export function choiceName(options: { id: string; name: string }[], value: string | number | boolean) {
+  const name = options.find(({ id }) => id === value)?.name;
+  return name !== undefined && options.filter((option) => option.name === name).length > 1 ? `${name} (${value})` : name;
+}
+
+/** Why an automation doesn't start on its event: no admin allowed it, the connection is gone, or it was limited to something else since. */
+export const eventBlock = v.union(v.literal("waiting"), v.literal("gone"), v.literal("resource"));
+export type EventBlock = Infer<typeof eventBlock>;
+export const isEventOperation = (operation: string) => operation.startsWith(eventPrefix);
+export function readEventOperation(operation: string): { event: string; settings: Record<string, string | number | boolean> } {
+  const [event] = operation.slice(eventPrefix.length).split(":", 1);
+  return { event, settings: Object.fromEntries(JSON.parse(operation.slice(eventPrefix.length + event.length + 1))) };
+}
+
 /** What a changing tool does when an agent calls it (docs/specs/connectors.md#ask-run-or-refuse). */
 export const toolPermission = v.union(v.literal("ask"), v.literal("always"));
 export type ToolPermission = Infer<typeof toolPermission>;
+
+/** One value to fill in for an event, and one event, as a gateway's catalog describes them (docs/specs/connectors.md#events). */
+export const eventSetting = v.object({
+  name: v.string(), label: v.string(), description: v.string(), required: v.boolean(),
+  kind: v.union(v.literal("text"), v.literal("number"), v.literal("integer"), v.literal("boolean"), v.literal("choice")),
+  options: v.array(v.string()), default: v.union(v.string(), v.null()), listed: v.boolean(),
+});
+/** One thing that an event says, by its path in the data (docs/specs/automations.md#the-fields-of-an-event). */
+export const eventField = v.object({
+  path: v.string(), label: v.string(),
+  kind: v.union(
+    v.literal("text"), v.literal("name"), v.literal("list"), v.literal("number"), v.literal("boolean"), v.literal("choice"), v.literal("id"), v.literal("link"), v.literal("time")
+  ),
+  options: v.array(v.string()), listed: v.boolean(),
+});
+export type EventField = Infer<typeof eventField>;
+export const catalogEvent = v.object({ slug: v.string(), name: v.string(), description: v.string(), version: v.string(), timer: v.boolean(), settings: v.array(eventSetting), fields: v.array(eventField) });
 
 /** What such a connection grants, in place of a team or a project. */
 export const wholeAccount = { id: "account", name: "Whole account" };

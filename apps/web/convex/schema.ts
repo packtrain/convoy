@@ -113,7 +113,7 @@ import {
   automationSkipReasonValidator,
   automationTriggerValidator,
 } from "./lib/contracts/automations";
-import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, catalogEvent, chosenTool, connectionRoute, credentialKind, gatewayMode, catalogService, serviceAccess, integrationProviderValidator, integrationSetupStatusValidator, namedResource, sealedCredential, serviceWorkspace } from "./lib/contracts/integrations";
 import {
   attachedIssueValidator,
   attachedPullRequestValidator,
@@ -197,6 +197,8 @@ export default defineSchema({
     // Counts replacements, so a late failure of an older key can't reject the current one.
     keyVersion: v.number(),
     projectIds: v.array(v.id("projects")),
+    // The secret that signs its events, since the first one was turned on (docs/specs/connectors.md#receiving-an-event).
+    webhook: v.optional(sealedCredential),
   }).index("by_organizationId", ["organizationId"]),
   gatewayAudit: defineTable({
     gatewayAccountId: v.id("gatewayAccounts"), organizationId: v.id("organizations"),
@@ -217,6 +219,53 @@ export default defineSchema({
   gatewayCatalogs: defineTable({
     gatewayAccountId: v.id("gatewayAccounts"), syncedAt: v.number(), services: v.array(catalogService),
   }).index("by_gatewayAccountId", ["gatewayAccountId"]),
+  // What can happen in one service, as the account's catalog says. Read again once a day (docs/specs/connectors.md#which-events).
+  gatewayEvents: defineTable({
+    gatewayAccountId: v.id("gatewayAccounts"), service: v.string(), syncedAt: v.number(), events: v.array(catalogEvent),
+  }).index("by_gatewayAccountId_and_service", ["gatewayAccountId", "service"]),
+  // The values that one setting of a connection's events can have, such as its teams, so a name on a card comes from the service.
+  connectorEventChoices: defineTable({
+    connectionId: v.id("connectorConnections"), setting: v.string(), options: v.array(namedResource),
+  }).index("by_connectionId_and_setting", ["connectionId", "setting"]),
+  // One event of a connection with its settings, which Composio delivers once for all the automations that start on it (docs/specs/connectors.md#turning-an-event-on-and-off).
+  connectorEventSources: defineTable({
+    // The connection's own service and route, to turn it off after the connection is gone.
+    projectId: v.id("projects"), connectionId: v.id("connectorConnections"), provider: v.string(), route: connectionRoute,
+    // `eventOperation`: the event with its settings.
+    operation: v.string(), version: v.string(),
+    // Whether an automation starts on it now.
+    wanted: v.boolean(),
+    // Composio's ID for it, while it delivers. `asked`: Convoy asked for it, and doesn't know the answer. `renew`: while it's wanted, Convoy has to ask again.
+    triggerId: v.optional(v.string()), asked: v.optional(v.literal(true)), renew: v.optional(v.literal(true)),
+    // The one call to Composio about it that runs now, given up after `until`. `again`: something was decided meanwhile.
+    call: v.optional(v.object({ until: v.number(), again: v.optional(v.literal(true)) })),
+    // Why it couldn't be turned on, or off.
+    error: v.optional(v.string()),
+    // Off, with nothing left to do at Composio. It stays for its counts.
+    idle: v.boolean(),
+    // When Convoy last tried to bring it in step, so what can't be turned off doesn't keep the others waiting.
+    triedAt: v.optional(v.number()),
+  })
+    .index("by_projectId_and_wanted_and_idle_and_triedAt", ["projectId", "wanted", "idle", "triedAt"])
+    .index("by_route_gatewayAccountId_and_idle_and_projectId", ["route.gatewayAccountId", "idle", "projectId"])
+    .index("by_connectionId_and_operation", ["connectionId", "operation"])
+    .index("by_triggerId", ["triggerId"]),
+  // One delivery. Deleted after a week (docs/specs/connectors.md#receiving-an-event).
+  connectorEvents: defineTable({
+    sourceId: v.id("connectorEventSources"), messageId: v.string(),
+    // What the event happens to only once, when the service can report that twice.
+    itemId: v.optional(v.string()),
+    // The service's own data, as JSON.
+    data: v.string(),
+  })
+    .index("by_sourceId_and_messageId", ["sourceId", "messageId"])
+    .index("by_sourceId_and_itemId", ["sourceId", "itemId"]),
+  // How many arrived in a month (UTC), in a few rows that share it, so two deliveries at once rarely write the same one.
+  connectorEventCounts: defineTable({
+    connectionId: v.id("connectorConnections"), sourceId: v.id("connectorEventSources"), month: v.string(), shard: v.number(), count: v.number(),
+  })
+    .index("by_sourceId_and_month_and_shard", ["sourceId", "month", "shard"])
+    .index("by_connectionId_and_month", ["connectionId", "month"]),
   // One change an agent asked for, bound to everything it was shown with. Deleted after a day (docs/specs/connectors.md#approvals).
   connectorApprovals: defineTable({
     projectId: v.id("projects"), userId: v.id("users"), connectionId: v.id("connectorConnections"),

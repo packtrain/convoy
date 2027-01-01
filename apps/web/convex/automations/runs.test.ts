@@ -186,7 +186,7 @@ describe("pull request opened starts a thread", () => {
       expect(ops).toHaveLength(2);
       expect(ops.find((op) => op.env.CONVOY_PR_NUMBER === "3")).toMatchObject({ pathId: setup.path.id, env: { CONVOY_REPO: "acme/repo-1", CONVOY_COMMIT_SHA: "1a2b3c4d5e" } });
       for (const op of ops) {
-        expect(await setup.t.run((ctx) => validateAutomationPrecheck(ctx, op))).toBe(true);
+        expect(await setup.t.run(async (ctx) => (await validateAutomationPrecheck(ctx, op))?.())).toEqual({});
         await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
         await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
       }
@@ -529,7 +529,7 @@ describe("the run limit", () => {
     if (change === "move") await t.run((ctx) => ctx.db.patch("cliProfiles", setup.profile._id, { paths: [{ ...setup.path, path: "/other" }] }));
     if (change === "head") await t.run((ctx) => ctx.db.patch("integrationPullRequests", pullRequestId, { headSha: "changed" }));
     if (change === "access") await t.run((ctx) => ctx.db.patch("cliProfiles", setup.profile._id, { isDeleted: true }));
-    expect(await t.run((ctx) => validateAutomationPrecheck(ctx, ops[0]))).toBe(false);
+    expect(await t.run((ctx) => validateAutomationPrecheck(ctx, ops[0]))).toBeNull();
     await t.run((ctx) => finishAutomationPrecheck(ctx, ops[0], { exitCode: 0 }));
     expect(await threads(setup)).toHaveLength(0);
     expect(await t.run((ctx) => ctx.db.query("automationRuns").collect())).toMatchObject([{ outcome: "skipped", reason: "precheck_failed" }]);
@@ -1167,7 +1167,7 @@ describe("issue Triggers and Create a task", () => {
     await issueWebhook(setup, openIssue(setup, 7, { body: "private details" }));
     const [op] = await setup.t.run(({ db }) => db.query("cliPrechecks").collect());
     expect(JSON.stringify(await setup.t.run(({ db }) => db.query("automationRuns").collect()))).not.toContain("private details");
-    expect(await setup.t.run((ctx) => validateAutomationPrecheck(ctx, op))).toBe(true);
+    expect(await setup.t.run(async (ctx) => (await validateAutomationPrecheck(ctx, op))?.())).toEqual({});
     await setup.t.run((ctx) => finishAutomationPrecheck(ctx, op, { exitCode: 0 }));
     await drain(setup.t, 20_000);
     expect(await threads(setup)).toHaveLength(1);

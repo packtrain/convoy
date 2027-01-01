@@ -10,7 +10,7 @@ type AlwaysAllowDialogProps = {
   /** The one tool. Without it, all of them. */
   tool?: { name: string; destructive: boolean };
   /** The automation it is for, instead of the project. Only with `tool`. */
-  automation?: { name: string; outsideAuthors: boolean };
+  automation?: { name: string; outsideAuthors: string | null };
   /** How many of all tools can delete. They keep asking unless the admin includes them. */
   deleting?: number;
   /** What else the choice does. */
@@ -35,7 +35,7 @@ export function AlwaysAllowDialog({ connection, tool, automation, deleting = 0, 
       confirm={{ label: automation ? "Allow" : "Always allow", disabled: !settled, onClick: () => confirm(tool ? tool.destructive : included) }}
     >
       {tool?.destructive && <p className="pt-2 text-sm font-medium">This tool can delete or overwrite data.</p>}
-      {automation?.outsideAuthors && <div className="pt-2"><OutsideTextWarning /></div>}
+      {automation?.outsideAuthors && <div className="pt-2"><OutsideTextWarning where={automation.outsideAuthors} /></div>}
       {deleting > 0 && (
         <label className="flex cursor-pointer items-start gap-2 pt-2 text-sm">
           <Checkbox className="mt-0.5" checked={included} onCheckedChange={(checked) => include(checked === true)} />

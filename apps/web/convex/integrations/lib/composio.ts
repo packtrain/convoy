@@ -35,6 +35,9 @@ export function gatewayBinding(account: Pick<Doc<"gatewayAccounts">, "_id" | "or
   return `composio:${account.organizationId}:${account._id}`;
 }
 
+/** What the secret of the account's events is sealed with. */
+export const webhookBinding = (account: Pick<Doc<"gatewayAccounts">, "_id" | "organizationId">) => `composio-webhook:${account.organizationId}:${account._id}`;
+
 export async function openComposio(sealed: SealedCredential, binding: string) {
   return composioClient((await openCredential(sealed, binding)).credential.token);
 }

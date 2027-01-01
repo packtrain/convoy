@@ -1,5 +1,10 @@
 import {
   AlignLeft,
+  Clock,
+  Hash,
+  Link,
+  ToggleLeft,
+  Type,
   ListChecks,
   ScanSearch,
   CircleArrowRight,
@@ -18,6 +23,7 @@ import {
   GitPullRequest,
   GitPullRequestClosed,
   MessageSquarePlus,
+  Plug,
   SquarePlus,
   Tag,
   Workflow,
@@ -28,13 +34,15 @@ import type {
   AutomationCondition,
   AutomationConditionField,
   AutomationConditionOperator,
+  AutomationEventSource,
   AutomationLastRun,
   AutomationMissing,
   AutomationRunAs,
   AutomationTriggerKind,
 } from "@/convex/lib/contracts/automations";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
-import { editsText } from "@/lib/integrations/naming";
+import type { EventBlock, EventField } from "@/convex/lib/contracts/integrations";
+import { editsText, visibleName } from "@/lib/integrations/naming";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
 
@@ -48,6 +56,7 @@ export const TRIGGER_UI: Record<AutomationTriggerKind, { icon: LucideIcon; group
   "issue.closed": { icon: CircleCheck, group: "GitHub Issues", when: "an issue is closed" },
   "issue.labeled": { icon: Tag, group: "GitHub Issues", when: "a label is added to an issue" },
   "commit.checks_failed": { icon: CircleX, group: "Checks", when: "checks fail on a branch" },
+  "connection.event": { icon: Plug, group: "Connections", when: "something happens in a connection" },
 };
 
 export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: string }> = {
@@ -86,7 +95,7 @@ export const AUTOMATION_TEMPLATES: AutomationTemplate[] = [
   },
 ];
 
-export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
+const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }> = {
   repository: { icon: BookMarked },
   target_branch: { icon: GitBranch },
   labels: { icon: Tag },
@@ -102,9 +111,15 @@ export const CONDITION_UI: Record<AutomationConditionField, { icon: LucideIcon }
   branch: { icon: GitBranch },
 };
 
-/** The operator's name in the form; Labels reads "Any of", the single-valued fields "Is". */
-export function operatorLabel(field: AutomationConditionField, operator: AutomationConditionOperator): string {
-  const labels: Record<AutomationConditionOperator, string> = { any_of: field === "labels" ? "Any of" : "Is", all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with" };
+const KIND_ICON: Record<EventField["kind"], LucideIcon> = { text: AlignLeft, name: Type, list: Tag, number: Hash, boolean: ToggleLeft, choice: ListChecks, id: Hash, link: Link, time: Clock };
+
+/** A field of Convoy's own has its icon. One of a connection's event (`kind`) has the icon of its kind. */
+export const conditionIcon = (field: string, kind?: EventField["kind"]): LucideIcon => (kind ? KIND_ICON[kind] : CONDITION_UI[field as AutomationConditionField].icon);
+
+/** The operator's name in the form: a list, such as Labels, reads "Any of", a yes or no "Is", and any other field "Is any of". */
+export function operatorLabel(kind: EventField["kind"] | undefined, operator: AutomationConditionOperator): string {
+  const anyOf = kind === "list" ? "Any of" : kind === "boolean" ? "Is" : "Is any of";
+  const labels: Record<AutomationConditionOperator, string> = { any_of: anyOf, all_of: "All of", contains: "Contains", starts_with: "Starts with", ends_with: "Ends with", at_least: "At least", at_most: "At most" };
   return labels[operator];
 }
 
@@ -132,15 +147,19 @@ const STATUS_WORDS: Record<"old_status" | "new_status", (values: readonly string
  * "When a pull request opens in acme/web into main, start a thread", "When checks fail in acme/web on main, start a thread"
  * (docs/specs/automations.md#ui).
  * `repositoryNames` maps ids to `owner/name`; without it the repository is left out of the words.
+ * `source` is a connection's event, which keeps its name as it is: "When Linear reports “Issue created”, start a thread".
  */
 export function ruleInWords(
   trigger: AutomationTriggerKind,
   actions: readonly AutomationActionKind[],
   conditions: readonly AutomationCondition[] = [],
-  repositoryNames?: ReadonlyMap<string, string>
+  repositoryNames?: ReadonlyMap<string, string>,
+  source?: Pick<AutomationEventSource, "name" | "service">
 ): string {
   // A condition with no value yet reads as no words.
-  conditions = conditions.filter((condition) => condition.values.some((value) => value.trim()));
+  const set = conditions.filter((condition) => condition.values.some((value) => value.trim()));
+  // Another service's "repository" or "branch" is none of Convoy's, so an event's conditions are only counted.
+  conditions = source ? [] : set;
   const or = (values: readonly string[]) => values.join(" or ");
   const repository = repositoryNames && conditions.find((condition) => condition.field === "repository");
   const branch = conditions.find((condition) => condition.field === "target_branch" || condition.field === "branch");
@@ -157,9 +176,9 @@ export function ruleInWords(
   ];
   // "When the label bug is added to an issue": the label reads as words, so it is not counted.
   const added = conditions.find((condition) => condition.field === "added_label");
-  const more = conditions.length - phrases.length - (added ? 1 : 0);
+  const more = set.length - phrases.length - (added ? 1 : 0);
   // "When checks fail on main": the branch takes the place of "on a branch".
-  const event = added ? `the label ${or(added.values)} is added to an issue` : branch?.field === "branch" && branchWords ? "checks fail" : TRIGGER_UI[trigger].when;
+  const event = added ? `the label ${or(added.values)} is added to an issue` : branch?.field === "branch" && branchWords ? "checks fail" : source ? `${visibleName(source.service)} reports “${visibleName(source.name)}”` : TRIGGER_UI[trigger].when;
   const when = [event, ...phrases].join(" ");
   const extra = more > 0 ? ` and ${more} more ${more === 1 ? "condition passes" : "conditions pass"}` : "";
   // After Create a task, the thread is the new task's.
@@ -212,8 +231,14 @@ export function automationProblem(automation: {
   actingUser: { name: string };
   goneList?: "create_task" | "condition";
   toolsPaused?: true;
+  startBlock?: EventBlock;
+  trigger?: { source?: unknown };
 }): string | null {
   if (automation.pauseReason === "run_limit") return `Paused after ${automation.runWindow?.count ?? "too many"} runs in an hour`;
+  if (automation.startBlock === "gone") return "The connection it starts on is gone";
+  if (automation.startBlock === "resource") return "Its connection lost access to what it starts on";
+  if (automation.startBlock === "waiting") return "Doesn't start until an admin allows it";
+  if (automation.toolsPaused && automation.trigger?.source) return "Doesn't start until an admin approves an edit";
   if (automation.goneList === "create_task") return missingText("list");
   if (automation.goneList === "condition") return "A List in its conditions is archived or deleted";
   const { lastRun } = automation;
@@ -226,8 +251,8 @@ export function automationProblem(automation: {
   return null;
 }
 
-/** "Sam edited the agent Triage. This automation asks before each change until you approve the edit." */
-export function pausedText(edits: NonNullable<AutomationToolList["paused"]>, admin: boolean): string {
+/** "Sam edited the agent Triage. This automation asks before each change until you approve the edit." One on a connection's event doesn't even start (`starts`). */
+export function pausedText(edits: NonNullable<AutomationToolList["paused"]>, admin: boolean, starts = true): string {
   const it = edits.every(({ kind }) => kind === "automation") ? "It" : "This automation";
-  return `${editsText(edits)}. ${it} asks before each change until ${admin ? "you approve" : "a workspace admin approves"} the ${edits.length > 1 ? "edits" : "edit"}.`;
+  return `${editsText(edits)}. ${it} ${starts ? "asks before each change" : "doesn't start"} until ${admin ? "you approve" : "a workspace admin approves"} the ${edits.length > 1 ? "edits" : "edit"}.`;
 }

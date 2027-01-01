@@ -198,3 +198,32 @@ it("prints an approval request, then runs the approved change by its ID alone", 
     log.mockRestore();
   }
 });
+
+// Closest: the tools test above. Events belong to every connection at once, and their names are what `automations create --on` takes.
+it("lists what can start an automation, and one event with the values its settings can have", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  const setting = { name: "team_id", label: "Team", description: "", required: true, kind: "text", options: [], default: null, listed: true };
+  const field = (path: string, label: string, kind: string, options: string[] = []) => ({ path, label, kind, options, listed: false });
+  const fields = [field("id", "ID", "id"), field("labels", "Labels", "list"), field("size", "Size", "choice", ["Big"])];
+  const events = [{ slug: "ISSUE", name: "Issue created", description: "Fires.", version: "7", timer: true, settings: [setting], fields }, { slug: "X", name: "Issue updated", description: "", version: "7", timer: true, settings: [], fields: [] }];
+  const row = { connectionId: "conn_1", name: "Acme", provider: "linear", service: "Linear", outsiders: false, events };
+  query.mockResolvedValue([{ _id: "proj_web_1", alias: "WEB" }]);
+  action.mockResolvedValueOnce([row, { ...row, connectionId: "conn_2", name: "Broken", events: null }]);
+  const run = (...args: string[]) => connectorsCommand.parseAsync(["events", "--project", "WEB", ...args], { from: "user" });
+  const printed = () => JSON.parse(String(log.mock.calls.at(-1)?.[0]));
+  try {
+    await run("--query", "created");
+    expect(printed()).toEqual([
+      { connectionId: "conn_1", connection: "Acme", service: "Linear", outsideText: false, events: [{ event: "issue-created", name: "Issue created" }] },
+      { connectionId: "conn_2", connection: "Broken", service: "Linear", outsideText: false, events: null },
+    ]);
+    action.mockResolvedValueOnce([row]).mockResolvedValueOnce([{ id: "t1", name: "Engineering" }]);
+    await run("--connection", "linear", "--event", "issue-created");
+    expect(action).toHaveBeenLastCalledWith(api.integrations.events.choices, { projectId: "proj_web_1", connectionId: "conn_1", setting: "team_id" });
+    // What nobody compares isn't there.
+    expect(printed().fields).toEqual([{ field: "labels", label: "Labels", where: "= +" }, { field: "size", label: "Size", where: "=", options: ["Big"] }]);
+    expect(printed()).toMatchObject({ event: "issue-created", connection: "Acme", checkedOnTimer: true, settings: [{ name: "team_id", label: "Team", required: true, values: [{ id: "t1", name: "Engineering" }] }] });
+  } finally {
+    log.mockRestore();
+  }
+});

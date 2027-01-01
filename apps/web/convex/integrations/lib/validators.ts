@@ -4,7 +4,7 @@ import type { Doc } from "../../_generated/dataModel";
 
 import { automationChange, automationTriggerValidator } from "../../lib/contracts/automations";
 import { installationHealthValidator } from "../../lib/contracts/github";
-import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
+import { alwaysAllowed, approvalStatus, approvalTool, callOutcome, catalogEvent, chosenTool, credentialKind, namedResource, sealedCredential, serviceAccess } from "../../lib/contracts/integrations";
 
 export const connectionInfo = v.object({
   connectionId: v.id("connectorConnections"), provider: v.string(), name: v.string(),
@@ -25,6 +25,19 @@ export const connectionInfo = v.object({
   usage: v.union(v.string(), v.null()),
 });
 export type ConnectionInfo = Infer<typeof connectionInfo>;
+
+/** "Linear". A connection with Convoy's own reads has no name for its service, only its ID. */
+export const toServiceName = ({ access, provider }: Pick<Doc<"connectorConnections">, "access" | "provider">) => access?.name ?? provider[0].toUpperCase() + provider.slice(1);
+
+/** What can start an automation on one connection. */
+export const connectionEvents = v.object({
+  connectionId: v.id("connectorConnections"), name: v.string(), provider: v.string(), service: v.string(),
+  /** People outside the team can write what its events say. */
+  outsiders: v.boolean(),
+  /** Null when they couldn't be read. */
+  events: v.union(v.array(catalogEvent), v.null()),
+});
+export type ConnectionEvents = Infer<typeof connectionEvents>;
 
 const nullableString = v.union(v.string(), v.null());
 const nullableNumber = v.union(v.number(), v.null());
@@ -186,7 +199,7 @@ export const approvalCard = v.object({
   /** Whether to name the project before the details: it isn't the one of the thread that shows the card. Always on the request's page. */
   showProject: v.boolean(),
   /** What the person could allow from here on, besides this one change: the tool in this thread, or for its admins in the project or the automation that started the thread. */
-  offers: v.object({ thread: v.boolean(), always: v.boolean(), automation: v.union(v.object({ name: v.string(), outsideAuthors: v.boolean() }), v.null()) }),
+  offers: v.object({ thread: v.boolean(), always: v.boolean(), automation: v.union(v.object({ name: v.string(), outsideAuthors: nullableString }), v.null()) }),
   /** For `tools.allow`. */
   projectId: v.id("projects"), connectionId: v.id("connectorConnections"), version: v.string(),
   history: changeHistory,
@@ -202,6 +215,9 @@ export function toApprovalCard({ _id, projectId, connectionId, version, provider
 
 const shownTool = chosenTool.extend({ connection: v.string(), provider: v.string(), service: v.string() });
 
+/** The event an automation starts on, as an admin allows it. `ambiguous`: as for a tool below. */
+const startingEvent = v.object({ name: v.string(), connection: v.string(), provider: v.string(), service: v.string(), ambiguous: v.boolean() });
+
 /** What an automation's threads use without asking, by tool. */
 export const automationToolList = v.object({
   /** What saving or confirming the list needs, to know that the admin saw this one. */
@@ -209,6 +225,8 @@ export const automationToolList = v.object({
   /** What people who aren't admins changed. Until an admin confirms it, nothing on the list counts. */
   paused: v.union(v.array(automationChange.extend({ by: v.string() })), v.null()),
   tools: v.array(shownTool),
+  /** The name of the connection whose event it starts on. */
+  connection: nullableString,
   /** What an agent asked for and no admin decided on yet. It counts for nothing. */
   requested: v.array(shownTool),
 });
@@ -226,9 +244,12 @@ export const automationRequest = v.object({
   paused: automationToolList.fields.paused,
   /** `ambiguous`: the project has another connection of the same service, so the service alone doesn't say which account it uses. */
   tools: v.array(shownTool.extend({ ambiguous: v.boolean() })),
+  /** Set for an automation that starts on a connection's event. `asked`: that is part of what the admin allows here. */
+  event: v.union(startingEvent.extend({ asked: v.boolean() }), v.null()),
   trigger: automationTriggerValidator.fields.kind,
   hasConditions: v.boolean(),
-  outsideAuthors: v.boolean(),
+  /** Where people outside the team can write what its threads read, such as "GitHub issues" or a service. */
+  outsideAuthors: nullableString,
   prompt: v.string(),
   askedBy: v.string(),
   /** Who the automation runs as. Null when it's the viewer. */

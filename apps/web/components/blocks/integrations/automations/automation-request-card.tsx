@@ -17,9 +17,9 @@ import { AppLink, appRoute } from "@/lib/navigation";
 import { CardBody, Row, useMoreBelow } from "../approvals/approval-card";
 import { SplitButton } from "../approvals/split-button";
 import { useSettled } from "../approvals/use-settled";
-import { ToolNames, ToolsWarning } from "./tool-names";
+import { EventName, steers, ToolNames, ToolsWarning } from "./tool-names";
 
-const titleOf = ({ name }: AutomationRequest) => `Let “${visibleName(name)}” make changes without asking?`;
+const titleOf = ({ name, event }: AutomationRequest) => (event?.asked ? `Turn on “${visibleName(name)}”?` : `Let “${visibleName(name)}” make changes without asking?`);
 const deletes = (requests: AutomationRequest[]) => requests.some(({ tools }) => tools.some((tool) => tool.destructive));
 const reviews = (requests: AutomationRequest[]) => JSON.stringify(requests.map(({ review }) => review));
 
@@ -29,7 +29,7 @@ const once = (tools: AutomationRequest["tools"]) =>
 
 /** Each automation once, with everything that anyone asked for it. */
 const byAutomation = (requests: AutomationRequest[]) =>
-  [...Map.groupBy(requests, ({ automationId }) => automationId).values()].map((own) => ({ ...own[0], tools: once(own.flatMap(({ tools }) => tools)) }));
+  [...Map.groupBy(requests, ({ automationId }) => automationId).values()].map((own) => ({ ...(own.find(({ event }) => event?.asked) ?? own[0]), tools: once(own.flatMap(({ tools }) => tools)) }));
 
 /** What can delete, then what an edit or someone outside can steer, then the rest. */
 const urgency = (request: AutomationRequest) => (deletes([request]) ? 0 : request.paused || request.outsideAuthors ? 1 : 2);
@@ -103,7 +103,7 @@ function AutomationRequestCard({ request, waiting, whose, disabled, several }: C
           open
           size="lg"
           dialogContentClassName="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] pt-3 [&_[data-slot=dialog-footer]]:flex-row [&_[data-slot=dialog-footer]>button]:flex-1 sm:[&_[data-slot=dialog-footer]>button]:flex-none [&_[data-slot=dialog-title]]:pr-7 [&_[data-slot=dialog-title]]:leading-5 [&_[data-slot=dialog-title]]:font-semibold [&_[data-slot=dialog-title]]:text-balance"
-          title="Let these automations use the tools below without asking?"
+          title={listed.some(({ event }) => event?.asked) ? "Allow all of these?" : "Let these automations use the tools below without asking?"}
           // The dialog itself, not the list: that would open with an outline around it.
           onOpenAutoFocus={(event) => {
             event.preventDefault();
@@ -144,19 +144,27 @@ function AllAsked({ requests }: { requests: AutomationRequest[] }) {
 }
 
 /** What an admin has to see before they allow it. `among` is every request that shows at the same time. */
-function Asked({ request: { tools, paused, outsideAuthors, runsAs }, among, all = false }: { request: AutomationRequest; among: AutomationRequest[]; all?: boolean }) {
+function Asked({ request: { event, tools, paused, outsideAuthors, runsAs }, among, all = false }: { request: AutomationRequest; among: AutomationRequest[]; all?: boolean }) {
+  const names = <ToolNames tools={tools} among={among.flatMap((request) => request.tools)} />;
   return (
     <div className="space-y-1">
       {/* Above the tools: the risk is what starts the automation, not what it uses. */}
-      {outsideAuthors && <ToolsWarning>Reads GitHub issues from people outside your team, which can steer it.</ToolsWarning>}
-      <ToolNames tools={tools} among={among.flatMap((request) => request.tools)} />
+      {outsideAuthors && <ToolsWarning>Reads {steers(outsideAuthors)}</ToolsWarning>}
+      {event?.asked ? (
+        <dl className="space-y-1.5">
+          <Row label="Starts on"><EventName event={event} /></Row>
+          {tools.length > 0 && <Row label="Without asking">{names}</Row>}
+        </dl>
+      ) : (
+        names
+      )}
       {all && runsAs !== null && <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">Runs as <span className="font-medium">{visibleName(runsAs)}</span></p>}
       {paused && <ToolsWarning>{visible(editsText(paused))}. Allow{all && " all"} approves {paused.length > 1 ? "those edits" : "that edit"} too.</ToolsWarning>}
     </div>
   );
 }
 
-function Details({ request: { automationId, name, trigger, hasConditions, prompt, project, runsAs } }: { request: AutomationRequest }) {
+function Details({ request: { automationId, name, trigger, event, hasConditions, prompt, project, runsAs } }: { request: AutomationRequest }) {
   return (
     <Collapsible>
       <CollapsibleTrigger className="group flex items-center gap-1 rounded py-1 text-muted-foreground hover:text-foreground">
@@ -171,7 +179,7 @@ function Details({ request: { automationId, name, trigger, hasConditions, prompt
             </AppLink>
           </Row>
           {runsAs !== null && <Row label="Runs as">{visibleName(runsAs)}</Row>}
-          <Row label="Trigger">{TRIGGER_CATALOG[trigger].label}{hasConditions && ", with conditions"}</Row>
+          <Row label="Trigger">{event ? visible(`${event.name} in ${event.connection}`) : TRIGGER_CATALOG[trigger].label}{hasConditions && ", with conditions"}</Row>
           {prompt && <Row label="Prompt"><span className="whitespace-pre-wrap">{visible(prompt)}</span></Row>}
           <Row label="Workspace">{visibleName(`${project.name} (${project.organizationSlug}/${project.alias})`)}</Row>
         </dl>

@@ -103,11 +103,11 @@ describe("tools an agent asked for its automations", () => {
   });
   const linear = { connectionId: "conn_1", connection: "Acme  Linear", provider: "linear", service: "Linear", ambiguous: false };
   const asked = (over: object = {}) => ({
-    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", hasConditions: true, outsideAuthors: false, prompt: "Read the issue\u200B.",
+    automationId: "auto_1", name: "File bugs", card: "thread_1", created: true, runsAs: null, review: "r1", paused: null, askedBy: "Sam", trigger: "issue.opened", event: null, hasConditions: true, outsideAuthors: null, prompt: "Read the issue\u200B.",
     tools: [{ ...linear, operation: "LINEAR_CREATE_LINEAR_ISSUE", name: "x", destructive: false }, { ...linear, operation: "LINEAR_DELETE_LINEAR_ISSUE", name: "y", destructive: true }],
     project: { name: "Website", alias: "WEB", organizationSlug: "acme" }, ...over,
   });
-  const second = asked({ automationId: "auto_2", name: "Label bugs", created: false, runsAs: "Kim", review: "r2", outsideAuthors: true, paused: [{ by: "Kim", kind: "agent", name: "Triage" }], tools: asked().tools.slice(0, 1) });
+  const second = asked({ automationId: "auto_2", name: "Label bugs", created: false, runsAs: "Kim", review: "r2", outsideAuthors: "GitHub issues", paused: [{ by: "Kim", kind: "agent", name: "Triage" }], tools: asked().tools.slice(0, 1) });
   const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
   const wait = () => act(() => vi.advanceTimersByTime(1000));
   const card = () => screen.getByRole("group", { name: /^Pending request/ });
@@ -150,7 +150,7 @@ describe("tools an agent asked for its automations", () => {
     const edited = within(card()).getByText("Kim edited the agent Triage. Allow approves that edit too.").closest("p")!;
     // It's about the automation, so it's above the tools. The edit is below them.
     const order = (box: HTMLElement) => [...box.querySelectorAll("[data-warning], ul[aria-label=Tools]")].map((part) => part.textContent);
-    expect(order(card())).toEqual(["Reads GitHub issues from people outside your team, which can steer it.", "Create issue", edited.textContent]);
+    expect(order(card())).toEqual(["Reads what people outside your team write in GitHub issues, which can steer it.", "Create issue", edited.textContent]);
     expect(button("Allow").disabled).toBe(true);
     // The card says when what is out of sight has a warning, and when it has none.
     const box = within(card()).getByRole("group", { name: "What it may change" });
@@ -162,6 +162,32 @@ describe("tools an agent asked for its automations", () => {
       fireEvent.scroll(box);
       expect(box.parentElement!.lastElementChild!.textContent).toBe(line);
     }
+  });
+
+  // Closest: the test above, whose automations start either way.
+  test("the event an automation starts on is one more line of its card, with its tools or alone", () => {
+    const event = { name: "Orb found · Cave ID: c_1", connection: "Caves", provider: "zorb", service: "Zorb", ambiguous: false, asked: true };
+    const show = (...found: object[]) => {
+      cleanup();
+      pendingAutomations = found;
+      render(<InteractionRequestCards threadId={threadId} />);
+      return within(card());
+    };
+    const lines = (box: Pick<typeof screen, "getAllByRole">) => box.getAllByRole("term").map((term) => [term.textContent, term.nextElementSibling!.textContent]);
+    const both = show(asked({ trigger: "connection.event", event, outsideAuthors: "Zorb" }));
+    expect(both.getByText("Turn on “File bugs”?")).toBeTruthy();
+    expect(both.getByText("Reads what people outside your team write in Zorb, which can steer it.")).toBeTruthy();
+    expect(lines(both)).toEqual([["Starts on", "Orb found · Cave ID: c_1"], ["Without asking", "Delete issueCreate issue"]]);
+    expect(both.getByRole("button", { name: "Orb found · Cave ID: c_1 in Caves on Zorb" })).toBeTruthy();
+    expect(lines(show(asked({ event, tools: [] })))).toEqual([["Starts on", "Orb found · Cave ID: c_1"]]);
+    // Two connections of the service, so the card says which.
+    expect(lines(show(asked({ event: { ...event, ambiguous: true }, tools: [] })))).toEqual([["Starts on", "Orb found · Cave ID: c_1 · Caves"]]);
+    // Allowed before: only the tools are asked for, and the event is a detail.
+    const later = show(asked({ trigger: "connection.event", event: { ...event, asked: false }, hasConditions: false }));
+    expect(later.getByText("Let “File bugs” make changes without asking?")).toBeTruthy();
+    expect(later.queryByText("Starts on")).toBeNull();
+    fireEvent.click(later.getByRole("button", { name: "Details" }));
+    expect(lines(later)).toContainEqual(["Trigger", "Orb found · Cave ID: c_1 in Caves"]);
   });
 
   // Closest: the test above, where each click answers one card.
@@ -185,7 +211,7 @@ describe("tools an agent asked for its automations", () => {
     const confirm = () => act(async () => fireEvent.click(dialog().getByRole("button", { name: "Allow all 2" })));
     pick("Allow all 2…");
     for (const text of ["File bugs", "Label bugs", /^Kim edited the agent Triage/]) expect(dialog().getByText(text)).toBeTruthy();
-    expect(dialog().getByText("Reads GitHub issues from people outside your team, which can steer it.").closest("li")!.textContent).toMatch(/^Label bugsReads GitHub issues .* steer it\.Create issue/);
+    expect(dialog().getByText("Reads what people outside your team write in GitHub issues, which can steer it.").closest("li")!.textContent).toMatch(/^Label bugsReads what people .* steer it\.Create issue/);
     expect(shown(dialog())).toEqual(["Delete issue ⚠", "Create issue", "Create issue · Acme⟨2 spaces⟩Linear"]);
     // Enter right after the menu's Enter confirms nothing.
     expect(document.activeElement).toBe(screen.getByRole("dialog"));
@@ -231,7 +257,7 @@ describe("tools an agent asked for its automations", () => {
       fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     }
     // First what can delete, then what outsiders or an edit can steer, then the rest.
-    show(asked({ automationId: "auto_4", name: "Greet", tools: [create] }), second, asked({ automationId: "auto_5", name: "Follow", tools: [create], outsideAuthors: true }), asked());
+    show(asked({ automationId: "auto_4", name: "Greet", tools: [create] }), second, asked({ automationId: "auto_5", name: "Follow", tools: [create], outsideAuthors: "GitHub issues" }), asked());
     wait();
     pick("Allow all 4…");
     expect(dialog().getAllByRole("heading", { level: 3 }).map((name) => name.textContent)).toEqual(["File bugs", "Label bugs", "Follow", "Greet"]);
@@ -573,7 +599,7 @@ describe("a change an agent asked for", () => {
     for (const [name, change, then, inMenu = []] of [
       ["thread offered", () => show({ offers: { thread: true, always: false, automation: null } }), split, ["Allow in this thread"]],
       ["project offered", () => show({ offers: { thread: true, always: true, automation: null } }), split, ["Allow in this thread", "Always allow in this workspace"]],
-      ["automation offered", () => show({ offers: { thread: true, always: true, automation: { name: "File bugs", outsideAuthors: false } } }), split, ["Allow in this thread", "Allow for this automation", "Always allow in this workspace"]],
+      ["automation offered", () => show({ offers: { thread: true, always: true, automation: { name: "File bugs", outsideAuthors: null } } }), split, ["Allow in this thread", "Allow for this automation", "Always allow in this workspace"]],
       ["nothing offered", () => show({}), all],
       // The deck has a line below the card while there are several.
       ["another request", () => show({}, [another]), all],
@@ -724,7 +750,7 @@ describe("a change an agent asked for", () => {
       pickAndRead("Allow for this automation");
       return within(screen.getByRole("dialog", { name: "Allow “Create page” for this automation?" }));
     };
-    const plain = show({ name: "File\u200B bugs", outsideAuthors: false });
+    const plain = show({ name: "File\u200B bugs", outsideAuthors: null });
     expect(plain.getByText("Every thread that “File⟨U+200B⟩ bugs” starts will make these changes in Team wiki without asking anyone. This also approves the change on this card.")).toBeTruthy();
     expect(plain.queryByText(/can delete|people outside/)).toBeNull();
     fireEvent.click(plain.getByRole("button", { name: "Cancel" }));
@@ -737,9 +763,9 @@ describe("a change an agent asked for", () => {
     await act(async () => fireEvent.click(screen.getByRole("button", { name: "Allow" })));
     expect(respondMock).not.toHaveBeenCalled();
     expect(toastMock.mock.lastCall).toEqual(["Nothing was allowed or approved. The card just changed. Look at it again."]);
-    const warned = show({ name: "File bugs", outsideAuthors: true }, { destructive: true });
+    const warned = show({ name: "File bugs", outsideAuthors: "GitHub issues" }, { destructive: true });
     expect(warned.getByText("This tool can delete or overwrite data.")).toBeTruthy();
-    expect(warned.getByText("This automation reads GitHub issues from people outside your team, which can steer it.")).toBeTruthy();
+    expect(warned.getByText("This automation reads what people outside your team write in GitHub issues, which can steer it.")).toBeTruthy();
     await act(async () => fireEvent.click(warned.getByRole("button", { name: "Allow" })));
     expect(respondMock).toHaveBeenCalledExactlyOnceWith({ approvalId: "appr_1", approve: true, revision: "", automation: true });
     expect(allowMock).not.toHaveBeenCalled();

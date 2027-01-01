@@ -51,7 +51,9 @@ vi.mock("convex/react", async () => {
         ? github(args)
         : name(fn) === name(api.integrations.github.accounts.listMine)
           ? mine()
-          : settings(fn, args),
+          : name(fn) === name(api.integrations.events.usage)
+            ? null
+            : settings(fn, args),
   };
 });
 beforeEach(() => {

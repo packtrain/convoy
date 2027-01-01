@@ -364,6 +364,20 @@ convoy connectors update-tools --project PROJECT --connection ID
 convoy connectors update-tools --project PROJECT --connection ID --accept REVIEW
 ```
 
+### `convoy connectors events`
+
+Lists what can start an [automation](#automations), by connection. `--query` searches the names.
+With `--connection` and `--event` it prints one event's settings, the values they can have, and the
+fields that `--where` can test:
+
+```bash
+convoy connectors events --project PROJECT
+convoy connectors events --project PROJECT --connection linear --event issue-created
+```
+
+`outsideText` says that people outside your team can write what the event contains.
+`checkedOnTimer` means that Composio looks for it every few minutes.
+
 ### `convoy connectors permissions` and `convoy connectors access`
 
 Project admins can inspect all connections, including those hidden from agents.
@@ -963,10 +977,18 @@ opening (`pr-opened`), being merged (`pr-merged`), or being closed without
 merging (`pr-closed`), an issue opening (`issue-opened`), being closed
 (`issue-closed`), or getting a label (`issue-labeled`), a task being
 created (`task-created`) or changing status (`task-status-changed`), and
-checks failing on a branch's newest commit (`checks-failed`). The
+checks failing on a branch's newest commit (`checks-failed`). An event of a
+connected service is a Trigger too, written `<connection>:<event>`. The
 Actions are Start a thread (`--do thread`), Create a task (`--do task`), and
 Generate a PR Guide (`--do guide`).
-For Start a thread, `--check-script '<bash>'` and `--skip-reason '<text>'` work like recurring task checks. Pass `--check-path /path/to/repo` for task events. For GitHub events repeat `--check-path owner/repo=/path/to/repo` for every mapped checkout. Bash runs in the mapped local checkout, not the incoming PR branch. A skip or failure prevents both actions on a paired rule. Remove the check with `automations update <id> --no-check-script`.
+For Start a thread, `--check-script '<bash>'` and `--skip-reason '<text>'` work like recurring task checks. Pass `--check-path /path/to/repo` for task events and events of a connection. For GitHub events repeat `--check-path owner/repo=/path/to/repo` for every mapped checkout. Bash runs in the mapped local checkout, not the incoming PR branch. A skip or failure prevents both actions on a paired rule. Remove the check with `automations update <id> --no-check-script`.
+For an event of a connection, the script gets the event's data as JSON in `CONVOY_EVENT`. For a Linear issue, this starts a thread only if it has the label "Bug":
+
+```bash
+jq -e 'any(.labels[]?; .name == "Bug")' <<< "$CONVOY_EVENT"
+```
+
+If an event is larger than 32,000 characters, Convoy leaves out its largest fields and sets `CONVOY_EVENT_INCOMPLETE` to `1`. Otherwise it is `0`.
 The commands use the standard `--project` / `--org` resolution and support
 `--output <text|json>`.
 
@@ -980,6 +1002,9 @@ convoy automations create --name "Review PRs" --on pr-opened --do thread \
 convoy automations create --name "Triage bugs" --on issue-labeled --do task \
   --where "added-label=bug" --list Bugs [--task-type bug] [--label <label>] \
   [--start-thread --profile-id <profileId> --path-id <pathId> ...] [--outside-authors]
+
+convoy automations create --name "Look at new issues" --on linear:issue-created --do thread \
+  --set team=Engineering --profile-id <profileId> --path-id <pathId>
 
 convoy automations create --name "Guide PRs" --on pr-opened --do guide \
   --profile-id <profileId> --path-id <pathId> [--cli-type <type>] \
@@ -1010,6 +1035,13 @@ convoy automations workspace [--retry]
   workspace is still setting up wait as `queued` runs. On `update`,
   `--run-as member` switches back and needs `--profile-id` and `--path-id`;
   leaving the flag out keeps the stored choice.
+- `--on linear:issue-created` starts a thread on an event of a connection. Name
+  the connection by its ID, name or service, and the event as
+  `convoy connectors events` prints it. `--set <setting>=<value>` fills in what
+  the event needs, and repeats. On `update`, `--set` alone changes one setting,
+  and `--set team=` clears it. The command doesn't allow the event: a project
+  admin does that in Convoy, and the automation doesn't start until then. See
+  [Start an automation from a service](/docs/using/connections#start-an-automation-from-a-service).
 - `--allow linear:LINEAR_CREATE_LINEAR_ISSUE` asks a project admin to let the
   threads of this Automation use a tool that changes data without asking. Repeat
   it for more tools. Name the connection by its ID, name or service from
@@ -1084,6 +1116,10 @@ convoy automations workspace [--retry]
   Convoy reads an issue's description from GitHub only when a condition
   tests it or the Action creates a task. Matching ignores case. On `update`, `--where`
   replaces the stored conditions and `--no-where` drops them.
+  An event of a connection has its own fields. `convoy connectors events` with
+  `--connection` and `--event` lists them, with the signs that each one takes.
+  A number also takes `field>=3` and `field<=3`, and every list takes `+`:
+  `--on linear:issue-created --set team=Engineering --where labels=Bug`.
 
   ```bash
   convoy automations update <automationId> --where "target-branch=main" --where "title~login"

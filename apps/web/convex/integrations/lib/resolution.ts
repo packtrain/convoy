@@ -1,4 +1,4 @@
-import { gatewayOperation, gatewayService } from "@convoy/integrations";
+import { checkSettings, eventChoice, gatewayOperation, gatewayService, readsOutsiders } from "@convoy/integrations";
 import { ConvexError } from "convex/values";
 import type { Doc, Id } from "../../_generated/dataModel";
 import type { QueryCtx } from "../../_generated/server";
@@ -6,16 +6,17 @@ import { getAutomationById } from "../../automations/lib/automationsRepo";
 import { getThreadById, listUserThreadsByProcessingState } from "../../cli/threads/lib/cliThreadsRepo";
 import { isThreadContextEnabled, readThreadContext } from "../../lib/access/threadContext";
 import type { Attribution } from "../../lib/contracts/attribution";
-import { usesIntegrations } from "../../lib/contracts/automations";
-import { coversTool } from "../../lib/contracts/integrations";
+import { usesIntegrations, type AutomationEventSource } from "../../lib/contracts/automations";
+import { choiceName, coversTool, eventOperation, isEventOperation, readEventOperation, type EventBlock } from "../../lib/contracts/integrations";
 import { ensure } from "../../lib/shared/ensure";
 import { errors } from "../errors";
 import { composioMode } from "./composio";
 import { getAutomationTool } from "./connectorAutomationToolsRepo";
 import { getConnection } from "./connectorConnectionsRepo";
 import { hasKey } from "./credentials";
-import { getGatewayAccount } from "./gatewayAccountsRepo";
-import type { GatewayAccountInfo, GatewayHealth } from "./validators";
+import { getEventChoices } from "./connectorEventsRepo";
+import { getGatewayAccount, getGatewayEvents } from "./gatewayAccountsRepo";
+import { toServiceName, type GatewayAccountInfo, type GatewayHealth } from "./validators";
 
 /** Why the account can't be called in the deployment's current mode. */
 export function modeProblem({ mode }: Pick<Doc<"gatewayAccounts">, "mode">) {
@@ -137,10 +138,77 @@ export function holds(connection: Doc<"connectorConnections">, grant: Doc<"conne
   return !destructive && !isEnded(connection, grant) && !!route && !!access && sameTarget({ route, version: access.version, identity }, grant);
 }
 
-/** Whether what is on an automation's list still is. It covers a tool that can delete only if the admin knew that. */
+/** The setting that names what a connection limited to one team or project is limited to. Such a connection has only the events with one. */
+export const resourceSetting = <Setting extends { name: string }>(provider: string, settings: Setting[]) => settings.find(({ name }) => eventChoice(provider, name)?.resource);
+
+/** Whether the connection has this event with these settings: one that is limited has only its own team's. */
+function reachesEvent({ access, provider, resources }: Doc<"connectorConnections">, operation: string) {
+  if (access) return true;
+  const settings = Object.entries(readEventOperation(operation).settings).map(([name, value]) => ({ name, value }));
+  const wanted = resourceSetting(provider, settings)?.value;
+  return resources.some((id) => id === wanted);
+}
+
+/** Whether what is on an automation's list, or asked for, still counts. It covers a tool that can delete only if the admin knew that. An event is no tool, so none has to be on. */
 export function onList(connection: Doc<"connectorConnections">, tool: Pick<Doc<"connectorAutomationTools">, "_creationTime" | "operation" | "destructive" | "route" | "identity">, destructive: boolean) {
   const { route, identity, writes } = connection;
-  return !isEnded(connection, tool) && !!route && !!writes?.includes(tool.operation) && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
+  const isOn = isEventOperation(tool.operation) ? reachesEvent(connection, tool.operation) : !!writes?.includes(tool.operation);
+  return !isEnded(connection, tool) && !!route && isOn && sameAccount({ route, identity }, tool) && coversTool(tool, tool.operation, destructive);
+}
+
+/**
+ * The event an automation is saved with, checked against the service's catalog, with the names that people see. The client's own names never count.
+ * `before` stays as it is while the event and its settings do, so an old automation can be edited after the catalog changed.
+ */
+export async function resolveEventSource(ctx: QueryCtx, project: Doc<"projects">, source: AutomationEventSource, before?: AutomationEventSource): Promise<AutomationEventSource> {
+  const { connectionId } = source;
+  if (before?.connectionId === connectionId && eventOperation(before) === eventOperation(source)) return before;
+  const connection = await resolveConnection(ctx, { projectId: project._id, connectionId });
+  const route = await ensure(connection.route ?? null).notNull(errors.event);
+  await requireConnected(ctx, connection, project);
+  const { provider } = connection;
+  const stored = await getGatewayEvents(ctx, route.gatewayAccountId, provider);
+  const event = await ensure(stored?.events.find(({ slug }) => slug === source.event) ?? null).notNull(errors.event);
+  const checked = checkSettings(event, Object.fromEntries(source.settings.map(({ name, value }) => [name, value])));
+  if ("problem" in checked) throw new ConvexError(checked.problem);
+  if (!connection.access) {
+    const limit = await ensure(resourceSetting(provider, event.settings) ?? null).notNull(errors.event);
+    ensure(connection.resources.includes(String(checked.settings[limit.name]))).isTrue(errors.eventResource(limit.label));
+  }
+  const settings = await Promise.all(Object.entries(checked.settings).map(async ([name, value]) => {
+    const { label, listed } = event.settings.find((setting) => setting.name === name)!;
+    const options = listed ? (await getEventChoices(ctx, connectionId, name))?.options : undefined;
+    const shown = choiceName(options ?? [], value);
+    return { name, label, value, ...(shown !== undefined && { shown }) };
+  }));
+  return { connectionId, provider, service: toServiceName(connection), event: event.slug, name: event.name, version: event.version, settings };
+}
+
+/**
+ * The connection whose event may start the automation, or why none may. `waiting`: no admin allowed this event with these settings.
+ * `resource`: the connection was limited to another team or project since, so only another setting helps.
+ * The only place that says so; while the automation's list is paused it doesn't start either (docs/specs/connectors.md#who-may-use-an-event).
+ */
+export async function allowedEvent(ctx: QueryCtx, { _id: automationId, trigger: { source } }: Doc<"automations">, read: ConnectionReader): Promise<Doc<"connectorConnections"> | EventBlock> {
+  const connection = source ? await read(source.connectionId) : null;
+  if (!source || !connection) return "gone";
+  const operation = eventOperation(source);
+  if (!reachesEvent(connection, operation)) return "resource";
+  const row = await getAutomationTool(ctx, { automationId, connectionId: connection._id, operation });
+  return row && onList(connection, row, false) ? connection : "waiting";
+}
+
+/** Whether the automation starts on what this source delivers: it is its event, an admin allowed it, and nothing changed since. */
+export async function startsOn(ctx: QueryCtx, automation: Doc<"automations">, { connectionId, operation }: Pick<Doc<"connectorEventSources">, "connectionId" | "operation">, read: ConnectionReader) {
+  const { trigger: { source }, tools } = automation;
+  if (!source || tools?.paused || source.connectionId !== connectionId || eventOperation(source) !== operation) return false;
+  return typeof (await allowedEvent(ctx, automation, read)) !== "string";
+}
+
+/** Where people outside the team can write what the automation's threads read, in words. Null when only the team can. */
+export function outsideText({ trigger: { source, outsideAuthors } }: Pick<Doc<"automations">, "trigger">) {
+  if (outsideAuthors) return "GitHub issues";
+  return source && readsOutsiders(source.provider) ? source.service : null;
 }
 
 /**

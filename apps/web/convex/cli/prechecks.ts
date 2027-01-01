@@ -95,12 +95,12 @@ async function eligible(
     await finish(ctx, op, { error: "Precheck target changed or is unavailable" });
     return null;
   }
-  const valid = op.source.kind === "automation" ? await validateAutomationPrecheck(ctx, op) : await validateRecurrencePrecheck(ctx, op);
-  if (!valid) {
+  const readEnv = op.source.kind === "automation" ? await validateAutomationPrecheck(ctx, op) : (await validateRecurrencePrecheck(ctx, op)) ? () => ({}) : null;
+  if (!readEnv) {
     await finish(ctx, op, { error: "Precheck is no longer authorized or eligible" });
     return null;
   }
-  return { op, parentPath };
+  return { op, parentPath, readEnv };
 }
 
 export const claim = mutation({
@@ -109,12 +109,12 @@ export const claim = mutation({
   handler: async (ctx, args) => {
     const found = await eligible(ctx, args, "claim");
     if (!found) return null;
-    const { op, parentPath } = found;
+    const { op, parentPath, readEnv } = found;
     const checkTimeoutSeconds = op.checkTimeoutSeconds ?? DEFAULT_PRECHECK_SECONDS;
     const expiresAt = Date.now() + checkTimeoutSeconds * 1000 + 60_000;
     await claimPrecheck(ctx, op._id, args.sessionId, expiresAt);
     await ctx.scheduler.runAt(expiresAt, internal.cli.prechecks.expire, { opId: op._id });
-    return { pathId: op.pathId, path: op.path, parentPath, script: op.script, checkTimeoutSeconds, env: op.env };
+    return { pathId: op.pathId, path: op.path, parentPath, script: op.script, checkTimeoutSeconds, env: { ...op.env, ...readEnv() } };
   },
 });
 

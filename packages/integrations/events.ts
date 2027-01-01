@@ -1,0 +1,388 @@
+import { eventExtras, type EventChoice } from "./event-extras.ts";
+import { fields, optional, text, type Fields } from "./gateway.ts";
+
+// What can happen in a service, from Composio's catalog, and what one delivery says. No service has code of its own (docs/specs/connectors.md#events).
+
+/** One value the admin fills in, such as the team. */
+export type EventSetting = {
+  name: string;
+  label: string;
+  description: string;
+  required: boolean;
+  kind: "text" | "number" | "integer" | "boolean" | "choice";
+  /** For `choice`. */
+  options: string[];
+  /** What applies when it's left out, as text. */
+  default: string | null;
+  /** Its values can be read from the service. */
+  listed: boolean;
+};
+
+/**
+ * One thing that an event says, by its path in the data. `name`: a short text, or an object that has one. `list`: several of them.
+ * `id`, `link` and `time` are for programs, so nobody compares them.
+ */
+export type EventField = {
+  path: string;
+  label: string;
+  kind: "text" | "name" | "list" | "number" | "boolean" | "choice" | "id" | "link" | "time";
+  /** For `choice`. */
+  options: string[];
+  /** Its values can be read from the service. */
+  listed: boolean;
+};
+
+export type CatalogEvent = {
+  slug: string;
+  name: string;
+  description: string;
+  version: string;
+  /** Composio looks for it every few minutes. Otherwise the service reports it at once. */
+  timer: boolean;
+  settings: EventSetting[];
+  fields: EventField[];
+};
+
+const extrasOf = (service: string) => (Object.hasOwn(eventExtras, service) ? eventExtras[service] : {});
+const own = <Value>(record: Record<string, Value> | undefined, key: string): Value | null => (record && Object.hasOwn(record, key) ? record[key] : null);
+
+/** How to read the values of a setting, or with `field` of a field. */
+export function eventChoice(service: string, name: string, field = false): EventChoice | null {
+  const choice = own(extrasOf(service).choices, name);
+  return choice && !!choice.field === field ? choice : null;
+}
+/** Whether people outside the team could have written what an event says. True for a service nobody sorted yet. */
+export const readsOutsiders = (service: string) => !extrasOf(service).inTeam;
+
+/** "Issue Created Trigger" becomes "Issue created". The service's own name and abbreviations keep their capitals. */
+function toEventName(name: string, service: string) {
+  const kept = new Set(service.split(/\s+/));
+  const words = name.trim().replace(/\s*trigger$/i, "").split(/\s+/);
+  return words.map((word, index) => (index === 0 || /[A-Z0-9].*[A-Z]/.test(word) || kept.has(word) ? word : word.toLowerCase())).join(" ");
+}
+
+/** "Board Id" becomes "Board ID". */
+const toLabel = (title: string) => toEventName(title.replaceAll("_", " "), "").replace(/^./, (letter) => letter.toUpperCase()).replace(/\bid\b/gi, "ID").replace(/\burl\b/gi, "URL");
+
+/** Composio writes for agents. The sentences that name its tools say nothing to a person. */
+const toHelp = (description: string) => description.split(/(?<=[.!?])\s+/).filter((sentence) => !/[A-Z]{2,}_[A-Z_]{2,}/.test(sentence)).join(" ").replace(/\s+/g, " ").trim().slice(0, 300);
+
+const kinds: Record<string, EventSetting["kind"]> = { string: "text", number: "number", integer: "integer", boolean: "boolean" };
+
+/** Null for one that the form can't show. */
+function toSetting(service: string, name: string, schema: Fields, required: boolean): EventSetting | null {
+  const options = Array.isArray(schema.enum) ? schema.enum.filter((item) => typeof item === "string") : [];
+  const kind = options.length > 0 ? "choice" : own(kinds, String(schema.type));
+  if (!kind) return null;
+  const choice = eventChoice(service, name);
+  const preset = ["string", "number", "boolean"].includes(typeof schema.default) ? String(schema.default) : null;
+  return { name, label: choice?.label ?? toLabel(optional(schema.title) || name), description: toHelp(optional(schema.description) ?? ""), required, kind, options, default: preset || null, listed: choice !== null };
+}
+
+const secret = /((api|developer|access|private)_?key|secret|password|token)/i;
+
+/** Null for an event that Convoy can't offer. The rules read only what the catalog says about it (docs/specs/connectors.md#which-events). */
+export function toCatalogEvent(row: Fields, service: { slug: string; name: string }): CatalogEvent | null {
+  const slug = text(row.slug);
+  const { names, leftOut } = extrasOf(service.slug);
+  const description = optional(row.description) ?? "";
+  if (row.requires_webhook_endpoint_setup === true || /\bdeprecated\b/i.test(description) || own(leftOut, slug)) return null;
+  const config = fields(row.config ?? {});
+  const required = Array.isArray(config.required) ? config.required : [];
+  const settings: EventSetting[] = [];
+  for (const [name, value] of Object.entries(fields(config.properties ?? {}))) {
+    const schema = fields(value);
+    if (schema.deprecated === true) continue;
+    if (schema.type === "string" && secret.test(name)) return null;
+    const setting = toSetting(service.slug, name, schema, required.includes(name));
+    if (setting) settings.push(setting);
+    else if (required.includes(name)) return null;
+  }
+  return {
+    slug,
+    name: own(names, slug) ?? toEventName(optional(row.name) || slug, service.name),
+    description: toHelp(description),
+    version: text(row.version),
+    timer: row.type === "poll",
+    settings: settings.sort((a, b) => Number(b.required) - Number(a.required)),
+    fields: toFields(service.slug, inner(row.payload)),
+  };
+}
+
+/** "teamIDs" is "team ids". */
+const keyWords = (key: string) => key.replace(/([A-Z]{2,})s(?![a-z])/g, "$1S").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+const joined = (key: string) => keyWords(key).join("_");
+/** What services call the name of something, the best one first. */
+const nameKeys = ["name", "title", "display_name", "full_name", "subject", "summary"];
+/** The key of an item's name: the first that is a plain value, in its schema or in its data. */
+const nameOf = (item: Fields, isPlain: (value: unknown) => boolean) => nameKeys.flatMap((name) => Object.keys(item).filter((key) => joined(key) === name)).find((key) => isPlain(item[key]));
+const isPlainData = (value: unknown) => typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+const isPlainSchema = (value: unknown) => ["string", "integer", "number"].includes(String(typeOf(toSchema(value))));
+/** The last word of a long text's key. Any other text is short. */
+const prose = new Set(["title", "subject", "summary", "description", "desc", "body", "text", "content", "message", "comment", "comments", "note", "notes", "snippet", "preview", "question", "answer", "query", "bio"]);
+/** No kind: only a program can use it. */
+const wordKinds = new Map<string, "id" | "link" | "time" | null>([
+  ...["number", "identifier", "key"].map((word) => [word, "id"] as const),
+  ...["url", "urls", "uri", "link", "links", "href", "permalink"].map((word) => [word, "link"] as const),
+  ...["at", "time", "timestamp", "ts", "created", "updated", "modified"].map((word) => [word, "time"] as const),
+  ...["color", "colour", "hash", "sha", "md5", "checksum", "token", "secret", "password", "signature", "etag", "cursor", "avatar", "icon", "image", "photo", "logo", "thumbnail", "picture", "timezone", "offset", "locale", "mime", "raw", "html", "json", "base64", "version"].map((word) => [word, null] as const),
+]);
+const ids = new Set(["id", "ids", "uuid", "guid", "gid", "sid", "uid"]);
+const formats: Record<string, "id" | "link" | "time"> = { "date-time": "time", date: "time", time: "time", uri: "link", url: "link", uuid: "id" };
+
+const typeOf = ({ type }: Fields) => (Array.isArray(type) ? type.find((item) => item !== "null") : type);
+const inner = (value: unknown): Fields => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Fields) : {});
+/** `anyOf: [{ type: "string" }, { type: "null" }]` is a text that can be missing. */
+function toSchema(value: unknown): Fields {
+  const schema = inner(value);
+  const [either, ...others] = [schema.anyOf, schema.oneOf].flatMap((item) => (Array.isArray(item) ? item : [])).map(inner).filter(({ type }) => type !== "null");
+  return either && others.length === 0 ? { ...schema, ...either } : schema;
+}
+
+/** Whether a condition can test it. Nobody knows an ID, a link or a time by heart. */
+const isUseful = (found: Pick<EventField, "kind"> | null) => !!found && !["id", "link", "time"].includes(found.kind);
+/** The name of an object, which is one word or a fixed choice, unless it's only for a program. */
+function toNameKind(key: string, schema: Fields) {
+  const found = toFieldKind(key, schema);
+  return isUseful(found) && found?.kind !== "choice" ? { kind: "name" as const, options: [] } : found;
+}
+
+/** What a field is, from its key and its schema. Null for one that means nothing to a person. */
+function toFieldKind(key: string, schema: Fields): Pick<EventField, "kind" | "options"> | null {
+  const type = typeOf(schema);
+  const words = keyWords(key);
+  const last = words.at(-1) ?? "";
+  const kind = (kind: EventField["kind"] | null, options: string[] = []) => kind && { kind, options };
+  // Composio adds its own name for the event.
+  if (/^(event|webhook)_(type|name)$|^object$/.test(joined(key))) return null;
+  if (type === "boolean") return kind("boolean");
+  const isTime = words.some((word) => /^dates?$/.test(word)) || (typeOf(toSchema(schema.items)) !== "object" && /ISO.?8601|RFC.?3339|\btimestamp\b/i.test(optional(schema.description) ?? ""));
+  if (type === "array") {
+    const item = toSchema(schema.items);
+    const properties = inner(item.properties);
+    const name = nameOf(properties, isPlainSchema);
+    // `colors` are left out as `color` is. But a list of versions is what a release has.
+    const one = last === "versions" ? last : last.replace(/(?<=sh)es$|s$/, "");
+    const isCode = [...words, one].some((word) => ids.has(word)) || [last, one].some((word) => wordKinds.has(word));
+    const part = name !== undefined ? toFieldKind(name, toSchema(properties[name])) : typeOf(item) === "string" ? toFieldKind("item", item) : null;
+    return kind(!isCode && !isTime && isUseful(part) ? "list" : null);
+  }
+  if (type !== "string" && type !== "integer" && type !== "number") return null;
+  if (words.some((word) => ids.has(word))) return kind("id");
+  const known = own(formats, String(schema.format)) ?? wordKinds.get(last);
+  if (known !== undefined) return kind(known);
+  const options = Array.isArray(schema.enum) ? schema.enum.filter((item) => typeof item === "string") : [];
+  if (options.length > 0) return kind("choice", options);
+  if (isTime) return kind("time");
+  return kind(type === "string" ? (prose.has(last) ? "text" : "name") : "number");
+}
+
+const deepest = 4;
+/** One event has more than 200. Nobody looks through that many. */
+const mostFields = 100;
+
+/**
+ * An object with a title is what the event is about, so an object in it is only a reference, which counts as its name. One without a title is a
+ * wrapper, whose own fields count (docs/specs/connectors.md#an-events-fields).
+ */
+function toFields(service: string, payload: Fields): EventField[] {
+  const found: { field: Omit<EventField, "label">; names: string[][] }[] = [];
+  function walk(properties: Fields, above: string[]) {
+    const isItem = nameOf(properties, isPlainSchema) !== undefined;
+    /** "priority_label" says in words what "priority" says as a number. */
+    const isSaid = (key: string) => ["label", "name"].some((word) => isUseful(toFieldKind(`${key}_${word}`, toSchema(properties[`${key}_${word}`]))));
+    for (const [key, value] of Object.entries(properties)) {
+      const schema = toSchema(value);
+      const keys = [...above, key];
+      if (key.includes(".") || isSaid(key)) continue;
+      const nested = inner(schema.properties);
+      const isObject = typeOf(schema) === "object";
+      if (isObject && !isItem && above.length < deepest) walk(nested, keys);
+      const isWord = nameKeys.includes(joined(key)) && !prose.has(joined(key));
+      const name = isObject && isItem ? nameOf(nested, isPlainSchema) : undefined;
+      const kind = name !== undefined ? toNameKind(name, toSchema(nested[name])) : isObject ? null : (isWord && above.length > 0 && typeOf(schema) === "string" ? toNameKind : toFieldKind)(key, schema);
+      if (!kind) continue;
+      const short = key.replace(/_(label|name)$/, "");
+      const path = keys.join(".");
+      // The name of a card is called "Card". Each next name is longer, for when another field has the one before.
+      const names = isWord && above.length > 0 ? [above.slice(-1), keys.slice(-2), keys] : [[short in properties ? short : key], keys.slice(-2), keys];
+      found.push({ field: { path, ...kind, listed: eventChoice(service, path, true) !== null }, names });
+    }
+  }
+  walk(inner(payload.properties), []);
+  const shown = found.slice(0, mostFields).map(({ field, names }) => ({ field, labels: names.map((keys) => toLabel(keys.flatMap(keyWords).join(" "))) }));
+  // The CLI writes "From status" as "from-status", and takes a path too. So no name can read like another one or like another field's path.
+  const written = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const used = new Set(shown.map(({ field }) => field.path));
+  const isFree = (path: string, label: string) => written(label) !== "" && (written(label) === path || !used.has(written(label)));
+  const isTwin = (level: number, label: string) => shown.filter(({ labels }) => written(labels[level]) === written(label)).length > 1;
+  return shown.map(({ field, labels }) => {
+    const label = labels.find((item, level) => isFree(field.path, item) && !isTwin(level, item)) ?? labels.find((item) => isFree(field.path, item)) ?? field.path;
+    used.add(written(label));
+    return { ...field, label };
+  });
+}
+
+/** A number as JavaScript writes it. Null for what isn't one, or has more digits than JavaScript keeps. */
+export function exactNumber(text: string): string | null {
+  const number = Number(text);
+  const digits = /[1-9](?:.*[1-9])?/.exec(text.split(/e/i)[0].replaceAll(".", ""))?.[0] ?? "";
+  const isKept = Number.isFinite(number) && (number !== 0 || digits === "") && (digits.length <= 15 || String(number) === text.trim());
+  return text.trim() !== "" && isKept ? String(number) : null;
+}
+
+type Reviver = (key: string, value: unknown, context: { source: string }) => unknown;
+/** `JSON.parse`, but a number that JavaScript would round is what `keep` makes of its digits. */
+const parse = (json: string, keep: (digits: string) => unknown): unknown =>
+  JSON.parse(json, ((_, value, { source }) => (typeof value === "number" && exactNumber(source) === null ? keep(source) : value)) as Reviver as (key: string, value: unknown) => unknown);
+/** An event's data to read. A number with too many digits is a text. */
+export const readData = (json: string): Fields => fields(parse(json, (digits) => digits));
+/** An event's data to write again with `JSON.stringify`, which gives each number the digits it had. */
+export const rawData = (json: string): Fields => fields(parse(json, (JSON as typeof JSON & { rawJSON(digits: string): unknown }).rawJSON));
+
+/** What the data says at a field's path, as text: one value, or several for a list. Null when it says nothing there. A number, or a yes or no, is never the name of an object or an item of a list. */
+export function fieldValues(data: Fields, path: string, kind?: EventField["kind"]): string[] | null {
+  let value: unknown = data;
+  for (const key of path.split(".")) value = own(inner(value), key);
+  const toText = (item: unknown): string[] => {
+    const plain = typeof item === "object" && item !== null ? inner(item)[nameOf(inner(item), isPlainData) ?? ""] : item;
+    return typeof plain === "string" || typeof plain === "number" || typeof plain === "boolean" ? [String(plain)] : [];
+  };
+  if ((kind === "number" || kind === "boolean") && typeof value === "object") return null;
+  if (kind === "number") return toText(value).flatMap((text) => (text.trim() === "" || Number.isNaN(Number(text)) ? [] : [exactNumber(text) ?? text]));
+  if (Array.isArray(value)) return value.flatMap(toText);
+  return toText(value).length > 0 ? toText(value) : null;
+}
+
+export type EventSettings = Record<string, string | number | boolean>;
+
+/** The settings as Composio takes them, in one order. `problem` names the first that doesn't fit. */
+export function checkSettings(event: Pick<CatalogEvent, "settings">, given: Record<string, unknown>): { settings: EventSettings } | { problem: string } {
+  const settings: EventSettings = {};
+  const unknown = Object.keys(given).find((name) => !event.settings.some((setting) => setting.name === name));
+  if (unknown !== undefined) return { problem: `This event has no setting "${unknown}"` };
+  for (const { name, label, kind, options, required } of [...event.settings].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const value = typeof given[name] === "string" ? given[name].trim() : given[name];
+    if (value === undefined || value === "") {
+      if (required) return { problem: `${label} is required` };
+      continue;
+    }
+    if (kind === "boolean") {
+      if (typeof value !== "boolean" && value !== "true" && value !== "false") return { problem: `${label} has to be true or false` };
+      settings[name] = value === true || value === "true";
+    } else if (kind === "number" || kind === "integer") {
+      const number = Number(value);
+      if (!Number.isFinite(number) || (kind === "integer" && !Number.isSafeInteger(number))) return { problem: `${label} has to be a ${kind === "integer" ? "whole " : ""}number` };
+      settings[name] = number;
+    } else {
+      if (typeof value !== "string" || value.length > 500) return { problem: `${label} has to be a text of at most 500 characters` };
+      if (kind === "choice" && !options.includes(value)) return { problem: `${label} has to be one of: ${options.join(", ")}` };
+      settings[name] = value;
+    }
+  }
+  return { settings };
+}
+
+/**
+ * What Composio charges for events: how many a month are free with its own sign-ins, then dollars for one more that the service reports or that a timer finds.
+ * From https://composio.dev/pricing, checked 2026-12-31.
+ */
+export const eventPrices = { free: 10_000, instant: 0.003, timer: 0.006 };
+
+const encoder = new TextEncoder();
+/** Older than this, or this far in the future, a delivery is refused: someone may have kept a copy. */
+const freshSeconds = 300;
+
+/** The kind of message that says something happened. */
+export const delivered = "composio.trigger.message";
+
+/** `data` is JSON, with each number as the service wrote it. */
+export type Delivery = { id: string; triggerId: string; accountId: string; slug: string; data: string };
+
+/** What Composio delivered. Null when it isn't signed with `secret`, is too old or isn't an event. */
+export async function readDelivery(body: string, headers: Pick<Headers, "get">, secret: string, now: number): Promise<Delivery | null> {
+  const [id, timestamp, signatures] = ["webhook-id", "webhook-timestamp", "webhook-signature"].map((name) => headers.get(name) ?? "");
+  if (!id || !(Math.abs(now / 1000 - Number(timestamp)) <= freshSeconds)) return null;
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["verify"]);
+  const signed = encoder.encode(`${id}.${timestamp}.${body}`);
+  const checks = signatures.split(" ").slice(0, 5).map(async (item) => {
+    const [version, value = ""] = item.split(",");
+    if (version !== "v1") return false;
+    try {
+      return await crypto.subtle.verify("HMAC", key, Uint8Array.from(atob(value), (char) => char.charCodeAt(0)), signed);
+    } catch {
+      return false;
+    }
+  });
+  if (!(await Promise.all(checks)).includes(true)) return null;
+  try {
+    const payload = rawData(body);
+    if (payload.type !== delivered) return null;
+    const metadata = fields(payload.metadata);
+    return { id, triggerId: text(metadata.trigger_id), accountId: text(metadata.connected_account_id), slug: text(metadata.trigger_slug), data: JSON.stringify(fields(payload.data)) };
+  } catch {
+    return null;
+  }
+}
+
+/** The ID of what the event is about, for one that happens to it only once. */
+export function eventItem(service: string, slug: string, data: Fields): string | null {
+  const path = own(extrasOf(service).item, slug);
+  const id = path ? data[path] : null;
+  return typeof id === "string" || typeof id === "number" ? String(id) : null;
+}
+
+/** The first of `names` that an object near the top of the data has. The closest one wins, then one that the event is named after: `card` for a card. */
+function near(data: Fields, slug: string, names: string[], fits: (value: unknown) => boolean): string | null {
+  const isNamed = (name: string) => `_${slug}_`.includes(`_${name.toUpperCase()}_`);
+  let level = [data];
+  for (let depth = 0; depth < 3; depth++) {
+    for (const name of names) for (const item of level) if (fits(item[name])) return String(item[name]);
+    const inner = level.flatMap((item) => Object.entries(item)).sort(([a], [b]) => Number(isNamed(b)) - Number(isNamed(a)));
+    level = inner.flatMap(([, value]) => (typeof value === "object" && value !== null && !Array.isArray(value) ? [value as Fields] : []));
+  }
+  return null;
+}
+
+const isLine = (value: unknown) => typeof value === "string" && value.trim() !== "";
+
+/** What to call the item, and its link, by the field names that services use for them. Null when none fits. Where outsiders write, a link could be one of theirs. */
+export function eventTitle(service: string, slug: string, data: Fields): { title: string | null; url: string | null } {
+  const key = near(data, slug, ["identifier", "key", "ticket_number"], isLine);
+  const title = near(data, slug, ["title", "name", "subject", "summary", "file_name"], isLine);
+  const found = [key, title].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+  const url = readsOutsiders(service) ? null : near(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "link", "short_url"], (value) => typeof value === "string" && /^https:\/\/\S+$/.test(value));
+  return { title: found ? (found.length > 200 ? `${found.slice(0, 199)}…` : found) : null, url: url && url.length <= 2000 ? url : null };
+}
+
+const longestText = 8_000;
+const longest = 30_000;
+
+/** The data as indented lines, without what is empty. Every line of a long text is indented too, so none looks like one of Convoy's own. */
+export function eventLines(data: Fields): string {
+  const lines: string[] = [];
+  let size = 0;
+  const add = (indent: string, line: string) => {
+    size += indent.length + line.length + 1;
+    if (size <= longest) lines.push(indent + line);
+  };
+  function write(name: string, value: unknown, indent: string, depth: number) {
+    if (value === null || value === undefined || value === "" || size > longest) return;
+    if (typeof value !== "object") {
+      const whole = String(value);
+      const parts = (whole.length > longestText ? `${whole.slice(0, longestText)}…` : whole).split(/\r\n|[\n\r\u2028\u2029]/);
+      if (parts.length === 1) return add(indent, `${name} ${parts[0]}`);
+      add(indent, name);
+      for (const part of parts) add(`${indent}  `, part);
+      return;
+    }
+    const entries = Array.isArray(value) ? value.map((item) => ["-", item] as const) : Object.entries(value).map(([key, item]) => [`${key.replace(/\s+/g, " ")}:`, item] as const);
+    if (entries.length === 0) return;
+    if (depth > 8) return add(indent, `${name} …`);
+    add(indent, name);
+    for (const [key, item] of entries) write(key, item, `${indent}  `, depth + 1);
+  }
+  for (const [key, item] of Object.entries(data)) write(`${key.replace(/\s+/g, " ")}:`, item, "  ", 0);
+  if (size > longest) lines.push("  … The rest was too long and is left out.");
+  return lines.join("\n");
+}

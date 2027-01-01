@@ -317,6 +317,7 @@ export function SheetMenuSub({
 export function SheetPopover({
   open,
   onOpenChange,
+  onEscapeKeyDown,
   trigger,
   title,
   contentClassName,
@@ -324,6 +325,8 @@ export function SheetPopover({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** `preventDefault` keeps it open, for content with a level to go back to. */
+  onEscapeKeyDown?: (event: KeyboardEvent) => void;
   trigger: ReactElement;
   /** Accessible name and description of the sheet. */
   title: string;
@@ -334,7 +337,7 @@ export function SheetPopover({
     return (
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-        <PopoverContent align="start" className={contentClassName}>
+        <PopoverContent align="start" className={contentClassName} onEscapeKeyDown={onEscapeKeyDown}>
           {children}
         </PopoverContent>
       </Popover>
@@ -345,7 +348,7 @@ export function SheetPopover({
       <Slot.Root aria-haspopup="dialog" aria-expanded={open} onClick={() => onOpenChange(true)}>
         {trigger}
       </Slot.Root>
-      <MobileSheet open={open} onClose={() => onOpenChange(false)} title={title} description={title}>
+      <MobileSheet open={open} onClose={() => onOpenChange(false)} onEscapeKeyDown={onEscapeKeyDown} title={title} description={title}>
         {/* The sheet scrolls, so a picker list drops its own height cap. */}
         <div className="p-2 [&_[data-slot=dropdown-search-input-wrapper]]:px-1.5 [&_[data-slot=searchable-picker-list]]:max-h-none">{children}</div>
       </MobileSheet>
