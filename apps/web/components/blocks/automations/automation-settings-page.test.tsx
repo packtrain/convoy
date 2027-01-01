@@ -17,7 +17,7 @@ const setPausedMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn());
 const integrations = vi.hoisted(() => ({ list: null as unknown, settings: { accounts: [] as unknown[] }, tools: vi.fn() }));
 const events = vi.hoisted(() => ({ list: vi.fn(async (): Promise<unknown> => []), choices: vi.fn(), names: vi.fn(async (): Promise<string[]> => []), usage: null as unknown }));
-const runs = vi.hoisted(() => ({ results: [] as unknown[] }));
+const runs = vi.hoisted(() => ({ results: [] as unknown[], status: "Exhausted" }));
 const reads = vi.hoisted(() => ({ failOptions: false, failRepositories: false, taskOptions: "ok" as "ok" | "pending" | "failed" }));
 const convexClient = vi.hoisted(() => ({
   query: async (ref: string) => {
@@ -39,7 +39,7 @@ vi.mock("@/hooks/browser/use-mobile", () => ({ useIsMobile: () => mobile.on, isD
 vi.mock("@/lib/errors", () => ({ showConvexErrorToast: toastMock, getMutationErrorMessage: (_: unknown, fallback: string) => fallback }));
 vi.mock("convex/react", () => ({
   useConvex: () => convexClient,
-  usePaginatedQuery: () => ({ results: runs.results, status: "Exhausted", loadMore: vi.fn() }),
+  usePaginatedQuery: () => ({ results: runs.results, status: runs.status, loadMore: vi.fn() }),
   useQuery: (ref: string, args: unknown) =>
     args === "skip"
       ? undefined
@@ -85,7 +85,8 @@ vi.mock("@/lib/authz/use-project-permissions", () => ({ useProjectPermissions: (
 vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
   useCliProfiles: () => ({ profiles: [{ _id: "profile_1", paths: live.paths }], isLoading: false }),
 }));
-vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
+// The real navigation, so a tab is in the address.
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), usePathname: () => "/o/acme/WEB/settings/automations/auto_1" }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey, variables }: { variables?: object | null; value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
@@ -122,6 +123,11 @@ const stored = {
   createdAt: 0,
 };
 
+const PAGE = "/o/acme/WEB/settings/automations/auto_1";
+const address = () => `${window.location.pathname}${window.location.search}${window.location.hash}`;
+// Radix picks a tab on the press, not on the click.
+const pickTab = (name: string) => fireEvent.mouseDown(screen.getByRole("tab", { name }), { button: 0 });
+
 /** Save names the problem and sends nothing (errors wait for a Save attempt). */
 async function expectRefused(problem: string) {
   const sent = updateMock.mock.calls.length;
@@ -144,6 +150,7 @@ describe("AutomationSettingsPage", () => {
     // Radix Select uses pointer capture and scrollIntoView, which jsdom lacks.
     Element.prototype.hasPointerCapture ??= () => false;
     Element.prototype.scrollIntoView ??= () => {};
+    window.history.replaceState(null, "", PAGE);
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -161,7 +168,9 @@ describe("AutomationSettingsPage", () => {
     toastMock.mockReset();
     mobile.on = false;
     restoreAriaHidden();
+    window.history.replaceState(null, "", PAGE);
     runs.results = [];
+    runs.status = "Exhausted";
     reads.failOptions = false;
     reads.failRepositories = false;
     reads.taskOptions = "ok";
@@ -174,6 +183,21 @@ describe("AutomationSettingsPage", () => {
     live.automation = stored;
     const { rerender } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review all PRs" } });
+    // The other tab is still this page, so nothing asks and the edit waits.
+    const field = screen.getByLabelText("Name") as HTMLInputElement;
+    pickTab("Runs");
+    fireEvent.click(screen.getByRole("tab", { name: "Runs" }));
+    expect(screen.queryByText("Unsaved changes")).toBeNull();
+    expect(address()).toBe(`${PAGE}?tab=runs`);
+    for (const name of ["Save", "Delete"]) expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Cancel" })).toBeNull();
+    fireEvent.click(screen.getByRole("link", { name: "Automations" }));
+    expect(screen.getByText("Unsaved changes")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }));
+    pickTab("Edit");
+    expect(address()).toBe(PAGE);
+    // The same field: a form that came back would have lost what its parts hold themselves, such as an open editor.
+    expect([screen.getByLabelText("Name"), field.value]).toEqual([field, "Review all PRs"]);
     // Leaving with an unsaved edit asks first, as the Workflows and Agents editors do (UXR OS-2801 #3).
     fireEvent.click(screen.getByRole("link", { name: "Automations" }));
     expect(screen.getByText("Unsaved changes")).toBeTruthy();
@@ -721,6 +745,8 @@ describe("AutomationSettingsPage", () => {
     fireEvent.click(save);
     expect(screen.getByText(/Pick a value for each condition/)).toBeTruthy();
     expect(updateMock).not.toHaveBeenCalled();
+    // Focus goes to the error a frame later, which would close a menu opened before it.
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/Pick a value for each condition/));
 
     await addCondition("Title");
     fireEvent.change(screen.getByLabelText("Title contains"), { target: { value: "login" } });
@@ -1298,6 +1324,9 @@ describe("AutomationSettingsPage", () => {
     ];
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     expect(screen.getByRole("alert").textContent).toContain("Paused after 2 runs in an hour");
+    expect(screen.queryByText("acme/web#5 PR 5")).toBeNull();
+    pickTab("Runs");
+    // What is about the whole automation stays above both tabs.
     fireEvent.click(screen.getByRole("button", { name: "Resume" }));
     expect(setPausedMock).toHaveBeenCalledWith({ automationId: "auto_1", paused: false });
     expect(screen.getByText("acme/web#5 PR 5").closest("li")?.textContent).toContain("Runs per hour reached");
@@ -1319,10 +1348,46 @@ describe("AutomationSettingsPage", () => {
     expect(screen.queryByRole("link", { name: "WEB-3 Fix it" })).toBeNull();
     // A failed last run's "See its runs" moves focus to Runs, not only the view (UXR OS-2801 round 2).
     cleanup();
+    window.history.replaceState(null, "", PAGE);
     live.automation = { ...stored, lastRun: { at: 0, outcome: "skipped", reason: "failed" } };
     render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
     fireEvent.click(screen.getByRole("button", { name: "See its runs" }));
-    expect(document.activeElement?.id).toBe("automation-runs");
+    const tab = screen.getByRole("tab", { name: "Runs" });
+    expect([document.activeElement, tab.getAttribute("aria-selected"), address()]).toEqual([tab, "true", `${PAGE}?tab=runs`]);
+    expect(screen.getByRole("alert").textContent).toBe("The last run failed.");
+  });
+
+  // Closest: the run list test above, which opens the form first. None opens an address, or waits for the page.
+  test("an address opens its tab, loading too, and a new automation has no tabs", () => {
+    const selected = () => screen.getByRole("tab", { selected: true }).textContent;
+    const show = (to: string) => {
+      cleanup();
+      window.history.replaceState(null, "", to);
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    };
+    live.automation = undefined;
+    show(`${PAGE}?tab=runs`);
+    expect(screen.getByLabelText("Loading runs")).toBeTruthy();
+    show(PAGE);
+    expect(screen.queryByLabelText("Loading runs")).toBeNull();
+    live.automation = stored;
+    show(PAGE);
+    expect(selected()).toBe("Edit");
+    show(`${PAGE}?tab=nope`);
+    expect(selected()).toBe("Edit");
+    // Where the list was before it had a tab.
+    for (const to of [`${PAGE}?tab=runs`, `${PAGE}#automation-runs`]) {
+      show(to);
+      expect(selected()).toBe("Runs");
+      expect(screen.getByRole("region", { name: "No runs yet" })).toBeTruthy();
+    }
+    pickTab("Edit");
+    expect([selected(), address()]).toEqual(["Edit", PAGE]);
+    cleanup();
+    live.automation = null;
+    render(<AutomationSettingsPage mode="create" />);
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.getByLabelText("Name")).toBeTruthy();
   });
 
   test("a repository condition reads its name, and the description follows; a failed option read leaves typed values working", async () => {

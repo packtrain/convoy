@@ -1752,6 +1752,16 @@ form as the user changes it. It names the repository and the target branch
 the other conditions ("and 2 more conditions pass"). The conditions of a
 connection's event are all counted.
 
+An existing Automation's page has two tabs under the header, **Edit** and
+**Runs**. Edit has the form with Delete, Cancel and Save, and opens by
+default. What is about the whole Automation, such as a warning, stays above
+the tabs. `?tab=runs` in the address opens Runs, as a connection's page keeps
+its tab, and so does the old `#automation-runs`. Changing tabs keeps unsaved
+edits and doesn't ask about them, because the form stays mounted. A new
+Automation has no runs, so it has no tabs.
+
+The form:
+
 - **Details:** the name. Its placeholder follows what the Trigger is about
   ("Review pull requests", "Triage new issues").
 - **When:** the Trigger and its conditions. The Trigger and the Action are
@@ -1828,22 +1838,27 @@ connection's event are all counted.
 - Label added to an issue says under the Trigger that a label an issue opens
   with sets nothing off, and that an Issue opened Automation with a Labels
   condition catches it. Its picker leaves out the back-link label.
-- **Runs:** the recent runs, newest first, a page at a time with "Load
-  more". Each has what the event was about, the outcome, and a link to its
-  thread or task (the task by its ref). What it was about is a link too: a
-  pull request or issue opens its page in Convoy, a commit opens on GitHub in
-  a new tab, and an item of a connected service opens there. A run from before these fields were stored shows it as text. A skipped run says why. A member sees a thread link only for their own threads, since threads
-  are private to their owner. The list subscribes to
+
+The rest of the page:
+
+- **Runs** uses the full width: the recent runs, newest first, a page at a time
+  with "Load more", or "No runs yet". Each has what the event was about, the
+  outcome, and a link to its thread or task (the task by its ref). What it was
+  about is a link too: a pull request or issue opens its page in Convoy, a
+  commit opens on GitHub in a new tab, and an item of a connected service opens
+  there. A run from before these fields were stored shows it as text. A skipped
+  run says why. A member sees a thread link only for their own threads, since
+  threads are private to their owner. The list subscribes to
   `automations.core.runs`, which pages the Automation's runs newest first.
 - An Automation paused by the run limit shows a warning with Resume at the
   top of the page. Every other warning shows there too, with what to do
   next: pick another List (with a link to Lists), pick your CLI profile, and
-  so on. A `failed` last run's warning has a "See its runs" button that
-  scrolls to Runs and moves focus there.
+  so on. On Edit, a `failed` last run's warning has a "See its runs" button
+  that opens Runs and moves focus to its tab.
 - Runs mark a failure with a red X, an `unavailable` skip with a warning
   icon, and a run limit or round limit skip with a muted slash.
-- Delete is at the bottom left, Cancel and Save at the bottom right, above
-  Runs, so a long history never pushes Save off the form.
+- Delete is at the bottom left of the form, Cancel and Save at the bottom
+  right.
 - Leaving with unsaved edits asks first, as the Workflows and Agents editors
   do: an in-app link, Cancel or the page's own Reload button opens the
   Unsaved changes dialog, and the browser's reload, a tab close, or an

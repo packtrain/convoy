@@ -1,7 +1,8 @@
 "use client";
 
 import { usePaginatedQuery } from "convex/react";
-import { AlertTriangle, CircleCheck, CircleSlash, CircleX, Clock } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleSlash, CircleX, Clock, History } from "lucide-react";
+import { EmptyState } from "@/components/custom/empty-state";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/convex/_generated/api";
@@ -65,7 +66,7 @@ export function AutomationRuns({
 }) {
   const { results, status, loadMore } = usePaginatedQuery(api.automations.core.runs, { automationId }, { initialNumItems: PAGE_SIZE });
   if (status === "LoadingFirstPage") return <AutomationRunsSkeleton />;
-  if (results.length === 0) return <p className="text-sm text-muted-foreground">No runs yet. A run shows here each time the trigger fires.</p>;
+  if (results.length === 0) return <EmptyState variant="panel" titleAs="h2" icon={History} title="No runs yet" description="A run shows here each time the trigger fires." />;
   return (
     <div className="space-y-2">
       <ul className="divide-y rounded-md border text-sm">
