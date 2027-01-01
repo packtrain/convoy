@@ -1297,7 +1297,7 @@ On 31 December 2026 that left 383 events in 35 services. A connection without an
 
 | Field | What it's for | Without it |
 |---|---|---|
-| `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments | The outside-text warning shows |
+| `inTeam` | Only people of the team write there. Jira isn't one of them: with Jira Service Management, customers write issues and comments. Neither are Airtable, Asana, ClickUp and monday.com, where anyone with the link can fill in a public form | The outside-text warning shows |
 | `choices` | Which read lists the values of a setting, or with `field` the names that a field of the event can have. `given` names the settings that the read needs, such as the team | The admin types the ID, or the name |
 | `item` | Where the data has the ID of what can only happen once | Each delivery starts a thread |
 | `noItem` | Events where [the rule for an item's ID](#the-item-of-an-event) would take a wrong one | The rule decides |

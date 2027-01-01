@@ -570,8 +570,8 @@ test("a service's events come from the catalog alone, also for a service that Co
   assert.equal(events[0].settings[0].description, "The orb.");
   assert.equal(readsOutsiders("zorb"), true);
   assert.equal(readsOutsiders("linear"), false);
-  // Its customers write issues and comments too.
-  assert.equal(readsOutsiders("jira"), true);
+  // Customers write issues and comments in Jira, and anyone with the link fills in a form of the others.
+  for (const service of ["jira", "airtable", "asana", "clickup", "monday"]) assert.equal(readsOutsiders(service), true, service);
 
   assert.deepEqual(checkSettings(events[0], { orb_id: " o1 ", loud: "true", limit: "7", colour: "" }), { settings: { limit: 7, loud: true, orb_id: "o1" } });
   for (const [given, problem] of [[{}, "Orb ID is required"], [{ orb_id: "1", nope: 1 }, 'no setting "nope"'], [{ orb_id: "1", limit: "1.5" }, "whole number"], [{ orb_id: "1", colour: "pink" }, "red, blue"], [{ orb_id: "1", loud: "loud" }, "true or false"]])
