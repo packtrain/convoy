@@ -12,7 +12,7 @@ import { getCliProfileById } from "./lib/cliProfilesRepo";
 import { getThreadByCheckpointRef } from "./threads/lib/cliThreadsRepo";
 import { isPathInUse } from "./lib/claims";
 import { requireSessionOwnership, isProfileOfKey } from "./lib/permissions";
-import { isDesktopProfile } from "./lib/validators";
+import { hasOneFolder } from "./lib/validators";
 import { MAX_DOWNLOAD_FILE_BYTES, MAX_REVERT_ALL_FILES } from "./lib/constants";
 import { deleteStorageIfUnreferenced, getStorageSize, isStorageClaimed } from "../lib/storageRepo";
 import {
@@ -283,7 +283,7 @@ export const listPending = query({
 
     const pending = await listPendingWorktreeOpsByProfile(ctx, args.profileId);
     // The others are about to fail (`failMovedWorktreeOps`).
-    return (isDesktopProfile(profile) ? pending.filter((op) => namesCurrentFolder(op, profile.paths)) : pending).map(toWorktreeOpItem);
+    return (hasOneFolder(profile) ? pending.filter((op) => namesCurrentFolder(op, profile.paths)) : pending).map(toWorktreeOpItem);
   },
 });
 

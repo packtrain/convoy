@@ -471,6 +471,32 @@ export function acquireLock(file: string, holder: LockHolder): () => void {
   throw new LockHeldError("unknown");
 }
 
+/** The folders one connection works in, for as long as its process runs. */
+export type FolderUse = { profile?: string; url: string; project_id: string; folders: string[] };
+
+/** Says so to `foldersInUse` until the returned call, or until this process ends. Spec: docs/specs/cli-user-environments.md#folders-in-use */
+export function holdFolders(use: FolderUse, home = homedir()): () => void {
+  const file = leasePath(`folders-${process.pid}`, home);
+  publishFile(file, JSON.stringify({ pid: process.pid, start: processStart(process.pid), holder: "connect", use }));
+  const release = () => { process.off("exit", release); rmSync(file, { force: true }); };
+  process.once("exit", release);
+  return release;
+}
+
+/** What the connections on this computer hold now. A crashed one's record counts for nothing and is removed. */
+export function foldersInUse(home = homedir()): FolderUse[] {
+  const directory = dirname(leasePath("folders", home, false));
+  if (!existsSync(directory)) return [];
+  return readdirSync(directory).filter(name => /^folders-\d+\.lease$/.test(name)).flatMap(name => {
+    const file = join(directory, name);
+    let content: string;
+    try { content = readFileSync(file, "utf8"); } catch { return []; /* it ended just now */ }
+    if (liveHolder(content)) return [(JSON.parse(content) as { use: FolderUse }).use];
+    rmSync(file, { force: true });
+    return [];
+  });
+}
+
 const RECORD_WAIT_MS = 10_000;
 
 /**

@@ -112,6 +112,11 @@ export function isDesktopProfile(profile: { profileKey?: string; environmentId?:
   return profile.environmentId !== undefined && /^desktop-[0-9a-f]{32}$/.test(profile.profileKey ?? "");
 }
 
+/** Its one folder may move, and everything in it moves along: each Desktop project, and a workspace whose worker said so. */
+export function hasOneFolder(profile: { profileKey?: string; environmentId?: Id<"environments">; oneFolder?: boolean }): boolean {
+  return profile.oneFolder === true || isDesktopProfile(profile);
+}
+
 /** Preserve parent snapshots after discovery prunes a worktree. Spec: cli-worktrees.md. */
 export function toExecutionWorkspace(
   thread: Doc<"cliThreads">,
@@ -122,9 +127,9 @@ export function toExecutionWorkspace(
     ? { parentPathId: entry.parentPathId, branch: entry.branch, status: "created" as const }
     : undefined);
   const parent = profile.paths.find((path) => path.id === worktree?.parentPathId && isWorktreeParent(profile.paths, path));
-  // A Desktop project's folder may have moved, so the old path of what it no longer holds can be anyone's
+  // Its folder may have moved, so the old path of what it no longer holds can be anyone's
   // (docs/specs/cli-user-environments.md#a-moved-folder).
-  const oneFolder = isDesktopProfile(profile);
+  const oneFolder = hasOneFolder(profile);
   const gone = oneFolder ? !parent && (!entry || entry.kind === "worktree") : !entry && !worktree;
   if (gone) {
     // Spec: docs/specs/cli-multi-repo-projects.md#vanished-repo
@@ -142,7 +147,7 @@ export function toExecutionWorkspace(
     path: entry?.path ?? thread.path,
     worktree: worktree ? {
       ...worktree,
-      // The live one first: the folder may have moved since the thread saved it, so a Desktop project uses no other.
+      // The live one first: the folder may have moved since the thread saved it, so it uses no other.
       parentPath: parent?.path ?? (oneFolder ? undefined : worktree.parentPath),
       parentGitRemoteUrl: parentRemote && withoutRemoteCredentials(parentRemote),
     } : undefined,

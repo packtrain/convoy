@@ -667,6 +667,8 @@ restart. A project shows as `queued` while its threads wait for a free place.
 When such a project's folder moved, the project shows `no folder` and its messages
 wait. `convoy project locate <profile> <folder>` points it at the folder's new
 place, and `convoy project recreate <profile>` gives it an empty one.
+`convoy project change-folder <profile> <folder>` moves a working project to
+another folder without moving files.
 `convoy project disconnect <profile>` stops running the project on this computer
 and keeps its files; `convoy project reconnect <profile>` undoes that.
 

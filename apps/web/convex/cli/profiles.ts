@@ -19,7 +19,7 @@ import {
 import { ensure } from "../lib/shared/ensure";
 import { STREAM_ENVIRONMENT_DELETED_REASON, STREAM_PROFILE_DELETED_REASON, STREAM_PROJECT_DISCONNECTED_REASON } from "./lib/constants";
 import { errors } from "./errors";
-import { isDesktopProfile, cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
+import { hasOneFolder, isDesktopProfile, cliRuntimeCatalogValidator, toRuntimeCatalog } from "./lib/validators";
 import { listRuntimeCatalogsByProjectAndUser } from "./lib/cliRuntimeCatalogsRepo";
 import {
   findOrCreateProfile,
@@ -237,7 +237,7 @@ export const syncRepos = mutation({
     const merged = mergeRepoEntries(profile.paths, { parentPath: args.path, repos: args.repos.slice(0, MAX_PROFILE_REPOS) });
     const changed = await setProfilePathsIfChanged(ctx, profile, merged);
     // After a move the repositories' places were assumed; requests on one that isn't there go with it.
-    if (changed && isDesktopProfile(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
+    if (changed && hasOneFolder(profile)) await failMovedWorktreeOps(ctx, profile._id, merged);
     // A multi-repository project Space reports its clones after it registers; what queued meanwhile runs now.
     if (principal.serviceProjectId) {
       await markProfileReposReported(ctx, profile);

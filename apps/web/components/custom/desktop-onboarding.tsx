@@ -92,11 +92,12 @@ function WorkingFolderIcon() {
 
 type Option = { id: string; label: string };
 
-export function Picker({ id, label, options, value, onChange }: {
+export function Picker({ id, label, options, value, placeholder, onChange }: {
   id: string;
   label: string;
   options: Option[];
   value: string;
+  placeholder?: string;
   onChange: (value: string) => void;
 }) {
   return (
@@ -105,7 +106,7 @@ export function Picker({ id, label, options, value, onChange }: {
       {options.length ? (
         <Select value={value} onValueChange={onChange}>
           <SelectTrigger id={id} className="mt-2 w-full cursor-pointer rounded-xl border-current/20 px-4 data-[size=default]:h-12">
-            <SelectValue />
+            <SelectValue placeholder={placeholder} />
           </SelectTrigger>
           <SelectContent
             position="popper"

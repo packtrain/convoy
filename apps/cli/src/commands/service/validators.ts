@@ -168,6 +168,8 @@ export interface ServiceManagement {
   revoked?(entry: ServiceProfile): boolean;
   /** Desktop paused it: a busy worker takes no new thread, where one whose registration was removed goes on until it is idle. */
   paused?(entry: ServiceProfile): boolean;
+  /** The user disconnected it here: its busy worker leaves the same way. */
+  disconnected?(entry: ServiceProfile): boolean;
   /** This service process, which its shared workers name when they register. */
   instanceId?: string;
   /** Which registrations sleep until work arrives; without it every worker is always on. */

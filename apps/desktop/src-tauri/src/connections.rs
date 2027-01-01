@@ -1,8 +1,8 @@
 //! Which connections Desktop keeps running, and the one thread that starts,
 //! stops and retries them. Spec: docs/specs/desktop-app.md#connections.
 
-use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -27,8 +27,8 @@ pub struct Desired {
 pub enum Command {
     /// Pause or Resume, whichever the menu offers.
     Toggle,
-    /// Applies a config change to a running connection.
-    Reconnect(String),
+    /// Desktop no longer runs this profile: its turns finish, and config.toml stays as it is.
+    Drop(String, Sender<Result<(), String>>),
     /// Stops the profiles everywhere on this machine, then forgets them.
     Forget(Vec<String>, Sender<()>),
 }
@@ -66,6 +66,8 @@ pub struct Snapshot {
     pub busy: Option<&'static str>,
     pub rows: Vec<Row>,
     pub computer: Option<Row>,
+    /// Threads per connection Desktop runs itself, by profile key, for Settings.
+    pub connections: BTreeMap<String, usize>,
     /// macOS reports memory pressure, so the CLI holds new runs back.
     pub low_memory: bool,
     /// The system won't let Convoy read a work folder, so runs there fail.
@@ -98,6 +100,8 @@ fn memory_cleared(retries: &mut HashMap<String, Retry>) {
 enum Next {
     Retry(String),
     Halt(String),
+    /// Its workspace was disconnected or moved here. Started again unless it is disconnected, which may have changed since.
+    Look,
 }
 
 fn after_exit(exit: &Exit) -> Next {
@@ -107,6 +111,7 @@ fn after_exit(exit: &Exit) -> Next {
     }
     match exit.code {
         Some(0) => Next::Halt("Disconnected. Resume to reconnect.".into()),
+        Some(4) => Next::Look,
         Some(3) => Next::Halt("Another connection took over. Resume to reconnect here.".into()),
         // Recovered after a Desktop crash, so its exit code is lost. A reported failure may be a takeover.
         None if failed => Next::Halt("Disconnected. Resume to reconnect.".into()),
@@ -117,6 +122,21 @@ fn after_exit(exit: &Exit) -> Next {
                 .unwrap_or_else(|| "The connection stopped.".into()),
         ),
     }
+}
+
+/// Only once it is saved: else the connection would start again when Desktop reopens, though Settings said it was removed.
+fn drop_connection(desired: &mut Desired, key: &str, path: &Path) -> Result<(), String> {
+    let mut next = desired.clone();
+    next.connections.retain(|other| other != key);
+    supervisor::try_write_private_json(path, &next).map_err(|error| error.to_string())?;
+    *desired = next;
+    Ok(())
+}
+
+/// A connection Desktop has no more use for leaves once its turns ended. The CLI does so on its own when its workspace was
+/// disconnected, and then takes no new turn meanwhile. ponytail: a dropped one still can; a drain signal would stop that.
+fn is_leftover(managed: &supervisor::ManagedStatus, desired: &Desired, disconnected: &HashSet<String>) -> bool {
+    managed.runs == 0 && (!desired.connections.contains(&managed.profile_key) || disconnected.contains(&managed.profile_key))
 }
 
 fn state_path() -> Option<PathBuf> {
@@ -146,6 +166,8 @@ struct Supervisor {
     folder_check: Option<JoinHandle<bool>>,
     /// Display names of the profiles Desktop may run, by key.
     profiles: HashMap<String, String>,
+    /// Profiles whose workspace the user disconnected here.
+    disconnected: HashSet<String>,
     elsewhere: Vec<String>,
     retries: HashMap<String, Retry>,
     halted: HashMap<String, String>,
@@ -177,6 +199,7 @@ pub fn spawn(app: AppHandle, tray: Tray) -> Connections {
             folder_blocked: false,
             folder_check: None,
             profiles: HashMap::new(),
+            disconnected: HashSet::new(),
             elsewhere: Vec::new(),
             retries: HashMap::new(),
             halted: HashMap::new(),
@@ -210,6 +233,7 @@ impl Supervisor {
             if let Some(check) = self.folder_check.take_if(|check| check.is_finished()) {
                 self.folder_blocked = check.join().unwrap_or(false);
             }
+            self.stop_leftovers();
             self.start_due();
             self.render(None);
             match commands.recv_timeout(TICK) {
@@ -233,6 +257,7 @@ impl Supervisor {
                 self.save();
             }
         }
+        self.disconnected = config.profiles.iter().filter(|profile| profile.disconnected).map(|profile| profile.key.clone()).collect();
         self.profiles = config
             .profiles
             .into_iter()
@@ -287,13 +312,14 @@ impl Supervisor {
                 self.retries.clear();
                 self.halted.clear();
             }
-            Command::Reconnect(key) => {
-                let managed = self.poll();
-                if managed.iter().any(|managed| managed.profile_key == key) {
-                    self.render(Some("Reconnecting…"));
-                    supervisor::stop_managed(&self.processes(), Some(&key));
+            Command::Drop(key, reply) => {
+                let saved = state_path().ok_or("No home folder.".to_string()).and_then(|path| drop_connection(&mut self.desired, &key, &path));
+                if saved.is_ok() {
+                    self.fresh = false;
+                    self.retries.remove(&key);
+                    self.halted.remove(&key);
                 }
-                self.retries.remove(&key);
+                let _ = reply.send(saved);
             }
             Command::Forget(keys, reply) => {
                 self.desired.connections.retain(|key| !keys.contains(key));
@@ -309,6 +335,14 @@ impl Supervisor {
         }
     }
 
+    fn stop_leftovers(&mut self) {
+        for managed in self.poll() {
+            if is_leftover(&managed, &self.desired, &self.disconnected) {
+                supervisor::stop_managed(&self.processes(), Some(&managed.profile_key));
+            }
+        }
+    }
+
     fn start_due(&mut self) {
         if self.desired.paused {
             return;
@@ -320,6 +354,7 @@ impl Supervisor {
             .iter()
             .filter(|key| {
                 self.profiles.contains_key(*key)
+                    && !self.disconnected.contains(*key)
                     && !managed.iter().any(|managed| &managed.profile_key == *key)
                     && !self.elsewhere.contains(key)
                     && !self.halted.contains_key(*key)
@@ -371,9 +406,15 @@ impl Supervisor {
             if self.desired.paused || !self.desired.connections.contains(&exit.profile_key) {
                 continue;
             }
+            // Its workspace was disconnected, maybe since the last look at config.toml.
+            if config::load_config().profiles.iter().any(|profile| profile.key == exit.profile_key && profile.disconnected) {
+                self.disconnected.insert(exit.profile_key);
+                continue;
+            }
             match after_exit(&exit) {
                 Next::Retry(message) => self.retry(&exit.profile_key, message),
                 Next::Halt(message) => self.halt(&exit.profile_key, message),
+                Next::Look => {}
             }
         }
         for managed in &managed {
@@ -422,7 +463,7 @@ impl Supervisor {
         }
         if !self.desired.paused {
             // A profile removed with the CLI or an editor has no row.
-            let known = self.desired.connections.iter().filter(|key| self.profiles.contains_key(*key));
+            let known = self.desired.connections.iter().filter(|key| self.profiles.contains_key(*key) && !self.disconnected.contains(*key));
             for key in known {
                 let state = match (self.halted.get(key), self.retries.get(key)) {
                     (Some(message), _) => State::Halted(message.clone()),
@@ -433,6 +474,7 @@ impl Supervisor {
                 rows.insert(key.clone(), (state, 0));
             }
         }
+        let connections = managed.iter().map(|managed| (managed.profile_key.clone(), managed.runs)).collect();
         for managed in managed {
             let state = match managed.status {
                 Some(Status::Online) => State::Online,
@@ -445,6 +487,7 @@ impl Supervisor {
             computer: crate::enrollment::saved().map(|computer| computer.status()),
             configured: self.desired.connections.iter().any(|key| self.profiles.contains_key(key)),
             paused: self.desired.paused,
+            connections,
             busy,
             low_memory: self.low_memory,
             folder_blocked: self.folder_blocked && !self.desired.paused,
@@ -507,6 +550,34 @@ mod tests {
     }
 
     #[test]
+    fn a_connection_is_removed_only_when_that_was_saved() {
+        let mut desired = Desired { paused: false, connections: vec!["kept".into(), "gone".into()] };
+        let folder = std::env::temp_dir().join(format!("convoy-drop-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        // A file where the folder should be.
+        std::fs::write(folder.join("file"), "").unwrap();
+        assert!(drop_connection(&mut desired, "gone", &folder.join("file/state.json")).is_err());
+        assert_eq!(desired.connections, ["kept", "gone"]);
+        drop_connection(&mut desired, "gone", &folder.join("state.json")).unwrap();
+        assert_eq!(desired.connections, ["kept"]);
+        let saved: Desired = serde_json::from_slice(&std::fs::read(folder.join("state.json")).unwrap()).unwrap();
+        assert_eq!(saved, desired);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_or_disconnected_connection_stops_only_once_it_is_idle() {
+        let desired = Desired { paused: false, connections: vec!["kept".into(), "off".into()] };
+        let disconnected = HashSet::from(["off".to_string()]);
+        let leftover = |key: &str, runs| {
+            let managed = supervisor::ManagedStatus { profile_key: key.into(), status: Some(Status::Online), runs };
+            is_leftover(&managed, &desired, &disconnected)
+        };
+        assert_eq!([leftover("kept", 0), leftover("off", 1), leftover("dropped", 1)], [false; 3]);
+        assert!(leftover("off", 0) && leftover("dropped", 0));
+    }
+
+    #[test]
     fn retries_only_the_exits_the_sidecar_contract_allows() {
         let retry = Next::Retry("why".into());
         assert_eq!(after_exit(&exit(Some(1), Some(Status::Failed), Some("backend-unreachable"))), retry);
@@ -519,5 +590,6 @@ mod tests {
         ] {
             assert!(matches!(after_exit(&halted), Next::Halt(_)));
         }
+        assert_eq!(after_exit(&exit(Some(4), Some(Status::Online), None)), Next::Look);
     }
 }

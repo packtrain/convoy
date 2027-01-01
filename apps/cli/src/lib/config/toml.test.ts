@@ -90,6 +90,14 @@ describe("config persistence", () => {
       config.addPathToProfile("a", path.join(alias, "web"));
       config.removePathFromProfile("a", alias);
       expect(config.getProfileByKey("a")?.paths).toEqual([path.join(real, "web")]);
+      // Desktop's check of the first folder ends with that folder, not with another one (CR OS-3415 round 2 #11).
+      config.addPathToProfile("a", real);
+      config.mutateConfig(({ profiles }) => { profiles.a.folder_id = "1:1:1"; });
+      config.removePathFromProfile("a", real);
+      expect(config.getProfileByKey("a")?.folder_id).toBe("1:1:1");
+      config.addPathToProfile("a", real);
+      config.removePathFromProfile("a", path.join(real, "web"));
+      expect(config.getProfileByKey("a")?.folder_id).toBeUndefined();
     } finally { fs.rmSync(real, { recursive: true, force: true }); }
   });
 

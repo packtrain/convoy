@@ -65,6 +65,7 @@ vi.mock("../../agent/app/runner.js", () => ({
   },
 }));
 
+import { foldersInUse } from "../service/paths.js";
 import { connectCommand } from "./command.js";
 import {
   connectUsingProfile,
@@ -207,6 +208,56 @@ describe("connect command concurrency", () => {
       await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(0));
       expect(stop).toHaveBeenCalledOnce();
     } finally { exit.mockRestore(); }
+  });
+  // Closest is the one above, where the runner itself asks to leave (OS-3415).
+  it.each([["was disconnected here", true], ["has another folder now", false]])("under Desktop, lets its runs end and leaves once its workspace %s", async (_, disconnects) => {
+    const workflow = await import("../project/workflow.js");
+    const { disableConnectEvents } = await import("../../lib/connect-events.js");
+    const exit = vi.spyOn(process, "exit").mockImplementation(() => undefined as never), write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    let held = false;
+    const disconnected = vi.spyOn(workflow, "isDisconnected").mockImplementation(() => held && disconnects);
+    const mark = vi.spyOn(workflow, "markDisconnected").mockImplementation(() => {});
+    const watch = vi.spyOn(workflow, "folderWatch").mockReturnValue(() => () => held && !disconnects ? "The project moved to another folder." : undefined);
+    vi.useFakeTimers();
+    try {
+      let options!: { drainSignal: AbortSignal; onDrained: () => void; folderProblem: () => string | undefined }, finish!: () => void;
+      const inUse = () => foldersInUse().filter(({ profile }) => profile === "older").map(({ folders }) => folders);
+      createAgentRunnerMock.mockImplementationOnce(async (given) => { expect(inUse()).toEqual([["/code/a"]]); options = given; return { run: () => new Promise<void>(resolve => { finish = resolve; }), stop: vi.fn(async () => finish()) }; });
+      const running = runConnect({ convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "older", paths: ["/code/a"], jsonEvents: true });
+      await vi.waitFor(() => expect(options).toBeDefined());
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect([options.drainSignal.aborted, options.folderProblem()]).toEqual([false, undefined]);
+      held = true;
+      // Before each turn, so nothing starts until the next look.
+      expect(options.folderProblem()).toMatch(disconnects ? /convoy project reconnect older/ : /moved/);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect([options.drainSignal.aborted, exit.mock.calls]).toEqual([true, []]);
+      // Its folder stays its own until then (CR OS-3415 round 2 #5).
+      expect(inUse()).toEqual([["/code/a"]]);
+      options.onDrained();
+      await running;
+      // Desktop looks what its workspace is now, which may have changed again since, and starts it or doesn't.
+      expect([exit.mock.calls, inUse()]).toEqual([[[4]], []]);
+
+      if (!disconnects) return;
+      createAgentRunnerMock.mockClear();
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      await runConnect({ convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "older" });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect([error.mock.calls.flat().join(), exit.mock.lastCall]).toEqual([expect.stringContaining("convoy project reconnect older"), [1]]);
+      await runConnect({ convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "older", jsonEvents: true });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect([exit.mock.lastCall, createAgentRunnerMock.mock.calls]).toEqual([[4], []]);
+      // Saved under this name as well, where Desktop looks. Unsaved, Desktop waits before it tries again.
+      expect(mark).toHaveBeenLastCalledWith("older");
+      mark.mockImplementationOnce(() => { throw new Error("config.toml is busy"); });
+      await runConnect({ convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "older", jsonEvents: true });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(exit.mock.lastCall).toEqual([1]);
+      // A service that can't read its configuration sends no drain, so its workers look themselves (CR OS-3415 round 2 #6).
+      await expect(runConnect({ convexUrl: "https://example.com", apiKey: "secret", projectId: "a", profileKey: "older", serviceInstanceId: "svc", jsonEvents: true, nonInteractive: true })).rejects.toThrow(/disconnected/);
+      expect(createAgentRunnerMock).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); exit.mockRestore(); write.mockRestore(); disableConnectEvents(); disconnected.mockRestore(); watch.mockRestore(); mark.mockRestore(); }
   });
   it("parses positive integer concurrency", () => {
     expect(parseConnectConcurrencyOption("7")).toBe(7);
