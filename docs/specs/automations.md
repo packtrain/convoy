@@ -1446,7 +1446,7 @@ Create a task takes a title and a description of its own, with the same [variabl
   creates the task, and the task never contains `{{event.title}}`. A value is plain text there: the description's Markdown is
   parsed first and the values go in after that, so a title such as `# Urgent [click](https://example.com)` stays those
   characters. Only `event.description` keeps its own Markdown, as an issue's text does today. It is read on its own, so a link
-  definition or an open code block in it can't change what the rule says around it. An empty value doesn't change it either: `**Ticket: {{event.title}}**` stays bold, and a line with nothing in it is left out. Where people outside the team write
+  definition or an open code block in it can't change what the rule says around it. An empty value doesn't change it either: `**Ticket: {{event.title}}**` stays bold. A line that has nothing but empty values is left out, with its bullet or quote mark, and every other line stays as it was typed. Where people outside the team write
   ([Event extras](connectors.md#event-extras)), a picture in it is a link, because a picture loads as soon as someone opens the task and tells its owner so. One paragraph goes into the line it stands in, and more than that parts the line.
 - **Left alone,** nothing is stored and the task is what the table above says. The form shows that as variables: `{Title}`, and for an issue
   `{Link}` and `{Description}` as the description. A connection's event starts with `{Title}` and `{Description}`.
@@ -1756,7 +1756,8 @@ An existing Automation's page has two tabs under the header, **Edit** and
 **Runs**. Edit has the form with Delete, Cancel and Save, and opens by
 default. What is about the whole Automation, such as a warning, stays above
 the tabs. `?tab=runs` in the address opens Runs, as a connection's page keeps
-its tab, and so does the old `#automation-runs`. Changing tabs keeps unsaved
+its tab, and so does the old `#automation-runs`. The page opens at the top,
+also from far down the list, and changing tabs doesn't scroll it. Changing tabs keeps unsaved
 edits and doesn't ask about them, because the form stays mounted. A new
 Automation has no runs, so it has no tabs.
 

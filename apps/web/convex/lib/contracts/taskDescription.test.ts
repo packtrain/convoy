@@ -284,6 +284,21 @@ describe("parseStoredTaskDescription", () => {
     expect(markdown({ text: "", isLink: true }, { markdown: "\n\n" }, { text: "Hi", isMarkdown: true }, { markdown: "\n" }, { text: "" }).markdown).toBe("Hi");
     expect(markdown({ markdown: "## " }, { text: "" }, { markdown: "\n- " }, { text: "", isMarkdown: true }, { markdown: "\n- b" }).nodes).toEqual(["doc", "bulletList", "listItem", "paragraph", "text"]);
     expect(markdown({ markdown: "| A |\n| --- |\n| " }, { text: "" }, { markdown: " |" }).nodes).toContain("tableCell");
+    // Only that line goes, with its bullet or its quote. What the writer typed elsewhere stays, as it does with a value.
+    const lines = (before: string, text: string, after = "") => JSON.parse(markdown({ markdown: before }, { text, isMarkdown: true }, { markdown: after }).text).content;
+    for (const text of ["", " \n", "[a]: https://a.test"]) {
+      expect(lines("Separator: ` `\n", text)).toEqual([{ type: "paragraph", content: [{ type: "text", text: "Separator: " }, { type: "text", text: " ", marks: [{ type: "code" }] }] }]);
+      expect(lines("Start\n", text, "\nEnd")).toEqual(lines("Start\nEnd", ""));
+      expect(lines("Start\n**", text, "**\nEnd")).toEqual(lines("Start\nEnd", ""));
+      expect(lines("", text, "\nStart\nEnd")).toEqual(lines("Start\nEnd", ""));
+      expect(lines("- a\n- ", text, "\n- b")).toEqual(lines("- a\n- b", ""));
+      expect(lines("a\n\n> ", text, "\n\nb")).toEqual(lines("a\n\nb", ""));
+      expect(lines("a\n\n- ", text, "\n\nb")).toEqual(lines("a\n\nb", ""));
+    }
+    // A bullet keeps what is under it, and a cell stays in its row.
+    expect(markdown({ markdown: "- " }, { text: "" }, { markdown: "\n  - b" }).nodes).toEqual(["doc", "bulletList", "listItem", "paragraph", "text"]);
+    // Text of several blocks parts the line, and code next to it is as it was typed.
+    expect(lines("Separator: ` `", "a\n\nb")[0].content.at(-1)).toEqual({ type: "text", text: " ", marks: [{ type: "code" }] });
     // An entity is no way to write the word that stands for a text.
     expect(markdown({ text: "Title" }, { markdown: " valu&#101;0z" }).markdown).toBe("Title value0z");
     // Only an address is encoded, and only a web address is a link.

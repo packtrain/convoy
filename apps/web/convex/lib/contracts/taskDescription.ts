@@ -100,17 +100,32 @@ function markdownInLine({ text, noImages }: { text: string; noImages?: boolean }
   return (blocks[0].content ?? []).map((node) => ({ ...node, marks: (marks ?? []).reduce((set, mark) => Mark.fromJSON(schema, mark).addToSet(set), (node.marks ?? []).map((mark) => Mark.fromJSON(schema, mark)) as readonly Mark[]).map((mark) => mark.toJSON()) }));
 }
 
+const isCode = (node?: JSONContent) => !!node?.marks?.some(({ type }) => type === "code");
+/** A space in code is something the writer typed. */
+const isBlank = (node?: JSONContent) => node?.type === "hardBreak" || (node?.type === "text" && !node.text?.trim() && !(node.text && isCode(node)));
+
+/** The content of a paragraph or a heading without the lines that an empty text, which is "" in it, left with nothing. The other lines stay as they are. */
+function withoutEmptied(content: JSONContent[]): JSONContent[] {
+  const lines: JSONContent[][] = [[]];
+  for (const node of content) {
+    if (node.type === "hardBreak") lines.push([node]);
+    else lines[lines.length - 1].push(node);
+  }
+  const kept = lines.filter((line) => !line.some(({ text }) => text === "") || !line.every(isBlank));
+  // A break is in front of its line, and the first one needs none.
+  return kept.flat().slice(kept[0] === lines[0] ? 0 : 1).filter(({ text }) => text !== "");
+}
+
 /** A line whose content has blocks in it, as the lines and blocks it becomes. */
 function partLine(line: JSONContent, content: JSONContent[]): JSONContent[] {
   const parted: JSONContent[] = [];
   let run: JSONContent[] = [];
-  const isBlank = (node?: JSONContent) => node?.type === "hardBreak" || (node?.type === "text" && !node.text?.trim());
   const end = () => {
     while (isBlank(run[0])) run.shift();
     while (isBlank(run.at(-1))) run.pop();
-    if (run[0]?.text) run[0] = { ...run[0], text: run[0].text.trimStart() };
+    if (run[0]?.text && !isCode(run[0])) run[0] = { ...run[0], text: run[0].text.trimStart() };
     const last = run.at(-1);
-    if (last?.text) run[run.length - 1] = { ...last, text: last.text.trimEnd() };
+    if (last?.text && !isCode(last)) run[run.length - 1] = { ...last, text: last.text.trimEnd() };
     if (run.length > 0) parted.push({ ...line, content: run });
     run = [];
   };
@@ -127,8 +142,8 @@ function partLine(line: JSONContent, content: JSONContent[]): JSONContent[] {
 
 /**
  * Pieces as one stored description. A text goes in after the Markdown is parsed, in place of a word that stood for it,
- * so nothing in it can become a link, a mention, or a heading, and someone's Markdown can't change what stands around it. Nor can an empty text:
- * `**` with nothing in it would be a line.
+ * so nothing in it can become a link, a mention, or a heading, and someone's Markdown can't change what stands around it. Nor can an empty text,
+ * which takes away only the line that has nothing else.
  */
 export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): string {
   // Nobody can have written it, also not as an entity.
@@ -154,30 +169,27 @@ export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): stri
     if (node.type !== "text") {
       if (!node.content) return [fillAttributes(node)];
       const filled = node.content.flatMap((child) => fill(child, node.type));
-      const content = filled.filter(({ type, text }) => type !== "text" || text);
-      const line = fillAttributes(node);
-      const isCut = content.length < filled.length && (node.type === "paragraph" || node.type === "heading");
-      if (isCut || content.some(({ type }) => type === "doc")) {
-        const lines = partLine(line, content);
-        // A list, a quote and a table need a paragraph, also an empty one.
-        return lines.length > 0 || parent === "doc" ? lines : [{ type: "paragraph" }];
-      }
+      const isLine = node.type === "paragraph" || node.type === "heading";
+      const content = isLine ? withoutEmptied(filled) : filled.filter(({ text }) => text !== "");
+      // What has nothing left goes too, such as a bullet. A table keeps its cells, and code is as it was typed.
+      if (content.length === 0 && node.type !== "codeBlock") return /^table(Cell|Header)$/.test(node.type ?? "") ? [{ ...fillAttributes(node), content: [{ type: "paragraph" }] }] : [];
+      if (content.some(({ type }) => type === "doc")) return partLine(fillAttributes(node), content);
       // An item of a list starts with a paragraph.
       const isItem = node.type === "listItem" || node.type === "taskItem";
       return [{ ...fillAttributes(node), content: isItem && content[0]?.type !== "paragraph" ? [{ type: "paragraph" }, ...content] : content }];
     }
     return (node.text ?? "").split(token).filter(Boolean).flatMap((piece) => {
       const part = partOf(piece);
-      if (part?.text === "") return [{ type: "text", text: "" }];
+      if (part && !part.text.trim() && parent !== "codeBlock") return [{ type: "text", text: "" }];
       const read = part?.isMarkdown && parent !== "codeBlock" && !marks?.some(({ type }) => type === "code") ? markdownInLine(part, marks) : null;
-      if (read) return read;
+      if (read) return read.length > 0 ? read : [{ type: "text", text: "" }];
       const links = part?.isLink && isWebAddress(part.text) && parent !== "codeBlock" && !marks?.some(({ type }) => type === "link" || type === "code");
       return { ...node, text: part?.text ?? piece, ...(marks || links ? { marks: [...(marks ?? []), ...(links ? [{ type: "link", attrs: { href: part.text } }] : [])] } : {}) };
     });
   };
   // Someone who typed two lines in a form means two.
   const [doc] = fill(parseTaskDescriptionMarkdownOrText(markdown, true));
-  return JSON.stringify(doc.content?.length ? doc : createPlainTextTaskDescriptionDoc(""));
+  return JSON.stringify(doc?.content?.length ? doc : createPlainTextTaskDescriptionDoc(""));
 }
 
 /** A stored description as the Markdown agents read. Legacy plain text passes through. */

@@ -1415,12 +1415,13 @@ An empty body probably isn't enough: Composio delivered our first live event 4 t
 
 Both come from the event's item itself (`ownPart`). If it has none, the task and the run have the event's name, and no link: a task called "Support" after the issue's team, or one that links to the project, is worse.
 
-- **The item** is the object that the event's name is about, so "Board label updated" has the label's name. With its ID at the top, the data is the item. What a service puts around its fields, such as `data` or `fields`, belongs to it.
+- **The item** is the object that the event's name is about, so "Board label updated" has the label's name. What a service puts around its fields, such as `data` or `fields`, belongs to it. A field with the item's own word counts too, such as `sheet_name`.
+- **When no object has the item's word,** one that the event's name has is next ("Card vote changed" has the card's name), or else the only one in the data. With an ID at the top there is neither, as it can be the item's: when "Item moved to group" has `pulse_id` and the group, the group isn't what moved.
 - **Another object around it** never counts: its team, project, board or folder. An empty title counts as the item's own, and so does a link that isn't a whole `https` address.
 - **A comment, a reply, a message or a form's response** has no title, so it has the one of what it's on, and the same link if it has none of its own. A task or a share without a title field has the one of its `item` or `page`.
 - **"Label added to card"** is about two things. The first one in the data counts.
 
-On 1 January 2027 we emptied and removed each title and link in the saved catalog's 694 events, one after the other. For the 383 that Convoy offers, nothing around the item took its place, except in four of Calendly's, whose
+On 1 January 2027 we emptied and removed each title and link in the saved catalog's 694 events, one after the other. For the 383 that Convoy offers, nothing around the item took its place, except in two of Calendly's, whose
 schema always has a name.
 
 ### What events cost

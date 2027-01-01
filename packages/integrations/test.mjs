@@ -717,6 +717,14 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
     ["CRM_DEAL_UPDATED", { data: { id: "d1", ...empty, account: around } }],
     ["JIRA_ISSUE_UPDATED", { issue: { id: "i1", fields: { ...empty, parent: around } }, project: around }],
   ]) assert.deepEqual(eventTitle("linear", slug, data), { title: null, url: null }, `${slug} ${JSON.stringify(empty)}`);
+  // With an ID of something at the top, or several things and none in the event's name, nothing says which one is the item.
+  for (const [slug, data] of [
+    ["MONDAY_ITEM_MOVED_TO_GROUP", { pulse_id: 7, dest_group: { id: "g", title: "Ready" } }],
+    ["TRELLO_BOARD_MEMBER_ROLE_CHANGED", { id_member: "m", type: "makeAdminOfBoard", board: { id: "b", name: "Planning" }, member_creator: { id: "u", full_name: "Sam" } }],
+    ["CRM_DEAL_WON", { account: { name: "Acme" }, pipeline: { name: "Sales" } }],
+  ]) assert.equal(eventParts("trello", slug, data).title, null, slug);
+  assert.equal(eventParts("trello", "TRELLO_CARD_VOTE_CHANGED", { voted: true, board: { name: "Planning" }, card: { name: "Login" } }).title.text, "Login");
+  assert.equal(eventParts("trello", "TRELLO_WORKSPACE_UPDATED", { organization: { display_name: "Acme" }, old: { display_name: "Acme Inc" } }).title.text, "Acme");
   // Someone can nest their data as deep as it fits.
   for (const key of ["a", "data", "item"]) assert.equal(eventParts("zorb", "X", JSON.parse(`{"${key}":`.repeat(20_000) + "1" + "}".repeat(20_000))).title, null);
   // A comment without a link of its own has the one of its issue.
@@ -724,6 +732,8 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
   assert.equal(eventParts("confluence", "CONFLUENCE_ATTACHMENT_ADDED_TRIGGER", { attachment: { id: "a1", title: "Plan", downloadLink: "/x", webuiLink: "https://a.test/plan" } }).link.text, "https://a.test/plan");
   // Other words for a title.
   for (const [slug, data] of [["ZOOM_NEW_MEETING_CREATED_TRIGGER", { meeting: { topic: "Plan" } }], ["MICROSOFT_TEAMS_CHANNEL_CREATED", { display_name: "Plan" }], ["GOOGLEDOCS_KEYWORD_DETECTED_TRIGGER", { document_title: "Plan" }]]) assert.equal(eventParts("zorb", slug, data).title?.text, "Plan", slug);
+  // Also with the item's own word in front.
+  for (const [slug, data] of [["ZOOM_MEETING_SUMMARY_UPDATED_TRIGGER", { summary: { summary_title: "Plan" } }], ["GOOGLESHEETS_NEW_SHEET_ADDED_TRIGGER", { spreadsheet_id: "s", sheet_name: "Plan" }], ["MONDAY_ITEM_DELETED", { item_id: 7, item_name: "Plan", board_name: "Web" }]]) assert.equal(eventParts("zorb", slug, data).title?.text, "Plan", slug);
   // A person isn't what a task is called, unless the event is about one.
   for (const task of [{ created_by: { name: "Pat" }, item: { name: "Report.pdf" } }, { item: { name: "Report.pdf" }, created_by: { name: "Pat" } }]) assert.equal(eventParts("box", "BOX_NEW_TASK_CREATED_TRIGGER", { task }).title.text, "Report.pdf");
   assert.equal(eventParts("box", "BOX_FILE_COMMENT_ADDED_TRIGGER", { comment: { message: "Hi", created_by: { name: "Pat" } } }).title, null);
@@ -731,7 +741,8 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
   // What someone took away is gone.
   assert.equal(eventParts("trello", "TRELLO_CARD_UPDATED", { card: { name: "Login", desc: "" }, old: { desc: "Outdated" } }).description, null);
   assert.equal(eventParts("close", "CLOSE_NOTE_DELETED", { previous_data: { note: "Call back" } }).description.text, "Call back");
-  assert.deepEqual(sides("MONDAY_ITEM_NAME_UPDATED", { previous_value: { name: "Old" } }, { value: { name: "New" } }), ["New", "New"]);
+  assert.equal(eventParts("close", "CLOSE_EMAIL_DELETED", { object_id: "e1", previous_data: { subject: "Offer" } }).title.text, "Offer");
+  assert.deepEqual(sides("MONDAY_ITEM_NAME_UPDATED", { pulse_id: 7, previous_value: { name: "Old" } }, { value: { name: "New" } }), ["New", "New"]);
   // A number can be a plain one. What to call the item stays as it was.
   assert.deepEqual(eventParts("zorb", "X", { ticket_number: 42 }).number, { path: "ticket_number", text: "42" });
   assert.equal(eventTitle("zorb", "X", { ticket_number: 42, title: "Login fails" }).title, "Login fails");

@@ -254,8 +254,11 @@ export const appRoute = {
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/skills/${skillId}`),
   projectAutomationNew: (organizationSlug: string, projectAlias: string, template?: string) =>
     withQuery(`/o/${organizationSlug}/${projectAlias}/settings/automations/new`, { template }),
-  projectAutomationDetail: (organizationSlug: string, projectAlias: string, automationId: string, tab?: "runs") =>
-    withQuery(`/o/${organizationSlug}/${projectAlias}/settings/automations/${automationId}`, { tab }),
+  /** Opens at the top, where its tabs are. */
+  projectAutomationDetail: (organizationSlug: string, projectAlias: string, automationId: string, tab?: "runs") => ({
+    ...withQuery(`/o/${organizationSlug}/${projectAlias}/settings/automations/${automationId}`, { tab }),
+    scroll: true,
+  }),
   projectWorkflowNew: (organizationSlug: string, projectAlias: string) =>
     routeTarget(`/o/${organizationSlug}/${projectAlias}/settings/workflows/new`),
   projectWorkflowDetail: (organizationSlug: string, projectAlias: string, workflowId: string) =>

@@ -412,9 +412,11 @@ type EventPart = { path: string; text: string };
 const before = /^(previous|old)(_|$)/;
 /** These never have a title. What they are on has one. */
 const untitled = /_(comment|note|reply|message|update|response|submission)$/;
-/** What a service puts around the fields of an item. */
-const wrapper = /^(data|object|fields|attributes|properties)$/;
+/** What a service puts around the fields of an item. A new name can be in `value`, and what a deleted item had in `previous_data`. */
+const wrapper = /^((previous_)?data|object|fields|attributes|properties|value)$/;
 const person = /(^|_)(user|creator|author|sender|owner|assignee|assigned_to|reporter|actor|member|committer|by)$/;
+
+const anyId = /(^|_)(id|gid|sid|uuid|guid)(_|$)/;
 
 type Place = { path: string; item: Fields };
 
@@ -470,13 +472,14 @@ function ownPart(data: Fields, slug: string, names: string[], read: (value: unkn
     const others = inside(places).filter((place) => !isWrapped(place));
     const about = others.filter(({ rank }) => rank < subjects.length);
     const named = others.find(({ rank }) => rank === subjects.length);
-    const hasId = places.some(({ item }) => idAt(item, [...idKeys, ...subjects.map((subject) => `${subject}_id`)]) !== null);
+    // Services have their own words for the item in its ID, such as "pulse_id". So with an ID of anything, no other object is surely the item.
+    const hasId = places.some(({ item }) => Object.entries(item).some(([key, value]) => anyId.test(joined(key)) && readId(value) !== null));
     const next =
       // What a task, a share or a version without a title field is for.
       isItem ? others.filter(({ path }) => /\.(item|page)\.$/.test(path))
       : !isOn && about.length > 0 ? about.filter(({ rank }) => rank === about[0].rank)
       : !isOn && hasId ? []
-      : [...about, ...(named ? [named] : others.filter(({ rank }) => rank >= subjects.length))];
+      : [...about, ...(named ? [named] : isOn || others.length === 1 ? others.filter(({ rank }) => rank >= subjects.length) : [])];
     for (const place of next) {
       const isComment = isOn && place.rank < subjects.length;
       const found = search(place, isComment, isItem || (isOn ? !isComment : about.length > 0));
@@ -502,9 +505,11 @@ export type EventPartName = "title" | "description" | "link" | "author" | "numbe
 
 /** What an event is about, by the field names that services use. Null for what none fits. Where outsiders write, a link could be one of theirs. */
 export function eventParts(service: string, slug: string, data: Fields): Record<EventPartName, EventPart | null> {
+  // "sheet_name" is the sheet's own.
+  const named = aboutOf(slug).subjects.flatMap((subject) => [`${subject}_title`, `${subject}_name`]);
   const link = readsOutsiders(service) ? null : ownPart(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "webuiLink", "link", "short_url"], readLink);
   return {
-    title: oneLine(ownPart(data, slug, ["title", "name", "subject", "summary", "file_name", "display_name", "topic", "document_title"], readLine)),
+    title: oneLine(ownPart(data, slug, ["title", "name", "subject", "summary", "file_name", "display_name", "topic", "document_title", ...named], readLine)),
     description: near(data, slug, ["description", "desc", "body", "text", "content", "message", "message_text", "comment", "note", "snippet", "preview"], readLine),
     link: link && link.text.length <= 2000 ? link : null,
     author: oneLine(near(data, slug, ["creator", "author", "sender", "created_by", "reporter", "from"], readName)),
