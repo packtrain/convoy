@@ -615,6 +615,7 @@ export function TaskDetailMetadata({
             by{" "}
             <AuthorName
               author={{ attribution: task.createdAttribution, memberName: task.createdByName ?? "Unknown", memberAvatarUrl: null }}
+              projectRoute={projectId && organizationSlug && projectAlias ? { projectId, organizationSlug, projectAlias } : undefined}
               className="text-muted-foreground"
             />{" "}
             <span className="whitespace-nowrap" title={createdFullDateTime}>{createdRelativeTime}</span>

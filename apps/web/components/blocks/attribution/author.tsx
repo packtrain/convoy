@@ -66,7 +66,8 @@ function AuthorAvatarImage({ author, compact = false, className }: { author: Aut
 }
 
 /**
- * The author's name; an agent's opens a card with runtime, model, effort, Environment, and the
+ * The author's name, with a link to the Automation when one wrote it. A deleted one leads to its page's own "not found".
+ * An agent's opens a card with runtime, model, effort, Environment, and the
  * thread link when `canOpenThread` (only the member can open their own unshared thread).
  * Hover opens it for a mouse; click, tap, Enter and Space toggle it. `className` replaces the default text style.
  */
@@ -87,6 +88,19 @@ export function AuthorName({
   const hoverTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const contentRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  if (attribution?.kind === "automation" && projectRoute) {
+    return (
+      <span className={className}>
+        {label.slice(0, -attribution.name.length)}
+        <AppLink
+          href={appRoute.projectAutomationDetail(projectRoute.organizationSlug, projectRoute.projectAlias, attribution.automationId)}
+          className="underline underline-offset-4 hover:text-foreground"
+        >
+          {attribution.name}
+        </AppLink>
+      </span>
+    );
+  }
   if (attribution?.kind !== "thread") {
     return <span className={className}>{label}</span>;
   }

@@ -489,6 +489,23 @@ describe("TaskDetailMetadata", () => {
     expect(screen.getByRole("button", { name: "Reviewer for Alice" })).toBeTruthy();
   });
 
+  test("a task an automation created links to it in the Created row", () => {
+    render(
+      <TaskDetailMetadata
+        task={createTask({
+          createdByName: "Alice",
+          createdAttribution: { kind: "automation", automationId: "auto_1" as Id<"automations">, name: "Triage bugs" },
+        })}
+        projectId={projectId}
+        organizationSlug="contoso"
+        projectAlias="OS"
+        onUpdate={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole("link", { name: "Triage bugs" }).getAttribute("href")).toBe("/o/contoso/OS/settings/automations/auto_1");
+  });
+
   test("renders metadata rows with List between Parent and Type", () => {
     const task = createTask({
       parentId: "task_parent",

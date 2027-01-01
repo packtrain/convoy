@@ -86,6 +86,21 @@ describe("TimelineActivityGroup", () => {
     expect(screen.getByText("Ada Lovelace")).toBeTruthy();
   });
 
+  test("an automation's row links its name to its page, and only where the workspace's address is known", () => {
+    const activities = [
+      activityLog({ attribution: { kind: "automation", automationId: "auto_1" as Id<"automations">, name: "Triage bugs" } }),
+    ];
+    const route = { projectId: "proj_1" as Id<"projects">, organizationSlug: "acme", projectAlias: "WEB" };
+    const { container, rerender } = render(<TimelineActivityGroup activities={activities} projectRoute={route} />);
+
+    expect(container.textContent).toContain("Ada Lovelace, by the automation Triage bugs");
+    expect(screen.getByRole("link", { name: "Triage bugs" }).getAttribute("href")).toBe("/o/acme/WEB/settings/automations/auto_1");
+
+    rerender(<TimelineActivityGroup activities={activities} />);
+    expect(container.textContent).toContain("Ada Lovelace, by the automation Triage bugs");
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
   test("renders one row per activity", () => {
     const { container } = render(
       <TimelineActivityGroup

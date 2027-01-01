@@ -7,7 +7,7 @@ import {
   isRenderableActivity,
 } from "@/components/blocks/activity/activity-item";
 import type { ActivityLog } from "@/lib/tasks/types";
-import { AuthorName } from "@/components/blocks/attribution";
+import { AuthorName, type AuthorProjectRoute } from "@/components/blocks/attribution";
 
 /**
  * Consecutive activity rows on one vertical rail, icon per row (OS-1589).
@@ -16,7 +16,7 @@ import { AuthorName } from "@/components/blocks/attribution";
  * activity log renders — so the two can't drift. The difference is placement: this hoists
  * each row's glyph into the rail gutter and attributes per row, not per group.
  */
-export function TimelineActivityGroup({ activities }: { activities: ActivityLog[] }) {
+export function TimelineActivityGroup({ activities, projectRoute }: { activities: ActivityLog[]; projectRoute?: AuthorProjectRoute }) {
   // Retired events render as nothing, so drop them before drawing the rail: a
   // group of only those would otherwise leave a bare vertical line behind.
   const renderable = activities.filter(isRenderableActivity);
@@ -31,13 +31,13 @@ export function TimelineActivityGroup({ activities }: { activities: ActivityLog[
       */}
       <span aria-hidden className="absolute left-[13px] top-4 bottom-4 w-px bg-border" />
       {renderable.map((activity) => (
-        <TimelineActivityRow key={activity._id} activity={activity} />
+        <TimelineActivityRow key={activity._id} activity={activity} projectRoute={projectRoute} />
       ))}
     </div>
   );
 }
 
-function TimelineActivityRow({ activity }: { activity: ActivityLog }) {
+function TimelineActivityRow({ activity, projectRoute }: { activity: ActivityLog; projectRoute?: AuthorProjectRoute }) {
   const { icon, text } = describeActivity(activity);
 
   return (
@@ -70,6 +70,7 @@ function TimelineActivityRow({ activity }: { activity: ActivityLog }) {
       <p className="flex min-w-0 flex-wrap items-center gap-1.5 text-sm leading-5 text-muted-foreground">
         <AuthorName
           author={{ attribution: activity.attribution, memberName: activity.userName, memberAvatarUrl: activity.userAvatarUrl }}
+          projectRoute={projectRoute}
           className="max-w-full truncate text-foreground"
         />
         {text}
