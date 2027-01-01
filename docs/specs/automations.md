@@ -1630,7 +1630,7 @@ convoy automations fields --on <trigger>|<connection>:<event> [--json]
 - `limit` prints the project's Runs per hour, or sets it.
 - `fields` prints the [variables](#variables) that `--prompt`, `--prompt-file`, `--title` and `--description` can use. After `create` and `update`, a name that the Trigger
   doesn't have is a warning on stderr. The server makes both, in `automations.core.variables` and `automations.core.unknownVariables`, so from
-  0.295.0 on an older CLI knows the newest names. When the second can't be read there is no warning, since the automation is saved already.
+  0.296.0 on an older CLI knows the newest names. When the second can't be read there is no warning, since the automation is saved already.
 - `--run-as project` takes `--do guide` only, refuses `--profile-id`,
   `--path-id`, `--run-in`, `--agent` and `--foreground`, and stores the
   runtime flags, `--cli-type` defaulting to `claude-code`. `workspace` prints
