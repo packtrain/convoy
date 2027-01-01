@@ -1121,7 +1121,8 @@ What Linear says about it:
   icon of ours is a picture, which the browser keeps for a day. A line from before `trigger` has no icon. A message
   from before `event` shows the block open, as it did. The bubble uses the foreign background
   ([agent-sent messages](cli-thread-agent-sent-messages.md)), and its badge
-  reads the Automation's name, or "Automation" once it is deleted.
+  reads the Automation's name and links to the Automation's page, also in the queue above the composer. Members who can't edit the
+  Automation see that page read-only. Once the Automation is deleted the badge reads "Automation", without a link.
 
 ### Variables
 

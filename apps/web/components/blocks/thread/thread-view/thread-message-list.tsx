@@ -1103,7 +1103,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                     <div
                       className={cn(
                         "flex flex-col gap-2",
-                        isEditingThis ? "w-full" : "ml-auto w-fit items-end"
+                        isEditingThis ? "w-full" : "ml-auto w-fit max-w-full items-end"
                       )}
                     >
                       {askUserQuestionResponse ? (
@@ -1183,7 +1183,7 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                         </>
                       )}
                       {!isEditingThis && (
-                        <div className="flex items-center gap-1">
+                        <div className="flex max-w-full items-center gap-1">
                           {/* Question responses use their dedicated controls. */}
                           {showEditLastAction &&
                             !askUserQuestionResponse && (
@@ -1215,7 +1215,12 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           {/* Rightmost: the arrow points back down-left into its
                               own bubble, so it reads as a terminal accent. */}
                           {automatedSender && (
-                            <AutomatedSenderBadge sentBy={automatedSender} onUnsubscribe={onUnsubscribe} />
+                            <AutomatedSenderBadge
+                              sentBy={automatedSender}
+                              onUnsubscribe={onUnsubscribe}
+                              organizationSlug={organizationSlug}
+                              projectAlias={projectAlias}
+                            />
                           )}
                           {sentByThreadId === message.threadId && <MessageScheduledBySelfBadge />}
                           {sentByThreadId && sentByThreadId !== message.threadId && organizationSlug && projectAlias && (

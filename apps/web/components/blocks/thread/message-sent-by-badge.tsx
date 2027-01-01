@@ -84,9 +84,19 @@ export const AUTOMATED_SENDERS = {
 /** A sender that is not a thread, as the message stores it. */
 export type AutomatedSentBy = Exclude<CliMessageSentBy, { kind: "thread" }>;
 
-/** An Automation's badge reads its name, or "Automation" once it is deleted (docs/specs/automations.md#the-first-message). */
-export function AutomatedSenderBadge({ sentBy, onUnsubscribe }: { sentBy: AutomatedSentBy; onUnsubscribe?: (threadId: Id<"cliThreads">) => void }) {
-  if (sentBy.kind === "automation") return <AutomationSenderBadge automationId={sentBy.automationId} />;
+/** The project of the thread, which is also the Automation's. */
+interface AutomationPageSlugs {
+  organizationSlug?: string;
+  projectAlias?: string;
+}
+
+/** An Automation's badge links its name to its page, or reads "Automation" once it is deleted (docs/specs/automations.md#the-first-message). */
+export function AutomatedSenderBadge({
+  sentBy,
+  onUnsubscribe,
+  ...slugs
+}: AutomationPageSlugs & { sentBy: AutomatedSentBy; onUnsubscribe?: (threadId: Id<"cliThreads">) => void }) {
+  if (sentBy.kind === "automation") return <AutomationSenderBadge automationId={sentBy.automationId} {...slugs} />;
   if (sentBy.kind === "threadSubscription" && onUnsubscribe) {
     return <ThreadSubscriptionMenu threadId={sentBy.threadId} onUnsubscribe={onUnsubscribe} />;
   }
@@ -99,7 +109,7 @@ export function AutomatedSenderBadge({ sentBy, onUnsubscribe }: { sentBy: Automa
   );
 }
 
-function AutomationSenderBadge({ automationId }: { automationId: Id<"automations"> }) {
+function AutomationSenderBadge({ automationId, organizationSlug, projectAlias }: AutomationPageSlugs & { automationId: Id<"automations"> }) {
   // In a thread view the name is one read per view, so a row the live window
   // remounts reads nothing (OS-3176); elsewhere the badge stays subscribed.
   const convex = useConvex();
@@ -110,11 +120,24 @@ function AutomationSenderBadge({ automationId }: { automationId: Id<"automations
   );
   const name = cache ? once : live;
   const { Icon, label, title } = AUTOMATED_SENDERS.automation;
-  return (
-    <span className="flex min-w-0 shrink items-center gap-1 text-xs text-muted-foreground" title={name ? `Sent by the automation ${name}` : title}>
+  const className = "-m-1 flex min-w-0 shrink items-center gap-1 p-1 text-xs text-muted-foreground";
+  const content = (
+    <>
       <Icon className="size-3.5 shrink-0" />
       <span className="truncate">{name ?? label}</span>
-    </span>
+    </>
+  );
+  if (!name || !organizationSlug || !projectAlias) {
+    return <span className={className} title={name ? `Sent by the automation ${name}` : title}>{content}</span>;
+  }
+  return (
+    <AppLink
+      href={appRoute.projectAutomationDetail(organizationSlug, projectAlias, automationId)}
+      className={`${className} cursor-pointer hover:text-foreground`}
+      title={`Sent by the automation ${name}`}
+    >
+      {content}
+    </AppLink>
   );
 }
 

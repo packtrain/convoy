@@ -68,12 +68,16 @@ function ScheduleIcon({ sendAt, automated }: { sendAt: number; automated: Automa
 /** One scheduled message: send time, Send now, Delete. `busyLabel` marks the acted-on row. */
 export function ScheduledMessageRow({
   message,
+  organizationSlug,
+  projectAlias,
   busyLabel,
   disabled,
   onSendNow,
   onDelete,
 }: {
   message: ScheduledMessage;
+  organizationSlug: string;
+  projectAlias: string;
   busyLabel: string | null;
   disabled: boolean;
   onSendNow: () => void;
@@ -89,7 +93,7 @@ export function ScheduledMessageRow({
       </span>
       {automated && (
         <span className="shrink-0 max-sm:hidden">
-          <AutomatedSenderBadge sentBy={automated} />
+          <AutomatedSenderBadge sentBy={automated} organizationSlug={organizationSlug} projectAlias={projectAlias} />
         </span>
       )}
       <QueuedMessagePreview text={message.content} label="Scheduled message preview">

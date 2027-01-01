@@ -1143,6 +1143,8 @@ export function ThreadView({
         <>
           <MessageQueue
             threadId={threadId}
+            organizationSlug={organizationSlug}
+            projectAlias={projectAlias}
             queued={queuedStripMessages}
             canSteer={canSteer}
             onSteer={handleSteer}

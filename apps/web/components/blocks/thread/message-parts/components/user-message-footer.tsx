@@ -59,7 +59,7 @@ export function UserMessageFooter({
     <MessageFooterTrigger>
       {renderCliIcon(cliType, "size-3.5")}
       {ModeIcon && <ModeIcon className="size-3" />}
-      <span>{time}</span>
+      <span className="whitespace-nowrap">{time}</span>
     </MessageFooterTrigger>
   );
 

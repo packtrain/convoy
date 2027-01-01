@@ -45,19 +45,21 @@ const NO_ATTACHMENTS: readonly AttachmentFile[] = [];
 export function QueuedMessageRow({
   message,
   first,
+  organizationSlug,
+  projectAlias,
   canSteer,
   onSteer,
   onEdit,
   onDelete,
   editDisabledReason,
   onSendNow,
-}: QueuedRowActions & { message: QueuedStripMessage; first: boolean }) {
+}: QueuedRowActions & { message: QueuedStripMessage; first: boolean; organizationSlug: string; projectAlias: string }) {
   const attachments = message.attachments ?? NO_ATTACHMENTS;
   const fileNames = [...attachments.map((attachment) => attachment.fileName), ...(message.artifacts ?? []).map((artifact) => artifact.name)];
   return (
     <li data-id={message._id} className="flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5">
       <ListEnd className="size-4 shrink-0 text-muted-foreground" />
-      {message.automatedSender && <AutomatedSenderBadge sentBy={message.automatedSender} />}
+      {message.automatedSender && <AutomatedSenderBadge sentBy={message.automatedSender} organizationSlug={organizationSlug} projectAlias={projectAlias} />}
       {message.text !== "" && fileNames.length > 0 && (
         <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground" title={fileNames.join(", ")}>
           <Paperclip className="size-3.5" />
