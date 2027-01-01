@@ -1524,7 +1524,8 @@ request ID for [`convoy threads answer`](#convoy-threads-answer-threadid). Given
 Read a thread's most recent messages, oldest first. `--limit <n>` takes 1–20
 (default: 10). Text is composed from the agent's prose only — tool calls, tool
 output, and reasoning are not included, so a turn that only ran tools reads as
-empty. A group has no transcript and is an error.
+empty. Files an agent attached to a reply are listed with the reference
+`convoy threads attach --reuse` takes. A group has no transcript and is an error.
 
 ### `convoy threads send <threadId> [content]`
 
@@ -1578,7 +1579,19 @@ a gallery when several are adjacent; other files render as download pills. You
 rarely type this yourself: each run's prompt gives the agent the exact command
 with its reply and session IDs. It fails once that run has finished. Up to 10
 files per reply, 50 MB each. JSON output is
-`{ "threadId": "...", "messageId": "...", "storageIds": [...] }`.
+`{ "threadId": "...", "messageId": "...", "storageIds": [...], "files": [{ "fileName": "...", "ref": "..." }] }`.
+
+With `--reuse <ref>`, the reply shows a file an agent already attached to
+another reply, without uploading it again. This works across machines, for your
+own threads in the same workspace. Repeat the flag to reuse several files, and
+combine it with local files if you like. Each file's reference is in the output
+of `attach`, in [`convoy threads messages`](#convoy-threads-messages-threadid),
+and in the message a subscribed thread gets when the other one finishes.
+Captions count local files first, then reused ones.
+
+```bash
+convoy threads attach <threadId> --reuse <ref> --caption "Totals are on page 2" --message-id <replyId> --session-id <sessionId>
+```
 
 With `--check <key>`, the files also answer one of the task's checks, and the
 file list may be empty. Pass exactly one status: `--passed`, `--warning`,

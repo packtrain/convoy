@@ -138,6 +138,10 @@ Two more waits send nothing:
   characters. When it was cut, the message says so and points to the thread
   in Convoy, also when the tail held no text. `convoy threads messages` has
   the same cap, so it can't show more.
+- After the last reply, a `finished` or `failed` message lists the reply's
+  files: each name and the reference `convoy threads attach --reuse` takes, also
+  when the reply has no text. See
+  [Reusing a reply file](cli-message-attachments.md#reusing-a-reply-file-os-3466).
 - A question message says to leave the question to the user, unless the user
   asked the subscriber to answer on their behalf. The rule is only there and in
   the MCP tool's description, not in the `convoy` skill.

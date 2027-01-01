@@ -215,6 +215,7 @@ export function withRunAttachmentInstructions(
     `convoy threads attach ${ids.threadId} <file...> --message-id ${ids.messageId} --session-id ${ids.sessionId}` +
     ". Add --caption \"<what to look at>\" once per file, in file order, so the user knows where to look in a screenshot." +
     " For a chart or table page, attach an .html file with --inline and follow the Convoy skill's inline HTML guide." +
+    " To show a file another agent already attached to its reply, pass --reuse <ref> instead of a path; its thread's finished message and `convoy threads messages` list the refs." +
     " To report a check, add --check <key> and one of --passed, --warning, --failed or --not-performed (the last three need --note <why>), plus --value <answer> or --artifact <artifactId> when the check asks for one;" +
     ` \`convoy threads checks ${ids.threadId}\` lists the checks.`;
   return withPromptLine(execution, line);

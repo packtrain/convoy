@@ -87,6 +87,9 @@ export const errors = {
   TOO_MANY_MESSAGE_ARTIFACTS: "A message can reference up to 10 artifacts",
   MESSAGE_CONTENT_REQUIRED: "Message content or attachments are required",
   ATTACHMENT_UPLOAD_NOT_OWNED: "Upload not found. Register the upload before attaching it",
+  attachmentRefNotFound: (ref: string) =>
+    `No reusable file for reference "${ref}". It must name a file on an agent's reply in one of your own threads in this workspace; \`convoy threads messages <threadId>\` lists them`,
+  ATTACHMENT_ALREADY_ON_REPLY: "This reply already has that file with another caption or display",
   ATTACHMENT_SIZE_MISMATCH: "Attachment fileSize does not match the uploaded file",
   ATTACHMENT_INLINE_NOT_HTML: "Only html attachments can be shown inline",
   attachmentCaptionTooLong: (max: number) => `Attachment caption is too long: at most ${max} characters`,

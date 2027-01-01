@@ -2207,8 +2207,10 @@ export function getToolDefinitions(
       description:
         "Read the most recent messages in a CLI thread, oldest first: role, status, createdAt, " +
         "text, and errorMessage when the run failed. " +
-        "text holds the agent's text output only — no tool calls, tool output, reasoning, or " +
-        "attachments — so a message that only ran tools has empty text. Messages are capped at " +
+        "text holds the agent's text output only — no tool calls, tool output, or reasoning — " +
+        "so a message that only ran tools has empty text. files lists what an agent attached to " +
+        "its reply: fileName, and the ref `convoy threads attach --reuse` takes to show the file " +
+        "in your own reply. Messages are capped at " +
         "~4000 characters, and truncated: true means part of one was not read. There is no " +
         "pagination: limit is the whole window, so older turns are unreachable. " +
         "A thread group or workflow run has no transcript and returns an error — pass its ID to " +

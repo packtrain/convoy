@@ -101,6 +101,10 @@ convoy threads attach debug.png    # plain evidence, no check
   `--check`, zero files is allowed.
 - `--warning`, `--failed`, and `--not-performed` without `--note` are
   rejected.
+- A call with `--reuse` files that are all on the reply already, and with the
+  same report as the reply's newest one for that key, returns that result's ID.
+  A catalog label edited in between doesn't count as a difference. It adds no result and publishes nothing, so the command can be retried
+  ([Reusing a reply file](cli-message-attachments.md#reusing-a-reply-file-os-3466)).
 - Reporting the same key again in a later run adds a newer result. The newest
   result is current, older ones are history.
 - `convoy threads checks <thread>` lists the Checks that apply (keys, labels,
@@ -283,7 +287,9 @@ Files with no check render below as reply attachments do today.
   the owner still sees the Checks heading with the menu, so a Checklist can
   be picked from the tab.
 - Shipped in OS-2291: the Checks section and "Other files", which drops files
-  that answer a Check.
+  that answer a Check. Only the reply that reported the Check loses them: another
+  reply that [reuses the file](cli-message-attachments.md#reusing-a-reply-file-os-3466)
+  keeps it here.
 - Shipped in OS-2289: the tab with files only, headed "Files". A group is one
   agent reply, rendered by the transcript's `ResponseAttachments`. The content
   spans the panel's full width, and the Checks heading is a toolbar row

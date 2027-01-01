@@ -57,7 +57,11 @@ describe("useThreadEvidence (OS-2291)", () => {
   });
 
   test("a Check result shows, and check evidence leaves the files list", () => {
-    queries.files = [{ messageId: "message_1", attachments: [file("storage_log", "out.log"), file("storage_debug", "debug.txt")] }];
+    queries.files = [
+      { messageId: "message_1", attachments: [file("storage_log", "out.log"), file("storage_debug", "debug.txt")] },
+      // Another reply reuses the same stored file without reporting a Check (OS-3466).
+      { messageId: "message_2", attachments: [file("storage_log", "out.log")] },
+    ];
     queries.checks = {
       checklists: [],
       checklistId: null,
@@ -65,7 +69,7 @@ describe("useThreadEvidence (OS-2291)", () => {
     };
 
     const { result: hook } = renderHook(() => useThreadEvidence(threadId, { taskId }));
-    expect(hook.current?.groups.map((group) => group.attachments.map((attachment) => attachment.fileName))).toEqual([["debug.txt"]]);
+    expect(hook.current?.groups.map((group) => group.attachments.map((attachment) => attachment.fileName))).toEqual([["debug.txt"], ["out.log"]]);
 
     render(<EvidencePanel threadId={threadId} thread={{ taskId }} projectRoute={route} />);
     expect(screen.getByText("All tests pass")).toBeDefined();

@@ -290,6 +290,20 @@ function toContextWindowSummary(window: CliThreadContextWindow | undefined) {
   };
 }
 
+/** Names one file on one reply, for `convoy threads attach --reuse`. `resolveReusedAttachments` reads it back. */
+export function replyFileRef(messageId: Id<"cliMessages">, storageId: Id<"_storage">): string {
+  return `${messageId}:${storageId}`;
+}
+
+/** A file on an agent reply, with its reference. */
+export const cliReplyFileValidator = v.object({ fileName: v.string(), ref: v.string() });
+export type CliReplyFile = Infer<typeof cliReplyFileValidator>;
+
+export function toReplyFiles(message: Pick<Doc<"cliMessages">, "_id" | "role" | "attachments">): CliReplyFile[] {
+  if (message.role !== "assistant") return [];
+  return (message.attachments ?? []).map(({ fileName, storageId }) => ({ fileName, ref: replyFileRef(message._id, storageId) }));
+}
+
 /**
  * One validator, not one per role: a role variant would make `errorMessage:
  * undefined` mean "not an assistant" in one row and "ran clean" in another.
@@ -312,6 +326,8 @@ export const cliMessageSummaryValidator = v.object({
   // Assistant-only in practice, though not by type: `fail` records the CLI's
   // reason on the message it was running.
   errorMessage: v.optional(v.string()),
+  /** An agent reply's files. Absent when it has none, and on user messages. */
+  files: v.optional(v.array(cliReplyFileValidator)),
 });
 
 export type CliMessageSummary = Infer<typeof cliMessageSummaryValidator>;
@@ -321,6 +337,7 @@ export function toMessageSummary(
   message: Doc<"cliMessages">,
   text: { text: string; truncated: boolean }
 ): CliMessageSummary {
+  const files = toReplyFiles(message);
   return {
     messageId: message._id,
     role: message.role,
@@ -332,6 +349,7 @@ export function toMessageSummary(
     truncated: text.truncated ? true : undefined,
     sentBy: message.sentBy,
     errorMessage: message.errorMessage,
+    files: files.length > 0 ? files : undefined,
   };
 }
 

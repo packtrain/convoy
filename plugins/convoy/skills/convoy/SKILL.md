@@ -281,10 +281,11 @@ convoy threads attach <threadId> <file...> --message-id <replyId> --session-id <
 - Copy the IDs from this run's prompt. A command from an earlier run fails once that run ends.
 - Images appear inline, adjacent images form a gallery, and other files are cards showing name and size. Up to 10 files per reply. Keep each at or below 10 MB (10,000,000 bytes): compress a copy of a larger one and check its size again, or skip it and say so. Uploads over 50 MB fail.
 - Caption each screenshot with what to look at: `--caption "The badge in the header is now red"`. Repeat `--caption` once per file, in file order (`""` skips one). The caption shows under the image when the user opens it.
-- For a chart, comparison table, or small dashboard, write a self-contained `.html` page and attach it with `--inline`; it shows expanded at the end of the reply. Follow `references/inline-html.md`. Without `--inline`, an `.html` file is a download card, which is right for exports and raw evidence.
+- To show a file another of your threads already attached to its reply (a worker's report, say), pass `--reuse <ref>` instead of a path: `convoy threads attach <threadId> --reuse <ref> --caption "<text>" --message-id <replyId> --session-id <sessionId>`. It uploads nothing and works across machines. The ref is in that thread's finished message, in `convoy threads messages <id>` or MCP `list_thread_messages` (`files`), and in the output of `attach` itself. Repeat `--reuse` per file; captions count local files first, then reused ones. A page the worker attached with `--inline` stays expanded; add `--inline` to expand an `.html` file it attached as a card.
+- For a chart, comparison table, or small dashboard, write a self-contained `.html` page and attach it with `--inline`; it shows expanded at the end of the reply. Follow `references/inline-html.md`. Without `--inline`, an `.html` file you upload is a download card, which is right for exports and raw evidence.
 - Some threads have checks to report, a list the user or the task defines. `convoy threads checks "$CONVOY_THREAD_ID"` lists them. Report one with the same `attach` command: `--check <key>` plus `--passed`, `--warning --note "<why>"`, `--failed --note "<why>"`, or `--not-performed --note "<why>"`, and `--value <answer>` when the check asks for one.
 - Attach to the task (`convoy tasks attach`) only when the file belongs with the task's durable record rather than this conversation.
-- If the command reports an ambiguous failure, do not rerun it blindly; each rerun uploads new copies.
+- If the command reports an ambiguous failure, do not rerun it blindly; each rerun uploads new copies. A command with only `--reuse` files is safe to rerun.
 
 ## Rules of Thumb
 

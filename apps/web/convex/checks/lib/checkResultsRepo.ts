@@ -61,6 +61,24 @@ export async function findLatestPullRequestResult(
     .first();
 }
 
+/** The newest result of one Check that this reply reported, for the same owner. A reply's results are its thread's newest. */
+export async function findLatestReplyResult(
+  ctx: Ctx,
+  { threadId, taskId, pullRequest, messageId, checkKey }: Pick<CheckResultProps, "threadId" | "taskId" | "pullRequest" | "messageId" | "checkKey">
+): Promise<Doc<"checkResults"> | null> {
+  const newestFirst = ctx.db
+    .query("checkResults")
+    .withIndex("by_threadId_and_taskId_and_pullRequestRef_and_reportedAt", (q) =>
+      q.eq("threadId", threadId).eq("taskId", taskId).eq("pullRequest.ref", pullRequest?.ref)
+    )
+    .order("desc");
+  for await (const result of newestFirst) {
+    if (result.messageId !== messageId) return null;
+    if (result.checkKey === checkKey) return result;
+  }
+  return null;
+}
+
 /** Attaching a task hands it the thread's results; newest-first reads make the newer one per Check current. */
 export async function moveThreadCheckResultsToTask(ctx: MutationCtx, threadId: Id<"cliThreads">, taskId: Id<"tasks">): Promise<void> {
   for (const result of await ownedByThread(ctx, threadId).collect()) {
