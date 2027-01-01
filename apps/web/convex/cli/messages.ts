@@ -1484,6 +1484,13 @@ export const requestSteer = mutation({
 /** A user message is one text row from `send`; the cap only bounds the read. */
 const QUEUED_TEXT_CHUNK_LIMIT = 100;
 
+/** A person's or an Automation's message as it was sent. */
+const chunksText = (chunks: readonly Pick<Doc<"cliMessageChunks">, "normalizedEvent">[]) =>
+  chunks
+    .flatMap((chunk) => expandCliNormalizedEvent(chunk.normalizedEvent))
+    .flatMap((event) => (event.kind === "text" ? [event.text] : []))
+    .join("");
+
 /**
  * Delete a queued user message so its content can be edited and re-sent. Rejected
  * once processed or while a steer is in flight — the run may already have it.
@@ -1518,10 +1525,7 @@ export const removeQueued = mutation({
 
     const now = Date.now();
     const chunks = await listChunksByMessage(ctx, message.threadId, message._id, QUEUED_TEXT_CHUNK_LIMIT);
-    const text = chunks
-      .flatMap((chunk) => expandCliNormalizedEvent(chunk.normalizedEvent))
-      .flatMap((event) => (event.kind === "text" ? [event.text] : []))
-      .join("");
+    const text = chunksText(chunks);
 
     const attachments = await deleteUserMessageWithAttachments(ctx, {
       message,
@@ -1611,7 +1615,12 @@ export const editLastResend = mutation({
     const latestUserMessage = await getLatestUserMessage(ctx, message.threadId);
     ensure(latestUserMessage?._id).eq(message._id, errors.EDIT_LAST_NOT_LAST_USER_MESSAGE);
 
-    const trimmedContent = args.content.trim();
+    const prompt = args.content.trim();
+    // An Automation's message: the edit is its prompt, and the event stays under it as it was (docs/specs/automations.md#variables).
+    const automation = message.sentBy?.kind === "automation" ? message.sentBy : undefined;
+    const event = automation?.event;
+    const underPrompt = event ? chunksText(await listAllChunksByMessage(ctx, message.threadId, message._id)).slice(event.at) : "";
+    const trimmedContent = prompt + underPrompt;
     const attachments = assertValidMessageAttachments(args.attachments ?? message.attachments);
     const taskId = args.taskId === undefined ? message.taskId : args.taskId ?? undefined;
     if (taskId) {
@@ -1633,12 +1642,13 @@ export const editLastResend = mutation({
     let processedContent: string | undefined;
     if (!runtimeCommand && (args.composerDocument?.refs.length ?? 0) > 0) {
       const project = await ensure(getActiveProjectById(ctx, chat.projectId)).notNull(errors.PROJECT_NOT_FOUND);
-      processedContent = await resolveSlashCommandComposerContent(ctx, {
+      const resolved = await resolveSlashCommandComposerContent(ctx, {
         organizationId: project.organizationId,
         projectId: project._id,
-        displayContent: trimmedContent,
+        displayContent: prompt,
         composerDocument: args.composerDocument,
       });
+      processedContent = resolved === undefined ? undefined : resolved + underPrompt;
     }
 
     // Editing never interrupts a run: the user must explicitly Stop the
@@ -1725,6 +1735,7 @@ export const editLastResend = mutation({
         errorMessage: undefined,
         processedContent,
         runtimeCommand,
+        ...(automation && event ? { sentBy: { ...automation, event: { ...event, at: prompt.length } } } : {}),
         // Kept unless a command became prose or the other way round.
         queueFirst: runtimeCommand === message.runtimeCommand ? message.queueFirst : undefined,
         ...selection,

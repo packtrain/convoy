@@ -17,7 +17,7 @@ import type { createTaskResultValidator } from "../../tasks/lib/validators";
 import { errors } from "./errors";
 import { ensureBackLinkLabel, GithubError, githubFetch, isAccessLoss, mintIssueWriteToken, mintRepositoryToken, postBackLink, repoPath, requireConfig, syncRetryWaitMs } from "./lib/github";
 import { getIssueById } from "./lib/integrationIssuesRepo";
-import { automationIssueSubjectValidator, automationRoundsValidator, automationTriggerValidator, issuePassesStoredFields, needsIssueBody, type AutomationIssueRead } from "../../lib/contracts/automations";
+import { automationIssueSubjectValidator, automationRoundsValidator, automationTriggerValidator, issuePassesStoredFields, type AutomationIssueRead } from "../../lib/contracts/automations";
 import { getAutomationById } from "../../automations/lib/automationsRepo";
 import { automationAttributionValidator } from "../../lib/contracts/attribution";
 import { findLinkedRepository, getRepositoryById } from "./lib/integrationRepositoriesRepo";
@@ -297,7 +297,7 @@ export const getAutomationReadTarget = internalQuery({
   handler: async (ctx, { linkId, issueId, label, automationId, triggerKind }) => {
     const automation = await getAutomationById(ctx, automationId);
     if (!automation || automation.paused || automation.trigger.kind !== triggerKind) return null;
-    if (!needsIssueBody(automation)) return { needed: false as const };
+    if (!(await ctx.runQuery(internal.automations.runs.readsIssueBody, { automationId }))) return { needed: false as const };
     const issue = await getIssueById(ctx, issueId);
     // An edit since may exclude the issue on what Convoy stores: no read can change that.
     if (!issue || !issuePassesStoredFields(automation, issue, label)) return null;

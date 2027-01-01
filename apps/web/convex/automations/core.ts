@@ -29,6 +29,7 @@ import {
   type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
+import { eventVariables, unknownVariables as findUnknownVariables, type EventVariable, type VariableSource } from "../lib/contracts/eventVariables";
 import { chosenTool, eventOperation } from "../lib/contracts/integrations";
 import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
 import { getUsersByIds } from "../users/lib/usersRepo";
@@ -39,6 +40,7 @@ import { normalizeAutomationName } from "./lib/naming";
 import {
   changedBy,
   mentions,
+  namedVariables,
   readsOf,
   textsOf,
   findListUse,
@@ -348,6 +350,35 @@ export const taskConditionOptions = query({
       ],
       labels: labels.map((label) => ({ id: label._id, name: label.name, color: label.color })),
     };
+  },
+});
+
+/** What a Trigger's event has to put into a text, in the menu's order (docs/specs/automations.md#variables). Empty without `PROJECT_VIEW`. */
+export const variables = query({
+  args: { projectId: v.id("projects"), kind: automationTriggerValidator.fields.kind, source: v.optional(v.object({ connectionId: v.id("connectorConnections"), event: v.string() })), apiKey: v.optional(v.string()) },
+  returns: v.array(v.object({ name: v.string(), label: v.string() })),
+  handler: async (ctx, { projectId, kind, source, apiKey }): Promise<Pick<EventVariable, "name" | "label">[]> => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    const event: VariableSource | null = source ? await ctx.runQuery(internal.integrations.events.fieldsOfEvent, { projectId, ...source }) : null;
+    return eventVariables(kind, event ?? undefined).filter(({ repeats }) => !repeats).map(({ name, label }) => ({ name, label }));
+  },
+});
+
+/** The names in an Automation's texts that its Trigger doesn't have, so the agent reads them as empty. Empty without `PROJECT_VIEW`. */
+export const unknownVariables = query({
+  args: { automationId: v.string(), apiKey: v.optional(v.string()) },
+  returns: v.array(v.string()),
+  handler: async (ctx, { automationId, apiKey }): Promise<string[]> => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+    const id = normalizeAutomationId(ctx, automationId);
+    const automation = id && (await getAutomationById(ctx, id));
+    if (!auth || !automation || !(await authorizeProjectAccess(ctx, auth.principal, automation.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    const names = await namedVariables(ctx, automation.actions);
+    const { kind, source } = automation.trigger;
+    if (names.length === 0) return [];
+    const event: VariableSource | undefined = source ? ((await ctx.runQuery(internal.integrations.events.fieldsOfEvent, { projectId: automation.projectId, connectionId: source.connectionId, event: source.event })) ?? { ...source, fields: [] }) : undefined;
+    return findUnknownVariables(names, eventVariables(kind, event), event);
   },
 });
 

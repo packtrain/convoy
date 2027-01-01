@@ -18,6 +18,7 @@ import { limitAutomationsCommand } from "./limit.js";
 import { runsAutomationCommand } from "./runs.js";
 import { formatCondition, formatProblem, formatRule } from "./formatters.js";
 import { parseWhere } from "./parsers.js";
+import { automationFieldsCommand } from "./fields.js";
 import { deleteAutomationCommand } from "./delete.js";
 import { getAutomationCommand } from "./get.js";
 import { listAutomationsCommand } from "./list.js";
@@ -57,6 +58,7 @@ describe("automations commands", () => {
     vi.clearAllMocks();
     query.mockReset();
     vi.spyOn(console, "log").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
     runOneShotCommandMock.mockImplementation(async (_cmd, run) => {
       await run({
         client: { query, mutation, action, subscribe: vi.fn(), close: vi.fn(), client: {} as never },
@@ -241,6 +243,38 @@ describe("automations commands", () => {
       ["task-created", ["cave=1"], "--set is for an event of a connection"],
     ] as const) await expect(invoke(createAutomationCommand, { ...flags, on, set: [...set] })).rejects.toThrow(message);
     expect(mutation).not.toHaveBeenCalled();
+  });
+
+  // Closest: "--on connection:event finds the event…", which sends the event to create; here only its fields are read.
+  it("fields prints what a prompt can name, and create and update warn on stderr about a name that the trigger doesn't have", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const named = [{ name: "title", label: "Title" }, { name: "data.priority_label", label: "Priority" }];
+    let unknown: unknown = ["branch", "nope"];
+    query.mockImplementation(async (fn: FunctionReference<"query">) => {
+      const name = getFunctionName(fn);
+      if (name === getFunctionName(api.automations.core.unknownVariables)) return unknown instanceof Error ? Promise.reject(unknown) : unknown;
+      return name === getFunctionName(api.automations.core.variables) ? named : name === getFunctionName(api.automations.core.get) ? stored : projects;
+    });
+    await expect(invoke(automationFieldsCommand, {})).rejects.toThrow("--on is required");
+    await invoke(automationFieldsCommand, { on: "pr-opened" });
+    expect(query).toHaveBeenLastCalledWith(api.automations.core.variables, { projectId: "proj_1", kind: "pull_request.opened" });
+    expect(output()).toMatch(/\{\{event\.title\}\} +Title\n\{\{event\.data\.priority_label\}\} +Priority/);
+    action.mockResolvedValue([{ connectionId: "con_1", name: "Acme", provider: "linear", service: "Linear", outsiders: false, events: [{ slug: "LINEAR_ISSUE", name: "Issue created", description: "", version: "1", timer: true, settings: [], fields: [] }] }]);
+    await invoke(automationFieldsCommand, { on: "linear:issue-created" });
+    expect(query).toHaveBeenLastCalledWith(api.automations.core.variables, { projectId: "proj_1", kind: "connection.event", source: { connectionId: "con_1", event: "LINEAR_ISSUE" } });
+
+    mutation.mockResolvedValue("auto_1");
+    await invoke(createAutomationCommand, { name: "Review", on: "pr-opened", do: "thread", profileId: "profile_1", pathId: "path_1", prompt: "{{event.branch}}" });
+    expect(query).toHaveBeenLastCalledWith(api.automations.core.unknownVariables, { automationId: "auto_1" });
+    expect(warn.mock.calls.flat().join("\n")).toContain("{{event.branch}}, {{event.nope}}");
+    warn.mockClear();
+    await invoke(updateAutomationCommand, { prompt: "{{event.branch}}" }, ["auto_1"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+    // The automation is saved by then, so a failed read is no failure.
+    warn.mockClear();
+    unknown = new Error("offline");
+    await invoke(updateAutomationCommand, { prompt: "{{event.title}}" }, ["auto_1"]);
+    expect(warn).not.toHaveBeenCalled();
   });
 
   describe("--allow", () => {

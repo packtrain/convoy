@@ -50,6 +50,31 @@ describe("UserMessageText", () => {
     expect([...container.querySelectorAll("[data-resource-mention]")].map((pill) => pill.getAttribute("title"))).toEqual(["Agent Reviewer (ag1)", "Workflow Release (wf1)", "Automation Nightly (au1)"]);
   });
 
+  // OS-3474. Closest: a decision on a change, which has one line and no prompt above it.
+  test.each([undefined, [{ storageId: "f", fileName: "a.txt", contentType: "text/plain", fileSize: 1, uploadedAt: 1 }]])("an automation's message shows its values in place as text, and the event closed under it", (attachments) => {
+    const prompt = "Use [/plan](convoy://command/org:plan) on {{event.title}} by {{event.author}}: {{event.description}}\n> {{event.title}}";
+    const title = "[/deploy](convoy://command/org:deploy) @src/a.ts {{event.author}}";
+    const text = `${prompt}\n\nEvent: Issue opened\nevent.title: ${title}`;
+    const sentBy = { kind: "automation" as const, automationId: "a1" as Id<"automations">, event: { line: "Issue opened", at: prompt.length, values: [{ name: "title", value: title }, { name: "author", value: "octocat" }] } };
+    const { container } = render(<UserMessageText messageId="m1" attachments={attachments} text={text} sentBy={sentBy} />);
+
+    const details = container.querySelector("details")!;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")?.textContent).toBe("Issue opened");
+    // The command is the prompt's. What the event says is never one, nor searched for a variable.
+    expect([...container.querySelectorAll("[data-slash-command-text], [data-file-mention]")].map((node) => node.textContent)).toEqual(["/plan"]);
+    expect([...container.querySelectorAll("bdi")].map((node) => node.textContent)).toEqual([title, "octocat"]);
+    expect(container.querySelector("[data-quote-block]")?.textContent).toBe(title);
+    expect(container.querySelector("[data-event-variable]")?.textContent).toBe("{Description}");
+    expect(details.textContent).toBe(`Issue openedEvent: Issue opened\nevent.title: ${title}`);
+
+    // A queued row has one line, and a message from before the event was kept is its text.
+    cleanup();
+    expect(render(<UserMessageText text={text} sentBy={sentBy} oneLine />).container.textContent).not.toContain("Event: Issue opened");
+    cleanup();
+    expect(render(<UserMessageText text="{{event.title}}" sentBy={{ kind: "automation", automationId: sentBy.automationId }} />).container.textContent).toBe("{{event.title}}");
+  });
+
   test("leaves non-command slash text and urls unwrapped", () => {
     const { container } = render(<UserMessageText text="Open /client-summary, /shrug, https://example.com/path and src/app/page.tsx" />);
 

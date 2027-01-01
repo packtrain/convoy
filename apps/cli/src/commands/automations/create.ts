@@ -9,6 +9,7 @@ import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } 
 import { resolveProjectFromCommand } from "../../lib/project-resolution.js";
 import { CLI_TYPES } from "../threads/parsers.js";
 import { resolveTrigger } from "./events.js";
+import { warnUnknownVariables } from "./fields.js";
 import { printAutomation } from "./formatters.js";
 import { readTools, requestTools, requireAutomation } from "./get.js";
 import {
@@ -55,7 +56,7 @@ export function addAutomationOptions(command: Command): Command {
     .option("--cli-model <model>", "Model for the runtime")
     .option("--cli-effort <effort>", "Reasoning effort")
     .option("--cli-mode <mode>", "Mode, e.g. plan")
-    .option("--prompt <text>", "The thread's prompt; the event's details are added below it. --do guide: a custom Guide prompt in place of the project's")
+    .option("--prompt <text>", "The thread's prompt; the event's details are added below it. {{event.title}} names a field of the event, and `automations fields --on <trigger>` lists them. --do guide: a custom Guide prompt in place of the project's")
     .option("--prompt-file <path>", "Read the prompt from a file")
     .option("--run-in <where>", "worktree: a new worktree per run, from the pull request's branch when it opens, its target branch when it merges or closes, and the path's HEAD for a task; local: the path as is")
     .option("--agent <agent>", "Project agent (ID or name) the thread runs as")
@@ -105,5 +106,6 @@ export const createAutomationCommand = addGlobalOptions(
       printAutomation(value, names, integrations);
       if (request) console.log(request.next);
     });
+    await warnUnknownVariables(client, automationId);
   });
 });

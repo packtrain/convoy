@@ -6,6 +6,7 @@ import { threadAttributionArgs } from "../../lib/constants.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveTrigger } from "./events.js";
+import { warnUnknownVariables } from "./fields.js";
 import { printAutomation } from "./formatters.js";
 import { readTools, requestTools, requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
@@ -58,5 +59,6 @@ export const updateAutomationCommand = addGlobalOptions(
       printAutomation(value, names, integrations);
       if (request) console.log(request.next);
     });
+    await warnUnknownVariables(client, automationId);
   });
 });

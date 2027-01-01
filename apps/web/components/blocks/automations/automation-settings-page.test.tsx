@@ -730,7 +730,10 @@ describe("AutomationSettingsPage", () => {
       { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", description: "", effect: "read", problem: null },
     ].map((tool) => ({ ...tool, offered: true, always: false }));
     beforeEach(() => window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, "1"));
-    afterEach(() => void (integrations.list = null));
+    afterEach(() => {
+      integrations.list = null;
+      events.list.mockClear();
+    });
     const show = (list: object = { review: "3.a", paused: null, tools: [create] }, more: object[] = []) => {
       live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
       integrations.list = list;
@@ -764,6 +767,27 @@ describe("AutomationSettingsPage", () => {
       { connectionId: "conn_b", name: "Broken", provider: "broken", service: "Broken", outsiders: true, events: null },
     ];
     const row = (name: string | RegExp) => screen.getByRole("button", { name });
+
+    // OS-3474. Closest: the conditions of an event, which block saving. A name in the prompt doesn't.
+    test("a field that the event doesn't have is named under the prompt, once the catalog is read", async () => {
+      const prompt = (text: string) => [{ kind: "start_thread", background: false, composer: { ...composer, prompt: { displayContent: text } } }];
+      live.automation = { ...stored, trigger: { kind: "task.created", conditions: [] }, actions: prompt("{{event.branch}} {{event.title}} {{name}}") };
+      const { unmount } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      const warning = () => screen.queryByText(/has no/)?.textContent;
+      expect(warning()).toBe("“Task created” has no Branch, so the agent reads it as empty.");
+      unmount();
+
+      let answer = (_: unknown) => {};
+      events.list.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const source = { connectionId: "conn_z", provider: "zorb", service: "Zorb", event: "FOUND", name: "Orb found", version: "7", settings: [] };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source }, actions: prompt("{{event.title}} {{event.author}} {{event.data.size}} {{event.data.weight}}") };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      expect(warning()).toBeUndefined();
+      answer([{ ...connections[1], events: [happens("FOUND", "Orb found", [], [field("title", "Title", "text"), field("size", "Size", "text")])] }]);
+      await waitFor(() => expect(warning()).toBe("“Orb found” in Zorb has no Author or Weight, so the agent reads them as empty."));
+      fireEvent.click(screen.getByRole("button", { name: "Edit the prompt" }));
+      expect(warning()).toBeUndefined();
+    });
 
     // Closest: "the Trigger picker groups and searches Triggers", which has one level and no settings.
     test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", async () => {

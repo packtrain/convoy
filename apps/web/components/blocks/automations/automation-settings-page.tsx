@@ -56,6 +56,7 @@ import {
   type ProjectRunComposer,
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
+import { eventVariables, unknownVariables, variableLabel, variableNames } from "@/convex/lib/contracts/eventVariables";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
 import type { EventBlock, EventField } from "@/convex/lib/contracts/integrations";
@@ -307,6 +308,10 @@ function AutomationForm({
   const events = useConnectionEvents(projectId, canEditRule && (hasPreview || initial.source !== undefined));
   const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
   const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
+  // Until its catalog is read, the event has every shared name and none of its own, so nothing warns too early.
+  const variableSource = source && { provider: source.provider, event: source.event, service: source.service, fields: event?.fields ?? [] };
+  const variables = eventVariables(triggerKind, variableSource);
+  const unknownNames = startsThread ? unknownVariables(variableNames([draft.text]), variables, variableSource) : [];
   // What is saved for this event stays valid when the catalog changes. Another one is checked again, with each condition.
   const eventChanged = eventSourceKey(source) !== eventSourceKey(initial.source);
   const missing = isNew || eventChanged ? missingSetting(event, source) : null;
@@ -781,7 +786,8 @@ function AutomationForm({
                   projectAgents={guides ? [] : (projectAgents ?? [])}
                   projectAgentId={guides ? undefined : agentId}
                   onProjectAgentChange={changeAgent}
-                  placeholder="Prompt for every thread. Type / to insert a saved prompt."
+                  placeholder="Prompt for every thread. Type / for a saved prompt or {{ for an event field."
+                  variables={{ variables, source: variableSource }}
                   worktreeOnly={guides}
                   promptReplacement={
                     guides && customGuidePrompt !== null ? (
@@ -805,6 +811,12 @@ function AutomationForm({
                   }
                 />
               </div>
+              {unknownNames.length > 0 ? (
+                <p className="text-xs text-warning">
+                  “{visibleName(source?.name ?? TRIGGER_CATALOG[triggerKind].label)}”{source ? ` in ${visibleName(source.service)}` : ""} has no{" "}
+                  {new Intl.ListFormat("en", { type: "disjunction" }).format(unknownNames.map((name) => visibleName(variableLabel(name))))}, so the agent reads {unknownNames.length > 1 ? "them" : "it"} as empty.
+                </p>
+              ) : null}
               {composerProblems.map((problem) => (
                 <FieldError key={problem} problem={shown(problem)} />
               ))}

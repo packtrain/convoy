@@ -45,7 +45,9 @@ import { useFileMentionSearch, type FileMentionContext } from "@/lib/threads/hoo
 import { isRecord } from "@/lib/type-guards";
 import { mentionLinkNode, serializeModelMention, serializeResourceMention, splitMentionLinks, toModelMention, toResourceMention, type ModelMention } from "@/lib/threads/mention-links";
 import { splitPullRequestMentions, toPullRequestMention, type PullRequestMention } from "@/lib/threads/pull-request-mentions";
+import { matchVariables, variableText, type EventVariable } from "@/convex/lib/contracts/eventVariables";
 import { attachedPullRequestName } from "@/convex/lib/contracts/github";
+import { EventVariableNode, EventVariableRows, useEventVariables } from "./event-variables";
 import { keepUnreadableMentionsAsText, MentionLinkPaste } from "./mention-link-node";
 import { MentionMenu, mentionSearch, parseMentionQuery, useMentionMenu, type SkillMentions, type ThreadSettingControls } from "./mention-menu";
 import { ModelMentionNode } from "./model-mentions";
@@ -58,8 +60,8 @@ import type { ArtifactMentions } from "./artifact-mentions";
 import { ResourceMentionNode, type ResourceMentions } from "./resource-mentions";
 
 interface SuggestionState {
-  /** Which trigger is active: `/` commands, `@` mentions (OS-3439) and `@@` thread settings (OS-3446), `#` pull requests (OS-2768). */
-  kind: "slash" | "mention" | "pullRequest";
+  /** Which trigger is active: `/` commands, `@` mentions (OS-3439) and `@@` thread settings (OS-3446), `#` pull requests (OS-2768), `{{` an event's fields (OS-3474). */
+  kind: "slash" | "mention" | "pullRequest" | "variable";
   anchor: {
     left: number;
     /** Caret line top (used when the menu flips above the caret). */
@@ -82,6 +84,8 @@ export interface PromptInputMentionApi {
   insertFileMention: (path: string) => void;
   /** Insert a quote block at the cursor, with an empty line under it (OS-2874). */
   insertQuote: (markdown: string) => void;
+  /** Type `{{` at the cursor, which opens the menu of the event's fields (OS-3474). */
+  insertVariable: () => void;
   focus: () => void;
 }
 
@@ -173,6 +177,8 @@ function serializeNode(node: JSONContent, refs: ThreadComposerCommandRef[]): str
       const mention = toPullRequestMention(node.attrs);
       return mention ? attachedPullRequestName(mention) : "";
     }
+    case "eventVariable":
+      return variableText(node.attrs?.name ?? "");
     case "quoteBlock":
       return quoteBlockMarkdown(isRecord(node.attrs) && typeof node.attrs.text === "string" ? node.attrs.text : "");
     case "paragraph":
@@ -281,7 +287,7 @@ function getSuggestionPosition(suggestion: SuggestionState | null, menuItemCount
   // h-8 rows + container padding; the empty state is a single short row.
   const estimatedHeight = Math.min(menuItemCount > 0 ? menuItemCount * 33 + 10 : 44, maxHeight);
   // The mention filters need the wider menu to fit in one row; a narrow composer scrolls them.
-  const width = Math.min(isMention ? 600 : 520, rightEdge - leftEdge);
+  const width = Math.min(isMention ? 600 : suggestion.kind === "variable" ? 280 : 520, rightEdge - leftEdge);
   const spaceAbove = suggestion.anchor.top - viewportPadding;
   const spaceBelow = window.innerHeight - suggestion.anchor.bottom - viewportPadding;
   // Above whenever it fits, so a short menu never drops over the composer toolbar. The mention menu takes the
@@ -306,7 +312,7 @@ function matchSpacedMention(textBefore: string): RegExpExecArray | null {
   return parsed?.category && parsed.category.key !== "file" && !parsed.query.startsWith(" ") ? match : null;
 }
 
-function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): SuggestionState | null {
+function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>, variables: readonly EventVariable[]): SuggestionState | null {
   if (!editor.state.selection.empty) {
     return null;
   }
@@ -317,6 +323,13 @@ function getSuggestionState(editor: NonNullable<ReturnType<typeof useEditor>>): 
   }
 
   const textBefore = $from.parent.textBetween(0, $from.parentOffset, undefined, suggestionLeafText);
+
+  // `${{` is GitHub's. Other text in braces matches nothing, so it opens no menu.
+  const variableToken = variables.length > 0 ? /(?:^|[^${])(\{\{[^{}\n\uFFFC]{0,60})$/.exec(textBefore)?.[1] : undefined;
+  if (variableToken && matchVariables(variables, variableToken.slice(2)).length > 0) {
+    const { from } = editor.state.selection;
+    return { kind: "variable", anchor: getAnchor(editor), query: variableToken.slice(2), range: { from: from - variableToken.length, to: from } };
+  }
 
   const slashMatch = /(?:^|\s)(\/[a-z0-9:-]*)$/.exec(textBefore.toLowerCase());
   if (slashMatch) {
@@ -393,6 +406,9 @@ export function PromptInputTiptapTextarea({
   onAutoSubmit,
 }: PromptInputTiptapTextareaProps) {
   const controller = usePromptInputController();
+  const eventVariables = useEventVariables();
+  const variablesRef = useRef<readonly EventVariable[]>([]);
+  useLayoutEffect(() => { variablesRef.current = eventVariables?.variables ?? []; }, [eventVariables]);
   const attachments = usePromptInputAttachments();
   const attachmentsRef = useRef(attachments);
   useLayoutEffect(() => { attachmentsRef.current = attachments; }, [attachments]);
@@ -540,9 +556,15 @@ export function PromptInputTiptapTextarea({
     ]).run();
   }, []);
 
+  const selectVariable = useCallback(({ name }: EventVariable) => {
+    const currentSuggestion = suggestionRef.current;
+    if (!currentSuggestion) return;
+    editorRef.current?.chain().focus().deleteRange(currentSuggestion.range).insertContent({ type: "eventVariable", attrs: { name } }).run();
+  }, []);
+
   /** The token at the caret, none while a dismissed one grows: any deletion, or leaving it, ends that. */
   const readSuggestion = useCallback((currentEditor: NonNullable<ReturnType<typeof useEditor>>) => {
-    const next = getSuggestionState(currentEditor);
+    const next = getSuggestionState(currentEditor, variablesRef.current);
     const { closedOn } = mentionMenuRef.current;
     // Escape dismisses a token, and so does a second word that found nothing: more words can't find more.
     const dismissed = dismissedRef.current ?? (closedOn?.includes(" ") && closedOn === suggestionRef.current?.query && closedOn !== next?.query ? suggestionRef.current : null);
@@ -582,6 +604,7 @@ export function PromptInputTiptapTextarea({
       MentionLinkPaste,
       PullRequestMentionNode.configure({ projectId: pullRequestMentions?.projectId }),
       QuoteBlockNode,
+      ...(eventVariables ? [EventVariableNode] : []),
     ],
     content: typeof initialContent === "object" ? keepUnreadableMentionsAsText(initialContent) : plainTextToDoc(initialContent ?? controller.textInput.value ?? "", referenceFiles, pullRequestMentions?.repos, slashCommands),
     editorProps: {
@@ -610,7 +633,8 @@ export function PromptInputTiptapTextarea({
             ? matchComposerSlashCommands(slashCommandsRef.current, currentSuggestion.query)
             : [];
         const pullRequestItems = currentSuggestion?.kind === "pullRequest" ? pullRequestsRef.current?.items ?? [] : [];
-        const menuLength = currentSuggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
+        const variableItems = currentSuggestion?.kind === "variable" ? matchVariables(variablesRef.current, currentSuggestion.query) : [];
+        const menuLength = (currentSuggestion?.kind === "pullRequest" ? pullRequestItems : currentSuggestion?.kind === "variable" ? variableItems : slashItems).length;
         if (currentSuggestion?.kind === "mention" && mentionMenuRef.current.handleKeyDown(event, currentSuggestion.query)) return true;
         // Shift+Tab is the composer's mode shortcut (docs/specs/cli-thread-modes.md).
         if (currentSuggestion && menuLength > 0 && !(event.key === "Tab" && event.shiftKey)) {
@@ -636,6 +660,10 @@ export function PromptInputTiptapTextarea({
               event.preventDefault();
               if (currentSuggestion.kind === "pullRequest") {
                 selectPullRequest(pullRequestItems[activeIndexRef.current] ?? pullRequestItems[0]);
+                return true;
+              }
+              if (currentSuggestion.kind === "variable") {
+                selectVariable(variableItems[activeIndexRef.current] ?? variableItems[0]);
                 return true;
               }
               const item = slashItems[activeIndexRef.current] ?? slashItems[0];
@@ -735,6 +763,13 @@ export function PromptInputTiptapTextarea({
           .insertContent([{ type: "quoteBlock", attrs: { text: markdown } }, { type: "paragraph" }])
           .scrollIntoView()
           .run();
+      },
+      insertVariable: () => {
+        const currentEditor = editorRef.current;
+        if (!currentEditor?.isEditable || suggestionRef.current?.kind === "variable") return;
+        // An editor nobody has clicked in has its cursor at the start.
+        const isUntouched = !currentEditor.isFocused && currentEditor.state.selection.from <= 1;
+        currentEditor.chain().focus(isUntouched ? "end" : null).insertContent({ type: "text", text: "{{" }).run();
       },
       focus: () => editorRef.current?.commands.focus("end"),
     };
@@ -902,7 +937,8 @@ export function PromptInputTiptapTextarea({
     [slashCommands, suggestion]
   );
   const pullRequestItems = suggestion?.kind === "pullRequest" ? pullRequestMentions?.items ?? [] : [];
-  const menuItemCount = suggestion?.kind === "pullRequest" ? pullRequestItems.length : slashItems.length;
+  const variableItems = suggestion?.kind === "variable" ? matchVariables(eventVariables?.variables ?? [], suggestion.query) : [];
+  const menuItemCount = suggestion?.kind === "pullRequest" ? pullRequestItems.length : suggestion?.kind === "variable" ? variableItems.length + 1 : slashItems.length;
 
   // Attached to the active row so keyboard navigation keeps it visible
   // inside the scrollable menu. Stable, so only a moved highlight scrolls: a
@@ -921,7 +957,7 @@ export function PromptInputTiptapTextarea({
   // `#` opens only once the project has an open PR in a connected repository.
   const isMenuOpen =
     suggestion !== null &&
-    (suggestion.kind === "mention" ? mentionMenu.menu !== null : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : slashCommands.length > 0);
+    (suggestion.kind === "mention" ? mentionMenu.menu !== null : suggestion.kind === "pullRequest" ? pullRequestMentions?.isAvailable === true : suggestion.kind === "variable" ? variableItems.length > 0 : slashCommands.length > 0);
   // A dialog or popover around the composer closes on Escape from the document's capture phase, before the editor
   // sees the key. The window comes first, so an open menu takes it there.
   useEffect(() => {
@@ -978,6 +1014,8 @@ export function PromptInputTiptapTextarea({
             activeItemRef={activeItemRef}
             onSelect={selectPullRequest}
           />
+        ) : suggestion.kind === "variable" ? (
+          <EventVariableRows items={variableItems} activeIndex={activeIndex} activeItemRef={activeItemRef} onSelect={selectVariable} />
         ) : suggestion.kind === "mention" ? (
           mentionMenu.menu ? <MentionMenu {...mentionMenu} menu={mentionMenu.menu} id={mentionListId} /> : null
         ) : slashItems.length > 0 ? (

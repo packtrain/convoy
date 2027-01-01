@@ -551,6 +551,7 @@ both steps.
 | `automations pause\|resume <automationId>` | Stop or restart an Automation |
 | `automations delete <automationId>` | Delete an Automation. The threads it started stay |
 | `automations runs <automationId>` | List an Automation's recent runs, newest first, and why a skipped one was skipped |
+| `automations fields --on <trigger>` | List the fields of a Trigger's event that a prompt can name |
 | `automations limit [<runsPerHour>]` | Print the project's Runs per hour, or set it |
 | `automations workspace [--retry]` | Show the project's workspace, where Automations that run as the project run |
 | `lists list` | List project Lists (Backlog and friends) |
@@ -1042,6 +1043,11 @@ convoy automations workspace [--retry]
   and `--set team=` clears it. The command doesn't allow the event: a project
   admin does that in Convoy, and the automation doesn't start until then. See
   [Start an automation from a service](/docs/using/connections#start-an-automation-from-a-service).
+- A thread's `--prompt` can name the event's fields, such as `{{event.title}}`.
+  The agent finds each value in the details below the prompt, marked as data that
+  other people wrote. `convoy automations fields --on <trigger>` lists the fields.
+  A saved prompt that the prompt uses can name them too. Convoy warns when the
+  Trigger doesn't have a field. In single quotes, the shell leaves the braces alone.
 - `--allow linear:LINEAR_CREATE_LINEAR_ISSUE` asks a project admin to let the
   threads of this Automation use a tool that changes data without asking. Repeat
   it for more tools. Name the connection by its ID, name or service from

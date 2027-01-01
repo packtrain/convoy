@@ -4,7 +4,7 @@ import type { MutationCtx } from "../../../_generated/server";
 import { ConvexError, type ObjectType } from "convex/values";
 import type { Doc, Id } from "../../../_generated/dataModel";
 import { requireAuthorizedProject, type AuthenticatedAccess } from "../../../lib/access/permissions";
-import { isWorktreeParent, spaceWorktree, type CliScriptRequest, type ThreadSubscriber, type ThreadSubscriptionEvent } from "../../../lib/contracts/validators";
+import { isWorktreeParent, spaceWorktree, type CliScriptRequest, type MessageEvent, type ThreadSubscriber, type ThreadSubscriptionEvent } from "../../../lib/contracts/validators";
 import { ensure } from "../../../lib/shared/ensure";
 import { resolveSlashCommandComposerContent } from "../../../lib/slashCommands/composer";
 import { ProjectPermission } from "../../../../lib/authz/permissions";
@@ -307,7 +307,7 @@ export async function createThreadCore(
     /** A Bash step opening its lane thread (OS-1886): the first message is a script request. */
     scriptRequest?: CliScriptRequest;
     /** An Automation's thread: its first message is sent by the Automation (docs/specs/automations.md#the-thread). */
-    automation?: { automationId: Id<"automations">; automationRule: number; background: boolean };
+    automation?: { automationId: Id<"automations">; automationRule: number; background: boolean; event?: Omit<MessageEvent, "at"> & { text: string } };
     /** The Automations behind the thread: an Automation's own, or a spawning thread's copied (docs/specs/automations.md#the-round-limit). */
     automationRounds?: AutomationRounds;
     /** A Recurrence's thread on a new Occurrence (docs/specs/recurring-tasks.md#starting-the-thread). */
@@ -334,7 +334,10 @@ export async function createThreadCore(
   const now = Date.now();
   const attachments = assertValidMessageAttachments(args.attachments);
   const artifacts = await requireMessageArtifacts(ctx, access.principal, args.artifactIds, profile.projectId);
-  const trimmedContent = args.content.trim();
+  const prompt = args.content.trim();
+  const event = automation?.event;
+  const underPrompt = event ? `${prompt ? "\n\n" : ""}${event.text.trim()}` : "";
+  const trimmedContent = prompt + underPrompt;
   if (trimmedContent.length === 0 && attachments.length === 0 && artifacts.length === 0 && !task && !pullRequest && !issue) {
     throw new ConvexError(errors.MESSAGE_CONTENT_REQUIRED);
   }
@@ -352,12 +355,14 @@ export async function createThreadCore(
   let processedContent: string | undefined;
   if (hasSlashCommandRefs) {
     const project = await ensure(getActiveProjectById(ctx, profile.projectId)).notNull(errors.PROJECT_NOT_FOUND);
-    processedContent = await resolveSlashCommandComposerContent(ctx, {
+    // Only in the prompt: a command in an event's text is someone else's.
+    const resolved = await resolveSlashCommandComposerContent(ctx, {
       organizationId: project.organizationId,
       projectId: project._id,
-      displayContent: trimmedContent,
+      displayContent: prompt,
       composerDocument: args.composerDocument,
     });
+    processedContent = resolved === undefined ? undefined : resolved + underPrompt;
   }
   // Group children share one task, so the task name would title every tab identically
   // (OS-1559) — inside a group the prompt wins, elsewhere the task name does.
@@ -433,7 +438,9 @@ export async function createThreadCore(
     runtimeCommand,
     workflowRunStepId,
     scriptRequest,
-    sentBy: automation ? { kind: "automation", automationId: automation.automationId } : undefined,
+    sentBy: automation
+      ? { kind: "automation", automationId: automation.automationId, ...(event ? { event: { line: event.line, at: prompt.length, ...(event.values ? { values: event.values } : {}) } } : {}) }
+      : undefined,
     attachments: attachments.map((attachment) => ({
       storageId: attachment.storageId,
       fileName: attachment.fileName,

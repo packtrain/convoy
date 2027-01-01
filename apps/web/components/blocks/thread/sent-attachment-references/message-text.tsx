@@ -9,9 +9,12 @@ import type { ThreadMessageAttachment } from "@/components/blocks/thread/respons
 import { api } from "@/convex/_generated/api";
 import { useCachedRead, useTranscriptReadCache } from "@/components/blocks/thread/transcript-read-cache-context";
 import type { Id } from "@/convex/_generated/dataModel";
+import { withValues } from "@/convex/lib/contracts/eventVariables";
+import type { MessageEvent } from "@/convex/lib/contracts/validators";
 import { SlashCommandDisplayText, splitSlashCommandDisplayLinks } from "@/lib/slash-commands/display";
 import { splitAttachmentReferences, splitFileMentions } from "@/lib/threads/message-attachments";
 import { splitMentionLinks } from "@/lib/threads/mention-links";
+import { SentVariables } from "@/components/blocks/thread/event-variables";
 import { ModelMentionPill } from "@/components/blocks/thread/model-mentions";
 import { ResourceMentionPill } from "@/components/blocks/thread/resource-mentions";
 import { CodeCitationChip, SentQuote, splitCodeCitations, splitQuotes, type QuotePart } from "@/components/blocks/thread/thread-quotes";
@@ -35,6 +38,8 @@ interface Props {
   /** Connected repositories whose `owner/repo#123` renders as a PR chip. */
   repos: readonly { owner: string; name: string }[];
   projectId?: Id<"projects">;
+  /** What an automation's message shows in place of its variables. */
+  values?: MessageEvent["values"];
 }
 
 /** An `@path` repository file, colored like its composer pill. */
@@ -46,7 +51,7 @@ export function FileMentionLabel({ path }: { path: string }) {
   );
 }
 
-export function SentMessageText({ text, messageId, attachments, repos, projectId }: Props) {
+export function SentMessageText({ text, messageId, attachments, repos, projectId, values }: Props) {
   const [requested, setRequested] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   // One-shot through the view's cache: a row the live window remounts reuses
@@ -117,8 +122,8 @@ export function SentMessageText({ text, messageId, attachments, repos, projectId
             return <SlashCommandDisplayText key={partIndex} text={`[${part.label}](convoy://${scheme}/${key})`} />;
           }
           if (part.type === "citation") return <CodeCitationChip key={partIndex} citation={part.citation} />;
-          if (part.type === "quote") return <SentQuote key={partIndex} text={part.text} first={partIndex === 0} last={partIndex === parts.length - 1} />;
-          if (part.type === "text") return part.value;
+          if (part.type === "quote") return <SentQuote key={partIndex} text={values ? withValues(part.text, values) : part.text} first={partIndex === 0} last={partIndex === parts.length - 1} />;
+          if (part.type === "text") return <SentVariables key={partIndex} text={part.value} values={values}>{(text) => text}</SentVariables>;
           if (part.type === "file") return <FileMentionLabel key={partIndex} path={part.path} />;
           if (part.type === "model") return <ModelMentionPill key={partIndex} mention={part.mention} />;
           if (part.type === "resource") return <ResourceMentionPill key={partIndex} mention={part.mention} />;

@@ -193,9 +193,23 @@ export const resolve = internalQuery({
   returns: v.object({ source: automationEventSourceValidator, fields: v.array(eventField) }),
   handler: async (ctx, { projectId, before, ...args }) => {
     const source = await resolveEventSource(ctx, await ensure(getActiveProjectById(ctx, projectId)).notNull(errors.event), args.source, before);
-    const connection = await getConnection(ctx, source.connectionId);
-    const saved = connection?.route && (await getGatewayEvents(ctx, connection.route.gatewayAccountId, connection.provider));
-    return { source, fields: saved?.events.find(({ slug }) => slug === source.event)?.fields ?? [] };
+    return { source, fields: await storedFields(ctx, await getConnection(ctx, source.connectionId), source.event) };
+  },
+});
+
+/** What the catalog says that an event has. Empty when it says nothing, or the connection is gone. */
+async function storedFields(ctx: QueryCtx, connection: Doc<"connectorConnections"> | null, event: string) {
+  const saved = connection?.route && (await getGatewayEvents(ctx, connection.route.gatewayAccountId, connection.provider));
+  return saved?.events.find(({ slug }) => slug === event)?.fields ?? [];
+}
+
+/** The fields of an event of one of the project's connections, for the variables of an automation. The caller checked access. */
+export const fieldsOfEvent = internalQuery({
+  args: { projectId: v.id("projects"), connectionId: v.id("connectorConnections"), event: v.string() },
+  returns: v.union(v.object({ provider: v.string(), event: v.string(), fields: v.array(eventField) }), v.null()),
+  handler: async (ctx, { projectId, connectionId, event }) => {
+    const connection = await getConnection(ctx, connectionId);
+    return connection?.projectId === projectId ? { provider: connection.provider, event, fields: await storedFields(ctx, connection, event) } : null;
   },
 });
 

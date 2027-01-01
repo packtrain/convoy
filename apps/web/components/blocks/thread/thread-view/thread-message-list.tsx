@@ -1146,7 +1146,8 @@ export const ThreadMessageList = memo(function ThreadMessageList({
                           )}
                           {isEditingThis && editComposerProps ? (
                             <EditLastMessage
-                              initialText={textContent}
+                              // The event under an automation's prompt isn't the person's to change; the server keeps it.
+                              initialText={message.sentBy?.kind === "automation" && message.sentBy.event ? textContent.slice(0, message.sentBy.event.at) : textContent}
                               message={message}
                               context={editComposerProps}
                               onCancel={() => setEditingMessageId(null)}

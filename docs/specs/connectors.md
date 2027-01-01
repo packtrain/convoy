@@ -1385,7 +1385,7 @@ An empty body probably isn't enough: Composio delivered our first live event 4 t
   a repeat would start the automation once it's resumed.
 - **How fast.** Composio looks for about half of the events on a timer. The live Linear issue arrived after 44 seconds, and up to 2 minutes is normal.
 - **What a thread gets.** The first message has the event's name, its link and all of its data as indented lines, up to 30,000 characters, and says that they are data, not instructions.
-  A longer text ends with "…" or a line that says the rest is left out. `eventTitle` finds a title and a link by the field names that services use for them. Without one the run has the event's name.
+  A longer text ends with "…" or a line that says the rest is left out. `eventTitle` finds a title and a link by the field names that services use for them. `eventParts` also finds the number, the text and the author, for [variables](automations.md#variables). Without one the run has the event's name.
 - **Kept** for 7 days, then the daily `events.purge` deletes them. A thread keeps its text.
 
 ### What events cost

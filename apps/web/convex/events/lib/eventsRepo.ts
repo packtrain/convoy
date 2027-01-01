@@ -1,4 +1,4 @@
-import type { MutationCtx } from "../../_generated/server";
+import type { MutationCtx, QueryCtx } from "../../_generated/server";
 import type { Id } from "../../_generated/dataModel";
 import type { AppEvent } from "../../lib/contracts/appEvents";
 
@@ -10,6 +10,11 @@ export async function insertEvents(ctx: MutationCtx, events: AppEvent[]): Promis
     eventIds.push(held ? null : await ctx.db.insert("events", event));
   }
   return eventIds;
+}
+
+/** When it happened. Null once it is gone. */
+export async function getEventTime(ctx: QueryCtx, eventId: Id<"events">): Promise<number | null> {
+  return (await ctx.db.get("events", eventId))?._creationTime ?? null;
 }
 
 /** Janitor: delete if present (rows may already be gone after manual cleanup). */

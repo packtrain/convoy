@@ -5881,6 +5881,7 @@ describe("cliMessages", () => {
       return {
         ctx,
         user,
+        project,
         asUser,
         t,
         profile,
@@ -5924,6 +5925,26 @@ describe("cliMessages", () => {
       await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "again", pullRequestUrl: null });
       expect(await readPullRequest()).toBeUndefined();
       expect((await t.run((runCtx) => runCtx.db.get("cliThreads", chat._id)))?.attachedPullRequest).toBeUndefined();
+    });
+
+    // OS-3474. Closest: the two around it, which edit a person's message, so nothing stands under the prompt.
+    test("an edit of an automation's message changes the prompt, and the event stays under it", async () => {
+      const { user, project, asUser, t, chat, lastMessageId } = await setupStoppedRun();
+      const automationId = await t.run((runCtx) => runCtx.db.insert("automations", {
+        projectId: project._id, name: "Fixer", paused: true, actingUserId: user._id, runAs: "member", trigger: { kind: "task.created", conditions: [] }, actions: [],
+      }));
+      const command = { type: "slash-command" as const, scope: "project" as const, key: "fix", canonicalKey: "project:fix", displayLabel: "/fix" };
+      const id = await asUser.mutation(api.slashCommands.core.createInProject, { projectId: project._id, key: "fix", content: "Repair" });
+      const values = [{ name: "title", value: "Login fails" }];
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, { sentBy: { kind: "automation", automationId, event: { line: "Issue opened", at: 3, values } } }));
+
+      const prompt = "[/fix](convoy://command/project:fix) {{event.title}}";
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: prompt, composerDocument: { version: 1, refs: [{ ...command, id }] } });
+      const [chunk] = await getMessageTextChunks(t, chat._id, lastMessageId);
+      expect(chunk.normalizedEvent).toMatchObject({ kind: "text", text: `${prompt} the bug` });
+      const message = await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId));
+      expect(message?.sentBy).toEqual({ kind: "automation", automationId, event: { line: "Issue opened", at: prompt.length, values } });
+      expect(message?.processedContent).toBe("Repair {{event.title}} the bug");
     });
 
     test("keeps the message's issue, and an issue alone resends (docs/specs/github-issues.md#attached-issues)", async () => {

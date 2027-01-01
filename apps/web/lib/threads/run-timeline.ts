@@ -3,6 +3,7 @@ import type {
   CliRunDiffSummaryPreview,
   CliMessageSentBy,
 } from "@/convex/lib/contracts/validators";
+import { withValues } from "@/convex/lib/contracts/eventVariables";
 import { decisionLine } from "@/lib/integrations/naming";
 
 /** Minimal envelope shape the timeline needs (structural on purpose). */
@@ -40,7 +41,9 @@ export function buildTimelineRuns(
     if (message.role !== "user" || !message.runId || promptByRun.has(message.runId)) {
       continue;
     }
-    promptByRun.set(message.runId, decisionLine(message.sentBy) ?? userTextById.get(message._id) ?? "");
+    const text = userTextById.get(message._id) ?? "";
+    const event = message.sentBy?.kind === "automation" ? message.sentBy.event : undefined;
+    promptByRun.set(message.runId, event ? withValues(text.slice(0, event.at), event.values) : (decisionLine(message.sentBy) ?? text));
   }
 
   const runs: TimelineRun[] = [];
