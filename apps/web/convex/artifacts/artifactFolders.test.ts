@@ -169,7 +169,7 @@ describe("artifact folders", () => {
     expect(await names({ folderId: null, paginationOpts: { numItems: 20, cursor: first.continueCursor } })).toEqual(["Second root doc"]);
 
     // What agents and `@` mentions read: every folder, and still no one else's private file.
-    expect(await names({})).toEqual(["a doc", "B doc", "Deep doc", "Mine doc", "Root doc", "Second root doc"]);
+    expect((await names({ sort: "updatedAt" })).sort()).toEqual(["B doc", "Deep doc", "Mine doc", "Root doc", "Second root doc", "a doc"]);
     expect((await names({ search: "doc", folderId: deep })).sort()).toEqual(["B doc", "Deep doc", "Mine doc", "Root doc", "Second root doc", "a doc"]);
     expect((await names({ search: "deep" }))).toEqual(["Deep doc"]);
     // A result can be anywhere, so the page asks for its folder's name; other searches and a folder's own list don't read it.

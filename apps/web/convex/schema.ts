@@ -1039,15 +1039,11 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_task_and_updatedAt", ["taskId", "updatedAt"])
-    // The project list, one per sort key (docs/specs/project-artifacts.md#artifacts).
+    // The whole project, by last update only: agents, `@` mentions, the CLI (docs/specs/project-artifacts.md#artifacts).
     .index("by_project_and_visibility_and_updatedAt", ["projectId", "visibility", "updatedAt"])
-    .index("by_project_and_visibility_and_createdAt", ["projectId", "visibility", "createdAt"])
-    .index("by_project_and_visibility_and_nameSortKey", ["projectId", "visibility", "nameSortKey"])
     // An owner's artifacts of one visibility: Private, Shared by you, and the owner halves of the merged lists.
     .index("by_project_and_createdBy_and_visibility_and_updatedAt", ["projectId", "createdBy", "visibility", "updatedAt"])
-    .index("by_project_and_createdBy_and_visibility_and_createdAt", ["projectId", "createdBy", "visibility", "createdAt"])
-    .index("by_project_and_createdBy_and_visibility_and_nameSortKey", ["projectId", "createdBy", "visibility", "nameSortKey"])
-    // The same lists for one folder, or the root (docs/specs/project-artifacts.md#folders).
+    // The same lists for one folder, or the root, one per sort key (docs/specs/project-artifacts.md#folders).
     .index("by_project_folder_visibility_updatedAt", ["projectId", "folderId", "visibility", "updatedAt"])
     .index("by_project_folder_visibility_createdAt", ["projectId", "folderId", "visibility", "createdAt"])
     .index("by_project_folder_visibility_nameSortKey", ["projectId", "folderId", "visibility", "nameSortKey"])

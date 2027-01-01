@@ -185,15 +185,21 @@ describe("artifacts", () => {
         await create("api notes");
         vi.advanceTimersByTime(1000);
         await asUser.mutation(api.artifacts.artifacts.updateTaskArtifact, { artifactId: betaId, content: "edited" });
-        const names = async (args: { sort?: "updatedAt" | "createdAt" | "name"; contentType?: "markdown" | "html"; search?: string }) =>
+        const names = async (args: { sort?: "updatedAt" | "createdAt" | "name"; contentType?: "markdown" | "html"; search?: string; folderId?: null }) =>
           (await asUser.query(api.artifacts.artifacts.listProjectArtifacts, { projectId: project._id, paginationOpts: page, ...args })).page.map(
             (artifact) => artifact.name
           );
 
         expect(await names({})).toEqual(["Beta plan", "api notes", "Gamma plan", "Alpha report"]);
-        expect(await names({ sort: "createdAt" })).toEqual(["api notes", "Gamma plan", "Alpha report", "Beta plan"]);
+        expect(await names({ folderId: null, sort: "createdAt" })).toEqual(["api notes", "Gamma plan", "Alpha report", "Beta plan"]);
         // Name sorts case-insensitively.
-        expect(await names({ sort: "name" })).toEqual(["Alpha report", "api notes", "Beta plan", "Gamma plan"]);
+        expect(await names({ folderId: null, sort: "name" })).toEqual(["Alpha report", "api notes", "Beta plan", "Gamma plan"]);
+        // The whole project has no index for those two, so it says so instead of returning another order. A search ignores the sort.
+        for (const sort of ["createdAt", "name"] as const) {
+          await expect(names({ sort })).rejects.toThrow(errors.ARTIFACT_SORT_NEEDS_FOLDER);
+          expect((await names({ sort, search: "plan" })).sort()).toEqual(["Beta plan", "Gamma plan"]);
+        }
+        expect(await names({ sort: "updatedAt" })).toEqual(await names({}));
         expect(await names({ contentType: "html" })).toEqual(["Alpha report"]);
         expect((await names({ search: "plan" })).sort()).toEqual(["Beta plan", "Gamma plan"]);
         expect(await names({ search: "plan", contentType: "html" })).toEqual([]);

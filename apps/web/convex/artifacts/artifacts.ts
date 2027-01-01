@@ -167,6 +167,7 @@ export const listProjectArtifacts = query({
     paginationOpts: paginationOptsValidator,
     /** Default `anyone`: the team's artifacts and the caller's private ones. */
     owner: v.optional(artifactOwnerFilterValidator),
+    /** Default `updatedAt`, the only one without a `folderId`. A search ignores it. */
     sort: v.optional(artifactListSortValidator),
     contentType: v.optional(artifactContentTypeValidator),
     /** Covers the whole project, whatever `folderId` says. */
@@ -187,6 +188,8 @@ export const listProjectArtifacts = query({
       return { page: [], isDone: true, continueCursor: "" };
     }
     const search = normalizeArtifactSearch(args.search);
+    const sort = args.sort ?? "updatedAt";
+    ensure(search !== undefined || folderId !== undefined || sort === "updatedAt").isTrue(errors.ARTIFACT_SORT_NEEDS_FOLDER);
     const result = await paginateProjectArtifacts(
       ctx,
       {
@@ -194,7 +197,7 @@ export const listProjectArtifacts = query({
         folderId,
         userId: auth.user._id,
         owner: args.owner ?? "anyone",
-        sort: args.sort ?? "updatedAt",
+        sort,
         contentType: args.contentType,
         search,
       },

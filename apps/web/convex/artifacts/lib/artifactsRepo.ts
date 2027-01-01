@@ -59,17 +59,9 @@ export async function listArtifactsByTaskNewestFirst(ctx: Ctx, taskId: Id<"tasks
     .collect();
 }
 
-const LIST_INDEX = {
-  updatedAt: "by_project_and_visibility_and_updatedAt",
-  createdAt: "by_project_and_visibility_and_createdAt",
-  name: "by_project_and_visibility_and_nameSortKey",
-} as const satisfies Record<ArtifactListSort, string>;
-
-const OWNER_LIST_INDEX = {
-  updatedAt: "by_project_and_createdBy_and_visibility_and_updatedAt",
-  createdAt: "by_project_and_createdBy_and_visibility_and_createdAt",
-  name: "by_project_and_createdBy_and_visibility_and_nameSortKey",
-} as const satisfies Record<ArtifactListSort, string>;
+// The whole project sorts by `updatedAt` only; the other sorts need a folder (`listProjectArtifacts` refuses them without one).
+const LIST_INDEX = "by_project_and_visibility_and_updatedAt";
+const OWNER_LIST_INDEX = "by_project_and_createdBy_and_visibility_and_updatedAt";
 
 const FOLDER_LIST_INDEX = {
   updatedAt: "by_project_folder_visibility_updatedAt",
@@ -123,8 +115,8 @@ export async function paginateProjectArtifacts(
     const query = stream(ctx.db, schema).query("artifacts");
     if (args.folderId === undefined) {
       return owner === "caller"
-        ? query.withIndex(OWNER_LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("createdBy", userId).eq("visibility", visibility)).order(order)
-        : query.withIndex(LIST_INDEX[sort], (q) => q.eq("projectId", projectId).eq("visibility", visibility)).order(order);
+        ? query.withIndex(OWNER_LIST_INDEX, (q) => q.eq("projectId", projectId).eq("createdBy", userId).eq("visibility", visibility)).order(order)
+        : query.withIndex(LIST_INDEX, (q) => q.eq("projectId", projectId).eq("visibility", visibility)).order(order);
     }
     // The root's artifacts store no folder.
     const folderId = args.folderId ?? undefined;

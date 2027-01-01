@@ -104,12 +104,18 @@ Fields that change from `taskArtifacts`:
   artifact. Absent means the root, so artifacts from before folders need no
   migration. Task artifacts never have one.
 
-Indexes. Each list index exists once per sort key `S`: `updatedAt`,
-`createdAt`, `nameSortKey`.
+Indexes. The Artifacts page lists one folder, or the root; agents, `@` mentions,
+and the CLI can list the whole project.
 
-- `[projectId, visibility, S]`: the team list. "Team, by others" filters it to
-  other owners.
-- `[projectId, createdBy, visibility, S]`: Private and "Team, by you".
+- `[projectId, folderId, visibility, S]` and
+  `[projectId, folderId, createdBy, visibility, S]` (OS-3495): one folder's
+  lists, once per sort key `S`: `updatedAt`, `createdAt`, `nameSortKey`. The
+  first is the team list, which "Team, by others" filters to other owners. The
+  second is Private and "Team, by you".
+- `[projectId, visibility, updatedAt]` and
+  `[projectId, createdBy, visibility, updatedAt]`: the same two for the whole
+  project, by last update only. `listProjectArtifacts` refuses another sort
+  without a `folderId` (null is the root).
 - "Owned by anyone" (team plus your private) and "Owned by you" (your team plus
   your private) merge two ranges with `mergedStream`, then paginate.
 - `search_name` on `name`, filter fields `projectId`, `visibility`,
@@ -120,12 +126,6 @@ Indexes. Each list index exists once per sort key `S`: `updatedAt`,
   The server keeps the query's first 16 runs of letters and digits, the terms
   Convex reads and its limit. A query of only punctuation lists everything.
 - a task's artifacts: unchanged, `by_task_and_updatedAt`.
-- `[projectId, folderId, visibility, S]` and
-  `[projectId, folderId, createdBy, visibility, S]` (OS-3495): the same two
-  lists for one folder, which is what the Artifacts page reads. The
-  project-wide ones above serve agents, `@` mentions, and the CLI. Those only
-  sort by `updatedAt`; the project-wide `createdAt` and `nameSortKey` indexes
-  stay for tabs opened before folders and can go later.
 
 The Type filter is a stream filter, not an index field.
 
