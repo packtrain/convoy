@@ -16,17 +16,10 @@ import {
   GitBranch,
   Heading,
   UserRound,
-  CircleCheck,
   CircleDot,
-  CircleX,
-  GitMerge,
-  GitPullRequest,
-  GitPullRequestClosed,
   MessageSquarePlus,
-  Plug,
   SquarePlus,
   Tag,
-  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import type {
@@ -46,17 +39,17 @@ import { editsText, visibleName } from "@/lib/integrations/naming";
 
 // The catalogs' looks; what each Trigger is about and what each Action needs live in the contract.
 
-export const TRIGGER_UI: Record<AutomationTriggerKind, { icon: LucideIcon; group: string; when: string }> = {
-  "pull_request.opened": { icon: GitPullRequest, group: "Pull requests", when: "a pull request opens" },
-  "pull_request.merged": { icon: GitMerge, group: "Pull requests", when: "a pull request is merged" },
-  "pull_request.closed": { icon: GitPullRequestClosed, group: "Pull requests", when: "a pull request is closed without merging" },
-  "task.created": { icon: SquarePlus, group: "Tasks", when: "a task is created" },
-  "task.status_changed": { icon: Workflow, group: "Tasks", when: "a task's status changes" },
-  "issue.opened": { icon: CircleDot, group: "GitHub Issues", when: "an issue opens" },
-  "issue.closed": { icon: CircleCheck, group: "GitHub Issues", when: "an issue is closed" },
-  "issue.labeled": { icon: Tag, group: "GitHub Issues", when: "a label is added to an issue" },
-  "commit.checks_failed": { icon: CircleX, group: "Checks", when: "checks fail on a branch" },
-  "connection.event": { icon: Plug, group: "Connections", when: "something happens in a connection" },
+export const TRIGGER_UI: Record<AutomationTriggerKind, { group: string; when: string }> = {
+  "pull_request.opened": { group: "Pull requests", when: "a pull request opens" },
+  "pull_request.merged": { group: "Pull requests", when: "a pull request is merged" },
+  "pull_request.closed": { group: "Pull requests", when: "a pull request is closed without merging" },
+  "task.created": { group: "Tasks", when: "a task is created" },
+  "task.status_changed": { group: "Tasks", when: "a task's status changes" },
+  "issue.opened": { group: "GitHub Issues", when: "an issue opens" },
+  "issue.closed": { group: "GitHub Issues", when: "an issue is closed" },
+  "issue.labeled": { group: "GitHub Issues", when: "a label is added to an issue" },
+  "commit.checks_failed": { group: "Checks", when: "checks fail on a branch" },
+  "connection.event": { group: "Connections", when: "something happens in a connection" },
 };
 
 export const ACTION_UI: Record<AutomationActionKind, { icon: LucideIcon; does: string }> = {

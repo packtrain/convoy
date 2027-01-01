@@ -30,6 +30,8 @@ export type EventField = {
   options: string[];
   /** Its values can be read from the service. */
   listed: boolean;
+  /** An object, which counts as its name. Only what reads a name can read it. */
+  named?: true;
 };
 
 export type CatalogEvent = {
@@ -206,7 +208,7 @@ function toFields(service: string, payload: Fields): EventField[] {
       const path = keys.join(".");
       // The name of a card is called "Card". Each next name is longer, for when another field has the one before.
       const names = isWord && above.length > 0 ? [above.slice(-1), keys.slice(-2), keys] : [[short in properties ? short : key], keys.slice(-2), keys];
-      found.push({ field: { path, ...kind, listed: eventChoice(service, path, true) !== null }, names });
+      found.push({ field: { path, ...kind, listed: eventChoice(service, path, true) !== null, ...(name !== undefined ? { named: true as const } : {}) }, names });
     }
   }
   walk(inner(payload.properties), []);
@@ -240,14 +242,16 @@ export const readData = (json: string): Fields => fields(parse(json, (digits) =>
 /** An event's data to write again with `JSON.stringify`, which gives each number the digits it had. */
 export const rawData = (json: string): Fields => fields(parse(json, (JSON as typeof JSON & { rawJSON(digits: string): unknown }).rawJSON));
 
+/** A plain value as text, or the name of an object. Empty for what has neither. */
+function toText(item: unknown): string[] {
+  const plain = typeof item === "object" && item !== null ? inner(item)[nameOf(inner(item), isPlainData) ?? ""] : item;
+  return typeof plain === "string" || typeof plain === "number" || typeof plain === "boolean" ? [String(plain)] : [];
+}
+
 /** What the data says at a field's path, as text: one value, or several for a list. Null when it says nothing there. A number, or a yes or no, is never the name of an object or an item of a list. */
 export function fieldValues(data: Fields, path: string, kind?: EventField["kind"]): string[] | null {
   let value: unknown = data;
   for (const key of path.split(".")) value = own(inner(value), key);
-  const toText = (item: unknown): string[] => {
-    const plain = typeof item === "object" && item !== null ? inner(item)[nameOf(inner(item), isPlainData) ?? ""] : item;
-    return typeof plain === "string" || typeof plain === "number" || typeof plain === "boolean" ? [String(plain)] : [];
-  };
   if ((kind === "number" || kind === "boolean") && typeof value === "object") return null;
   if (kind === "number") return toText(value).flatMap((text) => (text.trim() === "" || Number.isNaN(Number(text)) ? [] : [exactNumber(text) ?? text]));
   if (Array.isArray(value)) return value.flatMap(toText);
@@ -332,34 +336,61 @@ export function eventItem(service: string, slug: string, data: Fields): string |
   return typeof id === "string" || typeof id === "number" ? String(id) : null;
 }
 
+/** A value that the data has, as text, and its path. */
+type EventPart = { path: string; text: string };
+
 /** The first of `names` that an object near the top of the data has. The closest one wins, then one that the event is named after: `card` for a card. */
-function near(data: Fields, slug: string, names: string[], fits: (value: unknown) => boolean): string | null {
+function near(data: Fields, slug: string, names: string[], read: (value: unknown) => string | null): EventPart | null {
   const isNamed = (name: string) => `_${slug}_`.includes(`_${name.toUpperCase()}_`);
-  let level = [data];
+  let level: { path: string; item: Fields }[] = [{ path: "", item: data }];
   for (let depth = 0; depth < 3; depth++) {
-    for (const name of names) for (const item of level) if (fits(item[name])) return String(item[name]);
-    const inner = level.flatMap((item) => Object.entries(item)).sort(([a], [b]) => Number(isNamed(b)) - Number(isNamed(a)));
-    level = inner.flatMap(([, value]) => (typeof value === "object" && value !== null && !Array.isArray(value) ? [value as Fields] : []));
+    for (const name of names) for (const { path, item } of level) {
+      const text = read(item[name]);
+      if (text !== null) return { path: path + name, text };
+    }
+    const inner = level.flatMap(({ path, item }) => Object.entries(item).map(([key, value]) => ({ key, path: `${path}${key}.`, value }))).sort((a, b) => Number(isNamed(b.key)) - Number(isNamed(a.key)));
+    level = inner.flatMap(({ path, value }) => (typeof value === "object" && value !== null && !Array.isArray(value) ? [{ path, item: value as Fields }] : []));
   }
   return null;
 }
 
-const isLine = (value: unknown) => typeof value === "string" && value.trim() !== "";
+const readLine = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : null);
+const readLink = (value: unknown) => (typeof value === "string" && /^https:\/\/\S+$/.test(value) ? value : null);
+const readNumber = (value: unknown) => readLine(typeof value === "number" ? String(value) : value);
+const readName = (value: unknown) => readLine(toText(value)[0]);
+const oneLine = (part: EventPart | null) => part && { ...part, text: part.text.replace(/\s+/g, " ").trim() };
 
-/** What to call the item, and its link, by the field names that services use for them. Null when none fits. Where outsiders write, a link could be one of theirs. */
+const numbers = ["identifier", "key", "ticket_number"];
+
+/** At most `max` characters, and no half of an emoji. */
+const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).replace(/[\ud800-\udbff]$/, "")}…` : text);
+
+/** What an event is about, by the field names that services use. Null for what none fits. Where outsiders write, a link could be one of theirs. */
+export function eventParts(service: string, slug: string, data: Fields): Record<"title" | "description" | "link" | "author" | "number", EventPart | null> {
+  const link = readsOutsiders(service) ? null : near(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "link", "short_url"], readLink);
+  return {
+    title: oneLine(near(data, slug, ["title", "name", "subject", "summary", "file_name"], readLine)),
+    description: near(data, slug, ["description", "desc", "body", "text", "content", "message", "message_text", "comment", "note", "snippet", "preview"], readLine),
+    link: link && link.text.length <= 2000 ? link : null,
+    author: oneLine(near(data, slug, ["creator", "author", "sender", "created_by", "reporter", "from"], readName)),
+    number: oneLine(near(data, slug, numbers, readNumber)),
+  };
+}
+
+/** What to call the item, and its link. Null when the data has none. */
 export function eventTitle(service: string, slug: string, data: Fields): { title: string | null; url: string | null } {
-  const key = near(data, slug, ["identifier", "key", "ticket_number"], isLine);
-  const title = near(data, slug, ["title", "name", "subject", "summary", "file_name"], isLine);
-  const found = [key, title].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
-  const url = readsOutsiders(service) ? null : near(data, slug, ["url", "html_url", "web_url", "permalink", "web_view_link", "webViewLink", "link", "short_url"], (value) => typeof value === "string" && /^https:\/\/\S+$/.test(value));
-  return { title: found ? (found.length > 200 ? `${found.slice(0, 199)}…` : found) : null, url: url && url.length <= 2000 ? url : null };
+  const { title, link } = eventParts(service, slug, data);
+  // A plain number says too little in front of a title.
+  const number = oneLine(near(data, slug, numbers, readLine));
+  const found = [number?.text, title?.text].filter(Boolean).join(" ");
+  return { title: found ? (found.length > 200 ? cut(found, 199) : found) : null, url: link?.text ?? null };
 }
 
 const longestText = 8_000;
 const longest = 30_000;
 
-/** The data as indented lines, without what is empty. Every line of a long text is indented too, so none looks like one of Convoy's own. */
-export function eventLines(data: Fields): string {
+/** The data as lines, without what is empty. `margin` is in front of each, for data that isn't Convoy's. Every line of a long text is indented too, so none looks like one of Convoy's own. */
+export function eventLines(data: Fields, margin = "  "): string {
   const lines: string[] = [];
   let size = 0;
   const add = (indent: string, line: string) => {
@@ -370,7 +401,7 @@ export function eventLines(data: Fields): string {
     if (value === null || value === undefined || value === "" || size > longest) return;
     if (typeof value !== "object") {
       const whole = String(value);
-      const parts = (whole.length > longestText ? `${whole.slice(0, longestText)}…` : whole).split(/\r\n|[\n\r\u2028\u2029]/);
+      const parts = cut(whole, longestText).split(/\r\n|[\n\r\u2028\u2029]/);
       if (parts.length === 1) return add(indent, `${name} ${parts[0]}`);
       add(indent, name);
       for (const part of parts) add(`${indent}  `, part);
@@ -382,7 +413,7 @@ export function eventLines(data: Fields): string {
     add(indent, name);
     for (const [key, item] of entries) write(key, item, `${indent}  `, depth + 1);
   }
-  for (const [key, item] of Object.entries(data)) write(`${key.replace(/\s+/g, " ")}:`, item, "  ", 0);
-  if (size > longest) lines.push("  … The rest was too long and is left out.");
+  for (const [key, item] of Object.entries(data)) write(`${key.replace(/\s+/g, " ")}:`, item, margin, 0);
+  if (size > longest) lines.push(`${margin}… The rest was too long and is left out.`);
   return lines.join("\n");
 }

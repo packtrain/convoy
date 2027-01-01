@@ -20,15 +20,18 @@ import {
   DEFAULT_RUNS_PER_HOUR,
   MAX_RUNS_PER_HOUR,
   TRIGGER_CATALOG,
-  automationActionValidator,
+  sentActionValidator,
   automationChange,
   automationRunAsValidator,
   automationTriggerValidator,
   usesIntegrations,
   type AutomationAction,
+  type SentAction,
   type AutomationRunAs,
   type AutomationTrigger,
 } from "../lib/contracts/automations";
+import { eventVariables, unknownVariables as findUnknownVariables, type EventVariable } from "../lib/contracts/eventVariables";
+import type { VariableSource } from "../lib/contracts/integrations";
 import { chosenTool, eventOperation } from "../lib/contracts/integrations";
 import { projectAgentAutomationWorkspaceValidator } from "../lib/contracts/projectAgentAutomation";
 import { getUsersByIds } from "../users/lib/usersRepo";
@@ -39,6 +42,7 @@ import { normalizeAutomationName } from "./lib/naming";
 import {
   changedBy,
   mentions,
+  namedVariables,
   readsOf,
   textsOf,
   findListUse,
@@ -351,6 +355,45 @@ export const taskConditionOptions = query({
   },
 });
 
+/** What a Trigger's event has to put into a text, in the menu's order (docs/specs/automations.md#variables). Empty without `PROJECT_VIEW`. */
+export const variables = query({
+  args: { projectId: v.id("projects"), kind: automationTriggerValidator.fields.kind, source: v.optional(v.object({ connectionId: v.id("connectorConnections"), event: v.string() })), apiKey: v.optional(v.string()) },
+  returns: v.array(v.object({ name: v.string(), label: v.string() })),
+  handler: async (ctx, { projectId, kind, source, apiKey }): Promise<Pick<EventVariable, "name" | "label">[]> => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+    if (!auth || !(await authorizeProjectAccess(ctx, auth.principal, projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    const event: VariableSource | null = source ? await ctx.runQuery(internal.integrations.events.fieldsOfEvent, { projectId, ...source }) : null;
+    return eventVariables(kind, event ?? undefined).filter(({ repeats }) => !repeats).map(({ name, label }) => ({ name, label }));
+  },
+});
+
+/** The names in an Automation's texts that its Trigger doesn't have, so the agent reads them as empty. Empty without `PROJECT_VIEW`. */
+export const unknownVariables = query({
+  args: { automationId: v.string(), apiKey: v.optional(v.string()) },
+  returns: v.array(v.string()),
+  handler: async (ctx, { automationId, apiKey }): Promise<string[]> => {
+    const auth = await getOptionalAuthenticatedAccess(ctx, apiKey);
+    const id = normalizeAutomationId(ctx, automationId);
+    const automation = id && (await getAutomationById(ctx, id));
+    if (!auth || !automation || !(await authorizeProjectAccess(ctx, auth.principal, automation.projectId, ProjectPermission.PROJECT_VIEW))) return [];
+    const names = await namedVariables(ctx, automation.projectId, automation.actions);
+    const { kind, source } = automation.trigger;
+    if (names.length === 0) return [];
+    const event: VariableSource | undefined = source ? ((await ctx.runQuery(internal.integrations.events.fieldsOfEvent, { projectId: automation.projectId, connectionId: source.connectionId, event: source.event })) ?? { ...source, fields: [] }) : undefined;
+    return findUnknownVariables(names, eventVariables(kind, event), event);
+  },
+});
+
+/** The Actions to store, from what a client sent and what was there before. */
+function toStoredActions(sent: SentAction[], before: AutomationAction[] = []): AutomationAction[] {
+  const kept = before.find((action) => action.kind === "create_task");
+  return sent.map((action) => {
+    if (action.kind !== "create_task") return action;
+    const { title = kept?.title, description = kept?.description, ...task } = action;
+    return { ...task, ...(title != null ? { title } : {}), ...(description != null ? { description } : {}) };
+  });
+}
+
 /** A thread prompt left empty takes the Trigger's default (docs/specs/automations.md#cli). */
 function withDefaultPrompts(actions: AutomationAction[], kind: AutomationTrigger["kind"]): AutomationAction[] {
   return actions.map((action) =>
@@ -433,7 +476,7 @@ export const create = mutation({
     projectId: v.id("projects"),
     name: v.string(),
     trigger: automationTriggerValidator,
-    actions: v.array(automationActionValidator),
+    actions: v.array(sentActionValidator),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
     /** What its threads use without asking. Only a project admin in the browser can pass it. */
@@ -445,7 +488,7 @@ export const create = mutation({
   handler: async (ctx, args) => {
     const { principal } = await getAuthenticatedAccess(ctx, args.apiKey);
     const runAs = args.runAs ?? "member";
-    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(args.actions, args.trigger.kind), runAs);
+    const { trigger, actions } = await requireRule(ctx, principal, args.projectId, args.trigger, withDefaultPrompts(toStoredActions(args.actions), args.trigger.kind), runAs);
     const existing = await listAutomationsByProject(ctx, args.projectId);
     ensure(existing.length).lt(MAX_AUTOMATIONS_PER_PROJECT, errors.automationLimitReached(MAX_AUTOMATIONS_PER_PROJECT));
     const automation: AutomationInsert = {
@@ -489,7 +532,7 @@ export const update = mutation({
     automationId: v.id("automations"),
     name: v.optional(v.string()),
     trigger: v.optional(automationTriggerValidator),
-    actions: v.optional(v.array(automationActionValidator)),
+    actions: v.optional(v.array(sentActionValidator)),
     runAs: v.optional(automationRunAsValidator),
     authorizePrecheck: v.optional(v.array(v.string())),
     /** As for `create`. */
@@ -513,7 +556,8 @@ export const update = mutation({
       // The stored profile is the Acting user's, so another member passes their own.
       const trigger = args.trigger ?? row.trigger;
       // A thread added to a rule that had none starts as a new one does; an existing thread's prompt cannot be cleared.
-      const added = row.actions.some((action) => action.kind === "start_thread") ? args.actions : args.actions && withDefaultPrompts(args.actions, trigger.kind);
+      const sent = args.actions && toStoredActions(args.actions, row.actions);
+      const added = row.actions.some((action) => action.kind === "start_thread") ? sent : sent && withDefaultPrompts(sent, trigger.kind);
       const actions = swapDefaultPrompts(added ?? row.actions, row.trigger.kind, trigger.kind);
       const rule = await requireRule(ctx, principal, row.projectId, trigger, actions, runAs, row.trigger);
       patch.actions = rule.actions;
@@ -579,7 +623,7 @@ export const noteEdit = internalMutation({
     let stops = false;
     for (const row of await listAutomationsByProject(ctx, projectId)) {
       if (!usesIntegrations(row)) continue;
-      const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, action, loaded)))).flat() : [];
+      const texts = names.length > 0 ? (await Promise.all(row.actions.map((action) => textsOf(ctx, projectId, action, loaded)))).flat() : [];
       const name = names.find((item) => texts.some((text) => mentions(text, item)));
       if (name === undefined && !row.actions.some((action) => readsOf(action).includes(id))) continue;
       await patchAutomation(ctx, row._id, changedBy(row, { ...change, name: name ?? change.name, by }));

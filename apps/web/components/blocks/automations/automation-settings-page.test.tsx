@@ -2,8 +2,9 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useState } from "react";
+import type { Editor } from "@tiptap/core";
 import { TRIGGER_CATALOG } from "@/convex/lib/contracts/automations";
 import { DEV_SETTINGS } from "@/lib/dev-mode/constants";
 import { AutomationSettingsPage } from "./automation-settings-page";
@@ -87,7 +88,7 @@ vi.mock("@/lib/threads/hooks/use-cli-profiles", () => ({
 vi.mock("@/lib/navigation", async (importOriginal) => ({ ...(await importOriginal<object>()), useNavigation: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey }: { value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
+  StoredThreadComposer: function StoredThreadComposer({ value, onChange, promptReplacement, seedKey, variables }: { variables?: object | null; value: { text: string }; onChange: (next: object) => void; promptReplacement?: React.ReactNode; seedKey: string }) {
     // The real editor reads its content again only when the key changes.
     const [mounted, setMounted] = useState({ seedKey, text: value.text });
     if (mounted.seedKey !== seedKey) setMounted({ seedKey, text: value.text });
@@ -95,6 +96,7 @@ vi.mock("@/components/blocks/thread/stored-thread-composer", async (importOrigin
     <div>
       {promptReplacement ?? <div data-testid="composer-prompt">{value.text}</div>}
       <div data-testid="composer-mounted">{mounted.text}</div>
+      {variables ? <div data-testid="composer-variables" /> : null}
       <button type="button" onClick={() => onChange({ ...value, text: "Edited prompt" })}>
         Edit the prompt
       </button>
@@ -386,7 +388,7 @@ describe("AutomationSettingsPage", () => {
     expect(updateMock).toHaveBeenCalledWith({
       automationId: "auto_1",
       trigger: { kind: "issue.labeled", conditions: [], outsideAuthors: true },
-      actions: [{ kind: "create_task", listKey: "list:now" }, { kind: "start_thread", composer, background: true }],
+      actions: [{ kind: "create_task", listKey: "list:now", title: null, description: null }, { kind: "start_thread", composer, background: true }],
     });
 
     // A task has nothing to create a task from: the Action falls back, and the switch is gone.
@@ -396,6 +398,38 @@ describe("AutomationSettingsPage", () => {
     expect(screen.getByRole("combobox", { name: "Action" }).textContent).toContain("Start a thread");
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
     expect(screen.queryByRole("option", { name: "Create a task" })).toBeNull();
+  });
+
+  // Closest: the test above, which never changes the texts; here they are typed, with fields of the event in them.
+  test("a created task's title and description start as what Convoy writes, save only when changed, and name a field the event lacks", async () => {
+    live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] }, actions: [{ kind: "create_task", listKey: "list:now" }] };
+    render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    const field = (name: string) => screen.getByRole("textbox", { name });
+    const type = (name: string, text: string) => {
+      const { editor } = field(name) as HTMLElement & { editor: Editor };
+      act(() => { editor.commands.setContent({ type: "doc", content: [{ type: "paragraph", ...(text ? { content: [{ type: "text", text }] } : {}) }] }, { emitUpdate: true }); });
+    };
+    await waitFor(() => expect(field("Title").textContent).toBe("{Title}"));
+    expect(field("Description").textContent).toBe("{Link}{Description}");
+    const save = () => screen.getByRole<HTMLButtonElement>("button", { name: "Save" });
+    expect(save().disabled).toBe(true);
+
+    type("Title", "{{event.number}}: {{event.title}}");
+    await waitFor(() => expect(field("Title").textContent).toBe("{Number}: {Title}"));
+    type("Description", "");
+    fireEvent.click(save());
+    const sent = () => updateMock.mock.lastCall?.[0].actions;
+    await waitFor(() => expect(sent()).toEqual([{ kind: "create_task", listKey: "list:now", title: "{{event.number}}: {{event.title}}", description: "" }]));
+
+    // An emptied title is no choice: the task keeps the one Convoy writes.
+    type("Title", "");
+    type("Description", "On {{event.branch}}");
+    expect(screen.getByText("“Issue opened” has no Branch, so it stays empty in the task.")).toBeTruthy();
+    await waitFor(() => expect(save().disabled).toBe(false));
+    fireEvent.click(save());
+    await waitFor(() => expect(sent()).toEqual([{ kind: "create_task", listKey: "list:now", title: null, description: "On {{event.branch}}" }]));
+    type("Description", "{{event.link}}\n\n{{event.description}}");
+    await waitFor(() => expect(save().disabled).toBe(true));
   });
 
   // Closest: the test above, which starts from a thread; a stored task-only rule has none to seed from.
@@ -438,8 +472,11 @@ describe("AutomationSettingsPage", () => {
   test("Generate a PR Guide keeps the composer's selectors, links to the Guide prompt in place of the prompt, and saves no prompt", async () => {
     live.automation = stored;
     const { unmount } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+    expect(screen.getByTestId("composer-variables")).toBeTruthy();
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Action" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("option", { name: "Generate a PR Guide" }));
+    // A Guide prompt is never filled in, so it offers no fields.
+    expect(screen.queryByTestId("composer-variables")).toBeNull();
     expect(screen.getByRole("link", { name: "Change it in Pull requests settings" }).getAttribute("href")).toBe("/o/acme/WEB/settings/pull-requests");
     expect(screen.queryByTestId("composer-prompt")).toBeNull();
     // A Guide run is always a background thread.
@@ -730,7 +767,10 @@ describe("AutomationSettingsPage", () => {
       { operation: "LINEAR_LIST_LINEAR_ISSUES", name: "List issues", description: "", effect: "read", problem: null },
     ].map((tool) => ({ ...tool, offered: true, always: false }));
     beforeEach(() => window.localStorage.setItem(DEV_SETTINGS.connectionsPreview.storageKey, "1"));
-    afterEach(() => void (integrations.list = null));
+    afterEach(() => {
+      integrations.list = null;
+      events.list.mockClear();
+    });
     const show = (list: object = { review: "3.a", paused: null, tools: [create] }, more: object[] = []) => {
       live.automation = { ...stored, trigger: { kind: "issue.opened", conditions: [] } };
       integrations.list = list;
@@ -764,6 +804,27 @@ describe("AutomationSettingsPage", () => {
       { connectionId: "conn_b", name: "Broken", provider: "broken", service: "Broken", outsiders: true, events: null },
     ];
     const row = (name: string | RegExp) => screen.getByRole("button", { name });
+
+    // OS-3474. Closest: the conditions of an event, which block saving. A name in the prompt doesn't.
+    test("a field that the event doesn't have is named under the prompt, once the catalog is read", async () => {
+      const prompt = (text: string) => [{ kind: "start_thread", background: false, composer: { ...composer, prompt: { displayContent: text } } }];
+      live.automation = { ...stored, trigger: { kind: "task.created", conditions: [] }, actions: prompt("{{event.branch}} {{event.title}} {{name}}") };
+      const { unmount } = render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      const warning = () => screen.queryByText(/has no/)?.textContent;
+      expect(warning()).toBe("“Task created” has no Branch, so the agent reads it as empty.");
+      unmount();
+
+      let answer = (_: unknown) => {};
+      events.list.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+      const source = { connectionId: "conn_z", provider: "zorb", service: "Zorb", event: "FOUND", name: "Orb found", version: "7", settings: [] };
+      live.automation = { ...stored, trigger: { kind: "connection.event", conditions: [], source }, actions: prompt("{{event.title}} {{event.author}} {{event.data.size}} {{event.data.weight}}") };
+      render(<AutomationSettingsPage mode="detail" automationId="auto_1" />);
+      expect(warning()).toBeUndefined();
+      answer([{ ...connections[1], events: [happens("FOUND", "Orb found", [], [field("title", "Title", "text"), field("size", "Size", "text")])] }]);
+      await waitFor(() => expect(warning()).toBe("“Orb found” in Zorb has no Author or Weight, so the agent reads them as empty."));
+      fireEvent.click(screen.getByRole("button", { name: "Edit the prompt" }));
+      expect(warning()).toBeUndefined();
+    });
 
     // Closest: "the Trigger picker groups and searches Triggers", which has one level and no settings.
     test("an event of a connection is found inside it or by search, set up from what its catalog says, and saved", async () => {

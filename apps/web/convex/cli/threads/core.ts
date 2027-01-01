@@ -16,6 +16,7 @@ import {
   cliThreadLastUsedCliValidator,
   cliThreadStreamMetadataValidator,
   threadSubscriptionEventValidator,
+  messageEventValidator,
 } from "../../lib/contracts/validators";
 import { workflowLaneTypeValidator } from "../../lib/contracts/workflowDefinition";
 import { automationRoundsValidator } from "../../lib/contracts/automations";
@@ -193,16 +194,18 @@ export const createForAutomation = internalMutation({
     automationRule: v.number(),
     background: v.boolean(),
     automationRounds: automationRoundsValidator,
+    // What goes under the prompt, which is `content`. Absent for a Guide, whose prompt is the whole message.
+    event: v.optional(messageEventValidator.omit("at").extend({ text: v.string() })),
   },
   returns: v.id("cliThreads"),
   handler: async (ctx, args) => {
-    const { userId, automationId, automationRule, background, automationRounds, ...threadArgs } = args;
+    const { userId, automationId, automationRule, background, automationRounds, event, ...threadArgs } = args;
     // The run checked the Acting user, or the project run's grants, before it got here.
     const user = await getUserById(ctx, userId);
     if (!user) throw new Error(`Acting user ${userId} not found`);
     const service = user.serviceProjectId !== undefined ? { serviceProjectId: user.serviceProjectId } : {};
     const access = { user, principal: { userId: user._id, apiKeyScope: null, ...service } };
-    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, automationRule, background }, automationRounds });
+    const { threadId } = await createThreadCore(ctx, access, threadArgs, { automation: { automationId, automationRule, background, event }, automationRounds });
     return threadId;
   },
 });

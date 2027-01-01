@@ -32,6 +32,7 @@ export const errors = {
   automationLimitReached: (max: number) => `A workspace can have up to ${max} automations`,
   automationConditionUnknown: (field: string, trigger: string) => `${trigger} has no condition "${field}"`,
   automationConditionOperator: (label: string, operator: string) => `${label} does not take "${operator}"`,
+  automationTaskTextTooLong: (text: "title" | "description", max: number) => `The task's ${text} must be at most ${max.toLocaleString("en-US")} characters`,
   automationTaskTypeUnknown: (key: string) => `There is no task type "${key}"`,
   automationConditionValueUnknown: (label: string, value: string) => `${label} has no value "${value}"`,
   automationConditionValues: (label: string, text: boolean) =>

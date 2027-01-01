@@ -31,7 +31,8 @@ its badge is a GitHub icon with the word "GitHub", not a link. A usage-limit
 continuation gets the same treatment with a `TimerReset` icon and "Usage limit".
 A [thread subscription](thread-subscriptions.md#the-message-badge) message
 (`kind: "threadSubscription"`) has a `BellRing` icon and "Subscription", and
-its badge opens a menu with Unsubscribe. A decision on a
+its badge opens a menu with Unsubscribe. An [Automation's](automations.md#the-first-message)
+message (`kind: "automation"`) has a `Zap` icon and the Automation's name, which link to its page. A decision on a
 [connector approval](connectors.md#approvals) (`kind: "connectorApproval"`) has a
 `ShieldCheck` icon and "Approval". Its bubble shows [one line](connectors.md#where-they-decide), and a click opens the whole text.
 

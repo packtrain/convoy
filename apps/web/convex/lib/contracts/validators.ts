@@ -651,13 +651,22 @@ export const decidedChangeValidator = v.object({
   service: v.string(),
 });
 export type DecidedChange = Infer<typeof decidedChangeValidator>;
+/** The event under an Automation's prompt: its line while closed, and where it starts in the message. `values`: the short ones that the prompt names (docs/specs/automations.md#variables). `trigger`: what its icon shows, missing on older messages. */
+export const messageEventValidator = v.object({
+  line: v.string(),
+  at: v.number(),
+  values: v.optional(v.array(v.object({ name: v.string(), value: v.string() }))),
+  trigger: v.optional(v.object({ kind: v.string(), source: v.optional(v.object({ provider: v.string(), service: v.string() })) })),
+});
+export type MessageEvent = Infer<typeof messageEventValidator>;
 export const cliMessageSentByValidator = v.union(
   cliMessageThreadSenderValidator,
   v.object({ kind: v.literal("pullRequestWatch") }),
   cliMessageUsageLimitSenderValidator,
   cliMessageApiErrorSenderValidator,
   // The first message of a thread an Automation started (docs/specs/automations.md#the-first-message).
-  v.object({ kind: v.literal("automation"), automationId: v.id("automations") }),
+  // Messages from before `event` don't have it.
+  v.object({ kind: v.literal("automation"), automationId: v.id("automations"), event: v.optional(messageEventValidator) }),
   // A status change of a thread this one subscribed to; `threadId` is that thread (docs/specs/thread-subscriptions.md).
   v.object({ kind: v.literal("threadSubscription"), threadId: v.id("cliThreads") }),
   // A person decided on a change this thread's agent asked for (docs/specs/connectors.md#approvals).

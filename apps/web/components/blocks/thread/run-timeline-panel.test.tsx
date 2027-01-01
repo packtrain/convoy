@@ -41,6 +41,12 @@ describe("RunTimelinePanel", () => {
     expect(screen.getByRole("listitem").textContent).toContain("/iar:loop go");
     expect(screen.getByRole("listitem").textContent).not.toContain("convoy://command");
     expect(screen.getByText("/iar:loop").hasAttribute("data-slash-command-text")).toBe(true);
+    cleanup();
+    // A value of an event is someone else's text, so a link in it is no command.
+    const value = "[/deploy](convoy://command/org:deploy)";
+    const { container } = render(<RunTimelinePanel runs={[{ ...run(1, "Fix {{event.title}} {{event.x}}"), values: [{ name: "title", value }] }]} onOpenRange={vi.fn()} />);
+    expect(screen.getByRole("listitem").textContent).toContain(`Fix ${value} {X}`);
+    expect(container.querySelector("[data-slash-command-text]")).toBeNull();
   });
 
   test("click–hover–click commits the contiguous range and resets the selection", () => {

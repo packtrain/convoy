@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { formatDistanceToNow } from "date-fns";
 import { RotateCcw } from "lucide-react";
+import { SentVariables } from "@/components/blocks/thread/event-variables";
 import { Button } from "@/components/ui/button";
 import type { CliRunDiffSummary, CliRunDiffSummaryPreview } from "@/convex/lib/contracts/validators";
 import { timelineRangeSummary, type TimelineRun } from "@/lib/threads/run-timeline";
@@ -100,7 +101,7 @@ export function RunTimelinePanel({ runs, repoLabel, onOpenRange, onRevertRun }: 
                 onClick={() => handleRowClick(index)}
               >
                 <span className="block truncate">
-                  {slashCommandDisplayText(run.prompt).trim() ? <SlashCommandDisplayText text={run.prompt.trim()} /> : "Untitled run"}
+                  {slashCommandDisplayText(run.prompt).trim() ? <SentVariables text={run.prompt.trim()} values={run.values}>{(text) => <SlashCommandDisplayText text={text} />}</SentVariables> : "Untitled run"}
                 </span>
                 <span className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums text-muted-foreground">
                   <span className="text-success">+{run.additions}</span>

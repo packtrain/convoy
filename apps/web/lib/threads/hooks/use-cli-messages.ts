@@ -102,7 +102,7 @@ export interface CliMessageAttachmentInput {
   dimensions?: ImageDimensions;
 }
 
-export type EditCliMessageOptions = Omit<FunctionArgs<typeof api.cli.messages.editLastResend>, "messageId" | "content">;
+export type EditCliMessageOptions = Omit<FunctionArgs<typeof api.cli.messages.editLastResend>, "messageId" | "content" | "isPromptOnly">;
 
 export interface SendCliMessageArgs {
   sourceProposedPlan?: CliProposedPlanSource;
@@ -1173,7 +1173,7 @@ export function useCliMessages(
 
   const editLastMessage = useCallback(
     async (messageId: Id<"cliMessages">, content: string, options?: EditCliMessageOptions) => {
-      await editLastResendMutation({ messageId, content, ...options });
+      await editLastResendMutation({ messageId, content, isPromptOnly: true, ...options });
     },
     [editLastResendMutation]
   );

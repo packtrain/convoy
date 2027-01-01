@@ -1,5 +1,6 @@
 import { Command } from "commander";
 import { createAutomationCommand } from "./create.js";
+import { automationFieldsCommand } from "./fields.js";
 import { deleteAutomationCommand } from "./delete.js";
 import { getAutomationCommand } from "./get.js";
 import { listAutomationsCommand } from "./list.js";
@@ -20,4 +21,5 @@ export const automationsCommand = new Command("automations")
   .addCommand(deleteAutomationCommand)
   .addCommand(runsAutomationCommand)
   .addCommand(limitAutomationsCommand)
+  .addCommand(automationFieldsCommand)
   .addCommand(workspaceAutomationsCommand);

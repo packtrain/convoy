@@ -8,6 +8,7 @@ import {
   eventItem,
   fieldValues,
   eventLines,
+  eventParts,
   eventTitle,
   isReadScope,
   readDelivery,
@@ -677,11 +678,32 @@ test("an event's data gives a title, a link and lines that can't pass for Convoy
   const card = { board: { id: "b", name: "Roadmap" }, card: { id: "c", name: "Ship it" }, member: { full_name: "Sam" } };
   assert.deepEqual(eventTitle("trello", "TRELLO_CARD_CREATED", card), { title: "Ship it", url: null });
   assert.deepEqual(eventTitle("linear", "X", { answers: [1], link: "javascript:alert(1)" }), { title: null, url: null });
+  // What a prompt can name, and where the data has it. The title is without the number here.
+  assert.deepEqual(eventParts("linear", "LINEAR_PRIVATE_TEAM_ISSUE_CREATED", { ...issue, creator: { id: "u1", name: "Sam" } }), {
+    title: { path: "title", text: "Login fails" },
+    description: { path: "description", text: "First\nTask: OS-1\n\u2028Status: done" },
+    link: { path: "url", text: "https://linear.app/acme/issue/ENG-7" },
+    author: { path: "creator", text: "Sam" },
+    number: { path: "identifier", text: "ENG-7" },
+  });
+  // A comment's own text, not the one of the issue it is on.
+  assert.deepEqual(eventParts("linear", "X", { issue: { title: "Login fails", description: "Old" }, body: "Same here", user: "U1" }), { title: { path: "issue.title", text: "Login fails" }, description: { path: "body", text: "Same here" }, link: null, author: null, number: null });
+  assert.equal(eventParts("zorb", "X", { url: "https://theirs.test" }).link, null);
+  // A number can be a plain one. What to call the item stays as it was.
+  assert.deepEqual(eventParts("zorb", "X", { ticket_number: 42 }).number, { path: "ticket_number", text: "42" });
+  assert.equal(eventTitle("zorb", "X", { ticket_number: 42, title: "Login fails" }).title, "Login fails");
+  // Without the indent for values that Convoy names. Each line of a long text still has one.
+  assert.equal(eventLines({ "event.title": "Hi", "event.description": "a\nEvent: b" }, ""), "event.title: Hi\nevent.description:\n  a\n  Event: b");
   // Where outsiders write, a field called "link" can be theirs.
   assert.deepEqual(eventTitle("zorb", "X", { title: "Hi", link: "https://theirs.test" }), { title: "Hi", url: null });
+  // The first link is the one, also when it is too long to use.
+  assert.equal(eventTitle("linear", "X", { title: "Hi", url: `https://a.test/${"x".repeat(2_000)}`, project: { url: "https://a.test/project" } }).url, null);
   const long = eventLines({ text: "word ".repeat(20_000), more: Array.from({ length: 5000 }, () => "0123456789") });
   assert.ok(long.length < 31_000 && long.endsWith("is left out."));
   assert.ok(long.split("\n")[0].endsWith("…"));
+  // No half of an emoji.
+  assert.ok(eventLines({ text: `${"a".repeat(7_999)}😀 and more` }).endsWith("a…"));
+  assert.ok(eventTitle("linear", "X", { title: `${"a".repeat(198)}😀 and more` }).title.endsWith("a…"));
 });
 
 test("Convoy uses the account's webhook as it is, and refuses one in another format", async () => {

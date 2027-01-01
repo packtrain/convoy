@@ -2,7 +2,7 @@
 
 import { usePrecheckFields } from "@/components/blocks/thread/precheck-fields";
 
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { eventChoice, readsOutsiders } from "@convoy/integrations";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
@@ -45,9 +45,8 @@ import {
   actionFits,
   fieldsOf,
   isDefaultPrompt,
-  type AutomationAction,
   type AutomationActionKind,
-  type CreateTaskAction,
+  type SentAction,
   type AutomationCondition,
   type AutomationAbout,
   type AutomationEventSource,
@@ -56,6 +55,7 @@ import {
   type ProjectRunComposer,
   type StartThreadAction,
 } from "@/convex/lib/contracts/automations";
+import { eventVariables, unknownVariables, variableLabel, variableNames } from "@/convex/lib/contracts/eventVariables";
 import type { AutomationReturn } from "@/convex/automations/lib/validators";
 import type { AutomationToolList } from "@/convex/integrations/lib/validators";
 import type { EventBlock, EventField } from "@/convex/lib/contracts/integrations";
@@ -206,7 +206,7 @@ function AutomationForm({
       checkTimeoutSeconds: thread?.checkTimeoutSeconds,
       // Null runs the Guide on the project's Guide prompt.
       guidePrompt: guide?.guidePrompt ?? null,
-      task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId } as CreateTaskDraft,
+      task: { listKey: task?.listKey ?? "", taskTypeKey: task?.taskTypeKey, labelId: task?.labelId, title: task?.title, description: task?.description } as CreateTaskDraft,
       // Create a task starts no thread until the checkbox asks for one.
       startThread: task ? thread !== undefined : false,
       // Only a saved thread has a worktree preference the rescan guard protects.
@@ -307,6 +307,20 @@ function AutomationForm({
   const events = useConnectionEvents(projectId, canEditRule && (hasPreview || initial.source !== undefined));
   const eventConnection = events.connections?.find((row) => row.connectionId === source?.connectionId);
   const event = eventConnection?.events?.find(({ slug }) => slug === source?.event);
+  // Until its catalog is read, the event has every shared name and none of its own, so nothing warns too early.
+  const catalogFields = event?.fields;
+  const eventFields = useMemo(() => {
+    const from = source && { provider: source.provider, event: source.event, service: source.service, fields: catalogFields ?? [] };
+    return { variables: eventVariables(triggerKind, from), source: from };
+  }, [triggerKind, source, catalogFields]);
+  /** “Issue opened” has no Branch, so … */
+  const unknownWarning = (texts: string[], so: (many: boolean) => string) => {
+    const names = unknownVariables(variableNames(texts), eventFields.variables, eventFields.source);
+    if (names.length === 0) return null;
+    const trigger = `“${visibleName(source?.name ?? TRIGGER_CATALOG[triggerKind].label)}”${source ? ` in ${visibleName(source.service)}` : ""}`;
+    return `${trigger} has no ${new Intl.ListFormat("en", { type: "disjunction" }).format(names.map((name) => visibleName(variableLabel(name))))}, so ${so(names.length > 1)}.`;
+  };
+  const promptWarning = startsThread ? unknownWarning([draft.text], (many) => `the agent reads ${many ? "them" : "it"} as empty`) : null;
   // What is saved for this event stays valid when the catalog changes. Another one is checked again, with each condition.
   const eventChanged = eventSourceKey(source) !== eventSourceKey(initial.source);
   const missing = isNew || eventChanged ? missingSetting(event, source) : null;
@@ -397,7 +411,7 @@ function AutomationForm({
     return { kind: "start_thread", composer: toStoredComposer(draftToStore), ...(agentId ? { projectAgentId: agentId as Id<"projectAgents"> } : {}), background, ...check.action };
   };
   // Create a task, then Start a thread on it when the checkbox asks (docs/specs/automations.md#create-a-task).
-  const actions = (): AutomationAction[] => {
+  const actions = (): SentAction[] => {
     if (actionKind === "start_thread") return [threadAction()];
     if (guides) {
       const guide: GeneratePrGuideAction = {
@@ -407,11 +421,14 @@ function AutomationForm({
       };
       return [guide];
     }
-    const created: CreateTaskAction = {
+    const created: SentAction = {
       kind: "create_task",
       listKey: task.listKey,
       ...(task.taskTypeKey ? { taskTypeKey: task.taskTypeKey } : {}),
       ...(task.labelId ? { labelId: task.labelId as Id<"projectLabels"> } : {}),
+      // Left out, they would stay as they were.
+      title: task.title ?? null,
+      description: task.description ?? null,
     };
     return startThread ? [created, threadAction()] : [created];
   };
@@ -718,6 +735,8 @@ function AutomationForm({
               about={about}
               value={task}
               onChange={setTask}
+              variables={eventFields}
+              warning={unknownWarning([task.title ?? "", task.description ?? ""], (many) => `${many ? "they stay" : "it stays"} empty in the task`)}
               options={taskOptions}
               startThread={startThread}
               onStartThreadChange={setStartThread}
@@ -781,7 +800,8 @@ function AutomationForm({
                   projectAgents={guides ? [] : (projectAgents ?? [])}
                   projectAgentId={guides ? undefined : agentId}
                   onProjectAgentChange={changeAgent}
-                  placeholder="Prompt for every thread. Type / to insert a saved prompt."
+                  placeholder="Prompt for every thread. Type / for a saved prompt or {{ for an event field."
+                  variables={guides ? null : eventFields}
                   worktreeOnly={guides}
                   promptReplacement={
                     guides && customGuidePrompt !== null ? (
@@ -805,6 +825,7 @@ function AutomationForm({
                   }
                 />
               </div>
+              {promptWarning ? <p className="text-xs text-warning">{promptWarning}</p> : null}
               {composerProblems.map((problem) => (
                 <FieldError key={problem} problem={shown(problem)} />
               ))}

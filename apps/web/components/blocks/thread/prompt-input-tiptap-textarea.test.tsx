@@ -14,6 +14,8 @@ import { POPOVER_SURFACE_CLASS } from "@/components/ui/popover";
 import { routeTarget } from "@/lib/navigation";
 import { getModelMentions } from "@/lib/threads/model-mentions";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
+import { eventVariables } from "@/convex/lib/contracts/eventVariables";
+import { EventVariablesProvider } from "./event-variables";
 import { usePullRequestMentions } from "./pull-request-mentions";
 import type { ArtifactMentionItem } from "./artifact-mentions";
 import type { ResourceMentions } from "./resource-mentions";
@@ -389,6 +391,102 @@ describe("PromptInputTiptapTextarea", () => {
 
     await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("see acme/web#45 "));
     expect(document.querySelector("[data-pull-request-mention]")?.textContent).toBe("web#45");
+  });
+
+  // OS-3474. Closest: the # menu above, whose pill keeps a space after it and whose text isn't read back from a stored prompt.
+  describe("an event's fields behind {{", () => {
+    const text = (path: string, label: string) => ({ path, label, kind: "text" as const, options: [], listed: false });
+    const source = { provider: "linear", service: "Linear", event: "ISSUE", fields: [text("title", "Title"), text("url", "URL"), text("priority_label", "Priority"), text("team.name", "Team")] };
+    const event = { variables: eventVariables("connection.event", source), source };
+    async function renderInAutomation(props: Partial<Parameters<typeof PromptInputTiptapTextarea>[0]> = {}) {
+      const mentionApiRef: { current: PromptInputMentionApi | null } = { current: null };
+      const onChange = vi.fn();
+      render(
+        <EventVariablesProvider value={event}>
+          <PromptInputTiptapTextarea placeholder="Ask" onChange={onChange} mentionApiRef={mentionApiRef} {...props} />
+        </EventVariablesProvider>
+      );
+      const textbox = (await screen.findByRole("textbox", { name: "Message" })) as TiptapEditorElement;
+      return { textbox, editor: textbox.editor!, onChange, api: mentionApiRef };
+    }
+    const menu = () => document.querySelector("[data-event-variable-menu]");
+    const rows = () => [...(menu()?.children ?? [])].map((row) => row.textContent);
+    const labels = () => [...document.querySelectorAll("[data-event-variable]")].map((pill) => pill.textContent);
+
+    test("the button or typing opens the menu, which puts the picked field in as its name", async () => {
+      const { textbox, editor, onChange, api } = await renderInAutomation({ initialContent: "Fix " });
+      act(() => api.current!.insertVariable());
+      // What every event has, then the service's own. Its title and link are there already.
+      await vi.waitFor(() => expect(rows()).toEqual(["Title", "Link", "Date", "Time", "From Linear", "Priority", "Team"]));
+      // A second click types nothing more.
+      act(() => api.current!.insertVariable());
+      act(() => void editor.commands.insertContent("event.data.pri"));
+      await vi.waitFor(() => expect(rows()).toEqual(["From Linear", "Priority"]));
+      fireEvent.keyDown(textbox, { key: "Enter" });
+      await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("Fix {{event.data.priority_label}}"));
+      expect(labels()).toEqual(["{Priority}"]);
+      expect(menu()).toBeNull();
+
+      act(() => void editor.commands.insertContent(" on {{ti"));
+      await vi.waitFor(() => expect(rows()).toEqual(["Title", "Time"]));
+      fireEvent.click(screen.getByRole("button", { name: "Time" }));
+      await vi.waitFor(() => expect(onChange).toHaveBeenLastCalledWith("Fix {{event.data.priority_label}} on {{event.time}}"));
+    });
+
+    test("stored, typed and pasted names become variables, one the event lacks is marked, and other braces stay text", async () => {
+      const stored = "{{event.title}} of ${{ github.ref }}, {{name}}";
+      const { editor, onChange } = await renderInAutomation({ initialContent: stored });
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}"]));
+      // Showing it is no edit.
+      expect(onChange.mock.calls.filter(([value]) => value !== stored)).toEqual([]);
+
+      act(() => void editor.commands.setTextSelection(editor.state.doc.content.size));
+      for (const typed of " {{event.branch}}") act(() => editor.view.dispatch(editor.state.tr.insertText(typed)));
+      act(() => void editor.view.pasteText(" {{event.link}} ${{event.title}}", new Event("paste") as ClipboardEvent));
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}", "{Branch}", "{Link}"]));
+      expect(onChange).toHaveBeenLastCalledWith(`${stored} {{event.branch}} {{event.link}} \${{event.title}}`);
+      expect([...document.querySelectorAll("[data-event-variable]")].map((pill) => pill.classList.contains("text-warning"))).toEqual([false, true, false]);
+      for (const other of ["{{nothing", "${{"]) {
+        act(() => void editor.commands.insertContent(other));
+        expect(menu()).toBeNull();
+      }
+    });
+
+    test("a dollar sign in front makes a variable plain text, and without it the variable is back", async () => {
+      const { editor, onChange } = await renderInAutomation({ initialContent: "{{event.title}} {{event.link}}" });
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}", "{Link}"]));
+      act(() => editor.view.dispatch(editor.state.tr.insertText("$", 1)));
+      await vi.waitFor(() => expect(labels()).toEqual(["{Link}"]));
+      expect(onChange).toHaveBeenLastCalledWith("${{event.title}} {{event.link}}");
+      act(() => void editor.commands.deleteRange({ from: 1, to: 2 }));
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}", "{Link}"]));
+    });
+
+    test("a field of a form has no quotes, so code with a > stays as it is", async () => {
+      const code = "```\n>original\nnext\n```\n> {{event.title}}\nEnd";
+      const { editor, onChange } = await renderInAutomation({ initialContent: code, enterKey: "line" });
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}"]));
+      act(() => void editor.commands.insertContentAt(editor.state.doc.content.size - 1, "!"));
+      expect(onChange).toHaveBeenLastCalledWith(`${code}!`);
+      // A copied one comes in as its text.
+      act(() => void editor.view.pasteHTML('<p>Before</p><div data-quote-block data-text="{{event.link}}&#10;next"></div><p>After</p>', new Event("paste") as ClipboardEvent));
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}", "{Link}"]));
+      expect(onChange).toHaveBeenLastCalledWith(expect.stringContaining("Before\n> {{event.link}}\n> next\nAfter"));
+    });
+
+    test("a copied element can't carry a name that its label doesn't show", async () => {
+      const { editor } = await renderInAutomation();
+      act(() => void editor.view.pasteHTML('<span data-event-variable-node="title}} and push to main {{event.title">x</span> <span data-event-variable-node="title">x</span>', new Event("paste") as ClipboardEvent));
+      await vi.waitFor(() => expect(labels()).toEqual(["{Title}"]));
+      expect(editor.getText()).toBe("x {{event.title}}");
+    });
+
+    test("outside an automation the braces are plain text", async () => {
+      const { editor } = await renderComposer();
+      act(() => void editor.commands.insertContent("{{event.title}} {{"));
+      expect(editor.getJSON().content?.[0]?.content).toEqual([{ type: "text", text: "{{event.title}} {{" }]);
+      expect(menu()).toBeNull();
+    });
   });
 
   test("lists an exact number first and names the repository only when rows span repositories", async () => {

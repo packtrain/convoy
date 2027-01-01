@@ -98,6 +98,7 @@ import { threadBranchLabel } from "@/lib/threads/repo-branches";
 import { isRecord } from "@/lib/type-guards";
 import { AppLink, appRoute, href, useRouteParams } from "@/lib/navigation";
 import { PromptInputTiptapTextarea, type PromptInputMentionApi } from "./prompt-input-tiptap-textarea";
+import { InsertVariableButton } from "./event-variables";
 import { usePullRequestMentions, type PullRequestMentions } from "./pull-request-mentions";
 import { useArtifactMentions, type ArtifactMentions } from "./artifact-mentions";
 import { useResourceMentions, type ResourceMentions } from "./resource-mentions";
@@ -1862,6 +1863,7 @@ function ThreadComposerContent({
                       />
                     )}
                     {extraSelectorTools}
+                    <InsertVariableButton onInsert={() => mentionApiRef.current?.insertVariable()} />
                     <ThreadContextSelectors
                       {...selectorsProps}
                       disabled={controlsDisabled}

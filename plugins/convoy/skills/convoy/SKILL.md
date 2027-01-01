@@ -53,6 +53,8 @@ When you create automations whose threads change data in a service, pass each to
 `convoy automations create ... --allow CONNECTION:TOOL` (also on `update`). It only asks: a project admin allows it in Convoy.
 To start one on something that happens in a service, use `--on CONNECTION:EVENT` with `--set SETTING=VALUE`.
 `convoy connectors events --project PROJECT` lists the events, and `--connection ID --event EVENT` prints an event's settings.
+The prompt can name what the event is about, such as `{{event.title}}`. `convoy automations fields --on TRIGGER` lists the names.
+With `--do task`, `--title` and `--description` take the same names, and Convoy writes the values into the task.
 An admin has to allow the event too, on the same card, and the automation doesn't start before that.
 Create all the automations first, then end your turn, because the user gets one card per automation and can allow all of them at once.
 

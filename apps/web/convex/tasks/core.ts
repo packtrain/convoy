@@ -3,7 +3,7 @@ import { mutation, query, internalMutation, internalQuery } from "../_generated/
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import { paginationOptsValidator } from "convex/server";
-import { v, ConvexError, type ObjectType } from "convex/values";
+import { v, ConvexError, getConvexSize, type ObjectType } from "convex/values";
 import { automationAttributionValidator, type Attribution } from "../lib/contracts/attribution";
 import { automationRoundsValidator, type AutomationRounds } from "../lib/contracts/automations";
 import { parsePersistedTaskListKey } from "../lib/contracts/taskListKeys";
@@ -598,6 +598,9 @@ export const createForAutomation = internalMutation({
   },
 });
 
+/** What a task's description and its text for the search may take of the 1 MiB that a document has. */
+const MAX_TASK_TEXT_BYTES = 1_040_000;
+
 /** The create path after its checks: `create` for the caller, `createForAutomation` for an Automation's Acting user. */
 async function insertCreatedTask(
   ctx: MutationCtx,
@@ -672,6 +675,8 @@ async function insertCreatedTask(
     description,
     tags: args.tags,
   });
+  // The description is in it twice, the second time in lower case, which can take more bytes.
+  ensure(getConvexSize([description ?? "", searchText])).lte(MAX_TASK_TEXT_BYTES, errors.DESCRIPTION_TOO_LARGE);
   const taskId = await insertTask(ctx, {
     projectId: args.projectId,
     parentId: args.parentId,

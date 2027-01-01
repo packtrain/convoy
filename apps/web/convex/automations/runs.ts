@@ -1,5 +1,5 @@
 import { ConvexError, v } from "convex/values";
-import { internalMutation, type MutationCtx } from "../_generated/server";
+import { internalMutation, internalQuery, type MutationCtx } from "../_generated/server";
 import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import {
@@ -12,7 +12,7 @@ import {
   type AutomationMissing,
 } from "../lib/contracts/automations";
 import { enqueuePrecheck } from "../lib/prechecks";
-import { automationIssueReadValidator, needsIssueBody, type AutomationIssueRead } from "../lib/contracts/automations";
+import { automationIssueReadValidator, type AutomationIssueRead } from "../lib/contracts/automations";
 import { awaitIssueRead, getPrecheck, deletePrecheck } from "../cli/lib/cliPrechecksRepo";
 import type { PrecheckResult } from "../cli/lib/validators";
 import { emitEvent } from "../lib/events";
@@ -45,7 +45,11 @@ import {
   loadTaskSubject,
   NEEDS_ISSUE_READ,
   NEEDS_REVIEW_THREADS_READ,
+  namedVariables,
+  needsIssueRead,
   nextAutomationRounds,
+  readEventValues,
+  readTaskTexts,
   startAutomationThread,
   type AutomationSubject,
   type CreatedTask,
@@ -361,7 +365,7 @@ export async function finishAutomationPrecheck(ctx: MutationCtx, op: Doc<"cliPre
   const eligible = await eligibleCheck(ctx, op, pending, read);
   if (!eligible) return finish({ outcome: "skipped", reason: "precheck_failed", error: "Precheck is no longer authorized or eligible" });
   if (exitCode === 1) return finish({ outcome: "skipped", reason: "precheck", error: eligible.action.skipReason?.trim() || "Precheck returned exit 1" });
-  if (precheck.subject.kind === "issue" && needsIssueBody(automation) && !read) {
+  if (precheck.subject.kind === "issue" && !read && (await needsIssueRead(ctx, automation))) {
     const expiresAt = Date.now() + 15 * 60_000;
     await awaitIssueRead(ctx, op._id, expiresAt);
     await ctx.scheduler.runAt(expiresAt, internal.cli.prechecks.expire, { opId: op._id });
@@ -375,6 +379,16 @@ export async function finishAutomationPrecheck(ctx: MutationCtx, op: Doc<"cliPre
   const launch = await runActions(ctx, automation, eligible.loaded, { rounds: precheck.rounds, eventId }, op.pathId);
   await finish(launch.result, quotaPatch(window, launch.result, launch.created));
 }
+
+/** Whether a run of the Automation has to read the issue from GitHub first. */
+export const readsIssueBody = internalQuery({
+  args: { automationId: v.id("automations") },
+  returns: v.boolean(),
+  handler: async (ctx, { automationId }) => {
+    const automation = await getAutomationById(ctx, automationId);
+    return automation !== null && (await needsIssueRead(ctx, automation));
+  },
+});
 
 export const finishIssueRead = internalMutation({
   args: { opId: v.id("cliPrechecks"), read: automationIssueReadValidator },
@@ -404,13 +418,14 @@ async function runActions(
       // Each is a subtransaction: a refused one writes nothing.
       if (action.kind === "create_task") {
         if (!subject.createTask) return { result: { outcome: "skipped", reason: "failed", error: "This event has nothing to create a task from" } };
-        created = await subject.createTask(action, run.rounds);
+        created = await subject.createTask(action, run.rounds, await readTaskTexts(ctx, automation.trigger, subject, action, run.eventId));
       } else {
         if (action.kind === "generate_pr_guide" && !subject.describeGuide) return { result: { outcome: "skipped", reason: "failed", error: "This event has no pull request to guide" } };
         const guide = action.kind === "generate_pr_guide" ? await subject.describeGuide?.(action.guidePrompt) : undefined;
         if (!isMemberComposer(action.composer)) throw new Error("Missing member profile");
         const as = { userId: automation.actingUserId, profileId: action.composer.profileId };
-        threadId = await startAutomationThread(ctx, automation, action, { as, pathId: pathId!, thread: await subject.describeThread(created), ...(guide ? { guide } : {}), ...run });
+        const values = await readEventValues(ctx, automation.trigger, subject, await namedVariables(ctx, automation.projectId, [action]), run.eventId);
+        threadId = await startAutomationThread(ctx, automation, action, { as, pathId: pathId!, thread: await subject.describeThread(created, Object.keys(values)), values, ...(guide ? { guide } : {}), ...run });
       }
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
@@ -454,7 +469,7 @@ async function runAsProject(
     if (!checkout) return { result: { ...skip("checkout").result, actingUserId: as.userId } };
     try {
       const guide = await subject.describeGuide(action.guidePrompt);
-      threadId = await startAutomationThread(ctx, automation, action, { as, pathId: checkout.id, thread: await subject.describeThread(null), guide, ...run });
+      threadId = await startAutomationThread(ctx, automation, action, { as, pathId: checkout.id, thread: await subject.describeThread(null, []), values: {}, guide, ...run });
     } catch (error) {
       if (!(error instanceof ConvexError)) throw error;
       return { result: { outcome: "skipped", reason: "failed", error: String(error.data), actingUserId: as.userId } };

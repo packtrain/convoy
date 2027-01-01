@@ -9,6 +9,12 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { TranscriptReadCacheProvider } from "@/components/blocks/thread/transcript-read-cache-context";
 import { AutomatedSenderBadge } from "./message-sent-by-badge";
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+}));
+
 const useQueryMock = vi.fn();
 const oneShotMock = vi.fn();
 vi.mock("convex/react", () => ({
@@ -48,5 +54,19 @@ describe("AutomatedSenderBadge", () => {
 
     expect(screen.getByText("Review PRs")).toBeTruthy();
     expect(oneShotMock).not.toHaveBeenCalled();
+  });
+
+  // Closest: the test above, which has no page to link to.
+  test("an automation's name links to its page, and a deleted one has no link", () => {
+    useQueryMock.mockReturnValue("Review PRs");
+    const badge = <AutomatedSenderBadge sentBy={{ kind: "automation", automationId: "auto_1" as Id<"automations"> }} organizationSlug="acme" projectAlias="SUP" />;
+    const { rerender } = render(badge);
+    expect(screen.getByRole("link", { name: "Review PRs" }).getAttribute("href")).toBe("/o/acme/SUP/settings/automations/auto_1");
+
+    useQueryMock.mockReturnValue(null);
+    rerender(<div />);
+    rerender(badge);
+    expect(screen.getByText("Automation")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
   });
 });

@@ -24,10 +24,12 @@ const COLLAPSE_AFTER = 3;
  */
 export function MessageQueue({
   threadId,
+  organizationSlug,
+  projectAlias,
   queued,
   className,
   ...queuedActions
-}: QueuedRowActions & { threadId: Id<"cliThreads">; queued: QueuedStripMessage[]; className?: string }) {
+}: QueuedRowActions & { threadId: Id<"cliThreads">; organizationSlug: string; projectAlias: string; queued: QueuedStripMessage[]; className?: string }) {
   const scheduled = useQuery(api.cli.scheduledMessages.listPending, { threadId }) ?? [];
   const sendNow = useMutation(api.cli.scheduledMessages.sendNow);
   const remove = useMutation(api.cli.scheduledMessages.remove);
@@ -135,12 +137,21 @@ export function MessageQueue({
           className={cn("max-h-[11.5rem] divide-y divide-border overflow-y-auto", scrollEdgeFadeClass(atTop, atBottom))}
         >
           {orderedQueued.map((message, index) => (
-            <QueuedMessageRow key={message._id} message={message} first={index === 0} {...queuedActions} />
+            <QueuedMessageRow
+              key={message._id}
+              message={message}
+              first={index === 0}
+              organizationSlug={organizationSlug}
+              projectAlias={projectAlias}
+              {...queuedActions}
+            />
           ))}
           {scheduled.map((message) => (
             <ScheduledMessageRow
               key={message._id}
               message={message}
+              organizationSlug={organizationSlug}
+              projectAlias={projectAlias}
               busyLabel={liveBusy?.id === message._id ? liveBusy.label : null}
               disabled={liveBusy !== null}
               onSendNow={() =>

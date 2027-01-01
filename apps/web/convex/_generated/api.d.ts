@@ -297,6 +297,7 @@ import type * as lib_contracts_attribution from "../lib/contracts/attribution.js
 import type * as lib_contracts_automations from "../lib/contracts/automations.js";
 import type * as lib_contracts_composerContent from "../lib/contracts/composerContent.js";
 import type * as lib_contracts_costUsage from "../lib/contracts/costUsage.js";
+import type * as lib_contracts_eventVariables from "../lib/contracts/eventVariables.js";
 import type * as lib_contracts_github from "../lib/contracts/github.js";
 import type * as lib_contracts_integrations from "../lib/contracts/integrations.js";
 import type * as lib_contracts_notifications from "../lib/contracts/notifications.js";
@@ -797,6 +798,7 @@ declare const fullApi: ApiFromModules<{
   "lib/contracts/automations": typeof lib_contracts_automations;
   "lib/contracts/composerContent": typeof lib_contracts_composerContent;
   "lib/contracts/costUsage": typeof lib_contracts_costUsage;
+  "lib/contracts/eventVariables": typeof lib_contracts_eventVariables;
   "lib/contracts/github": typeof lib_contracts_github;
   "lib/contracts/integrations": typeof lib_contracts_integrations;
   "lib/contracts/notifications": typeof lib_contracts_notifications;

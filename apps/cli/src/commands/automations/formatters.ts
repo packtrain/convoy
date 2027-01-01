@@ -113,6 +113,8 @@ export function printAutomation(automation: Automation, names: ConditionOptions 
       const list = names.lists?.find((item) => item.key === action.listKey)?.ref ?? action.listKey;
       const label = action.labelId ? (names.labels?.find((item) => item.id === action.labelId)?.name ?? action.labelId) : null;
       console.log(`  Task: list ${list}${action.taskTypeKey ? ` · type ${action.taskTypeKey}` : ""}${label ? ` · label ${label}` : ""}`);
+      if (action.title) console.log(`  Title: ${action.title}`);
+      if (action.description !== undefined) console.log(action.description ? `  Description:\n${action.description.replace(/^/gm, "    ")}` : "  Description: none");
       continue;
     }
     const { composer } = action;

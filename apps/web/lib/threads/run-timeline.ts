@@ -2,6 +2,7 @@ import type {
   CliRunDiffSummary,
   CliRunDiffSummaryPreview,
   CliMessageSentBy,
+  MessageEvent,
 } from "@/convex/lib/contracts/validators";
 import { decisionLine } from "@/lib/integrations/naming";
 
@@ -20,6 +21,8 @@ export interface TimelineRun {
   createdAt: number;
   /** Text of the user message that triggered the run ("" when unknown). */
   prompt: string;
+  /** An automation's prompt: the values of the fields it names. */
+  values?: MessageEvent["values"];
   fileCount: number;
   additions: number;
   deletions: number;
@@ -35,12 +38,14 @@ export function buildTimelineRuns(
   envelopes: readonly TimelineRunSource[],
   userTextById: ReadonlyMap<string, string>
 ): TimelineRun[] {
-  const promptByRun = new Map<string, string>();
+  const promptByRun = new Map<string, Pick<TimelineRun, "prompt" | "values">>();
   for (const message of envelopes) {
     if (message.role !== "user" || !message.runId || promptByRun.has(message.runId)) {
       continue;
     }
-    promptByRun.set(message.runId, decisionLine(message.sentBy) ?? userTextById.get(message._id) ?? "");
+    const text = userTextById.get(message._id) ?? "";
+    const event = message.sentBy?.kind === "automation" ? message.sentBy.event : undefined;
+    promptByRun.set(message.runId, event ? { prompt: text.slice(0, event.at), values: event.values ?? [] } : { prompt: decisionLine(message.sentBy) ?? text });
   }
 
   const runs: TimelineRun[] = [];
@@ -53,7 +58,7 @@ export function buildTimelineRuns(
     runs.push({
       diffSummary: message.diffSummary,
       createdAt: message.createdAt,
-      prompt: (message.runId && promptByRun.get(message.runId)) || "",
+      ...((message.runId && promptByRun.get(message.runId)) || { prompt: "" }),
       fileCount: message.diffSummary.fileCount,
       additions: message.diffSummary.additions,
       deletions: message.diffSummary.deletions,

@@ -1,4 +1,5 @@
 import type { JSONContent } from "@tiptap/core";
+import { Mark } from "@tiptap/pm/model";
 import { is } from "@/lib/type-guards";
 import {
   getTaskDescriptionSchema,
@@ -47,9 +48,9 @@ function createPlainTextTaskDescriptionDoc(text: string) {
 }
 
 /** Markdown as a doc. Markdown that cannot be made to fit the schema becomes one plain-text paragraph. */
-function parseTaskDescriptionMarkdownOrText(markdown: string): JSONContent {
+function parseTaskDescriptionMarkdownOrText(markdown: string, breaks = false): JSONContent {
   try {
-    return parseTaskDescriptionMarkdown(markdown);
+    return parseTaskDescriptionMarkdown(markdown, breaks);
   } catch (error) {
     console.warn("[tasks] Failed to parse markdown task description; falling back to plain-text doc.", error);
     return createPlainTextTaskDescriptionDoc(markdown);
@@ -74,6 +75,90 @@ export function normalizeTaskDescription(value: string | null | undefined): stri
   }
 
   return normalizeTaskDescriptionString(value);
+}
+
+/** A piece of a description: Markdown, or someone's text that stays as it is. `isLink`: the text is an address to click. `isMarkdown`: it is someone's Markdown, read on its own. */
+export type TaskDescriptionPart = { markdown: string } | { text: string; isLink?: boolean; isMarkdown?: boolean };
+
+const isWebAddress = (text: string) => /^https?:\/\//i.test(text);
+
+/** Someone's Markdown in a line of ours: as a part of the line when it is one paragraph, else as the blocks it has, which part the line. */
+function markdownInLine(text: string, marks: JSONContent["marks"]): JSONContent[] | null {
+  const blocks = parseTaskDescriptionMarkdownOrText(text, true).content ?? [];
+  if (blocks.length !== 1 || blocks[0].type !== "paragraph") return marks?.length ? null : [{ type: "doc", content: blocks }];
+  const schema = getTaskDescriptionSchema();
+  // Where two marks can't be together, the schema says which one stays.
+  return (blocks[0].content ?? []).map((node) => ({ ...node, marks: (marks ?? []).reduce((set, mark) => Mark.fromJSON(schema, mark).addToSet(set), (node.marks ?? []).map((mark) => Mark.fromJSON(schema, mark)) as readonly Mark[]).map((mark) => mark.toJSON()) }));
+}
+
+/** A line whose content has blocks in it, as the lines and blocks it becomes. */
+function partLine(line: JSONContent, content: JSONContent[]): JSONContent[] {
+  const parted: JSONContent[] = [];
+  let run: JSONContent[] = [];
+  const isBlank = (node?: JSONContent) => node?.type === "hardBreak" || (node?.type === "text" && !node.text?.trim());
+  const end = () => {
+    while (isBlank(run[0])) run.shift();
+    while (isBlank(run.at(-1))) run.pop();
+    if (run[0]?.text) run[0] = { ...run[0], text: run[0].text.trimStart() };
+    const last = run.at(-1);
+    if (last?.text) run[run.length - 1] = { ...last, text: last.text.trimEnd() };
+    if (run.length > 0) parted.push({ ...line, content: run });
+    run = [];
+  };
+  for (const node of content) {
+    if (node.type !== "doc") run.push(node);
+    else {
+      end();
+      parted.push(...(node.content ?? []));
+    }
+  }
+  end();
+  return parted;
+}
+
+/**
+ * Pieces as one stored description. A text goes in after the Markdown is parsed, in place of a word that stood for it,
+ * so nothing in it can become a link, a mention, or a heading, and someone's Markdown can't change what stands around it.
+ */
+export function joinTaskDescription(parts: readonly TaskDescriptionPart[]): string {
+  // Nobody can have written it, also not as an entity.
+  const word = `v${Math.random().toString(36).slice(2)}x`;
+  const markdown = parts.map((part, index) => ("markdown" in part ? part.markdown : part.text && `${word}${index}z`)).join("");
+  const token = new RegExp(`(${word}\\d+z)`);
+  const partOf = (piece: string) => {
+    const part = token.test(piece) ? parts[Number(piece.slice(word.length, -1))] : undefined;
+    return part && "text" in part ? part : null;
+  };
+  // In an address a text is one value of it, unless it is the whole address.
+  const fillAttribute = (name: string, value: unknown) =>
+    typeof value === "string"
+      ? value.split(token).map((piece, _index, all) => {
+          const text = partOf(piece)?.text;
+          return text === undefined ? piece : (name !== "href" && name !== "src") || (all.join("") === piece && isWebAddress(text)) ? text : encodeURIComponent(text);
+        }).join("")
+      : value;
+  const fillAttributes = <T extends { attrs?: Record<string, unknown> }>(item: T): T =>
+    item.attrs ? { ...item, attrs: Object.fromEntries(Object.entries(item.attrs).map(([name, value]) => [name, fillAttribute(name, value)])) } : item;
+  const fill = (node: JSONContent, parent?: string): JSONContent[] => {
+    const marks = node.marks?.map(fillAttributes);
+    if (node.type !== "text") {
+      if (!node.content) return [fillAttributes(node)];
+      const content = node.content.flatMap((child) => fill(child, node.type));
+      if (content.some(({ type }) => type === "doc")) return partLine(fillAttributes(node), content);
+      // An item of a list starts with a paragraph.
+      const isItem = node.type === "listItem" || node.type === "taskItem";
+      return [{ ...fillAttributes(node), content: isItem && content[0]?.type !== "paragraph" ? [{ type: "paragraph" }, ...content] : content }];
+    }
+    return (node.text ?? "").split(token).filter(Boolean).flatMap((piece) => {
+      const part = partOf(piece);
+      const read = part?.isMarkdown && parent !== "codeBlock" && !marks?.some(({ type }) => type === "code") ? markdownInLine(part.text, marks) : null;
+      if (read) return read;
+      const links = part?.isLink && isWebAddress(part.text) && parent !== "codeBlock" && !marks?.some(({ type }) => type === "link" || type === "code");
+      return { ...node, text: part?.text ?? piece, ...(marks || links ? { marks: [...(marks ?? []), ...(links ? [{ type: "link", attrs: { href: part.text } }] : [])] } : {}) };
+    });
+  };
+  // Someone who typed two lines in a form means two.
+  return JSON.stringify(fill(parseTaskDescriptionMarkdownOrText(markdown, true))[0]);
 }
 
 /** A stored description as the Markdown agents read. Legacy plain text passes through. */

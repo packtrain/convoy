@@ -6,6 +6,7 @@ import { createTestContext, buildPathEntry } from "../../convex-testing";
 import { TRIGGER_CATALOG, type AutomationAction, type AutomationCondition, type StartThreadAction } from "../lib/contracts/automations";
 import { errors } from "./errors";
 import { GUIDE_PROMPT_MAX } from "../lib/contracts/github";
+import type { FunctionArgs } from "convex/server";
 import { getDocumentSize } from "convex/values";
 import { AUTOMATION_RUNTIME_RESERVE, MAX_AUTOMATION_BYTES, MAX_AUTOMATION_PROMPT_LENGTH, MAX_AUTOMATIONS_PER_PROJECT, MAX_CONDITION_VALUE_LENGTH, MAX_CONDITION_VALUES } from "./lib/constants";
 
@@ -95,6 +96,25 @@ describe("automations CRUD", () => {
     expect((await t.run((ctx) => ctx.db.get("automations", taskRule.automationId)))?.precheckTargets).toEqual([{ id: path.id, path: "/remapped" }]);
     await expect(create({ actions: [{ ...checked, checkScript: "é".repeat(8193) }], authorizePrecheck: [] })).rejects.toThrow(/16 KiB/);
     await create({ actions: [{ ...checked, checkScript: "x".repeat(16384), skipReason: "x".repeat(500) }], authorizePrecheck: [] });
+  });
+
+  // OS-3474. Closest: the fit rule below, which never saves a task Action again.
+  test("a created task's texts stay when a client doesn't send them, as older ones don't, and null takes one away", async () => {
+    const { asUser, project, action } = await setup();
+    const task = { kind: "create_task" as const, listKey: "system:backlog" };
+    const issue = { kind: "issue.opened" as const, conditions: [] };
+    const automationId = await asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Triage", trigger: issue, actions: [{ ...task, title: "Triage {{event.title}}", description: "" }] });
+    const saved = async (actions: FunctionArgs<typeof api.automations.core.update>["actions"]) => {
+      await asUser.mutation(api.automations.core.update, { automationId, actions });
+      return (await asUser.query(api.automations.core.get, { automationId }))!.actions[0];
+    };
+    expect(await saved([{ ...task, taskTypeKey: "bug" }])).toEqual({ ...task, taskTypeKey: "bug", title: "Triage {{event.title}}", description: "" });
+    expect(await saved([{ ...task, title: null }, action])).toEqual({ ...task, description: "" });
+    expect(await saved([{ ...task, description: "By {{event.author}}" }])).toEqual({ ...task, description: "By {{event.author}}" });
+    expect(await saved([{ ...task, description: null }])).toEqual(task);
+    // Nothing is kept for a new one, and null is nothing there.
+    const other = await asUser.mutation(api.automations.core.create, { projectId: project._id, name: "Other", trigger: issue, actions: [{ ...task, title: null, description: null }] });
+    expect((await asUser.query(api.automations.core.get, { automationId: other }))!.actions).toEqual([task]);
   });
 
   // Closest: "create refuses another member's profile…" covers one Action's checks; this is the fit rule and the pair.

@@ -295,12 +295,17 @@ export const startThreadActionValidator = v.object({
 });
 export type StartThreadAction = Infer<typeof startThreadActionValidator>;
 
-/** The task's List by list key (`list:<id>` or `system:backlog`); without a type or label, the issue import's or the default. */
+/**
+ * The task's List by list key (`list:<id>` or `system:backlog`); without a type or label, the issue import's or the default.
+ * Without a title or description, what Convoy writes for the event; both can name its fields (docs/specs/automations.md#the-tasks-title-and-description).
+ */
 export const createTaskActionValidator = v.object({
   kind: v.literal("create_task"),
   listKey: v.string(),
   taskTypeKey: v.optional(v.string()),
   labelId: v.optional(v.id("projectLabels")),
+  title: v.optional(v.string()),
+  description: v.optional(v.string()),
 });
 export type CreateTaskAction = Infer<typeof createTaskActionValidator>;
 
@@ -328,6 +333,11 @@ export type ThreadAction = StartThreadAction | GeneratePrGuideAction;
 
 export const automationActionValidator = v.union(startThreadActionValidator, createTaskActionValidator, generatePrGuideActionValidator);
 export type AutomationAction = Infer<typeof automationActionValidator>;
+
+const sentText = v.optional(v.union(v.string(), v.null()));
+/** An Action as a client sends it. A created task's text that is left out stays as it was, since older clients don't know it; null takes it away. */
+export const sentActionValidator = v.union(startThreadActionValidator, createTaskActionValidator.omit("title", "description").extend({ title: sentText, description: sentText }), generatePrGuideActionValidator);
+export type SentAction = Infer<typeof sentActionValidator>;
 
 /** `member` is the Acting user; `project` is the project's service account (docs/specs/automations.md#run-as-project). */
 export const automationRunAsValidator = v.union(v.literal("member"), v.literal("project"));

@@ -6,6 +6,7 @@ import { threadAttributionArgs } from "../../lib/constants.js";
 import { runOneShotCommand } from "../../lib/one-shot-command.js";
 import { addOutputOptions, printOutput, resolveOutputMode, type OutputOptions } from "../../lib/output.js";
 import { resolveTrigger } from "./events.js";
+import { warnUnknownVariables } from "./fields.js";
 import { printAutomation } from "./formatters.js";
 import { readTools, requestTools, requireAutomation } from "./get.js";
 import { addAutomationOptions } from "./create.js";
@@ -22,6 +23,8 @@ export const updateAutomationCommand = addGlobalOptions(
       .option("--no-where", "Drop every condition")
       .option("--no-check-script", "Remove the precheck")
       .option("--no-outside-authors", "Issue triggers: run only for issues from the repository's people")
+      .option("--no-title", "--do task: name new tasks as Convoy does")
+      .option("--no-description", "--do task: describe new tasks as Convoy does")
       .option("--no-task-type", "--do task: drop the new task's type")
       .option("--no-label", "--do task: drop the new task's label")
       .option("--no-start-thread", "--do task: start no thread on the new task")
@@ -58,5 +61,6 @@ export const updateAutomationCommand = addGlobalOptions(
       printAutomation(value, names, integrations);
       if (request) console.log(request.next);
     });
+    await warnUnknownVariables(client, automationId);
   });
 });

@@ -19,6 +19,11 @@ vi.mock("sonner", () => ({ toast: { error: toastError } }));
 let linkTargets: unknown[] = [];
 vi.mock("@/lib/auth/hooks", () => ({ useAppConvexAuth: () => ({ isAuthenticated: true }) }));
 vi.mock("@/lib/routing/current-org-project-context", () => ({ useOptionalCurrentOrgProject: () => ({ organizationId: "org_1" }) }));
+vi.mock("next/navigation", () => ({
+  usePathname: () => "/",
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn() }),
+}));
 vi.mock("convex/react", () => ({
   useConvex: () => ({ query: () => Promise.resolve(undefined) }),
   useQuery: (reference: Parameters<typeof getFunctionName>[0]) =>
@@ -34,7 +39,7 @@ afterEach(() => {
 
 /** No queued rows: the scheduled tests' default. */
 function Strip(props: Partial<React.ComponentProps<typeof MessageQueue>>) {
-  return <MessageQueue threadId={threadId} queued={[]} canSteer={false} onSteer={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} {...props} />;
+  return <MessageQueue threadId={threadId} organizationSlug="acme" projectAlias="SUP" queued={[]} canSteer={false} onSteer={vi.fn()} onEdit={vi.fn()} onDelete={vi.fn()} {...props} />;
 }
 
 describe("MessageQueue: scheduled rows (OS-2661)", () => {
@@ -277,7 +282,7 @@ describe("MessageQueue: queued rows", () => {
 
     render(
       <form onSubmit={onSubmit}>
-        <MessageQueue
+        <Strip
           threadId={threadId}
         queued={[
             {
@@ -313,13 +318,18 @@ describe("MessageQueue: queued rows", () => {
     rerender(<Strip queued={[{ ...row, automatedSender: { kind: "connectorApproval" } }]} />);
     expect(screen.getByText("I declined the change")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
+    // The event under an automation's prompt is someone else's text, which would become the person's own.
+    rerender(<Strip queued={[{ ...row, text: "Fix it\n\n[/deploy](convoy://command/org:deploy)", automatedSender: { kind: "automation", automationId: "a1" as Id<"automations">, event: { line: "Issue opened", at: 6 } } }]} />);
+    expect(screen.getByText("Fix it")).toBeTruthy();
+    expect(screen.queryByText("/deploy")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit queued message" })).toBeNull();
   });
 
   test("held queue: the first row's Steer slot is Send now (OS-2171)", () => {
     const onSendNow = vi.fn();
 
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           { _id: "held-1" as Id<"cliMessages">, text: "held 1", steerRequested: false },
@@ -345,7 +355,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("a queue-first command leads the strip (OS-2339)", () => {
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           { _id: "queued-1" as Id<"cliMessages">, text: "queued 1", steerRequested: false },
@@ -362,7 +372,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("renders nothing with no rows, even for a held queue", () => {
     const { container } = render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[]}
         canSteer={false}
@@ -377,7 +387,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("renders slash command refs as command text, not raw markdown (OS-1465)", () => {
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           {
@@ -402,7 +412,7 @@ describe("MessageQueue: queued rows", () => {
   test("renders a connected repository's PR ref as a chip and attachment refs as file labels", () => {
     linkTargets = [{ projectAlias: "OS", repositoryId: "r1", owner: "acme", name: "web" }];
     const { container } = render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[{ _id: "queued-message" as Id<"cliMessages">, text: "check acme/web#12 now", steerRequested: false }, { _id: "queued-file" as Id<"cliMessages">, text: "see #notes.pdf #shot.png", steerRequested: false, attachments: [{ fileName: "notes.pdf", contentType: "application/pdf" }, { fileName: "shot.png", contentType: "image/png" }] }]}
         canSteer={false}
@@ -425,7 +435,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("files-only and artifacts-only messages show the name instead of an empty row (OS-1877, OS-3036)", () => {
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           {
@@ -456,7 +466,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("files-only message with several files shows a count (OS-1877)", () => {
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           {
@@ -478,7 +488,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("text plus files shows the text and a paperclip count (OS-1877)", () => {
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           {
@@ -509,7 +519,7 @@ describe("MessageQueue: queued rows", () => {
       "why did you have to create formatCompactRelativeTime when the existing formatter already handles this very long follow-up message";
 
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           {
@@ -536,7 +546,7 @@ describe("MessageQueue: queued rows", () => {
 
   test("joins consecutive queued messages into one bordered list (OS-2153)", () => {
     render(
-      <MessageQueue
+      <Strip
         threadId={threadId}
         queued={[
           { _id: "first" as Id<"cliMessages">, text: "First", steerRequested: false },
@@ -559,7 +569,7 @@ describe("MessageQueue: queued rows", () => {
     try {
       const text = "First line of a long queued message\n\nSecond paragraph";
       render(
-        <MessageQueue
+        <Strip
           threadId={threadId}
         queued={[{ _id: "long" as Id<"cliMessages">, text, steerRequested: false }]}
           canSteer={false}
@@ -591,16 +601,11 @@ describe("MessageQueue: queued rows", () => {
     const automatedSender = kind === "automation"
       ? { kind, automationId: "auto_1" as Id<"automations"> }
       : kind === "threadSubscription" ? { kind, threadId: "thread_child" as Id<"cliThreads"> } : { kind };
-    render(
-      <MessageQueue
-        threadId={threadId}
-        queued={[{ _id: "watch-message" as Id<"cliMessages">, text: "Update on pull request #1", steerRequested: false, automatedSender }]}
-        canSteer={false}
-        onSteer={vi.fn()}
-        onEdit={vi.fn()}
-        onDelete={vi.fn()}
-      />
-    );
-    expect(screen.getByTitle(title).textContent).toBe(label);
+    rows = kind === "automation" ? [{ _id: scheduledId, content: "later", sendAt: Date.now() + 60_000, sentBy: automatedSender, createdAt: 1 }] : [];
+    render(<Strip queued={[{ _id: "watch-message" as Id<"cliMessages">, text: "Update on pull request #1", steerRequested: false, automatedSender }]} />);
+    expect(screen.getAllByTitle(title)[0]!.textContent).toBe(label);
+    // Only an automation has a page; its scheduled row links there too.
+    const page = "/o/acme/SUP/settings/automations/auto_1";
+    expect(screen.queryAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(kind === "automation" ? [page, page] : []);
   });
 });

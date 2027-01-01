@@ -64,6 +64,15 @@ export function buildSkillMentionDirective(name: string): string {
   return `the \`${name}\` skill (load it with load_skill before acting)`;
 }
 
+/** A saved prompt is for its own project, or for the whole organization. */
+export function canUseSlashCommand(
+  command: Doc<"slashCommands">,
+  { organizationId, projectId }: { organizationId: Id<"organizations">; projectId: Id<"projects"> },
+): boolean {
+  if (command.isDeleted || command.organizationId !== organizationId) return false;
+  return command.scope === "organization" || (command.scope === "project" && command.projectId === projectId);
+}
+
 export async function resolveSlashCommandComposerContent(
   ctx: MutationCtx,
   args: {
@@ -114,13 +123,7 @@ export async function resolveSlashCommandComposerContent(
     }
 
     const slashCommand = await getSlashCommandById(ctx, ref.id);
-    if (
-      !slashCommand ||
-      slashCommand.isDeleted ||
-      slashCommand.organizationId !== args.organizationId ||
-      (slashCommand.scope === "project" && slashCommand.projectId !== args.projectId) ||
-      (slashCommand.scope !== "organization" && slashCommand.scope !== "project")
-    ) {
+    if (!slashCommand || !canUseSlashCommand(slashCommand, args)) {
       throw new ConvexError(errors.SLASH_COMMAND_NOT_FOUND);
     }
 

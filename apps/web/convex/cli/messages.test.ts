@@ -5710,6 +5710,17 @@ describe("cliMessages", () => {
       );
     });
 
+    // Closest: the test above, whose messages can't be removed at all.
+    test("removeQueued never gives an automation's event back as a person's text", async () => {
+      const { user, project, asUser, t, queuedMessageId } = await setupStreamingRun();
+      const automationId = await t.run((runCtx) => runCtx.db.insert("automations", {
+        projectId: project._id, name: "Fixer", paused: true, actingUserId: user._id, runAs: "member", trigger: { kind: "task.created", conditions: [] }, actions: [],
+      }));
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", queuedMessageId, { sentBy: { kind: "automation", automationId, event: { line: "Issue opened", at: 3 } } }));
+      await expect(asUser.mutation(api.cli.messages.removeQueued, { messageId: queuedMessageId, preserveAttachments: true })).rejects.toThrow("An automation's message can't be edited before it is sent");
+      expect(await asUser.mutation(api.cli.messages.removeQueued, { messageId: queuedMessageId })).toMatchObject({ attachments: [] });
+    });
+
     test("removeQueued deletes attachment refs and unreferenced blobs", async () => {
       const { asUser, t, chat } = await setupStreamingRun();
       let storageId!: Id<"_storage">;
@@ -5881,6 +5892,7 @@ describe("cliMessages", () => {
       return {
         ctx,
         user,
+        project,
         asUser,
         t,
         profile,
@@ -5924,6 +5936,41 @@ describe("cliMessages", () => {
       await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: "again", pullRequestUrl: null });
       expect(await readPullRequest()).toBeUndefined();
       expect((await t.run((runCtx) => runCtx.db.get("cliThreads", chat._id)))?.attachedPullRequest).toBeUndefined();
+    });
+
+    // OS-3474. Closest: the two around it, which edit a person's message, so nothing stands under the prompt.
+    test("an edit of an automation's message changes the prompt, and the event stays under it", async () => {
+      const { user, project, asUser, t, chat, lastMessageId } = await setupStoppedRun();
+      const automationId = await t.run((runCtx) => runCtx.db.insert("automations", {
+        projectId: project._id, name: "Fixer", paused: true, actingUserId: user._id, runAs: "member", trigger: { kind: "task.created", conditions: [] }, actions: [],
+      }));
+      const command = { type: "slash-command" as const, scope: "project" as const, key: "fix", canonicalKey: "project:fix", displayLabel: "/fix" };
+      const id = await asUser.mutation(api.slashCommands.core.createInProject, { projectId: project._id, key: "fix", content: "Repair" });
+      const values = [{ name: "title", value: "Login fails" }];
+      const trigger = { kind: "issue.opened" };
+      await t.run((runCtx) => runCtx.db.patch("cliMessages", lastMessageId, { sentBy: { kind: "automation", automationId, event: { line: "Issue opened", at: 3, values, trigger } } }));
+
+      const prompt = "[/fix](convoy://command/project:fix) {{event.title}}";
+      await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: prompt, isPromptOnly: true, composerDocument: { version: 1, refs: [{ ...command, id }] } });
+      const [chunk] = await getMessageTextChunks(t, chat._id, lastMessageId);
+      expect(chunk.normalizedEvent).toMatchObject({ kind: "text", text: `${prompt} the bug` });
+      const message = await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId));
+      expect(message?.sentBy).toEqual({ kind: "automation", automationId, event: { line: "Issue opened", at: prompt.length, values, trigger } });
+      expect(message?.processedContent).toBe("Repair {{event.title}} the bug");
+
+      // A tab from before the prompt stood alone sends the event with it, and its links as commands.
+      await expect(asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content: `Repair it ${prompt}`, composerDocument: { version: 1, refs: [{ ...command, id }] } })).rejects.toThrow("Reload the page");
+      const resend = async (content: string, runtimeCommand?: boolean) => {
+        await asUser.mutation(api.cli.messages.editLastResend, { messageId: lastMessageId, content, runtimeCommand, isPromptOnly: true });
+        const chunks = await getMessageTextChunks(t, chat._id, lastMessageId);
+        return { text: chunks.map(({ normalizedEvent }) => (normalizedEvent as { text: string }).text).join(""), message: await t.run((runCtx) => runCtx.db.get("cliMessages", lastMessageId)) };
+      };
+      expect((await resend("Repair it")).text).toBe("Repair it the bug");
+      // A command of the agent's own takes what follows as its arguments, so it goes alone.
+      const command2 = await resend("/compact", true);
+      expect(command2.text).toBe("/compact");
+      expect(command2.message).toMatchObject({ runtimeCommand: true, sentBy: { kind: "automation", automationId } });
+      expect(command2.message?.sentBy).not.toHaveProperty("event");
     });
 
     test("keeps the message's issue, and an issue alone resends (docs/specs/github-issues.md#attached-issues)", async () => {

@@ -45,26 +45,28 @@ const NO_ATTACHMENTS: readonly AttachmentFile[] = [];
 export function QueuedMessageRow({
   message,
   first,
+  organizationSlug,
+  projectAlias,
   canSteer,
   onSteer,
   onEdit,
   onDelete,
   editDisabledReason,
   onSendNow,
-}: QueuedRowActions & { message: QueuedStripMessage; first: boolean }) {
+}: QueuedRowActions & { message: QueuedStripMessage; first: boolean; organizationSlug: string; projectAlias: string }) {
   const attachments = message.attachments ?? NO_ATTACHMENTS;
   const fileNames = [...attachments.map((attachment) => attachment.fileName), ...(message.artifacts ?? []).map((artifact) => artifact.name)];
   return (
     <li data-id={message._id} className="flex min-w-0 max-w-full items-center gap-2 px-3 py-1.5">
       <ListEnd className="size-4 shrink-0 text-muted-foreground" />
-      {message.automatedSender && <AutomatedSenderBadge sentBy={message.automatedSender} />}
+      {message.automatedSender && <AutomatedSenderBadge sentBy={message.automatedSender} organizationSlug={organizationSlug} projectAlias={projectAlias} />}
       {message.text !== "" && fileNames.length > 0 && (
         <span className="flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground" title={fileNames.join(", ")}>
           <Paperclip className="size-3.5" />
           {fileNames.length}
         </span>
       )}
-      <QueuedMessagePreview text={message.text} attachments={attachments}>
+      <QueuedMessagePreview text={message.text} sentBy={message.automatedSender} attachments={attachments}>
         <span className="min-w-0 flex-1 truncate text-sm">
           {message.text === "" && fileNames.length > 0 ? (
             <span className="italic text-muted-foreground" title={fileNames.join(", ")}>
@@ -107,7 +109,8 @@ export function QueuedMessageRow({
               <span className="max-sm:sr-only">Steer</span>
             </Button>
           )}
-          {message.automatedSender?.kind !== "connectorApproval" && (
+          {/* A decision is settled, and an automation's event would become the person's own text. */}
+          {message.automatedSender?.kind !== "connectorApproval" && !(message.automatedSender?.kind === "automation" && message.automatedSender.event) && (
             <span title={editDisabledReason ?? "Edit: move back into the composer"}>
               <Button
                 type="button"
@@ -144,11 +147,13 @@ export function QueuedMessageRow({
 /** Hover card with the full message, rendered like the sent bubble, timed like the prompt preview (OS-2564). */
 export function QueuedMessagePreview({
   text,
+  sentBy,
   children,
   label = "Queued message preview",
   attachments,
 }: {
   text: string;
+  sentBy?: AutomatedSentBy;
   attachments?: readonly AttachmentFile[];
   children: ReactElement;
   label?: string;
@@ -164,7 +169,7 @@ export function QueuedMessagePreview({
         aria-label={label}
         className="max-h-80 w-96 max-w-[calc(100vw-2rem)] overflow-y-auto break-words p-3"
       >
-        <UserMessageText text={text} attachmentFiles={attachments} />
+        <UserMessageText text={text} sentBy={sentBy} attachmentFiles={attachments} />
       </HoverCardContent>
     </HoverCard>
   );

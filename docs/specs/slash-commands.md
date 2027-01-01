@@ -269,6 +269,7 @@ Slash commands without a category render under `Uncategorized`.
   task-row agent-thread popover, resolves the current project and organization
   and loads the same merged project-and-organization Slash command catalog as
   the full Threads page.
+- In an automation's prompt, `{{` opens the same menu with the event's fields ([Variables](automations.md#variables)). Every other composer leaves `{{` alone.
 - Typed and pasted markdown stays literal text. Tiptap must not convert markdown syntax such as `#`, `**bold**`, or `[link](url)` into rich markdown nodes.
 - Slash command rendering is separate from markdown parsing. Typing `/` opens a command suggestion menu, and selecting a non-auto-expand command inserts a custom command node.
 - The command suggestion menu is compact: generic command icon, command name plus short secondary description text, and no chevron.
